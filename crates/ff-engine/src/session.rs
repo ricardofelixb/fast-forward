@@ -9,7 +9,7 @@ use ff_core::{Command, Document, Kind, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Error, Reply, Request};
+use crate::{Reply, Request, RequestError, query};
 
 /// The running project's identity and edit history.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -93,10 +93,10 @@ impl Session {
                             let changed =
                                 before != after || (opening && result.is_ok()) || session.quit;
                             if changed {
+                                let next = session.snapshot();
                                 *published
                                     .write()
-                                    .expect("snapshot writer holds no user code") =
-                                    session.snapshot();
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
                                 for callback in &callbacks {
                                     callback(&after);
                                 }
@@ -139,7 +139,7 @@ impl Session {
         self.document.revision() != self.saved_revision
     }
 
-    fn execute(&mut self, request: Request) -> Result<Value, Error> {
+    fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
         let command = match request {
             Request::Batch(commands) => {
                 return Ok(json!(self.document.execute_numbered_batch(commands)?));
@@ -149,7 +149,6 @@ impl Session {
         match command {
             Command::Undo => Ok(json!(self.document.undo()?)),
             Command::Redo => Ok(json!(self.document.redo()?)),
-            Command::Status => Ok(json!(self.status())),
             Command::Save { file } => {
                 let file = self.path(file)?;
                 self.document
@@ -174,7 +173,7 @@ impl Session {
                 Ok(json!({"command":"quit"}))
             }
             edit if edit.spec().kind == Kind::Edit => Ok(json!(self.document.execute(edit)?)),
-            other => Err(Error::new(
+            other => Err(RequestError::new(
                 "invalid_command",
                 format!("cannot execute {} on the document.", other.spec().name),
                 "Pass an edit or session command.",
@@ -182,12 +181,12 @@ impl Session {
         }
     }
 
-    fn path(&self, file: Option<String>) -> Result<PathBuf, Error> {
+    fn path(&self, file: Option<String>) -> Result<PathBuf, RequestError> {
         let file = file
             .map(PathBuf::from)
             .or_else(|| self.project_path.clone())
             .ok_or_else(|| {
-                Error::new(
+                RequestError::new(
                     "no_project_path",
                     "no project path. Pass a path.",
                     "Pass a project filename.",
@@ -196,9 +195,9 @@ impl Session {
         Ok(std::path::absolute(file).map_err(anyhow::Error::from)?)
     }
 
-    fn guard(&self, discard: bool, switch: &str) -> Result<(), Error> {
+    fn guard(&self, discard: bool, switch: &str) -> Result<(), RequestError> {
         if self.dirty() && !discard {
-            return Err(Error::new(
+            return Err(RequestError::new(
                 "unsaved_changes",
                 format!("unsaved changes. Save first or use {switch}."),
                 "Use ff save to keep your changes.",
@@ -213,8 +212,30 @@ pub(crate) fn load(path: &Path) -> Result<Project> {
 }
 
 impl SessionHandle {
-    /// Executes a request and waits for its reply.
+    /// Executes edits on the owner thread and queries on the calling thread.
     pub fn execute(&self, request: Request) -> Reply {
+        if let Request::Command(command) = &request {
+            if matches!(command, Command::Status) {
+                let status = self.status();
+                return Reply {
+                    revision: status.revision,
+                    result: Ok(json!(status)),
+                };
+            }
+            if query::handles(command) {
+                let view = self.view();
+                return Reply {
+                    revision: view.status.revision,
+                    result: query::execute(
+                        &view.project,
+                        view.status.project_path.as_deref(),
+                        view.status.revision,
+                        command,
+                    )
+                    .map_err(RequestError::from),
+                };
+            }
+        }
         let (send, receive) = mpsc::sync_channel(1);
         if self.send.send(Message::Execute(request, send)).is_ok()
             && let Ok(reply) = receive.recv()
@@ -222,7 +243,7 @@ impl SessionHandle {
             return reply;
         }
         Reply {
-            result: Err(Error::new(
+            result: Err(RequestError::new(
                 "session_closed",
                 "the session has ended.",
                 "Start a session with ff serve.",

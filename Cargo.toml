@@ -14,6 +14,7 @@ clap = { version = "4.6", default-features = false, features = ["std", "help", "
 ebur128 = "0.1"
 ff-core = { version = "0.1", path = "crates/ff-core" }
 ff-dsp = { version = "0.1", path = "crates/ff-dsp" }
+ff-engine = { version = "0.1", path = "crates/ff-engine" }
 hound = "3.5"
 insta-cmd = "0.7"
 realfft = "3.5"

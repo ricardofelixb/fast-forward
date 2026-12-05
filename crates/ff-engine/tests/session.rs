@@ -32,9 +32,9 @@ fn one_document_orders_edits_undo_and_redo() {
             .unwrap(),
         json!({"note":"n1"})
     );
-    assert!(before.tracks()[0].notes().is_empty());
+    assert_eq!(before.tracks()[0].notes(), []);
     session.execute(Command::Undo.into()).result.unwrap();
-    assert!(session.snapshot().tracks()[0].notes().is_empty());
+    assert_eq!(session.snapshot().tracks()[0].notes(), []);
     other.execute(Command::Redo.into()).result.unwrap();
     assert_eq!(session.snapshot().tracks()[0].notes()[0].id(), "n1");
     assert_eq!(session.status().revision, 4);

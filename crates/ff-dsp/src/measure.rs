@@ -2,14 +2,14 @@ use std::{f64::consts::TAU, sync::Arc};
 
 use ebur128::{EbuR128, Mode};
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex64};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Render;
 
 const WINDOW: usize = 4096;
 
 /// Levels and brightness of interleaved stereo audio.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Measurement {
     /// Duration in seconds, including any tail.
     pub duration_s: f64,

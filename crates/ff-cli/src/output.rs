@@ -12,7 +12,8 @@ use ff_dsp::Measurement;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{cli, wav};
+use crate::cli;
+use ff_engine::query::WavReport;
 
 pub(crate) mod patches;
 
@@ -206,7 +207,7 @@ pub(crate) fn exported(file: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn rendered(report: &wav::Report, json: bool) -> Result<()> {
+pub(crate) fn rendered(report: &WavReport, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
         return write_json(out, report);

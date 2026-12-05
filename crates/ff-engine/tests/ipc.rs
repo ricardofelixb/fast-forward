@@ -12,6 +12,7 @@ use std::{
     thread,
 };
 
+use ff_core::Project;
 use ff_engine::{Session, ipc::Server};
 use serde_json::{Value, json};
 
@@ -36,7 +37,7 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
     drop(UnixListener::bind(&socket).unwrap());
     let session = Session::start(None).unwrap();
     let server = Server::bind(&socket).unwrap();
-    let serving = thread::spawn(move || server.run(session));
+    let serving = thread::spawn(move || server.run(&session));
     for (path, mode) in [(&dir, 0o700), (&socket, 0o600)] {
         assert_eq!(
             fs::metadata(path).unwrap().permissions().mode() & 0o777,
@@ -51,7 +52,7 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
         )
     );
     let mut disconnected = UnixStream::connect(&socket).unwrap();
-    disconnected.write_all(b"{\"cmd\":\"").unwrap();
+    disconnected.write_all(br#"{"cmd":"track add"}"#).unwrap();
     drop(disconnected);
     let mut client = connect(&socket);
     assert_eq!(exchange(&mut client, "not json")["ok"], false);
@@ -73,6 +74,10 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
     let state = exchange(&mut client, r#"{"cmd":"state"}"#);
     assert_eq!(state["revision"], 200);
     assert_eq!(state["result"]["tracks"].as_array().unwrap().len(), 200);
+    let project_file = runtime.path().join("song.ffp");
+    let save = json!({"cmd":"save", "args":{"file":project_file}});
+    assert_eq!(exchange(&mut client, &save.to_string())["ok"], true);
+    assert_eq!(Project::load(&project_file).unwrap().tracks().len(), 200);
     let result = exchange(
         &mut client,
         &json!({"cmd":"batch", "args":{"commands":[
@@ -87,6 +92,10 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
         exchange(&mut client, r#"{"cmd":"measure"}"#)["result"]["scope"],
         "mix"
     );
+    let wav = runtime.path().join("mix.wav");
+    let render = json!({"cmd":"render", "args":{"file":wav}});
+    assert_eq!(exchange(&mut client, &render.to_string())["ok"], true);
+    assert_eq!(&fs::read(wav).unwrap()[..4], b"RIFF");
     assert_eq!(exchange(&mut client, r#"{"cmd":"undo"}"#)["ok"], true);
     assert_eq!(
         exchange(&mut client, r#"{"cmd":"note list","args":{"track":"t1"}}"#)["result"],

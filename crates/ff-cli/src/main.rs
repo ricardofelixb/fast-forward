@@ -4,7 +4,6 @@
 
 mod cli;
 mod output;
-mod wav;
 
 use std::{
     env,
@@ -76,26 +75,11 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
             tail,
             json,
         ),
-        Command::Render {
-            file,
-            from,
-            to,
-            tail,
-            rate,
-            bits,
-        } => render(
-            project_path()?,
-            open()?.project(),
-            Path::new(&file),
-            wav::Options {
-                from: from.unwrap_or(Ticks::ZERO),
-                to,
-                tail,
-                rate: rate.parse()?,
-                bits,
-            },
-            json,
-        ),
+        command @ Command::Render { .. } => {
+            let report =
+                ff_engine::query::execute(open()?.project(), Some(project_path()?), 0, &command)?;
+            output::rendered(&serde_json::from_value(report)?, json)
+        }
         Command::Batch => {
             let mut document = open()?;
             let outcome = document.execute_numbered_batch(read_batch(io::stdin().lock())?)?;
@@ -181,24 +165,6 @@ fn create(file: &Path, json: bool) -> Result<()> {
         result => result.with_context(|| format!("could not create {}", file.display()))?,
     }
     output::created(file, json)
-}
-
-fn render(
-    file: &Path,
-    project: &Project,
-    out: &Path,
-    opts: wav::Options,
-    json: bool,
-) -> Result<()> {
-    if out
-        .canonicalize()
-        .is_ok_and(|dest| file.canonicalize().is_ok_and(|source| dest == source))
-    {
-        bail!("the WAV path must not be the project file.");
-    }
-    let report = wav::render(project, out, opts)
-        .with_context(|| format!("could not render {}", out.display()))?;
-    output::rendered(&report, json)
 }
 
 fn measure(

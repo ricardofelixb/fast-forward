@@ -1,6 +1,9 @@
 //! Live project ownership and the command protocol.
 #![forbid(unsafe_code)]
 
+pub mod ipc;
+pub mod query;
+mod query_wav;
 mod session;
 
 pub use session::{Session, SessionHandle, Status};
@@ -28,7 +31,7 @@ impl From<Command> for Request {
 #[derive(Debug)]
 pub struct Reply {
     /// The result data or the error explaining why the request failed.
-    pub result: Result<Value, Error>,
+    pub result: Result<Value, RequestError>,
     /// Project revision for a successful request.
     pub revision: u64,
 }
@@ -36,7 +39,7 @@ pub struct Reply {
 /// A command error that can cross a process boundary.
 #[derive(Debug, Serialize, Deserialize, thiserror::Error)]
 #[error("{message}")]
-pub struct Error {
+pub struct RequestError {
     /// Machine-readable error code.
     pub code: String,
     /// What went wrong.
@@ -45,7 +48,7 @@ pub struct Error {
     pub hint: String,
 }
 
-impl Error {
+impl RequestError {
     fn new(code: &str, message: impl Into<String>, hint: &str) -> Self {
         Self {
             code: code.into(),
@@ -55,13 +58,13 @@ impl Error {
     }
 }
 
-impl From<CommandError> for Error {
+impl From<CommandError> for RequestError {
     fn from(error: CommandError) -> Self {
         Self::new(error.code(), error.message(), error.hint())
     }
 }
 
-impl From<anyhow::Error> for Error {
+impl From<anyhow::Error> for RequestError {
     fn from(error: anyhow::Error) -> Self {
         match error.downcast::<CommandError>() {
             Ok(error) => error.into(),

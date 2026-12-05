@@ -22,7 +22,7 @@ tasks:
       including 200 edits from four concurrent clients.
     verify: cargo test -p ff-engine --test ipc
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-cli routing: ff serve, the socket client, the not-running hint, the -p conflict check, absolute file
