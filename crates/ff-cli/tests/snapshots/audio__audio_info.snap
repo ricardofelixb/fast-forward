@@ -7,7 +7,7 @@ info:
     - info
     - recordings/tone-stereo.flac
   env:
-    XDG_RUNTIME_DIR: /tmp/.tmpUiPEcX
+    XDG_RUNTIME_DIR: "."
 ---
 success: true
 exit_code: 0
