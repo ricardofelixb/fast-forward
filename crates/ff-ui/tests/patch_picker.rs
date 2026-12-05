@@ -54,3 +54,34 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
 }
+
+#[test]
+fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
+    let handle = session();
+    let other = handle.clone();
+    execute(&other, "patch new", &["before"]);
+    execute(&other, "patch new", &["picked"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::End);
+    ui.get_by_label(">   picked    project");
+
+    execute(&other, "patch new", &["after"]);
+    execute(&other, "track patch", &["t1", "warm-pad"]);
+    ui.step();
+    ui.get_by_label("    after     project");
+    ui.get_by_label("  * warm-pad  factory");
+
+    execute(&other, "patch remove", &["before"]);
+    ui.step();
+    ui.get_by_label(">   picked    project");
+    execute(&other, "patch rename", &["picked", "renamed"]);
+    ui.step();
+    ui.get_by_label(">   renamed   project");
+    execute(&other, "patch remove", &["renamed"]);
+    ui.step();
+    ui.get_by_label(">   after     project");
+    execute(&other, "patch remove", &["after"]);
+    ui.step();
+    ui.get_by_label(">   keys      factory");
+}
