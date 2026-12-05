@@ -265,6 +265,88 @@ fn alt_drag_snaps_to_the_nearest_beat_at_maximum_zoom() {
 }
 
 #[test]
+fn right_edge_previews_resizing_and_clamps_to_one_bar() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let y = lane_y(&ui, "t1");
+    let from = pos2(bar.right() - 1.0, y);
+    let to = from + vec2(bar.width(), 0.0);
+    let base = handle.status().undo_depth;
+    point(&mut ui, from);
+    assert_eq!(
+        ui.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeHorizontal
+    );
+    begin_drag(&mut ui, from, to);
+    assert!(has_outline(
+        &ui,
+        Palette::default().accent(),
+        bar.left(),
+        bar.right() + bar.width(),
+        y
+    ));
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), Ticks::BAR);
+    assert_eq!(handle.status().undo_depth, base);
+    release(&mut ui, to);
+    assert_eq!(
+        handle.snapshot().clip("c1").unwrap().1.length(),
+        Ticks::try_from(8.0).unwrap()
+    );
+    assert_eq!(handle.status().undo_depth, base + 1);
+
+    let before_start = pos2(bar.left() - bar.width(), y);
+    begin_drag(&mut ui, to, before_start);
+    release(&mut ui, before_start);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), Ticks::BAR);
+    assert_eq!(handle.status().undo_depth, base + 2);
+}
+
+#[test]
+fn shrinking_past_a_note_shows_the_session_refusal() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "8"]);
+    execute(&handle, "note add", &["t1", "C4", "6", "1"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let y = lane_y(&ui, "t1");
+    let from = pos2(bar.right() + bar.width() - 1.0, y);
+    let to = from - vec2(bar.width(), 0.0);
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.get_by_label_contains("clip c1 cannot end at beat 4: note n1 starts at beat 6.");
+    let project = handle.snapshot();
+    let (_, clip) = project.clip("c1").unwrap();
+    assert_eq!(clip.length(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.notes().len(), 1);
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn alt_resizing_the_last_repeat_changes_each_pass_by_one_beat() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let y = lane_y(&ui, "t1");
+    let from = pos2(bar.right() + bar.width() - 1.0, y);
+    let to = from + vec2(2.4 * bar.width() / 4.0, 0.0);
+    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    let project = handle.snapshot();
+    let (_, clip) = project.clip("c1").unwrap();
+    assert_eq!(clip.length(), Ticks::try_from(5.0).unwrap());
+    assert_eq!(clip.end(), Ticks::try_from(10.0).unwrap());
+    assert_eq!(clip.loops(), 2);
+    assert_eq!(handle.status().undo_depth, base + 1);
+}
+
+#[test]
 fn prompt_blocks_double_click_in_a_lane() {
     let handle = session();
     execute(&handle, "track add", &[]);
