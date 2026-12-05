@@ -13,7 +13,7 @@ tasks:
       line under "Checked by tests in crates/ff-core/tests/clip_commands.rs", counting undo steps.
     verify: cargo test -p ff-core --test clip_commands
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       clip list as a query: registry entry, handles() and execute() in crates/ff-engine/src/query.rs, text rows

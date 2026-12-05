@@ -254,6 +254,10 @@ impl Project {
                 start,
                 length,
             } => self.add_clip(&track, start, length)?,
+            Command::ClipRemove { clip } => {
+                self.remove_clips(&clip)?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -420,6 +424,28 @@ impl Project {
         );
         self.next_id.clip = next_clip;
         Ok(Outcome::Clip { clip })
+    }
+
+    fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {
+        let mut remove = BTreeSet::new();
+        for id in ids {
+            self.clip(id)?;
+            if !remove.insert(id) {
+                return Err(CommandError::new(
+                    "duplicate_clip",
+                    format!("duplicate clip ID {id:?}."),
+                    "Pass each clip ID once.",
+                ));
+            }
+        }
+        for track in &mut self.tracks {
+            if track.clips.iter().any(|clip| remove.contains(&clip.id)) {
+                Arc::make_mut(track)
+                    .clips
+                    .retain(|clip| !remove.contains(&clip.id));
+            }
+        }
+        Ok(())
     }
 
     fn add_note(

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Note, Track};
+use super::{Note, Project, Track};
 use crate::{CommandError, Ticks};
 
 /// A non-overlapping window of notes on a track.
@@ -45,6 +45,42 @@ impl Clip {
         } else {
             self.end()
         }
+    }
+}
+
+impl Project {
+    /// Finds a clip and its track by the clip's project-wide ID.
+    ///
+    /// # Errors
+    /// Returns `unknown_clip` with the available clips if the ID does not exist.
+    pub fn clip(&self, id: &str) -> Result<(&Track, &Clip), CommandError> {
+        let clips = || {
+            self.tracks()
+                .iter()
+                .flat_map(|track| track.clips().iter().map(|clip| (track.as_ref(), clip)))
+        };
+        clips().find(|(_, clip)| clip.id == id).ok_or_else(|| {
+            let mut names = clips()
+                .map(|(track, clip)| {
+                    format!(
+                        "{} ({}, beats {} to {})",
+                        clip.id,
+                        track.id(),
+                        clip.start.beats(),
+                        clip.end().beats()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            if names.is_empty() {
+                names.push_str("none");
+            }
+            CommandError::new(
+                "unknown_clip",
+                format!("clip {id:?} does not exist. Clips: {names}."),
+                "Use ff clip list to find clip IDs.",
+            )
+        })
     }
 }
 
