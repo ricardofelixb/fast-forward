@@ -50,7 +50,7 @@ tasks:
       && test -z "$(grep 'uses:' .github/workflows/ci.yml | grep -v -E '@[0-9a-f]{40} # v[0-9]')"
       && test -z "$(grep -E '^\s+- run: (cargo|typos)' .github/workflows/ci.yml)"
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Write AGENTS.md (under 60 lines) with the working rules listed in the spec, and README.md with what Fast
@@ -60,7 +60,7 @@ tasks:
       test -s AGENTS.md && test "$(wc -l < AGENTS.md)" -lt 60 && test -s README.md && test ! -e LICENSE
       && bash tools/check.sh typos
     risk: P3
-    status: failing
+    status: passing
   - id: 7
     description: >
       Prove the gate: run the Verification Script of the spec, which plants thirteen faults one at a time in a
