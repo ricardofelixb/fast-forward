@@ -4,7 +4,10 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
+    TouchPhase, pos2, vec2,
+};
 use egui_kittest::Harness;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, notes_painted, session};
@@ -180,4 +183,34 @@ fn ruler_drags_set_and_enable_the_loop_in_one_undo_step() {
     button(&mut ui, from, PointerButton::Primary, true);
     button(&mut ui, from, PointerButton::Primary, false);
     assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn wheel_pans_and_zooms_without_changing_the_track() {
+    let handle = session();
+    execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
+    let mut ui = frame(&handle);
+    let before = handle.snapshot();
+    let original = notes_painted(&ui).next().unwrap();
+    point(&mut ui, original.left_center());
+    let mut scroll = |delta, modifiers| {
+        ui.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, delta),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers,
+        });
+        ui.step();
+        notes_painted(&ui).next().expect("the note stays in view")
+    };
+    let vertical = scroll(1.0, Modifiers::NONE);
+    assert!((vertical.top() - original.top() - original.height()).abs() < 0.01);
+    let zoomed = scroll(1.0, Modifiers::CTRL);
+    assert!((zoomed.left() - original.left()).abs() < 0.01);
+    assert!(zoomed.width() > original.width());
+    let panned = scroll(-1.0, Modifiers::SHIFT);
+    assert!(panned.left() < zoomed.left());
+    assert!((panned.width() - zoomed.width()).abs() < 0.01);
+    assert_eq!(handle.snapshot(), before);
 }
