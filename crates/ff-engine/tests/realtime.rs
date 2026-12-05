@@ -30,6 +30,7 @@ fn callback_neither_allocates_nor_frees_with_edit_traffic() {
     let (mut engine, mut input) = LiveEngine::new(&base, 48_000);
     let mut midi = input.midi_router();
     let mut out = [0.0; 128];
+    input.click(true);
     input.transport(TransportCommand::Play);
     engine.process(&mut out);
     let _warmup = measure(|| engine.process(&mut out));
