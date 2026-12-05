@@ -2,7 +2,7 @@ story_id: e03s09
 title: Arrange clips with the mouse
 spec: e03s09-timeline-mouse.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
@@ -13,7 +13,7 @@ tasks:
       still only places the cursor.
     verify: cargo test -p ff-ui --test timeline_mouse --test timeline
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: >
       Body drag: a drag state with a preview outline in crates/ff-ui/src/timeline/paint.rs, bar snap and
@@ -22,7 +22,7 @@ tasks:
       cross-track move and the refused drop.
     verify: cargo test -p ff-ui --test timeline_mouse
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Right-edge drag sends one clip length at release with a minimum of one snap step, shows the resize
@@ -30,4 +30,4 @@ tasks:
       gestures. The whole gate passes.
     verify: cargo test -p ff-ui --test timeline_mouse && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

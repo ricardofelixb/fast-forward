@@ -78,6 +78,20 @@ impl Timeline {
                 }
             }
         }
+        if let Some(preview) = self.preview {
+            let block = row(pane, row_height, preview.lane + 1)
+                .intersect(pane)
+                .shrink2(vec2(0.0, 1.0));
+            let span = span_rect(view, block, preview.start.beats(), preview.end);
+            if span.is_positive() {
+                let color = if preview.allowed {
+                    palette.accent
+                } else {
+                    palette.muted
+                };
+                painter.rect_stroke(span, 0, (2.0, color), StrokeKind::Inside);
+            }
+        }
         let head = pane.left() + view.x_of(transport.position);
         if pane.x_range().contains(head) {
             painter.vline(head, pane.y_range(), (1.0, palette.accent));

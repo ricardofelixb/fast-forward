@@ -2,7 +2,7 @@ story_id: e03s05
 title: MIDI takes land in clips
 spec: e03s05-record-into-clips.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
