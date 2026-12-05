@@ -2,8 +2,8 @@
 #![forbid(unsafe_code)]
 
 use allocation_counter::measure;
-use ff_core::{Command, Document, Project};
-use ff_engine::live::LiveEngine;
+use ff_core::{Command, Document, Project, Ticks};
+use ff_engine::live::{EngineInput, LiveEngine};
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
@@ -76,4 +76,57 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
         process(&mut engine, &mut out);
         input.reclaim();
     }
+}
+
+#[test]
+fn callback_neither_allocates_nor_frees_with_audition_traffic() {
+    let mut document = Document::new(Project::new("realtime auditions"));
+    edit(&mut document, "track add", &["one"]);
+    edit(&mut document, "track add", &["two"]);
+    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let audition = |input: &mut EngineInput, patch, beats| {
+        input
+            .audition(
+                patch,
+                "C4".parse().expect("valid pitch"),
+                100,
+                Ticks::try_from(beats).expect("valid length"),
+                None,
+            )
+            .expect("factory patch exists");
+    };
+    let mut out = [0.0; 960];
+    audition(&mut input, "sub-bass", 0.125);
+    for _ in 0..100 {
+        process(&mut engine, &mut out);
+        input.reclaim();
+    }
+    assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
+
+    audition(&mut input, "warm-pad", 1.0);
+    process(&mut engine, &mut out);
+    input.reclaim();
+    audition(&mut input, "lead", 0.125);
+    process(&mut engine, &mut out[..2]);
+    input.reclaim();
+
+    // Fill the return ring while the fade is still running. The old audition
+    // and the one that finishes during these blocks must both survive here.
+    for i in 0..128 {
+        assert!(input.arm(if i % 2 == 0 { "t2" } else { "t1" }));
+    }
+    for _ in 0..100 {
+        process(&mut engine, &mut out);
+    }
+    assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
+    input.reclaim();
+
+    audition(&mut input, "keys", 1.0);
+    process(&mut engine, &mut out);
+    input.reclaim();
+    assert!(out.iter().any(|sample| sample.abs() > 0.01));
+    input.reset(&Project::new("replacement"));
+    process(&mut engine, &mut out);
+    input.reclaim();
+    assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
 }
