@@ -67,5 +67,10 @@ fn playback_from_zero_matches_offline_render() {
     for chunk in buffer.chunks_mut(514) {
         engine.process(chunk);
     }
-    assert!(buffer == offline[..buffer.len()]);
+    assert!(
+        buffer
+            .iter()
+            .zip(&offline)
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    );
 }

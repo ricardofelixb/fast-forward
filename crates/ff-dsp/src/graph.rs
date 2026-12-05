@@ -24,6 +24,7 @@ pub struct CompiledPatch {
     voices: [Voice; POLYPHONY],
     pub(crate) release: usize,
     fade: bool,
+    order: usize,
 }
 
 #[derive(Debug)]
@@ -132,6 +133,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
         stereo: vec![[0.0; 2]; sources.len()],
         release: envelope.unwrap_or_else(|| frames(0.005, rate)),
         fade: envelope.is_none(),
+        order: 0,
     }
 }
 
@@ -182,7 +184,36 @@ fn resolve(cable: &Cable, sources: &BTreeMap<String, usize>) -> Route {
 
 impl CompiledPatch {
     pub(crate) fn start(&mut self, slot: usize, note: NoteOn) {
-        self.voices[slot].start(note, self.release, &self.nodes);
+        self.voices[slot].start(note, self.release, &self.nodes, self.order);
+        self.order += 1;
+    }
+
+    pub(crate) fn trigger(&mut self, note: NoteOn, frame: usize) {
+        let slot = self
+            .voices
+            .iter()
+            .position(|voice| voice.free_at(frame))
+            .unwrap_or_else(|| {
+                self.voices
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, voice)| voice.order())
+                    .expect("a track always has voice slots")
+                    .0
+            });
+        self.start(slot, note);
+    }
+
+    pub(crate) fn release(&mut self, frame: usize) {
+        for voice in &mut self.voices {
+            voice.release(frame, self.release);
+        }
+    }
+
+    pub(crate) fn retime(&mut self, frame: usize, end: impl Fn(f64) -> usize) {
+        for voice in &mut self.voices {
+            voice.retime(frame, self.release, &end);
+        }
     }
 
     pub(crate) fn sample(&mut self, frame: usize) -> Stereo {

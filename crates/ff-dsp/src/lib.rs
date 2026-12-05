@@ -5,6 +5,7 @@ pub mod blocks;
 mod effects;
 mod graph;
 mod measure;
+mod mixer;
 mod render;
 mod voice;
 
@@ -13,6 +14,7 @@ use ff_core::{Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use measure::{Measurement, measure};
+use mixer::LiveSchedule;
 pub use render::{Render, render};
 use voice::NoteOn;
 
@@ -96,6 +98,7 @@ struct TrackMixer {
     gain: f32,
     last_end: Option<f64>,
     auto_end: usize,
+    live: Option<LiveSchedule>,
 }
 
 #[derive(Debug)]
@@ -162,6 +165,7 @@ impl TrackMixer {
             patch,
             last_end,
             auto_end,
+            live: None,
             gain: if track.muted() && !ignore_mute {
                 0.0
             } else {

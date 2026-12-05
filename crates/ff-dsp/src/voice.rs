@@ -21,12 +21,14 @@ pub(crate) struct NoteOn {
     midi: u8,
     velocity: f32,
     seed: u32,
+    pub(crate) end_beat: Option<f64>,
 }
 
 #[derive(Debug)]
 struct Active {
     note: NoteOn,
     free: usize,
+    order: usize,
 }
 
 impl NoteOn {
@@ -41,6 +43,7 @@ impl NoteOn {
             midi: note.pitch().midi(),
             velocity: f32::from(note.vel()) / 127.0,
             seed,
+            end_beat: None,
         }
     }
 }
@@ -54,15 +57,43 @@ impl Voice {
         }
     }
 
-    pub(crate) fn start(&mut self, note: NoteOn, release: usize, nodes: &[Node]) {
+    pub(crate) fn start(&mut self, note: NoteOn, release: usize, nodes: &[Node], order: usize) {
         self.active = Some(Active {
             note,
             free: note.end.saturating_add(release),
+            order,
         });
         self.buffers[0] = note.velocity;
         for (state, node) in self.states.iter_mut().zip(nodes) {
             *state = node.template;
             state.seed(note.seed);
+        }
+    }
+
+    pub(crate) fn free_at(&self, frame: usize) -> bool {
+        self.active
+            .as_ref()
+            .is_none_or(|active| active.free <= frame)
+    }
+
+    pub(crate) fn order(&self) -> Option<usize> {
+        self.active.as_ref().map(|active| active.order)
+    }
+
+    pub(crate) fn retime(&mut self, frame: usize, release: usize, end: impl FnOnce(f64) -> usize) {
+        if let Some(active) = &mut self.active
+            && let Some(beat) = active.note.end_beat
+            && frame <= active.note.end
+        {
+            active.note.end = end(beat).max(frame);
+            active.free = active.note.end.saturating_add(release);
+        }
+    }
+
+    pub(crate) fn release(&mut self, frame: usize, release: usize) {
+        self.retime(frame, release, |_| frame);
+        if let Some(active) = &mut self.active {
+            active.note.end_beat = None;
         }
     }
 

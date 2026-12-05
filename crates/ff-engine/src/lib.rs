@@ -2,9 +2,11 @@
 #![forbid(unsafe_code)]
 
 pub mod ipc;
+pub mod live;
 pub mod query;
 mod query_wav;
 mod session;
+mod transport;
 
 pub use session::{Session, SessionHandle, Status};
 
