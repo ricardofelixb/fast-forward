@@ -12,3 +12,12 @@
 To accept an intentional CLI change, run `INSTA_UPDATE=always cargo nextest run --workspace --locked`. Review the diff and commit the changed snapshots with the output change. The gate never updates snapshots.
 
 After reading the release notes, bypass the three-day dependency cooldown for one crate with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update <crate> --precise <version>`. Review `Cargo.lock` and run the gate.
+
+## Driving `ff`
+
+- Start with `ff commands --json` for the supported commands, parameters, and examples.
+- Read the project with `ff -p song.ffp state --json`. Use `track list --json` or `note list t1 --json` for a narrower view.
+- Use track IDs (`t1`) and project-wide note IDs (`n1`), not names or list positions.
+- Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
+- For many edits, send JSON lines to `ff -p song.ffp batch`. Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Batch saves once if every edit succeeds and leaves the file untouched otherwise.
+- Separate `ff -p` invocations don't share undo history.

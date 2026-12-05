@@ -44,7 +44,7 @@ tasks:
       command cheat sheet. The e01s02 end-to-end test still passes on the generated CLI.
     verify: cargo test -p ff-cli --test notes_to_wav && grep -q 'ff commands --json' AGENTS.md
     risk: P3
-    status: failing
+    status: passing
   - id: 6
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
