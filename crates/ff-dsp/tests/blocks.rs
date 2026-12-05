@@ -3,7 +3,7 @@ use ff_core::{BlockParamType, Patch, block_catalog};
 use ff_dsp::blocks::{BlockDsp, NoteFrame};
 use serde_json::{Value, json};
 
-fn dsp(kind: &str, params: Value) -> BlockDsp {
+fn dsp(kind: &str, params: &Value) -> BlockDsp {
     let patch: Patch = serde_json::from_value(json!({
         "name": "unit", "blocks": [{"id": "unit", "kind": kind, "params": params}], "cables": []
     }))
@@ -24,7 +24,7 @@ fn note(midi: u8, age: usize) -> NoteFrame {
 fn catalog_parameters_are_bound_to_dsp() {
     for spec in block_catalog() {
         // Construction checks that each editable parameter was read by the DSP binding.
-        let node = dsp(spec.name, json!({}));
+        let node = dsp(spec.name, &json!({}));
         for port in spec.inputs {
             assert!(node.input(port).is_some());
         }
@@ -40,7 +40,7 @@ fn catalog_parameters_are_bound_to_dsp() {
 fn filter_energy(mode: &str, hz: f64, midi: u8) -> f64 {
     let mut filter = dsp(
         "filter",
-        json!({"mode": mode, "cutoff": 1000, "keytrack": 1}),
+        &json!({"mode": mode, "cutoff": 1000, "keytrack": 1}),
     );
     let omega = std::f64::consts::TAU * hz / 48_000.0;
     (0..4800)
@@ -63,7 +63,7 @@ fn filter_modes_and_keytrack_move_the_passband() {
 
 #[test]
 fn filter_stays_stable_with_extreme_modulation() {
-    let mut filter = dsp("filter", json!({"cutoff": 20, "resonance": 1}));
+    let mut filter = dsp("filter", &json!({"cutoff": 20, "resonance": 1}));
     for i in 0..48_000 {
         let modulation = if i % 2 == 0 { -1000.0 } else { 1000.0 };
         let output = filter.sample([f64::from(i == 0), modulation, 0.0], note(60, 0));
@@ -76,14 +76,14 @@ fn filter_stays_stable_with_extreme_modulation() {
 
 #[test]
 fn lfo_rate_amp_cv_and_seeded_noise() {
-    let mut lfo = dsp("lfo", json!({"rate": 10}));
+    let mut lfo = dsp("lfo", &json!({"rate": 10}));
     let samples: Vec<_> = (0..4800)
         .map(|i| lfo.sample([0.0; 3], note(60, i)))
         .collect();
     assert!(samples[1200] > 0.99 && samples[3600] < -0.99);
-    let mut amp = dsp("amp", json!({"gain": 2}));
+    let mut amp = dsp("amp", &json!({"gain": 2}));
     assert!((amp.sample([0.5, 0.2, 0.0], note(60, 0)) - 0.2).abs() < f32::EPSILON);
-    let mut a = dsp("noise", json!({}));
+    let mut a = dsp("noise", &json!({}));
     let mut b = a;
     a.seed(3);
     b.seed(3);
@@ -98,7 +98,7 @@ fn oscillator_shapes_produce_distinct_samples() {
     for wave in ["saw", "sine", "triangle", "square"] {
         let mut osc = dsp(
             "osc",
-            json!({"wave": wave, "octave": 1, "semi": -1, "detune": 10}),
+            &json!({"wave": wave, "octave": 1, "semi": -1, "detune": 10}),
         );
         let shape: Vec<_> = (0..512)
             .map(|i| osc.sample([0.0; 3], note(60, i)).to_bits())

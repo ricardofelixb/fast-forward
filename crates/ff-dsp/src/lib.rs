@@ -1,6 +1,7 @@
 //! Sound synthesis and offline rendering for Fast Forward.
 #![forbid(unsafe_code)]
 
+pub mod blocks;
 mod voice;
 
 use ff_core::{Project, Track};

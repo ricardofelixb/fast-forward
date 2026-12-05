@@ -30,7 +30,7 @@ tasks:
       check that every catalog kind and parameter has a DSP implementation.
     verify: cargo test -p ff-dsp --test blocks
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       ff-dsp patch engine: compile(&Patch) into an allocation-free CompiledPatch, dependency ordering, summed

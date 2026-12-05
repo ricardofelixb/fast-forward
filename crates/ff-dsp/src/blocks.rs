@@ -1,0 +1,201 @@
+//! Voice processors used by the patch compiler.
+
+mod amp;
+mod env;
+mod filter;
+mod lfo;
+mod noise;
+mod osc;
+
+use ff_core::{Block, BlockKind, BlockParamType};
+
+use self::{amp::Amp, env::Env, filter::Filter, lfo::Lfo, noise::Noise, osc::Osc};
+
+/// Note context shared by all blocks in a voice.
+#[derive(Clone, Copy, Debug)]
+pub struct NoteFrame {
+    /// MIDI note number.
+    pub midi: u8,
+    /// MIDI velocity normalized to 0–1.
+    pub velocity: f32,
+    /// Samples since note on.
+    pub age: usize,
+    /// Length of the held portion in samples.
+    pub held: usize,
+}
+
+/// One initialized block with its own mutable sample state.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockDsp(Processor);
+
+#[derive(Clone, Copy, Debug)]
+enum Processor {
+    Osc(Osc),
+    Noise(Noise),
+    Filter(Filter),
+    Env(Env),
+    Lfo(Lfo),
+    Amp(Amp),
+}
+
+impl BlockDsp {
+    /// Binds validated settings once, before processing samples.
+    ///
+    /// # Panics
+    /// Panics if the block has invalid settings or the catalog and DSP disagree.
+    pub fn new(block: &Block) -> Self {
+        let specs = block.kind().spec().params;
+        let used = std::cell::Cell::new(0_u64);
+        let settings = |name: &str| {
+            if cfg!(debug_assertions) {
+                let index = specs
+                    .iter()
+                    .position(|param| param.name == name)
+                    .expect("every DSP setting has catalog metadata");
+                used.set(used.get() | (1 << index));
+            }
+            block
+                .value(name)
+                .expect("every DSP setting has an editable default")
+        };
+        let number = |name| {
+            settings(name)
+                .as_f64()
+                .expect("this catalog setting is numeric")
+        };
+        let wave = |name| {
+            Wave::from_name(
+                settings(name)
+                    .as_str()
+                    .expect("this catalog setting is a choice"),
+            )
+        };
+        let processor = match block.kind() {
+            BlockKind::Osc => Processor::Osc(Osc::new(
+                wave("wave"),
+                number("octave") * 12.0 + number("semi") + number("detune") / 100.0,
+                number("level"),
+            )),
+            BlockKind::Noise => Processor::Noise(Noise::new(number("level"))),
+            BlockKind::Filter => Processor::Filter(Filter::new(
+                settings("mode").as_str().expect("mode is a choice"),
+                number("cutoff"),
+                number("resonance"),
+                number("keytrack"),
+            )),
+            BlockKind::Env => Processor::Env(Env::new(
+                number("attack"),
+                number("decay"),
+                number("sustain"),
+                number("release"),
+                number("velocity"),
+            )),
+            BlockKind::Lfo => Processor::Lfo(Lfo::new(wave("shape"), number("rate"))),
+            BlockKind::Amp => Processor::Amp(Amp(number("gain"))),
+        };
+        debug_assert!(
+            specs
+                .iter()
+                .enumerate()
+                .all(|(i, param)| matches!(param.ty, BlockParamType::Modulation)
+                    || (used.get() & (1 << i)) != 0),
+            "unbound parameter on {:?}",
+            block.kind()
+        );
+        Self(processor)
+    }
+
+    /// Resolves an input or modulation port to its index in the sample input array.
+    pub fn input(&self, port: &str) -> Option<usize> {
+        let ports: &[&str] = match self.0 {
+            Processor::Osc(_) => &["pitch", "level"],
+            Processor::Noise(_) => &["level"],
+            Processor::Filter(_) => &["in", "cutoff", "resonance"],
+            Processor::Env(_) => &[],
+            Processor::Lfo(_) => &["rate"],
+            Processor::Amp(_) => &["in", "cv", "gain"],
+        };
+        ports.iter().position(|&name| name == port)
+    }
+
+    /// Initializes deterministic noise state at note on.
+    pub fn seed(&mut self, seed: u32) {
+        if let Processor::Noise(noise) = &mut self.0 {
+            noise.seed(seed);
+        }
+    }
+
+    /// Returns this block's envelope release length, if it is an envelope.
+    pub fn release(&self) -> Option<usize> {
+        match self.0 {
+            Processor::Env(env) => Some(env.release),
+            Processor::Amp(_)
+            | Processor::Filter(_)
+            | Processor::Lfo(_)
+            | Processor::Noise(_)
+            | Processor::Osc(_) => None,
+        }
+    }
+
+    /// Processes one sample. The caller supplies summed audio, CV and modulation inputs.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "voice buffers store f32 audio"
+    )]
+    pub fn sample(&mut self, [a, b, c]: [f64; 3], note: NoteFrame) -> f32 {
+        let sample = match &mut self.0 {
+            Processor::Osc(osc) => osc.sample(note.midi, a, b),
+            Processor::Noise(noise) => noise.sample(a),
+            Processor::Filter(filter) => filter.sample(note.midi, a, b, c),
+            Processor::Env(env) => env.sample(note),
+            Processor::Lfo(lfo) => lfo.sample(a),
+            Processor::Amp(amp) => amp.sample(a, b, c),
+        };
+        sample.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Wave {
+    Saw,
+    Sine,
+    Square,
+    Triangle,
+}
+
+impl Wave {
+    fn from_name(name: &str) -> Self {
+        match name {
+            "saw" => Self::Saw,
+            "sine" => Self::Sine,
+            "square" => Self::Square,
+            "triangle" => Self::Triangle,
+            _ => unreachable!("validated waveform {name}"),
+        }
+    }
+
+    fn sample(self, phase: f64, step: f64) -> f64 {
+        match self {
+            Self::Saw => 2.0 * phase - 1.0 - blep(phase, step),
+            Self::Sine => (std::f64::consts::TAU * phase).sin(),
+            Self::Square => {
+                (if phase < 0.5 { 1.0 } else { -1.0 }) + blep(phase, step)
+                    - blep((phase + 0.5).fract(), step)
+            }
+            Self::Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
+        }
+    }
+}
+
+// Polynomial correction around each discontinuity. Pass step zero for raw LFO shapes.
+fn blep(phase: f64, step: f64) -> f64 {
+    if phase < step {
+        let x = phase / step;
+        x + x - x * x - 1.0
+    } else if phase > 1.0 - step {
+        let x = (phase - 1.0) / step;
+        x * x + x + x + 1.0
+    } else {
+        0.0
+    }
+}
