@@ -1,15 +1,18 @@
-use ff_core::{Project, Ticks};
+use ff_core::{CommandError, Project, Ticks, Track};
 
 use crate::{
     Mixer, SAMPLE_RATE,
     effects::{QUIET, Stereo},
     frames,
+    measure::{self, Measurement},
 };
 
 /// A streaming offline render with fixed or signal-dependent length.
 #[derive(Debug)]
 pub struct Render {
     mixer: Mixer,
+    rate: u32,
+    beat_range: (f64, f64),
     start: usize,
     limit: usize,
     quiet_start: usize,
@@ -35,14 +38,56 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Self {
+        Self::build(project, None, from, to, tail, rate)
+    }
+
+    /// Renders one track with its patch and gain, even when muted.
+    /// Range and tail use the same rules as [`Self::range`].
+    ///
+    /// # Errors
+    /// Returns an error if `track` is not a project track ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn track_range(
+        project: &Project,
+        track: &str,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
+        Ok(Self::build(
+            project,
+            Some(project.track(track)?),
+            from,
+            to,
+            tail,
+            rate,
+        ))
+    }
+
+    fn build(
+        project: &Project,
+        solo: Option<&Track>,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Self {
         assert!(
             matches!(rate, 44_100 | 48_000 | 96_000),
             "unsupported sample rate"
         );
         let seconds_per_beat = 60.0 / project.tempo();
-        let to = to.map(|beat| beat.beats() * seconds_per_beat);
-        let mixer = Mixer::at_rate(project, rate, to);
-        let end = to.or(mixer.last_end);
+        let cutoff = to.map(|beat| beat.beats() * seconds_per_beat);
+        let mixer = Mixer::at_rate(project, rate, cutoff, solo);
+        let end = cutoff.or(mixer.last_end);
+        let first_beat = from.beats();
+        let last_beat = to.map_or_else(
+            || end.map_or(first_beat, |s| (s / seconds_per_beat).max(first_beat)),
+            Ticks::beats,
+        );
         let limit = frames(
             end.map_or(0.1, |end| end + tail.unwrap_or(30.0).max(0.0)),
             rate,
@@ -55,13 +100,26 @@ impl Render {
         Self {
             quiet_start: mixer
                 .auto_end
-                .max(to.map_or(0, |seconds| frames(seconds, rate))),
+                .max(cutoff.map_or(0, |seconds| frames(seconds, rate))),
             mixer,
-            start: frames(from.beats() * seconds_per_beat, rate),
+            rate,
+            beat_range: (first_beat, last_beat),
+            start: frames(first_beat * seconds_per_beat, rate),
             limit,
             quiet: 0,
             required_quiet,
         }
+    }
+
+    /// Returns the start and end beats before any tail or padding.
+    pub fn beat_range(&self) -> (f64, f64) {
+        self.beat_range
+    }
+
+    /// Measures the remaining audio without keeping all the samples in memory.
+    pub fn measure(mut self) -> Measurement {
+        let rate = self.rate;
+        measure::render(&mut self, rate)
     }
 
     /// Maximum number of frames this render can produce.

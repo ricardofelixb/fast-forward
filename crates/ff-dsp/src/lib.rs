@@ -4,6 +4,7 @@
 pub mod blocks;
 mod effects;
 mod graph;
+mod measure;
 mod render;
 mod voice;
 
@@ -11,6 +12,7 @@ use effects::Stereo;
 use ff_core::{Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
+pub use measure::{Measurement, measure};
 pub use render::{Render, render};
 use voice::NoteOn;
 
@@ -29,24 +31,31 @@ pub struct Mixer {
 impl Mixer {
     /// Compiles the note schedule and allocates the voices before processing.
     pub fn new(project: &Project) -> Self {
-        Self::at_rate(project, SAMPLE_RATE, None)
+        Self::at_rate(project, SAMPLE_RATE, None, None)
     }
 
-    fn at_rate(project: &Project, rate: u32, end: Option<f64>) -> Self {
+    fn at_rate(project: &Project, rate: u32, end: Option<f64>, solo: Option<&Track>) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
-        let tracks: Vec<_> = project
-            .tracks()
-            .iter()
-            .map(|track| {
-                TrackMixer::new(
-                    track,
-                    project.patch(track.patch()).ok(),
-                    seconds_per_beat,
-                    rate,
-                    end,
-                )
-            })
-            .collect();
+        let compile = |track: &Track| {
+            TrackMixer::new(
+                track,
+                project.patch(track.patch()).ok(),
+                seconds_per_beat,
+                rate,
+                end,
+                solo.is_some(),
+            )
+        };
+        let tracks: Vec<_> = solo.map_or_else(
+            || {
+                project
+                    .tracks()
+                    .iter()
+                    .map(|track| compile(track))
+                    .collect()
+            },
+            |track| vec![compile(track)],
+        );
         let last_end = tracks
             .iter()
             .filter_map(|track| track.last_end)
@@ -106,6 +115,7 @@ impl TrackMixer {
         seconds_per_beat: f64,
         rate: u32,
         cutoff: Option<f64>,
+        ignore_mute: bool,
     ) -> Self {
         let patch = graph::build(patch, rate);
         let mut slots = [(0, 0); POLYPHONY];
@@ -152,7 +162,7 @@ impl TrackMixer {
             patch,
             last_end,
             auto_end,
-            gain: if track.muted() {
+            gain: if track.muted() && !ignore_mute {
                 0.0
             } else {
                 10.0_f32.powf(track.volume_db() as f32 / 20.0)

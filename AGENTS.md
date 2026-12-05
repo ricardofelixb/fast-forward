@@ -21,3 +21,8 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
 - For many edits, send JSON lines to `ff -p song.ffp batch`. Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Batch saves once if every edit succeeds and leaves the file untouched otherwise.
 - Separate `ff -p` invocations don't share undo history.
+
+### Measuring changes
+
+- Run `ff -p song.ffp measure --json` before and after an edit. Add `--track t1` to measure that track alone, even if muted.
+- A lower `centroid_hz` means a darker sound. Keep `peak_dbfs` below -1 and `clipped_samples` at 0.

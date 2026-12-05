@@ -13,7 +13,7 @@ tasks:
       lines of the spec.
     verify: cargo test -p ff-dsp --test measure
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Render one track alone (after patch and volume, ignoring mute) and share the range and tail handling with
@@ -21,16 +21,16 @@ tasks:
       project and the muted-track rule.
     verify: cargo test -p ff-dsp --test render
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       The measure query command: registry spec, text and JSON output, AGENTS.md section. End-to-end tests in
       crates/ff-cli/tests/measure.rs cover the cutoff, volume, mute, empty-project and registry acceptance lines.
     verify: cargo test -p ff-cli --test measure
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

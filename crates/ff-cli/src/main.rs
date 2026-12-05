@@ -16,6 +16,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::ArgMatches;
 use ff_core::{Command, Document, FileError, Outcome, Project, Ticks};
+use ff_dsp::{Render, SAMPLE_RATE};
 use serde_json::Value;
 
 fn run(matches: &ArgMatches, json: bool) -> Result<()> {
@@ -53,6 +54,19 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
             let document = open()?;
             output::notes(document.project().notes_in(&track, from, to)?, json)
         }
+        Command::Measure {
+            track,
+            from,
+            to,
+            tail,
+        } => measure(
+            open()?.project(),
+            track.as_deref(),
+            from.unwrap_or(Ticks::ZERO),
+            to,
+            tail,
+            json,
+        ),
         Command::Render {
             file,
             from,
@@ -176,6 +190,23 @@ fn render(
     let report = wav::render(project, out, opts)
         .with_context(|| format!("could not render {}", out.display()))?;
     output::rendered(&report, json)
+}
+
+fn measure(
+    project: &Project,
+    track: Option<&str>,
+    from: Ticks,
+    to: Option<Ticks>,
+    tail: Option<f64>,
+    json: bool,
+) -> Result<()> {
+    let render = if let Some(track) = track {
+        Render::track_range(project, track, from, to, tail, SAMPLE_RATE)?
+    } else {
+        Render::range(project, from, to, tail, SAMPLE_RATE)
+    };
+    let range = render.beat_range();
+    output::measured(&render.measure(), track.unwrap_or("mix"), range, json)
 }
 
 fn main() -> ExitCode {

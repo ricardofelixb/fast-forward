@@ -8,6 +8,7 @@ use anyhow::Result;
 use ff_core::{
     Argument, CommandError, Document, Kind, Note, Outcome, ParamSpec, ParamType, Project,
 };
+use ff_dsp::Measurement;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -223,6 +224,61 @@ pub(crate) fn rendered(report: &wav::Report, json: bool) -> Result<()> {
         report.file, report.duration_s, report.rate, report.clipped_samples
     )?;
     Ok(())
+}
+
+pub(crate) fn measured(
+    measurement: &Measurement,
+    scope: &str,
+    (from, to): (f64, f64),
+    json: bool,
+) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        #[derive(Serialize)]
+        struct Report<'a> {
+            scope: &'a str,
+            from: f64,
+            to: f64,
+            #[serde(flatten)]
+            measurement: &'a Measurement,
+        }
+        return write_json(
+            out,
+            &Report {
+                scope,
+                from,
+                to,
+                measurement,
+            },
+        );
+    }
+    if measurement.silent {
+        writeln!(out, "silent")?;
+        return Ok(());
+    }
+    let level = |value: Option<f64>, precision: usize, unit: &str| {
+        value.map_or_else(|| "n/a".into(), |v| format!("{v:.precision$} {unit}"))
+    };
+    let clipped = if measurement.clipped_samples == 0 {
+        "no".into()
+    } else {
+        measurement.clipped_samples.to_string()
+    };
+    rows(
+        out,
+        [
+            [
+                "duration".into(),
+                format!("{:.2} s", measurement.duration_s),
+            ],
+            ["peak".into(), level(measurement.peak_dbfs, 1, "dBFS")],
+            ["rms".into(), level(measurement.rms_dbfs, 1, "dBFS")],
+            ["loudness".into(), level(measurement.lufs, 1, "LUFS")],
+            ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
+            ["clipped".into(), clipped],
+        ]
+        .into_iter(),
+    )
 }
 
 pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {
