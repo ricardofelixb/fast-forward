@@ -252,6 +252,15 @@ const TRACK_KEYS: &[Binding] = &[
     ),
 ];
 
+const TIMELINE_HELP: &[HelpRow] = &[
+    ("Left / Right", "Move bar cursor"),
+    ("Ctrl+= / Ctrl+-", "Zoom at bar cursor"),
+    ("P", "Seek to bar cursor"),
+    ("Lane click", "Point at bar and arm track"),
+    ("Ruler click", "Seek to bar under pointer"),
+    ("Wheel / Ctrl+wheel", "Scroll / zoom time"),
+];
+
 fn bindings() -> impl Iterator<Item = &'static Binding> {
     KEYS.iter().chain(TRACK_KEYS)
 }

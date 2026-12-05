@@ -43,9 +43,10 @@ Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarch
 live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
 track list, with a bar ruler, the song loop, and the playhead. Clip repeats are dimmer than the first pass.
 The list and timeline show eight tracks at a time and scroll together to keep the armed track in view.
-The timeline is read-only and shows time from bar 1 at one character cell per beat. The piano roll below
-shows the armed track's notes. Edits from another `ff` client appear as they land. MIDI notes appear when
-the take or loop pass ends.
+The timeline bar cursor outlines one bar on the armed track. If the bar starts inside a clip, the clip
+is outlined and named above the track list, including its repeat count if looped. The cursor does not
+edit clips, and the view does not follow playback. The piano roll below shows the armed track's notes.
+Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
@@ -63,7 +64,19 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
 Press Tab to cycle through the visible panels: track list, timeline, piano roll, and patch panel.
-The focused panel has an accent outline. When the piano roll is focused, these keys edit notes:
+The focused panel has an accent outline. In the timeline:
+
+| Input | Action |
+| --- | --- |
+| Left / Right | Move the bar cursor back or forward and scroll it into view |
+| Up / Down or K / J | Arm the previous or next track without changing the bar |
+| Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
+| P | Seek to the bar cursor |
+| Click a lane | Focus the timeline, arm the track, and point at the clicked bar |
+| Click the ruler | Seek to the start of the clicked bar |
+| Wheel / Ctrl+wheel | Scroll time or zoom around the pointer |
+
+When the piano roll is focused, these keys edit notes:
 
 | Keys | Action |
 | --- | --- |

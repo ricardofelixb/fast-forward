@@ -110,7 +110,11 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Scroll / zoom time",
         "Copy factory patch and edit / cancel",
     ] {
-        assert!(ui.get_by_label(label).rect().bottom() < bottom);
+        let row = ui.get_by_label(label).rect();
+        assert!(
+            row.bottom() < bottom,
+            "{label}: {row:?} outside Keys bottom {bottom}"
+        );
     }
     ui.hover_at(first.center());
     let down = || Event::MouseWheel {
