@@ -59,7 +59,7 @@ fn timeline_delete_and_backspace_remove_only_clips() {
     press(&mut ui, Key::Enter, Modifiers::NONE);
     assert_eq!(
         handle.snapshot().clip("c1").unwrap().1.start(),
-        Ticks::BAR.times(2)
+        Ticks::try_from(8.0).unwrap()
     );
     ui.get_by_label("bar 3  c1");
 
