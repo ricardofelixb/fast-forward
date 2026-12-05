@@ -265,6 +265,10 @@ impl Project {
             Command::ClipCopy { clip, start, track } => {
                 self.copy_clip(&clip, start, track.as_deref())?
             }
+            Command::ClipLength { clip, length } => {
+                self.resize_clip(&clip, length)?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -481,6 +485,31 @@ impl Project {
             .insert(slot, copy);
         self.next_id = ids;
         Ok(Outcome::Clip { clip: id })
+    }
+
+    fn resize_clip(&mut self, id: &str, length: Ticks) -> Result<(), CommandError> {
+        let (track, index) = self.clip_index(id)?;
+        let track = &mut self.tracks[track];
+        let clip = &track.clips[index];
+        let end = clip.start.plus(length);
+        track.clip_slot(id, clip.start, end, Some(index))?;
+        if let Some(note) = clip.notes.last().filter(|note| note.start >= end) {
+            let end = end.beats();
+            return Err(CommandError::new(
+                "clip_too_short",
+                format!(
+                    "clip {id} cannot end at beat {end}: note {} starts at beat {}.",
+                    note.id,
+                    note.start.beats()
+                ),
+                format!(
+                    "Move or remove the notes from beat {end} on first, e.g. ff note clear {} --from {end}.",
+                    track.id
+                ),
+            ));
+        }
+        Arc::make_mut(track).clips[index].length = length;
+        Ok(())
     }
 
     fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {

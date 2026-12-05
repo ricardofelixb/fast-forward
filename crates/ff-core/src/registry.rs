@@ -361,6 +361,10 @@ commands! {
         start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
         track: Option<String> => CLIP_TRACK,
     } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "ff clip copy c1 16";
+    ClipLength {
+        clip: String => CLIP,
+        length: Ticks => param("length", Beats, true, None, Positional, "New length in beats"),
+    } => "clip length", Edit, "Set a clip's length", "ff clip length c1 8";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -585,6 +589,7 @@ impl Command {
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
                 check_timing(Some(*start), None)
             }
+            Self::ClipLength { length, .. } => check_timing(None, Some(*length)),
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),

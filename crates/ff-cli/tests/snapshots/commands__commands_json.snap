@@ -873,6 +873,39 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff clip length c1 8",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip length",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New length in beats",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Set a clip's length",
+      "undoable": true
+    },
+    {
       "example": "ff launcher install",
       "group": "launcher",
       "kind": "session",

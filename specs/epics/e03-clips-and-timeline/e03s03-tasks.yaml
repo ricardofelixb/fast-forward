@@ -20,7 +20,7 @@ tasks:
       the cut note.
     verify: cargo test -p ff-core --test clip_arrange
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       New crates/ff-engine/tests/live_clips.rs: move, move to another track and lengthen while the live engine

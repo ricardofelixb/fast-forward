@@ -19,6 +19,7 @@ Commands:
   remove  Remove clips and their notes by ID
   move    Move a clip and its notes
   copy    Copy a clip and its notes with new IDs
+  length  Set a clip's length
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -31,5 +32,6 @@ Examples:
   ff clip remove c1
   ff clip move c2 32 --track t2
   ff clip copy c1 16
+  ff clip length c1 8
 
 ----- stderr -----
