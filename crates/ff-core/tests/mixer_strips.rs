@@ -70,8 +70,9 @@ fn solo_overrides_mute_and_a_batch_is_one_undo_step() {
     let depths = doc.history_depths();
     doc.execute_batch(
         ["t1", "t2"]
+            .into_iter()
             .map(|id| Command::parse_text("track solo", &[id]).unwrap())
-            .to_vec(),
+            .collect(),
     )
     .unwrap();
     assert_eq!(audible(&doc), [true, true]);
