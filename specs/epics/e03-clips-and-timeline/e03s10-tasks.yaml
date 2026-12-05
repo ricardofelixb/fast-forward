@@ -31,7 +31,7 @@ tasks:
       first where their notes would otherwise fall into several.
     verify: cargo test -p ff-ui
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md says the roll edits the clip under the timeline's cursor. Screenshot checked by hand.

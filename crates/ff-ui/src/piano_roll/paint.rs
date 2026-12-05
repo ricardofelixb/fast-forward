@@ -71,7 +71,7 @@ pub(super) fn draw(
         let selected = editor.selected.contains(note.id());
         let local = match preview {
             Some(Preview::Notes(change)) if selected => change
-                .rect(view, note)
+                .rect(view, note, editor.range.start)
                 .unwrap_or_else(|| view.note_rect(note)),
             _ => view.note_rect(note),
         };
@@ -103,8 +103,9 @@ pub(super) fn draw(
             StrokeKind::Inside,
         );
     }
+    let (beat, pitch) = editor.cursor;
     let cursor = view
-        .rect(editor.cursor.0, view.step(), editor.cursor.1)
+        .rect(beat, view.step().min(editor.range.end - beat), pitch)
         .translate(shift);
     if cursor.intersects(grid) {
         painter.rect_stroke(cursor, 0, (1.0, palette.accent), StrokeKind::Inside);

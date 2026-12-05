@@ -122,7 +122,9 @@ impl Editor {
         let step = self.view.step();
         match action {
             KeyAction::Cursor(x, y) => {
-                self.cursor.0 = (self.cursor.0 + f64::from(x) * step).max(0.0);
+                let last_cell = self.view.cell_start(self.last_start(), true);
+                let next = self.cursor.0 + f64::from(x) * step;
+                self.cursor.0 = self.bound_cursor(next.min(last_cell.max(self.cursor.0)));
                 self.cursor.1 = midi(i16::from(self.cursor.1) + y);
                 self.reveal();
             }
@@ -179,6 +181,15 @@ impl Editor {
         Ok(None)
     }
 
+    fn last_start(&self) -> f64 {
+        // Note commands round to ticks, so a beat just below the end is not enough.
+        (self.range.end - Ticks::ONE.beats()).max(self.range.start)
+    }
+
+    fn bound_cursor(&self, beat: f64) -> f64 {
+        beat.clamp(self.range.start, self.last_start())
+    }
+
     fn add(&self, track: &str) -> Result<Edit, ValueError> {
         Ok(Command::NoteAdd {
             track: track.into(),
@@ -219,7 +230,7 @@ impl Editor {
                 Change::Move(beats, semitones) => {
                     let target = Ticks::try_from(note.start().beats() + beats)?;
                     let new_pitch = i16::from(note.pitch().midi()) + semitones;
-                    if target < Ticks::ZERO || !(0..=127).contains(&new_pitch) {
+                    if target.beats() < self.range.start || !(0..=127).contains(&new_pitch) {
                         return Ok(None);
                     }
                     if target != note.start() {
@@ -316,7 +327,7 @@ impl Drag {
 }
 
 impl Change {
-    pub(super) fn rect(self, view: View, note: &Note) -> Option<Rect> {
+    pub(super) fn rect(self, view: View, note: &Note, min_start: f64) -> Option<Rect> {
         let (start, length, pitch) = (
             note.start().beats(),
             note.length().beats(),
@@ -326,7 +337,7 @@ impl Change {
             Self::Move(beats, semitones) => {
                 let pitch = i16::from(pitch) + semitones;
                 let start = Ticks::try_from(start + beats).ok()?;
-                (start >= Ticks::ZERO && (0..=127).contains(&pitch))
+                (start.beats() >= min_start && (0..=127).contains(&pitch))
                     .then(|| view.rect(start.beats(), length, midi(pitch)))
             }
             Self::Resize(beats) => {
@@ -344,7 +355,7 @@ impl Editor {
         if let Preview::Notes(change) = preview
             && !self
                 .selection(notes)
-                .all(|note| change.rect(self.view, note).is_some())
+                .all(|note| change.rect(self.view, note, self.range.start).is_some())
         {
             return None;
         }
@@ -425,12 +436,16 @@ impl Editor {
                     .into(),
                 ));
             }
-            self.cursor = (self.view.cell_start(beat, snap), self.view.pitch_at(pos.y));
+            self.cursor = (
+                self.bound_cursor(self.view.cell_start(beat, snap)),
+                self.view.pitch_at(pos.y),
+            );
             if let Some(hit) = self.view.hit(pos, notes) {
                 self.select(&notes[hit.index], modifiers.shift);
             } else {
                 self.selected.clear();
-                if response.double_clicked_by(PointerButton::Primary) {
+                if self.range.contains(&beat) && response.double_clicked_by(PointerButton::Primary)
+                {
                     return Ok(Some(self.add(track)?));
                 }
             }
