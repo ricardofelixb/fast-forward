@@ -48,7 +48,15 @@ fn invalid_edits_leave_the_document_unchanged() {
     ] {
         let mut args = json!({"track":"t1","pitch":60,"start":0,"length":1});
         args[field] = value;
-        let cmd = serde_json::from_value(json!({"cmd":"note add", "args": args})).unwrap();
+        let cmd = Command::NoteAdd {
+            track: args["track"].as_str().unwrap().into(),
+            pitch: "C4".parse().unwrap(),
+            start: serde_json::from_value(args["start"].clone()).unwrap(),
+            length: serde_json::from_value(args["length"].clone()).unwrap(),
+            vel: args["vel"]
+                .as_u64()
+                .map_or(100, |vel| u8::try_from(vel).unwrap()),
+        };
         let error = doc.execute(cmd).unwrap_err();
         assert_eq!(error.code(), code);
         assert_ne!(error.hint(), "");

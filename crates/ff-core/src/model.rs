@@ -1,20 +1,22 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Pitch, Ticks};
 
-mod command;
+mod document;
 mod file;
-pub use command::{Command, CommandError, Document, Outcome};
+pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
 
 /// A song and its tracks in creation order.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     name: String,
     tempo: f64,
     #[serde(rename = "loop")]
     loop_region: LoopRegion,
-    tracks: Vec<Track>,
+    tracks: Vec<Arc<Track>>,
     next_id: NextId,
 }
 
@@ -50,20 +52,21 @@ impl Project {
     }
 
     /// Returns tracks in creation order.
-    pub fn tracks(&self) -> &[Track] {
+    pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct NextId {
     track: u64,
     note: u64,
 }
 
 /// The playback loop, disabled by default.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopRegion {
+    #[serde(rename = "on", alias = "enabled")]
     enabled: bool,
     start: Ticks,
     end: Ticks,
@@ -87,7 +90,7 @@ impl LoopRegion {
 }
 
 /// A named sequence of notes with volume and mute controls.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     id: String,
     name: String,
@@ -124,7 +127,7 @@ impl Track {
 }
 
 /// A pitched event on a track.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     id: String,
     pitch: Pitch,
@@ -134,6 +137,10 @@ pub struct Note {
 }
 
 impl Note {
+    fn starts_in(&self, from: Option<Ticks>, to: Option<Ticks>) -> bool {
+        from.is_none_or(|start| self.start >= start) && to.is_none_or(|end| self.start < end)
+    }
+
     fn order(&self, other: &Self) -> std::cmp::Ordering {
         (self.start, self.pitch, &self.id).cmp(&(other.start, other.pitch, &other.id))
     }

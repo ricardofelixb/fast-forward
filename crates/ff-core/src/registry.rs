@@ -1,0 +1,622 @@
+#![warn(clippy::wildcard_enum_match_arm)]
+
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+
+use crate::{CommandError, Pitch, Ticks};
+
+/// Whether a command changes project data, acts on a session, or reads data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// A project change that can be undone.
+    Edit,
+    /// An action on files or the running session.
+    Session,
+    /// A read-only request.
+    Query,
+}
+
+/// The inputs and documentation for one command.
+#[derive(Debug)]
+pub struct CommandSpec {
+    /// Full command name, including its group when present.
+    pub name: &'static str,
+    /// The command's effect.
+    pub kind: Kind,
+    /// A short description.
+    pub summary: &'static str,
+    /// Parameters in positional order, followed by named flags.
+    pub params: &'static [ParamSpec],
+    /// A working shell example.
+    pub example: &'static str,
+}
+
+impl CommandSpec {
+    /// Returns the group and leaf name. Ungrouped commands have an empty group.
+    pub fn parts(&self) -> (&'static str, &'static str) {
+        self.name.split_once(' ').unwrap_or(("", self.name))
+    }
+}
+
+/// The syntax and validation for one parameter.
+#[derive(Debug)]
+pub struct ParamSpec {
+    /// Argument key in the wire format.
+    pub name: &'static str,
+    /// The value type and any bounds.
+    pub ty: ParamType,
+    /// Whether the caller must supply this value.
+    pub required: bool,
+    /// The default as text, if any.
+    pub default: Option<&'static str>,
+    /// What the parameter controls.
+    pub help: &'static str,
+    /// How text clients pass the value.
+    pub argument: Argument,
+}
+
+/// The placement of a parameter in a text command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Argument {
+    /// One positional value.
+    Positional,
+    /// A named flag, with a metavar for its value.
+    Flag(&'static str),
+    /// All remaining positional values; an array on the wire.
+    Rest,
+}
+
+/// Scalar values understood by the registry.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ParamType {
+    /// A track identifier such as t1.
+    TrackId,
+    /// A project-wide note identifier such as n1.
+    NoteId,
+    /// A note name or MIDI pitch.
+    Pitch,
+    /// A decimal count of quarter notes.
+    Beats,
+    /// A finite decimal with inclusive bounds and a unit.
+    Float {
+        /// Lower bound.
+        min: f64,
+        /// Upper bound, if any.
+        max: Option<f64>,
+        /// Display unit.
+        unit: &'static str,
+    },
+    /// A whole number with inclusive bounds.
+    Integer {
+        /// Lower bound.
+        min: i64,
+        /// Upper bound.
+        max: i64,
+    },
+    /// An on/off switch.
+    OnOff,
+    /// Free text.
+    Text,
+    /// One of the given strings.
+    OneOf {
+        /// Accepted strings.
+        values: &'static [&'static str],
+    },
+    /// A file path.
+    FilePath,
+}
+
+macro_rules! commands {
+    ($($variant:ident $({$($field:ident: $ty:ty => $param:expr),+ $(,)?})?
+        => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
+        /// An operation described by the registry.
+        #[derive(Debug, PartialEq, Serialize)]
+        #[serde(tag = "cmd", content = "args")]
+        pub enum Command {
+            $(#[doc = $summary] #[serde(rename = $name)] $variant $({
+                $(#[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty),+
+            })?),*
+        }
+        enum Slot { $($variant),* }
+        static SPECS: &[CommandSpec] = &[$(CommandSpec {
+            name: $name, kind: Kind::$kind, summary: $summary, example: $example,
+            params: &[$($($param),+)?],
+        }),*];
+
+        impl Command {
+            /// Returns this operation's unique registry entry.
+            pub fn spec(&self) -> &'static CommandSpec {
+                &SPECS[match self { $(Self::$variant { .. } => Slot::$variant),* } as usize]
+            }
+        }
+
+        fn build(spec: &CommandSpec, mut args: Map<String, Value>) -> Result<Command, CommandError> {
+            let cmd = match spec.name {
+                $($name => Command::$variant $({$($field: field(&mut args, stringify!($field))?),+})?,)*
+                _ => return Err(unknown_command(spec.name)),
+            };
+            Ok(cmd)
+        }
+    };
+}
+
+const fn param(
+    name: &'static str,
+    ty: ParamType,
+    required: bool,
+    default: Option<&'static str>,
+    argument: Argument,
+    help: &'static str,
+) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty,
+        required,
+        default,
+        help,
+        argument,
+    }
+}
+
+use Argument::{Flag, Positional, Rest};
+use ParamType::{Beats, Float, Integer, NoteId, OnOff, Text, TrackId};
+
+pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
+pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
+pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
+const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const NOTE: ParamSpec = param("note", NoteId, true, None, Positional, "Note ID");
+const FROM: ParamSpec = param(
+    "from",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "Include notes starting at this beat or later",
+);
+const TO: ParamSpec = param(
+    "to",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "Exclude notes starting at this beat or later",
+);
+const VELOCITY_TYPE: ParamType = Integer {
+    min: *VELOCITY.start() as i64,
+    max: *VELOCITY.end() as i64,
+};
+
+commands! {
+    TrackAdd { name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID") }
+        => "track add", Edit, "Add a track", "ff track add lead";
+    NoteAdd {
+        track: String => TRACK,
+        pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
+        start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
+        length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
+        vel: u8 => param("vel", VELOCITY_TYPE, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
+    } => "note add", Edit, "Add a note", "ff note add t1 C4 0 1 --vel 90";
+    TempoSet { bpm: f64 => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, true, None, Positional, "Beats per minute") }
+        => "tempo set", Edit, "Set the tempo", "ff tempo set 100";
+    LoopSet {
+        start: Ticks => param("start", Beats, true, None, Positional, "First beat of the loop"),
+        end: Ticks => param("end", Beats, true, None, Positional, "End beat, after start"),
+    } => "loop set", Edit, "Set the loop range", "ff loop set 0 4";
+    LoopOn => "loop on", Edit, "Enable looping", "ff loop on";
+    LoopOff => "loop off", Edit, "Disable looping", "ff loop off";
+    TrackRemove { track: String => TRACK }
+        => "track remove", Edit, "Remove a track and its notes", "ff track remove t1";
+    TrackRename {
+        track: String => TRACK,
+        name: String => param("name", Text, true, None, Positional, "New track name"),
+    } => "track rename", Edit, "Rename a track", "ff track rename t1 bass";
+    TrackVolume {
+        track: String => TRACK,
+        db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Track gain in decibels"),
+    } => "track volume", Edit, "Set track volume", "ff track volume t1 -6";
+    TrackMute {
+        track: String => TRACK,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "track mute", Edit, "Set or toggle track mute", "ff track mute t1";
+    NoteSet {
+        note: String => NOTE,
+        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
+        start: Option<Ticks> => param("start", Beats, false, None, Flag("B"), "New start in beats"),
+        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "New length in beats"),
+        vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "New MIDI velocity"),
+    } => "note set", Edit, "Change at least one note property", "ff note set n1 --length 0.5";
+    NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
+        => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
+    NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
+        => "note clear", Edit, "Clear notes from a track", "ff note clear t1 --from 0 --to 4";
+    TrackList => "track list", Query, "List tracks", "ff track list";
+    NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
+        => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
+    State => "state", Query, "Show the project", "ff state";
+    Commands => "commands", Query, "List commands and their parameters", "ff commands";
+    Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
+    ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
+        => "project new", Session, "Create a project", "ff project new fresh.ffp";
+    Render {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
+        tail: Option<f64> => param("tail", Float { min: 0.0, max: None, unit: "seconds" }, false, None, Flag("SECONDS"), "Override the automatic release tail"),
+    } => "render", Session, "Render a stereo WAV", "ff render out.wav";
+}
+
+/// Lists all commands and their documentation.
+pub fn registry() -> &'static [CommandSpec] {
+    SPECS
+}
+
+fn unknown_command(name: &str) -> CommandError {
+    CommandError::new(
+        "unknown_command",
+        format!("unknown command {name:?}."),
+        "Use ff commands to list commands.",
+    )
+}
+
+fn lookup(name: &str) -> Result<&'static CommandSpec, CommandError> {
+    registry()
+        .iter()
+        .find(|spec| spec.name == name)
+        .ok_or_else(|| unknown_command(name))
+}
+
+fn field<T: DeserializeOwned>(
+    args: &mut Map<String, Value>,
+    name: &str,
+) -> Result<T, CommandError> {
+    serde_json::from_value(args.remove(name).unwrap_or(Value::Null)).map_err(|error| {
+        CommandError::new(
+            "invalid_argument",
+            format!("invalid {name}: {error}"),
+            "Use ff commands to check the parameter type.",
+        )
+    })
+}
+
+impl Command {
+    /// Parses positional values and `--flag value` arguments after the command name.
+    ///
+    /// # Errors
+    /// Returns the same argument errors as [`Self::parse_wire`].
+    pub fn parse_text(name: &str, args: &[&str]) -> Result<Self, CommandError> {
+        let spec = lookup(name)?;
+        let mut positionals = spec.params.iter().filter(|p| p.argument == Positional);
+        let rest = spec.params.iter().find(|p| p.argument == Rest);
+        let mut remaining = Vec::new();
+        let mut tokens = args.iter().copied();
+        let mut values = Map::new();
+        let mut flags = true;
+        while let Some(token) = tokens.next() {
+            if flags && token == "--" {
+                flags = false;
+            } else if let Some(flag) = flags.then(|| token.strip_prefix("--")).flatten() {
+                let (key, inline) = flag
+                    .split_once('=')
+                    .map_or((flag, None), |(key, val)| (key, Some(val)));
+                let param = spec
+                    .params
+                    .iter()
+                    .find(|p| p.name == key && matches!(p.argument, Flag(_)))
+                    .ok_or_else(|| spec.arg_error(&format!("unknown flag --{key}")))?;
+                let value = inline
+                    .or_else(|| tokens.next())
+                    .ok_or_else(|| spec.arg_error(&format!("missing value for --{key}")))?;
+                if values
+                    .insert(param.name.into(), Value::from(value))
+                    .is_some()
+                {
+                    return Err(spec.arg_error(&format!("duplicate flag --{key}")));
+                }
+            } else if let Some(param) = positionals.next() {
+                values.insert(param.name.into(), Value::from(token));
+            } else if rest.is_some() {
+                remaining.push(Value::from(token));
+            } else {
+                return Err(spec.arg_error(&format!("unexpected argument {token:?}")));
+            }
+        }
+        if let Some(param) = rest
+            && !remaining.is_empty()
+        {
+            values.insert(param.name.into(), Value::Array(remaining));
+        }
+        spec.parse_args(values)
+    }
+
+    /// Parses a JSON object with `cmd` and optional `args` keys.
+    ///
+    /// # Errors
+    /// Returns a command or argument error for invalid input.
+    pub fn parse_wire(value: Value) -> Result<Self, CommandError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            cmd: String,
+            #[serde(default)]
+            args: Map<String, Value>,
+        }
+        let wire: Wire = serde_json::from_value(value).map_err(|error| {
+            CommandError::new(
+                "invalid_command",
+                format!("invalid command: {error}"),
+                "Pass a JSON object with cmd and args keys.",
+            )
+        })?;
+        lookup(&wire.cmd)?.parse_args(wire.args)
+    }
+}
+
+impl Command {
+    pub(crate) fn validate(&self) -> Result<(), CommandError> {
+        match self {
+            Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
+            Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::NoteAdd {
+                start, length, vel, ..
+            } => check_note(Some(*start), Some(*length), Some(*vel)),
+            Self::NoteSet {
+                pitch,
+                start,
+                length,
+                vel,
+                ..
+            } => {
+                if pitch.is_none() && start.is_none() && length.is_none() && vel.is_none() {
+                    return Err(self
+                        .spec()
+                        .arg_error("pass at least one of --pitch, --start, --length or --vel"));
+                }
+                check_note(*start, *length, *vel)
+            }
+            Self::NoteRemove { note } if note.is_empty() => {
+                Err(self.spec().arg_error("pass at least one note ID"))
+            }
+            Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
+                .spec()
+                .arg_error("end must be after start, and start must not be negative")),
+            Self::NoteClear { from, to, .. } | Self::NoteList { from, to, .. } => {
+                check_range(*from, *to)
+            }
+            Self::TrackAdd { .. }
+            | Self::TrackRemove { .. }
+            | Self::TrackRename { .. }
+            | Self::TrackMute { .. }
+            | Self::LoopOn
+            | Self::LoopOff
+            | Self::LoopSet { .. }
+            | Self::TrackVolume { .. }
+            | Self::TempoSet { .. }
+            | Self::NoteRemove { .. }
+            | Self::TrackList
+            | Self::State
+            | Self::Commands
+            | Self::Batch
+            | Self::ProjectNew { .. }
+            | Self::Render { .. } => Ok(()),
+        }
+    }
+}
+
+pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {
+    let start = from.unwrap_or(Ticks::ZERO);
+    if start < Ticks::ZERO || to.is_some_and(|end| end <= start) {
+        return Err(CommandError::new(
+            "invalid_range",
+            "to must be after from, and from must not be negative.",
+            "Pass a nonnegative beat range.",
+        ));
+    }
+    Ok(())
+}
+
+fn check_note(
+    start: Option<Ticks>,
+    length: Option<Ticks>,
+    vel: Option<u8>,
+) -> Result<(), CommandError> {
+    if start.is_some_and(|n| n < Ticks::ZERO) {
+        return Err(CommandError::new(
+            "invalid_start",
+            "start must not be negative.",
+            "Pass a start at beat zero or later.",
+        ));
+    }
+    if length.is_some_and(|n| n <= Ticks::ZERO) {
+        return Err(CommandError::new(
+            "invalid_length",
+            "length must be positive.",
+            "Pass a length of at least one tick.",
+        ));
+    }
+    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
+        return Err(velocity_error());
+    }
+    Ok(())
+}
+
+fn tempo_error() -> CommandError {
+    CommandError::new(
+        "invalid_tempo",
+        "tempo must be from 20 to 400 BPM.",
+        "Pass a BPM in that range.",
+    )
+}
+
+fn volume_error() -> CommandError {
+    CommandError::new(
+        "invalid_volume",
+        "volume must be between -60 and 6 dB",
+        "Pass a gain in that range.",
+    )
+}
+
+fn velocity_error() -> CommandError {
+    CommandError::new(
+        "invalid_velocity",
+        "velocity must be from 1 to 127.",
+        "Pass --vel with a value in that range.",
+    )
+}
+
+impl<'de> Deserialize<'de> for Command {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::parse_wire(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+impl CommandSpec {
+    /// Parses named arguments from an adapter such as the CLI.
+    ///
+    /// # Errors
+    /// Returns a parameter error when an argument does not match the spec.
+    pub fn parse_args(&self, mut args: Map<String, Value>) -> Result<Command, CommandError> {
+        let mut values = Map::new();
+        for param in self.params {
+            let input = args
+                .remove(param.name)
+                .filter(|v| !v.is_null())
+                .or_else(|| param.default.map(Value::from));
+            if let Some(input) = input {
+                values.insert(param.name.into(), param.parse(input)?);
+            } else if param.required {
+                return Err(self.arg_error(&format!("missing {}", param.name)));
+            }
+        }
+        if let Some(key) = args.keys().next() {
+            return Err(self.arg_error(&format!("unknown argument {key:?}")));
+        }
+        let cmd = build(self, values)?;
+        cmd.validate()?;
+        Ok(cmd)
+    }
+
+    fn arg_error(&self, message: &str) -> CommandError {
+        CommandError::new(
+            "invalid_argument",
+            format!("{}: {message}.", self.name),
+            "Use ff commands to check the arguments.",
+        )
+    }
+}
+
+impl ParamSpec {
+    fn parse(&self, input: Value) -> Result<Value, CommandError> {
+        if self.argument == Rest {
+            if let Value::Array(items) = input
+                && (!items.is_empty() || !self.required)
+            {
+                return items.into_iter().map(|item| self.scalar(item)).collect();
+            }
+            return Err(self.invalid("expected a nonempty list"));
+        }
+        self.scalar(input)
+    }
+
+    fn scalar(&self, input: Value) -> Result<Value, CommandError> {
+        let text = match &input {
+            Value::String(text) => text.as_str(),
+            Value::Number(_)
+                if matches!(
+                    self.ty,
+                    ParamType::Pitch | Beats | Float { .. } | Integer { .. }
+                ) =>
+            {
+                return self.scalar(Value::String(input.to_string()));
+            }
+            Value::Bool(_) if matches!(self.ty, OnOff) => return Ok(input),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => {
+                return Err(self.invalid("unexpected value type"));
+            }
+        };
+        match self.ty {
+            TrackId | NoteId => {
+                let prefix = if matches!(self.ty, TrackId) { 't' } else { 'n' };
+                if text.strip_prefix(prefix).is_some_and(|id| {
+                    !id.starts_with('0')
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                        && id.parse::<u64>().is_ok()
+                }) {
+                    Ok(input)
+                } else {
+                    Err(self.invalid(&format!("expected an ID such as {prefix}1")))
+                }
+            }
+            ParamType::Pitch => text
+                .parse::<Pitch>()
+                .map(|pitch| Value::from(pitch.midi()))
+                .map_err(|error| {
+                    CommandError::new(
+                        "invalid_pitch",
+                        format!("invalid pitch {text:?}: {error}"),
+                        "Pass a note name or MIDI pitch.",
+                    )
+                }),
+            Beats => {
+                let time = text
+                    .parse::<Ticks>()
+                    .map_err(|error| self.invalid(&error.to_string()))?;
+                Ok(Value::from(time.beats()))
+            }
+            Float { min, max, unit } => text
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite() && *n >= min && max.is_none_or(|limit| *n <= limit))
+                .map(Value::from)
+                .ok_or_else(|| {
+                    self.invalid(&max.map_or_else(
+                        || format!("expected at least {min} {unit}"),
+                        |max| format!("must be between {min} and {max} {unit}"),
+                    ))
+                }),
+            Integer { min, max } => text
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (min..=max).contains(n))
+                .map(Value::from)
+                .ok_or_else(|| self.invalid(&format!("expected an integer from {min} to {max}"))),
+            OnOff => match text {
+                "on" => Ok(Value::Bool(true)),
+                "off" => Ok(Value::Bool(false)),
+                _ => Err(self.invalid("expected on or off")),
+            },
+            ParamType::OneOf { values } if !values.contains(&text) => {
+                Err(self.invalid(&format!("expected one of {}", values.join(", "))))
+            }
+            ParamType::OneOf { .. } | Text | ParamType::FilePath => Ok(input),
+        }
+    }
+
+    fn invalid(&self, detail: &str) -> CommandError {
+        let (code, message, hint) = match self.name {
+            "db" => return volume_error(),
+            "bpm" => return tempo_error(),
+            "start" if matches!(self.ty, Beats) => (
+                "invalid_start",
+                format!("invalid start: {detail}."),
+                "Pass a start at beat zero or later.",
+            ),
+            "length" => (
+                "invalid_length",
+                format!("invalid length: {detail}."),
+                "Pass a length of at least one tick.",
+            ),
+            "vel" => return velocity_error(),
+            _ => (
+                "invalid_argument",
+                format!("invalid {}: {detail}.", self.name),
+                "Use ff commands to check the parameter type.",
+            ),
+        };
+        CommandError::new(code, message, hint)
+    }
+}

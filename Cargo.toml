@@ -15,7 +15,7 @@ ff-core = { version = "0.1", path = "crates/ff-core" }
 ff-dsp = { version = "0.1", path = "crates/ff-dsp" }
 hound = "3.5"
 insta-cmd = "0.7"
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 tempfile = "3.27"
 thiserror = "2.0"

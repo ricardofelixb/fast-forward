@@ -1,0 +1,422 @@
+#![warn(clippy::wildcard_enum_match_arm)]
+
+use std::{collections::BTreeSet, mem, sync::Arc};
+
+use serde::Serialize;
+
+use super::{Note, Project, Track};
+use crate::{Command, Pitch, Ticks, registry::check_range};
+
+/// The result of a successful edit.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Outcome {
+    /// A track was created.
+    Track {
+        /// The new track's ID.
+        track: String,
+    },
+    /// A note was created.
+    Note {
+        /// The new note's ID.
+        note: String,
+    },
+    /// The project tempo was set.
+    Tempo {
+        /// The new tempo in beats per minute.
+        tempo: f64,
+    },
+    /// An edit that does not return a new ID or tempo.
+    Changed {
+        /// The command that applied.
+        command: &'static str,
+    },
+    /// A batch of edits applied as one step.
+    Batch {
+        /// Number of edits applied.
+        applied: usize,
+    },
+}
+
+/// An edit that was rejected without changing the project.
+#[derive(Debug, Serialize, thiserror::Error)]
+#[error("{message}")]
+pub struct CommandError {
+    code: &'static str,
+    message: String,
+    hint: &'static str,
+}
+
+impl CommandError {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>, hint: &'static str) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            hint,
+        }
+    }
+
+    /// Adds source-line context without changing the error code or hint.
+    #[must_use]
+    pub fn at_line(mut self, line: usize, command: &str) -> Self {
+        self.message = format!("line {line} ({command}): {}", self.message);
+        self
+    }
+
+    /// Returns the machine-readable error code.
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+
+    /// Returns an explanation of what went wrong.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Returns a suggestion for correcting the edit.
+    pub fn hint(&self) -> &'static str {
+        self.hint
+    }
+}
+
+/// Owns the project and its in-memory edit history.
+#[derive(Debug)]
+pub struct Document {
+    project: Project,
+    revision: u64,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+}
+
+impl Document {
+    /// Wraps a project at revision zero.
+    pub fn new(project: Project) -> Self {
+        Self {
+            project,
+            revision: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    /// Borrows the current project for reading.
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    /// Returns the number of successful edit, undo and redo steps since opening.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Validates and applies one edit, incrementing the revision on success.
+    ///
+    /// ```
+    /// use ff_core::{Command, Document, Project};
+    ///
+    /// let mut doc = Document::new(Project::new("song"));
+    /// doc.execute(Command::TrackAdd { name: Some("lead".into()) })?;
+    /// assert_eq!(doc.project().tracks()[0].id(), "t1");
+    /// assert_eq!(doc.revision(), 1);
+    /// # Ok::<(), ff_core::CommandError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
+    pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        let before = self.project.clone();
+        let outcome = self.project.apply(cmd)?;
+        self.record_edit(before);
+        Ok(outcome)
+    }
+
+    /// Applies all commands as one undo step. An empty batch is a no-op.
+    ///
+    /// # Errors
+    /// On failure, leaves the project and history untouched and reports the one-based command line.
+    pub fn execute_batch(&mut self, cmds: Vec<Command>) -> Result<Outcome, CommandError> {
+        self.execute_numbered_batch(
+            cmds.into_iter()
+                .enumerate()
+                .map(|(index, cmd)| (index + 1, cmd)),
+        )
+    }
+
+    /// Applies a batch that retains its original source line numbers.
+    ///
+    /// # Errors
+    /// On failure, leaves the project and history untouched and reports the supplied line number.
+    pub fn execute_numbered_batch(
+        &mut self,
+        cmds: impl IntoIterator<Item = (usize, Command)>,
+    ) -> Result<Outcome, CommandError> {
+        let mut staged = self.project.clone();
+        let mut applied = 0;
+        for (line, cmd) in cmds {
+            let name = cmd.spec().name;
+            staged
+                .apply(cmd)
+                .map_err(|error| error.at_line(line, name))?;
+            applied += 1;
+        }
+        if applied > 0 {
+            let before = mem::replace(&mut self.project, staged);
+            self.record_edit(before);
+        }
+        Ok(Outcome::Batch { applied })
+    }
+
+    /// Restores the state before the last edit or batch.
+    ///
+    /// # Errors
+    /// Returns `nothing_to_undo` if there is no prior edit.
+    pub fn undo(&mut self) -> Result<Outcome, CommandError> {
+        let previous = self.undo.pop().ok_or_else(|| {
+            CommandError::new("nothing_to_undo", "nothing to undo.", "Make an edit first.")
+        })?;
+        self.redo.push(mem::replace(&mut self.project, previous));
+        self.revision += 1;
+        Ok(Outcome::Changed { command: "undo" })
+    }
+
+    /// Restores the most recently undone edit or batch.
+    ///
+    /// # Errors
+    /// Returns `nothing_to_redo` if there is no undone edit to restore.
+    pub fn redo(&mut self) -> Result<Outcome, CommandError> {
+        let next = self.redo.pop().ok_or_else(|| {
+            CommandError::new("nothing_to_redo", "nothing to redo.", "Undo an edit first.")
+        })?;
+        self.undo.push(mem::replace(&mut self.project, next));
+        self.revision += 1;
+        Ok(Outcome::Changed { command: "redo" })
+    }
+
+    fn record_edit(&mut self, before: Project) {
+        self.undo.push(before);
+        self.redo.clear();
+        self.revision += 1;
+    }
+}
+
+impl Project {
+    fn apply(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        cmd.validate()?;
+        let changed = Outcome::Changed {
+            command: cmd.spec().name,
+        };
+        let outcome = match cmd {
+            Command::TrackAdd { name } => {
+                let track = next_id(&mut self.next_id.track, 't')?;
+                self.tracks.push(Arc::new(Track {
+                    id: track.clone(),
+                    name: name.unwrap_or_else(|| track.clone()),
+                    volume_db: 0.0,
+                    muted: false,
+                    notes: Vec::new(),
+                }));
+                Outcome::Track { track }
+            }
+            Command::NoteAdd {
+                track,
+                pitch,
+                start,
+                length,
+                vel,
+            } => self.add_note(&track, pitch, start, length, vel)?,
+            Command::TempoSet { bpm } => {
+                self.tempo = bpm;
+                Outcome::Tempo { tempo: bpm }
+            }
+            Command::LoopSet { start, end } => {
+                self.loop_region.start = start;
+                self.loop_region.end = end;
+                changed
+            }
+            Command::LoopOn | Command::LoopOff => {
+                self.loop_region.enabled = matches!(cmd, Command::LoopOn);
+                changed
+            }
+            Command::TrackRemove { track } => {
+                let index = self.track_index(&track)?;
+                self.tracks.remove(index);
+                changed
+            }
+            Command::TrackRename { track, name } => {
+                self.track_mut(&track)?.name = name;
+                changed
+            }
+            Command::TrackVolume { track, db } => {
+                self.track_mut(&track)?.volume_db = db;
+                changed
+            }
+            Command::TrackMute { track, on } => {
+                let track = self.track_mut(&track)?;
+                track.muted = on.unwrap_or(!track.muted);
+                changed
+            }
+            Command::NoteSet {
+                note,
+                pitch,
+                start,
+                length,
+                vel,
+            } => {
+                let (track, index) = self.note_index(&note)?;
+                let notes = &mut Arc::make_mut(&mut self.tracks[track]).notes;
+                let event = &mut notes[index];
+                event.pitch = pitch.unwrap_or(event.pitch);
+                event.start = start.unwrap_or(event.start);
+                event.length = length.unwrap_or(event.length);
+                event.vel = vel.unwrap_or(event.vel);
+                notes.sort_unstable_by(Note::order);
+                changed
+            }
+            Command::NoteRemove { note } => {
+                self.remove_notes(&note)?;
+                changed
+            }
+            Command::NoteClear { track, from, to } => {
+                self.track_mut(&track)?
+                    .notes
+                    .retain(|note| !note.starts_in(from, to));
+                changed
+            }
+            Command::TrackList
+            | Command::NoteList { .. }
+            | Command::State
+            | Command::Commands
+            | Command::ProjectNew { .. }
+            | Command::Render { .. }
+            | Command::Batch => {
+                return Err(CommandError::new(
+                    "not_an_edit",
+                    format!("{} is not an individual project edit.", cmd.spec().name),
+                    "Pass individual edit commands to the document or batch.",
+                ));
+            }
+        };
+        Ok(outcome)
+    }
+
+    fn add_note(
+        &mut self,
+        id: &str,
+        pitch: Pitch,
+        start: Ticks,
+        length: Ticks,
+        vel: u8,
+    ) -> Result<Outcome, CommandError> {
+        let index = self.track_index(id)?;
+        let note = next_id(&mut self.next_id.note, 'n')?;
+        let event = Note {
+            id: note.clone(),
+            pitch,
+            start,
+            length,
+            vel,
+        };
+        let notes = &mut Arc::make_mut(&mut self.tracks[index]).notes;
+        let slot = notes.partition_point(|existing| existing.order(&event).is_lt());
+        notes.insert(slot, event);
+        Ok(Outcome::Note { note })
+    }
+
+    fn track_mut(&mut self, id: &str) -> Result<&mut Track, CommandError> {
+        let index = self.track_index(id)?;
+        Ok(Arc::make_mut(&mut self.tracks[index]))
+    }
+
+    fn note_index(&self, id: &str) -> Result<(usize, usize), CommandError> {
+        self.tracks
+            .iter()
+            .enumerate()
+            .find_map(|(track, t)| {
+                t.notes
+                    .iter()
+                    .position(|n| n.id == id)
+                    .map(|index| (track, index))
+            })
+            .ok_or_else(|| {
+                CommandError::new(
+                    "unknown_note",
+                    format!("note {id:?} does not exist."),
+                    "Use ff note list to find note IDs.",
+                )
+            })
+    }
+
+    fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {
+        let mut remove = BTreeSet::new();
+        for id in ids {
+            self.note_index(id)?;
+            if !remove.insert(id) {
+                return Err(CommandError::new(
+                    "invalid_argument",
+                    format!("duplicate note ID {id:?}."),
+                    "Pass each note ID once.",
+                ));
+            }
+        }
+        for track in &mut self.tracks {
+            if track.notes.iter().any(|note| remove.contains(&note.id)) {
+                Arc::make_mut(track)
+                    .notes
+                    .retain(|note| !remove.contains(&note.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Lists notes whose starts fall in the half-open range `[from, to)`.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist or the beat range is invalid.
+    pub fn notes_in(
+        &self,
+        track: &str,
+        from: Option<Ticks>,
+        to: Option<Ticks>,
+    ) -> Result<impl Iterator<Item = &Note>, CommandError> {
+        check_range(from, to)?;
+        let index = self.track_index(track)?;
+        Ok(self.tracks[index]
+            .notes
+            .iter()
+            .filter(move |note| note.starts_in(from, to)))
+    }
+
+    fn track_index(&self, id: &str) -> Result<usize, CommandError> {
+        self.tracks
+            .iter()
+            .position(|track| track.id == id)
+            .ok_or_else(|| {
+                let mut names = self
+                    .tracks
+                    .iter()
+                    .map(|t| format!("{} ({})", t.id, t.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if names.is_empty() {
+                    names.push_str("none");
+                }
+                CommandError::new(
+                    "unknown_track",
+                    format!("track {id:?} does not exist. Tracks: {names}."),
+                    "Pass an existing track ID, or add a track first.",
+                )
+            })
+    }
+}
+
+fn next_id(counter: &mut u64, prefix: char) -> Result<String, CommandError> {
+    let id = *counter;
+    *counter = id.checked_add(1).ok_or_else(|| {
+        CommandError::new(
+            "id_exhausted",
+            "no more IDs are available.",
+            "Start a new project.",
+        )
+    })?;
+    Ok(format!("{prefix}{id}"))
+}

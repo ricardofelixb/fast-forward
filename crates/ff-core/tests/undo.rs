@@ -1,0 +1,100 @@
+//! Snapshot sharing, undo and atomic batches.
+
+use std::sync::Arc;
+
+use ff_core::{Command, Document, Kind, Project, registry};
+
+fn edit(name: &str, args: &[&str]) -> Command {
+    Command::parse_text(name, args).expect("fixture command parses")
+}
+
+fn fixture() -> Document {
+    let mut doc = Document::new(Project::new("fixture"));
+    for command in [
+        edit("track add", &["lead"]),
+        edit("track add", &["bass"]),
+        edit("note add", &["t1", "C4", "0", "1"]),
+        edit("note add", &["t2", "C3", "1", "1"]),
+    ] {
+        doc.execute(command).expect("fixture edit succeeds");
+    }
+    doc
+}
+
+#[test]
+fn every_edit_round_trips_through_history() {
+    // Batch uses stdin rather than command arguments and has a dedicated history test below.
+    for spec in registry()
+        .iter()
+        .filter(|spec| spec.kind == Kind::Edit && spec.name != "batch")
+    {
+        let mut doc = fixture();
+        if spec.name == "loop off" {
+            doc.execute(edit("loop on", &[])).unwrap();
+        }
+        let before = doc.project().clone();
+        let words: Vec<_> = spec.example.split_whitespace().skip(3).collect();
+        doc.execute(edit(spec.name, &words)).unwrap();
+        let after = doc.project().clone();
+        assert_ne!(
+            before, after,
+            "{} must actually edit the fixture",
+            spec.name
+        );
+        doc.undo().unwrap();
+        assert_eq!(doc.project(), &before, "undo {}", spec.name);
+        doc.redo().unwrap();
+        assert_eq!(doc.project(), &after, "redo {}", spec.name);
+    }
+}
+
+#[test]
+fn snapshots_share_unmodified_tracks_and_restore_ids() {
+    let mut doc = fixture();
+    let before = doc.project().clone();
+    doc.execute(edit("note remove", &["n1"])).unwrap();
+    assert!(!Arc::ptr_eq(
+        &before.tracks()[0],
+        &doc.project().tracks()[0]
+    ));
+    assert!(Arc::ptr_eq(&before.tracks()[1], &doc.project().tracks()[1]));
+    doc.undo().unwrap();
+    assert!(Arc::ptr_eq(&before.tracks()[0], &doc.project().tracks()[0]));
+
+    doc.execute(edit("track add", &[])).unwrap();
+    assert_eq!(doc.project().tracks()[2].id(), "t3");
+    doc.undo().unwrap();
+    assert_eq!(doc.project().tracks().len(), 2);
+    doc.redo().unwrap();
+    assert_eq!(doc.project().tracks()[2].id(), "t3");
+    doc.undo().unwrap();
+    doc.execute(edit("track add", &["replacement"])).unwrap();
+    assert_eq!(doc.project().tracks()[2].id(), "t3");
+    assert_eq!(doc.redo().unwrap_err().code(), "nothing_to_redo");
+}
+
+#[test]
+fn batch_creates_one_undo_step_and_a_failure_changes_nothing() {
+    let mut doc = Document::new(Project::new("batch"));
+    assert_eq!(doc.undo().unwrap_err().code(), "nothing_to_undo");
+    doc.execute(edit("track add", &[])).unwrap();
+    let empty = doc.project().clone();
+    let add = || edit("note add", &["t1", "C4", "0", "1"]);
+    doc.execute_batch((0..64).map(|_| add()).collect()).unwrap();
+    assert_eq!(doc.project().tracks()[0].notes().len(), 64);
+    assert_eq!(doc.revision(), 2);
+    let filled = doc.project().clone();
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &empty);
+    let revision = doc.revision();
+    let error = doc
+        .execute_batch(vec![add(), add(), edit("track remove", &["t9"])])
+        .unwrap_err();
+    assert!(error.message().contains("line 3 (track remove)"));
+    assert_eq!(doc.project(), &empty);
+    assert_eq!(doc.revision(), revision);
+    doc.execute_batch(vec![]).unwrap();
+    assert_eq!(doc.revision(), revision);
+    doc.redo().unwrap();
+    assert_eq!(doc.project(), &filled);
+}
