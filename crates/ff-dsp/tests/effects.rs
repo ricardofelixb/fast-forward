@@ -1,0 +1,117 @@
+//! Track effects exercised through patch graphs and offline rendering.
+use ff_core::Project;
+use ff_dsp::{SAMPLE_RATE, render};
+use serde_json::{Value, json};
+
+fn song(level: f64, length: f64, effects: &[(&str, Value)]) -> Project {
+    let mut blocks =
+        vec![json!({"id":"osc", "kind":"osc", "params":{"wave":"sine", "level":level}})];
+    let mut cables = Vec::new();
+    let mut source = "osc.out".to_owned();
+    for (i, (kind, params)) in effects.iter().enumerate() {
+        let id = format!("fx{i}");
+        blocks.push(json!({"id":id, "kind":kind, "params":params}));
+        cables.push(json!({"from":source, "to":format!("{id}.in")}));
+        source = format!("{id}.out");
+    }
+    cables.push(json!({"from":source, "to":"out.in"}));
+    let mut project = serde_json::to_value(Project::new("effects")).expect("project serializes");
+    project["patches"] = json!([{"name":"effect", "blocks":blocks,"cables":cables}]);
+    project["tracks"] = json!([{"id":"t1","name":"Test","patch":"effect","volume_db":0.0,
+        "muted":false,"notes":[{"id":"n1","pitch":69,"start":0,"length":length,"vel":100}]}]);
+    serde_json::from_value(project).expect("valid test project")
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples.iter().map(|x| x.abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn reverb_extends_the_tail_but_dry_effects_are_transparent() {
+    let plain = render(&song(1.0, 1.0, &[]), None);
+    assert_eq!(plain.len() / 2, 24_000 + 240 + 4_800);
+    let wet = render(&song(1.0, 1.0, &[("reverb", json!({}))]), None);
+    assert!(wet.len() > plain.len());
+    assert!(peak(&wet[plain.len()..]) > 10.0_f32.powf(-90.0 / 20.0));
+    assert!(peak(&wet[wet.len() - 9_600..]) < 10.0_f32.powf(-90.0 / 20.0));
+    for kind in ["reverb", "delay", "drive"] {
+        let dry = render(&song(1.0, 1.0, &[(kind, json!({"mix":0}))]), None);
+        assert_eq!(plain, dry, "{kind}");
+    }
+}
+
+#[test]
+fn delay_plays_one_echo_even_after_a_gap_of_more_than_100_ms() {
+    let wet = render(
+        &song(
+            1.0,
+            0.1,
+            &[("delay", json!({"time":0.5,"feedback":0,"mix":0.5}))],
+        ),
+        None,
+    );
+    assert!(peak(&wet[6_000..48_000]) < f32::EPSILON);
+    assert_eq!(&wet[..5_280], &wet[48_000..53_280]);
+    assert!(peak(&wet[53_280..]) < f32::EPSILON);
+    assert!((31_100..=31_199).contains(&(wet.len() / 2)));
+}
+
+#[test]
+fn drive_adds_harmonics_without_a_three_db_jump() {
+    let measure = |amount| {
+        let audio = render(
+            &song(1.0, 1.0, &[("drive", json!({"amount":amount}))]),
+            Some(0.0),
+        );
+        let window = &audio[..9_600]; // 44 complete cycles at 440 Hz.
+        let mut third = 0.0;
+        let mut power = 0.0;
+        for (i, [x, _]) in window.as_chunks::<2>().0.iter().enumerate() {
+            let x = f64::from(*x);
+            power += x * x;
+            third += x * (std::f64::consts::TAU * 1320.0 * i as f64 / f64::from(SAMPLE_RATE)).sin();
+        }
+        (third.abs(), power)
+    };
+    let (dry_third, dry_power) = measure(0);
+    let (wet_third, wet_power) = measure(1);
+    assert!(wet_third > dry_third + 0.5);
+    assert!((10.0 * (wet_power / dry_power).log10()).abs() < 3.0);
+}
+
+#[test]
+fn the_effect_stage_bounds_hot_signals_and_the_automatic_tail_is_capped() {
+    for (kind, params) in [
+        ("drive", json!({"amount":1,"mix":0.5})),
+        ("delay", json!({"time":0.01,"feedback":0.95,"mix":0.5})),
+        ("reverb", json!({"size":1,"damp":0,"mix":0.5})),
+    ] {
+        let mut data = serde_json::to_value(song(1.0, 1.0, &[(kind, params)])).unwrap();
+        let note = data["tracks"][0]["notes"][0].clone();
+        data["tracks"][0]["notes"] = Value::Array(
+            (1..=16)
+                .map(|i| {
+                    let mut note = note.clone();
+                    note["id"] = json!(format!("n{i}"));
+                    note
+                })
+                .collect(),
+        );
+        let song = serde_json::from_value(data).unwrap();
+        let audio = render(&song, None);
+        assert!(
+            (0.1..1.0).contains(&peak(&audio)),
+            "{kind}: {}",
+            peak(&audio)
+        );
+    }
+    let audio = render(
+        &song(
+            1.0,
+            1.0,
+            &[("delay", json!({"time":2,"feedback":0.95,"mix":1}))],
+        ),
+        None,
+    );
+    assert_eq!(audio.len() / 2, 24_000 + 30 * 48_000);
+}
