@@ -45,7 +45,10 @@ track list, with a bar ruler, the song loop, and the playhead. Clip repeats are 
 The list and timeline show eight tracks at a time and scroll together to keep the armed track in view.
 The timeline bar cursor outlines one bar on the armed track. If the bar starts inside a clip, the clip
 is outlined and named above the track list, including its repeat count if looped. The view does not
-follow playback. The piano roll below shows the armed track's notes.
+follow playback. The piano roll edits the clip under the timeline cursor. It shows the first pass of a
+looped clip and dims beats outside the clip's window. To start with a note on an empty bar, point the
+timeline cursor there, press Tab to focus the roll, then press Enter. The note starts a clip or extends
+the previous one if it is not looped and ends less than a bar before the note.
 Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
@@ -100,7 +103,7 @@ When the piano roll is focused, these keys edit notes:
 | Alt+Left / Right | Shorten or lengthen selected notes |
 | `,` / `.` | Lower or raise velocity by 10 |
 | Delete, Backspace | Remove selected notes |
-| Ctrl+A, Esc | Select all, clear the selection or cancel a drag |
+| Ctrl+A, Esc | Select all notes in the clip, clear the selection or cancel a drag |
 | `[` / `]` | Use a finer or coarser grid |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the cursor |
 | P, Shift+L | Seek to the cursor, set the loop range from selected notes |

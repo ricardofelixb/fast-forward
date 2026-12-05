@@ -1,9 +1,40 @@
 //! Geometry shared by drawing and input. Coordinates are relative to the grid.
 
+use std::ops::Range;
+
 use egui::{Pos2, Rect, pos2};
-use ff_core::Note;
+use ff_core::{Clip, Note, Ticks};
 
 const DIVISIONS: [u8; 7] = [16, 8, 6, 4, 3, 2, 1];
+
+/// Song beats inside the first pass of a clip.
+pub(super) fn window(clip: &Clip) -> Range<f64> {
+    let start = clip.start().beats();
+    start..start + clip.length().beats()
+}
+
+/// Beats where the roll cursor can place a note for this clip or empty bar.
+pub fn cursor_range(clip: Option<&Clip>, bar: f64, next_start: Option<f64>) -> Range<f64> {
+    let (start, end) = match clip {
+        Some(clip) if clip.loops() > 1 => return window(clip),
+        Some(clip) => (
+            clip.start().beats(),
+            clip.end().beats() + Ticks::BAR.beats(),
+        ),
+        None => (bar, bar + Ticks::BAR.beats()),
+    };
+    start..next_start.map_or(end, |next| end.min(next))
+}
+
+/// Draw a playhead inside a repeat at its matching beat in the first pass.
+pub fn playhead(clip: &Clip, position: f64) -> f64 {
+    let first = window(clip);
+    if (first.end..clip.end().beats()).contains(&position) {
+        first.start + (position - first.start) % clip.length().beats()
+    } else {
+        position
+    }
+}
 
 /// A hit in drawing order, with a separate resize zone on the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +150,7 @@ impl View {
     }
 
     /// Find the last-drawn note at a point and its resize zone.
-    pub fn hit(self, pos: Pos2, notes: &[&Note]) -> Option<Hit> {
+    pub fn hit(self, pos: Pos2, notes: &[Note]) -> Option<Hit> {
         notes.iter().enumerate().rev().find_map(|(index, note)| {
             let rect = self.note_rect(note);
             (rect.contains(pos) && pos.y < rect.max.y).then_some(Hit {
@@ -143,7 +174,7 @@ impl View {
     }
 
     /// Centre the pitch range in the viewport, returning its middle pitch.
-    pub fn center(&mut self, notes: &[&Note], height: f32) -> u8 {
+    pub fn center(&mut self, notes: &[Note], height: f32) -> u8 {
         let center = notes
             .iter()
             .map(|note| note.pitch().midi())

@@ -1,8 +1,12 @@
 use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, Ui, pos2};
-use ff_core::Note;
+use ff_core::Clip;
 use ff_engine::Status;
 
-use super::{Editor, input::Preview, view::View};
+use super::{
+    Editor,
+    input::Preview,
+    view::{self, View},
+};
 use crate::Palette;
 
 pub(crate) fn outline(ui: &Ui, rect: Rect, palette: &Palette) {
@@ -14,7 +18,7 @@ pub(super) fn draw(
     ui: &Ui,
     grid: Rect,
     editor: &Editor,
-    notes: &[&Note],
+    clip: Option<&Clip>,
     status: &Status,
     palette: &Palette,
 ) {
@@ -34,6 +38,20 @@ pub(super) fn draw(
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
     let x = |beat| grid.left() + view.x_of(beat);
+    if let Some(clip) = clip {
+        let window = view::window(clip);
+        let dim = palette.darker_background.gamma_multiply(0.65);
+        for rect in [
+            grid.with_max_x(x(window.start)),
+            grid.with_min_x(x(window.end)),
+        ] {
+            let rect = rect.intersect(grid);
+            if rect.is_positive() {
+                painter.rect_filled(rect, 0, dim);
+            }
+        }
+    }
+    let notes = clip.map_or_default(Clip::notes);
     let preview = editor.preview(notes);
     let region = status.transport.loop_region;
     if let Some(Preview::Loop(start, end)) = preview {
@@ -53,7 +71,7 @@ pub(super) fn draw(
         let selected = editor.selected.contains(note.id());
         let local = match preview {
             Some(Preview::Notes(change)) if selected => change
-                .rect(view, note)
+                .rect(view, note, editor.range.start)
                 .unwrap_or_else(|| view.note_rect(note)),
             _ => view.note_rect(note),
         };
@@ -85,13 +103,15 @@ pub(super) fn draw(
             StrokeKind::Inside,
         );
     }
+    let (beat, pitch) = editor.cursor;
     let cursor = view
-        .rect(editor.cursor.0, view.step(), editor.cursor.1)
+        .rect(beat, view.step().min(editor.range.end - beat), pitch)
         .translate(shift);
     if cursor.intersects(grid) {
         painter.rect_stroke(cursor, 0, (1.0, palette.accent), StrokeKind::Inside);
     }
-    let head = x(status.transport.position);
+    let position = status.transport.position;
+    let head = x(clip.map_or(position, |clip| view::playhead(clip, position)));
     if grid.x_range().contains(head) {
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));

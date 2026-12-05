@@ -12,7 +12,7 @@ tasks:
       repeat. Tests in crates/ff-ui/tests/piano_roll_view.rs prove the numbers in the spec.
     verify: cargo test -p ff-ui --test piano_roll_view
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       crates/ff-ui/src/timeline.rs exposes the chosen clip and the cursor's bar; App passes them to Roll::show
@@ -22,7 +22,7 @@ tasks:
       after clip move from a second handle.
     verify: cargo test -p ff-ui --test piano_roll_clip
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Cursor kept in the range, Enter adds into the chosen clip or makes one from the empty grid with the
@@ -31,7 +31,7 @@ tasks:
       first where their notes would otherwise fall into several.
     verify: cargo test -p ff-ui
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md says the roll edits the clip under the timeline's cursor. Screenshot checked by hand.

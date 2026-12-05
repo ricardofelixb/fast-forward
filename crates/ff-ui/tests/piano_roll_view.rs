@@ -2,8 +2,32 @@
 #![forbid(unsafe_code)]
 
 use egui::pos2;
-use ff_core::Note;
-use ff_ui::piano_roll::view::{Hit, View};
+use ff_core::{Clip, Note};
+use ff_ui::piano_roll::view::{Hit, View, cursor_range, playhead};
+
+#[test]
+fn clip_cursor_range_stops_before_a_neighbor_and_loop_repeats() {
+    let plain: Clip =
+        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":1,"notes":[]}"#).unwrap();
+    let looped: Clip =
+        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":2,"notes":[]}"#).unwrap();
+    assert_eq!(cursor_range(Some(&plain), 0.0, None), 0.0..8.0);
+    assert_eq!(cursor_range(Some(&plain), 0.0, Some(8.0)), 0.0..8.0);
+    assert_eq!(cursor_range(Some(&plain), 0.0, Some(6.0)), 0.0..6.0);
+    assert_eq!(cursor_range(Some(&looped), 4.0, Some(8.0)), 0.0..4.0);
+    assert_eq!(cursor_range(None, 4.0, None), 4.0..8.0);
+    assert_eq!(cursor_range(None, 4.0, Some(6.0)), 4.0..6.0);
+}
+
+#[test]
+fn playhead_in_a_repeat_is_drawn_in_the_first_pass() {
+    let clip: Clip =
+        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":2,"notes":[]}"#).unwrap();
+    assert_eq!(
+        [-1.0, 1.0, 4.0, 5.0, 8.0, 9.0].map(|beat| playhead(&clip, beat)),
+        [-1.0, 1.0, 0.0, 1.0, 8.0, 9.0]
+    );
+}
 
 #[test]
 fn coordinates_round_trip_after_scrolling_and_zooming() {
@@ -37,7 +61,7 @@ fn snap_and_hit_share_the_drawn_geometry() {
     assert!((view.snap(1.13, false) - 1.13).abs() < f64::EPSILON);
     let note: Note =
         serde_json::from_str(r#"{"id":"n1","pitch":60,"start":0,"length":1,"vel":100}"#).unwrap();
-    let notes = [&note];
+    let notes = [note];
     let y = view.y_of(60) + view.row_height / 2.0;
     assert_eq!(
         view.hit(pos2(10.0, y), &notes),
