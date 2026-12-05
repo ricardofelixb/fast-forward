@@ -1,10 +1,9 @@
 use std::{collections::BTreeSet, fs, io, path::Path};
 
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 
 use super::{Note, Project};
-use crate::Ticks;
+use crate::{Ticks, write_atomic};
 
 const FORMAT: &str = "fast-forward";
 const VERSION: u32 = 1;
@@ -74,16 +73,7 @@ impl Project {
     }
 
     fn save_file(&self, path: &Path, replace: bool) -> Result<(), FileError> {
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-        let mut file = NamedTempFile::new_in(parent.unwrap_or_else(|| Path::new(".")))?;
-        self.write_json(&mut file, None)?;
-        if replace {
-            file.persist(path)
-        } else {
-            file.persist_noclobber(path)
-        }
-        .map_err(|error| error.error)?;
-        Ok(())
+        write_atomic(path, replace, |file| self.write_json(file, None))
     }
 
     /// Writes project JSON with an optional document revision for state queries.
