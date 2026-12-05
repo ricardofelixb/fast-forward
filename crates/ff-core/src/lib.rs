@@ -4,5 +4,7 @@
 mod model;
 mod values;
 
-pub use model::{Command, CommandError, Document, LoopRegion, Note, Outcome, Project, Track};
+pub use model::{
+    Command, CommandError, Document, FileError, LoopRegion, Note, Outcome, Project, Track,
+};
 pub use values::{Pitch, Ticks, ValueError};

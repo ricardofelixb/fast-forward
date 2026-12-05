@@ -38,7 +38,7 @@ tasks:
       load and save round trip and both rejections.
     verify: cargo test -p ff-core --test file
     risk: P2
-    status: failing
+    status: passing
   - id: 5
     description: >
       ff-dsp: Osc (PolyBLEP saw), Env (ADSR), the fixed voice, 16-voice allocation with oldest-voice stealing,
