@@ -159,6 +159,13 @@ impl Patch {
                 .expect("a patch below the limit has a free numbered ID")
         });
         check_name("block ID", &id)?;
+        for endpoint in [NOTE_VELOCITY, VOICE_OUTPUT] {
+            if id == endpoint_block(endpoint) {
+                return Err(invalid(format!(
+                    "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
+                )));
+            }
+        }
         if taken(&id) {
             return Err(invalid(format!("block {id:?} already exists")));
         }
