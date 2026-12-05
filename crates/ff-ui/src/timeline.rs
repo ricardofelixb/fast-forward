@@ -18,6 +18,8 @@ pub(crate) struct Timeline {
     clip_beat: Option<f64>,
     view: View,
     width: f32,
+    drag: Option<input::Drag>,
+    preview: Option<input::Preview>,
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +35,8 @@ impl Default for Timeline {
             clip_beat: None,
             view: View::new(1.0),
             width: 0.0,
+            drag: None,
+            preview: None,
         }
     }
 }

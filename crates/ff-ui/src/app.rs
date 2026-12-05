@@ -350,14 +350,6 @@ impl App {
                     let lane = index - self.first_track;
                     self.timeline.selection(lane, &tracks[lane])
                 });
-                self.timeline.draw(
-                    ui,
-                    lanes,
-                    tracks,
-                    selection,
-                    &status.transport,
-                    &self.palette,
-                );
                 let header = self
                     .timeline
                     .header(selection.and_then(|chosen| chosen.clip));
@@ -376,14 +368,27 @@ impl App {
                     ui.ctx().request_repaint();
                 }
                 if self.pane_input_enabled() && lanes.is_positive() {
-                    let response =
-                        ui.interact(lanes, ui.scope_id().with("timeline"), Sense::click());
+                    let response = ui.interact(
+                        lanes,
+                        ui.scope_id().with("timeline"),
+                        Sense::click_and_drag(),
+                    );
                     let result = self.timeline.pointer(&response, row_height, tracks);
                     if !matches!(result, Ok(None)) {
                         self.apply_timeline(result);
                         ui.ctx().request_repaint();
                     }
+                } else {
+                    self.timeline.cancel_drag();
                 }
+                self.timeline.draw(
+                    ui,
+                    lanes,
+                    tracks,
+                    selection,
+                    &status.transport,
+                    &self.palette,
+                );
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
                     Focus::Timeline => piano_roll::outline(ui, lanes, &self.palette),
@@ -446,6 +451,9 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
+        if ctx.input(|input| input.key_pressed(Key::Escape)) && self.timeline.cancel_drag() {
+            return;
+        }
         if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
             self.overlay_input(ctx, status);
             return;
@@ -684,6 +692,18 @@ impl App {
         self.error = true;
     }
 
+    fn arm_timeline_track(&mut self, track: &str) -> bool {
+        self.handle.status().armed.as_deref() == Some(track)
+            || self
+                .execute(
+                    Command::TrackArm {
+                        track: track.to_owned(),
+                    }
+                    .into(),
+                )
+                .is_some()
+    }
+
     fn apply_timeline(
         &mut self,
         result: Result<Option<timeline::TimelineAction>, ff_core::ValueError>,
@@ -696,7 +716,12 @@ impl App {
                         AfterCommand::Stay => {}
                         AfterCommand::FollowBar(bar) => self.timeline.follow_bar(bar),
                         AfterCommand::ArmTrack(track) => {
-                            self.execute(Command::TrackArm { track }.into());
+                            self.arm_timeline_track(&track);
+                        }
+                        AfterCommand::FollowClip { start, track } => {
+                            self.timeline.follow_clip(start);
+                            self.arm_timeline_track(&track);
+                            self.focus = Focus::Timeline;
                         }
                     }
                 }
@@ -704,16 +729,7 @@ impl App {
             Ok(Some(TimelineAction::FocusRoll)) => self.focus = Focus::Roll,
             Ok(Some(TimelineAction::Point { track, next })) => {
                 self.focus = Focus::Timeline;
-                if self.handle.status().armed.as_deref() != Some(&track)
-                    && self
-                        .execute(
-                            Command::TrackArm {
-                                track: track.clone(),
-                            }
-                            .into(),
-                        )
-                        .is_none()
-                {
+                if !self.arm_timeline_track(&track) {
                     return;
                 }
                 match next {

@@ -22,7 +22,7 @@ tasks:
       cross-track move and the refused drop.
     verify: cargo test -p ff-ui --test timeline_mouse
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Right-edge drag sends one clip length at release with a minimum of one snap step, shows the resize
