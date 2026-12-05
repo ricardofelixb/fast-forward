@@ -1,4 +1,4 @@
-//! The audio clock must work without a device or a PipeWire server.
+//! The audio clock must work without a device or a `PipeWire` server.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -27,7 +27,10 @@ fn silent_output_runs_the_clock_at_real_time_pace() {
     assert_eq!(audio.reason(), Some("disabled by --no-audio"));
     input.transport(TransportCommand::Play);
     let start = Instant::now();
-    while input.status().position < 0.04 {
+    loop {
+        if input.status().position >= 0.04 {
+            break;
+        }
         assert!(start.elapsed() < Duration::from_secs(2));
         thread::sleep(Duration::from_millis(5));
     }

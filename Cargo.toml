@@ -12,6 +12,7 @@ publish = false
 allocation-counter = "0.8"
 anyhow = "1.0"
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
+cpal = { version = "0.18", features = ["pipewire"] }
 ebur128 = "0.1"
 ff-core = { version = "0.1", path = "crates/ff-core" }
 ff-dsp = { version = "0.1", path = "crates/ff-dsp" }

@@ -1,6 +1,7 @@
 //! Live project ownership and the command protocol.
 #![forbid(unsafe_code)]
 
+pub mod audio;
 pub mod ipc;
 pub mod live;
 pub mod query;
