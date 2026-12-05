@@ -13,7 +13,7 @@ tasks:
       lines of the spec.
     verify: cargo test -p ff-dsp --test measure
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Render one track alone (after patch and volume, ignoring mute) and share the range and tail handling with

@@ -4,6 +4,7 @@
 pub mod blocks;
 mod effects;
 mod graph;
+mod measure;
 mod render;
 mod voice;
 
@@ -11,6 +12,7 @@ use effects::Stereo;
 use ff_core::{Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
+pub use measure::{Measurement, measure};
 pub use render::{Render, render};
 use voice::NoteOn;
 

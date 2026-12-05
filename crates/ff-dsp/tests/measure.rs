@@ -49,7 +49,7 @@ fn white_noise_is_brighter_than_a_low_sine() {
     let noise: Vec<_> = (0..SAMPLE_RATE * 2)
         .map(|_| {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            seed as f32 / 2_147_483_648.0 - 1.0
+            seed as f32 / 2.0_f32.powi(31) - 1.0
         })
         .collect();
     assert!(measure(&noise, SAMPLE_RATE).centroid_hz.unwrap() > 8_000.0);

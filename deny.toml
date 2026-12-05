@@ -27,6 +27,7 @@ private = { ignore = true }
 
 [bans]
 multiple-versions = "deny"
+skip = [{ name = "bitflags", version = "=1.3.2", reason = "ebur128 0.1.11 requires bitflags 1; rustix requires 2" }]
 wildcards = "deny"
 allow-wildcard-paths = true
 
