@@ -35,4 +35,4 @@ tasks:
     description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
