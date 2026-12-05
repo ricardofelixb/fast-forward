@@ -1,28 +1,13 @@
 use std::sync::Arc;
 
-use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, Response};
-use ff_core::{CLIP_LOOPS, Command, Ticks, Track, ValueError};
+use egui::{Event, MouseWheelUnit, Response};
+use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
 
 use super::{
     Timeline,
     view::{Hit, View},
 };
-use crate::keys;
-
-#[derive(Clone, Copy)]
-pub(crate) enum Shortcut {
-    Move(i8),
-    Zoom(f64),
-    Seek,
-    Enter,
-    Remove,
-    MoveClip(i8),
-    MoveClipTrack(i8),
-    Copy,
-    Resize(i8),
-    Repeat(i8),
-    SongLoop,
-}
+use crate::keys::TimelineShortcut as Shortcut;
 
 pub(crate) enum KeyAction {
     Run(Command, AfterCommand),
@@ -39,57 +24,6 @@ impl KeyAction {
     fn run(command: Command) -> Self {
         Self::Run(command, AfterCommand::Stay)
     }
-}
-
-pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
-    keys::take_shortcut(ctx, |event| {
-        let Event::Key {
-            key,
-            pressed: true,
-            repeat,
-            modifiers,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        if modifiers.matches_exact(Modifiers::NONE) {
-            match key {
-                Key::ArrowLeft => Some(Shortcut::Move(-1)),
-                Key::ArrowRight => Some(Shortcut::Move(1)),
-                Key::P => Some(Shortcut::Seek),
-                Key::Enter if !repeat => Some(Shortcut::Enter),
-                Key::Delete | Key::Backspace => Some(Shortcut::Remove),
-                Key::D if !repeat => Some(Shortcut::Copy),
-                Key::Comma if !repeat => Some(Shortcut::Repeat(-1)),
-                Key::Period if !repeat => Some(Shortcut::Repeat(1)),
-                _ => None,
-            }
-        } else if !repeat && modifiers.matches_exact(Modifiers::SHIFT) {
-            match key {
-                Key::ArrowLeft => Some(Shortcut::MoveClip(-1)),
-                Key::ArrowRight => Some(Shortcut::MoveClip(1)),
-                Key::ArrowUp => Some(Shortcut::MoveClipTrack(-1)),
-                Key::ArrowDown => Some(Shortcut::MoveClipTrack(1)),
-                Key::L => Some(Shortcut::SongLoop),
-                _ => None,
-            }
-        } else if !repeat && modifiers.matches_exact(Modifiers::ALT) {
-            match key {
-                Key::ArrowLeft => Some(Shortcut::Resize(-1)),
-                Key::ArrowRight => Some(Shortcut::Resize(1)),
-                _ => None,
-            }
-        } else if modifiers.matches_exact(Modifiers::CTRL) {
-            match key {
-                Key::Equals | Key::Plus => Some(Shortcut::Zoom(2.0)),
-                Key::Minus => Some(Shortcut::Zoom(0.5)),
-                _ => None,
-            }
-        } else {
-            None
-        }
-    })
 }
 
 impl Timeline {
@@ -144,7 +78,7 @@ impl Timeline {
             Shortcut::MoveClip(step) if step > 0 || clip.start() != Ticks::ZERO => KeyAction::Run(
                 Command::ClipMove {
                     clip: clip.id().to_owned(),
-                    start: offset(clip.start(), step)?,
+                    start: offset_by_bars(clip.start(), step)?,
                     track: None,
                 },
                 AfterCommand::FollowBar(self.offset_bar(step)),
@@ -166,32 +100,18 @@ impl Timeline {
                     AfterCommand::ArmTrack(track),
                 )
             }
-            Shortcut::Copy => {
-                let start = clip.end();
-                let bar = View::bar_of(start.beats());
-                let next = bar.saturating_add(1);
-                // Use the first bar start inside the copy, even if it starts off the grid.
-                let bar = if View::beat_of_bar(bar) < start.beats()
-                    && View::beat_of_bar(next)
-                        < start.beats() + (start.beats() - clip.start().beats())
-                {
-                    next
-                } else {
-                    bar
-                };
-                KeyAction::Run(
-                    Command::ClipCopy {
-                        clip: clip.id().to_owned(),
-                        start,
-                        track: None,
-                    },
-                    AfterCommand::FollowBar(bar),
-                )
-            }
+            Shortcut::Copy => KeyAction::Run(
+                Command::ClipCopy {
+                    clip: clip.id().to_owned(),
+                    start: clip.end(),
+                    track: None,
+                },
+                AfterCommand::FollowBar(first_copy_bar(clip)),
+            ),
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
                 KeyAction::run(Command::ClipLength {
                     clip: clip.id().to_owned(),
-                    length: offset(clip.length(), step)?,
+                    length: offset_by_bars(clip.length(), step)?,
                 })
             }
             Shortcut::Repeat(step) => {
@@ -284,7 +204,20 @@ impl Timeline {
     }
 }
 
-fn offset(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {
+fn first_copy_bar(clip: &Clip) -> u64 {
+    let start = clip.end().beats();
+    let span = clip.length().beats() * f64::from(clip.loops());
+    let bar = View::bar_of(start);
+    let next = bar.saturating_add(1);
+    // An off-grid copy is selectable at the next bar if its span reaches that bar's start.
+    if View::beat_of_bar(bar) < start && View::beat_of_bar(next) < start + span {
+        next
+    } else {
+        bar
+    }
+}
+
+fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {
     Ticks::try_from(ticks.beats() + f64::from(step) * Ticks::BAR.beats())
 }
 

@@ -4,7 +4,7 @@ mod input;
 mod paint;
 pub mod view;
 
-pub(crate) use input::{AfterCommand, KeyAction, pressed};
+pub(crate) use input::{AfterCommand, KeyAction};
 
 use egui::{Rect, pos2, vec2};
 use ff_core::{Clip, Track};

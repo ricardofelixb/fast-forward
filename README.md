@@ -44,8 +44,8 @@ live theme, text size, and monospace font changes. The arrangement shows each tr
 track list, with a bar ruler, the song loop, and the playhead. Clip repeats are dimmer than the first pass.
 The list and timeline show eight tracks at a time and scroll together to keep the armed track in view.
 The timeline bar cursor outlines one bar on the armed track. If the bar starts inside a clip, the clip
-is outlined and named above the track list, including its repeat count if looped. The cursor does not
-edit clips, and the view does not follow playback. The piano roll below shows the armed track's notes.
+is outlined and named above the track list, including its repeat count if looped. The view does not
+follow playback. The piano roll below shows the armed track's notes.
 Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
@@ -72,9 +72,23 @@ The focused panel has an accent outline. In the timeline:
 | Up / Down or K / J | Arm the previous or next track without changing the bar |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
+| Enter | Add a one-bar clip, or focus the piano roll if the cursor is on a clip |
+| Shift+Left / Right | Move the clip by one bar |
+| Shift+Up / Down | Move the clip to the adjacent track and arm that track |
+| D | Duplicate the clip after its last repeat |
+| Alt+Left / Right | Shorten or lengthen the clip by one bar |
+| `,` / `.` | Decrease or increase the clip's repeat count |
+| Delete / Backspace | Remove the clip, not the track |
+| Shift+L | Set the song loop range to the clip's full span |
 | Click a lane | Focus the timeline, arm the track, and point at the clicked bar |
 | Click the ruler | Seek to the start of the clicked bar |
 | Wheel / Ctrl+wheel | Scroll time or zoom around the pointer |
+
+To lay out a short arrangement from an empty project, press A to add a track, Tab to focus the timeline,
+then Enter to add a clip at bar 1. Press `.` to repeat it across bars 1 and 2, then D to make a copy at
+bar 3. Press Shift+Right to move the copy to bar 4, `,` to bring it back to one pass, and Alt+Right to
+extend it through bar 5. Press Enter on the copy to switch to the piano roll. Each clip edit takes one
+undo step. If an edit would overlap another clip, the status line explains why it was refused.
 
 When the piano roll is focused, these keys edit notes:
 

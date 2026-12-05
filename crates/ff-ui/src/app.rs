@@ -528,7 +528,7 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(shortcut) = timeline::pressed(ctx) {
+                while let Some(shortcut) = keys::timeline_pressed(ctx) {
                     let fresh = self.handle.snapshot();
                     let armed = self.handle.status().armed;
                     match self
@@ -543,13 +543,14 @@ impl App {
                                         self.timeline.follow_bar(bar);
                                     }
                                     timeline::AfterCommand::ArmTrack(track) => {
-                                        self.command("track arm", &[&track]);
+                                        self.execute(Command::TrackArm { track }.into());
                                     }
                                 }
                             }
                         }
                         Ok(Some(timeline::KeyAction::FocusRoll)) => {
                             self.focus = Focus::Roll;
+                            self.roll_keys(ctx, armed.as_deref());
                             break;
                         }
                         Ok(None) => {}
@@ -557,16 +558,18 @@ impl App {
                     }
                 }
             }
-            Focus::Roll => {
-                while let Some(key) = piano_roll::pressed(ctx) {
-                    let fresh = self.handle.snapshot();
-                    if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
-                        let edit = self.roll.key(key, track);
-                        self.apply_roll(Some(track.id()), edit);
-                    }
-                }
-            }
+            Focus::Roll => self.roll_keys(ctx, armed),
             Focus::Tracks | Focus::Patch => {}
+        }
+    }
+
+    fn roll_keys(&mut self, ctx: &Context, armed: Option<&str>) {
+        while let Some(key) = piano_roll::pressed(ctx) {
+            let fresh = self.handle.snapshot();
+            if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
+                let edit = self.roll.key(key, track);
+                self.apply_roll(Some(track.id()), edit);
+            }
         }
     }
 

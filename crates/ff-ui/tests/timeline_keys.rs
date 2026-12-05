@@ -92,7 +92,7 @@ fn timeline_delete_and_backspace_remove_only_clips() {
 
     for key in [Key::Delete, Key::Backspace] {
         press(&mut ui, key, Modifiers::NONE);
-        assert!(handle.snapshot().tracks()[0].clips().is_empty());
+        assert_eq!(handle.snapshot().tracks()[0].clips(), []);
         ui.get_by_label("bar 3");
         press(&mut ui, key, Modifiers::NONE);
         assert_eq!(handle.snapshot().tracks().len(), 2);

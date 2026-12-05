@@ -3,7 +3,13 @@ use egui::{
     TextStyle, Ui, Window, vec2,
 };
 
-use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_HELP, TRACK_KEYS};
+use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS};
+
+const TIMELINE_POINTER: &[HelpRow] = &[
+    ("Lane click", "Point at bar and arm track"),
+    ("Ruler click", "Seek to bar under pointer"),
+    ("Wheel / Ctrl+wheel", "Scroll / zoom time"),
+];
 
 const ROLL_KEYS: &[HelpRow] = &[
     ("Arrows", "Move cell cursor"),
@@ -36,7 +42,8 @@ impl Section {
         let key_chars = rows.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
         let desc_chars = rows.iter().map(|(_, desc)| desc.len()).max().unwrap_or(0);
         let key_width = (key_chars as f32 * char_width).ceil();
-        let width = key_width + (desc_chars as f32 * char_width).ceil() + CELL_GAP;
+        // Leave room for the scroll bar without wrapping the widest help row.
+        let width = key_width + ((desc_chars + 3) as f32 * char_width).ceil() + CELL_GAP;
         Self {
             title,
             rows,
@@ -59,7 +66,7 @@ impl Section {
         Grid::new(self.title)
             .min_col_width(0.0)
             .min_row_height(0.0)
-            .spacing(vec2(CELL_GAP, 1.0))
+            .spacing(vec2(CELL_GAP, 0.0))
             .show(ui, |ui| {
                 for &(key, desc) in &self.rows {
                     cell(ui, key_width, RichText::new(key).color(accent));
@@ -80,7 +87,14 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
             char_width,
         ),
         Section::new("Tracks", TRACK_KEYS.iter().map(|b| b.2), char_width),
-        Section::new("Timeline", TIMELINE_HELP.iter().copied(), char_width),
+        Section::new(
+            "Timeline",
+            TIMELINE_KEYS
+                .iter()
+                .map(|row| row.2)
+                .chain(TIMELINE_POINTER.iter().copied()),
+            char_width,
+        ),
         Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
         Section::new(
             "Patch panel",
@@ -96,8 +110,8 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
             char_width,
         ),
     ];
-    let left = general.width.max(tracks.width).max(timeline.width);
-    let right = roll.width.max(patch.width).max(picker.width);
+    let left = general.width.max(tracks.width).max(picker.width);
+    let right = roll.width.max(timeline.width).max(patch.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
     let bounds = ctx.content_rect().shrink(12.0);
@@ -132,8 +146,8 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
-                    draw_column(ui, left, [&general, &tracks, &timeline], accent);
-                    draw_column(ui, right, [&roll, &patch, &picker], accent);
+                    draw_column(ui, left, [&general, &tracks, &picker], accent);
+                    draw_column(ui, right, [&roll, &timeline, &patch], accent);
                 });
             } else {
                 let width = ui.available_width();
