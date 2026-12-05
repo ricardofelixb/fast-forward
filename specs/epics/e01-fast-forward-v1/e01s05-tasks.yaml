@@ -30,7 +30,7 @@ tasks:
       lines.
     verify: cargo test -p ff-cli --test effects_and_kit
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh

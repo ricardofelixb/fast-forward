@@ -101,6 +101,9 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
         }
         match spec.name {
+            "patch import" => {
+                run(dir, &["patch", "export", "init", "pad.json"]);
+            }
             "patch remove" | "patch rename" | "block add" | "block remove" | "block set"
             | "cable add" | "cable remove" => {
                 edit(dir, &["patch", "new", "pad", "--from", "init"]);

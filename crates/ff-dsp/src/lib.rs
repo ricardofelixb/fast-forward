@@ -29,10 +29,10 @@ pub struct Mixer {
 impl Mixer {
     /// Compiles the note schedule and allocates the voices before processing.
     pub fn new(project: &Project) -> Self {
-        Self::at_rate(project, SAMPLE_RATE)
+        Self::at_rate(project, SAMPLE_RATE, None)
     }
 
-    fn at_rate(project: &Project, rate: u32) -> Self {
+    fn at_rate(project: &Project, rate: u32, end: Option<f64>) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
         let tracks: Vec<_> = project
             .tracks()
@@ -43,6 +43,7 @@ impl Mixer {
                     project.patch(track.patch()).ok(),
                     seconds_per_beat,
                     rate,
+                    end,
                 )
             })
             .collect();
@@ -99,17 +100,26 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    fn new(track: &Track, patch: Option<&Patch>, seconds_per_beat: f64, rate: u32) -> Self {
+    fn new(
+        track: &Track,
+        patch: Option<&Patch>,
+        seconds_per_beat: f64,
+        rate: u32,
+        cutoff: Option<f64>,
+    ) -> Self {
         let patch = graph::build(patch, rate);
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
+        let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
         let events = track
             .notes()
             .iter()
+            .map(|note| (note, frames(note.start().beats() * seconds_per_beat, rate)))
+            .take_while(|&(_, start)| cutoff_frame.is_none_or(|end| start < end))
             .enumerate()
-            .map(|(order, note)| {
-                let start = frames(note.start().beats() * seconds_per_beat, rate);
+            .map(|(order, (note, start))| {
                 let end = (note.start().beats() + note.length().beats()) * seconds_per_beat;
+                let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
                 last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
                 let end = frames(end, rate).max(start);
                 let slot = slots

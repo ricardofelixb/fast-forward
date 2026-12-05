@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use super::Project;
 use crate::{
@@ -24,10 +24,8 @@ impl Project {
         if let Some(patch) = factory_patch(name) {
             return Ok(patch);
         }
-        self.patches
-            .iter()
-            .find(|patch| patch.name() == name)
-            .map(Arc::as_ref)
+        self.project_patch_index(name)
+            .map(|index| self.patches[index].as_ref())
             .ok_or_else(|| {
                 invalid(format!(
                     "unknown patch {name:?}. Patches: {}",
@@ -41,12 +39,16 @@ impl Project {
             })
     }
 
+    fn project_patch_index(&self, name: &str) -> Option<usize> {
+        self.patches.iter().position(|patch| patch.name() == name)
+    }
+
     fn vacant_patch(&self, name: &str) -> Result<(), CommandError> {
         check_name("patch name", name)?;
         if factory_patch(name).is_some() {
             return Err(factory_error(name));
         }
-        if self.patches.iter().any(|patch| patch.name() == name) {
+        if self.project_patch_index(name).is_some() {
             return Err(invalid(format!("patch {name:?} already exists")));
         }
         Ok(())
@@ -56,13 +58,10 @@ impl Project {
         if factory_patch(name).is_some() {
             return Err(factory_error(name));
         }
-        self.patches
-            .iter()
-            .position(|patch| patch.name() == name)
-            .ok_or_else(|| {
-                self.patch(name)
-                    .expect_err("the project patch lookup already found nothing")
-            })
+        self.project_patch_index(name).ok_or_else(|| {
+            self.patch(name)
+                .expect_err("the project patch lookup already found nothing")
+        })
     }
 
     pub(super) fn patch_mut(&mut self, name: &str) -> Result<&mut Patch, CommandError> {
@@ -83,6 +82,31 @@ impl Project {
         } else {
             Patch::empty(name)
         };
+        self.patches.push(Arc::new(patch));
+        Ok(())
+    }
+
+    pub(super) fn import_patch(
+        &mut self,
+        file: &Path,
+        name: Option<String>,
+    ) -> Result<(), CommandError> {
+        let mut patch = Patch::load(file)?;
+        if let Some(name) = name {
+            patch.name = name;
+        }
+        check_name("patch name", patch.name())?;
+        if factory_patch(patch.name()).is_some() || self.project_patch_index(patch.name()).is_some()
+        {
+            return Err(CommandError::new(
+                "patch_exists",
+                format!(
+                    "patch {:?} already exists; use --as to choose another name",
+                    patch.name()
+                ),
+                "Pass --as NAME to import under another name.",
+            ));
+        }
         self.patches.push(Arc::new(patch));
         Ok(())
     }

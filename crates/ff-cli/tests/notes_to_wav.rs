@@ -202,8 +202,8 @@ fn an_a4_wav_keeps_the_440_hz_period() {
         &["-p", "song.ffp", "render", "a4.wav", "--json"],
     ))
     .unwrap();
-    assert_eq!(result["path"], "a4.wav");
-    assert_eq!(result["duration"], 0.75);
+    assert_eq!(result["file"], "a4.wav");
+    assert_eq!(result["duration_s"], 0.75);
     let mut wav = WavReader::open(dir.join("a4.wav")).unwrap();
     let window = wav
         .samples::<f32>()

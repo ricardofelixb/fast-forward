@@ -11,6 +11,6 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-Rendered out.wav: 1.350 s, peak 0.463.
+Rendered out.wav: 1.450 s, 48000 Hz, 32-bit float, peak -6.7 dBFS, 0 clipped samples.
 
 ----- stderr -----

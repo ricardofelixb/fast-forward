@@ -1,12 +1,18 @@
-use ff_core::Project;
+use ff_core::{Project, Ticks};
 
-use crate::{Mixer, SAMPLE_RATE, effects::QUIET, frames};
+use crate::{
+    Mixer, SAMPLE_RATE,
+    effects::{QUIET, Stereo},
+    frames,
+};
 
 /// A streaming offline render with fixed or signal-dependent length.
 #[derive(Debug)]
 pub struct Render {
     mixer: Mixer,
+    start: usize,
     limit: usize,
+    quiet_start: usize,
     quiet: usize,
     required_quiet: usize,
 }
@@ -14,21 +20,44 @@ pub struct Render {
 impl Render {
     /// Starts at beat zero with a fixed tail in seconds, or automatic tail behavior.
     pub fn new(project: &Project, tail: Option<f64>) -> Self {
-        let mixer = Mixer::new(project);
-        let rate = SAMPLE_RATE;
+        Self::range(project, Ticks::ZERO, None, tail, SAMPLE_RATE)
+    }
+
+    /// Plays from beat zero but retains only audio from `from` through `to` and its tail.
+    /// Notes still held at `to` are released there and no new voices start in the tail.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn range(
+        project: &Project,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Self {
+        assert!(
+            matches!(rate, 44_100 | 48_000 | 96_000),
+            "unsupported sample rate"
+        );
+        let seconds_per_beat = 60.0 / project.tempo();
+        let to = to.map(|beat| beat.beats() * seconds_per_beat);
+        let mixer = Mixer::at_rate(project, rate, to);
+        let end = to.or(mixer.last_end);
         let limit = frames(
-            mixer
-                .last_end
-                .map_or(0.1, |end| end + tail.unwrap_or(30.0).max(0.0)),
+            end.map_or(0.1, |end| end + tail.unwrap_or(30.0).max(0.0)),
             rate,
         );
-        let required_quiet = if mixer.last_end.is_some() && tail.is_none() {
+        let required_quiet = if end.is_some() && tail.is_none() {
             frames(0.1, rate)
         } else {
             0
         };
         Self {
+            quiet_start: mixer
+                .auto_end
+                .max(to.map_or(0, |seconds| frames(seconds, rate))),
             mixer,
+            start: frames(from.beats() * seconds_per_beat, rate),
             limit,
             quiet: 0,
             required_quiet,
@@ -37,31 +66,47 @@ impl Render {
 
     /// Maximum number of frames this render can produce.
     pub fn max_frames(&self) -> usize {
-        self.limit
+        self.limit.saturating_sub(self.start)
     }
 
     /// Fills available interleaved stereo frames and returns the number of frames written.
     pub fn read(&mut self, out: &mut [f32]) -> usize {
-        let mut written = 0;
-        for frame in out.as_chunks_mut::<2>().0 {
-            if self.mixer.frame >= self.limit
-                || (self.required_quiet != 0 && self.quiet >= self.required_quiet)
-            {
-                break;
-            }
-            *frame = self.mixer.next_frame();
-            written += 1;
-            if self.required_quiet != 0 && self.mixer.frame > self.mixer.auto_end {
-                let quiet = frame.iter().all(|sample| sample.abs() < QUIET);
-                let pending = self
-                    .mixer
-                    .tracks
-                    .iter()
-                    .any(|track| track.gain != 0.0 && track.patch.pending());
-                self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
+        if self.start >= self.limit {
+            return 0;
+        }
+        while self.mixer.frame < self.start {
+            if self.next_frame().is_none() {
+                return 0;
             }
         }
+        let mut written = 0;
+        for frame in out.as_chunks_mut::<2>().0 {
+            let Some(sample) = self.next_frame() else {
+                break;
+            };
+            *frame = sample;
+            written += 1;
+        }
         written
+    }
+
+    fn next_frame(&mut self) -> Option<Stereo> {
+        if self.mixer.frame >= self.limit
+            || (self.required_quiet != 0 && self.quiet >= self.required_quiet)
+        {
+            return None;
+        }
+        let frame = self.mixer.next_frame();
+        if self.required_quiet != 0 && self.mixer.frame > self.quiet_start {
+            let quiet = frame.iter().all(|sample| sample.abs() < QUIET);
+            let pending = self
+                .mixer
+                .tracks
+                .iter()
+                .any(|track| track.gain != 0.0 && track.patch.pending());
+            self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
+        }
+        Some(frame)
     }
 }
 

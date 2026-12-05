@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 pub struct Ticks(i64);
 
 impl Ticks {
-    pub(crate) const ZERO: Self = Self(0);
+    /// The beginning of the beat timeline.
+    pub const ZERO: Self = Self(0);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
 
     /// Returns this time in beats.

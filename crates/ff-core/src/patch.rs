@@ -8,6 +8,8 @@ use serde_json::Value;
 
 use crate::{BlockKind, BlockParamType, CommandError, NOTE_VELOCITY, VOICE_OUTPUT, block_catalog};
 
+mod file;
+
 const MAX_BLOCKS: usize = 32;
 pub(crate) const INIT: &str = "init";
 

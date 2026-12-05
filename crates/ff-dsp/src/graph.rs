@@ -65,7 +65,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
     let mut sources = BTreeMap::from([(NOTE_VELOCITY.to_owned(), 0)]);
     let mut nodes = Vec::new();
     order(blocks, cables, "voice", &mut sources, |block, incoming| {
-        let template = BlockDsp::new(block);
+        let template = BlockDsp::at_rate(block, rate);
         let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
         for (port, route) in incoming {
             let index = template

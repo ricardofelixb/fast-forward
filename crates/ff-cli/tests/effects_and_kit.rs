@@ -163,7 +163,9 @@ fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
     edit(&["cable", "add", "sine", "osc1.out", "out.in"]);
     edit(&["track", "add", "Solo", "--patch", "sine"]);
     edit(&["track", "volume", "t1", "6"]);
-    edit(&["note", "add", "t1", "A4", "0", "1"]);
+    for _ in 0..4 {
+        edit(&["note", "add", "t1", "A4", "0", "1"]);
+    }
     let floats = edit(&["render", "float.wav", "--tail", "0", "--rate", "96000"]);
     assert_eq!(floats["bits"], "32f");
     assert_eq!(floats["clipped_samples"], 0);

@@ -44,6 +44,10 @@ impl BlockDsp {
     /// # Panics
     /// Panics if the block has invalid settings or the catalog and DSP disagree.
     pub fn new(block: &Block) -> Self {
+        Self::at_rate(block, crate::SAMPLE_RATE)
+    }
+
+    pub(crate) fn at_rate(block: &Block, rate: u32) -> Self {
         let specs = block.kind().spec().params;
         let used = std::cell::Cell::new(0_u64);
         let settings = |name: &str| {
@@ -75,6 +79,7 @@ impl BlockDsp {
                 wave("wave"),
                 number("octave") * 12.0 + number("semi") + number("detune") / 100.0,
                 number("level"),
+                rate,
             )),
             BlockKind::Noise => Processor::Noise(Noise::new(number("level"))),
             BlockKind::Filter => Processor::Filter(Filter::new(
@@ -82,6 +87,7 @@ impl BlockDsp {
                 number("cutoff"),
                 number("resonance"),
                 number("keytrack"),
+                rate,
             )),
             BlockKind::Env => Processor::Env(Env::new(
                 number("attack"),
@@ -89,8 +95,9 @@ impl BlockDsp {
                 number("sustain"),
                 number("release"),
                 number("velocity"),
+                rate,
             )),
-            BlockKind::Lfo => Processor::Lfo(Lfo::new(wave("shape"), number("rate"))),
+            BlockKind::Lfo => Processor::Lfo(Lfo::new(wave("shape"), number("rate"), rate)),
             BlockKind::Amp => Processor::Amp(Amp(number("gain"))),
             BlockKind::Drive | BlockKind::Delay | BlockKind::Reverb => {
                 unreachable!("track blocks do not run in a voice")

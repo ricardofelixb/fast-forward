@@ -131,7 +131,10 @@ struct Reverb {
 }
 
 impl Reverb {
-    #[expect(clippy::cast_possible_truncation, reason = "feedback is applied to f32 audio")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "feedback is applied to f32 audio"
+    )]
     fn new(size: f64, damp: f32, rate: u32) -> Self {
         let times = [
             [0.0297, 0.0371, 0.0411, 0.0437],

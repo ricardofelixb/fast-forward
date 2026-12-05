@@ -8,11 +8,11 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-blocks   List voice blocks and their parameters
+blocks   List voice and track blocks and their parameters
 state   Show the project
 commands   List commands and their parameters
 batch   Apply edits from JSON lines on stdin as one step
-render <file> [--tail SECONDS]   Render a stereo WAV
+render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables
 block set <patch> <parameter> <value>   Set a block parameter
@@ -27,6 +27,8 @@ note remove <note>...   Remove notes by ID
 note clear <track> [--from B] [--to B]   Clear notes from a track
 note list <track> [--from B] [--to B]   List notes on a track
 patch new <name> [--from PATCH]   Create an empty patch or copy one
+patch import <file> [--as NAME]   Import a patch file into the project
+patch export <patch> <file>   Export one patch to a JSON file
 patch remove <name>   Remove an unused patch
 patch rename <name> <new>   Rename a patch and update its tracks
 patch list   List available patches and their tracks

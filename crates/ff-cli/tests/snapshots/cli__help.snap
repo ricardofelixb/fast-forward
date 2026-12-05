@@ -13,7 +13,7 @@ Fast Forward: the AI+Human DAW
 Usage: ff [OPTIONS] <COMMAND>
 
 Commands:
-  blocks    List voice blocks and their parameters
+  blocks    List voice and track blocks and their parameters
   state     Show the project
   commands  List commands and their parameters
   batch     Apply edits from JSON lines on stdin as one step
