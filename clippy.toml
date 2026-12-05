@@ -1,0 +1,7 @@
+allow-unwrap-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+avoid-breaking-exported-api = false
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "output must not depend on the clock" },
+]

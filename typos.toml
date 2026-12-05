@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["Cargo.lock", "mise.lock", "*.snap"]
+
+[default.extend-words]
+# A crate name, compared in specs/epics/e01-fast-forward-v1/architecture.md.
+ratatui = "ratatui"

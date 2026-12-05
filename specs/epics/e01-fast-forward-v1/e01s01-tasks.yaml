@@ -14,7 +14,7 @@ tasks:
       Run `rustup toolchain install`, then commit the Cargo.lock that cargo writes.
     verify: cargo build --workspace --locked
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Add rustfmt.toml and clippy.toml, and write tools/check.sh with the steps fmt, unsafe, clippy and doc, the
@@ -22,7 +22,7 @@ tasks:
       crate must pass with every lint of the workspace tables as an error.
     verify: bash tools/check.sh fmt unsafe clippy doc
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Pin the check tools in mise.toml (typos 1.53.0, cargo-deny 0.22.3, cargo-nextest 0.9.152, cargo-shear 1.14.1
@@ -32,14 +32,14 @@ tasks:
       `INSTA_UPDATE=always cargo nextest run --workspace --locked`, and commit them.
     verify: bash tools/check.sh test
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       Add deny.toml, typos.toml and the typos, deny and shear steps. The capsule under specs/ must pass typos; a
       real word that typos flags goes into typos.toml with a comment that says where it is used.
     verify: bash tools/check.sh typos deny shear
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       Write .github/workflows/ci.yml from verification-files.md: the triggers, read-only permissions, concurrency,
@@ -50,7 +50,7 @@ tasks:
       && test -z "$(grep 'uses:' .github/workflows/ci.yml | grep -v -E '@[0-9a-f]{40} # v[0-9]')"
       && test -z "$(grep -E '^\s+- run: (cargo|typos)' .github/workflows/ci.yml)"
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Write AGENTS.md (under 60 lines) with the working rules listed in the spec, and README.md with what Fast
@@ -60,7 +60,7 @@ tasks:
       test -s AGENTS.md && test "$(wc -l < AGENTS.md)" -lt 60 && test -s README.md && test ! -e LICENSE
       && bash tools/check.sh typos
     risk: P3
-    status: failing
+    status: passing
   - id: 7
     description: >
       Prove the gate: run the Verification Script of the spec, which plants thirteen faults one at a time in a
@@ -68,4 +68,4 @@ tasks:
       the pull request and confirm that the lint, test and ci checks are green on GitHub.
     verify: bash tools/check.sh
     risk: P0
-    status: failing
+    status: passing
