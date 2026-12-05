@@ -17,7 +17,7 @@ Rustup reads `rust-toolchain.toml`. Mise reads `mise.toml` and `mise.lock`.
 If you do not use mise, install the four versions listed in `mise.toml` and put them on your `PATH`.
 
 The Linux build needs `libpipewire-0.3-dev`, `libclang-dev`, and `libasound2-dev` on Debian and Ubuntu,
-or `pipewire`, `clang`, and `alsa-lib` on Arch.
+or `pipewire`, `clang`, and `alsa-lib` on Arch. The launcher tests also need `desktop-file-utils`.
 
 ## Render a chord
 
@@ -42,6 +42,10 @@ after the last note instead of stopping when the envelope finishes.
 Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
 live theme, text size, and monospace font changes. The centre shows the armed track's notes. Edits from
 another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
+
+Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
+search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
+command again from its new location. Run `ff launcher remove` to remove the entry and its icon.
 
 | Keys | Action |
 | --- | --- |

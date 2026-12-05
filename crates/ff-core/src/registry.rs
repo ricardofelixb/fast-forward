@@ -406,6 +406,8 @@ commands! {
         #[serde(rename = "no-midi")]
         no_midi: bool => NO_MIDI,
     } => "serve", Session, "Start a headless live session", "ff serve song.ffp";
+    LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "ff launcher install";
+    LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "ff launcher remove";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
     Measure {
@@ -616,6 +618,8 @@ impl Command {
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }
+            | Self::LauncherInstall
+            | Self::LauncherRemove
             | Self::ProjectNew { .. } => Ok(()),
         }
     }

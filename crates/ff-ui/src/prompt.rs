@@ -3,6 +3,7 @@ use egui::{
     Id, Key, Modifiers, TextEdit, Ui,
     text::{CCursor, CCursorRange},
 };
+use ff_core::Command;
 use ff_engine::Request;
 
 #[derive(Debug, Default)]
@@ -79,9 +80,16 @@ pub(crate) fn parse(line: &str, parser: fn(&str) -> Result<Request>) -> Result<R
     if let Some("-p" | "--project") = line.split_whitespace().next() {
         bail!("-p is not available in the window prompt");
     }
+    if line == "launcher" {
+        bail!("launcher is not available in the window prompt");
+    }
     let request = parser(line)?;
-    if let Request::Command(command @ (ff_core::Command::Serve { .. } | ff_core::Command::Batch)) =
-        &request
+    if let Request::Command(
+        command @ (Command::Serve { .. }
+        | Command::Batch
+        | Command::LauncherInstall
+        | Command::LauncherRemove),
+    ) = &request
     {
         bail!(
             "{} is not available in the window prompt",

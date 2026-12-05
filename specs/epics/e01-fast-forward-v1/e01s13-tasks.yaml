@@ -12,7 +12,7 @@ tasks:
       constant.
     verify: cargo test -p ff-ui --test shell
     risk: P3
-    status: failing
+    status: passing
   - id: 2
     description: >
       launcher.rs: the data directory rule, the desktop entry text with Exec quoting and TryExec, atomic writes,
@@ -22,7 +22,7 @@ tasks:
       desktop-file-validate is missing. The command snapshots are updated.
     verify: cargo test -p ff-cli --test launcher && cargo test -p ff-cli --no-default-features --test launcher
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: >
       Add desktop-file-utils to the test job's packages in .github/workflows/ci.yml, add the launcher commands to

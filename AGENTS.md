@@ -16,6 +16,7 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 ## Driving `ff`
 
 - Start with `ff commands --json` for the supported commands, parameters, and examples.
+- Use `ff launcher install` to add Fast Forward to the current user's app launcher, or `ff launcher remove` to remove it. Reinstall after moving the binary. Neither command needs a live session.
 - Start a live session with `ff serve [FILE]`. In another shell, use `ff state --json` to read the live project. Use `track list --json` or `note list t1 --json` for a narrower view.
 - In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
