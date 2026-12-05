@@ -1,0 +1,71 @@
+//! Sample-accurate playback without an audio device.
+#![forbid(unsafe_code)]
+
+use ff_core::{Command, Document, Project};
+use ff_dsp::{SAMPLE_RATE, render};
+use ff_engine::live::{LiveEngine, TransportCommand};
+
+fn song(commands: &[(&str, &[&str])]) -> Project {
+    let mut document = Document::new(Project::new("transport"));
+    for (name, args) in commands {
+        document
+            .execute(Command::parse_text(name, args).expect("valid test command"))
+            .expect("valid test edit");
+    }
+    document.project().clone()
+}
+
+#[test]
+fn tempo_changes_leave_the_playhead_in_beats() {
+    let mut project = song(&[]);
+    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let mut buffer = vec![0.0; SAMPLE_RATE as usize * 2];
+    input.transport(TransportCommand::Play);
+    engine.process(&mut buffer);
+    assert!((input.status().position - 2.0).abs() < 1e-12);
+
+    project = song(&[("tempo set", &["60"])]);
+    input.update(&project);
+    engine.process(&mut buffer);
+    assert!((input.status().position - 3.0).abs() < 1e-12);
+}
+
+#[test]
+fn loop_restarts_the_note_on_the_same_sample_each_time() {
+    let project = song(&[
+        ("track add", &["lead"]),
+        ("note add", &["t1", "C4", "0", "1"]),
+        ("loop set", &["0", "4"]),
+        ("loop on", &[]),
+    ]);
+    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    let cycle = SAMPLE_RATE as usize * 4;
+    let mut buffer = vec![0.0; cycle * 3];
+    for chunk in buffer.chunks_mut(514) {
+        engine.process(chunk);
+    }
+    assert!(buffer[..cycle].iter().any(|sample| sample.abs() > 0.01));
+    assert_eq!(buffer[..cycle], buffer[cycle..cycle * 2]);
+    assert_eq!(buffer[..cycle], buffer[cycle * 2..]);
+}
+
+#[test]
+fn playback_from_zero_matches_offline_render() {
+    let project = song(&[
+        ("tempo set", &["123.4"]),
+        ("track add", &["keys", "--patch", "keys"]),
+        ("track add", &["lead"]),
+        ("note add", &["t1", "C4", "0", "3.127"]),
+        ("note add", &["t1", "A#4", "1.2333", "2.081"]),
+        ("note add", &["t2", "E3", "8", "8"]),
+    ]);
+    let offline = render(&project, Some(8.0));
+    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    let mut buffer = vec![0.0; SAMPLE_RATE as usize * 20];
+    for chunk in buffer.chunks_mut(514) {
+        engine.process(chunk);
+    }
+    assert!(buffer == offline[..buffer.len()]);
+}
