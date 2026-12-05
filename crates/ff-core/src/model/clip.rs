@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Note, Track};
-use crate::Ticks;
+use crate::{CommandError, Ticks};
 
 /// A non-overlapping window of notes on a track.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +54,29 @@ pub(super) fn bar_end(note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
 }
 
 impl Track {
+    pub(super) fn clip_slot(
+        &self,
+        id: &str,
+        start: Ticks,
+        end: Ticks,
+    ) -> Result<usize, CommandError> {
+        let slot = self.clips.partition_point(|clip| clip.end() <= start);
+        if let Some(other) = self.clips.get(slot).filter(|clip| clip.start < end) {
+            return Err(CommandError::new(
+                "clip_overlap",
+                format!(
+                    "clip {id} would overlap {} (beats {} to {}) on {}.",
+                    other.id,
+                    other.start.beats(),
+                    other.end().beats(),
+                    self.id
+                ),
+                format!("Move or remove {}, or choose another start.", other.id),
+            ));
+        }
+        Ok(slot)
+    }
+
     // Returns the existing clip's index, or the insertion point for a new clip.
     pub(super) fn placement(&self, start: Ticks) -> Result<usize, usize> {
         let next = self.clips.partition_point(|clip| clip.start <= start);

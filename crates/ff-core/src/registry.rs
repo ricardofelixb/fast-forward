@@ -323,6 +323,11 @@ commands! {
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
+    ClipAdd {
+        track: String => TRACK,
+        start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
+        length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
+    } => "clip add", Edit, "Add an empty clip", "ff clip add t1 8 4";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -543,6 +548,7 @@ impl Command {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
@@ -642,6 +648,14 @@ fn check_note(
     length: Option<Ticks>,
     vel: Option<u8>,
 ) -> Result<(), CommandError> {
+    check_timing(start, length)?;
+    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
+        return Err(velocity_error());
+    }
+    Ok(())
+}
+
+fn check_timing(start: Option<Ticks>, length: Option<Ticks>) -> Result<(), CommandError> {
     if start.is_some_and(|n| n < Ticks::ZERO) {
         return Err(CommandError::new(
             "invalid_start",
@@ -655,9 +669,6 @@ fn check_note(
             "length must be positive.",
             "Pass a length of at least one tick.",
         ));
-    }
-    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
-        return Err(velocity_error());
     }
     Ok(())
 }
