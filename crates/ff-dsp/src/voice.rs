@@ -21,6 +21,7 @@ pub(crate) struct NoteOn {
     midi: u8,
     velocity: f32,
     seed: u32,
+    id: u64,
     pub(crate) end_beat: Option<f64>,
 }
 
@@ -43,9 +44,17 @@ impl NoteOn {
             midi: note.pitch().midi(),
             velocity: f32::from(note.vel()) / 127.0,
             seed,
+            id: note_id(note),
             end_beat: None,
         }
     }
+}
+
+fn note_id(note: &Note) -> u64 {
+    note.id()
+        .strip_prefix('n')
+        .and_then(|id| id.parse().ok())
+        .expect("validated numeric note identifier")
 }
 
 impl Voice {
@@ -78,6 +87,37 @@ impl Voice {
 
     pub(crate) fn order(&self) -> Option<usize> {
         self.active.as_ref().map(|active| active.order)
+    }
+
+    pub(crate) fn configure(&mut self, index: usize, settings: [f64; 6]) {
+        self.states[index].configure(settings);
+    }
+
+    pub(crate) fn release_length(&mut self, release: usize) {
+        if let Some(active) = &mut self.active {
+            active.free = active.note.end.saturating_add(release);
+        }
+    }
+
+    pub(crate) fn update_note(
+        &mut self,
+        notes: &[Note],
+        frame: usize,
+        release: usize,
+        end: impl FnOnce(f64) -> usize,
+    ) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        if active.note.end_beat.is_none() || frame > active.note.end {
+            return;
+        }
+        if let Some(note) = notes.iter().find(|note| note_id(note) == active.note.id) {
+            active.note.end_beat = Some(note.start().beats() + note.length().beats());
+            self.retime(frame, release, end);
+        } else {
+            self.release(frame, release);
+        }
     }
 
     pub(crate) fn retime(&mut self, frame: usize, release: usize, end: impl FnOnce(f64) -> usize) {

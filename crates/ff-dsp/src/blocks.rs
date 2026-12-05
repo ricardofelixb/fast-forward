@@ -115,6 +115,70 @@ impl BlockDsp {
         Self(processor)
     }
 
+    pub(crate) fn settings(self) -> [f64; 6] {
+        match self.0 {
+            Processor::Osc(o) => [
+                o.offset, o.level, o.wave[0], o.wave[1], o.wave[2], o.wave[3],
+            ],
+            Processor::Noise(n) => [n.level, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Processor::Filter(f) => [
+                f.cutoff,
+                f.resonance,
+                f.keytrack,
+                f.mode[0],
+                f.mode[1],
+                f.mode[2],
+            ],
+            Processor::Env(e) => [
+                e.attack as f64,
+                e.decay as f64,
+                e.sustain,
+                e.release as f64,
+                e.velocity,
+                0.0,
+            ],
+            Processor::Lfo(l) => [l.rate, 0.0, l.wave[0], l.wave[1], l.wave[2], l.wave[3]],
+            Processor::Amp(a) => [a.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "envelope times are validated positive sample counts"
+    )]
+    pub(crate) fn configure(&mut self, [a, b, c, d, e, f]: [f64; 6]) {
+        match &mut self.0 {
+            Processor::Osc(o) => (o.offset, o.level, o.wave) = (a, b, [c, d, e, f]),
+            Processor::Noise(n) => n.level = a,
+            Processor::Filter(filter) => {
+                (
+                    filter.cutoff,
+                    filter.resonance,
+                    filter.keytrack,
+                    filter.mode,
+                ) = (a, b, c, [d, e, f]);
+            }
+            Processor::Env(env) => {
+                (
+                    env.attack,
+                    env.decay,
+                    env.sustain,
+                    env.release,
+                    env.velocity,
+                ) = (
+                    a.round() as usize,
+                    b.round() as usize,
+                    c,
+                    d.round() as usize,
+                    e,
+                );
+            }
+            Processor::Lfo(l) => (l.rate, l.wave) = (a, [c, d, e, f]),
+            Processor::Amp(amp) => amp.0 = a,
+        }
+    }
+
     /// Resolves an input or modulation port to its index in the sample input array.
     pub fn input(&self, port: &str) -> Option<usize> {
         let ports: &[&str] = match self.0 {
@@ -182,6 +246,23 @@ impl Wave {
             "triangle" => Self::Triangle,
             _ => unreachable!("validated waveform {name}"),
         }
+    }
+
+    const ALL: [Self; 4] = [Self::Saw, Self::Sine, Self::Square, Self::Triangle];
+
+    const fn weights(self) -> [f64; 4] {
+        let mut weights = [0.0; 4];
+        weights[self as usize] = 1.0;
+        weights
+    }
+
+    fn mix(weights: [f64; 4], phase: f64, step: f64) -> f64 {
+        Self::ALL
+            .into_iter()
+            .zip(weights)
+            .filter(|&(_, weight)| weight > 0.0)
+            .map(|(wave, weight)| weight * wave.sample(phase, step))
+            .sum()
     }
 
     fn sample(self, phase: f64, step: f64) -> f64 {

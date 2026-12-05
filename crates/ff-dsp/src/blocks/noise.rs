@@ -1,7 +1,7 @@
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Noise {
     state: u32,
-    level: f64,
+    pub(super) level: f64,
 }
 
 impl Noise {

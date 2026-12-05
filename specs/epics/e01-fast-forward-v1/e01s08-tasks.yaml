@@ -21,7 +21,7 @@ tasks:
       crates/ff-engine/tests/live_edits.rs cover the cutoff change, note-ahead, note-removed and stop lines.
     verify: cargo test -p ff-engine --test live_edits
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Real-time safety: a test-only counting global allocator in crates/ff-engine/tests/realtime.rs proves 10 000

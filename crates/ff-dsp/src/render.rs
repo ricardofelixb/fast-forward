@@ -161,6 +161,7 @@ impl Render {
                 .mixer
                 .tracks
                 .iter()
+                .flatten()
                 .any(|track| track.gain != 0.0 && track.patch.pending());
             self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
         }
