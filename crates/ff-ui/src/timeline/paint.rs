@@ -4,7 +4,7 @@ use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2
 use ff_core::{Ticks, Track};
 use ff_engine::live::TransportStatus;
 
-use super::{LANES, Selection, Timeline, clip_label, row, view::View};
+use super::{Selection, Timeline, clip_label, row, view::View};
 use crate::Palette;
 
 impl Timeline {
@@ -29,7 +29,7 @@ impl Timeline {
         let last_beat = view.beat_at(pane.width());
         let repeat_fill = palette.accent.gamma_multiply(0.55);
         let label_color = palette.on_accent();
-        for index in 0..LANES {
+        for index in 0..self.lane_count {
             let lane = row(pane, row_height, index + 1).intersect(pane);
             if !lane.is_positive() {
                 break;

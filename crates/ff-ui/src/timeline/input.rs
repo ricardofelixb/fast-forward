@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Response};
+use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
 use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
 
 use super::{
@@ -183,7 +183,7 @@ impl Timeline {
             return Ok(None);
         };
         let track = &tracks[index];
-        let clip = self.selection(index, track).clip;
+        let clip = self.chosen_clip(track);
         if matches!(shortcut, Shortcut::Enter) {
             return Ok(Some(if clip.is_some() {
                 TimelineAction::FocusRoll
@@ -319,7 +319,6 @@ impl Timeline {
         if self.drag.is_some() {
             return Ok(self.drag_pointer(response, row_height, tracks));
         }
-        self.wheel(response, row_height);
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
                 clip: Some((_, ClipPart::RightEdge)),
@@ -361,45 +360,57 @@ impl Timeline {
         None
     }
 
-    fn wheel(&mut self, response: &Response, row_height: f32) {
-        if let Some(point) = response.hover_pos() {
-            let x = point.x - response.rect.left();
-            let mut scrolled = false;
-            response.ctx.input(|input| {
-                for event in &input.events {
-                    if let Event::MouseWheel {
-                        unit,
-                        delta,
-                        modifiers,
-                        ..
-                    } = event
-                    {
-                        // Zoom uses vertical motion; scrolling ignores jitter on the weaker axis.
-                        let amount = if modifiers.ctrl || delta.y.abs() >= delta.x.abs() {
-                            delta.y
-                        } else {
-                            delta.x
-                        };
-                        let points = f64::from(amount)
-                            * f64::from(match unit {
-                                MouseWheelUnit::Point => 1.0,
-                                MouseWheelUnit::Line => row_height,
-                                MouseWheelUnit::Page => self.width,
-                            });
-                        if modifiers.ctrl {
-                            self.view
-                                .zoom(x, (-points / (4.0 * f64::from(row_height))).exp2());
-                        } else {
-                            self.view.scroll(-points);
-                        }
-                        scrolled = true;
-                    }
-                }
-            });
-            if scrolled {
-                response.ctx.request_repaint();
+    // Apply time gestures here and return any vertical scroll in track rows.
+    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, row_height: f32) -> f64 {
+        ui.input(|input| {
+            let Some(point) = input.pointer.hover_pos() else {
+                return 0.0;
+            };
+            if self.drag.is_some() || input.pointer.primary_down() {
+                return 0.0;
             }
-        }
+            let x = (point.x - pane.left()).max(0.0);
+            let row_height = f64::from(row_height);
+            let mut rows = 0.0;
+            for event in &input.events {
+                let Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                let vertical = delta.y.abs() >= delta.x.abs();
+                if vertical && !modifiers.ctrl && !modifiers.shift {
+                    rows -= f64::from(delta.y)
+                        * match unit {
+                            MouseWheelUnit::Point => 1.0 / row_height,
+                            MouseWheelUnit::Line => 1.0,
+                            MouseWheelUnit::Page => self.lane_count as f64,
+                        };
+                    continue;
+                }
+                let amount = if modifiers.ctrl || vertical {
+                    delta.y
+                } else {
+                    delta.x
+                };
+                let points = f64::from(amount)
+                    * match unit {
+                        MouseWheelUnit::Point => 1.0,
+                        MouseWheelUnit::Line => row_height,
+                        MouseWheelUnit::Page => f64::from(self.width),
+                    };
+                if modifiers.ctrl {
+                    self.view.zoom(x, (-points / (4.0 * row_height)).exp2());
+                } else {
+                    self.view.scroll(-points);
+                }
+            }
+            rows
+        })
     }
 
     fn click(

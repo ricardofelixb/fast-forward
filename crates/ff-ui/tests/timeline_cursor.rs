@@ -194,7 +194,7 @@ fn point_at_bar_four(ui: &mut Window) -> Pos2 {
 }
 
 #[test]
-fn wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
+fn shift_wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
     let handle = session();
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
@@ -215,7 +215,7 @@ fn wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
         pointer,
         MouseWheelUnit::Line,
         vec2(0.0, -1.0),
-        Modifiers::NONE,
+        Modifiers::SHIFT,
     );
     let scrolled = cursor(&ui);
     assert!(scrolled.left() < zoomed.left());
@@ -245,20 +245,74 @@ fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
 }
 
 #[test]
+fn wheel_scrolls_tracks_without_arming_and_j_reveals_the_newly_armed_track() {
+    let handle = session();
+    for _ in 1..14 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    let list = ui.get_by_label_contains("t1 ").rect().center();
+    let timeline = cursor(&ui).center();
+    assert!(ui.query_by_label_contains("t14 ").is_none());
+
+    for (pointer, delta, visible, hidden) in [
+        (list, -20.0, "t14 ", "t1 "),
+        (timeline, 20.0, "t1 ", "t14 "),
+        (timeline, -20.0, "t14 ", "t2 "),
+    ] {
+        wheel(
+            &mut ui,
+            pointer,
+            MouseWheelUnit::Line,
+            vec2(0.0, delta),
+            Modifiers::NONE,
+        );
+        ui.step();
+        ui.get_by_label_contains(visible);
+        assert!(ui.query_by_label_contains(hidden).is_none());
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        ui.get_by_label("bar 1  c1");
+    }
+
+    ui.set_size(vec2(950.0, 600.0));
+    ui.step();
+    ui.get_by_label_contains("> t1 ");
+    wheel(
+        &mut ui,
+        list,
+        MouseWheelUnit::Line,
+        vec2(0.0, -20.0),
+        Modifiers::NONE,
+    );
+    assert!(ui.query_by_label_contains("t2 ").is_none());
+    press(&mut ui, Key::J);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label_contains("> t2 ");
+}
+
+#[test]
 fn wheel_scrolls_by_the_dominant_axis_despite_jitter() {
-    let mut ui = frame(&session());
+    let handle = session();
+    for _ in 1..12 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "track arm", &["t4"]);
+    let mut ui = frame(&handle);
     let pointer = point_at_bar_four(&mut ui);
-    let before = cursor(&ui).left();
+    let before = cursor(&ui);
+    let row = ui.get_by_label_contains("t1 ").rect().height();
     wheel(
         &mut ui,
         pointer,
         MouseWheelUnit::Point,
-        vec2(0.5, -40.0),
+        vec2(0.5, -row),
         Modifiers::NONE,
     );
-    assert!((before - cursor(&ui).left() - 40.0).abs() < 0.01);
+    let scrolled = cursor(&ui);
+    assert!((scrolled.left() - before.left()).abs() < 0.01);
+    assert!((before.top() - scrolled.top() - row).abs() < 0.01);
 
-    let before = cursor(&ui).left();
     wheel(
         &mut ui,
         pointer,
@@ -266,7 +320,9 @@ fn wheel_scrolls_by_the_dominant_axis_despite_jitter() {
         vec2(-20.0, 0.5),
         Modifiers::NONE,
     );
-    assert!((before - cursor(&ui).left() - 20.0).abs() < 0.01);
+    let panned = cursor(&ui);
+    assert!((scrolled.left() - panned.left() - 20.0).abs() < 0.01);
+    assert!((scrolled.top() - panned.top()).abs() < 0.01);
 }
 
 #[test]

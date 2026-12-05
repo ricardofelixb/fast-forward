@@ -10,7 +10,11 @@ use egui::{Rect, pos2, vec2};
 use ff_core::{Clip, Ticks, Track};
 use view::{View, clip_at};
 
-pub(crate) const LANES: usize = 8;
+pub(crate) const MIN_LANES: usize = 3;
+
+pub(crate) fn preferred_row_height(text_row: f32) -> f32 {
+    text_row * 3.0
+}
 
 #[derive(Debug)]
 pub(crate) struct Timeline {
@@ -18,6 +22,7 @@ pub(crate) struct Timeline {
     clip_anchor: Option<ClipAnchor>,
     view: View,
     width: f32,
+    lane_count: usize,
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
 }
@@ -41,6 +46,7 @@ impl Default for Timeline {
             clip_anchor: None,
             view: View::new(1.0),
             width: 0.0,
+            lane_count: MIN_LANES,
             drag: None,
             preview: None,
         }
@@ -48,9 +54,10 @@ impl Default for Timeline {
 }
 
 impl Timeline {
-    pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32) {
+    pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32, lane_count: usize) {
         self.view.set_cell_width(cell_width);
         self.width = pane.width();
+        self.lane_count = lane_count;
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {
@@ -65,13 +72,6 @@ impl Timeline {
     fn anchored_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
         let anchor = self.clip_anchor.as_ref()?;
         clip_at(track, anchor.start.beats()).filter(|clip| clip.id() == anchor.id)
-    }
-
-    pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {
-        Selection {
-            lane,
-            clip: self.chosen_clip(track),
-        }
     }
 
     pub(crate) fn header(&self, chosen: Option<&Clip>) -> String {

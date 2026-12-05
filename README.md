@@ -42,7 +42,9 @@ after the last note instead of stopping when the envelope finishes.
 Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
 live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
 track list, with a bar ruler, the song loop, and the playhead. Clip repeats are dimmer than the first pass.
-The list and timeline show eight tracks at a time and scroll together to keep the armed track in view.
+The list and timeline show as many tracks as fit. Scroll them together to see more tracks without
+changing which one is armed. The arrangement brings the armed track into view when you arm a
+different track or resize the window.
 The timeline bar cursor outlines one bar on the armed track. If the bar starts inside a clip, the clip
 is outlined and named above the track list, including its repeat count if looped. The view does not
 follow playback. The arrangement fills the window at startup. Press Enter on a clip or double-click
@@ -95,7 +97,9 @@ The focused panel has an accent outline. In the timeline:
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
 | Click the ruler | Seek to the start of the clicked bar |
-| Wheel / Ctrl+wheel | Scroll time or zoom around the pointer |
+| Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
+| Horizontal wheel or Shift+wheel | Scroll bars |
+| Ctrl+wheel | Zoom time around the pointer |
 
 The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
 changes only when you release the mouse button.

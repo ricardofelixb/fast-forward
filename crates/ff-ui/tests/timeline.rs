@@ -48,6 +48,26 @@ fn arrangement_fills_the_window_at_startup_without_painting_the_roll() {
 }
 
 #[test]
+fn a_taller_arrangement_fits_all_ten_tracks_without_stretching_rows() {
+    let handle = session();
+    for _ in 1..10 {
+        execute(&handle, "track add", &[]);
+    }
+    let mut ui = frame(&handle);
+    let height = ui.get_by_label_contains("t1 ").rect().height();
+    assert!(ui.query_by_label_contains("t10 ").is_none());
+
+    ui.set_size(egui::vec2(940.0, 730.0));
+    ui.step();
+    let pane = outlined_pane(&ui);
+    for track in 1..=10 {
+        let row = ui.get_by_label_contains(&format!("t{track} ")).rect();
+        assert!(pane.expand(0.5).contains_rect(row));
+        assert!((row.height() - height).abs() < 0.01);
+    }
+}
+
+#[test]
 fn tab_skips_the_closed_roll_and_global_keys_still_work() {
     let handle = session();
     execute(&handle, "track add", &[]);
@@ -178,7 +198,7 @@ fn clicking_a_track_arms_it_and_focuses_the_track_list() {
 }
 
 #[test]
-fn the_track_window_follows_the_selection_beyond_eight_rows() {
+fn the_track_window_follows_the_selection_past_the_visible_rows() {
     let handle = session();
     for _ in 1..10 {
         execute(&handle, "track add", &[]);
@@ -186,7 +206,7 @@ fn the_track_window_follows_the_selection_beyond_eight_rows() {
     execute(&handle, "clip add", &["t1", "4", "4"]);
     execute(&handle, "clip add", &["t10", "4", "4"]);
     let mut ui = frame(&handle);
-    assert_eq!(ui.query_all_by_label_contains("t9 ").count(), 0);
+    assert!(ui.query_by_label_contains("t10 ").is_none());
     for _ in 1..10 {
         press(&mut ui, Key::ArrowDown);
     }

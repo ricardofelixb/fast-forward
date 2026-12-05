@@ -8,7 +8,10 @@ use super::{Action, HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK
 const TIMELINE_POINTER: &[HelpRow] = &[
     ("Lane click", "Point at bar and arm track"),
     ("Ruler click", "Seek to bar under pointer"),
-    ("Wheel / Ctrl+wheel", "Scroll / zoom time"),
+    (
+        "Wheel (vertical/horizontal)",
+        "Tracks / bars; Shift pans, Ctrl zooms",
+    ),
 ];
 
 const ROLL_KEYS: &[HelpRow] = &[

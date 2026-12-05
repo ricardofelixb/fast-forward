@@ -1,5 +1,6 @@
 use std::{
     env,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
@@ -7,7 +8,7 @@ use std::{
 use anyhow::Result;
 use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Sense, Theme, Ui, ViewportBuilder, ViewportCommand,
+    Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track};
 use ff_engine::{Request, SessionHandle, Status};
@@ -22,7 +23,7 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
-    timeline::{self, Timeline},
+    timeline::{self, Selection, Timeline},
     track_list, transport_bar,
 };
 
@@ -84,7 +85,9 @@ pub struct App {
     roll: Roll,
     drawer: Drawer,
     timeline: Timeline,
-    first_track: usize,
+    track_offset: f64,
+    arrangement_size: (Vec2, usize),
+    last_armed: Option<String>,
     focus: Focus,
     patch_panel: PatchPanel,
     patch_picker: Option<PatchPicker>,
@@ -111,7 +114,9 @@ impl App {
             roll: Roll::default(),
             drawer: Drawer::default(),
             timeline: Timeline::default(),
-            first_track: 0,
+            track_offset: 0.0,
+            arrangement_size: (Vec2::ZERO, 0),
+            last_armed: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             patch_picker: None,
@@ -361,34 +366,51 @@ impl App {
         width: f32,
         char_width: f32,
     ) {
-        let tracks = project.tracks();
-        self.first_track = self
-            .first_track
-            .min(tracks.len().saturating_sub(timeline::LANES));
-        if let Some(index) = selected {
-            self.first_track = self
-                .first_track
-                .clamp((index + 1).saturating_sub(timeline::LANES), index);
-        }
-        let end = (self.first_track + timeline::LANES).min(tracks.len());
-        let tracks = &tracks[self.first_track..end];
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
-                let row_height = (ui.available_height() / (timeline::LANES + 1) as f32)
-                    .min(ui.spacing().interact_size.y * 3.0);
+                let height = ui.available_height();
+                let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
+                let row_height = preferred.min(height / (timeline::MIN_LANES + 1) as f32);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "the nonnegative viewport holds only whole rows"
+                )]
+                let lane_count = ((height / preferred) as usize)
+                    .saturating_sub(1)
+                    .max(timeline::MIN_LANES);
                 ui.spacing_mut().interact_size.y = row_height;
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                self.timeline.layout(lanes, char_width);
-                let selection = selected.map(|index| {
-                    let lane = index - self.first_track;
-                    self.timeline.selection(lane, &tracks[lane])
-                });
-                let header = self
-                    .timeline
-                    .header(selection.and_then(|chosen| chosen.clip));
+                self.timeline.layout(lanes, char_width, lane_count);
+
+                let scroll = if self.pane_input_enabled()
+                    && row_height > 0.0
+                    && ui.rect_contains_pointer(list.union(lanes))
+                {
+                    self.timeline.wheel(ui, lanes, row_height)
+                } else {
+                    0.0
+                };
+                let tracks = project.tracks();
+                let visible = self.track_window(
+                    (ui.ctx().content_rect().size(), lane_count),
+                    status.armed.as_deref(),
+                    selected,
+                    tracks.len(),
+                    scroll,
+                );
+                let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
+                let selection = selected
+                    .filter(|index| visible.contains(index))
+                    .map(|index| Selection {
+                        lane: index - visible.start,
+                        clip,
+                    });
+                let tracks = &tracks[visible];
+                let header = self.timeline.header(clip);
                 if let Some(id) = track_list::draw(
                     ui,
                     list,
@@ -431,6 +453,38 @@ impl App {
                     Focus::Roll | Focus::Patch => {}
                 }
             });
+    }
+
+    fn track_window(
+        &mut self,
+        size: (Vec2, usize),
+        armed: Option<&str>,
+        selected: Option<usize>,
+        track_count: usize,
+        scroll: f64,
+    ) -> Range<usize> {
+        let (_, lane_count) = size;
+        let armed_changed = self.last_armed.as_deref() != armed;
+        if armed_changed {
+            self.last_armed = armed.map(str::to_owned);
+        }
+        if (armed_changed || size != self.arrangement_size)
+            && let Some(index) = selected
+        {
+            self.track_offset = self
+                .track_offset
+                .clamp((index + 1).saturating_sub(lane_count) as f64, index as f64);
+        }
+        self.arrangement_size = size;
+        self.track_offset =
+            (self.track_offset + scroll).clamp(0.0, track_count.saturating_sub(lane_count) as f64);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the rounded offset is clamped to the track indices"
+        )]
+        let first = self.track_offset.round() as usize;
+        first..(first + lane_count).min(track_count)
     }
 
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
