@@ -258,6 +258,17 @@ impl Project {
                 self.remove_clips(&clip)?;
                 changed
             }
+            Command::ClipMove { clip, start, track } => {
+                self.move_clip(&clip, start, track.as_deref())?;
+                changed
+            }
+            Command::ClipCopy { clip, start, track } => {
+                self.copy_clip(&clip, start, track.as_deref())?
+            }
+            Command::ClipLength { clip, length } => {
+                self.resize_clip(&clip, length)?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -414,7 +425,7 @@ impl Project {
         let track = &mut self.tracks[index];
         let mut next_clip = self.next_id.clip;
         let clip = next_id(&mut next_clip, 'c')?;
-        let slot = track.clip_slot(&clip, start, start.plus(length))?;
+        let slot = track.clip_slot(format_args!("clip {clip}"), start, start.plus(length), None)?;
         Arc::make_mut(track).clips.insert(
             slot,
             Clip {
@@ -426,6 +437,89 @@ impl Project {
         );
         self.next_id.clip = next_clip;
         Ok(Outcome::Clip { clip })
+    }
+
+    fn move_clip(
+        &mut self,
+        id: &str,
+        start: Ticks,
+        track: Option<&str>,
+    ) -> Result<(), CommandError> {
+        let (source, index) = self.clip_index(id)?;
+        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let clip = &self.tracks[source].clips[index];
+        let delta = clip.move_delta(start)?;
+        let skip = (source == target).then_some(index);
+        let slot = self.tracks[target].clip_slot(
+            format_args!("clip {id}"),
+            start,
+            start.plus(clip.length),
+            skip,
+        )?;
+        let mut clip = Arc::make_mut(&mut self.tracks[source]).clips.remove(index);
+        clip.shift_by(delta);
+        Arc::make_mut(&mut self.tracks[target])
+            .clips
+            .insert(slot, clip);
+        Ok(())
+    }
+
+    fn copy_clip(
+        &mut self,
+        id: &str,
+        start: Ticks,
+        track: Option<&str>,
+    ) -> Result<Outcome, CommandError> {
+        let (source, index) = self.clip_index(id)?;
+        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let source = &self.tracks[source].clips[index];
+        let delta = source.move_delta(start)?;
+        let slot = self.tracks[target].clip_slot(
+            format_args!("copy of {id}"),
+            start,
+            start.plus(source.length),
+            None,
+        )?;
+        let mut ids = self.next_id.clone();
+        let id = next_id(&mut ids.clip, 'c')?;
+        let mut copy = source.clone();
+        copy.id.clone_from(&id);
+        copy.shift_by(delta);
+        for note in &mut copy.notes {
+            note.id = next_id(&mut ids.note, 'n')?;
+        }
+        // New IDs can change the lexical order of notes with the same start and pitch.
+        copy.notes.sort_unstable_by(Note::order);
+        Arc::make_mut(&mut self.tracks[target])
+            .clips
+            .insert(slot, copy);
+        self.next_id = ids;
+        Ok(Outcome::Clip { clip: id })
+    }
+
+    fn resize_clip(&mut self, id: &str, length: Ticks) -> Result<(), CommandError> {
+        let (track, index) = self.clip_index(id)?;
+        let track = &mut self.tracks[track];
+        let clip = &track.clips[index];
+        let end = clip.start.plus(length);
+        track.clip_slot(format_args!("clip {id}"), clip.start, end, Some(index))?;
+        if let Some(note) = clip.notes.last().filter(|note| note.start >= end) {
+            let end = end.beats();
+            return Err(CommandError::new(
+                "clip_too_short",
+                format!(
+                    "clip {id} cannot end at beat {end}: note {} starts at beat {}.",
+                    note.id,
+                    note.start.beats()
+                ),
+                format!(
+                    "Move or remove the notes from beat {end} on first, e.g. ff note clear {} --from {end}.",
+                    track.id
+                ),
+            ));
+        }
+        Arc::make_mut(track).clips[index].length = length;
+        Ok(())
     }
 
     fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {

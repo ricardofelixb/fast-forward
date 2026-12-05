@@ -212,6 +212,10 @@ impl CompiledPatch {
     }
 
     pub(crate) fn trigger(&mut self, note: NoteOn, frame: usize) {
+        // An edit can move an already held note onto the next frame's onset.
+        if note.is_project_note() && self.voices.iter().any(|voice| voice.holds(&note, frame)) {
+            return;
+        }
         let slot = self
             .voices
             .iter()

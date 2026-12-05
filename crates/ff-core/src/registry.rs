@@ -197,6 +197,15 @@ pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const CLIP: ParamSpec = param("clip", ClipId, true, None, Positional, "Clip ID");
+const CLIP_TRACK: ParamSpec = param(
+    "track",
+    TrackId,
+    false,
+    None,
+    Flag("T"),
+    "Destination track ID; defaults to the source track",
+);
 const BUFFER: ParamSpec = param(
     "buffer",
     Integer { min: 64, max: 2048 },
@@ -342,6 +351,20 @@ commands! {
         => "clip list", Query, "List clips and their note counts", "ff clip list";
     ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
         => "clip remove", Edit, "Remove clips and their notes by ID", "ff clip remove c1";
+    ClipMove {
+        clip: String => CLIP,
+        start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
+        track: Option<String> => CLIP_TRACK,
+    } => "clip move", Edit, "Move a clip and its notes", "ff clip move c2 32 --track t2";
+    ClipCopy {
+        clip: String => CLIP,
+        start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
+        track: Option<String> => CLIP_TRACK,
+    } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "ff clip copy c1 16";
+    ClipLength {
+        clip: String => CLIP,
+        length: Ticks => param("length", Beats, true, None, Positional, "New length in beats"),
+    } => "clip length", Edit, "Set a clip's length", "ff clip length c1 8";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -563,6 +586,10 @@ impl Command {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
+            Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
+                check_timing(Some(*start), None)
+            }
+            Self::ClipLength { length, .. } => check_timing(None, Some(*length)),
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
