@@ -178,6 +178,19 @@ fn copy_allocates_ids_in_source_note_order_only_on_success() {
 }
 
 #[test]
+fn a_copy_overlap_names_the_source_and_the_blocking_clip() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip length", &["c1", "8"]).unwrap();
+    edit(&mut doc, "clip add", &["t2", "0", "4"]).unwrap();
+    let error = edit(&mut doc, "clip copy", &["c2", "4", "--track", "t1"]).unwrap_err();
+    assert_eq!(error.code(), "clip_overlap");
+    assert_eq!(
+        error.message(),
+        "copy of c2 would overlap c1 (beats 0 to 8) on t1."
+    );
+}
+
+#[test]
 fn resizes_without_leaving_notes_outside_or_overlapping_other_clips() {
     let mut doc = phrase();
     edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
