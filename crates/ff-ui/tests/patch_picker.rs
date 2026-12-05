@@ -4,8 +4,8 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Key, vec2};
-use egui_kittest::kittest::Queryable;
+use egui::{Event, Key, Modifiers, PointerButton, Role, pos2, vec2};
+use egui_kittest::kittest::{By, Queryable};
 use patch::{execute, frame, press, session};
 
 #[test]
@@ -53,6 +53,186 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
     ui.get_by_label("Applied track patch.");
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+}
+
+#[test]
+fn closing_or_choosing_the_current_patch_does_not_edit_the_project() {
+    let handle = session();
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    for key in [Key::Enter, Key::Escape, Key::B] {
+        press(&mut ui, Key::B);
+        ui.get_by_label("> * init      factory");
+        press(&mut ui, key);
+        assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+        assert_eq!(handle.status().revision, before.revision, "{key:?}");
+        assert_eq!(handle.status().undo_depth, before.undo_depth, "{key:?}");
+    }
+}
+
+#[test]
+fn navigation_clamps_and_repeats_without_wrapping() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    for (key, label) in [
+        (Key::ArrowUp, "> * init      factory"),
+        (Key::J, ">   warm-pad  factory"),
+        (Key::K, "> * init      factory"),
+        (Key::End, ">   keys      factory"),
+        (Key::ArrowDown, ">   keys      factory"),
+        (Key::Home, "> * init      factory"),
+    ] {
+        press(&mut ui, key);
+        ui.get_by_label(label);
+    }
+    for (key, label) in [
+        (Key::ArrowDown, ">   sub-bass  factory"),
+        (Key::ArrowUp, "> * init      factory"),
+        (Key::J, ">   sub-bass  factory"),
+        (Key::K, "> * init      factory"),
+    ] {
+        // Two key-down events without a release model a held key and its repeat.
+        ui.key_down(key);
+        ui.step();
+        ui.key_down(key);
+        ui.step();
+        ui.get_by_label(label);
+        ui.key_up(key);
+        ui.step();
+    }
+}
+
+#[test]
+fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label("    warm-pad  factory").click();
+    ui.run();
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "warm-pad");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    ui.get_by_label("warm-pad (factory)");
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+}
+
+#[test]
+fn changes_to_the_armed_track_do_not_retarget_the_picker() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    let other = handle.clone();
+    execute(&other, "track arm", &["t2"]);
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::Enter);
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].patch(), "warm-pad");
+    assert_eq!(project.tracks()[1].patch(), "init");
+}
+
+#[test]
+fn removing_the_pickers_track_closes_it_even_when_another_track_remains() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label_contains("Instrument  t1");
+    execute(&handle.clone(), "track remove", &["t1"]);
+    ui.step();
+    ui.get_by_label("Track t1 is gone.");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+}
+
+#[test]
+fn opening_without_a_track_explains_what_to_do() {
+    let handle = session();
+    execute(&handle, "track remove", &["t1"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Add a track first (A).");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+}
+
+#[test]
+fn the_picker_blocks_shortcuts_and_clicks_outside() {
+    let handle = session();
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    for key in [
+        Key::Tab,
+        Key::B,
+        Key::A,
+        Key::Space,
+        Key::Q,
+        Key::Colon,
+        Key::Questionmark,
+        Key::Tab,
+        Key::I,
+    ] {
+        press(&mut ui, key);
+    }
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos: pos2(780.0, 180.0),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    ui.run();
+    ui.get_by_label("> * init      factory");
+    assert!(!handle.status().transport.playing);
+    assert!(!handle.is_quitting());
+    assert!(ui.query_by_label_contains("unsaved changes").is_none());
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+    assert!(ui.query_by_label("Keys").is_none());
+    assert!(ui.query_by_label("CABLES").is_none());
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.snapshot().tracks().len(), 1);
+}
+
+#[test]
+fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Colon);
+    ui.input_mut().events.extend([
+        Event::Key {
+            key: Key::B,
+            physical_key: Some(Key::B),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text("b".into()),
+    ]);
+    ui.step();
+    ui.get(By::new().role(Role::TextInput).value("b"));
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    ui.key_up(Key::B);
+    press(&mut ui, Key::Escape);
+
+    for (key, label) in [
+        (Key::Questionmark, "B         Choose instrument"),
+        (Key::Q, "unsaved changes: s save, d discard, Esc cancel"),
+    ] {
+        press(&mut ui, key);
+        press(&mut ui, Key::B);
+        ui.get_by_label_contains(label);
+        assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+        press(&mut ui, Key::Escape);
+    }
+
+    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::B] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label_contains("y copies it to init-1");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
 }
 
 #[test]
