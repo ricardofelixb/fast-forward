@@ -158,7 +158,7 @@ fn navigation_clamps_and_repeats_without_wrapping() {
 fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
     let handle = session();
     let mut ui = frame(&handle);
-    for key in [Key::I, Key::Tab, Key::Tab, Key::Tab, Key::B] {
+    for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
         press(&mut ui, key);
     }
     ui.get_by_label("    warm-pad  factory").click();
@@ -215,7 +215,6 @@ fn the_picker_blocks_shortcuts_and_clicks_outside() {
     let before = handle.status();
     let mut ui = frame(&handle);
     for key in [
-        Key::Tab,
         Key::Tab,
         Key::B,
         Key::A,
@@ -288,14 +287,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
-    for key in [
-        Key::I,
-        Key::Tab,
-        Key::Tab,
-        Key::Tab,
-        Key::ArrowRight,
-        Key::B,
-    ] {
+    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::B] {
         press(&mut ui, key);
     }
     ui.get_by_label_contains("y copies it to init-1");

@@ -45,10 +45,14 @@ track list, with a bar ruler, the song loop, and the playhead. Clip repeats are 
 The list and timeline show eight tracks at a time and scroll together to keep the armed track in view.
 The timeline bar cursor outlines one bar on the armed track. If the bar starts inside a clip, the clip
 is outlined and named above the track list, including its repeat count if looped. The view does not
-follow playback. The piano roll edits the clip under the timeline cursor. It shows the first pass of a
-looped clip and dims beats outside the clip's window. To start with a note on an empty bar, point the
-timeline cursor there, press Tab to focus the roll, then press Enter. The note starts a clip or extends
-the previous one if it is not looped and ends less than a bar before the note.
+follow playback. The arrangement fills the window at startup. Press Enter on a clip or double-click
+it to open the piano roll drawer below the arrangement. Enter on an empty bar creates a one-bar clip
+and opens it; press Enter again to add a note. The roll shows the first pass of a looped clip and dims
+beats outside the clip's window.
+
+Press Esc in the roll to close it and return to the same clip in the timeline. If you're dragging,
+Esc cancels the drag first. Drag the drawer's top edge or press Alt+Up / Alt+Down to resize it. Fast
+Forward remembers the height, but always starts with the drawer closed.
 Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
@@ -75,7 +79,7 @@ The focused panel has an accent outline. In the timeline:
 | Up / Down or K / J | Arm the previous or next track without changing the bar |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
-| Enter | Add a one-bar clip, or focus the piano roll if the cursor is on a clip |
+| Enter | Open the piano roll drawer, adding a one-bar clip if the bar is empty |
 | Shift+Left / Right | Move the clip by one bar |
 | Shift+Up / Down | Move the clip to the adjacent track and arm that track |
 | D | Duplicate the clip after its last repeat |
@@ -85,7 +89,7 @@ The focused panel has an accent outline. In the timeline:
 | Shift+L | Set the song loop range to the clip's full span |
 | Click a lane | Focus the timeline, arm the track, and point at the clicked bar |
 | Double-click an empty bar | Add a one-bar clip and arm its track |
-| Double-click a clip | Focus the piano roll on that clip |
+| Double-click a clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
 | Drag a clip's right edge | Resize it in bars; hold Alt to snap to beats |
 | Right-click a clip | Remove the clip |
@@ -97,10 +101,11 @@ The drag outline shows where the clip will land. A muted outline marks an invali
 changes only when you release the mouse button.
 
 To lay out a short arrangement from an empty project, press A to add a track, Tab to focus the timeline,
-then Enter to add a clip at bar 1. Press `.` to repeat it across bars 1 and 2, then D to make a copy at
-bar 3. Press Shift+Right to move the copy to bar 4, `,` to bring it back to one pass, and Alt+Right to
-extend it through bar 5. Press Enter on the copy to switch to the piano roll. Each clip edit takes one
-undo step. If an edit would overlap another clip, the status line explains why it was refused.
+then Enter to add a clip at bar 1. Press Esc to return to the timeline, `.` to repeat the clip across
+bars 1 and 2, then D to make a copy at bar 3. Press Shift+Right to move the copy to bar 4, `,` to bring
+it back to one pass, and Alt+Right to extend it through bar 5. Press Enter on the copy to open the
+piano roll. Each clip edit takes one undo step. If an edit would overlap another clip, the status line
+explains why it was refused.
 
 When the piano roll is focused, these keys edit notes:
 
@@ -112,7 +117,9 @@ When the piano roll is focused, these keys edit notes:
 | Alt+Left / Right | Shorten or lengthen selected notes |
 | `,` / `.` | Lower or raise velocity by 10 |
 | Delete, Backspace | Remove selected notes |
-| Ctrl+A, Esc | Select all notes in the clip, clear the selection or cancel a drag |
+| Ctrl+A | Select all notes in the clip |
+| Esc | Cancel a drag or close the drawer |
+| Alt+Up / Down | Grow or shrink the drawer |
 | `[` / `]` | Use a finer or coarser grid |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the cursor |
 | P, Shift+L | Seek to the cursor, set the loop range from selected notes |

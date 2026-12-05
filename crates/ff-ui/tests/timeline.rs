@@ -8,7 +8,9 @@
 )]
 mod roll;
 
-use egui::{Color32, CornerRadius, Key, Rect, Shape};
+use std::fs;
+
+use egui::{Color32, CornerRadius, Event, Key, Modifiers, PointerButton, Rect, Shape, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -36,7 +38,17 @@ fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
 }
 
 #[test]
-fn tab_visits_the_arrangement_then_the_roll_and_global_keys_still_work() {
+fn arrangement_fills_the_window_at_startup_without_painting_the_roll() {
+    let handle = session();
+    execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
+    let ui = frame(&handle);
+    assert_eq!(roll::notes_painted(&ui).count(), 0);
+    assert!(outlined_pane(&ui).height() > 500.0);
+    assert!(ui.get_by_label_contains("t1 ").rect().height() > 40.0);
+}
+
+#[test]
+fn tab_skips_the_closed_roll_and_global_keys_still_work() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
@@ -53,11 +65,103 @@ fn tab_visits_the_arrangement_then_the_roll_and_global_keys_still_work() {
     assert!(handle.snapshot().tracks()[1].muted());
 
     press(&mut ui, Key::Tab);
-    let roll = outlined_pane(&ui);
-    assert!(roll.top() >= timeline.bottom());
-    assert!(roll.left() < timeline.left());
-    press(&mut ui, Key::Tab);
     assert_eq!(outlined_pane(&ui), tracks);
+    press(&mut ui, Key::I);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Tab);
+    assert!(outlined_pane(&ui).left() > timeline.left());
+    press(&mut ui, Key::Tab);
+    assert_eq!(outlined_pane(&ui).left(), tracks.left());
+}
+
+#[test]
+fn drawer_resize_keys_leave_room_for_both_panes() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    let body = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let default = outlined_pane(&ui);
+
+    let mut resize = |key| {
+        for _ in 0..30 {
+            ui.key_press_modifiers(Modifiers::ALT, key);
+            ui.step();
+        }
+        outlined_pane(&ui)
+    };
+    let minimum = resize(Key::ArrowDown);
+    assert!(minimum.height() < default.height());
+    assert!(minimum.height() >= 120.0);
+    assert_eq!(minimum, resize(Key::ArrowDown));
+    let maximum = resize(Key::ArrowUp);
+    assert!(maximum.height() > default.height());
+    assert!(maximum.top() - body.top() >= 160.0);
+    assert_eq!(maximum, resize(Key::ArrowUp));
+}
+
+#[test]
+fn dragging_the_drawer_edge_resizes_it_without_editing_the_clip() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let start = outlined_pane(&ui);
+    let edge = pos2(start.center().x, start.top() - 5.0);
+    let destination = edge - egui::vec2(0.0, 50.0);
+    for (pos, pressed) in [(edge, true), (destination, false)] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.run_steps(2);
+    }
+    let end = outlined_pane(&ui);
+    assert!((start.top() - end.top() - 50.0).abs() <= 1.0);
+    assert_eq!(end.bottom(), start.bottom());
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn drawer_height_survives_restart_but_visibility_does_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fast-forward/drawer-height");
+    let handle = session();
+    let make_window = || {
+        let path = path.clone();
+        roll::frame_with(&handle, move |app| app.with_drawer_state(path.clone()))
+    };
+    let mut ui = make_window();
+    let closed = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let default = outlined_pane(&ui);
+    ui.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    ui.step();
+    let resized = outlined_pane(&ui);
+    assert!(resized.height() > default.height());
+    assert!(path.is_file());
+    drop(ui);
+
+    let mut reopened = make_window();
+    assert_eq!(outlined_pane(&reopened), closed);
+    press(&mut reopened, Key::Tab);
+    press(&mut reopened, Key::Enter);
+    assert_eq!(outlined_pane(&reopened), resized);
+
+    for invalid in ["garbage", "NaN", "-42"] {
+        fs::write(&path, invalid).unwrap();
+        let mut ui = make_window();
+        press(&mut ui, Key::Tab);
+        press(&mut ui, Key::Enter);
+        assert_eq!(outlined_pane(&ui), default);
+    }
 }
 
 #[test]

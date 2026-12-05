@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod drawer;
 mod font;
 mod keys;
 mod patch_panel;

@@ -19,6 +19,7 @@ pub(crate) enum Action {
     Help,
     PatchPanel,
     PatchPicker,
+    ResizeDrawer(i8),
     Escape,
     Quit,
 }
@@ -187,9 +188,21 @@ const KEYS: &[Binding] = &[
         Action::PatchPanel,
     ),
     Binding(
+        &[Key::ArrowUp],
+        Modifiers::ALT,
+        ("Alt+Up", "Grow piano roll drawer"),
+        Action::ResizeDrawer(1),
+    ),
+    Binding(
+        &[Key::ArrowDown],
+        Modifiers::ALT,
+        ("Alt+Down", "Shrink piano roll drawer"),
+        Action::ResizeDrawer(-1),
+    ),
+    Binding(
         &[Key::Escape],
         Modifiers::NONE,
-        ("Esc", "Close prompt or overlay"),
+        ("Esc", "Dismiss, close roll or cancel drag"),
         Action::Escape,
     ),
     Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
@@ -302,7 +315,7 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::Enter, S::Enter)],
-            ("Enter", "Add clip / focus piano roll"),
+            ("Enter", "Open roll (add clip if empty)"),
             &["clip add"],
         ),
         TimelineBinding(
@@ -374,7 +387,11 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Rename => ["track rename", ""],
             Action::Save => ["save", ""],
             Action::Quit => ["quit", ""],
-            Action::Help | Action::PatchPanel | Action::PatchPicker | Action::Escape => ["", ""],
+            Action::Help
+            | Action::PatchPanel
+            | Action::PatchPicker
+            | Action::ResizeDrawer(_)
+            | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
         .chain(TIMELINE_KEYS.iter().flat_map(|row| row.3.iter().copied()))

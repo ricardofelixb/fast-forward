@@ -23,6 +23,7 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
+    FocusRoll,
     FollowBar {
         bar: u64,
         anchor: Option<ClipAnchor>,
@@ -187,11 +188,14 @@ impl Timeline {
             return Ok(Some(if clip.is_some() {
                 TimelineAction::FocusRoll
             } else {
-                TimelineAction::run(Command::ClipAdd {
-                    track: track.id().to_owned(),
-                    start: Ticks::try_from(View::beat_of_bar(self.bar))?,
-                    length: Ticks::BAR,
-                })
+                TimelineAction::Run(
+                    Command::ClipAdd {
+                        track: track.id().to_owned(),
+                        start: Ticks::try_from(View::beat_of_bar(self.bar))?,
+                        length: Ticks::BAR,
+                    },
+                    AfterCommand::FocusRoll,
+                )
             }));
         }
         let Some(clip) = clip else { return Ok(None) };

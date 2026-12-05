@@ -101,6 +101,13 @@ impl Editor {
 pub(crate) use input::{Edit, EditResult, KeyAction, pressed};
 
 impl Roll {
+    pub(crate) fn cancel_drag(&mut self) -> bool {
+        self.active
+            .as_ref()
+            .and_then(|id| self.editors.get_mut(id))
+            .is_some_and(|editor| editor.drag.take().is_some())
+    }
+
     pub(crate) fn key(&mut self, key: KeyAction, target: Target<'_>) -> EditResult {
         let Some(editor) = self.editors.get_mut(target.track.id()) else {
             return Ok(None);
@@ -181,7 +188,7 @@ impl Roll {
             } else {
                 editor.drag = None;
             }
-            paint::draw(ui, grid, editor, target.clip, status, palette);
+            paint::draw(ui, rect, grid, editor, target.clip, status, palette);
         }
         if *focused {
             outline(ui, rect, palette);

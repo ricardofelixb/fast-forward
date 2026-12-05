@@ -41,7 +41,6 @@ pub(crate) enum KeyAction {
     Remove,
     Enter,
     All,
-    Clear,
     Grid(isize),
     Zoom(f64),
     Seek,
@@ -97,7 +96,6 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             Key::Comma => Some(KeyAction::Velocity(-10)),
             Key::Period => Some(KeyAction::Velocity(10)),
             Key::Delete | Key::Backspace => Some(KeyAction::Remove),
-            Key::Escape => Some(KeyAction::Clear),
             Key::OpenBracket => Some(KeyAction::Grid(-1)),
             Key::CloseBracket => Some(KeyAction::Grid(1)),
             Key::P => Some(KeyAction::Seek),
@@ -114,9 +112,6 @@ impl Editor {
         notes: &[Note],
     ) -> EditResult {
         if self.drag.is_some() {
-            if matches!(action, KeyAction::Clear) {
-                self.drag = None;
-            }
             return Ok(None);
         }
         let step = self.view.step();
@@ -142,7 +137,6 @@ impl Editor {
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
-            KeyAction::Clear => self.selected.clear(),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
             KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
             KeyAction::Seek => {

@@ -1,6 +1,6 @@
 use std::{
     env,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
 
@@ -14,7 +14,9 @@ use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
 use crate::{
-    APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
+    APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
+    drawer::Drawer,
+    font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
@@ -47,6 +49,9 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
         native,
         Box::new(move |cc| {
             let mut app = App::new(&cc.egui_ctx, handle, options);
+            if let Some(path) = Drawer::desktop_state_path() {
+                app = app.with_drawer_state(path);
+            }
             app.follow_desktop(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
@@ -77,6 +82,7 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
+    drawer: Drawer,
     timeline: Timeline,
     first_track: usize,
     focus: Focus,
@@ -103,6 +109,7 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
+            drawer: Drawer::default(),
             timeline: Timeline::default(),
             first_track: 0,
             focus: Focus::default(),
@@ -113,6 +120,13 @@ impl App {
         };
         app.style(ctx);
         app
+    }
+
+    /// Load and save the preferred drawer height at `path`, without restoring visibility.
+    #[must_use]
+    pub fn with_drawer_state(mut self, path: PathBuf) -> Self {
+        self.drawer.load_height(path);
+        self
     }
 
     fn follow_desktop(&mut self, ctx: &Context) {
@@ -201,7 +215,9 @@ impl App {
         let ctx = ui.ctx().clone();
         let project = self.handle.snapshot();
         let status = self.handle.status();
-        self.input(&ctx, &project, &status);
+        let bar_height = self.size + 16.0;
+        let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
+        self.input(&ctx, &project, &status, body_height);
         let status = self.handle.status();
         let project = self.handle.snapshot();
         let title = format!(
@@ -217,7 +233,6 @@ impl App {
             ctx.request_repaint();
         }
 
-        let bar_height = self.size + 16.0;
         Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| transport_bar::draw(ui, &status, &self.palette));
@@ -282,12 +297,33 @@ impl App {
                     );
                 });
         }
+        if self.drawer.open {
+            self.draw_roll(ui, status, track);
+        }
         self.arrangement(ui, project, status, selected, track_width, char_width);
+    }
+
+    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
+        if !enabled {
+            self.drawer.cancel_drag();
+        }
+        let height = self
+            .drawer
+            .height(ui.ctx(), ui.available_height(), self.size + 6.0);
         let target = track.map(|track| self.roll_target(track));
-        let edit = egui::CentralPanel::default()
+        let edit = Panel::bottom("roll")
+            .exact_size(height)
+            .show_separator_line(false)
+            .frame(
+                Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(8, 0))
+                    .fill(self.palette.background),
+            )
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.drawer.handle(ui, &self.palette, enabled, height);
                 self.roll.show(
                     ui,
                     target,
@@ -336,12 +372,12 @@ impl App {
         }
         let end = (self.first_track + timeline::LANES).min(tracks.len());
         let tracks = &tracks[self.first_track..end];
-        let row_height = ui.spacing().interact_size.y;
-        Panel::top("arrangement")
-            .exact_size(row_height * (timeline::LANES + 1) as f32)
-            .show_separator_line(false)
+        egui::CentralPanel::default()
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
+                let row_height = (ui.available_height() / (timeline::LANES + 1) as f32)
+                    .min(ui.spacing().interact_size.y * 3.0);
+                ui.spacing_mut().interact_size.y = row_height;
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
@@ -450,7 +486,7 @@ impl App {
         });
     }
 
-    fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
+    fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
         if ctx.input(|input| input.key_pressed(Key::Escape)) && self.timeline.cancel_drag() {
             return;
         }
@@ -472,16 +508,13 @@ impl App {
             }
             return;
         }
+        if ctx.input(|input| input.key_pressed(Key::Escape))
+            && (self.drawer.cancel_drag() || self.roll.cancel_drag())
+        {
+            return;
+        }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
-            self.focus = match self.focus {
-                Focus::Tracks => Focus::Timeline,
-                Focus::Timeline => Focus::Roll,
-                Focus::Roll if self.patch_panel.visible => Focus::Patch,
-                Focus::Roll | Focus::Patch => Focus::Tracks,
-            };
-            if self.focus == Focus::Patch {
-                self.patch_panel.reveal_cursor();
-            }
+            self.next_pane();
         }
         if self.focus == Focus::Patch && self.patch_keys(ctx) {
             return;
@@ -540,7 +573,26 @@ impl App {
                 }
             }
             Some(Action::Quit) => self.quit(false),
+            Some(Action::ResizeDrawer(direction)) => {
+                self.drawer.nudge(direction, body_height, self.size + 6.0);
+            }
+            Some(Action::Escape) if self.focus == Focus::Roll => {
+                self.drawer.open = false;
+                self.focus = Focus::Timeline;
+            }
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn next_pane(&mut self) {
+        self.focus = match self.focus {
+            Focus::Tracks => Focus::Timeline,
+            Focus::Timeline if self.drawer.open => Focus::Roll,
+            Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
+            Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
+        };
+        if self.focus == Focus::Patch {
+            self.patch_panel.reveal_cursor();
         }
     }
 
@@ -553,10 +605,8 @@ impl App {
                     let result = self
                         .timeline
                         .key(shortcut, fresh.tracks(), armed.as_deref());
-                    let focus_roll =
-                        matches!(result, Ok(Some(timeline::TimelineAction::FocusRoll)));
                     self.apply_timeline(result);
-                    if focus_roll {
+                    if self.focus == Focus::Roll {
                         self.roll_keys(ctx, armed.as_deref());
                         break;
                     }
@@ -714,6 +764,7 @@ impl App {
                 if self.execute(command.into()).is_some() {
                     match after {
                         AfterCommand::Stay => {}
+                        AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
                         }
@@ -728,7 +779,7 @@ impl App {
                     }
                 }
             }
-            Ok(Some(TimelineAction::FocusRoll)) => self.focus = Focus::Roll,
+            Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
             Ok(Some(TimelineAction::Point { track, next })) => {
                 self.focus = Focus::Timeline;
                 if !self.arm_timeline_track(&track) {
@@ -746,12 +797,17 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::FocusRoll => self.focus = Focus::Roll,
+                    PointAction::FocusRoll => self.open_roll(),
                 }
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
         }
+    }
+
+    fn open_roll(&mut self) {
+        self.drawer.open = true;
+        self.focus = Focus::Roll;
     }
 
     fn roll_target<'a>(&self, track: &'a Arc<Track>) -> piano_roll::Target<'a> {

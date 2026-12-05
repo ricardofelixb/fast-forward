@@ -46,7 +46,7 @@ fn arrangement() -> (SessionHandle, Window) {
 }
 
 #[test]
-fn enter_adds_one_bar_then_focuses_the_roll() {
+fn enter_on_an_empty_bar_adds_a_clip_and_immediately_focuses_its_roll() {
     let (handle, mut ui) = arrangement();
     let base = handle.status().undo_depth;
     press(&mut ui, Key::Enter, Modifiers::NONE);
@@ -57,12 +57,35 @@ fn enter_adds_one_bar_then_focuses_the_roll() {
     assert_eq!(clip.length(), Ticks::BAR);
     ui.get_by_label("bar 1  c1");
 
-    press(&mut ui, Key::Enter, Modifiers::NONE);
     assert_eq!(handle.status().undo_depth, base + 1);
     press(&mut ui, Key::Enter, Modifiers::NONE);
     let project = handle.snapshot();
     assert_eq!(project.tracks()[0].clips().len(), 1);
     assert_eq!(project.clip("c1").unwrap().1.notes().len(), 1);
+}
+
+#[test]
+fn escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "note add", &["t1", "E4", "4", "1", "--vel", "127"]);
+    press(&mut ui, Key::ArrowRight, Modifiers::NONE);
+    press(&mut ui, Key::Enter, Modifiers::NONE);
+    assert_eq!(roll::notes_painted(&ui).count(), 1);
+
+    for modal in [Key::Questionmark, Key::Colon, Key::B] {
+        press(&mut ui, modal, Modifiers::NONE);
+        press(&mut ui, Key::Escape, Modifiers::NONE);
+        assert_eq!(roll::notes_painted(&ui).count(), 1);
+    }
+    press(&mut ui, Key::Escape, Modifiers::NONE);
+    assert_eq!(roll::notes_painted(&ui).count(), 0);
+    ui.get_by_label("bar 2  c2");
+    press(&mut ui, Key::Delete, Modifiers::NONE);
+    let project = handle.snapshot();
+    assert!(project.clip("c1").is_ok());
+    assert!(project.clip("c2").is_err());
 }
 
 #[test]
@@ -114,6 +137,7 @@ fn timeline_delete_and_backspace_remove_only_clips() {
         Ticks::try_from(8.0).unwrap()
     );
     ui.get_by_label("bar 3  c1");
+    press(&mut ui, Key::Escape, Modifiers::NONE);
 
     for key in [Key::Delete, Key::Backspace] {
         press(&mut ui, key, Modifiers::NONE);
@@ -127,7 +151,6 @@ fn timeline_delete_and_backspace_remove_only_clips() {
     }
     press(&mut ui, Key::Z, Modifiers::CTRL | Modifiers::SHIFT);
     ui.get_by_label("bar 3");
-    press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Delete, Modifiers::NONE);
     assert_eq!(handle.snapshot().tracks()[0].id(), "t2");
@@ -336,7 +359,6 @@ fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
     assert_eq!(handle.status().undo_depth, base);
 
     press(&mut ui, Key::Enter, Modifiers::NONE);
-    press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Tab, Modifiers::NONE);
     for key in [Key::D, Key::Comma, Key::Period] {
         press(&mut ui, key, Modifiers::NONE);
