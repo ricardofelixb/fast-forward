@@ -53,6 +53,10 @@ impl View {
         }
     }
 
+    pub(super) const fn set_cell_width(&mut self, cell_width: f32) {
+        self.cell_width = cell_width;
+    }
+
     fn points_per_beat(self) -> f64 {
         f64::from(self.cell_width) * self.cells_per_beat
     }

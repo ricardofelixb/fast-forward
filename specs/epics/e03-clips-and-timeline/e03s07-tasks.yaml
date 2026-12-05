@@ -21,7 +21,7 @@ tasks:
       proves the header text, the seek, the looped clip, Down, and the clip removed by a second handle.
     verify: cargo test -p ff-ui --test timeline_cursor --test piano_roll_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Pointer in crates/ff-ui/src/timeline/input.rs: lane click (focus, track arm, cursor), ruler click

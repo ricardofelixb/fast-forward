@@ -16,7 +16,8 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
-    timeline, track_list, transport_bar,
+    timeline::{self, Timeline},
+    track_list, transport_bar,
 };
 
 /// Services supplied by the application hosting the window.
@@ -72,6 +73,7 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
+    timeline: Timeline,
     first_track: usize,
     focus: Focus,
     patch_panel: PatchPanel,
@@ -97,6 +99,7 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
+            timeline: Timeline::default(),
             first_track: 0,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
@@ -327,18 +330,30 @@ impl App {
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                timeline::draw(
+                self.timeline.layout(lanes, char_width);
+                let selection = selected.map(|index| {
+                    let lane = index - self.first_track;
+                    self.timeline.selection(lane, &tracks[lane])
+                });
+                self.timeline.draw(
                     ui,
                     lanes,
-                    row_height,
                     tracks,
-                    timeline::view::View::new(char_width),
+                    selection,
                     &status.transport,
                     &self.palette,
                 );
-                if let Some(id) =
-                    track_list::draw(ui, list, row_height, tracks, status.armed.as_deref())
-                    && self.patch_panel.pending.is_none()
+                let header = self
+                    .timeline
+                    .header(selection.and_then(|chosen| chosen.clip));
+                if let Some(id) = track_list::draw(
+                    ui,
+                    list,
+                    row_height,
+                    tracks,
+                    status.armed.as_deref(),
+                    &header,
+                ) && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
                     self.focus = Focus::Tracks;
@@ -444,6 +459,12 @@ impl App {
             .iter()
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
+        if self.focus == Focus::Timeline {
+            while let Some(shortcut) = timeline::pressed(ctx) {
+                let result = self.timeline.key(shortcut);
+                self.apply_timeline(result);
+            }
+        }
         if self.focus == Focus::Roll {
             while let Some(key) = piano_roll::pressed(ctx) {
                 let fresh = self.handle.snapshot();
@@ -621,6 +642,16 @@ impl App {
     fn fail(&mut self, message: String) {
         self.message = message;
         self.error = true;
+    }
+
+    fn apply_timeline(&mut self, result: Result<Option<Command>, ff_core::ValueError>) {
+        match result {
+            Ok(Some(command)) => {
+                self.execute(command.into());
+            }
+            Ok(None) => {}
+            Err(error) => self.fail(error.to_string()),
+        }
     }
 
     fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {

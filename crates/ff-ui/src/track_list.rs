@@ -11,8 +11,12 @@ pub(crate) fn draw<'a>(
     row_height: f32,
     tracks: &'a [Arc<Track>],
     armed: Option<&str>,
+    header: &str,
 ) -> Option<&'a str> {
-    ui.put(timeline::row(pane, row_height, 0), Label::new("tracks"));
+    ui.put(
+        timeline::row(pane, row_height, 0),
+        Label::new(header).truncate(),
+    );
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
         let selected = armed == Some(track.id());
