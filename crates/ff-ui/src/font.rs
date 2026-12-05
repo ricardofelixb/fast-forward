@@ -9,7 +9,12 @@ pub fn text_size(shell: &Path) -> f32 {
 }
 
 pub(crate) fn reload_size(shell: &Path) -> Option<f32> {
-    let table: toml::Table = fs::read_to_string(shell).ok()?.parse().ok()?;
+    let text = fs::read_to_string(shell).ok()?;
+    // In-place rewrites can briefly leave the file empty.
+    if text.trim().is_empty() {
+        return None;
+    }
+    let table: toml::Table = text.parse().ok()?;
     let size = table.get("font").and_then(|font| font.get("base-size"));
     let size = size.and_then(toml::Value::as_integer).unwrap_or(12);
     Some(size.clamp(8, 32) as f32)
