@@ -111,6 +111,46 @@ fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
 }
 
 #[test]
+fn project_load_reports_a_missing_field_once() {
+    let tmp = dirs();
+    let root = tmp.path();
+    fs::write(
+        root.join("client/bad.ffp"),
+        r#"{
+            "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
+            "loop":{"enabled":false,"start":0,"end":4},
+            "tracks":[{"id":"t1","name":"lead","volume_db":0,"muted":false,
+                       "clips":[{"id":"c1","start":0,"notes":[]}]}],
+            "next_id":{"track":2,"note":1,"clip":2}
+        }"#,
+    )
+    .unwrap();
+
+    let _live = Live::start(root);
+    for args in [&["-p", "bad.ffp", "state"][..], &["open", "bad.ffp"]] {
+        let text = run(root, args);
+        assert_eq!(text.status.code(), Some(1));
+        let text = String::from_utf8(text.stderr).unwrap();
+
+        let json_args = [args, &["--json"]].concat();
+        let json = run(root, &json_args);
+        assert_eq!(json.status.code(), Some(1));
+        let json: Value = serde_json::from_slice(&json.stderr).unwrap();
+        assert_eq!(json["error"]["code"], "cli_error");
+
+        for message in [&text, json["error"]["message"].as_str().unwrap()] {
+            assert!(message.contains("could not load "), "{message}");
+            assert!(message.contains("invalid project JSON: "), "{message}");
+            assert_eq!(
+                message.matches("missing field `length`").count(),
+                1,
+                "{message}"
+            );
+        }
+    }
+}
+
+#[test]
 fn history_and_caller_paths_work_while_serving() {
     let tmp = dirs();
     let root = tmp.path();
