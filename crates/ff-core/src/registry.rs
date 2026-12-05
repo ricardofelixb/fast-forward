@@ -57,7 +57,7 @@ impl CommandSpec {
         )
     }
 
-    /// Returns the group and leaf name. Ungrouped commands have an empty group.
+    /// Returns the top-level group and remaining command path. Ungrouped commands have an empty group.
     pub fn parts(&self) -> (&'static str, &'static str) {
         self.name.split_once(' ').unwrap_or(("", self.name))
     }
@@ -492,6 +492,7 @@ commands! {
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
+    Mixer => "mixer", Query, "Show track and return mixer settings", "ff mixer --json";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";
@@ -754,6 +755,7 @@ impl Command {
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State
+            | Self::Mixer
             | Self::Commands
             | Self::Batch
             | Self::Undo

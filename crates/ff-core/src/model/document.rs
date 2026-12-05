@@ -479,6 +479,7 @@ impl Project {
             | Command::NoteList { .. }
             | Command::ClipList { .. }
             | Command::State
+            | Command::Mixer
             | Command::Commands
             | Command::ProjectNew { .. }
             | Command::Render { .. }

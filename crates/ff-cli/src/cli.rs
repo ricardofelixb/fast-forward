@@ -35,19 +35,15 @@ pub(crate) fn build() -> Command {
         );
     for (group, specs) in groups() {
         if group.is_empty() {
-            root = root.subcommands(specs.into_iter().map(leaf));
+            root = root.subcommands(specs.into_iter().map(|spec| leaf(spec.name, spec)));
         } else {
-            let examples = specs
-                .iter()
-                .map(|spec| spec.example)
-                .collect::<Vec<_>>()
-                .join("\n  ");
-            root = root.subcommand(
-                branch(group)
-                    .about(format!("{group} commands"))
-                    .after_help(format!("Examples:\n  {examples}"))
-                    .subcommands(specs.into_iter().map(leaf)),
-            );
+            root = root.subcommand(command_group(
+                group,
+                specs
+                    .into_iter()
+                    .map(|spec| (spec.parts().1, spec))
+                    .collect(),
+            ));
         }
     }
     root
@@ -60,8 +56,32 @@ fn branch(name: &'static str) -> Command {
         .disable_help_subcommand(true)
 }
 
-fn leaf(spec: &CommandSpec) -> Command {
-    Command::new(spec.parts().1)
+fn command_group(
+    name: &'static str,
+    commands: Vec<(&'static str, &'static CommandSpec)>,
+) -> Command {
+    let mut group = branch(name).about(format!("{name} commands"));
+    let mut examples = Vec::new();
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for (path, spec) in commands {
+        examples.push(spec.example);
+        if let Some((group, rest)) = path.split_once(' ') {
+            groups.entry(group).or_default().push((rest, spec));
+        } else {
+            group = group.subcommand(leaf(path, spec));
+        }
+    }
+    group
+        .after_help(format!("Examples:\n  {}", examples.join("\n  ")))
+        .subcommands(
+            groups
+                .into_iter()
+                .map(|(name, specs)| command_group(name, specs)),
+        )
+}
+
+fn leaf(name: &'static str, spec: &CommandSpec) -> Command {
+    Command::new(name)
         .about(spec.summary)
         .after_help(format!("Example: {}", spec.example))
         .args(spec.params.iter().map(arg))
@@ -115,15 +135,18 @@ pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
 }
 
 pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
-    let (name, args) = matches
+    let (name, mut args) = matches
         .subcommand()
         .context("choose a command. Use --help.")?;
-    let (group, leaf, args) = args
-        .subcommand()
-        .map_or(("", name, args), |(leaf, args)| (name, leaf, args));
+    let mut path = name.to_owned();
+    while let Some((name, next)) = args.subcommand() {
+        path.push(' ');
+        path.push_str(name);
+        args = next;
+    }
     let spec = registry()
         .iter()
-        .find(|spec| spec.parts() == (group, leaf))
+        .find(|spec| spec.name == path)
         .expect("the CLI tree was generated from the registry");
     let mut values = Map::new();
     for param in spec.params {
@@ -163,6 +186,11 @@ mod tests {
                 "note add t1 C4 0 1 --vel 90",
                 "note add",
                 &["t1", "C4", "0", "1", "--vel", "90"][..],
+            ),
+            (
+                "return effect add r1 delay --id echo",
+                "return effect add",
+                &["r1", "delay", "--id", "echo"][..],
             ),
         ] {
             let Request::Command(command) = parse_line(line).unwrap() else {

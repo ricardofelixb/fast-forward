@@ -79,6 +79,18 @@ fn command_list_and_generated_help_match_the_registry() {
     assert_eq!(volume["params"][1]["min"], -60.0);
     assert_eq!(volume["params"][1]["unit"], "dB");
     assert_eq!(volume["undoable"], true);
+    for command in commands.iter().filter(|entry| {
+        let name = entry["name"]
+            .as_str()
+            .expect("registered command has a name");
+        (name.starts_with("return ") && name != "return add") || name.starts_with("send ")
+    }) {
+        let index = usize::from(command["name"].as_str().unwrap().starts_with("send "));
+        assert_eq!(command["params"][index]["name"], "return");
+        assert_eq!(command["params"][index]["type"], "return_id");
+    }
+    let nested = String::from_utf8(run(dir, &["return", "effect", "--help"])).unwrap();
+    assert!(nested.contains("ff return effect add r1 delay"));
 
     let group = String::from_utf8(run(dir, &["note", "--help"])).unwrap();
     for verb in ["add", "set", "remove", "clear", "list"] {
@@ -109,6 +121,9 @@ fn each_registry_example_runs_against_a_fixture() {
         for pitch in ["C4", "E4"] {
             edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
         }
+        if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
+            edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
+        }
         match spec.name {
             "audio info" => {
                 fs::create_dir(dir.join("drums")).unwrap();
@@ -120,6 +135,9 @@ fn each_registry_example_runs_against_a_fixture() {
                     dir.join("drums/kick.wav"),
                 )
                 .unwrap();
+            }
+            "send remove" => {
+                edit(dir, &["send", "set", "t1", "r1", "-12"]);
             }
             "clip move" => {
                 edit(dir, &["track", "add", "bass"]);

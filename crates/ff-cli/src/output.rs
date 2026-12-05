@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Note, ParamSpec, ParamType, Project, TrackKind};
+use ff_core::{Argument, Note, ParamSpec, ParamType, Project, Return, Send, TrackKind};
 use ff_engine::{
     RequestError, Status,
     media::AudioInfo,
@@ -101,6 +101,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
+        "mixer" => mixer(data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "patch export" => {
@@ -143,6 +144,11 @@ pub(crate) fn master_limiter(on: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn sent(track: &str, ret: &str, db: f64) -> Result<()> {
+    writeln!(io::stdout().lock(), "Sent {track} to {ret} at {db:.1} dB.")?;
+    Ok(())
+}
+
 fn pan_label(pan: f64) -> String {
     if pan == 0.0 {
         return "C".into();
@@ -172,6 +178,8 @@ fn edited(outcome: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     if let Some(track) = outcome["track"].as_str() {
         writeln!(out, "Added track {track}.")?;
+    } else if let Some(ret) = outcome["return"].as_str() {
+        writeln!(out, "Added return {ret}.")?;
     } else if let Some(note) = outcome["note"].as_str() {
         writeln!(out, "Added note {note}.")?;
     } else if let Some(clip) = outcome["clip"].as_str() {
@@ -342,6 +350,64 @@ fn tracks(data: Value) -> Result<()> {
     )
 }
 
+fn mixer(data: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct TrackStrip {
+        id: String,
+        name: String,
+        volume_db: f64,
+        pan: f64,
+        muted: bool,
+        soloed: bool,
+        sends: Vec<Send>,
+    }
+    #[derive(Deserialize)]
+    struct Mixer {
+        tracks: Vec<TrackStrip>,
+        returns: Vec<Return>,
+    }
+    let Mixer { tracks, returns } = serde_json::from_value(data)?;
+    let tracks = tracks.into_iter().map(|track| {
+        let flags = match (track.muted, track.soloed) {
+            (true, true) => "M S",
+            (true, false) => "M",
+            (false, true) => "  S",
+            (false, false) => "",
+        };
+        let sends = track
+            .sends
+            .iter()
+            .map(|send| format!("{} {:.1}", send.return_id(), send.level_db()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        [
+            track.id,
+            track.name,
+            format!("{:.1} dB", track.volume_db),
+            pan_label(track.pan),
+            flags.into(),
+            sends,
+        ]
+    });
+    let returns = returns.iter().map(|ret| {
+        let effects = ret
+            .effects()
+            .iter()
+            .map(ff_core::Block::id)
+            .collect::<Vec<_>>()
+            .join(", ");
+        [
+            ret.id().into(),
+            ret.name().into(),
+            format!("{:.1} dB", ret.volume_db()),
+            pan_label(ret.pan()),
+            if ret.muted() { "M" } else { "" }.into(),
+            effects,
+        ]
+    });
+    rows(io::stdout().lock(), tracks.chain(returns))
+}
+
 fn list_notes(notes: &[Note]) -> Result<()> {
     rows(
         io::stdout().lock(),
@@ -405,12 +471,11 @@ fn rows<const N: usize>(
         }
     }
     for row in &rows {
-        for (index, (cell, width)) in row.iter().zip(widths).enumerate() {
-            if index + 1 == N {
-                writeln!(out, "{cell}")?;
-            } else {
+        if let Some(last) = row.iter().rposition(|cell| !cell.is_empty()) {
+            for (cell, width) in row[..last].iter().zip(widths) {
                 write!(out, "{cell:width$}  ")?;
             }
+            writeln!(out, "{}", row[last])?;
         }
     }
     Ok(())

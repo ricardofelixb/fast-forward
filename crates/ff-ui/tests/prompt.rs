@@ -14,16 +14,9 @@ fn parse(line: &str) -> anyhow::Result<Request> {
     let words: Vec<_> = line.split_whitespace().collect();
     let spec = registry()
         .iter()
-        .find(|spec| {
-            let (group, leaf) = spec.parts();
-            if group.is_empty() {
-                words.first() == Some(&leaf)
-            } else {
-                words.starts_with(&[group, leaf])
-            }
-        })
+        .find(|spec| words.starts_with(&spec.name.split_whitespace().collect::<Vec<_>>()))
         .ok_or_else(|| anyhow::anyhow!("not a command"))?;
-    let count = if spec.parts().0.is_empty() { 1 } else { 2 };
+    let count = spec.name.split_whitespace().count();
     Ok(Command::parse_text(spec.name, &words[count..])?.into())
 }
 

@@ -32,7 +32,7 @@ tasks:
       commit the changed snapshots.
     verify: cargo test -p ff-cli --test returns --test live_session --test commands --test cli && cargo test -p ff-ui --test prompt
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md rows and the sentence on returns and sends, AGENTS.md return IDs and mixer --json; run the spec's

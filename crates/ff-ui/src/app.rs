@@ -900,6 +900,8 @@ impl App {
                 self.error = false;
                 if let Some(track) = value.get("track").and_then(Value::as_str) {
                     self.message = format!("Added track {track}.");
+                } else if let Some(ret) = value.get("return").and_then(Value::as_str) {
+                    self.message = format!("Added return {ret}.");
                 } else if let Some(note) = value.get("note").and_then(Value::as_str) {
                     self.message = format!("Added note {note}.");
                 } else if let Some(clip) = value.get("clip").and_then(Value::as_str) {
