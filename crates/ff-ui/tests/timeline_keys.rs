@@ -66,6 +66,31 @@ fn enter_adds_one_bar_then_focuses_the_roll() {
 }
 
 #[test]
+fn holding_enter_on_a_clip_focuses_the_roll_without_editing() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+
+    ui.key_down(Key::Enter);
+    ui.step();
+    for _ in 0..2 {
+        ui.event(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
+    ui.key_up(Key::Enter);
+    ui.step();
+
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.notes().len(), 0);
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
 fn delete_queued_with_timeline_enter_cannot_remove_a_track() {
     let (handle, mut ui) = arrangement();
     execute(&handle, "clip add", &["t1", "0", "4"]);
