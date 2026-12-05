@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Event, MouseWheelUnit, Response};
+use egui::{Event, MouseWheelUnit, PointerButton, Response};
 use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
 
 use super::{
@@ -9,8 +9,15 @@ use super::{
 };
 use crate::keys::TimelineShortcut as Shortcut;
 
-pub(crate) enum KeyAction {
+pub(crate) enum TimelineAction {
     Run(Command, AfterCommand),
+    FocusRoll,
+    Point { track: String, next: PointAction },
+}
+
+pub(crate) enum PointAction {
+    Stay,
+    Add(Ticks),
     FocusRoll,
 }
 
@@ -20,7 +27,7 @@ pub(crate) enum AfterCommand {
     ArmTrack(String),
 }
 
-impl KeyAction {
+impl TimelineAction {
     fn run(command: Command) -> Self {
         Self::Run(command, AfterCommand::Stay)
     }
@@ -32,7 +39,7 @@ impl Timeline {
         shortcut: Shortcut,
         tracks: &[Arc<Track>],
         armed: Option<&str>,
-    ) -> Result<Option<KeyAction>, ValueError> {
+    ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) => {
                 self.follow_bar(self.offset_bar(step));
@@ -43,7 +50,7 @@ impl Timeline {
                 self.view.zoom(x, factor);
                 Ok(None)
             }
-            Shortcut::Seek => seek(self.bar).map(|command| Some(KeyAction::run(command))),
+            Shortcut::Seek => seek(self.bar).map(|command| Some(TimelineAction::run(command))),
             edit => self.edit_key(edit, tracks, armed),
         }
     }
@@ -53,7 +60,7 @@ impl Timeline {
         shortcut: Shortcut,
         tracks: &[Arc<Track>],
         armed: Option<&str>,
-    ) -> Result<Option<KeyAction>, ValueError> {
+    ) -> Result<Option<TimelineAction>, ValueError> {
         let Some(index) = tracks.iter().position(|track| Some(track.id()) == armed) else {
             return Ok(None);
         };
@@ -61,9 +68,9 @@ impl Timeline {
         let clip = self.selection(index, track).clip;
         if matches!(shortcut, Shortcut::Enter) {
             return Ok(Some(if clip.is_some() {
-                KeyAction::FocusRoll
+                TimelineAction::FocusRoll
             } else {
-                KeyAction::run(Command::ClipAdd {
+                TimelineAction::run(Command::ClipAdd {
                     track: track.id().to_owned(),
                     start: Ticks::try_from(View::beat_of_bar(self.bar))?,
                     length: Ticks::BAR,
@@ -72,17 +79,19 @@ impl Timeline {
         }
         let Some(clip) = clip else { return Ok(None) };
         let action = match shortcut {
-            Shortcut::Remove => KeyAction::run(Command::ClipRemove {
+            Shortcut::Remove => TimelineAction::run(Command::ClipRemove {
                 clip: vec![clip.id().to_owned()],
             }),
-            Shortcut::MoveClip(step) if step > 0 || clip.start() != Ticks::ZERO => KeyAction::Run(
-                Command::ClipMove {
-                    clip: clip.id().to_owned(),
-                    start: offset_by_bars(clip.start(), step)?,
-                    track: None,
-                },
-                AfterCommand::FollowBar(self.offset_bar(step)),
-            ),
+            Shortcut::MoveClip(step) if step > 0 || clip.start() != Ticks::ZERO => {
+                TimelineAction::Run(
+                    Command::ClipMove {
+                        clip: clip.id().to_owned(),
+                        start: offset_by_bars(clip.start(), step)?,
+                        track: None,
+                    },
+                    AfterCommand::FollowBar(self.offset_bar(step)),
+                )
+            }
             Shortcut::MoveClipTrack(step) => {
                 let neighbor = index
                     .checked_add_signed(isize::from(step))
@@ -91,7 +100,7 @@ impl Timeline {
                     return Ok(None);
                 };
                 let track = neighbor.id().to_owned();
-                KeyAction::Run(
+                TimelineAction::Run(
                     Command::ClipMove {
                         clip: clip.id().to_owned(),
                         start: clip.start(),
@@ -100,7 +109,7 @@ impl Timeline {
                     AfterCommand::ArmTrack(track),
                 )
             }
-            Shortcut::Copy => KeyAction::Run(
+            Shortcut::Copy => TimelineAction::Run(
                 Command::ClipCopy {
                     clip: clip.id().to_owned(),
                     start: clip.end(),
@@ -109,7 +118,7 @@ impl Timeline {
                 AfterCommand::FollowBar(first_copy_bar(clip)),
             ),
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
-                KeyAction::run(Command::ClipLength {
+                TimelineAction::run(Command::ClipLength {
                     clip: clip.id().to_owned(),
                     length: offset_by_bars(clip.length(), step)?,
                 })
@@ -119,12 +128,12 @@ impl Timeline {
                 if !CLIP_LOOPS.contains(&count) {
                     return Ok(None);
                 }
-                KeyAction::run(Command::ClipLoop {
+                TimelineAction::run(Command::ClipLoop {
                     clip: clip.id().to_owned(),
                     count,
                 })
             }
-            Shortcut::SongLoop => KeyAction::run(Command::LoopSet {
+            Shortcut::SongLoop => TimelineAction::run(Command::LoopSet {
                 start: clip.start(),
                 end: clip.end(),
             }),
@@ -139,6 +148,7 @@ impl Timeline {
 
     pub(crate) fn follow_bar(&mut self, bar: u64) {
         self.bar = bar;
+        self.clip_beat = None;
         self.view.show_bar(bar, self.width);
     }
 
@@ -147,7 +157,7 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
-    ) -> Result<Option<Command>, ValueError> {
+    ) -> Result<Option<TimelineAction>, ValueError> {
         if let Some(point) = response.hover_pos() {
             let x = point.x - response.rect.left();
             let mut scrolled = false;
@@ -186,21 +196,40 @@ impl Timeline {
                 response.ctx.request_repaint();
             }
         }
-        if response.clicked()
-            && let Some(point) = response.interact_pointer_pos()
-        {
-            match self.view.hit_test(response.rect, row_height, tracks, point) {
-                Some(Hit::Ruler { bar }) => return seek(bar).map(Some),
-                Some(Hit::Lane { index, beat, .. }) => {
-                    self.bar = View::bar_of(beat);
-                    return Ok(Some(Command::TrackArm {
-                        track: tracks[index].id().to_owned(),
-                    }));
-                }
-                None => {}
+        let hit = response
+            .interact_pointer_pos()
+            .and_then(|point| self.view.hit_test(response.rect, row_height, tracks, point));
+        let action = match hit {
+            Some(Hit::Ruler { bar }) if response.clicked_by(PointerButton::Primary) => {
+                TimelineAction::run(seek(bar)?)
             }
-        }
-        Ok(None)
+            Some(Hit::Lane { index, beat, clip })
+                if response.clicked_by(PointerButton::Primary) =>
+            {
+                self.bar = View::bar_of(beat);
+                self.clip_beat = None;
+                let next = if !response.double_clicked_by(PointerButton::Primary) {
+                    PointAction::Stay
+                } else if clip.is_some() {
+                    self.clip_beat = Some(beat);
+                    PointAction::FocusRoll
+                } else {
+                    PointAction::Add(Ticks::try_from(self.cursor_beat())?)
+                };
+                TimelineAction::Point {
+                    track: tracks[index].id().to_owned(),
+                    next,
+                }
+            }
+            Some(Hit::Lane {
+                clip: Some((clip, _)),
+                ..
+            }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
+                clip: vec![clip.id().to_owned()],
+            }),
+            _ => return Ok(None),
+        };
+        Ok(Some(action))
     }
 }
 

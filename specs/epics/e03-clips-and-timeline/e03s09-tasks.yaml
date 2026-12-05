@@ -13,7 +13,7 @@ tasks:
       still only places the cursor.
     verify: cargo test -p ff-ui --test timeline_mouse --test timeline
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: >
       Body drag: a drag state with a preview outline in crates/ff-ui/src/timeline/paint.rs, bar snap and

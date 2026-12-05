@@ -4,7 +4,7 @@ mod input;
 mod paint;
 pub mod view;
 
-pub(crate) use input::{AfterCommand, KeyAction};
+pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 
 use egui::{Rect, pos2, vec2};
 use ff_core::{Clip, Track};
@@ -15,6 +15,7 @@ pub(crate) const LANES: usize = 8;
 #[derive(Debug)]
 pub(crate) struct Timeline {
     bar: u64,
+    clip_beat: Option<f64>,
     view: View,
     width: f32,
 }
@@ -29,6 +30,7 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             bar: 1,
+            clip_beat: None,
             view: View::new(1.0),
             width: 0.0,
         }
@@ -46,7 +48,7 @@ impl Timeline {
     }
 
     pub(crate) fn chosen_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
-        clip_at(track, self.cursor_beat())
+        clip_at(track, self.clip_beat.unwrap_or_else(|| self.cursor_beat()))
     }
 
     pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {

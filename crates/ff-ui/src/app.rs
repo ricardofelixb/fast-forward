@@ -379,10 +379,10 @@ impl App {
                     let response =
                         ui.interact(lanes, ui.scope_id().with("timeline"), Sense::click());
                     let result = self.timeline.pointer(&response, row_height, tracks);
-                    if matches!(result, Ok(Some(Command::TrackArm { .. }))) {
-                        self.focus = Focus::Timeline;
+                    if !matches!(result, Ok(None)) {
+                        self.apply_timeline(result);
+                        ui.ctx().request_repaint();
                     }
-                    self.apply_timeline(result);
                 }
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
@@ -542,30 +542,15 @@ impl App {
                 while let Some(shortcut) = keys::timeline_pressed(ctx) {
                     let fresh = self.handle.snapshot();
                     let armed = self.handle.status().armed;
-                    match self
+                    let result = self
                         .timeline
-                        .key(shortcut, fresh.tracks(), armed.as_deref())
-                    {
-                        Ok(Some(timeline::KeyAction::Run(command, after))) => {
-                            if self.execute(command.into()).is_some() {
-                                match after {
-                                    timeline::AfterCommand::Stay => {}
-                                    timeline::AfterCommand::FollowBar(bar) => {
-                                        self.timeline.follow_bar(bar);
-                                    }
-                                    timeline::AfterCommand::ArmTrack(track) => {
-                                        self.execute(Command::TrackArm { track }.into());
-                                    }
-                                }
-                            }
-                        }
-                        Ok(Some(timeline::KeyAction::FocusRoll)) => {
-                            self.focus = Focus::Roll;
-                            self.roll_keys(ctx, armed.as_deref());
-                            break;
-                        }
-                        Ok(None) => {}
-                        Err(error) => self.fail(error.to_string()),
+                        .key(shortcut, fresh.tracks(), armed.as_deref());
+                    let focus_roll =
+                        matches!(result, Ok(Some(timeline::TimelineAction::FocusRoll)));
+                    self.apply_timeline(result);
+                    if focus_roll {
+                        self.roll_keys(ctx, armed.as_deref());
+                        break;
                     }
                 }
             }
@@ -699,10 +684,52 @@ impl App {
         self.error = true;
     }
 
-    fn apply_timeline(&mut self, result: Result<Option<Command>, ff_core::ValueError>) {
+    fn apply_timeline(
+        &mut self,
+        result: Result<Option<timeline::TimelineAction>, ff_core::ValueError>,
+    ) {
+        use timeline::{AfterCommand, PointAction, TimelineAction};
         match result {
-            Ok(Some(command)) => {
-                self.execute(command.into());
+            Ok(Some(TimelineAction::Run(command, after))) => {
+                if self.execute(command.into()).is_some() {
+                    match after {
+                        AfterCommand::Stay => {}
+                        AfterCommand::FollowBar(bar) => self.timeline.follow_bar(bar),
+                        AfterCommand::ArmTrack(track) => {
+                            self.execute(Command::TrackArm { track }.into());
+                        }
+                    }
+                }
+            }
+            Ok(Some(TimelineAction::FocusRoll)) => self.focus = Focus::Roll,
+            Ok(Some(TimelineAction::Point { track, next })) => {
+                self.focus = Focus::Timeline;
+                if self.handle.status().armed.as_deref() != Some(&track)
+                    && self
+                        .execute(
+                            Command::TrackArm {
+                                track: track.clone(),
+                            }
+                            .into(),
+                        )
+                        .is_none()
+                {
+                    return;
+                }
+                match next {
+                    PointAction::Stay => {}
+                    PointAction::Add(start) => {
+                        self.execute(
+                            Command::ClipAdd {
+                                track,
+                                start,
+                                length: ff_core::Ticks::BAR,
+                            }
+                            .into(),
+                        );
+                    }
+                    PointAction::FocusRoll => self.focus = Focus::Roll,
+                }
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
