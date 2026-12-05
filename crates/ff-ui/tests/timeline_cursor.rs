@@ -1,0 +1,133 @@
+//! Timeline navigation against a real, device-free session.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/roll.rs"]
+#[expect(
+    dead_code,
+    reason = "these tests use the window fixture, not the piano roll's notes"
+)]
+mod roll;
+
+use egui::{Color32, Key, Modifiers, Rect, Shape};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_ui::{App, Palette};
+use roll::{execute, frame, session};
+
+type Window = Harness<'static, Option<App>>;
+
+fn press(ui: &mut Window, key: Key) {
+    ui.key_press(key);
+    ui.step();
+}
+
+fn outlines(ui: &Window, color: Color32) -> impl Iterator<Item = Rect> + '_ {
+    ui.output()
+        .shapes
+        .iter()
+        .filter_map(move |clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Color32::TRANSPARENT && rect.stroke.color == color =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+}
+
+fn cursor(ui: &Window) -> Rect {
+    let foreground = Palette::default().visuals().text_color();
+    outlines(ui, foreground).next().expect("bar cursor outline")
+}
+
+fn focused_pane(ui: &Window) -> Rect {
+    outlines(ui, Palette::default().accent())
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("focused pane outline")
+}
+
+#[test]
+fn timeline_arrows_move_whole_bars_and_p_seeks_without_an_edit() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::ArrowRight);
+    press(&mut ui, Key::Tab);
+    ui.get_by_label("bar 1");
+    ui.key_press(Key::ArrowRight);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::P);
+    ui.get_by_label("bar 3");
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+    for _ in 0..3 {
+        press(&mut ui, Key::ArrowLeft);
+    }
+    ui.get_by_label("bar 1");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn the_chosen_clip_covers_repeats_and_follows_the_armed_track_and_live_edits() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "8", "4"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    let outline_count = |ui: &Window| outlines(ui, Palette::default().accent()).count();
+    let empty = outline_count(&ui);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 3  c1 ×2");
+    assert_eq!(outline_count(&ui), empty + 1);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 4  c1 ×2");
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 5");
+    assert_eq!(outline_count(&ui), empty);
+
+    press(&mut ui, Key::ArrowLeft);
+    press(&mut ui, Key::ArrowDown);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 4");
+    let row = ui.get_by_label_contains("t2 ").rect();
+    assert!(row.y_range().contains(cursor(&ui).center().y));
+    press(&mut ui, Key::ArrowUp);
+    ui.get_by_label("bar 4  c1 ×2");
+    assert_eq!(handle.status().undo_depth, base);
+
+    execute(&handle.clone(), "clip remove", &["c1"]);
+    ui.step();
+    ui.get_by_label("bar 4");
+    assert_eq!(outline_count(&ui), empty);
+}
+
+#[test]
+fn zoom_anchors_the_cursor_and_long_navigation_keeps_it_visible() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    for _ in 0..8 {
+        ui.key_press(Key::ArrowRight);
+    }
+    ui.step();
+    let before = cursor(&ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Equals);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Equals);
+    ui.step();
+    let zoomed = cursor(&ui);
+    assert!((zoomed.left() - before.left()).abs() < 0.01);
+    assert!((zoomed.width() - before.width() * 4.0).abs() < 0.01);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
+    ui.step();
+    assert!((cursor(&ui).width() - before.width() * 2.0).abs() < 0.01);
+
+    for _ in 0..200 {
+        ui.key_press(Key::ArrowRight);
+    }
+    ui.step();
+    ui.get_by_label("bar 209");
+    assert!(focused_pane(&ui).expand(0.5).contains_rect(cursor(&ui)));
+    assert_eq!(handle.status().undo_depth, base);
+}
