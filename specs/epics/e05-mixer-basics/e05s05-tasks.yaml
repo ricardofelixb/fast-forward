@@ -1,0 +1,38 @@
+story_id: e05s05
+title: Live meters and level readouts
+spec: e05s05-meters-and-readouts.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      crates/ff-dsp/src/meter.rs with MeterBank, key encoding and read(); running peaks in the live Mixer and
+      Mixer::publish_meters; Render::return_range. Tests in crates/ff-dsp/tests/meters.rs cover every line under
+      that heading.
+    verify: cargo test -p ff-dsp --test meters
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      One Arc<MeterBank> per session passed to LiveEngine::new and published once per buffer in
+      LiveEngine::process; SessionHandle::meters(). Tests in crates/ff-engine/tests/meters.rs; the realtime test
+      publishes meters every buffer across a layout change with zero allocations.
+    verify: cargo test -p ff-engine --test meters --test realtime
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      The meters Session command and measure --return in the registry, session routing and query.rs; text
+      output in crates/ff-cli/src/output.rs; CLI tests in crates/ff-cli/tests/meters.rs and
+      crates/ff-cli/tests/measure.rs; review and commit the changed snapshots.
+    verify: cargo test -p ff-cli --test meters --test measure --test commands --test cli
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      AGENTS.md "Measuring changes" and the README rows for meters and measure --return; run the spec's
+      verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

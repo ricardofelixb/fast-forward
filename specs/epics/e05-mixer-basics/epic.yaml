@@ -1,0 +1,84 @@
+id: e05
+slug: mixer-basics
+title: "Mixer basics: pan, solo, returns, master and meters"
+status: planned
+scope: specs/epics/e05-mixer-basics/scope.yaml
+architecture: specs/epics/e05-mixer-basics/architecture.md
+updated: 2026-12-05
+goal: >
+  Tracks are panned, soloed and sent to shared return effects; a master bus with its own volume and a limiter, on
+  by default, keeps renders and playback at or below -1 dBFS; live meters show every strip and the master in a
+  keyboard-first mixer in the window's drawer, and `ff meters` and `ff measure` read levels through the CLI. Every
+  action is a registry command with JSON output and undo, and the audio callback stays allocation-free and
+  lock-free.
+bcps: 50
+# Parallel work: the stories share registry.rs, document.rs, the command snapshots and ff-dsp's mixer, and the
+# runner works in one folder, so they run in order. e05s02 and e05s03 depend only on e05s01 and may run in
+# parallel in separate worktrees; the second to merge regenerates the command snapshots.
+parallel_groups:
+  - [e05s02, e05s03]
+stories:
+  - id: e05s01
+    title: Pan and solo per track
+    spec: e05s01-pan-and-solo.md
+    bcps: 8
+    risk: P0
+    status: planned
+    delta: ADDED
+    verify: "cargo test -p ff-core --test mixer_strips && cargo test -p ff-dsp --test pan_solo && cargo test -p ff-engine --test live_mixer && cargo test -p ff-engine --test realtime && cargo test -p ff-cli --test mixer"
+  - id: e05s02
+    title: Master volume and a limiter on by default
+    spec: e05s02-master-and-limiter.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e05s01]
+    parallel_with: [e05s03]
+    delta: ADDED
+    verify: "cargo test -p ff-dsp --test master && cargo test -p ff-engine --test live_master && cargo test -p ff-engine --test realtime && cargo test -p ff-cli --test mixer --test measure"
+  - id: e05s03
+    title: Return tracks and sends as commands
+    spec: e05s03-returns-and-sends-model.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e05s01]
+    parallel_with: [e05s02]
+    delta: ADDED
+    verify: "cargo test -p ff-core --test returns && cargo test -p ff-cli --test returns"
+  - id: e05s04
+    title: Returns heard offline and live
+    spec: e05s04-returns-audio.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e05s02, e05s03]
+    delta: ADDED
+    verify: "cargo test -p ff-dsp --test returns && cargo test -p ff-engine --test live_returns && cargo test -p ff-engine --test realtime"
+  - id: e05s05
+    title: Live meters and level readouts
+    spec: e05s05-meters-and-readouts.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e05s04]
+    delta: ADDED
+    verify: "cargo test -p ff-dsp --test meters && cargo test -p ff-engine --test meters && cargo test -p ff-engine --test realtime && cargo test -p ff-cli --test meters --test measure"
+  - id: e05s06
+    title: A keyboard-first mixer in the drawer
+    spec: e05s06-mixer-view.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e05s05]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test mixer_view --test mixer_keys --test shell"
+  - id: e05s07
+    title: Mixer mouse control and solo and pan in the track list
+    spec: e05s07-mixer-mouse-and-track-list.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e05s06]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test mixer_mouse --test track_list_mixer --test shell"

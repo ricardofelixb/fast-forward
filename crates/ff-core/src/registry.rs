@@ -410,6 +410,10 @@ commands! {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
     } => "track mute", Edit, "Set or toggle track mute", "ff track mute t1";
+    TrackSolo {
+        track: String => TRACK,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "track solo", Edit, "Set or toggle track solo", "ff track solo t1";
     NoteSet {
         note: String => NOTE,
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
@@ -662,6 +666,7 @@ impl Command {
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
+            | Self::TrackSolo { .. }
             | Self::LoopOn
             | Self::LoopOff
             | Self::LoopSet { .. }

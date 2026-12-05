@@ -1,0 +1,130 @@
+epic: e05
+slug: mixer-basics
+title: "Mixer basics: pan, solo, returns, master and meters"
+updated: 2026-12-05
+core_value: >
+  A song gets mixed, not only written: every track is panned, soloed and sent to shared reverbs and delays, the
+  master never clips, and an agent reads the levels through `ff` while a person reads them in a mixer in the
+  window.
+summary: >
+  Today a track has a volume, a mute and its own effects inside its patch, and the sum of the tracks goes straight
+  to the device or the WAV. This epic adds the basic mixer of a DAW. Tracks get a constant-power pan and a solo
+  that wins over mute. Return tracks carry a chain of the existing track effects (drive, delay, reverb), and each
+  track sends to them at its own level after its fader. A master bus applies its own volume and a brickwall
+  limiter, on by default, so `ff render`, `ff measure` and live playback stay at or below -1 dBFS. Live meters run
+  per strip and on the master without allocating or locking in the audio callback, and `ff meters` and `ff
+  measure` read levels and loudness through the CLI. The window gains a mixer in the bottom drawer, driven from
+  the keyboard first and by the mouse. Every action is a registry command, so the CLI, the socket, batches, the
+  `:` prompt and undo all work the same way.
+in_scope:
+  - item: >
+      Pan per track (`track pan t1 -0.3`, constant-power law normalised to unity at centre) and solo
+      (`track solo t1`), solo winning over mute, offline and live without clicks.
+    story: e05s01
+  - item: >
+      A master bus with its own volume and a -1 dBFS lookahead limiter, on by default
+      (`master volume -3`, `master limiter off`), the same offline and live; `ff measure` reports the limiter's
+      largest gain reduction.
+    story: e05s02
+  - item: >
+      Return tracks and sends in the model and the commands: `return add/remove/volume/pan/mute`,
+      `return effect add/remove/set`, `send set/remove`, and the `mixer` query with every strip's settings.
+    story: e05s03
+  - item: >
+      Returns heard: sends feed shared effect chains offline and live, edits ramp without clicks, and the audio
+      callback stays allocation-free and lock-free.
+    story: e05s04
+  - item: >
+      Live level meters for every strip and the master, read through `ff meters --json`, and `ff measure --return`
+      for a return's peak and loudness.
+    story: e05s05
+  - item: >
+      A mixer in the window's bottom drawer with strips, meters and a master meter in the transport bar, driven
+      by the keyboard.
+    story: e05s06
+  - item: >
+      Mouse control of the mixer strips, and solo and pan in the track list from keys and display.
+    story: e05s07
+out_of_scope:
+  - item: Automation of volume, pan, sends or effect parameters.
+    why: Excluded by the user; needs its own model of time-varying values.
+  - item: Plugin hosting (VST, CLAP, LV2).
+    why: Excluded by the user.
+  - item: Audio inputs and input monitoring.
+    why: Excluded by the user.
+  - item: Groups, buses other than returns, and sidechain.
+    why: Excluded by the user.
+  - item: Audio clips and a sampler.
+    why: Planned in parallel as e04; architecture.md §6 lists the shared code.
+  - item: Pre-fader sends, return-to-return sends, soloing a return, exclusive solo.
+    why: Lean scope; post-fader sends and additive solo cover sharing one reverb or delay across tracks.
+  - item: True-peak limiting, a configurable ceiling, lookahead or release.
+    why: A fixed sample-peak ceiling at -1 dBFS meets the repo's own target; options can follow when asked for.
+  - item: Live loudness (LUFS) meters in the window.
+    why: Loudness is read offline through `ff measure`, which is deterministic; the window shows peak meters.
+  - item: Editing return effect parameters in a panel in the window.
+    why: Returns are edited by `return effect …` commands, also from the `:` prompt; a return panel can follow.
+constraints:
+  - The audio callback allocates, frees, locks and does IO never; every new live change is built off the audio
+    thread and retired data is dropped on the session thread. `crates/ff-engine/tests/realtime.rs` proves it.
+  - No migrations and no reader for old data. The format stays version 2 and changes in place; every new mixer
+    field is required and written on every save, and each story updates the fixtures and inline test projects
+    for the fields it adds.
+  - No copied code from other DAWs. No new external dependency is needed; any that is added passes `cargo deny`.
+  - Deterministic output: no clock, no hash-map order, no absolute paths in snapshots.
+  - With the limiter off, master at 0 dB, pans centred, no solo and no returns, renders are bit-identical to the
+    pre-epic output.
+  - Every action is an `ff` command with JSON output and one undo step; window actions call those commands.
+  - Stories near 400 changed lines; one pull request per story.
+success_criteria:
+  - "`ff track pan t1 -1` puts t1 hard left: `ff measure --track t1 --json` of a render shows the right channel silent."
+  - "`ff track solo t2` with t1 muted and t2 muted plays only t2; `ff track list --json` shows `audible`."
+  - "Eight full-scale tracks render with `peak_dbfs <= -1.0` and `clipped_samples == 0` while the limiter is on."
+  - "Two tracks sending to one return with a reverb: muting the return removes the reverb from the render, and live
+    edits to the send and the return make no click."
+  - "`ff meters --json` in a playing session shows nonzero levels for the playing tracks and the master."
+  - "In the window, `X` opens the mixer; arrows, `-`/`=`, `M`, `S` and the mouse change the same settings the
+    commands change, each one undo step."
+decisions:
+  - decision: Constant-power pan law (sin/cos), scaled so centre is unity and hard sides are +3 dB.
+    why: >
+      Equal loudness while sweeping is what users expect from a pan knob, and unity at centre keeps every
+      existing project and test rendering identically. The limiter catches the +3 dB at the extremes.
+  - decision: Solo is additive and wins over mute; returns are solo-safe.
+    why: >
+      The user asked for solo over mute. Additive solo is the simplest correct behaviour for a CLI; solo-safe
+      returns keep a soloed track's reverb, which is why the track is soloed.
+  - decision: Sends are post-fader and post-pan, tapped from the strip output.
+    why: >
+      Shared reverb and delay follow the track's level and position, and mute and solo silence sends with no extra
+      rule. Pre-fader sends are mostly for monitor mixes, which Fast Forward does not have.
+  - decision: Return effects are a list of track-scope patch blocks on the return, not a patch.
+    why: >
+      Reuses the block catalog, its parameter ranges and `Effect` in ff-dsp, while keeping voice blocks, cables and
+      patch sharing out of returns, which have no notes.
+  - decision: The limiter is on by default, ceiling -1.0 dBFS sample peak, 1 ms lookahead, 100 ms release.
+    why: >
+      The user wants render and playback not to clip; on by default delivers that for every project. Below the
+      ceiling it changes nothing, and offline renders compensate the lookahead so timing and quiet projects stay
+      bit-identical. -1 dBFS is the repo's documented target.
+  - decision: Live meters are per-buffer peaks with a 20 dB/s fall, published through atomics, no LUFS live.
+    why: >
+      Stores only, no read-modify-write and no reset, so any number of readers (window, `ff meters`) agree and the
+      callback stays lock-free. LUFS needs a gated integration window and is better measured offline.
+  - decision: The mixer lives in the bottom drawer, toggled with X, sharing it with the piano roll.
+    why: >
+      Keeps the arrangement as the main view and the patch panel on the right, as in the current layout, and the
+      drawer already resizes; Ableton shows its mixer below the arrangement too, without copying its look.
+  - decision: Keep format version 2; pan, solo, sends, returns, master and next_id.return are required fields.
+    why: >
+      The repo's migration rule forbids any reader for old data, and none exists: no .ffp file on the machine or
+      in git, and e03 removed `default = "once"` on clip loops for the same reason. A serde default would be such
+      a reader. Required fields cost a few lines in fixtures and inline test projects, updated in the story that
+      adds each field.
+  - decision: Separate `return …`, `send …` and `master …` command groups rather than strip IDs on `track …`.
+    why: >
+      Each command's parameter types stay strict (`track_id`, `return_id`), errors name the right kind of ID, and
+      `ff commands --json` stays easy for agents to read.
+references:
+  - specs/epics/e05-mixer-basics/architecture.md
+  - specs/epics/archive/e03-clips-and-timeline/architecture.md

@@ -1,0 +1,30 @@
+story_id: e05s04
+title: Returns heard offline and live
+spec: e05s04-returns-audio.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      crates/ff-dsp/src/returns.rs with ReturnMixer; per-track send gain slices; the new mix order in
+      Mixer::next_frame; Render's quiet check counts unmuted returns' pending(). Tests in
+      crates/ff-dsp/tests/returns.rs cover every line under that heading.
+    verify: cargo test -p ff-dsp --test returns && cargo test -p ff-dsp --test master --test pan_solo --test render
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Live: Change::Sends, Change::ReturnGain, Change::ReturnBlock and Change::Returns(ReturnLayout) built in
+      live_changes off the audio thread, applied in Mixer::change, replaced data retired through
+      LiveEngine::read_controls. Tests in crates/ff-engine/tests/live_returns.rs.
+    verify: cargo test -p ff-engine --test live_returns --test live_edits --test live_mixer
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      The realtime allocation test gains the return and send changes during playback with zero allocations and
+      frees; run the spec's verification script. The whole gate passes.
+    verify: cargo test -p ff-engine --test realtime && bash tools/check.sh
+    risk: P0
+    status: failing

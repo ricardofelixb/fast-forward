@@ -68,6 +68,16 @@ impl Project {
         &self.tracks
     }
 
+    /// Returns whether any track is soloed.
+    pub fn any_soloed(&self) -> bool {
+        self.tracks.iter().any(|track| track.soloed())
+    }
+
+    /// Returns whether the track is heard in the mix. Solo overrides mute.
+    pub fn audible(&self, track: &Track) -> bool {
+        track.soloed() || (!track.muted() && !self.any_soloed())
+    }
+
     /// Numeric suffix that the next successful note addition will receive.
     pub fn next_note_number(&self) -> u64 {
         self.next_id.note
@@ -107,7 +117,7 @@ impl LoopRegion {
     }
 }
 
-/// A named sequence of clips with volume and mute controls.
+/// A named sequence of clips with mixer controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     id: String,
@@ -115,6 +125,7 @@ pub struct Track {
     volume_db: f64,
     muted: bool,
     pan: f64,
+    soloed: bool,
     #[serde(default = "patches::default_patch")]
     patch: String,
     clips: Vec<Clip>,
@@ -144,6 +155,11 @@ impl Track {
     /// Returns the stereo position from hard left (-1) to hard right (1).
     pub fn pan(&self) -> f64 {
         self.pan
+    }
+
+    /// Returns whether this track is soloed.
+    pub fn soloed(&self) -> bool {
+        self.soloed
     }
 
     /// Returns the name of the assigned patch.
