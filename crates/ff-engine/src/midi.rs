@@ -7,6 +7,10 @@ use std::sync::{
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
+mod ports;
+pub(crate) use ports::Ports;
+pub use ports::{MidiPortStatus, MidiStatus};
+
 /// One source owns one ring. The session allocates the list nodes and reclaims
 /// detached nodes so the audio callback never frees a ring or its storage.
 #[derive(Debug)]
@@ -29,11 +33,12 @@ impl Source {
         self.held.fill(false);
     }
 
-    pub(crate) fn disconnected(&self) -> bool {
-        self.notes.is_abandoned()
-    }
-
-    pub(crate) fn drain(&mut self, held: &mut [usize; 128], mut play: impl FnMut(MidiNote)) {
+    /// Returns true only after the source was abandoned and its keys released.
+    pub(crate) fn drain(
+        &mut self,
+        held: &mut [usize; 128],
+        mut play: impl FnMut(MidiNote),
+    ) -> bool {
         let mut apply = |note: MidiNote, keys: &mut [bool; 128]| {
             let i = usize::from(note.pitch);
             if note.velocity > 0 {
@@ -48,7 +53,8 @@ impl Source {
                 }
             }
         };
-        if self.disconnected() {
+        let disconnected = self.notes.is_abandoned();
+        if disconnected {
             for pitch in 0..128 {
                 apply(MidiNote { pitch, velocity: 0 }, &mut self.held);
             }
@@ -59,6 +65,7 @@ impl Source {
                 }
             }
         }
+        disconnected
     }
 }
 

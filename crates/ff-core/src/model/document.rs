@@ -375,6 +375,9 @@ impl Project {
             | Command::Record
             | Command::ClickOn
             | Command::ClickOff
+            | Command::MidiList
+            | Command::MidiConnect { .. }
+            | Command::MidiRescan
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }

@@ -45,7 +45,7 @@ tasks:
       crates/ff-engine/tests/midi_device.rs sends notes through a midir virtual port.
     verify: cargo test -p ff-cli --test midi
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Check by hand with the UR28M as the spec describes, add recording to AGENTS.md and README.md. The whole gate

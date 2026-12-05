@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use ff_core::{Argument, Kind, Note, ParamSpec, ParamType, Project};
 use ff_engine::{
     RequestError, Status,
+    midi::MidiPortStatus,
     query::{MeasureReport, WavReport},
 };
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         _ if json => write_json(io::stdout().lock(), &data),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "track list" => tracks(data["tracks"].take()),
+        "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "patch export" => {
             let file = data["file"]
@@ -202,6 +204,22 @@ fn usage(param: &ParamSpec) -> String {
     } else {
         format!(" [{text}]")
     }
+}
+
+fn midi_ports(ports: &[MidiPortStatus]) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if ports.is_empty() {
+        writeln!(out, "No MIDI input ports.")?;
+    }
+    for port in ports {
+        let state = if port.connected {
+            "connected"
+        } else {
+            "not connected"
+        };
+        writeln!(out, "{} ({state})", port.name)?;
+    }
+    Ok(())
 }
 
 fn tracks(data: Value) -> Result<()> {

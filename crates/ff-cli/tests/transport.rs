@@ -53,10 +53,13 @@ fn cli_controls_the_silent_playhead() {
     assert!(!invalid.status.success());
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("64"));
     let mut server = Server(
-        ff(root, &["serve", "--no-audio", "--buffer", "64"])
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap(),
+        ff(
+            root,
+            &["serve", "--no-audio", "--no-midi", "--buffer", "64"],
+        )
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

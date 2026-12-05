@@ -8,12 +8,13 @@ use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions};
 use serde_json::json;
 
 fn silent_session() -> SessionHandle {
-    Session::start_with_audio(
+    Session::start_with_options(
         None,
         AudioOptions {
             no_audio: true,
             ..AudioOptions::default()
         },
+        true,
     )
     .expect("the silent clock starts")
 }

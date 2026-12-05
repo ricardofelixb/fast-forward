@@ -24,6 +24,7 @@ Commands:
   quit      Quit the running app
   status    Show the running project's status
   play      Play from the current beat
+  record    Start or end a MIDI take
   stop      Stop playback; stop again to rewind
   seek      Move the playhead
   serve     Start a headless live session
@@ -31,7 +32,9 @@ Commands:
   render    Render a stereo WAV
   block     block commands
   cable     cable commands
+  click     click commands
   loop      loop commands
+  midi      midi commands
   note      note commands
   patch     patch commands
   project   project commands

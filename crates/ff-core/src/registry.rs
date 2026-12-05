@@ -50,6 +50,9 @@ impl CommandSpec {
                 | "record"
                 | "click on"
                 | "click off"
+                | "midi list"
+                | "midi connect"
+                | "midi rescan"
         )
     }
 
@@ -191,6 +194,14 @@ pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const NO_MIDI: ParamSpec = param(
+    "no-midi",
+    OnOff,
+    false,
+    Some("off"),
+    Argument::Switch,
+    "Disable MIDI input",
+);
 const NOTE: ParamSpec = param("note", NoteId, true, None, Positional, "Note ID");
 const FROM: ParamSpec = param(
     "from",
@@ -351,6 +362,8 @@ commands! {
     Open {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path"),
         discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
+        #[serde(rename = "no-midi")]
+        no_midi: bool => NO_MIDI,
     } => "open", Session, "Open a project in the running app", "ff open song.ffp --discard";
     Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
         => "quit", Session, "Quit the running app", "ff quit --force";
@@ -359,6 +372,10 @@ commands! {
     Record => "record", Session, "Start or end a MIDI take", "ff record";
     ClickOn => "click on", Session, "Enable the metronome", "ff click on";
     ClickOff => "click off", Session, "Disable the metronome", "ff click off";
+    MidiList => "midi list", Query, "List MIDI inputs and their connection status", "ff midi list";
+    MidiConnect { port: String => param("port", Text, true, None, Positional, "Case-insensitive part of the port name") }
+        => "midi connect", Session, "Connect one MIDI input", "ff midi connect UR28M";
+    MidiRescan => "midi rescan", Session, "Find and connect new MIDI inputs", "ff midi rescan";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -367,6 +384,8 @@ commands! {
         buffer: u32 => param("buffer", Integer { min: 64, max: 2048 }, false, Some("256"), Flag("FRAMES"), "Requested audio buffer in frames"),
         #[serde(rename = "no-audio")]
         no_audio: bool => param("no-audio", OnOff, false, Some("off"), Argument::Switch, "Run the playback clock without sound"),
+        #[serde(rename = "no-midi")]
+        no_midi: bool => NO_MIDI,
     } => "serve", Session, "Start a headless live session", "ff serve song.ffp";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
@@ -572,6 +591,9 @@ impl Command {
             | Self::Record
             | Self::ClickOn
             | Self::ClickOff
+            | Self::MidiList
+            | Self::MidiConnect { .. }
+            | Self::MidiRescan
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }

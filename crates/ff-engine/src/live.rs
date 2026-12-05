@@ -3,7 +3,10 @@
 use std::{
     collections::VecDeque,
     mem,
-    sync::{Arc, atomic::AtomicU64},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -240,13 +243,13 @@ impl LiveEngine {
         let mixer = &mut self.state.mixer;
         let armed = self.state.armed.as_deref();
         while let Some(source) = link {
-            source.drain(&mut self.held, |note| {
+            let disconnected = source.drain(&mut self.held, |note| {
                 if let Some(track) = armed {
                     mixer.keyboard(track, note.pitch, note.velocity);
                     capture.note(note, beat);
                 }
             });
-            if !self.retire.is_full() && source.disconnected() {
+            if disconnected && !self.retire.is_full() {
                 let mut source = link.take().expect("the current MIDI source exists");
                 *link = source.next.take();
                 self.retire
@@ -417,6 +420,10 @@ impl EngineInput {
         let (router, notes) = MidiRouter::with_counter(256, Arc::clone(&self.dropped));
         self.push(Message::Midi(Box::new(Source::new(notes))));
         router
+    }
+
+    pub(crate) fn dropped_midi(&self) -> u64 {
+        self.dropped.load(Relaxed)
     }
 
     /// Reads the position most recently published by the audio thread.

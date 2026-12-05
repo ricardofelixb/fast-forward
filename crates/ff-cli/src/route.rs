@@ -27,12 +27,16 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         file,
         buffer,
         no_audio,
+        no_midi,
     } = command
     {
         let socket = ipc::socket_path()?;
         let server = ipc::Server::bind(&socket)?;
-        let session =
-            Session::start_with_audio(file.map(PathBuf::from), AudioOptions { buffer, no_audio })?;
+        let session = Session::start_with_options(
+            file.map(PathBuf::from),
+            AudioOptions { buffer, no_audio },
+            no_midi,
+        )?;
         output::listening(&socket)?;
         return server.run(&session);
     }
