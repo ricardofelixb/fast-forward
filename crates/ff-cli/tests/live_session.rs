@@ -94,6 +94,23 @@ impl Drop for Live {
     }
 }
 
+#[test]
+fn solo_confirmation_reports_the_committed_toggle_over_ipc() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    ok(run(root, &["track", "mute", "t1"]));
+    assert_eq!(ok(run(root, &["track", "solo", "t1"])), b"Soloed t1.\n");
+    let rows = json_ok(run(root, &["track", "list", "--json"]));
+    assert_eq!(rows["tracks"][0]["audible"], true);
+    assert_eq!(ok(run(root, &["track", "solo", "t1"])), b"Unsoloed t1.\n");
+    assert_eq!(
+        json_ok(run(root, &["track", "solo", "t1", "on", "--json"])),
+        serde_json::json!({"command": "track solo"})
+    );
+}
+
 fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
     let mut batch = ff(root, "client", &["batch", "--json"])
         .stdin(Stdio::piped())
