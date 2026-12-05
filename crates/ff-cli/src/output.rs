@@ -181,16 +181,16 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
         return Ok(());
     }
     writeln!(out, "{} at {} BPM", project.name(), project.tempo())?;
-    for track in project.tracks() {
-        writeln!(
-            out,
-            "{} ({}): {} notes",
-            track.id(),
-            track.name(),
-            track.notes().len()
-        )?;
-    }
-    Ok(())
+    rows(
+        out,
+        project.tracks().iter().map(|track| {
+            [
+                track.id().to_owned(),
+                track.name().to_owned(),
+                format!("{} notes", track.notes().len()),
+            ]
+        }),
+    )
 }
 
 pub(crate) fn commands(json: bool) -> Result<()> {
