@@ -283,7 +283,7 @@ impl App {
                 if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
                     self.confirm_quit = false;
                     self.quit(true);
-                } else if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::S)) {
+                } else if keys::save_answer(ctx) {
                     self.save(status);
                     if !self.prompt.active && !self.error {
                         self.quit(false);

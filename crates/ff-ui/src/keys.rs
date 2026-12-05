@@ -162,39 +162,54 @@ pub(crate) fn help() -> String {
 }
 
 pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
-    ctx.input_mut(|input| {
-        let mut action = None;
-        input.events.retain(|event| {
-            if action.is_some() {
-                return true;
-            }
-            let (key, mut modifiers) = match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                    ..
-                } => (*key, *modifiers),
-                Event::Text(text) if text == ":" => (Key::Colon, Modifiers::NONE),
-                Event::Text(text) if text == "?" => (Key::Questionmark, Modifiers::NONE),
-                _ => return true,
-            };
-            // These printable symbols may be unshifted on non-US layouts.
-            if matches!(key, Key::Colon | Key::Questionmark) {
-                modifiers.shift = false;
-            }
-            action = KEYS
-                .iter()
-                .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
-                .map(|b| b.3);
-            action.is_none()
-        });
-        if matches!(action, Some(Action::Prompt(""))) {
-            input
-                .events
-                .retain(|event| !matches!(event, Event::Text(text) if text == ":"));
+    take_shortcut(ctx, |event| {
+        let (key, mut modifiers) = match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } => (*key, *modifiers),
+            Event::Text(text) if text == ":" => (Key::Colon, Modifiers::NONE),
+            Event::Text(text) if text == "?" => (Key::Questionmark, Modifiers::NONE),
+            _ => return None,
+        };
+        // These printable symbols may be unshifted on non-US layouts.
+        if matches!(key, Key::Colon | Key::Questionmark) {
+            modifiers.shift = false;
         }
-        action
+        KEYS.iter()
+            .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
+            .map(|b| b.3)
+    })
+}
+
+pub(crate) fn save_answer(ctx: &Context) -> bool {
+    take_shortcut(ctx, |event| {
+        matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. }
+            if modifiers.matches_logically(Modifiers::NONE))
+        .then_some(())
+    })
+    .is_some()
+}
+
+fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {
+    ctx.input_mut(|input| {
+        let (index, action) = input
+            .events
+            .iter()
+            .enumerate()
+            .find_map(|(index, event)| action(event).map(|action| (index, action)))?;
+        let event = input.events.remove(index);
+        // egui-winit puts a printable key's text immediately after its key event.
+        // Consume that pair, not text from later keystrokes in the same frame.
+        if matches!(event, Event::Key { modifiers, .. }
+            if !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd)
+            && matches!(input.events.get(index), Some(Event::Text(_)))
+        {
+            input.events.remove(index);
+        }
+        Some(action)
     })
 }
