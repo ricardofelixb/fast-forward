@@ -91,6 +91,22 @@ fn probe_reports_file_errors_without_leaking_paths() {
 }
 
 #[test]
+fn chained_ogg_is_unsupported_for_probe_and_decode() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("chain.ogg");
+    let link = fs::read(fixture("tone-stereo.ogg")).unwrap();
+    fs::write(&path, link.repeat(2)).unwrap();
+
+    for error in [
+        CommandError::from(probe(&path).unwrap_err()),
+        CommandError::from(decode(&path).unwrap_err()),
+    ] {
+        assert_eq!(error.code(), "unsupported_audio");
+        assert_eq!(error.message(), "chain.ogg contains chained Ogg streams.");
+    }
+}
+
+#[test]
 fn an_overlong_wave_is_refused_before_decoding_samples() {
     let directory = tempdir().unwrap();
     let path = directory.path().join("long.wav");
