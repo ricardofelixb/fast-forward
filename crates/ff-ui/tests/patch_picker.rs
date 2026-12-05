@@ -56,6 +56,48 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
 }
 
 #[test]
+fn browsing_plays_the_first_pitch_and_space_repeats_the_highlight() {
+    let handle = session();
+    for (pitch, start) in [("C1", "2"), ("E2", "1"), ("C2", "1")] {
+        execute(&handle, "note add", &["t1", pitch, start, "1"]);
+    }
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    for key in [Key::Space, Key::Space] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label("Applied stop.");
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::ArrowUp); // Already at the first row.
+    ui.get_by_label("Applied stop.");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing warm-pad at C2.");
+    assert!(ui.query_by_label("Command output").is_none());
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Applied track patch.");
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing warm-pad at C2.");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    assert!(ui.query_by_label("Command output").is_none());
+}
+
+#[test]
+fn browsing_an_empty_track_uses_c4() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing warm-pad at C4.");
+    assert!(ff_ui::shortcut_commands().any(|name| name == "patch audition"));
+}
+
+#[test]
 fn closing_or_choosing_the_current_patch_does_not_edit_the_project() {
     let handle = session();
     let before = handle.status();
