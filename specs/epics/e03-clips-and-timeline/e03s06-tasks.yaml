@@ -2,7 +2,7 @@ story_id: e03s06
 title: A timeline that shows the arrangement
 spec: e03s06-timeline-view.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1

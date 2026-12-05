@@ -2,7 +2,7 @@ story_id: e03s01
 title: Notes live in clips
 spec: e03s01-notes-in-clips.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 8
 tasks:
   - id: 1

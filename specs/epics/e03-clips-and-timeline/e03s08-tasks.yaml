@@ -2,7 +2,7 @@ story_id: e03s08
 title: Arrange clips from the keyboard
 spec: e03s08-timeline-keys.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1

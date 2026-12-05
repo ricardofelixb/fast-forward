@@ -2,7 +2,7 @@ story_id: e03s10
 title: The piano roll edits one clip
 spec: e03s10-piano-roll-clip.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
@@ -38,4 +38,4 @@ tasks:
       piano_roll_speed passes in a release build and the whole gate passes.
     verify: cargo test -p ff-ui --release --test piano_roll_speed && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
