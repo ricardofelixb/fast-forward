@@ -106,3 +106,73 @@ fn moving_by_a_third_of_a_beat_and_back_preserves_the_ticks() {
     edit(&mut doc, "clip move", &["c1", "0"]).unwrap();
     assert_eq!(doc.project(), &before);
 }
+
+#[test]
+fn copies_a_phrase_with_independent_notes_and_undo() {
+    let mut doc = phrase();
+    let before = doc.project().clone();
+    let Outcome::Clip { clip } = edit(&mut doc, "clip copy", &["c1", "4"]).unwrap() else {
+        panic!("expected the new clip ID");
+    };
+    assert_eq!(clip, "c2");
+    let (track, clip) = doc.project().clip("c2").unwrap();
+    assert_eq!(track.id(), "t1");
+    assert_eq!((clip.start(), clip.end()), (beat(4.0), beat(8.0)));
+    let [copy] = clip.notes() else {
+        panic!("expected one copied note")
+    };
+    let source = &before.clip("c1").unwrap().1.notes()[0];
+    assert_eq!(copy.id(), "n2");
+    assert_eq!(copy.start(), beat(5.0));
+    assert_eq!(copy.pitch(), source.pitch());
+    assert_eq!(copy.length(), source.length());
+    assert_eq!(copy.vel(), source.vel());
+    edit(&mut doc, "note set", &["n2", "--pitch", "D4"]).unwrap();
+    assert_eq!(&doc.project().clip("c1").unwrap().1.notes()[0], source);
+    doc.undo().unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+}
+
+#[test]
+fn copy_allocates_ids_in_source_note_order_only_on_success() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "F4", "3", "1"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "A4", "0", "1"]).unwrap();
+    let before = doc.project().clone();
+    for (args, code) in [
+        (&["c1", "1"][..], "clip_overlap"),
+        (&["c1", "-1"][..], "invalid_start"),
+        (&["c9", "4"][..], "unknown_clip"),
+        (&["c1", "4", "--track", "t9"][..], "unknown_track"),
+    ] {
+        assert_eq!(edit(&mut doc, "clip copy", args).unwrap_err().code(), code);
+    }
+    assert_eq!(doc.project(), &before);
+    edit(&mut doc, "clip copy", &["c1", "0", "--track", "t2"]).unwrap();
+    let (track, copy) = doc.project().clip("c2").unwrap();
+    assert_eq!(track.id(), "t2");
+    assert_eq!(
+        doc.project().clip("c1").unwrap().1,
+        before.clip("c1").unwrap().1
+    );
+    assert_eq!(
+        copy.notes()
+            .iter()
+            .map(ff_core::Note::id)
+            .collect::<Vec<_>>(),
+        ["n4", "n5", "n6"]
+    );
+    assert_eq!(
+        copy.notes()
+            .iter()
+            .map(ff_core::Note::start)
+            .collect::<Vec<_>>(),
+        [beat(0.0), beat(1.0), beat(3.0)]
+    );
+    assert_eq!(doc.project().next_note_number(), 7);
+    assert_eq!(
+        serde_json::to_value(doc.project()).unwrap()["next_id"]["clip"],
+        3
+    );
+}
