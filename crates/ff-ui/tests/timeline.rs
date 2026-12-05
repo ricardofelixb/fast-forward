@@ -8,6 +8,8 @@
 )]
 mod roll;
 
+use std::fs;
+
 use egui::{Color32, CornerRadius, Event, Key, Modifiers, PointerButton, Rect, Shape, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
@@ -124,6 +126,42 @@ fn dragging_the_drawer_edge_resizes_it_without_editing_the_clip() {
     assert!((start.top() - end.top() - 50.0).abs() <= 1.0);
     assert_eq!(end.bottom(), start.bottom());
     assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn drawer_height_survives_restart_but_visibility_does_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fast-forward/drawer-height");
+    let handle = session();
+    let make_window = || {
+        let path = path.clone();
+        roll::frame_with(&handle, move |app| app.with_drawer_state(path.clone()))
+    };
+    let mut ui = make_window();
+    let closed = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let default = outlined_pane(&ui);
+    ui.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    ui.step();
+    let resized = outlined_pane(&ui);
+    assert!(resized.height() > default.height());
+    assert!(path.is_file());
+    drop(ui);
+
+    let mut reopened = make_window();
+    assert_eq!(outlined_pane(&reopened), closed);
+    press(&mut reopened, Key::Tab);
+    press(&mut reopened, Key::Enter);
+    assert_eq!(outlined_pane(&reopened), resized);
+
+    for invalid in ["garbage", "NaN", "-42"] {
+        fs::write(&path, invalid).unwrap();
+        let mut ui = make_window();
+        press(&mut ui, Key::Tab);
+        press(&mut ui, Key::Enter);
+        assert_eq!(outlined_pane(&ui), default);
+    }
 }
 
 #[test]

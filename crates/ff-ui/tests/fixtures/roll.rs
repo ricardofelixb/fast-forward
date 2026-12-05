@@ -27,6 +27,13 @@ pub(super) fn execute(handle: &SessionHandle, name: &str, args: &[&str]) {
 }
 
 pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
+    frame_with(handle, |app| app)
+}
+
+pub(super) fn frame_with(
+    handle: &SessionHandle,
+    configure: impl Fn(App) -> App + 'static,
+) -> Harness<'static, Option<App>> {
     let handle = handle.clone();
     Harness::builder()
         .with_size(vec2(940.0, 600.0))
@@ -36,7 +43,7 @@ pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
                 let options = UiOptions {
                     parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
                 };
-                app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options))
+                app.get_or_insert_with(|| configure(App::new(ui.ctx(), handle.clone(), options)))
                     .show(ui);
             },
             None,
