@@ -13,7 +13,7 @@ tasks:
       Command for the same input, and that names are unique.
     verify: cargo test -p ff-core --test registry
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-core edit commands: loop set/on/off, track remove/rename/volume/mute, note set/remove/clear, with their

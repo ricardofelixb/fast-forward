@@ -4,7 +4,7 @@ use crate::{Pitch, Ticks};
 
 mod command;
 mod file;
-pub use command::{Command, CommandError, Document, Outcome};
+pub use command::{CommandError, Document, Outcome};
 pub use file::FileError;
 
 /// A song and its tracks in creation order.

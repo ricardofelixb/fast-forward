@@ -1,44 +1,9 @@
-use serde::{Deserialize, Serialize};
+#![warn(clippy::wildcard_enum_match_arm)]
+
+use serde::Serialize;
 
 use super::{Note, Project, Track};
-use crate::{Pitch, Ticks};
-
-/// An edit to apply to a project.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "cmd", content = "args")]
-pub enum Command {
-    /// Add an empty track.
-    #[serde(rename = "track add")]
-    TrackAdd {
-        /// Display name, or the new track's ID when absent.
-        name: Option<String>,
-    },
-    /// Add a pitched event.
-    #[serde(rename = "note add")]
-    NoteAdd {
-        /// ID of the receiving track.
-        track: String,
-        /// Pitch to play.
-        pitch: Pitch,
-        /// Start time from beat zero.
-        start: Ticks,
-        /// Time to hold the note.
-        length: Ticks,
-        /// MIDI velocity, defaulting to 100 on the wire.
-        #[serde(default = "default_velocity")]
-        vel: u8,
-    },
-    /// Change the project tempo.
-    #[serde(rename = "tempo set")]
-    TempoSet {
-        /// Beats per minute.
-        bpm: f64,
-    },
-}
-
-const fn default_velocity() -> u8 {
-    100
-}
+use crate::{Command, Pitch, Ticks};
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -71,7 +36,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn new(code: &'static str, message: impl Into<String>, hint: &'static str) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>, hint: &'static str) -> Self {
         Self {
             code,
             message: message.into(),
@@ -135,7 +100,6 @@ impl Document {
     ///
     /// # Errors
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
-    #[warn(clippy::wildcard_enum_match_arm)]
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
         let outcome = match cmd {
             Command::TrackAdd { name } => {
