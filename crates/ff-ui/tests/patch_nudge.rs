@@ -187,13 +187,13 @@ fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::Questionmark);
-    for shortcut in [
+    for label in [
         "Show / hide patch panel",
         "Patch panel",
         "Shift+Left/Right",
-        "Enter",
+        "Type an exact value",
     ] {
-        ui.get_by_label_contains(shortcut);
+        ui.get_by_label(label);
     }
     let commands: Vec<_> = shortcut_commands().collect();
     for name in ["block set", "batch", "patch new", "track patch"] {

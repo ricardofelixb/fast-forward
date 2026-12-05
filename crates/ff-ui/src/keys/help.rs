@@ -1,0 +1,144 @@
+use egui::{
+    Align, Align2, Color32, Context, Frame, Grid, Label, Layout, Margin, RichText, Separator, Ui,
+    Window, vec2,
+};
+
+use super::{HelpRow, KEYS, PATCH_KEYS, TRACK_KEYS};
+
+const ROLL_KEYS: &[HelpRow] = &[
+    ("Arrows", "Move cell cursor"),
+    ("Page Up/Down", "Move cursor an octave"),
+    ("Enter", "Add or select note"),
+    ("Shift+Arrows", "Move selected notes"),
+    ("Alt+Left/Right", "Shorten / lengthen notes"),
+    (", / .", "Lower / raise velocity by 10"),
+    ("Delete / Backspace", "Remove selected notes"),
+    ("Ctrl+A / Esc", "Select all / clear or cancel drag"),
+    ("[ / ]", "Finer / coarser grid"),
+    ("Ctrl+= / -", "Zoom time"),
+    ("P", "Seek to cursor"),
+    ("Shift+L", "Set loop from selection"),
+];
+const CELL_GAP: f32 = 12.0;
+const COLUMN_GAP: f32 = 24.0;
+
+struct Section {
+    title: &'static str,
+    rows: Vec<HelpRow>,
+    key_width: f32,
+    width: f32,
+}
+
+impl Section {
+    fn new(title: &'static str, rows: impl IntoIterator<Item = HelpRow>, char_width: f32) -> Self {
+        // The help rows use only ASCII in the app's monospace face.
+        let rows: Vec<_> = rows.into_iter().collect();
+        let key_chars = rows.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
+        let desc_chars = rows.iter().map(|(_, desc)| desc.len()).max().unwrap_or(0);
+        let key_width = (key_chars as f32 * char_width).ceil();
+        let width = key_width + (desc_chars as f32 * char_width).ceil() + CELL_GAP;
+        Self {
+            title,
+            rows,
+            key_width,
+            width,
+        }
+    }
+
+    fn show(&self, ui: &mut Ui, accent: Color32) {
+        ui.label(RichText::new(self.title).strong());
+        ui.add(Separator::default().spacing(4.0));
+        let width = (ui.available_width() - CELL_GAP).max(0.0);
+        let key_width = self.key_width.min(width * 0.45);
+        let cell = |ui: &mut Ui, width, text| {
+            ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                ui.add(Label::new(text).wrap());
+            });
+        };
+        Grid::new(self.title)
+            .min_col_width(0.0)
+            .min_row_height(0.0)
+            .spacing(vec2(CELL_GAP, 2.0))
+            .show(ui, |ui| {
+                for &(key, desc) in &self.rows {
+                    cell(ui, key_width, RichText::new(key).color(accent));
+                    cell(ui, width - key_width, RichText::new(desc));
+                    ui.end_row();
+                }
+            });
+    }
+}
+
+pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
+    let [general, tracks, roll, patch] = [
+        Section::new(
+            "General / transport",
+            KEYS.iter()
+                .map(|b| b.2)
+                .chain([("Tab", "Focus next visible panel")]),
+            char_width,
+        ),
+        Section::new("Tracks", TRACK_KEYS.iter().map(|b| b.2), char_width),
+        Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
+        Section::new(
+            "Patch panel",
+            PATCH_KEYS
+                .iter()
+                .map(|b| b.4)
+                .chain([("Y / Esc", "Copy factory patch and edit / cancel")]),
+            char_width,
+        ),
+    ];
+    let left = general.width.max(tracks.width);
+    let right = roll.width.max(patch.width);
+    let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
+    let margin = frame.total_margin().sum().x;
+    let bounds = ctx.content_rect().shrink(12.0);
+    if bounds.width() <= margin || bounds.height() <= 0.0 {
+        return;
+    }
+    let wide = left + COLUMN_GAP + right + margin;
+    let side_by_side = wide <= bounds.width();
+    let width = if side_by_side {
+        wide
+    } else {
+        (left.max(right) + margin).min(bounds.width())
+    };
+
+    Window::new("Keys")
+        .frame(frame)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .constrain_to(bounds)
+        .collapsible(false)
+        .auto_sized()
+        .vscroll(true)
+        .default_size(vec2(width, bounds.height()))
+        .min_width(width)
+        .max_width(width)
+        .show(ctx, |ui| {
+            if side_by_side {
+                let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
+                ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+                ui.horizontal_top(|ui| {
+                    draw_column(ui, left, [&general, &tracks], accent);
+                    draw_column(ui, right, [&roll, &patch], accent);
+                });
+            } else {
+                let width = ui.available_width();
+                draw_column(ui, width, [&general, &tracks, &roll, &patch], accent);
+            }
+        });
+}
+
+fn draw_column<const N: usize>(ui: &mut Ui, width: f32, sections: [&Section; N], accent: Color32) {
+    ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+        ui.set_width(width);
+        for (index, section) in sections.into_iter().enumerate() {
+            if index > 0 {
+                ui.add_space(10.0);
+            }
+            section.show(ui, accent);
+        }
+    });
+}
