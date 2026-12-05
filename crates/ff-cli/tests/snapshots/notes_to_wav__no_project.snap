@@ -1,0 +1,13 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - state
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: no project. Pass -p FILE.

@@ -11,13 +11,17 @@ name = "ff"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 clap.workspace = true
-
-[dev-dependencies]
+ff-core.workspace = true
+ff-dsp.workspace = true
 hound.workspace = true
-insta-cmd.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+insta-cmd.workspace = true
 
 [lints]
 workspace = true

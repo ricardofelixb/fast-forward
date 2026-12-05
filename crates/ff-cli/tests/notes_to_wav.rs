@@ -123,5 +123,43 @@ fn editing_errors_leave_the_project_unchanged() {
         ff(dir, &["-p", "song.ffp", "tempo", "set", "401", "--json"])
     );
     assert_cmd_snapshot!("project_exists", ff(dir, &["project", "new", "song.ffp"]));
+    let render_in_place = ff(dir, &["-p", "song.ffp", "render", "./song.ffp"])
+        .output()
+        .unwrap();
+    assert_eq!(render_in_place.status.code(), Some(1));
     assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn an_a4_wav_keeps_the_440_hz_period() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    successful(dir, &["project", "new", "song.ffp"]);
+    successful(dir, &["-p", "song.ffp", "track", "add"]);
+    successful(
+        dir,
+        &["-p", "song.ffp", "note", "add", "t1", "A4", "0", "1"],
+    );
+    let result: Value = serde_json::from_slice(&successful(
+        dir,
+        &["-p", "song.ffp", "render", "a4.wav", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(result["path"], "a4.wav");
+    assert_eq!(result["duration"], 0.65);
+    let mut wav = WavReader::open(dir.join("a4.wav")).unwrap();
+    let window = wav
+        .samples::<f32>()
+        .step_by(2)
+        .skip(9_600)
+        .take(12_001)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    // One upward zero crossing per period in the sustained saw.
+    let periods = window
+        .windows(2)
+        .filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0)
+        .count();
+    let hz = periods * 4;
+    assert!((436..=444).contains(&hz), "measured {hz} Hz");
 }

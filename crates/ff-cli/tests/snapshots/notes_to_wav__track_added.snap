@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - track
+    - add
+    - lead
+    - "--json"
+---
+success: true
+exit_code: 0
+----- stdout -----
+{"track":"t1"}
+
+----- stderr -----

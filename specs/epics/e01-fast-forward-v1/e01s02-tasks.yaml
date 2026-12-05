@@ -57,7 +57,7 @@ tasks:
       line of the spec. All output goes through crates/ff-cli/src/output.rs; the help snapshot is updated.
     verify: cargo test -p ff-cli --test notes_to_wav
     risk: P0
-    status: failing
+    status: passing
   - id: 7
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
