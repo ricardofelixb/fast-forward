@@ -39,7 +39,7 @@ fn moves_a_clip_to_another_track_with_the_same_note_id() {
     let mut doc = phrase();
     let before = doc.project().clone();
     edit(&mut doc, "clip move", &["c1", "8", "--track", "t2"]).unwrap();
-    assert!(doc.project().track("t1").unwrap().clips().is_empty());
+    assert_eq!(doc.project().track("t1").unwrap().clips(), []);
     let (track, clip) = doc.project().clip("c1").unwrap();
     assert_eq!(track.id(), "t2");
     assert_eq!(clip.start(), beat(8.0));
