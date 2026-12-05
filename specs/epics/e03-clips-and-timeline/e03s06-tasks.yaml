@@ -30,7 +30,7 @@ tasks:
       lines, the looped clip, and clips added and moved by a second handle.
     verify: cargo test -p ff-ui --test timeline
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       crates/ff-ui/tests/timeline_speed.rs: 32 tracks of 64 clips, median of nine frames under 4 ms.

@@ -1,6 +1,9 @@
 //! The track arrangement on a shared beat grid.
 
+mod paint;
 pub mod view;
+
+pub(crate) use paint::draw;
 
 use egui::{Rect, pos2, vec2};
 

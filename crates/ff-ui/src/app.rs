@@ -255,10 +255,12 @@ impl App {
         track_width: f32,
         char_width: f32,
     ) {
-        let track = project
+        let armed = status.armed.as_deref();
+        let selected = project
             .tracks()
             .iter()
-            .find(|track| Some(track.id()) == status.armed.as_deref());
+            .position(|track| Some(track.id()) == armed);
+        let track = selected.map(|index| &project.tracks()[index]);
         if self.patch_panel.visible {
             Panel::right("patch")
                 .resizable(false)
@@ -273,7 +275,7 @@ impl App {
                     );
                 });
         }
-        self.arrangement(ui, project, status.armed.as_deref(), track_width);
+        self.arrangement(ui, project, status, selected, track_width, char_width);
         let mut roll_focused = self.focus == Focus::Roll;
         let edit = egui::CentralPanel::default()
             .show(ui, |ui| {
@@ -296,12 +298,20 @@ impl App {
         }
     }
 
-    fn arrangement(&mut self, ui: &mut Ui, project: &Project, armed: Option<&str>, width: f32) {
+    fn arrangement(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        status: &Status,
+        selected: Option<usize>,
+        width: f32,
+        char_width: f32,
+    ) {
         let tracks = project.tracks();
         self.first_track = self
             .first_track
             .min(tracks.len().saturating_sub(timeline::LANES));
-        if let Some(index) = tracks.iter().position(|track| Some(track.id()) == armed) {
+        if let Some(index) = selected {
             self.first_track = self
                 .first_track
                 .clamp((index + 1).saturating_sub(timeline::LANES), index);
@@ -317,7 +327,17 @@ impl App {
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                if let Some(id) = track_list::draw(ui, list, row_height, tracks, armed)
+                timeline::draw(
+                    ui,
+                    lanes,
+                    row_height,
+                    tracks,
+                    timeline::view::View::new(char_width),
+                    &status.transport,
+                    &self.palette,
+                );
+                if let Some(id) =
+                    track_list::draw(ui, list, row_height, tracks, status.armed.as_deref())
                     && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
