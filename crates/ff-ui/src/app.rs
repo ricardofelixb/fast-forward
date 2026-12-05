@@ -1,5 +1,6 @@
 use std::{
     env,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
@@ -371,6 +372,11 @@ impl App {
                 let height = ui.available_height();
                 let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
                 let row_height = preferred.min(height / (timeline::MIN_LANES + 1) as f32);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "the nonnegative viewport holds only whole rows"
+                )]
                 let lane_count = ((height / preferred) as usize)
                     .saturating_sub(1)
                     .max(timeline::MIN_LANES);
@@ -380,40 +386,30 @@ impl App {
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
                 self.timeline.layout(lanes, char_width, lane_count);
 
-                let tracks = project.tracks();
-                let armed_changed = self.last_armed != status.armed;
-                if armed_changed {
-                    self.last_armed.clone_from(&status.armed);
-                }
-                let size = (ui.ctx().content_rect().size(), lane_count);
-                if (armed_changed || size != self.arrangement_size)
-                    && let Some(index) = selected
-                {
-                    self.track_offset = self
-                        .track_offset
-                        .clamp((index + 1).saturating_sub(lane_count) as f64, index as f64);
-                }
-                self.arrangement_size = size;
-                if self.pane_input_enabled()
+                let scroll = if self.pane_input_enabled()
                     && row_height > 0.0
                     && ui.rect_contains_pointer(list.union(lanes))
                 {
-                    self.track_offset += self.timeline.wheel(ui, lanes, row_height);
-                }
-                self.track_offset = self
-                    .track_offset
-                    .clamp(0.0, tracks.len().saturating_sub(lane_count) as f64);
-                let first = self.track_offset.round() as usize;
-                let end = (first + lane_count).min(tracks.len());
+                    self.timeline.wheel(ui, lanes, row_height)
+                } else {
+                    0.0
+                };
+                let tracks = project.tracks();
+                let visible = self.track_window(
+                    (ui.ctx().content_rect().size(), lane_count),
+                    status.armed.as_deref(),
+                    selected,
+                    tracks.len(),
+                    scroll,
+                );
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
-                let selection =
-                    selected
-                        .filter(|index| (first..end).contains(index))
-                        .map(|index| Selection {
-                            lane: index - first,
-                            clip,
-                        });
-                let tracks = &tracks[first..end];
+                let selection = selected
+                    .filter(|index| visible.contains(index))
+                    .map(|index| Selection {
+                        lane: index - visible.start,
+                        clip,
+                    });
+                let tracks = &tracks[visible];
                 let header = self.timeline.header(clip);
                 if let Some(id) = track_list::draw(
                     ui,
@@ -457,6 +453,38 @@ impl App {
                     Focus::Roll | Focus::Patch => {}
                 }
             });
+    }
+
+    fn track_window(
+        &mut self,
+        size: (Vec2, usize),
+        armed: Option<&str>,
+        selected: Option<usize>,
+        track_count: usize,
+        scroll: f64,
+    ) -> Range<usize> {
+        let (_, lane_count) = size;
+        let armed_changed = self.last_armed.as_deref() != armed;
+        if armed_changed {
+            self.last_armed = armed.map(str::to_owned);
+        }
+        if (armed_changed || size != self.arrangement_size)
+            && let Some(index) = selected
+        {
+            self.track_offset = self
+                .track_offset
+                .clamp((index + 1).saturating_sub(lane_count) as f64, index as f64);
+        }
+        self.arrangement_size = size;
+        self.track_offset =
+            (self.track_offset + scroll).clamp(0.0, track_count.saturating_sub(lane_count) as f64);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the rounded offset is clamped to the track indices"
+        )]
+        let first = self.track_offset.round() as usize;
+        first..(first + lane_count).min(track_count)
     }
 
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
