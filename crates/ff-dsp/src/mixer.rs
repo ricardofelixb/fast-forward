@@ -61,7 +61,44 @@ impl Mixer {
         mixer
     }
 
-    /// Releases held notes before a stop or playhead jump.
+    /// Plays a keyboard note independently of the project schedule.
+    pub fn keyboard(&mut self, track: &str, pitch: u8, velocity: u8) {
+        self.release_keyboard(track, Some(pitch));
+        let frame = self.frame;
+        if velocity > 0
+            && let Some(track) = self.live_track(track)
+        {
+            track
+                .patch
+                .trigger(NoteOn::keyboard(pitch, velocity, frame), frame);
+        }
+    }
+
+    /// Releases keyboard voices, including those in a fading patch.
+    pub fn release_keyboard(&mut self, track: &str, pitch: Option<u8>) {
+        let frame = self.frame;
+        if let Some(track) = self.live_track(track) {
+            track.patch.release_keyboard(pitch, frame);
+            if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
+                fade.patch.release_keyboard(pitch, frame);
+            }
+        }
+    }
+
+    fn live_track(&mut self, id: &str) -> Option<&mut TrackMixer> {
+        self.tracks
+            .iter_mut()
+            .flatten()
+            .find(|track| {
+                track
+                    .live
+                    .as_ref()
+                    .is_some_and(|live| live.notes.id() == id)
+            })
+            .map(Box::as_mut)
+    }
+
+    /// Releases scheduled notes before a stop or playhead jump.
     pub fn release_live(&mut self) {
         for track in self.tracks.iter_mut().flatten() {
             track.patch.release(self.frame);

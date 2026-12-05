@@ -48,6 +48,18 @@ impl NoteOn {
             end_beat: None,
         }
     }
+
+    pub(crate) fn keyboard(midi: u8, velocity: u8, start: usize) -> Self {
+        Self {
+            start,
+            end: usize::MAX,
+            midi,
+            velocity: f32::from(velocity) / 127.0,
+            seed: u32::from(midi),
+            id: 0,
+            end_beat: None,
+        }
+    }
 }
 
 fn note_id(note: &Note) -> u64 {
@@ -136,6 +148,16 @@ impl Voice {
         self.retime(frame, release, |_| frame);
         if let Some(active) = &mut self.active {
             active.note.end_beat = None;
+        }
+    }
+
+    pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize, release: usize) {
+        if let Some(active) = &mut self.active
+            && active.note.end == usize::MAX
+            && pitch.is_none_or(|pitch| active.note.midi == pitch)
+        {
+            active.note.end = frame;
+            active.free = frame.saturating_add(release);
         }
     }
 

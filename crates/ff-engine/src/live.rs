@@ -3,7 +3,7 @@
 use std::{
     collections::VecDeque,
     mem,
-    sync::Arc,
+    sync::{Arc, atomic::AtomicU64},
     thread,
     time::{Duration, Instant},
 };
@@ -13,7 +13,10 @@ use ff_dsp::{LiveChange, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
-use crate::transport::{Playhead, Transport};
+use crate::{
+    midi::{MidiRouter, Source},
+    transport::{Playhead, Transport},
+};
 
 #[derive(Debug)]
 enum Message {
@@ -22,12 +25,15 @@ enum Message {
     Tempo(f64),
     Loop(Loop),
     Edit(LiveChange),
+    Midi(Box<Source>),
+    Arm(Option<Arc<str>>),
 }
 
 #[derive(Debug)]
 struct State {
     transport: Transport,
     mixer: Mixer,
+    armed: Option<Arc<str>>,
 }
 
 impl State {
@@ -35,6 +41,7 @@ impl State {
         Self {
             transport: Transport::new(project, rate),
             mixer: Mixer::live(project, rate),
+            armed: first_track(project),
         }
     }
 }
@@ -43,6 +50,8 @@ impl State {
 enum Returned {
     Edit { _state: Retired },
     Project { _state: Box<State> },
+    Midi { _source: Box<Source> },
+    Arm { _track: Arc<str> },
 }
 
 /// Owns the mixer and the playback clock on the audio thread.
@@ -53,6 +62,8 @@ pub struct LiveEngine {
     playhead: Arc<Playhead>,
     state: State,
     applied: u64,
+    midi: Option<Box<Source>>,
+    held: [usize; 128],
 }
 
 /// Prepares and sends changes from the session thread.
@@ -65,6 +76,8 @@ pub struct EngineInput {
     rate: u32,
     playhead: Arc<Playhead>,
     project: Project,
+    armed: Option<Arc<str>>,
+    dropped: Arc<AtomicU64>,
 }
 
 impl LiveEngine {
@@ -80,6 +93,8 @@ impl LiveEngine {
                 playhead: Arc::clone(&playhead),
                 state: State::new(project, rate),
                 applied: 0,
+                midi: None,
+                held: [0; 128],
             },
             EngineInput {
                 send,
@@ -89,6 +104,8 @@ impl LiveEngine {
                 rate,
                 playhead,
                 project: project.clone(),
+                armed: first_track(project),
+                dropped: Arc::default(),
             },
         )
     }
@@ -119,8 +136,20 @@ impl LiveEngine {
                     self.reposition();
                 }
                 Message::Reset(mut state) => {
+                    self.clear_keys();
                     mem::swap(&mut self.state, &mut *state);
                     self.retire(Returned::Project { _state: state });
+                }
+                Message::Midi(mut source) => {
+                    source.next = self.midi.take();
+                    self.midi = Some(source);
+                }
+                Message::Arm(track) => {
+                    self.clear_keys();
+                    if let Some(old) = mem::replace(&mut self.state.armed, track) {
+                        self.state.mixer.release_keyboard(&old, None);
+                        self.retire(Returned::Arm { _track: old });
+                    }
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
@@ -138,6 +167,7 @@ impl LiveEngine {
                 }
             }
         }
+        self.read_midi();
         let (stereo, remainder) = out.as_chunks_mut::<2>();
         for frame in stereo {
             self.wrap();
@@ -151,6 +181,37 @@ impl LiveEngine {
         remainder.fill(0.0);
         self.wrap();
         self.playhead.publish(&self.state.transport, self.applied);
+    }
+
+    fn clear_keys(&mut self) {
+        self.held.fill(0);
+        let mut source = self.midi.as_deref_mut();
+        while let Some(current) = source {
+            current.clear();
+            source = current.next.as_deref_mut();
+        }
+    }
+
+    fn read_midi(&mut self) {
+        let mut link = &mut self.midi;
+        let mixer = &mut self.state.mixer;
+        let armed = self.state.armed.as_deref();
+        while let Some(source) = link {
+            source.drain(&mut self.held, |note| {
+                if let Some(track) = armed {
+                    mixer.keyboard(track, note.pitch, note.velocity);
+                }
+            });
+            if !self.retire.is_full() && source.disconnected() {
+                let mut source = link.take().expect("the current MIDI source exists");
+                *link = source.next.take();
+                self.retire
+                    .push(Returned::Midi { _source: source })
+                    .expect("only the audio thread fills checked return slots");
+            } else {
+                link = &mut link.as_mut().expect("the current MIDI source exists").next;
+            }
+        }
     }
 
     fn retire(&mut self, data: Returned) {
@@ -194,10 +255,17 @@ impl EngineInput {
     pub(crate) fn reset(&mut self, project: &Project) {
         self.push(Message::Reset(Box::new(State::new(project, self.rate))));
         self.project = project.clone();
+        self.armed = first_track(project);
     }
 
     /// Queues changes since the previous project snapshot.
     pub fn update(&mut self, project: &Project) {
+        if self
+            .armed()
+            .is_some_and(|id| !project.tracks().iter().any(|track| track.id() == id))
+        {
+            self.set_armed(None);
+        }
         if project.tempo().to_bits() != self.project.tempo().to_bits() {
             self.push(Message::Tempo(project.tempo()));
         }
@@ -208,6 +276,42 @@ impl EngineInput {
             self.push(Message::Edit(change));
         }
         self.project = project.clone();
+        if self.armed.is_none() {
+            self.set_armed(first_track(project));
+        }
+    }
+
+    /// The track listening to the keyboard, if the project has one.
+    pub fn armed(&self) -> Option<&str> {
+        self.armed.as_deref()
+    }
+
+    /// Routes the keyboard to an existing track, returning false for an unknown ID.
+    pub fn arm(&mut self, track: &str) -> bool {
+        if !self
+            .project
+            .tracks()
+            .iter()
+            .any(|current| current.id() == track)
+        {
+            return false;
+        }
+        self.set_armed(Some(Arc::from(track)));
+        true
+    }
+
+    fn set_armed(&mut self, track: Option<Arc<str>>) {
+        if self.armed != track {
+            self.armed.clone_from(&track);
+            self.push(Message::Arm(track));
+        }
+    }
+
+    /// Adds an independent MIDI source. Dropping the router releases its keys.
+    pub fn midi_router(&mut self) -> MidiRouter {
+        let (router, notes) = MidiRouter::with_counter(256, Arc::clone(&self.dropped));
+        self.push(Message::Midi(Box::new(Source::new(notes))));
+        router
     }
 
     /// Reads the position most recently published by the audio thread.
@@ -238,4 +342,8 @@ impl EngineInput {
         self.pending.push_back(message);
         self.flush();
     }
+}
+
+fn first_track(project: &Project) -> Option<Arc<str>> {
+    project.tracks().first().map(|track| Arc::from(track.id()))
 }

@@ -20,7 +20,7 @@ tasks:
       zero-allocation test in crates/ff-engine/tests/realtime.rs gains MIDI events in its traffic.
     verify: cargo test -p ff-engine --test live_notes --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Recorder: ff record and ff stop, position stamping minus one output buffer, take committed as one batch of

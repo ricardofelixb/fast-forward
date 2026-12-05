@@ -37,7 +37,16 @@ impl CommandSpec {
     pub fn needs_app(&self) -> bool {
         matches!(
             self.name,
-            "undo" | "redo" | "save" | "open" | "quit" | "status" | "play" | "stop" | "seek"
+            "undo"
+                | "redo"
+                | "save"
+                | "open"
+                | "quit"
+                | "status"
+                | "play"
+                | "stop"
+                | "seek"
+                | "track arm"
         )
     }
 
@@ -325,6 +334,8 @@ commands! {
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note clear", Edit, "Clear notes from a track", "ff note clear t1 --from 0 --to 4";
     TrackList => "track list", Query, "List tracks", "ff track list";
+    TrackArm { track: String => TRACK }
+        => "track arm", Session, "Play MIDI on this track", "ff track arm t2";
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
@@ -541,6 +552,7 @@ impl Command {
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
             | Self::TrackList
+            | Self::TrackArm { .. }
             | Self::State
             | Self::Commands
             | Self::Batch

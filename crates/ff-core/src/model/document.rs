@@ -372,6 +372,7 @@ impl Project {
             | Command::Quit { .. }
             | Command::Status
             | Command::Play
+            | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }
             | Command::Serve { .. }

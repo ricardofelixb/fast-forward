@@ -233,6 +233,12 @@ impl CompiledPatch {
         }
     }
 
+    pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize) {
+        for voice in &mut self.voices {
+            voice.release_keyboard(pitch, frame, self.release);
+        }
+    }
+
     pub(crate) fn retime(&mut self, frame: usize, end: impl Fn(f64) -> usize) {
         for voice in &mut self.voices {
             voice.retime(frame, self.release, &end);

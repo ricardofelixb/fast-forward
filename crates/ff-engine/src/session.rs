@@ -36,6 +36,8 @@ pub struct Status {
     pub pid: u32,
     /// Current playback position and settings.
     pub transport: TransportStatus,
+    /// Track listening to the keyboard.
+    pub armed: Option<String>,
     /// Output device, if open.
     pub audio: Option<AudioStatus>,
     /// Why no device is open, when running silently.
@@ -127,7 +129,10 @@ impl Session {
                             let transport = matches!(
                                 &request,
                                 Request::Command(
-                                    Command::Play | Command::Stop | Command::Seek { .. }
+                                    Command::Play
+                                        | Command::Stop
+                                        | Command::Seek { .. }
+                                        | Command::TrackArm { .. }
                                 )
                             );
                             let result = session.execute(request);
@@ -179,6 +184,7 @@ impl Session {
             redo_depth,
             pid: std::process::id(),
             transport: self.engine.status(),
+            armed: self.engine.armed().map(str::to_owned),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
         }
@@ -203,6 +209,11 @@ impl Session {
             Request::Command(command) => command,
         };
         match command {
+            Command::TrackArm { track } => {
+                self.document.project().track(&track)?;
+                self.engine.arm(&track);
+                Ok(json!({"command":"track arm"}))
+            }
             Command::Play => self.transport("play", TransportCommand::Play),
             Command::Stop => self.transport("stop", TransportCommand::Stop),
             Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),

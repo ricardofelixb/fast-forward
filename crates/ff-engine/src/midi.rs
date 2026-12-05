@@ -7,6 +7,61 @@ use std::sync::{
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
+/// One source owns one ring. The session allocates the list nodes and reclaims
+/// detached nodes so the audio callback never frees a ring or its storage.
+#[derive(Debug)]
+pub(crate) struct Source {
+    pub(crate) next: Option<Box<Self>>,
+    notes: Consumer<MidiNote>,
+    held: [bool; 128],
+}
+
+impl Source {
+    pub(crate) const fn new(notes: Consumer<MidiNote>) -> Self {
+        Self {
+            next: None,
+            notes,
+            held: [false; 128],
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.held.fill(false);
+    }
+
+    pub(crate) fn disconnected(&self) -> bool {
+        self.notes.is_abandoned()
+    }
+
+    pub(crate) fn drain(&mut self, held: &mut [usize; 128], mut play: impl FnMut(MidiNote)) {
+        let mut apply = |note: MidiNote, keys: &mut [bool; 128]| {
+            let i = usize::from(note.pitch);
+            if note.velocity > 0 {
+                held[i] += usize::from(!keys[i]);
+                keys[i] = true;
+                play(note);
+            } else if keys[i] {
+                keys[i] = false;
+                held[i] -= 1;
+                if held[i] == 0 {
+                    play(note);
+                }
+            }
+        };
+        if self.disconnected() {
+            for pitch in 0..128 {
+                apply(MidiNote { pitch, velocity: 0 }, &mut self.held);
+            }
+        } else {
+            for _ in 0..self.notes.slots() {
+                if let Ok(note) = self.notes.pop() {
+                    apply(note, &mut self.held);
+                }
+            }
+        }
+    }
+}
+
 /// A MIDI note on, or a note off when velocity is zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MidiNote {
