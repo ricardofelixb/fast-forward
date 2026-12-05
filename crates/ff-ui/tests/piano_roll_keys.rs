@@ -4,8 +4,9 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Key, Modifiers};
+use egui::{Context, Event, Key, Modifiers, RawInput};
 use egui_kittest::kittest::Queryable;
+use ff_ui::{App, UiOptions};
 use roll::{execute, frame, notes_painted, session};
 
 #[test]
@@ -144,4 +145,49 @@ fn cursor_shortcuts_seek_set_loop_and_reuse_the_last_length() {
     let region = handle.status().transport.loop_region;
     assert!((region.start - 0.5).abs() < f64::EPSILON);
     assert!((region.end - 1.0 - notes[1].length().beats()).abs() < f64::EPSILON);
+}
+
+#[test]
+fn each_roll_key_in_one_frame_uses_the_previous_keys_result() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let ctx = Context::default();
+    let mut app = App::new(
+        &ctx,
+        handle.clone(),
+        UiOptions {
+            parse_line: |_| anyhow::bail!("unexpected prompt"),
+        },
+    );
+    let mut run = |keys: &[Key]| {
+        let events = keys
+            .iter()
+            .flat_map(|key| {
+                [true, false].map(|pressed| Event::Key {
+                    key: *key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+            })
+            .collect();
+        let output = ctx.run_ui(
+            RawInput {
+                events,
+                ..RawInput::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.drop_without_applying_deltas();
+    };
+    run(&[]);
+    run(&[Key::Tab]);
+    let depth = handle.status().undo_depth;
+    run(&[Key::Enter, Key::Enter, Key::ArrowRight, Key::Enter]);
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].notes().len(), 2);
+    assert!((project.tracks()[0].notes()[1].start().beats() - 0.25).abs() < f64::EPSILON);
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    assert_eq!(handle.status().undo_depth, depth + 2);
 }
