@@ -47,4 +47,4 @@ tasks:
       README.md state example shows clips; run the spec's verification script. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
