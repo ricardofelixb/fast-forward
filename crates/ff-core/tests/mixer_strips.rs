@@ -87,6 +87,25 @@ fn solo_overrides_mute_and_a_batch_is_one_undo_step() {
 }
 
 #[test]
+fn master_has_defaults_and_its_edits_are_undoable() {
+    let mut doc = fixture();
+    let master = |doc: &Document| serde_json::to_value(doc.project()).unwrap()["master"].clone();
+    assert_eq!(master(&doc), json!({"volume_db": 0.0, "limiter": true}));
+    let invalid = Command::parse_text("master volume", &["9"]).unwrap_err();
+    assert_eq!(invalid.code(), "invalid_volume");
+    edit(&mut doc, "master volume", &["-3"]);
+    edit(&mut doc, "master limiter", &["off"]);
+    assert_eq!(master(&doc), json!({"volume_db": -3.0, "limiter": false}));
+    edit(&mut doc, "master limiter", &[]);
+    assert_eq!(master(&doc)["limiter"], true);
+    doc.undo().unwrap();
+    assert_eq!(master(&doc)["limiter"], false);
+    doc.undo().unwrap();
+    doc.undo().unwrap();
+    assert_eq!(master(&doc), json!({"volume_db": 0.0, "limiter": true}));
+}
+
+#[test]
 fn project_files_require_valid_pan_and_solo_and_always_save_both() {
     let mut doc = fixture();
     edit(&mut doc, "track pan", &["t1", "-0.3"]);
