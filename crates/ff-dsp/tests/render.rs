@@ -57,7 +57,7 @@ fn a4_has_a_440_hz_fundamental() {
 fn power(samples: &[f32], hz: u32) -> f64 {
     let delta = std::f64::consts::TAU * f64::from(hz) / f64::from(SAMPLE_RATE);
     let (mut re, mut im) = (0.0, 0.0);
-    for (i, frame) in samples.chunks_exact(2).enumerate() {
+    for (i, frame) in samples.as_chunks::<2>().0.iter().enumerate() {
         let (sin, cos) = (i as f64 * delta).sin_cos();
         re += f64::from(frame[0]) * cos;
         im += f64::from(frame[0]) * sin;
@@ -86,6 +86,38 @@ fn track_volume_and_mute_apply_in_the_mixer() {
             .iter()
             .all(|sample| sample.abs() < f32::EPSILON)
     );
+}
+
+#[test]
+fn a_full_track_steals_the_oldest_voice() {
+    let mut crowded = song();
+    let mut reference = song();
+    crowded
+        .execute(Command::NoteAdd {
+            track: "t1".into(),
+            pitch: "C3".parse().unwrap(),
+            start: "0".parse().unwrap(),
+            length: "4".parse().unwrap(),
+            vel: 100,
+        })
+        .unwrap();
+    for doc in [&mut crowded, &mut reference] {
+        for _ in 0..16 {
+            doc.execute(Command::NoteAdd {
+                track: "t1".into(),
+                pitch: "A4".parse().unwrap(),
+                start: "1".parse().unwrap(),
+                length: "1".parse().unwrap(),
+                vel: 100,
+            })
+            .unwrap();
+        }
+    }
+    let crowded = render(crowded.project(), None);
+    let reference = render(reference.project(), None);
+    let after_steal = 24_000 * 2..reference.len();
+    assert_eq!(&crowded[after_steal.clone()], &reference[after_steal]);
+    assert_eq!(crowded.len(), 96_000 * 2);
 }
 
 #[test]

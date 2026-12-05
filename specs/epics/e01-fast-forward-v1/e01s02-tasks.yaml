@@ -48,7 +48,7 @@ tasks:
       render() carries a doctest.
     verify: cargo test -p ff-dsp --test render
     risk: P0
-    status: failing
+    status: passing
   - id: 6
     description: >
       ff-cli: the ff binary with project new, track add, note add, tempo set, state and render, the -p and --json
