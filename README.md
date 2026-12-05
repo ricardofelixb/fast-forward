@@ -164,8 +164,11 @@ ff undo
 
 `ff record` starts playback if needed. Run it again to end the take without stopping, or use
 `ff stop` to do both. Notes appear when the take or loop pass ends, with one undo step per nonempty
-pass or take. The metronome plays in 4/4 and is never rendered. Recording keeps pitch, velocity and
-block timing. It does not quantize or capture pedals, pitch bend, or other controllers.
+pass or take. On the armed track, each note goes into the clip you played over, extends the previous
+unlooped clip if it ended less than a bar ago, or starts a new clip. Playing over a looped clip adds
+your notes to every pass.
+The metronome plays in 4/4 and is never rendered. Recording keeps pitch, velocity and block timing.
+It does not quantize or capture pedals, pitch bend, or other controllers.
 
 ## Command cheat sheet
 
