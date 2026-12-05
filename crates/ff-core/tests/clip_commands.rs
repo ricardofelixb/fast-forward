@@ -28,7 +28,7 @@ fn an_empty_clip_has_a_stable_id_through_undo_and_redo() {
     assert_eq!(clip.id(), "c1");
     assert_eq!(clip.start(), "8".parse().unwrap());
     assert_eq!(clip.end(), "12".parse().unwrap());
-    assert!(clip.notes().is_empty());
+    assert_eq!(clip.notes(), []);
     let mut json = Vec::new();
     doc.project().write_json(&mut json, None).unwrap();
     let project: serde_json::Value = serde_json::from_slice(&json).unwrap();
@@ -36,7 +36,7 @@ fn an_empty_clip_has_a_stable_id_through_undo_and_redo() {
     assert_eq!(doc.history_depths(), (depth + 1, 0));
     let added = doc.project().clone();
     doc.undo().unwrap();
-    assert!(doc.project().tracks()[0].clips().is_empty());
+    assert_eq!(doc.project().tracks()[0].clips(), []);
     doc.redo().unwrap();
     assert_eq!(doc.project(), &added);
 }
@@ -114,7 +114,7 @@ fn clip_remove_validates_every_id_then_removes_the_clips_and_notes_in_one_step()
 
     edit(&mut doc, "clip remove", &["c1", "c2"]).unwrap();
     for track in doc.project().tracks() {
-        assert!(track.clips().is_empty());
+        assert_eq!(track.clips(), []);
         assert_eq!(track.note_count(), 0);
     }
     let error = edit(&mut doc, "clip remove", &["c1"]).unwrap_err();
