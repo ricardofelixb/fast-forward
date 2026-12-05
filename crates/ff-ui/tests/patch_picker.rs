@@ -58,9 +58,12 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
 }
 
 #[test]
-fn browsing_plays_the_first_pitch_and_space_repeats_the_highlight() {
+fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight() {
     let handle = session();
-    for (pitch, start) in [("C1", "2"), ("E2", "1"), ("C2", "1")] {
+    for start in ["0", "8", "16"] {
+        execute(&handle, "clip add", &["t1", start, "4"]);
+    }
+    for (pitch, start) in [("C1", "16"), ("C1", "10"), ("E2", "9"), ("C2", "9")] {
         execute(&handle, "note add", &["t1", pitch, start, "1"]);
     }
     let before = handle.status();

@@ -95,7 +95,11 @@ impl PatchPicker {
     fn audition(&self, track: &Track) -> Decision {
         Decision::Audition {
             patch: self.name.clone(),
-            pitch: track.notes().first().map_or(60, |note| note.pitch().midi()),
+            pitch: track
+                .clips()
+                .iter()
+                .find_map(|clip| clip.notes().first())
+                .map_or(60, |note| note.pitch().midi()),
             track: self.track.clone(),
         }
     }
