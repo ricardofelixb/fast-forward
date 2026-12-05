@@ -472,25 +472,7 @@ impl App {
             .iter()
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
-        if self.focus == Focus::Timeline {
-            while let Some(shortcut) = timeline::pressed(ctx) {
-                let result = self.timeline.key(shortcut);
-                self.apply_timeline(result);
-            }
-        }
-        if self.focus == Focus::Roll {
-            while let Some(key) = piano_roll::pressed(ctx) {
-                let fresh = self.handle.snapshot();
-                if let Some(track) = fresh
-                    .tracks()
-                    .iter()
-                    .find(|t| Some(t.id()) == status.armed.as_deref())
-                {
-                    let edit = self.roll.key(key, track);
-                    self.apply_roll(Some(track.id()), edit);
-                }
-            }
-        }
+        self.cursor_keys(ctx, status.armed.as_deref());
         match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
@@ -540,6 +522,27 @@ impl App {
             }
             Some(Action::Quit) => self.quit(false),
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
+        match self.focus {
+            Focus::Timeline => {
+                while let Some(shortcut) = timeline::pressed(ctx) {
+                    let result = self.timeline.key(shortcut);
+                    self.apply_timeline(result);
+                }
+            }
+            Focus::Roll => {
+                while let Some(key) = piano_roll::pressed(ctx) {
+                    let fresh = self.handle.snapshot();
+                    if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
+                        let edit = self.roll.key(key, track);
+                        self.apply_roll(Some(track.id()), edit);
+                    }
+                }
+            }
+            Focus::Tracks | Focus::Patch => {}
         }
     }
 

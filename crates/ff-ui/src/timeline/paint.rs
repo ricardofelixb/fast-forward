@@ -117,7 +117,7 @@ fn draw_ruler(
         }
     }
 
-    let mut bar = View::bar_of(view.first_beat);
+    let first_bar = View::bar_of(view.first_beat);
     let bar_width = view.x_of(view.first_beat + Ticks::BAR.beats());
     let last_bar = View::bar_of(view.beat_at(ruler.width()));
     let number_width = painter
@@ -128,7 +128,7 @@ fn draw_ruler(
         .into_iter()
         .find(|&stride| bar_width * stride as f32 >= number_width)
         .unwrap_or(8);
-    loop {
+    for bar in first_bar..=last_bar {
         let x = x_of(View::beat_of_bar(bar));
         if x >= ruler.right() {
             break;
@@ -144,7 +144,6 @@ fn draw_ruler(
                 text_if_fits(&painter, cell, bar.to_string(), font, palette.foreground);
             }
         }
-        bar += 1;
     }
 }
 
