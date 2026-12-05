@@ -36,7 +36,17 @@ fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
 }
 
 #[test]
-fn tab_visits_the_arrangement_then_the_roll_and_global_keys_still_work() {
+fn arrangement_fills_the_window_at_startup_without_painting_the_roll() {
+    let handle = session();
+    execute(&handle, "note add", &["t1", "C4", "0", "1"]);
+    let ui = frame(&handle);
+    assert_eq!(roll::notes_painted(&ui).count(), 0);
+    assert!(outlined_pane(&ui).height() > 500.0);
+    assert!(ui.get_by_label_contains("t1 ").rect().height() > 40.0);
+}
+
+#[test]
+fn tab_skips_the_closed_roll_and_global_keys_still_work() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
@@ -53,11 +63,13 @@ fn tab_visits_the_arrangement_then_the_roll_and_global_keys_still_work() {
     assert!(handle.snapshot().tracks()[1].muted());
 
     press(&mut ui, Key::Tab);
-    let roll = outlined_pane(&ui);
-    assert!(roll.top() >= timeline.bottom());
-    assert!(roll.left() < timeline.left());
-    press(&mut ui, Key::Tab);
     assert_eq!(outlined_pane(&ui), tracks);
+    press(&mut ui, Key::I);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Tab);
+    assert!(outlined_pane(&ui).left() > timeline.left());
+    press(&mut ui, Key::Tab);
+    assert_eq!(outlined_pane(&ui).left(), tracks.left());
 }
 
 #[test]
