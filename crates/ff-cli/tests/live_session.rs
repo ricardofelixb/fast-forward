@@ -134,6 +134,39 @@ fn master_confirmation_and_undo_use_the_committed_state() {
     );
 }
 
+#[test]
+fn live_mixer_shows_returns_and_undoes_sends() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    assert_eq!(
+        json_ok(run(
+            root,
+            &["return", "add", "verb", "--effect", "reverb", "--json"]
+        )),
+        serde_json::json!({"return": "r1"})
+    );
+    ok(run(
+        root,
+        &["return", "effect", "set", "r1", "reverb1.size", "0.8"],
+    ));
+    assert_eq!(
+        ok(run(root, &["send", "set", "t1", "r1", "-12"])),
+        b"Sent t1 to r1 at -12.0 dB.\n"
+    );
+    let mixer = || json_ok(run(root, &["mixer", "--json"]));
+    assert_eq!(
+        mixer()["tracks"][0]["sends"],
+        serde_json::json!([{"return": "r1", "level_db": -12.0}])
+    );
+    ok(run(root, &["undo"]));
+    let after = mixer();
+    assert_eq!(after["returns"][0]["id"], "r1");
+    assert_eq!(after["returns"][0]["effects"][0]["params"]["size"], 0.8);
+    assert_eq!(after["tracks"][0]["sends"], serde_json::json!([]));
+}
+
 fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
     let mut batch = ff(root, "client", &["batch", "--json"])
         .stdin(Stdio::piped())
