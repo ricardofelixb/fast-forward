@@ -252,14 +252,112 @@ const TRACK_KEYS: &[Binding] = &[
     ),
 ];
 
-const TIMELINE_HELP: &[HelpRow] = &[
-    ("Left / Right", "Move bar cursor"),
-    ("Ctrl+= / Ctrl+-", "Zoom at bar cursor"),
-    ("P", "Seek to bar cursor"),
-    ("Lane click", "Point at bar and arm track"),
-    ("Ruler click", "Seek to bar under pointer"),
-    ("Wheel / Ctrl+wheel", "Scroll / zoom time"),
-];
+#[derive(Clone, Copy)]
+pub(crate) enum TimelineShortcut {
+    Move(i8),
+    Zoom(f64),
+    Seek,
+    Enter,
+    Remove,
+    MoveClip(i8),
+    MoveClipTrack(i8),
+    Copy,
+    Resize(i8),
+    Repeat(i8),
+    SongLoop,
+}
+
+struct TimelineBinding(
+    Modifiers,
+    &'static [(Key, TimelineShortcut)],
+    HelpRow,
+    &'static [&'static str],
+);
+
+const TIMELINE_KEYS: &[TimelineBinding] = {
+    use TimelineShortcut as S;
+    &[
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::ArrowLeft, S::Move(-1)), (Key::ArrowRight, S::Move(1))],
+            ("Left / Right", "Move bar cursor"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::CTRL,
+            &[
+                (Key::Equals, S::Zoom(2.0)),
+                (Key::Plus, S::Zoom(2.0)),
+                (Key::Minus, S::Zoom(0.5)),
+            ],
+            ("Ctrl+= / Ctrl+-", "Zoom at bar cursor"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::P, S::Seek)],
+            ("P", "Seek to bar cursor"),
+            &["seek"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::Enter, S::Enter)],
+            ("Enter", "Add clip / focus piano roll"),
+            &["clip add"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[
+                (Key::ArrowLeft, S::MoveClip(-1)),
+                (Key::ArrowRight, S::MoveClip(1)),
+            ],
+            ("Shift+Left/Right", "Move clip by one bar"),
+            &["clip move"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[
+                (Key::ArrowUp, S::MoveClipTrack(-1)),
+                (Key::ArrowDown, S::MoveClipTrack(1)),
+            ],
+            ("Shift+Up/Down", "Move clip to adjacent track"),
+            &["clip move", "track arm"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::D, S::Copy)],
+            ("D", "Duplicate clip after its span"),
+            &["clip copy"],
+        ),
+        TimelineBinding(
+            Modifiers::ALT,
+            &[
+                (Key::ArrowLeft, S::Resize(-1)),
+                (Key::ArrowRight, S::Resize(1)),
+            ],
+            ("Alt+Left/Right", "Resize clip by one bar"),
+            &["clip length"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::Comma, S::Repeat(-1)), (Key::Period, S::Repeat(1))],
+            (", / .", "Fewer / more clip repeats"),
+            &["clip loop"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::Delete, S::Remove), (Key::Backspace, S::Remove)],
+            ("Delete / Backspace", "Remove clip"),
+            &["clip remove"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[(Key::L, S::SongLoop)],
+            ("Shift+L", "Set loop to clip span"),
+            &["loop set"],
+        ),
+    ]
+};
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
     KEYS.iter().chain(TRACK_KEYS)
@@ -279,8 +377,35 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Help | Action::PatchPanel | Action::PatchPicker | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
+        .chain(TIMELINE_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
+}
+
+pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineShortcut> {
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        TIMELINE_KEYS
+            .iter()
+            .filter(|row| modifiers.matches_exact(row.0))
+            .flat_map(|row| row.1)
+            .find_map(|(bound, shortcut)| {
+                let navigation = matches!(
+                    shortcut,
+                    TimelineShortcut::Move(_) | TimelineShortcut::Zoom(_) | TimelineShortcut::Seek
+                );
+                (key == bound && (!repeat || navigation)).then_some(*shortcut)
+            })
+    })
 }
 
 pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {

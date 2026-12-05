@@ -528,21 +528,48 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(shortcut) = timeline::pressed(ctx) {
-                    let result = self.timeline.key(shortcut);
-                    self.apply_timeline(result);
-                }
-            }
-            Focus::Roll => {
-                while let Some(key) = piano_roll::pressed(ctx) {
+                while let Some(shortcut) = keys::timeline_pressed(ctx) {
                     let fresh = self.handle.snapshot();
-                    if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
-                        let edit = self.roll.key(key, track);
-                        self.apply_roll(Some(track.id()), edit);
+                    let armed = self.handle.status().armed;
+                    match self
+                        .timeline
+                        .key(shortcut, fresh.tracks(), armed.as_deref())
+                    {
+                        Ok(Some(timeline::KeyAction::Run(command, after))) => {
+                            if self.execute(command.into()).is_some() {
+                                match after {
+                                    timeline::AfterCommand::Stay => {}
+                                    timeline::AfterCommand::FollowBar(bar) => {
+                                        self.timeline.follow_bar(bar);
+                                    }
+                                    timeline::AfterCommand::ArmTrack(track) => {
+                                        self.execute(Command::TrackArm { track }.into());
+                                    }
+                                }
+                            }
+                        }
+                        Ok(Some(timeline::KeyAction::FocusRoll)) => {
+                            self.focus = Focus::Roll;
+                            self.roll_keys(ctx, armed.as_deref());
+                            break;
+                        }
+                        Ok(None) => {}
+                        Err(error) => self.fail(error.to_string()),
                     }
                 }
             }
+            Focus::Roll => self.roll_keys(ctx, armed),
             Focus::Tracks | Focus::Patch => {}
+        }
+    }
+
+    fn roll_keys(&mut self, ctx: &Context, armed: Option<&str>) {
+        while let Some(key) = piano_roll::pressed(ctx) {
+            let fresh = self.handle.snapshot();
+            if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
+                let edit = self.roll.key(key, track);
+                self.apply_roll(Some(track.id()), edit);
+            }
         }
     }
 

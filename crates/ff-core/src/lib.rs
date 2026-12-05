@@ -18,5 +18,7 @@ pub use model::{
     Track,
 };
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
-pub use registry::{Argument, Command, CommandSpec, Kind, ParamSpec, ParamType, registry};
+pub use registry::{
+    Argument, CLIP_LOOPS, Command, CommandSpec, Kind, ParamSpec, ParamType, registry,
+};
 pub use values::{Pitch, Ticks, ValueError};

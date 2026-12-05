@@ -13,7 +13,7 @@ tasks:
       track survives.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Shift+Left/Right, Shift+Up/Down and D: clip move, clip move --track with track arm, clip copy, with the
@@ -21,18 +21,18 @@ tasks:
       overlap refusal.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Alt+Left/Right, comma, period and Shift+L: clip length, clip loop, loop set, with nothing sent at the
       limits. Tests prove each row of the spec's table and the clip_too_short refusal.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 4
     description: >
       Rows in the key tables of crates/ff-ui/src/keys.rs so the help overlay and shortcut_commands() list
       the clip keys; README.md keys table and walkthrough. The whole gate passes.
     verify: cargo test -p ff-ui --test shell && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

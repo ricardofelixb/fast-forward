@@ -54,6 +54,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             key,
             modifiers,
             pressed: true,
+            repeat,
             ..
         } = event
         else {
@@ -92,7 +93,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         match key {
             Key::PageUp => Some(KeyAction::Cursor(0, 12)),
             Key::PageDown => Some(KeyAction::Cursor(0, -12)),
-            Key::Enter => Some(KeyAction::Enter),
+            Key::Enter if !repeat => Some(KeyAction::Enter),
             Key::Comma => Some(KeyAction::Velocity(-10)),
             Key::Period => Some(KeyAction::Velocity(10)),
             Key::Delete | Key::Backspace => Some(KeyAction::Remove),
