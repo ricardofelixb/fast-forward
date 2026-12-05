@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Align2, FontId, Painter, Rect, TextStyle, Ui, pos2, vec2};
+use egui::{Color32, FontId, Painter, Rect, TextStyle, Ui, pos2, vec2};
 use ff_core::{Clip, Ticks, Track};
 use ff_engine::live::TransportStatus;
 
@@ -25,6 +25,7 @@ pub(crate) fn draw(
     draw_ruler(&painter, ruler, view, &font, transport, palette);
     let last_beat = view.beat_at(pane.width());
     let repeat_fill = palette.accent.gamma_multiply(0.55);
+    let label_color = palette.on_accent();
     for index in 0..LANES {
         let lane = row(pane, row_height, index + 1).intersect(pane);
         if !lane.is_positive() {
@@ -54,7 +55,7 @@ pub(crate) fn draw(
                     },
                 );
                 if first_pass {
-                    draw_label(&painter, rect, clip, &font, palette);
+                    draw_label(&painter, rect, clip, &font, label_color);
                 } else if rect.left() > lane.left() {
                     painter.vline(rect.left(), rect.y_range(), (1.0, palette.background));
                 }
@@ -104,26 +105,24 @@ fn draw_ruler(
                 (ruler.bottom() - 4.0)..=ruler.bottom(),
                 (1.0, palette.foreground),
             );
-            painter.text(
-                pos2(x, ruler.center().y),
-                Align2::LEFT_CENTER,
-                bar,
-                font.clone(),
-                palette.foreground,
-            );
+            let cell = Rect::from_min_max(pos2(x, ruler.top()), ruler.max);
+            text_if_fits(&painter, cell, bar.to_string(), font, palette.foreground);
         }
         bar += 1;
     }
 }
 
-fn draw_label(painter: &Painter, rect: Rect, clip: &Clip, font: &FontId, palette: &Palette) {
+fn draw_label(painter: &Painter, rect: Rect, clip: &Clip, font: &FontId, color: Color32) {
     let label = if clip.loops() > 1 {
         format!("{} ×{}", clip.id(), clip.loops())
     } else {
         clip.id().to_owned()
     };
-    let color = palette.on_accent();
-    let galley = painter.layout_no_wrap(label, font.clone(), color);
+    text_if_fits(painter, rect, label, font, color);
+}
+
+fn text_if_fits(painter: &Painter, rect: Rect, text: String, font: &FontId, color: Color32) {
+    let galley = painter.layout_no_wrap(text, font.clone(), color);
     let size = galley.size();
     if size.x <= rect.width() && size.y <= rect.height() {
         painter.galley(

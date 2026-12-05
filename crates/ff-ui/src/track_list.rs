@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Button, Label, Rect, Ui};
+use egui::{Align, Button, Label, Layout, Rect, Ui, UiBuilder};
 use ff_core::Track;
 
 use crate::timeline;
@@ -27,12 +27,19 @@ pub(crate) fn draw<'a>(
         );
         let row = timeline::row(pane, row_height, index + 1);
         if ui
-            .put(
-                row,
-                Button::selectable(selected, text)
-                    .min_size(row.size())
-                    .truncate(),
+            .scope_builder(
+                UiBuilder::new()
+                    .max_rect(row)
+                    .layout(Layout::left_to_right(Align::Center).with_main_align(Align::Min)),
+                |ui| {
+                    ui.add(
+                        Button::selectable(selected, text)
+                            .min_size(row.size())
+                            .truncate(),
+                    )
+                },
             )
+            .inner
             .clicked()
         {
             clicked = Some(track.id());
