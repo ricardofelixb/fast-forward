@@ -193,3 +193,104 @@ fn copying_off_grid_repeats_follows_the_first_bar_start_inside_the_copy() {
     assert_eq!(copy.loops(), 2);
     ui.get_by_label("bar 4  c2 ×2");
 }
+
+#[test]
+fn resize_moves_by_a_bar_and_cannot_shrink_past_a_note() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::ArrowRight, Modifiers::ALT);
+    let eight = Ticks::try_from(8.0).unwrap();
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), eight);
+    for _ in 0..2 {
+        press(&mut ui, Key::ArrowLeft, Modifiers::ALT);
+    }
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), Ticks::BAR);
+    assert_eq!(handle.status().undo_depth, base + 2);
+
+    press(&mut ui, Key::ArrowRight, Modifiers::ALT);
+    execute(&handle, "note add", &["t1", "C4", "4", "1"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::ArrowLeft, Modifiers::ALT);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), eight);
+    assert_eq!(handle.status().undo_depth, base);
+    ui.get_by_label_contains("clip c1 cannot end at beat 4: note n1 starts at beat 4");
+    ui.get_by_label("bar 1  c1");
+}
+
+#[test]
+fn comma_and_period_change_repeats_within_the_supported_range() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    for _ in 0..2 {
+        press(&mut ui, Key::Period, Modifiers::NONE);
+    }
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);
+    assert_eq!(handle.status().undo_depth, base + 2);
+    for _ in 0..3 {
+        press(&mut ui, Key::Comma, Modifiers::NONE);
+    }
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 1);
+    assert_eq!(handle.status().undo_depth, base + 4);
+
+    execute(&handle, "clip loop", &["c1", "999"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::Period, Modifiers::NONE);
+    let status = handle.status().undo_depth;
+    press(&mut ui, Key::Period, Modifiers::NONE);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 1000);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    assert_eq!(handle.status().undo_depth, status);
+    ui.get_by_label("bar 1  c1 ×1000");
+}
+
+#[test]
+fn shift_l_sets_the_song_loop_to_the_clip_span_with_repeats() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "8", "4"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    ui.key_press(Key::ArrowRight);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::L, Modifiers::SHIFT);
+    let project = handle.snapshot();
+    let region = project.loop_region();
+    assert_eq!(region.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(region.end(), Ticks::try_from(16.0).unwrap());
+    assert_eq!(handle.status().undo_depth, base + 1);
+    ui.get_by_label("bar 3  c1 ×2");
+}
+
+#[test]
+fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
+    let (handle, mut ui) = arrangement();
+    let base = handle.status().undo_depth;
+    for (key, modifiers) in [
+        (Key::ArrowLeft, Modifiers::SHIFT),
+        (Key::ArrowRight, Modifiers::SHIFT),
+        (Key::ArrowUp, Modifiers::SHIFT),
+        (Key::ArrowDown, Modifiers::SHIFT),
+        (Key::D, Modifiers::NONE),
+        (Key::ArrowLeft, Modifiers::ALT),
+        (Key::ArrowRight, Modifiers::ALT),
+        (Key::Comma, Modifiers::NONE),
+        (Key::Period, Modifiers::NONE),
+        (Key::L, Modifiers::SHIFT),
+    ] {
+        press(&mut ui, key, modifiers);
+        ui.get_by_label("bar 1");
+    }
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    assert_eq!(handle.status().undo_depth, base);
+
+    press(&mut ui, Key::Enter, Modifiers::NONE);
+    press(&mut ui, Key::Tab, Modifiers::NONE);
+    press(&mut ui, Key::Tab, Modifiers::NONE);
+    for key in [Key::D, Key::Comma, Key::Period] {
+        press(&mut ui, key, Modifiers::NONE);
+    }
+    assert_eq!(handle.status().undo_depth, base + 1);
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 1);
+}
