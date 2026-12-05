@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Event, MouseWheelUnit, PointerButton, Response};
+use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Response};
 use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
 
 use super::{
@@ -33,33 +33,57 @@ pub(super) struct Drag {
     clip: String,
     track: String,
     grab: f64,
+    part: ClipPart,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Preview {
     pub(super) lane: usize,
     pub(super) start: Ticks,
+    length: Ticks,
     pub(super) end: f64,
     pub(super) allowed: bool,
 }
 
 impl Drag {
-    fn source<'a>(&self, tracks: &'a [Arc<Track>]) -> Option<&'a Clip> {
-        let track = tracks.iter().find(|track| track.id() == self.track)?;
-        clip_at(track, self.grab).filter(|clip| clip.id() == self.clip)
+    fn source<'a>(&self, tracks: &'a [Arc<Track>]) -> Option<(usize, &'a Clip)> {
+        let lane = tracks.iter().position(|track| track.id() == self.track)?;
+        let clip = clip_at(&tracks[lane], self.grab).filter(|clip| clip.id() == self.clip)?;
+        Some((lane, clip))
     }
 
-    fn preview(&self, tracks: &[Arc<Track>], lane: usize, beat: f64, alt: bool) -> Option<Preview> {
-        let clip = self.source(tracks)?;
+    fn preview(
+        &self,
+        tracks: &[Arc<Track>],
+        target: Option<usize>,
+        beat: f64,
+        alt: bool,
+    ) -> Option<Preview> {
+        let (source, clip) = self.source(tracks)?;
         let step = if alt { 1.0 } else { Ticks::BAR.beats() };
+        let snap = |beats: f64| (beats / step).round() * step;
         let delta = beat - self.grab;
-        let start = if delta.abs() < f64::EPSILON {
-            clip.start()
-        } else {
-            Ticks::try_from(((clip.start().beats() + delta) / step).round() * step).ok()?
+        let mut start = clip.start();
+        let mut length = clip.length();
+        let lane = match self.part {
+            ClipPart::Body => {
+                if delta.abs() >= f64::EPSILON {
+                    start = Ticks::try_from(snap(start.beats() + delta)).ok()?;
+                }
+                target?
+            }
+            ClipPart::RightEdge => {
+                if delta.abs() >= f64::EPSILON {
+                    // The grabbed edge is at the end of the last repeat; length is per pass.
+                    length = Ticks::try_from(
+                        snap(length.beats() + delta / f64::from(clip.loops())).max(step),
+                    )
+                    .ok()?;
+                }
+                source
+            }
         };
-        let end = clip
-            .length()
+        let end = length
             .beats()
             .mul_add(f64::from(clip.loops()), start.beats());
         let clips = tracks[lane].clips();
@@ -68,12 +92,13 @@ impl Drag {
         let overlaps = clips[first..]
             .iter()
             .take_while(|other| {
-                end_tick.map_or(other.start().beats() < end, |end| other.start() < end)
+                end_tick.map_or_else(|| other.start().beats() < end, |end| other.start() < end)
             })
             .any(|other| other.id() != self.clip);
         Some(Preview {
             lane,
             start,
+            length,
             end,
             allowed: start >= Ticks::ZERO && !overlaps,
         })
@@ -81,9 +106,19 @@ impl Drag {
 
     fn finish(self, tracks: &[Arc<Track>], preview: Preview) -> Option<TimelineAction> {
         let track = tracks[preview.lane].id();
-        if !preview.allowed
-            || (track == self.track && preview.start == self.source(tracks)?.start())
-        {
+        if !preview.allowed {
+            return None;
+        }
+        let (_, clip) = self.source(tracks)?;
+        if self.part == ClipPart::RightEdge {
+            return (preview.length != clip.length()).then(|| {
+                TimelineAction::run(Command::ClipLength {
+                    clip: self.clip,
+                    length: preview.length,
+                })
+            });
+        }
+        if track == self.track && preview.start == clip.start() {
             return None;
         }
         Some(TimelineAction::Run(
@@ -246,7 +281,7 @@ impl Timeline {
             && let Some(Hit::Lane {
                 index,
                 beat,
-                clip: Some((clip, ClipPart::Body)),
+                clip: Some((clip, part)),
             }) = self
                 .view
                 .hit_test(response.rect, row_height, tracks, origin)
@@ -255,12 +290,21 @@ impl Timeline {
                 clip: clip.id().to_owned(),
                 track: tracks[index].id().to_owned(),
                 grab: beat,
+                part,
             });
         }
         if self.drag.is_some() {
             return Ok(self.drag_pointer(response, row_height, tracks));
         }
         self.wheel(response, row_height);
+        if let Some(point) = response.hover_pos()
+            && let Some(Hit::Lane {
+                clip: Some((_, ClipPart::RightEdge)),
+                ..
+            }) = self.view.hit_test(response.rect, row_height, tracks, point)
+        {
+            response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
         self.click(response, row_height, tracks)
     }
 
@@ -274,13 +318,17 @@ impl Timeline {
         let (alt, down) = response
             .ctx
             .input(|input| (input.modifiers.alt, input.pointer.primary_down()));
-        let hit = response
-            .interact_pointer_pos()
-            .and_then(|point| self.view.hit_test(response.rect, row_height, tracks, point));
-        self.preview = match hit {
-            Some(Hit::Lane { index, beat, .. }) => drag.preview(tracks, index, beat, alt),
-            _ => None,
-        };
+        if drag.part == ClipPart::RightEdge {
+            response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        self.preview = response.interact_pointer_pos().and_then(|point| {
+            let target = match self.view.hit_test(response.rect, row_height, tracks, point) {
+                Some(Hit::Lane { index, .. }) => Some(index),
+                _ => None,
+            };
+            let beat = self.view.beat_at(point.x - response.rect.left());
+            drag.preview(tracks, target, beat, alt)
+        });
         if response.drag_stopped_by(PointerButton::Primary) {
             return self.drag.take()?.finish(tracks, self.preview.take()?);
         }

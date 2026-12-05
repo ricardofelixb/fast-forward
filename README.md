@@ -84,8 +84,17 @@ The focused panel has an accent outline. In the timeline:
 | Delete / Backspace | Remove the clip, not the track |
 | Shift+L | Set the song loop range to the clip's full span |
 | Click a lane | Focus the timeline, arm the track, and point at the clicked bar |
+| Double-click an empty bar | Add a one-bar clip and arm its track |
+| Double-click a clip | Focus the piano roll on that clip |
+| Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
+| Drag a clip's right edge | Resize it in bars; hold Alt to snap to beats |
+| Right-click a clip | Remove the clip |
+| Esc during a drag | Cancel without editing |
 | Click the ruler | Seek to the start of the clicked bar |
 | Wheel / Ctrl+wheel | Scroll time or zoom around the pointer |
+
+The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
+changes only when you release the mouse button.
 
 To lay out a short arrangement from an empty project, press A to add a track, Tab to focus the timeline,
 then Enter to add a clip at bar 1. Press `.` to repeat it across bars 1 and 2, then D to make a copy at
