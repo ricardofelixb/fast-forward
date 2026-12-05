@@ -44,6 +44,46 @@ pub fn socket_path() -> Result<PathBuf> {
     Ok(std::path::absolute(directory)?.join("ff.sock"))
 }
 
+fn check_directory(directory: &Path, metadata: &fs::Metadata) -> Result<()> {
+    ensure!(
+        metadata.is_dir() && metadata.uid() == uid()? && metadata.mode() & 0o777 == 0o700,
+        "the socket directory must be owned by the current user with mode 0700: {}",
+        directory.display()
+    );
+    Ok(())
+}
+
+/// Connects only through a socket directory private to the current user.
+///
+/// # Errors
+/// Returns an error if the directory is unsafe or the connection fails for a reason other
+/// than an absent server.
+pub fn connect() -> Result<Option<UnixStream>> {
+    let socket = socket_path()?;
+    let directory = socket
+        .parent()
+        .context("the socket needs a parent directory")?;
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) => check_directory(directory, &metadata)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    match UnixStream::connect(&socket) {
+        Ok(stream) => Ok(Some(stream)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => {
+            Err(error).with_context(|| format!("could not connect to {}", socket.display()))
+        }
+    }
+}
+
 /// A listener with exclusive ownership of its socket path.
 #[derive(Debug)]
 pub struct Server {
@@ -65,12 +105,7 @@ impl Server {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
             Err(error) => return Err(error.into()),
         }
-        let metadata = fs::symlink_metadata(directory)?;
-        ensure!(
-            metadata.is_dir() && metadata.uid() == uid()? && metadata.mode() & 0o777 == 0o700,
-            "the socket directory must be owned by the current user with mode 0700: {}",
-            directory.display()
-        );
+        check_directory(directory, &fs::symlink_metadata(directory)?)?;
         // Serialize removal of stale sockets and binding, including simultaneous launches.
         let lock = File::open(directory)?;
         lock.lock()?;

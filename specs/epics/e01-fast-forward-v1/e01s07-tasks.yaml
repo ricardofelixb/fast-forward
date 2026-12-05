@@ -31,7 +31,7 @@ tasks:
       for its listening line, and cover every acceptance line of the spec.
     verify: cargo test -p ff-cli --test live_session
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Update AGENTS.md and README.md with live use (ff serve, undo, redo, save, status). All earlier end-to-end

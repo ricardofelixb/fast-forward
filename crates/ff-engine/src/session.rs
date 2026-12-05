@@ -219,7 +219,8 @@ impl SessionHandle {
                 let status = self.status();
                 return Reply {
                     revision: status.revision,
-                    result: Ok(json!(status)),
+                    result: serde_json::to_value(status)
+                        .map_err(|error| RequestError::from(anyhow::Error::from(error))),
                 };
             }
             if query::handles(command) {

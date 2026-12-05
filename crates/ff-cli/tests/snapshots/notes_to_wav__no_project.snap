@@ -4,10 +4,12 @@ info:
   program: ff
   args:
     - state
+  env:
+    XDG_RUNTIME_DIR: .
 ---
 success: false
 exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-error: no project. Pass -p FILE.
+error: Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.

@@ -41,7 +41,7 @@ fn json_ok(output: Output) -> Value {
 
 fn fails(output: Output, message: &str) {
     assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8(output.stderr).expect("ff writes UTF-8 errors");
     assert!(
         stderr.contains(message),
         "expected {message:?}, got {stderr:?}"
@@ -209,6 +209,9 @@ fn singleton_private_socket_recovers_after_sigkill() {
         run(root, &["serve"]),
         &format!("Fast Forward is already running (pid {}).", live.0.id()),
     );
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+    fails(run(root, &["status"]), "with mode 0700");
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
     live.0.kill().unwrap();
     live.0.wait().unwrap();
     assert!(socket.exists());

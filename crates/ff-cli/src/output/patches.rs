@@ -1,9 +1,8 @@
 use std::io::{self, Write};
 
 use anyhow::Result;
-use ff_core::{
-    BlockParam, NOTE_VELOCITY, Patch, Project, VOICE_OUTPUT, block_catalog, factory_patches,
-};
+use ff_core::{BlockParam, NOTE_VELOCITY, Patch, VOICE_OUTPUT, block_catalog};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{rows, write_json};
@@ -70,37 +69,24 @@ fn parameter(param: &BlockParam) -> Value {
         "max": ty["max"], "unit": param.unit, "values": ty["values"], "modulation": param.modulation})
 }
 
-pub(crate) fn list(project: &Project, json: bool) -> Result<()> {
-    let out = io::stdout().lock();
-    let patches = factory_patches().iter().map(|patch| (patch, true)).chain(
-        project
-            .patches()
-            .iter()
-            .map(|patch| (patch.as_ref(), false)),
-    );
-    let tracks = |name: &str| {
-        project
-            .tracks()
-            .iter()
-            .filter(|t| t.patch() == name)
-            .map(|t| t.id())
-            .collect::<Vec<_>>()
-    };
-    if json {
-        let patches = patches.map(|(patch, factory)| json!({"name": patch.name(), "factory": factory, "tracks": tracks(patch.name())})).collect::<Vec<_>>();
-        return write_json(out, &json!({"patches": patches}));
+pub(crate) fn list(data: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct PatchRow {
+        name: String,
+        factory: bool,
+        tracks: Vec<String>,
     }
+    let patches: Vec<PatchRow> = serde_json::from_value(data)?;
     rows(
-        out,
-        patches.map(|(patch, factory)| {
-            let tracks = tracks(patch.name());
+        io::stdout().lock(),
+        patches.into_iter().map(|patch| {
             [
-                patch.name().into(),
-                if factory { "factory" } else { "project" }.into(),
-                if tracks.is_empty() {
+                patch.name,
+                if patch.factory { "factory" } else { "project" }.into(),
+                if patch.tracks.is_empty() {
                     "unused".into()
                 } else {
-                    tracks.join(", ")
+                    patch.tracks.join(", ")
                 },
             ]
         }),

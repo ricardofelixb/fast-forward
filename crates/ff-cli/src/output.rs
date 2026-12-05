@@ -4,16 +4,16 @@ use std::{
     process::ExitCode,
 };
 
-use anyhow::Result;
-use ff_core::{
-    Argument, CommandError, Document, Kind, Note, Outcome, ParamSpec, ParamType, Project,
+use anyhow::{Context, Result};
+use ff_core::{Argument, Kind, Note, ParamSpec, ParamType, Project};
+use ff_engine::{
+    RequestError, Status,
+    query::{MeasureReport, WavReport},
 };
-use ff_dsp::Measurement;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::cli;
-use ff_engine::query::WavReport;
 
 pub(crate) mod patches;
 
@@ -34,27 +34,83 @@ pub(crate) fn created(path: &Path, json: bool) -> Result<()> {
     }
 }
 
-#[warn(clippy::wildcard_enum_match_arm)]
-pub(crate) fn edited(outcome: &Outcome, json: bool) -> Result<()> {
+pub(crate) fn listening(socket: &Path) -> Result<()> {
     let mut out = io::stdout().lock();
-    if json {
-        return write_json(out, outcome);
-    }
-    match outcome {
-        Outcome::Track { track } => writeln!(out, "Added track {track}."),
-        Outcome::Note { note } => writeln!(out, "Added note {note}."),
-        Outcome::Tempo { tempo } => writeln!(out, "Tempo set to {tempo} BPM."),
-        Outcome::Changed { command } => writeln!(out, "Applied {command}."),
-        Outcome::Batch { applied } => writeln!(out, "Applied {applied} edits."),
-    }?;
+    writeln!(out, "listening {}", socket.display())?;
+    out.flush()?;
     Ok(())
 }
 
-pub(crate) fn state(document: &Document, json: bool) -> Result<()> {
+pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
+    match command {
+        "state" => {
+            let revision = data["revision"]
+                .as_u64()
+                .context("missing state revision")?;
+            state(&serde_json::from_value(data)?, revision, json)
+        }
+        "patch show" => patches::show(&serde_json::from_value(data)?, json),
+        "measure" => measured(&serde_json::from_value(data)?, json),
+        "render" => rendered(&serde_json::from_value(data)?, json),
+        "status" => status(&serde_json::from_value(data)?, json),
+        _ if json => write_json(io::stdout().lock(), &data),
+        "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
+        "track list" => tracks(data["tracks"].take()),
+        "patch list" => patches::list(data["patches"].take()),
+        "patch export" => {
+            let file = data["file"]
+                .as_str()
+                .context("missing patch export filename")?;
+            writeln!(io::stdout().lock(), "Exported patch to {file}.")?;
+            Ok(())
+        }
+        _ => edited(&data),
+    }
+}
+
+fn edited(outcome: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
-    let project = document.project();
+    if let Some(track) = outcome["track"].as_str() {
+        writeln!(out, "Added track {track}.")?;
+    } else if let Some(note) = outcome["note"].as_str() {
+        writeln!(out, "Added note {note}.")?;
+    } else if let Some(tempo) = outcome["tempo"].as_f64() {
+        writeln!(out, "Tempo set to {tempo} BPM.")?;
+    } else if let Some(applied) = outcome["applied"].as_u64() {
+        writeln!(out, "Applied {applied} edits.")?;
+    } else {
+        let command = outcome["command"].as_str().context("invalid edit result")?;
+        writeln!(out, "Applied {command}.")?;
+    }
+    Ok(())
+}
+
+fn status(status: &Status, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
     if json {
-        project.write_json(out, Some(document.revision()))?;
+        return write_json(out, status);
+    }
+    let file = status
+        .project_path
+        .as_deref()
+        .map_or_else(|| "no file".into(), |path| path.display().to_string());
+    let dirty = if status.dirty {
+        ", unsaved changes"
+    } else {
+        ""
+    };
+    writeln!(
+        out,
+        "{} ({file}), revision {}{dirty}; {} undo, {} redo (pid {}).",
+        status.name, status.revision, status.undo_depth, status.redo_depth, status.pid
+    )?;
+    Ok(())
+}
+
+fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        project.write_json(out, Some(revision))?;
         return Ok(());
     }
     writeln!(out, "{} at {} BPM", project.name(), project.tempo())?;
@@ -78,7 +134,7 @@ pub(crate) fn commands(json: bool) -> Result<()> {
             specs.iter().map(move |spec| json!({
                 "name": spec.name, "group": group, "kind": spec.kind, "undoable": spec.kind == Kind::Edit,
                 "summary": spec.summary, "params": spec.params.iter().map(parameter).collect::<Vec<_>>(),
-                "example": spec.example,
+                "example": spec.example, "needs_app": spec.needs_app(),
             }))
         }).collect::<Vec<_>>();
         serde_json::to_writer_pretty(&mut out, &json!({"commands": commands}))?;
@@ -124,46 +180,37 @@ fn usage(param: &ParamSpec) -> String {
     }
 }
 
-pub(crate) fn tracks(project: &Project, json: bool) -> Result<()> {
-    let out = io::stdout().lock();
-    if json {
-        let tracks = project
-            .tracks()
-            .iter()
-            .map(|track| {
-                json!({
-                    "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
-                    "muted": track.muted(), "notes": track.notes().len(),
-                })
-            })
-            .collect::<Vec<_>>();
-        return write_json(out, &json!({"tracks": tracks}));
+fn tracks(data: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct TrackRow {
+        id: String,
+        name: String,
+        volume_db: f64,
+        muted: bool,
+        notes: usize,
     }
+    let tracks: Vec<TrackRow> = serde_json::from_value(data)?;
     rows(
-        out,
-        project.tracks().iter().map(|track| {
+        io::stdout().lock(),
+        tracks.into_iter().map(|track| {
             [
-                track.id().to_owned(),
-                track.name().to_owned(),
-                format!("{:.1} dB", track.volume_db()),
+                track.id,
+                track.name,
+                format!("{:.1} dB", track.volume_db),
                 format!(
                     "{} notes{}",
-                    track.notes().len(),
-                    if track.muted() { " (muted)" } else { "" }
+                    track.notes,
+                    if track.muted { " (muted)" } else { "" }
                 ),
             ]
         }),
     )
 }
 
-pub(crate) fn notes<'a>(notes: impl Iterator<Item = &'a Note>, json: bool) -> Result<()> {
-    let out = io::stdout().lock();
-    if json {
-        return write_json(out, &json!({"notes": notes.collect::<Vec<_>>()}));
-    }
+fn list_notes(notes: &[Note]) -> Result<()> {
     rows(
-        out,
-        notes.map(|note| {
+        io::stdout().lock(),
+        notes.iter().map(|note| {
             [
                 note.id().to_owned(),
                 note.pitch().midi().to_string(),
@@ -198,16 +245,7 @@ fn rows<const N: usize>(
     Ok(())
 }
 
-pub(crate) fn exported(file: &str, json: bool) -> Result<()> {
-    let mut out = io::stdout().lock();
-    if json {
-        return write_json(out, &json!({"file": file}));
-    }
-    writeln!(out, "Exported patch to {file}.")?;
-    Ok(())
-}
-
-pub(crate) fn rendered(report: &WavReport, json: bool) -> Result<()> {
+fn rendered(report: &WavReport, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
         return write_json(out, report);
@@ -228,32 +266,12 @@ pub(crate) fn rendered(report: &WavReport, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn measured(
-    measurement: &Measurement,
-    scope: &str,
-    (from, to): (f64, f64),
-    json: bool,
-) -> Result<()> {
+fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
-        #[derive(Serialize)]
-        struct Report<'a> {
-            scope: &'a str,
-            from: f64,
-            to: f64,
-            #[serde(flatten)]
-            measurement: &'a Measurement,
-        }
-        return write_json(
-            out,
-            &Report {
-                scope,
-                from,
-                to,
-                measurement,
-            },
-        );
+        return write_json(out, report);
     }
+    let measurement = &report.measurement;
     if measurement.silent {
         writeln!(out, "silent")?;
         return Ok(());
@@ -286,10 +304,13 @@ pub(crate) fn measured(
 pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {
     let mut out = io::stderr().lock();
     if json {
-        let data = error.downcast_ref::<CommandError>().map_or_else(
-            || json!({"error":{"code":"cli_error","message":format!("{error:#}"),"hint":"Use --help for command usage."}}),
-            |err| json!({"error":err}),
-        );
+        let data = if let Some(error) = error.downcast_ref::<RequestError>() {
+            json!({"error":error})
+        } else if let Some(error) = error.downcast_ref::<ff_core::CommandError>() {
+            json!({"error":error})
+        } else {
+            json!({"error":{"code":"cli_error","message":format!("{error:#}"),"hint":"Use --help for command usage."}})
+        };
         drop(write_json(out, &data));
     } else {
         drop(writeln!(out, "error: {error:#}"));

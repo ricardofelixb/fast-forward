@@ -63,7 +63,8 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
     assert_eq!(cutoff["unit"], "Hz");
     assert_eq!(cutoff["modulation"]["unit"], "semitones");
     assert!(run(dir.path(), &["blocks"]).contains("note.vel"));
-    assert!(run(dir.path(), &["patch", "show", "init"]).contains("filter1"));
+    run(dir.path(), &["project", "new", "song.ffp"]);
+    assert!(edit(dir.path(), &["patch", "show", "init"]).contains("filter1"));
 }
 
 #[test]
