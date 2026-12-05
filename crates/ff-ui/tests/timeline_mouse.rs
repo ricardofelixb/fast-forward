@@ -338,6 +338,27 @@ fn shrinking_past_a_note_shows_the_session_refusal() {
 }
 
 #[test]
+fn shrinking_a_clip_keeps_it_selected_after_double_clicking_near_its_end() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let edge = pos2(bar.right() - 1.0, lane_y(&ui, "t1"));
+    click(&mut ui, edge, PointerButton::Primary, 2);
+    ui.get_by_label("bar 1  c1");
+
+    let to = edge - vec2(bar.width() / 2.0, 0.0);
+    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    begin_drag(&mut ui, edge, to);
+    release(&mut ui, to);
+    assert_eq!(
+        handle.snapshot().clip("c1").unwrap().1.length(),
+        Ticks::try_from(2.0).unwrap()
+    );
+    assert!(ui.query_by_label("bar 1  c1").is_some());
+}
+
+#[test]
 fn alt_resizing_the_last_repeat_changes_each_pass_by_one_beat() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
