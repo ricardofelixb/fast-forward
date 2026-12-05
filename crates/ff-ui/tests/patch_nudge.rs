@@ -190,11 +190,15 @@ fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     for label in [
         "Show / hide patch panel",
         "Patch panel",
-        "Shift+Left/Right",
         "Type an exact value",
     ] {
         ui.get_by_label(label);
     }
+    let nudge = ui.get_by_label("Nudge by a large step").rect();
+    assert!(ui.get_all_by_label("Shift+Left/Right").any(|key| {
+        let key = key.rect();
+        (key.top() - nudge.top()).abs() < 1.0 && key.right() < nudge.left()
+    }));
     let commands: Vec<_> = shortcut_commands().collect();
     for name in ["block set", "batch", "patch new", "track patch"] {
         assert!(commands.contains(&name));

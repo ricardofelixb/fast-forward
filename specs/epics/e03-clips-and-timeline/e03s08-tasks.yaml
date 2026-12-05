@@ -35,4 +35,4 @@ tasks:
       the clip keys; README.md keys table and walkthrough. The whole gate passes.
     verify: cargo test -p ff-ui --test shell && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
