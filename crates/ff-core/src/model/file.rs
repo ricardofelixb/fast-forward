@@ -35,7 +35,7 @@ pub enum FileError {
     #[error(transparent)]
     Io(#[from] io::Error),
     /// The JSON could not be read or written.
-    #[error("invalid project JSON: {0}")]
+    #[error("invalid project JSON")]
     Json(#[from] serde_json::Error),
     /// The file belongs to another application.
     #[error("not a Fast Forward project (format: {0:?})")]
