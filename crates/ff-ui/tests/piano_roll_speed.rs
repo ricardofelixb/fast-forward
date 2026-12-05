@@ -1,4 +1,4 @@
-//! Time a representative release frame on a dense track.
+//! Time a representative release frame on a dense clip.
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use ff_core::Command;
 use ff_engine::Request;
-use roll::{focus_roll, frame, notes_painted, session};
+use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
-fn dense_track_frame_takes_under_four_milliseconds() {
+fn dense_clip_frame_takes_under_four_milliseconds() {
     let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "316"]);
     let commands = (0..5000u32)
         .map(|index| {
             let start = (f64::from(index) * 0.0625).to_string();
@@ -27,7 +28,10 @@ fn dense_track_frame_takes_under_four_milliseconds() {
     handle.execute(Request::Batch(commands)).result.unwrap();
     let mut harness = frame(&handle);
     focus_roll(&mut harness);
-    assert_eq!(handle.snapshot().tracks()[0].notes().len(), 5000);
+    let project = handle.snapshot();
+    let clips = project.tracks()[0].clips();
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0].notes().len(), 5000);
     assert!((1..5000).contains(&notes_painted(&harness).count()));
     // The median excludes context switches on a shared machine.
     let mut frames = [(); 9].map(|()| {

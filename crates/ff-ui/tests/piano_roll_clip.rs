@@ -106,7 +106,7 @@ fn select_all_deletes_only_the_chosen_clip_notes_in_one_step() {
     press(&mut ui, Key::Delete);
     let project = handle.snapshot();
     let clips = project.tracks()[0].clips();
-    assert!(clips[0].notes().is_empty());
+    assert_eq!(clips[0].notes(), []);
     assert_eq!(clips[1].notes().len(), 3);
     assert_eq!(handle.status().undo_depth, depth + 1);
 }

@@ -51,7 +51,7 @@ pub(super) fn draw(
             }
         }
     }
-    let notes = clip.map(Clip::notes).unwrap_or_default();
+    let notes = clip.map_or_default(Clip::notes);
     let preview = editor.preview(notes);
     let region = status.transport.loop_region;
     if let Some(Preview::Loop(start, end)) = preview {
