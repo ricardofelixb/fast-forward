@@ -12,8 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CommandError, Document, Project};
-use ff_dsp::{LiveChange, Mixer, Retired, live_changes};
+use ff_core::{CommandError, Document, Pitch, Project, Ticks};
+use ff_dsp::{Audition, LiveChange, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
@@ -31,6 +31,7 @@ enum Message {
     Tempo(f64),
     Loop(Loop),
     Edit(LiveChange, Option<Commit>),
+    Audition(Audition),
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
     Arm(Option<Arc<str>>),
@@ -64,6 +65,8 @@ impl State {
 #[derive(Debug)]
 enum Returned {
     Edit { _state: Retired },
+    Audition { _state: Audition },
+    AuditionStarted,
     Project { _state: Box<State> },
     Midi { _source: Box<Source> },
     Arm { _track: Arc<str> },
@@ -90,6 +93,8 @@ pub struct EngineInput {
     send: Producer<Message>,
     retired: Consumer<Returned>,
     pending: VecDeque<Message>,
+    audition_waiting: Option<Audition>,
+    audition_in_flight: bool,
     sequence: u64,
     rate: u32,
     playhead: Arc<Playhead>,
@@ -126,6 +131,8 @@ impl LiveEngine {
                 send,
                 retired,
                 pending: VecDeque::new(),
+                audition_waiting: None,
+                audition_in_flight: false,
                 sequence: 0,
                 rate,
                 playhead,
@@ -160,22 +167,31 @@ impl LiveEngine {
 
     fn read_controls(&mut self) {
         while !self.retire.is_full() {
-            let Some(patch) = self.state.mixer.retired_patch() else {
+            if let Some(patch) = self.state.mixer.retired_patch() {
+                self.retire(Returned::Edit { _state: patch });
+            } else if let Some(audition) = self.state.mixer.retired_audition() {
+                self.retire(Returned::Audition { _state: audition });
+            } else {
                 break;
-            };
-            self.retire(Returned::Edit { _state: patch });
+            }
         }
         for _ in 0..self.receive.slots() {
-            if self.retire.is_full()
-                || matches!(self.receive.peek(), Ok(Message::Edit(change, _)) if !self.state.mixer.ready(change))
-            {
+            if self.retire.is_full() {
                 break;
+            }
+            match self.receive.peek() {
+                Ok(Message::Edit(change, _)) if !self.state.mixer.ready(change) => break,
+                Ok(Message::Audition(_)) if !self.state.mixer.audition_ready() => break,
+                _ => {}
             }
             let Ok(message) = self.receive.pop() else {
                 break;
             };
             match message {
                 Message::Transport(command, sequence) => {
+                    if matches!(command, TransportCommand::Stop) {
+                        self.state.mixer.release_audition();
+                    }
                     let was_playing = self.state.transport.playing;
                     if self.state.transport.command(command) {
                         self.state.mixer.release_live();
@@ -231,6 +247,10 @@ impl LiveEngine {
                 }
                 Message::Loop(region) => self.state.transport.set_loop(region),
                 Message::Edit(change, commit) => self.apply_edit(change, commit),
+                Message::Audition(audition) => {
+                    self.state.mixer.audition(audition);
+                    self.retire(Returned::AuditionStarted);
+                }
                 Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
@@ -340,11 +360,50 @@ impl LiveEngine {
 impl EngineInput {
     /// Queues a transport action.
     pub fn transport(&mut self, command: TransportCommand) {
+        if matches!(command, TransportCommand::Stop) {
+            self.audition_waiting = None;
+        }
         if matches!(command, TransportCommand::Stop | TransportCommand::Seek(_)) {
             self.finish_recording();
         }
         self.sequence += 1;
         self.push(Message::Transport(command, self.sequence));
+    }
+
+    /// Compiles and queues a single note on a patch, without editing the project.
+    ///
+    /// # Errors
+    /// Returns a lookup error if the patch or optional track does not exist.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the mixer uses f32 gain and nonnegative whole sample counts"
+    )]
+    pub fn audition(
+        &mut self,
+        patch: &str,
+        pitch: Pitch,
+        velocity: u8,
+        length: Ticks,
+        track: Option<&str>,
+    ) -> Result<(), CommandError> {
+        let patch = self.project.patch(patch)?;
+        let gain = track
+            .map(|id| self.project.track(id))
+            .transpose()?
+            .map_or(1.0, |track| 10.0_f32.powf(track.volume_db() as f32 / 20.0));
+        let seconds = length.beats() * (60.0 / self.project.tempo());
+        let frames = (seconds * f64::from(self.rate)).round() as usize;
+        self.audition_waiting = Some(Audition::new(
+            patch,
+            self.rate,
+            pitch.midi(),
+            velocity,
+            frames,
+            gain,
+        ));
+        self.reclaim();
+        Ok(())
     }
 
     /// Toggles recording. Returns false without an armed track or while a prior end is pending.
@@ -426,13 +485,14 @@ impl EngineInput {
             if self.send.is_abandoned() || Instant::now() >= deadline {
                 return false;
             }
-            self.flush();
+            self.reclaim();
             thread::sleep(Duration::from_millis(1));
         }
         true
     }
 
     pub(crate) fn reset(&mut self, project: &Project) {
+        self.audition_waiting = None;
         self.finish_recording();
         self.push(Message::Reset(Box::new(State::new(project, self.rate))));
         self.project = project.clone();
@@ -513,28 +573,44 @@ impl EngineInput {
         self.playhead.read(&self.project)
     }
 
-    /// Destroys data returned from the audio thread.
+    /// Destroys data returned from the audio thread and forwards waiting controls.
     pub fn reclaim(&mut self) {
-        while self.retired.pop().is_ok() {}
-    }
-
-    pub(crate) fn flush(&mut self) {
-        self.reclaim();
+        while let Ok(returned) = self.retired.pop() {
+            if matches!(returned, Returned::AuditionStarted) {
+                self.audition_in_flight = false;
+            }
+        }
         if self.send.is_abandoned() {
             self.pending.clear();
+            self.audition_waiting = None;
             return;
         }
         while let Some(message) = self.pending.pop_front() {
             if let Err(PushError::Full(message)) = self.send.push(message) {
                 self.pending.push_front(message);
-                break;
+                return;
             }
+        }
+        self.send_waiting_audition();
+    }
+
+    fn send_waiting_audition(&mut self) {
+        // Ordinary controls go first. Only one audition can be in the ring;
+        // the latest extra request waits here until the callback starts it.
+        if !self.audition_in_flight
+            && !self.send.is_full()
+            && let Some(audition) = self.audition_waiting.take()
+        {
+            self.send
+                .push(Message::Audition(audition))
+                .expect("only this producer can fill the ring");
+            self.audition_in_flight = true;
         }
     }
 
     fn push(&mut self, message: Message) {
         self.pending.push_back(message);
-        self.flush();
+        self.reclaim();
     }
 }
 

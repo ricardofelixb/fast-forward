@@ -47,6 +47,7 @@ impl CommandSpec {
                 | "stop"
                 | "seek"
                 | "track arm"
+                | "patch audition"
                 | "record"
                 | "click on"
                 | "click off"
@@ -299,6 +300,13 @@ commands! {
         patch: String => PATCH,
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
     } => "patch export", Session, "Export one patch to a JSON file", "ff patch export init init.json";
+    PatchAudition {
+        patch: String => PATCH,
+        pitch: Pitch => param("pitch", ParamType::Pitch, false, Some("C4"), Flag("P"), "Note name or MIDI pitch"),
+        vel: u8 => param("vel", VELOCITY_TYPE, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
+        length: Ticks => param("length", Beats, false, Some("1"), Flag("B"), "Length in beats"),
+        track: Option<String> => param("track", Text, false, None, Flag("T"), "Use this track's volume, even if muted"),
+    } => "patch audition", Session, "Play one note on a patch without changing the project", "ff patch audition warm-pad --pitch C3";
     PatchRemove { name: String => PATCH_NAME }
         => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
@@ -558,6 +566,7 @@ impl Command {
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
+            Self::PatchAudition { length, vel, .. } => check_note(None, Some(*length), Some(*vel)),
             Self::NoteSet {
                 pitch,
                 start,

@@ -23,7 +23,7 @@ tasks:
       cover the spec's engine acceptance list without a device. The registry test parses the example.
     verify: cargo test -p ff-engine --test audition
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       A second test in crates/ff-engine/tests/realtime.rs drives audition traffic (several factory patches, some

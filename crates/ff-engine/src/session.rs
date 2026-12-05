@@ -128,7 +128,7 @@ impl Session {
             .spawn(move || {
                 let mut callbacks: Vec<Callback> = Vec::new();
                 loop {
-                    session.engine.flush();
+                    session.engine.reclaim();
                     if let Some(midi) = &mut session.midi {
                         midi.poll();
                     }
@@ -258,6 +258,10 @@ impl Session {
             }
             Request::Command(command) => command,
         };
+        self.execute_command(command)
+    }
+
+    fn execute_command(&mut self, command: Command) -> Result<Value, RequestError> {
         match command {
             Command::MidiList => Ok(self.midi.as_mut().map_or_else(
                 || json!([]),
@@ -290,6 +294,17 @@ impl Session {
                     self.engine.arm(&track);
                 }
                 Ok(json!({"command":"track arm"}))
+            }
+            Command::PatchAudition {
+                patch,
+                pitch,
+                vel,
+                length,
+                track,
+            } => {
+                self.engine
+                    .audition(&patch, pitch, vel, length, track.as_deref())?;
+                Ok(json!({"command":"patch audition","patch":patch}))
             }
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));

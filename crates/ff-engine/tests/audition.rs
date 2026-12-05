@@ -25,12 +25,14 @@ fn preview(
     length: f64,
     track: Option<&str>,
 ) -> Result<(), CommandError> {
-    input.audition(
-        patch,
+    let (pitch, length) = note(length);
+    input.audition(patch, pitch, 100, length, track)
+}
+
+fn note(length: f64) -> (Pitch, Ticks) {
+    (
         Pitch::from_str("C4").expect("valid pitch"),
-        100,
         Ticks::try_from(length).expect("valid length"),
-        track,
     )
 }
 
@@ -93,7 +95,7 @@ fn a_session_audition_neither_edits_nor_publishes() {
     assert!(!session.snapshot().tracks()[0].muted());
     assert_eq!(session.status(), before);
     session.execute(Command::Undo.into()).result.unwrap();
-    assert!(session.snapshot().tracks().is_empty());
+    assert_eq!(session.snapshot().tracks(), []);
 }
 
 #[test]
