@@ -373,6 +373,8 @@ impl Project {
             | Command::Status
             | Command::Play
             | Command::Record
+            | Command::ClickOn
+            | Command::ClickOff
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }

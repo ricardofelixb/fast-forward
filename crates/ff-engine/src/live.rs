@@ -14,6 +14,7 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
+    click::Click,
     midi::{MidiRouter, Source},
     recorder::{Capture, Recorder, Take},
     transport::{Playhead, Transport},
@@ -29,6 +30,7 @@ enum Message {
     Midi(Box<Source>),
     Arm(Option<Arc<str>>),
     Record(bool, u64),
+    Click(bool),
 }
 
 #[derive(Debug)]
@@ -67,6 +69,7 @@ pub struct LiveEngine {
     midi: Option<Box<Source>>,
     held: [usize; 128],
     capture: Capture,
+    click: Click,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -83,6 +86,7 @@ pub struct EngineInput {
     dropped: Arc<AtomicU64>,
     recorder: Recorder,
     recording: bool,
+    click: bool,
 }
 
 impl LiveEngine {
@@ -102,6 +106,7 @@ impl LiveEngine {
                 midi: None,
                 held: [0; 128],
                 capture: Capture::new(capture),
+                click: Click::new(rate),
             },
             EngineInput {
                 send,
@@ -115,6 +120,7 @@ impl LiveEngine {
                 dropped: Arc::default(),
                 recorder: Recorder::new(recordings),
                 recording: false,
+                click: false,
             },
         )
     }
@@ -138,14 +144,27 @@ impl LiveEngine {
             };
             match message {
                 Message::Transport(command, sequence) => {
+                    let was_playing = self.state.transport.playing;
                     if self.state.transport.command(command) {
                         self.state.mixer.release_live();
+                        self.click.silence();
+                    }
+                    if !was_playing || !matches!(command, TransportCommand::Play) {
+                        self.click.sync(&self.state.transport);
                     }
                     self.applied = sequence;
                     self.reposition();
                 }
+                Message::Click(on) => {
+                    self.click.on = on;
+                    self.click.silence();
+                    self.click.sync(&self.state.transport);
+                }
                 Message::Record(active, sequence) => {
                     if active {
+                        if !self.state.transport.playing {
+                            self.click.sync(&self.state.transport);
+                        }
                         self.state.transport.command(TransportCommand::Play);
                         self.capture.active = true;
                     } else {
@@ -156,6 +175,8 @@ impl LiveEngine {
                 Message::Reset(mut state) => {
                     self.clear_keys();
                     mem::swap(&mut self.state, &mut *state);
+                    self.click.silence();
+                    self.click.sync(&self.state.transport);
                     self.retire(Returned::Project { _state: state });
                 }
                 Message::Midi(mut source) => {
@@ -171,6 +192,7 @@ impl LiveEngine {
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
+                    self.click.sync(&self.state.transport);
                     let clock = self.state.transport.clock;
                     self.state.mixer.retime_live(|beat| clock.frame_at(beat));
                 }
@@ -194,6 +216,7 @@ impl LiveEngine {
                 self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
             }
             self.state.mixer.process(frame);
+            self.click.mix(&self.state.transport, frame);
             self.state.transport.advance();
             self.wrap();
         }
@@ -249,6 +272,7 @@ impl LiveEngine {
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
             self.capture.wrap(end);
+            self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
             self.reposition();
         }
@@ -280,6 +304,18 @@ impl EngineInput {
             self.set_recording(true);
         }
         true
+    }
+
+    /// Enables or disables the live metronome.
+    pub fn click(&mut self, on: bool) {
+        if self.click != on {
+            self.click = on;
+            self.push(Message::Click(on));
+        }
+    }
+
+    pub(crate) const fn click_enabled(&self) -> bool {
+        self.click
     }
 
     /// Whether the current take is active.

@@ -36,7 +36,7 @@ tasks:
       render is unchanged.
     verify: cargo test -p ff-engine --test click
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       midir ports: connect at start except Midi Through, ff midi list, connect, rescan, --no-midi, release on a

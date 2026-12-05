@@ -40,6 +40,8 @@ pub struct Status {
     pub armed: Option<String>,
     /// Whether a MIDI take is active.
     pub recording: bool,
+    /// Whether the playback metronome is enabled.
+    pub click: bool,
     /// Output device, if open.
     pub audio: Option<AudioStatus>,
     /// Why no device is open, when running silently.
@@ -147,6 +149,8 @@ impl Session {
                                         | Command::Seek { .. }
                                         | Command::TrackArm { .. }
                                         | Command::Record
+                                        | Command::ClickOn
+                                        | Command::ClickOff
                                 )
                             );
                             let result = session.execute(request);
@@ -193,6 +197,7 @@ impl Session {
             transport: self.engine.status(),
             armed: self.engine.armed().map(str::to_owned),
             recording: self.engine.recording(),
+            click: self.engine.click_enabled(),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
         }
@@ -244,6 +249,10 @@ impl Session {
                     self.engine.arm(&track);
                 }
                 Ok(json!({"command":"track arm"}))
+            }
+            Command::ClickOn | Command::ClickOff => {
+                self.engine.click(matches!(command, Command::ClickOn));
+                Ok(json!({"command":command.spec().name}))
             }
             Command::Record => {
                 if self.engine.armed().is_none() {

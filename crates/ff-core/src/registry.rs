@@ -48,6 +48,8 @@ impl CommandSpec {
                 | "seek"
                 | "track arm"
                 | "record"
+                | "click on"
+                | "click off"
         )
     }
 
@@ -355,6 +357,8 @@ commands! {
     Status => "status", Query, "Show the running project's status", "ff status";
     Play => "play", Session, "Play from the current beat", "ff play";
     Record => "record", Session, "Start or end a MIDI take", "ff record";
+    ClickOn => "click on", Session, "Enable the metronome", "ff click on";
+    ClickOff => "click off", Session, "Disable the metronome", "ff click off";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -566,6 +570,8 @@ impl Command {
             | Self::Status
             | Self::Play
             | Self::Record
+            | Self::ClickOn
+            | Self::ClickOff
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }
