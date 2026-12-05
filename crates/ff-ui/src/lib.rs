@@ -9,6 +9,7 @@ mod patch_picker;
 pub mod piano_roll;
 mod prompt;
 mod theme;
+pub mod timeline;
 mod track_list;
 mod transport_bar;
 mod watch;
