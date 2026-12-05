@@ -13,7 +13,7 @@ tasks:
       dependency to [workspace.dependencies] when they first use it, since the gate rejects an unused one.
     verify: bash tools/check.sh unsafe clippy test
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-core model: Project, Track, Note with private fields and accessors; Ticks (960 per beat) that serializes
@@ -62,4 +62,4 @@ tasks:
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
