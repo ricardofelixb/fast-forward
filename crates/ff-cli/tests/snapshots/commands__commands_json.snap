@@ -16,6 +16,7 @@ exit_code: 0
       "group": "",
       "kind": "query",
       "name": "blocks",
+      "needs_app": false,
       "params": [],
       "summary": "List voice and track blocks and their parameters",
       "undoable": false
@@ -25,6 +26,7 @@ exit_code: 0
       "group": "",
       "kind": "query",
       "name": "state",
+      "needs_app": false,
       "params": [],
       "summary": "Show the project",
       "undoable": false
@@ -34,6 +36,7 @@ exit_code: 0
       "group": "",
       "kind": "query",
       "name": "commands",
+      "needs_app": false,
       "params": [],
       "summary": "List commands and their parameters",
       "undoable": false
@@ -43,15 +46,152 @@ exit_code: 0
       "group": "",
       "kind": "edit",
       "name": "batch",
+      "needs_app": false,
       "params": [],
       "summary": "Apply edits from JSON lines on stdin as one step",
       "undoable": true
+    },
+    {
+      "example": "ff undo",
+      "group": "",
+      "kind": "session",
+      "name": "undo",
+      "needs_app": true,
+      "params": [],
+      "summary": "Undo the last edit",
+      "undoable": false
+    },
+    {
+      "example": "ff redo",
+      "group": "",
+      "kind": "session",
+      "name": "redo",
+      "needs_app": true,
+      "params": [],
+      "summary": "Redo the last undone edit",
+      "undoable": false
+    },
+    {
+      "example": "ff save song.ffp",
+      "group": "",
+      "kind": "session",
+      "name": "save",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Project path; defaults to the current path",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Save the running project",
+      "undoable": false
+    },
+    {
+      "example": "ff open song.ffp --discard",
+      "group": "",
+      "kind": "session",
+      "name": "open",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Project path; defaults to the current path",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Discard unsaved edits",
+          "max": null,
+          "min": null,
+          "name": "discard",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Open a project in the running app",
+      "undoable": false
+    },
+    {
+      "example": "ff quit --force",
+      "group": "",
+      "kind": "session",
+      "name": "quit",
+      "needs_app": true,
+      "params": [
+        {
+          "default": "off",
+          "help": "Discard unsaved edits",
+          "max": null,
+          "min": null,
+          "name": "force",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Quit the running app",
+      "undoable": false
+    },
+    {
+      "example": "ff status",
+      "group": "",
+      "kind": "query",
+      "name": "status",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show the running project's status",
+      "undoable": false
+    },
+    {
+      "example": "ff serve song.ffp",
+      "group": "",
+      "kind": "session",
+      "name": "serve",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Project path; starts empty if omitted",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Start a headless live session",
+      "undoable": false
     },
     {
       "example": "ff measure --track t1",
       "group": "",
       "kind": "query",
       "name": "measure",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -106,6 +246,7 @@ exit_code: 0
       "group": "",
       "kind": "session",
       "name": "render",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -190,6 +331,7 @@ exit_code: 0
       "group": "block",
       "kind": "edit",
       "name": "block add",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -233,6 +375,7 @@ exit_code: 0
       "group": "block",
       "kind": "edit",
       "name": "block remove",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -265,6 +408,7 @@ exit_code: 0
       "group": "block",
       "kind": "edit",
       "name": "block set",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -308,6 +452,7 @@ exit_code: 0
       "group": "cable",
       "kind": "edit",
       "name": "cable add",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -362,6 +507,7 @@ exit_code: 0
       "group": "cable",
       "kind": "edit",
       "name": "cable remove",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -405,6 +551,7 @@ exit_code: 0
       "group": "loop",
       "kind": "edit",
       "name": "loop set",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -437,6 +584,7 @@ exit_code: 0
       "group": "loop",
       "kind": "edit",
       "name": "loop on",
+      "needs_app": false,
       "params": [],
       "summary": "Enable looping",
       "undoable": true
@@ -446,6 +594,7 @@ exit_code: 0
       "group": "loop",
       "kind": "edit",
       "name": "loop off",
+      "needs_app": false,
       "params": [],
       "summary": "Disable looping",
       "undoable": true
@@ -455,6 +604,7 @@ exit_code: 0
       "group": "note",
       "kind": "edit",
       "name": "note add",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -520,6 +670,7 @@ exit_code: 0
       "group": "note",
       "kind": "edit",
       "name": "note set",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -585,6 +736,7 @@ exit_code: 0
       "group": "note",
       "kind": "edit",
       "name": "note remove",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -606,6 +758,7 @@ exit_code: 0
       "group": "note",
       "kind": "edit",
       "name": "note clear",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -649,6 +802,7 @@ exit_code: 0
       "group": "note",
       "kind": "query",
       "name": "note list",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -692,6 +846,7 @@ exit_code: 0
       "group": "patch",
       "kind": "edit",
       "name": "patch new",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -724,6 +879,7 @@ exit_code: 0
       "group": "patch",
       "kind": "edit",
       "name": "patch import",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -756,6 +912,7 @@ exit_code: 0
       "group": "patch",
       "kind": "session",
       "name": "patch export",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -788,6 +945,7 @@ exit_code: 0
       "group": "patch",
       "kind": "edit",
       "name": "patch remove",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -809,6 +967,7 @@ exit_code: 0
       "group": "patch",
       "kind": "edit",
       "name": "patch rename",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -841,6 +1000,7 @@ exit_code: 0
       "group": "patch",
       "kind": "query",
       "name": "patch list",
+      "needs_app": false,
       "params": [],
       "summary": "List available patches and their tracks",
       "undoable": false
@@ -850,6 +1010,7 @@ exit_code: 0
       "group": "patch",
       "kind": "query",
       "name": "patch show",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -871,6 +1032,7 @@ exit_code: 0
       "group": "project",
       "kind": "session",
       "name": "project new",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -892,6 +1054,7 @@ exit_code: 0
       "group": "tempo",
       "kind": "edit",
       "name": "tempo set",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -913,6 +1076,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track add",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -945,6 +1109,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track patch",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -977,6 +1142,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track remove",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -998,6 +1164,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track rename",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -1030,6 +1197,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track volume",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -1062,6 +1230,7 @@ exit_code: 0
       "group": "track",
       "kind": "edit",
       "name": "track mute",
+      "needs_app": false,
       "params": [
         {
           "default": null,
@@ -1097,6 +1266,7 @@ exit_code: 0
       "group": "track",
       "kind": "query",
       "name": "track list",
+      "needs_app": false,
       "params": [],
       "summary": "List tracks",
       "undoable": false

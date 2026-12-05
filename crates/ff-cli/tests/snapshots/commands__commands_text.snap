@@ -12,6 +12,13 @@ blocks   List voice and track blocks and their parameters
 state   Show the project
 commands   List commands and their parameters
 batch   Apply edits from JSON lines on stdin as one step
+undo   Undo the last edit
+redo   Redo the last undone edit
+save [file]   Save the running project
+open [file] [--discard]   Open a project in the running app
+quit [--force]   Quit the running app
+status   Show the running project's status
+serve [file]   Start a headless live session
 measure [--track T] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 block add <patch> <kind> [--id ID]   Add a block to a patch

@@ -1,0 +1,128 @@
+//! The session owns the document and publishes coherent snapshots.
+#![forbid(unsafe_code)]
+
+use std::{path::Path, sync::mpsc};
+
+use ff_core::{Command, Project};
+use ff_engine::{Request, Session};
+use serde_json::json;
+
+fn request(name: &str, args: &[&str]) -> Request {
+    Command::parse_text(name, args)
+        .expect("test command is valid")
+        .into()
+}
+
+#[test]
+fn one_document_orders_edits_undo_and_redo() {
+    let session = Session::start(None).unwrap();
+    let other = session.clone();
+    assert_eq!(
+        session
+            .execute(request("track add", &["lead"]))
+            .result
+            .unwrap(),
+        json!({"track":"t1"})
+    );
+    let before = session.snapshot();
+    assert_eq!(
+        other
+            .execute(request("note add", &["t1", "C4", "0", "1"]))
+            .result
+            .unwrap(),
+        json!({"note":"n1"})
+    );
+    assert_eq!(before.tracks()[0].notes(), []);
+    session.execute(Command::Undo.into()).result.unwrap();
+    assert_eq!(session.snapshot().tracks()[0].notes(), []);
+    other.execute(Command::Redo.into()).result.unwrap();
+    assert_eq!(session.snapshot().tracks()[0].notes()[0].id(), "n1");
+    assert_eq!(session.status().revision, 4);
+    assert_eq!(session.status().undo_depth, 2);
+}
+
+#[test]
+fn dirty_guards_save_reopen_and_notify_only_after_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let file = path.to_str().unwrap();
+    let session = Session::start(None).unwrap();
+    let (send, changes) = mpsc::channel();
+    session.subscribe(move |status| {
+        let _sent = send.send((status.revision, status.dirty));
+    });
+    assert!(
+        session
+            .execute(request("save", &[]))
+            .result
+            .unwrap_err()
+            .message
+            .contains("path")
+    );
+    assert!(changes.try_recv().is_err());
+    session
+        .execute(request("track add", &["lead"]))
+        .result
+        .unwrap();
+    assert_eq!(changes.try_recv().unwrap(), (1, true));
+    assert!(
+        session
+            .execute(request("open", &[file]))
+            .result
+            .unwrap_err()
+            .message
+            .contains("--discard")
+    );
+    assert!(
+        session
+            .execute(request("quit", &[]))
+            .result
+            .unwrap_err()
+            .message
+            .contains("--force")
+    );
+    assert!(changes.try_recv().is_err());
+    session.execute(request("save", &[file])).result.unwrap();
+    assert_eq!(changes.try_recv().unwrap(), (1, false));
+    assert_eq!(
+        session.status().project_path.as_deref(),
+        Some(Path::new(file))
+    );
+    assert_eq!(Project::load(&path).unwrap().tracks()[0].name(), "lead");
+    session
+        .execute(request("track remove", &["t1"]))
+        .result
+        .unwrap();
+    session
+        .execute(request("open", &["--discard"]))
+        .result
+        .unwrap();
+    assert_eq!(session.snapshot().tracks()[0].name(), "lead");
+    assert_eq!(session.status().undo_depth, 0);
+    session.execute(request("open", &[file])).result.unwrap();
+    assert!(!session.status().dirty);
+}
+
+#[test]
+fn history_retains_only_the_latest_five_hundred_steps() {
+    let session = Session::start(None).unwrap();
+    for _ in 0..501 {
+        session
+            .execute(request("tempo set", &["120"]))
+            .result
+            .unwrap();
+    }
+    assert_eq!(session.status().undo_depth, 500);
+    for _ in 0..500 {
+        session.execute(Command::Undo.into()).result.unwrap();
+    }
+    assert_eq!(
+        session
+            .execute(Command::Undo.into())
+            .result
+            .unwrap_err()
+            .code,
+        "nothing_to_undo"
+    );
+    assert_eq!(session.status().redo_depth, 500);
+}

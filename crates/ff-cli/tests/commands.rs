@@ -94,6 +94,9 @@ fn command_list_and_generated_help_match_the_registry() {
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
+        if spec.needs_app() || spec.name == "serve" {
+            continue; // Covered by the live session tests.
+        }
         let temp = tempdir().unwrap();
         let dir = temp.path();
         project(dir);
@@ -102,7 +105,7 @@ fn each_registry_example_runs_against_a_fixture() {
         }
         match spec.name {
             "patch import" => {
-                run(dir, &["patch", "export", "init", "pad.json"]);
+                edit(dir, &["patch", "export", "init", "pad.json"]);
             }
             "patch remove" | "patch rename" | "block add" | "block remove" | "block set"
             | "cable add" | "cable remove" => {

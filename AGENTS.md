@@ -16,13 +16,15 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 ## Driving `ff`
 
 - Start with `ff commands --json` for the supported commands, parameters, and examples.
-- Read the project with `ff -p song.ffp state --json`. Use `track list --json` or `note list t1 --json` for a narrower view.
+- Start a live session with `ff serve [FILE]`. In another shell, use `ff state --json` to read the live project. Use `track list --json` or `note list t1 --json` for a narrower view.
+- In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
+- Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
 - Use track IDs (`t1`) and project-wide note IDs (`n1`), not names or list positions.
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
-- For many edits, send JSON lines to `ff -p song.ffp batch`. Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Batch saves once if every edit succeeds and leaves the file untouched otherwise.
+- For many edits, send JSON lines to `ff batch` live (one undo step) or `ff -p song.ffp batch` on disk (one save). Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Either every edit succeeds or none is applied.
 - Separate `ff -p` invocations don't share undo history.
 
 ### Measuring changes
 
-- Run `ff -p song.ffp measure --json` before and after an edit. Add `--track t1` to measure that track alone, even if muted.
+- Run `ff measure --json` before and after a live edit (add `-p song.ffp` to measure from disk). Add `--track t1` to measure that track alone, even if muted.
 - A lower `centroid_hz` means a darker sound. Keep `peak_dbfs` below -1 and `clipped_samples` at 0.

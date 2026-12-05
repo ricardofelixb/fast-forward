@@ -1,6 +1,11 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
-use std::{collections::BTreeSet, mem, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    mem,
+    path::Path,
+    sync::Arc,
+};
 
 use serde::Serialize;
 
@@ -86,7 +91,7 @@ impl CommandError {
 pub struct Document {
     project: Project,
     revision: u64,
-    undo: Vec<Project>,
+    undo: VecDeque<Project>,
     redo: Vec<Project>,
 }
 
@@ -96,7 +101,7 @@ impl Document {
         Self {
             project,
             revision: 0,
-            undo: Vec::new(),
+            undo: VecDeque::new(),
             redo: Vec::new(),
         }
     }
@@ -109,6 +114,11 @@ impl Document {
     /// Returns the number of successful edit, undo and redo steps since opening.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Returns the number of steps available to undo and redo, respectively.
+    pub fn history_depths(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
     }
 
     /// Validates and applies one edit, incrementing the revision on success.
@@ -173,7 +183,7 @@ impl Document {
     /// # Errors
     /// Returns `nothing_to_undo` if there is no prior edit.
     pub fn undo(&mut self) -> Result<Outcome, CommandError> {
-        let previous = self.undo.pop().ok_or_else(|| {
+        let previous = self.undo.pop_back().ok_or_else(|| {
             CommandError::new("nothing_to_undo", "nothing to undo.", "Make an edit first.")
         })?;
         self.redo.push(mem::replace(&mut self.project, previous));
@@ -189,13 +199,16 @@ impl Document {
         let next = self.redo.pop().ok_or_else(|| {
             CommandError::new("nothing_to_redo", "nothing to redo.", "Undo an edit first.")
         })?;
-        self.undo.push(mem::replace(&mut self.project, next));
+        self.undo.push_back(mem::replace(&mut self.project, next));
         self.revision += 1;
         Ok(Outcome::Changed { command: "redo" })
     }
 
     fn record_edit(&mut self, before: Project) {
-        self.undo.push(before);
+        if self.undo.len() == 500 {
+            self.undo.pop_front();
+        }
+        self.undo.push_back(before);
         self.redo.clear();
         self.revision += 1;
     }
@@ -352,6 +365,13 @@ impl Project {
             | Command::ProjectNew { .. }
             | Command::Render { .. }
             | Command::Measure { .. }
+            | Command::Undo
+            | Command::Redo
+            | Command::Save { .. }
+            | Command::Open { .. }
+            | Command::Quit { .. }
+            | Command::Status
+            | Command::Serve { .. }
             | Command::Batch => {
                 return Err(CommandError::new(
                     "not_an_edit",

@@ -131,6 +131,7 @@ dependencies = [
  "clap",
  "ff-core",
  "ff-dsp",
+ "ff-engine",
  "hound",
  "insta-cmd",
  "serde",
@@ -157,6 +158,20 @@ dependencies = [
  "realfft",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ff-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ff-core",
+ "ff-dsp",
+ "hound",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

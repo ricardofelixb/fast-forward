@@ -17,6 +17,13 @@ Commands:
   state     Show the project
   commands  List commands and their parameters
   batch     Apply edits from JSON lines on stdin as one step
+  undo      Undo the last edit
+  redo      Redo the last undone edit
+  save      Save the running project
+  open      Open a project in the running app
+  quit      Quit the running app
+  status    Show the running project's status
+  serve     Start a headless live session
   measure   Measure levels and brightness
   render    Render a stereo WAV
   block     block commands

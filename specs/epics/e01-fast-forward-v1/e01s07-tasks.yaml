@@ -13,7 +13,7 @@ tasks:
       handle, the unsaved-changes guards, save and reopen, and the subscribe callback.
     verify: cargo test -p ff-engine --test session
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Socket server: path and permissions, line protocol, batch request, single-instance check, stale socket
@@ -22,7 +22,7 @@ tasks:
       including 200 edits from four concurrent clients.
     verify: cargo test -p ff-engine --test ipc
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-cli routing: ff serve, the socket client, the not-running hint, the -p conflict check, absolute file
@@ -31,11 +31,11 @@ tasks:
       for its listening line, and cover every acceptance line of the spec.
     verify: cargo test -p ff-cli --test live_session
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Update AGENTS.md and README.md with live use (ff serve, undo, redo, save, status). All earlier end-to-end
       tests still pass and the whole gate passes.
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

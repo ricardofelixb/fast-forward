@@ -1,0 +1,234 @@
+//! Drive a real session from independent CLI processes.
+#![forbid(unsafe_code)]
+
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{Child, Command, Output, Stdio},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+
+use serde_json::Value;
+
+fn ff(root: &Path, cwd: &str, args: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ff"));
+    cmd.current_dir(root.join(cwd))
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .args(args);
+    cmd
+}
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    ff(root, "client", args).output().expect("ff starts")
+}
+
+fn ok(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn json_ok(output: Output) -> Value {
+    serde_json::from_slice(&ok(output)).expect("ff writes JSON")
+}
+
+fn fails(output: Output, message: &str) {
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("ff writes UTF-8 errors");
+    assert!(
+        stderr.contains(message),
+        "expected {message:?}, got {stderr:?}"
+    );
+}
+
+fn dirs() -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("temp directory");
+    for dir in ["run", "server", "client"] {
+        fs::create_dir(root.path().join(dir)).expect("test subdirectory");
+    }
+    root
+}
+
+struct Live(Child);
+
+impl Live {
+    fn start(root: &Path) -> Self {
+        let mut live = Self(
+            ff(root, "server", &["serve"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("serve starts"),
+        );
+        let stdout = live.0.stdout.take().expect("serve pipes readiness");
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let _sent = send.send(BufReader::new(stdout).lines().next());
+        });
+        let listening = receive
+            .recv_timeout(Duration::from_secs(5))
+            .expect("serve announces readiness")
+            .expect("serve produced a line")
+            .expect("read serve readiness");
+        assert_eq!(
+            listening,
+            format!(
+                "listening {}",
+                root.join("run/fast-forward/ff.sock").display()
+            )
+        );
+        live
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
+
+#[test]
+fn history_and_caller_paths_work_while_serving() {
+    let tmp = dirs();
+    let root = tmp.path();
+    fails(
+        run(root, &["state"]),
+        "Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.",
+    );
+    let commands = json_ok(run(root, &["commands", "--json"]));
+    let specs = commands["commands"].as_array().unwrap();
+    assert!(
+        specs
+            .iter()
+            .any(|spec| spec["name"] == "undo" && spec["needs_app"] == true)
+    );
+    let mut live = Live::start(root);
+    fails(run(root, &["save"]), "Pass a path");
+    ok(run(root, &["track", "add", "lead"]));
+    let note = json_ok(run(root, &["note", "add", "t1", "C4", "0", "1", "--json"]));
+    let state = || json_ok(run(root, &["state", "--json"]));
+    let status = || json_ok(run(root, &["status", "--json"]));
+    assert_eq!(state()["tracks"][0]["notes"][0]["id"], note["note"]);
+    ok(run(root, &["undo"]));
+    assert_eq!(state()["tracks"][0]["notes"], serde_json::json!([]));
+    ok(run(root, &["redo"]));
+    assert_eq!(state()["tracks"][0]["notes"][0]["id"], note["note"]);
+    ok(run(root, &["undo"]));
+    ok(run(root, &["undo"]));
+    fails(run(root, &["undo"]), "nothing to undo");
+    ok(run(root, &["redo"]));
+    ok(run(root, &["redo"]));
+    let mut batch = ff(root, "client", &["batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = batch.stdin.take().unwrap();
+    for beat in 1..=10 {
+        writeln!(
+            input,
+            r#"{{"cmd":"note add","args":{{"track":"t1","pitch":"E4","start":{beat},"length":1}}}}"#
+        )
+        .unwrap();
+    }
+    drop(input);
+    assert_eq!(json_ok(batch.wait_with_output().unwrap())["applied"], 10);
+    assert_eq!(state()["tracks"][0]["notes"].as_array().unwrap().len(), 11);
+    ok(run(root, &["undo"]));
+    assert_eq!(state()["tracks"][0]["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(status()["dirty"], true);
+    fails(run(root, &["quit"]), "--force");
+    fails(run(root, &["open", "song.ffp"]), "--discard");
+    ok(run(root, &["save", "song.ffp"]));
+    assert_eq!(status()["dirty"], false);
+    assert_eq!(
+        status()["project_path"],
+        root.join("client/song.ffp").to_str().unwrap()
+    );
+    let saved = json_ok(run(root, &["-p", "song.ffp", "state", "--json"]));
+    assert_eq!(saved["tracks"], state()["tracks"]);
+    fails(
+        run(root, &["-p", "song.ffp", "track", "add", "x"]),
+        "song.ffp is open in the running app. Drop -p to edit it live.",
+    );
+    ok(run(root, &["project", "new", "other.ffp"]));
+    ok(run(root, &["-p", "other.ffp", "track", "add", "x"]));
+    for args in [
+        &["track", "list"][..],
+        &["note", "list", "t1"],
+        &["measure", "--json"],
+        &["measure"],
+        &["patch", "list", "--json"],
+        &["patch", "show", "init", "--json"],
+        &["state"],
+    ] {
+        let mut headless = vec!["-p", "song.ffp"];
+        headless.extend_from_slice(args);
+        assert_eq!(ok(run(root, &headless)), ok(run(root, args)));
+    }
+    assert_eq!(
+        json_ok(run(root, &["render", "out.wav", "--json"]))["file"],
+        "out.wav"
+    );
+    assert_eq!(
+        &fs::read(root.join("client/out.wav")).unwrap()[..4],
+        b"RIFF"
+    );
+    ok(run(root, &["patch", "export", "init", "init.json"]));
+    assert!(root.join("client/init.json").is_file());
+    ok(run(root, &["patch", "import", "init.json", "--as", "warm"]));
+    ok(run(root, &["open", "other.ffp", "--discard"]));
+    assert_eq!(state()["tracks"][0]["name"], "x");
+    ok(run(root, &["track", "add", "y"]));
+    ok(run(root, &["quit", "--force"]));
+    assert!(live.0.wait().unwrap().success());
+    assert!(!root.join("run/fast-forward/ff.sock").exists());
+}
+
+#[test]
+fn singleton_private_socket_recovers_after_sigkill() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let mut live = Live::start(root);
+    let directory = root.join("run/fast-forward");
+    let socket = directory.join("ff.sock");
+    for (path, mode) in [(&directory, 0o700), (&socket, 0o600)] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+    fails(
+        run(root, &["serve"]),
+        &format!("Fast Forward is already running (pid {}).", live.0.id()),
+    );
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+    fails(run(root, &["status"]), "with mode 0700");
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    live.0.kill().unwrap();
+    live.0.wait().unwrap();
+    assert!(socket.exists());
+    let mut restarted = Live::start(root);
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..50 {
+                    ok(run(root, &["track", "add", "lead"]));
+                }
+            });
+        }
+    });
+    assert_eq!(json_ok(run(root, &["status", "--json"]))["revision"], 200);
+    ok(run(root, &["save", "concurrent.ffp"]));
+    ok(run(root, &["quit"]));
+    assert!(restarted.0.wait().unwrap().success());
+    let state = json_ok(run(root, &["-p", "concurrent.ffp", "state", "--json"]));
+    assert_eq!(state["tracks"].as_array().unwrap().len(), 200);
+}

@@ -99,7 +99,9 @@ fn a_project_round_trips_through_the_cli_and_renders_a_wav() {
 fn editing_errors_leave_the_project_unchanged() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
-    assert_cmd_snapshot!("no_project", ff(dir, &["state"]));
+    let mut no_project = ff(dir, &["state"]);
+    no_project.env("XDG_RUNTIME_DIR", ".");
+    assert_cmd_snapshot!("no_project", no_project);
     successful(dir, &["project", "new", "song.ffp"]);
     successful(dir, &["-p", "song.ffp", "track", "add", "lead"]);
     let path = dir.join("song.ffp");

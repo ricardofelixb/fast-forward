@@ -4,7 +4,7 @@ use anyhow::{Result, bail, ensure};
 use ff_core::{Project, Ticks, write_atomic};
 use ff_dsp::Render;
 use hound::{SampleFormat, WavSpec, WavWriter};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const CHANNELS: usize = 2;
 
@@ -16,17 +16,24 @@ pub(crate) struct Options {
     pub(crate) bits: String,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Report {
-    pub(crate) file: String,
-    pub(crate) duration_s: f64,
-    pub(crate) rate: u32,
-    pub(crate) bits: String,
-    pub(crate) peak_dbfs: Option<f32>,
-    pub(crate) clipped_samples: usize,
+/// The file and peak levels written by a render command.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct WavReport {
+    /// Output filename.
+    pub file: String,
+    /// Audio duration in seconds.
+    pub duration_s: f64,
+    /// Sample rate in Hz.
+    pub rate: u32,
+    /// Sample encoding (`16`, `24` or `32f`).
+    pub bits: String,
+    /// Peak level, or none for silence.
+    pub peak_dbfs: Option<f32>,
+    /// Number of samples that exceeded the PCM range.
+    pub clipped_samples: usize,
 }
 
-pub(crate) fn render(project: &Project, path: &Path, opts: Options) -> Result<Report> {
+pub(crate) fn render(project: &Project, path: &Path, opts: Options) -> Result<WavReport> {
     let (sample_format, bits_per_sample) = match opts.bits.as_str() {
         "16" => (SampleFormat::Int, 16),
         "24" => (SampleFormat::Int, 24),
@@ -48,7 +55,7 @@ pub(crate) fn render(project: &Project, path: &Path, opts: Options) -> Result<Re
     );
     let (frames, peak, clipped_samples) =
         write_atomic(path, true, |file| write_samples(file, &mut render, spec))?;
-    Ok(Report {
+    Ok(WavReport {
         file: path.display().to_string(),
         duration_s: frames as f64 / f64::from(opts.rate),
         rate: opts.rate,

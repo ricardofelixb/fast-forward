@@ -33,6 +33,14 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
+    /// Whether this command is only available in a running session.
+    pub fn needs_app(&self) -> bool {
+        matches!(
+            self.name,
+            "undo" | "redo" | "save" | "open" | "quit" | "status"
+        )
+    }
+
     /// Returns the group and leaf name. Ungrouped commands have an empty group.
     pub fn parts(&self) -> (&'static str, &'static str) {
         self.name.split_once(' ').unwrap_or(("", self.name))
@@ -63,6 +71,8 @@ pub enum Argument {
     Positional,
     /// A named flag, with a metavar for its value.
     Flag(&'static str),
+    /// A named switch that takes no value on the command line.
+    Switch,
     /// All remaining positional values; an array on the wire.
     Rest,
 }
@@ -320,6 +330,19 @@ commands! {
     State => "state", Query, "Show the project", "ff state";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
+    Undo => "undo", Session, "Undo the last edit", "ff undo";
+    Redo => "redo", Session, "Redo the last undone edit", "ff redo";
+    Save { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path") }
+        => "save", Session, "Save the running project", "ff save song.ffp";
+    Open {
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path"),
+        discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
+    } => "open", Session, "Open a project in the running app", "ff open song.ffp --discard";
+    Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
+        => "quit", Session, "Quit the running app", "ff quit --force";
+    Status => "status", Query, "Show the running project's status", "ff status";
+    Serve { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted") }
+        => "serve", Session, "Start a headless live session", "ff serve song.ffp";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
     Measure {
@@ -394,15 +417,21 @@ impl Command {
                 let param = spec
                     .params
                     .iter()
-                    .find(|p| p.name == key && matches!(p.argument, Flag(_)))
+                    .find(|p| p.name == key && matches!(p.argument, Flag(_) | Argument::Switch))
                     .ok_or_else(|| spec.arg_error(&format!("unknown flag --{key}")))?;
-                let value = inline
-                    .or_else(|| tokens.next())
-                    .ok_or_else(|| spec.arg_error(&format!("missing value for --{key}")))?;
-                if values
-                    .insert(param.name.into(), Value::from(value))
-                    .is_some()
-                {
+                let value = if param.argument == Argument::Switch {
+                    if inline.is_some() {
+                        return Err(spec.arg_error(&format!("--{key} takes no value")));
+                    }
+                    Value::Bool(true)
+                } else {
+                    Value::from(
+                        inline
+                            .or_else(|| tokens.next())
+                            .ok_or_else(|| spec.arg_error(&format!("missing value for --{key}")))?,
+                    )
+                };
+                if values.insert(param.name.into(), value).is_some() {
                     return Err(spec.arg_error(&format!("duplicate flag --{key}")));
                 }
             } else if let Some(param) = positionals.next() {
@@ -504,6 +533,13 @@ impl Command {
             | Self::State
             | Self::Commands
             | Self::Batch
+            | Self::Undo
+            | Self::Redo
+            | Self::Save { .. }
+            | Self::Open { .. }
+            | Self::Quit { .. }
+            | Self::Status
+            | Self::Serve { .. }
             | Self::ProjectNew { .. } => Ok(()),
         }
     }
