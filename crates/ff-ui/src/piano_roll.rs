@@ -18,7 +18,6 @@ pub mod view;
 
 #[derive(Debug, Default)]
 pub(crate) struct Roll {
-    pub(crate) focused: bool,
     editors: BTreeMap<String, Editor>,
     active: Option<String>,
 }
@@ -79,6 +78,7 @@ impl Roll {
         status: &Status,
         palette: &Palette,
         enabled: bool,
+        focused: &mut bool,
     ) -> EditResult {
         let sense = if enabled {
             Sense::CLICK | Sense::DRAG
@@ -93,8 +93,8 @@ impl Roll {
             }
             self.active = id.map(str::to_owned);
         }
-        if enabled && (response.clicked() || response.drag_started()) && !self.focused {
-            self.focused = true;
+        if enabled && (response.clicked() || response.drag_started()) && !*focused {
+            *focused = true;
             ui.ctx().request_repaint();
         }
         let mut edit = Ok(None);
@@ -133,7 +133,7 @@ impl Roll {
             }
             paint::draw(ui, grid, editor, track.notes(), status, palette);
         }
-        if self.focused {
+        if *focused {
             outline(ui, rect, palette);
         }
         edit

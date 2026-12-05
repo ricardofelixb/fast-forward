@@ -12,6 +12,7 @@ pub(crate) enum Action {
     Rename,
     Save,
     Help,
+    PatchPanel,
     Escape,
     Quit,
 }
@@ -133,6 +134,12 @@ const KEYS: &[Binding] = &[
         Action::Help,
     ),
     Binding(
+        &[Key::I],
+        Modifiers::NONE,
+        "I         Show / hide patch panel",
+        Action::PatchPanel,
+    ),
+    Binding(
         &[Key::Escape],
         Modifiers::NONE,
         "Esc       Close prompt or overlay",
@@ -152,13 +159,13 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Rename => ["track rename", ""],
             Action::Save => ["save", ""],
             Action::Quit => ["quit", ""],
-            Action::Help | Action::Escape => ["", ""],
+            Action::Help | Action::PatchPanel | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
 }
 
 pub(crate) fn help() -> String {
-    const ROLL: &str = "\n\nTab            Focus track list / piano roll\n\nPiano roll\nArrows         Move cell cursor\nPage Up/Down   Move cursor an octave\nEnter          Add or select note\nShift+Arrows   Move selected notes\nAlt+Left/Right Shorten / lengthen notes\n, / .          Lower / raise velocity by 10\nDelete / Backspace  Remove selected notes\nCtrl+A / Esc   Select all / clear or cancel drag\n[ / ]          Finer / coarser grid\nCtrl+= / -     Zoom time\nP              Seek to cursor\nShift+L        Set loop from selection";
+    const ROLL: &str = "\n\nTab            Focus next visible panel\n\nPiano roll\nArrows         Move cell cursor\nPage Up/Down   Move cursor an octave\nEnter          Add or select note\nShift+Arrows   Move selected notes\nAlt+Left/Right Shorten / lengthen notes\n, / .          Lower / raise velocity by 10\nDelete / Backspace  Remove selected notes\nCtrl+A / Esc   Select all / clear or cancel drag\n[ / ]          Finer / coarser grid\nCtrl+= / -     Zoom time\nP              Seek to cursor\nShift+L        Set loop from selection";
     let mut text = KEYS.iter().map(|b| b.2).collect::<Vec<_>>().join("\n");
     text.push_str(ROLL);
     text

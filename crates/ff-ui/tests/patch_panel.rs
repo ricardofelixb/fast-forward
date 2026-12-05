@@ -22,8 +22,8 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     let mut ui = frame(&handle);
     assert!(ui.query_by_label("CABLES").is_none());
     press(&mut ui, Key::I);
+    ui.get_by_label("pad");
     for label in [
-        "pad",
         "osc1 osc",
         "wave: saw",
         "octave: 0 octaves",
