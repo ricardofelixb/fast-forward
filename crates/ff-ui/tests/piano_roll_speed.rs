@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use ff_core::Command;
 use ff_engine::Request;
-use roll::{frame, notes_painted, session};
+use roll::{focus_roll, frame, notes_painted, session};
 
 #[test]
 fn dense_track_frame_takes_under_four_milliseconds() {
@@ -26,7 +26,7 @@ fn dense_track_frame_takes_under_four_milliseconds() {
         .collect();
     handle.execute(Request::Batch(commands)).result.unwrap();
     let mut harness = frame(&handle);
-    harness.step();
+    focus_roll(&mut harness);
     assert_eq!(handle.snapshot().tracks()[0].notes().len(), 5000);
     assert!((1..5000).contains(&notes_painted(&harness).count()));
     // The median excludes context switches on a shared machine.

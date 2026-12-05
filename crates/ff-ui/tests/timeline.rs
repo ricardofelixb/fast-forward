@@ -1,0 +1,184 @@
+//! Arrangement layout and live session updates in the window.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/roll.rs"]
+#[expect(
+    dead_code,
+    reason = "these tests use the window fixture, not the piano roll's notes"
+)]
+mod roll;
+
+use egui::{Color32, CornerRadius, Key, Rect, Shape};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_ui::{App, Palette};
+use roll::{execute, frame, session};
+
+fn outlined_pane(ui: &Harness<'_, Option<App>>) -> Rect {
+    ui.output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Color32::TRANSPARENT
+                    && rect.stroke.color == Palette::default().accent() =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("the focused pane has an accent outline")
+}
+
+fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
+    ui.key_press(key);
+    ui.step();
+}
+
+#[test]
+fn tab_visits_the_arrangement_then_the_roll_and_global_keys_still_work() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let mut ui = frame(&handle);
+    let tracks = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    let timeline = outlined_pane(&ui);
+    assert!((timeline.left() - tracks.right()).abs() < 1.0);
+    assert!((timeline.top() - tracks.top()).abs() < 1.0);
+    assert!((timeline.bottom() - tracks.bottom()).abs() < 1.0);
+
+    press(&mut ui, Key::ArrowDown);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    press(&mut ui, Key::M);
+    assert!(handle.snapshot().tracks()[1].muted());
+
+    press(&mut ui, Key::Tab);
+    let roll = outlined_pane(&ui);
+    assert!(roll.top() >= timeline.bottom());
+    assert!(roll.left() < timeline.left());
+    press(&mut ui, Key::Tab);
+    assert_eq!(outlined_pane(&ui), tracks);
+}
+
+#[test]
+fn clicking_a_track_arms_it_and_focuses_the_track_list() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let mut ui = frame(&handle);
+    let tracks = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    ui.get_by_label_contains("t2 ").click();
+    ui.run_steps(2);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert_eq!(outlined_pane(&ui), tracks);
+}
+
+#[test]
+fn the_track_window_follows_the_selection_beyond_eight_rows() {
+    let handle = session();
+    for _ in 1..10 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t10", "4", "4"]);
+    let mut ui = frame(&handle);
+    assert_eq!(ui.query_all_by_label_contains("t9 ").count(), 0);
+    for _ in 1..10 {
+        press(&mut ui, Key::ArrowDown);
+    }
+    assert_eq!(handle.status().armed.as_deref(), Some("t10"));
+    let row = ui.get_by_label_contains("t10 ").rect();
+    let tracks = outlined_pane(&ui);
+    assert!(
+        tracks.expand(0.5).contains_rect(row),
+        "row {row:?} outside {tracks:?}"
+    );
+    assert_eq!(ui.query_all_by_label_contains("t1 ").count(), 0);
+    let blocks = first_passes(&ui);
+    assert_eq!(blocks.len(), 1);
+    assert!(row.y_range().contains(blocks[0].center().y));
+}
+
+fn first_passes(ui: &Harness<'_, Option<App>>) -> Vec<Rect> {
+    ui.output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Palette::default().accent() && rect.stroke.is_empty() =>
+            {
+                assert_eq!(rect.corner_radius, CornerRadius::ZERO);
+                assert!(clipped.clip_rect.expand(0.5).contains_rect(rect.rect));
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn clip_blocks_align_with_their_tracks_and_follow_external_adds_and_moves() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t1", "16", "4"]);
+    execute(&handle, "clip add", &["t2", "4", "4"]);
+    execute(&handle, "clip add", &["t2", "4000", "4"]);
+    let mut ui = frame(&handle);
+    let original = first_passes(&ui);
+    assert_eq!(original.len(), 3);
+    for (block, label) in original.iter().zip(["t1 ", "t1 ", "t2 "]) {
+        let row = ui.get_by_label_contains(label).rect();
+        assert!(row.y_range().contains(block.center().y));
+    }
+    let other = handle.clone();
+    execute(&other, "clip add", &["t2", "12", "4"]);
+    ui.step();
+    let added = first_passes(&ui);
+    assert_eq!(added.len(), 4);
+    assert!(original.iter().all(|block| added.contains(block)));
+
+    execute(&other, "clip move", &["c1", "8"]);
+    ui.step();
+    let moved = first_passes(&ui);
+    assert_eq!(moved.len(), 4);
+    assert!(!moved.contains(&original[0]));
+    let expected = original[0].translate(egui::vec2(original[0].width(), 0.0));
+    assert!((moved[0].left() - expected.left()).abs() < 0.01);
+    assert_eq!(moved[1..], added[1..]);
+}
+
+#[test]
+fn external_loop_edits_paint_four_contiguous_passes_with_dimmer_repeats() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "4", "8"]);
+    let mut ui = frame(&handle);
+    let first = first_passes(&ui)[0];
+    execute(&handle.clone(), "clip loop", &["c1", "4"]);
+    ui.step();
+    let passes: Vec<_> = ui
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if (rect.rect.top() - first.top()).abs() < 0.01
+                    && (rect.rect.height() - first.height()).abs() < 0.01
+                    && (rect.rect.width() - first.width()).abs() < 0.01 =>
+            {
+                Some(rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(passes.len(), 4);
+    assert_eq!(passes[0].rect, first);
+    assert!((passes[3].rect.right() - first.left() - 4.0 * first.width()).abs() < 0.01);
+    for pair in passes.windows(2) {
+        assert!((pair[0].rect.right() - pair[1].rect.left()).abs() < 0.01);
+    }
+    assert!(passes[1..].iter().all(|pass| pass.fill != passes[0].fill));
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "c1 ×4")
+    }));
+}

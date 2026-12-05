@@ -12,7 +12,7 @@ tasks:
       crates/ff-ui/tests/timeline_view.rs proves the numbers in the spec.
     verify: cargo test -p ff-ui --test timeline_view
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Layout in crates/ff-ui/src/app.rs: a top pane with the track list (header row, row scroll that keeps
@@ -22,7 +22,7 @@ tasks:
       under timeline focus, the track row click and the ten-track case; shell and the piano roll tests pass.
     verify: cargo test -p ff-ui
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       crates/ff-ui/src/timeline/paint.rs: ruler, lanes, clips with repeats and labels, loop band, playhead,
@@ -30,7 +30,7 @@ tasks:
       lines, the looped clip, and clips added and moved by a second handle.
     verify: cargo test -p ff-ui --test timeline
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       crates/ff-ui/tests/timeline_speed.rs: 32 tracks of 64 clips, median of nine frames under 4 ms.
@@ -38,4 +38,4 @@ tasks:
       by hand. The whole gate passes.
     verify: cargo test -p ff-ui --release --test timeline_speed && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

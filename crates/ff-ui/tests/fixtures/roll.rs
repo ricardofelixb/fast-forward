@@ -1,4 +1,4 @@
-use egui::{Rect, Shape, vec2};
+use egui::{Key, Rect, Shape, vec2};
 use egui_kittest::Harness;
 use ff_core::Command;
 use ff_engine::{Session, SessionHandle, audio::AudioOptions};
@@ -41,6 +41,13 @@ pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
             },
             None,
         )
+}
+
+pub(super) fn focus_roll(harness: &mut Harness<'_, Option<App>>) {
+    for _ in 0..2 {
+        harness.key_press(Key::Tab);
+        harness.step();
+    }
 }
 
 pub(super) fn notes_painted<'a>(

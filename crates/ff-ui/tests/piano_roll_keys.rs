@@ -7,14 +7,14 @@ mod roll;
 use egui::{Context, Event, Key, Modifiers, RawInput};
 use egui_kittest::kittest::Queryable;
 use ff_ui::{App, UiOptions};
-use roll::{execute, frame, notes_painted, session};
+use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
 fn add_move_resize_change_velocity_and_delete_are_separate_undo_steps() {
     let handle = session();
     let mut ui = frame(&handle);
     let base = handle.status().undo_depth;
-    ui.key_press(Key::Tab);
+    focus_roll(&mut ui);
     ui.key_press(Key::Enter);
     ui.step();
     let snapshot = handle.snapshot();
@@ -68,7 +68,7 @@ fn group_moves_are_atomic_and_removed_ids_leave_the_selection() {
         );
     }
     let mut ui = frame(&handle);
-    ui.key_press(Key::Tab);
+    focus_roll(&mut ui);
     ui.key_press_modifiers(Modifiers::CTRL, Key::A);
     ui.step();
     let base = handle.status();
@@ -117,7 +117,7 @@ fn group_moves_are_atomic_and_removed_ids_leave_the_selection() {
 fn cursor_shortcuts_seek_set_loop_and_reuse_the_last_length() {
     let handle = session();
     let mut ui = frame(&handle);
-    ui.key_press(Key::Tab);
+    focus_roll(&mut ui);
     ui.key_press(Key::PageUp);
     ui.key_press(Key::CloseBracket);
     ui.key_press(Key::CloseBracket);
@@ -185,6 +185,7 @@ fn each_roll_key_in_one_frame_uses_the_previous_keys_result() {
         output.drop_without_applying_deltas();
     };
     run(&[]);
+    run(&[Key::Tab]);
     run(&[Key::Tab]);
     let depth = handle.status().undo_depth;
     run(&[Key::Enter, Key::Enter, Key::ArrowRight, Key::Enter]);
