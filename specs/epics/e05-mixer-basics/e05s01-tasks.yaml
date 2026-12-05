@@ -38,7 +38,7 @@ tasks:
       test gains a pan and a solo change during playback and still counts zero allocations.
     verify: cargo test -p ff-engine --test live_mixer && cargo test -p ff-engine --test realtime --test live_edits
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       track list rows add pan, soloed, audible in crates/ff-engine/src/query.rs; text output and the Panned,

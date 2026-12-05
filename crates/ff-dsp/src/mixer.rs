@@ -511,13 +511,27 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
             previous: previous.clone(),
         }));
     }
+    // A solo can change the gain of tracks that were not edited. This also
+    // covers removing the last soloed track in a layout change.
+    let strip_changed = before.any_soloed() != after.any_soloed()
+        || after.tracks().iter().zip(&previous).any(|(track, old)| {
+            old.is_some_and(|i| {
+                let old = &before.tracks()[i];
+                track.muted() != old.muted()
+                    || track.soloed() != old.soloed()
+                    || track.volume_db().to_bits() != old.volume_db().to_bits()
+                    || track.pan().to_bits() != old.pan().to_bits()
+            })
+        });
     for (index, (track, old)) in after.tracks().iter().zip(previous).enumerate() {
         let Some(old) = old.map(|i| &before.tracks()[i]) else {
             continue;
         };
-        if track.muted() != old.muted() || track.volume_db().to_bits() != old.volume_db().to_bits()
-        {
-            send(Change::Gain(index, strip_gains(after, track, false)));
+        if strip_changed {
+            let gain = strip_gains(after, track, false);
+            if gain.map(f32::to_bits) != strip_gains(before, old, false).map(f32::to_bits) {
+                send(Change::Gain(index, gain));
+            }
         }
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
