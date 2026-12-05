@@ -159,8 +159,8 @@ fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
             track.clips().iter().map(|clip| {
                 json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
-                    "length": clip.length().beats(), "end": clip.end().beats(),
-                    "notes": clip.notes().len(),
+                    "length": clip.length().beats(), "loops": clip.loops(),
+                    "end": clip.end().beats(), "notes": clip.notes().len(),
                 })
             })
         })

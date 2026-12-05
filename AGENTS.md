@@ -21,6 +21,7 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
 - Use track IDs (`t1`) and project-wide clip (`c1`) and note (`n1`) IDs, not names or list positions.
+- Use `ff clip loop c1 4` to play a clip four times. A repeat is heard but is not a stored note. A note added in a repeat lands at the same position in the first pass.
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
 - For many edits, send JSON lines to `ff batch` live (one undo step) or `ff -p song.ffp batch` on disk (one save). Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Either every edit succeeds or none is applied.
 - Separate `ff -p` invocations don't share undo history.

@@ -307,6 +307,7 @@ fn list_clips(data: Value) -> Result<()> {
         track: String,
         start: f64,
         length: f64,
+        loops: u32,
         notes: usize,
     }
     let clips: Vec<ClipRow> = serde_json::from_value(data)?;
@@ -318,6 +319,7 @@ fn list_clips(data: Value) -> Result<()> {
                 clip.track,
                 clip.start.to_string(),
                 clip.length.to_string(),
+                format!("x{}", clip.loops),
                 format!("{} notes", clip.notes),
             ]
         }),
