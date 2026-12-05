@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, Response};
-use ff_core::{Command, Ticks, Track, ValueError};
+use ff_core::{CLIP_LOOPS, Command, Ticks, Track, ValueError};
 
 use super::{
     Timeline,
@@ -19,6 +19,9 @@ pub(crate) enum Shortcut {
     MoveClip(i8),
     MoveClipTrack(i8),
     Copy,
+    Resize(i8),
+    Repeat(i8),
+    SongLoop,
 }
 
 pub(crate) enum KeyAction {
@@ -58,6 +61,8 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
                 Key::Enter if !repeat => Some(Shortcut::Enter),
                 Key::Delete | Key::Backspace => Some(Shortcut::Remove),
                 Key::D if !repeat => Some(Shortcut::Copy),
+                Key::Comma if !repeat => Some(Shortcut::Repeat(-1)),
+                Key::Period if !repeat => Some(Shortcut::Repeat(1)),
                 _ => None,
             }
         } else if !repeat && modifiers.matches_exact(Modifiers::SHIFT) {
@@ -66,6 +71,13 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
                 Key::ArrowRight => Some(Shortcut::MoveClip(1)),
                 Key::ArrowUp => Some(Shortcut::MoveClipTrack(-1)),
                 Key::ArrowDown => Some(Shortcut::MoveClipTrack(1)),
+                Key::L => Some(Shortcut::SongLoop),
+                _ => None,
+            }
+        } else if !repeat && modifiers.matches_exact(Modifiers::ALT) {
+            match key {
+                Key::ArrowLeft => Some(Shortcut::Resize(-1)),
+                Key::ArrowRight => Some(Shortcut::Resize(1)),
                 _ => None,
             }
         } else if modifiers.matches_exact(Modifiers::CTRL) {
@@ -176,6 +188,26 @@ impl Timeline {
                     AfterCommand::FollowBar(bar),
                 )
             }
+            Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
+                KeyAction::run(Command::ClipLength {
+                    clip: clip.id().to_owned(),
+                    length: offset(clip.length(), step)?,
+                })
+            }
+            Shortcut::Repeat(step) => {
+                let count = clip.loops().saturating_add_signed(i32::from(step));
+                if !CLIP_LOOPS.contains(&count) {
+                    return Ok(None);
+                }
+                KeyAction::run(Command::ClipLoop {
+                    clip: clip.id().to_owned(),
+                    count,
+                })
+            }
+            Shortcut::SongLoop => KeyAction::run(Command::LoopSet {
+                start: clip.start(),
+                end: clip.end(),
+            }),
             _ => return Ok(None),
         };
         Ok(Some(action))

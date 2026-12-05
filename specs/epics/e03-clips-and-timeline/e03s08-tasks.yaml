@@ -28,7 +28,7 @@ tasks:
       limits. Tests prove each row of the spec's table and the clip_too_short refusal.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 4
     description: >
       Rows in the key tables of crates/ff-ui/src/keys.rs so the help overlay and shortcut_commands() list
