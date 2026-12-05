@@ -31,7 +31,7 @@ tasks:
       nothing. The existing test passes unchanged.
     verify: cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       The CLI: `Playing <patch>.` in output.rs, the live end-to-end test in crates/ff-cli/tests/audition.rs

@@ -491,7 +491,8 @@ impl EngineInput {
         true
     }
 
-    pub(crate) fn reset(&mut self, project: &Project) {
+    /// Replaces the live project and clears any audition.
+    pub fn reset(&mut self, project: &Project) {
         self.audition_waiting = None;
         self.finish_recording();
         self.push(Message::Reset(Box::new(State::new(project, self.rate))));
