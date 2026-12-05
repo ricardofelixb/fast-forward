@@ -74,13 +74,6 @@ impl Timeline {
         clip_at(track, anchor.start.beats()).filter(|clip| clip.id() == anchor.id)
     }
 
-    pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {
-        Selection {
-            lane,
-            clip: self.chosen_clip(track),
-        }
-    }
-
     pub(crate) fn header(&self, chosen: Option<&Clip>) -> String {
         let bar = self.bar;
         match chosen {

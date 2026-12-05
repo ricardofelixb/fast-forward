@@ -7,7 +7,7 @@ use std::{
 use anyhow::Result;
 use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Sense, Theme, Ui, ViewportBuilder, ViewportCommand,
+    Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track};
 use ff_engine::{Request, SessionHandle, Status};
@@ -22,7 +22,7 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
-    timeline::{self, Timeline},
+    timeline::{self, Selection, Timeline},
     track_list, transport_bar,
 };
 
@@ -84,7 +84,9 @@ pub struct App {
     roll: Roll,
     drawer: Drawer,
     timeline: Timeline,
-    first_track: usize,
+    track_offset: f64,
+    arrangement_size: (Vec2, usize),
+    last_armed: Option<String>,
     focus: Focus,
     patch_panel: PatchPanel,
     patch_picker: Option<PatchPicker>,
@@ -111,7 +113,9 @@ impl App {
             roll: Roll::default(),
             drawer: Drawer::default(),
             timeline: Timeline::default(),
-            first_track: 0,
+            track_offset: 0.0,
+            arrangement_size: (Vec2::ZERO, 0),
+            last_armed: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             patch_picker: None,
@@ -370,29 +374,47 @@ impl App {
                 let lane_count = ((height / preferred) as usize)
                     .saturating_sub(1)
                     .max(timeline::MIN_LANES);
-                let tracks = project.tracks();
-                self.first_track = self
-                    .first_track
-                    .min(tracks.len().saturating_sub(lane_count));
-                if let Some(index) = selected {
-                    self.first_track = self
-                        .first_track
-                        .clamp((index + 1).saturating_sub(lane_count), index);
-                }
-                let end = (self.first_track + lane_count).min(tracks.len());
-                let tracks = &tracks[self.first_track..end];
                 ui.spacing_mut().interact_size.y = row_height;
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
                 self.timeline.layout(lanes, char_width, lane_count);
-                let selection = selected.map(|index| {
-                    let lane = index - self.first_track;
-                    self.timeline.selection(lane, &tracks[lane])
-                });
-                let header = self
-                    .timeline
-                    .header(selection.and_then(|chosen| chosen.clip));
+
+                let tracks = project.tracks();
+                let armed_changed = self.last_armed != status.armed;
+                if armed_changed {
+                    self.last_armed.clone_from(&status.armed);
+                }
+                let size = (ui.ctx().content_rect().size(), lane_count);
+                if (armed_changed || size != self.arrangement_size)
+                    && let Some(index) = selected
+                {
+                    self.track_offset = self
+                        .track_offset
+                        .clamp((index + 1).saturating_sub(lane_count) as f64, index as f64);
+                }
+                self.arrangement_size = size;
+                if self.pane_input_enabled()
+                    && row_height > 0.0
+                    && ui.rect_contains_pointer(list.union(lanes))
+                {
+                    self.track_offset += self.timeline.wheel(ui, lanes, row_height);
+                }
+                self.track_offset = self
+                    .track_offset
+                    .clamp(0.0, tracks.len().saturating_sub(lane_count) as f64);
+                let first = self.track_offset.round() as usize;
+                let end = (first + lane_count).min(tracks.len());
+                let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
+                let selection =
+                    selected
+                        .filter(|index| (first..end).contains(index))
+                        .map(|index| Selection {
+                            lane: index - first,
+                            clip,
+                        });
+                let tracks = &tracks[first..end];
+                let header = self.timeline.header(clip);
                 if let Some(id) = track_list::draw(
                     ui,
                     list,
