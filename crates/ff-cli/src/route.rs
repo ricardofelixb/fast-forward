@@ -44,6 +44,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     }
     let spec = command.spec();
     let original = absolute_file(&mut command)?;
+    if project.is_none() && matches!(command, Command::Open { .. }) {
+        return open(command, json);
+    }
     let mut result = if let Some(file) = project {
         if spec.needs_app() {
             bail!(
@@ -62,6 +65,62 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         result["file"] = Value::String(file);
     }
     output::result(spec.name, result, json)
+}
+
+fn open(command: Command, json: bool) -> Result<()> {
+    let Command::Open {
+        file,
+        buffer,
+        no_audio,
+        no_midi,
+        ..
+    } = &command
+    else {
+        unreachable!("open is routed only for Command::Open");
+    };
+    if let Some(stream) = ipc::connect()? {
+        if file.is_some() {
+            return output::result("open", ipc::send(stream, &command.into())?.result?, json);
+        }
+        let status: Status =
+            serde_json::from_value(ipc::send(stream, &Command::Status.into())?.result?)?;
+        return output::already_running(status.pid, json);
+    }
+    start_window(
+        file.as_deref(),
+        AudioOptions {
+            buffer: *buffer,
+            no_audio: *no_audio,
+        },
+        *no_midi,
+    )
+}
+
+#[cfg(feature = "ui")]
+fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Result<()> {
+    let server = ipc::Server::bind(&ipc::socket_path()?)?;
+    let session = Session::start_with_options(file.map(PathBuf::from), audio, no_midi)?;
+    let handle = session.clone();
+    let shutdown = server.shutdown_handle();
+    let ipc = std::thread::Builder::new()
+        .name("ff-ipc".into())
+        .spawn(move || server.run(&handle))?;
+    let window = ff_ui::run(
+        session,
+        ff_ui::UiOptions {
+            parse_line: crate::cli::parse_line,
+        },
+    );
+    shutdown.stop();
+    let result = ipc
+        .join()
+        .map_err(|_panic| anyhow::anyhow!("the IPC server stopped unexpectedly"))?;
+    window.and(result)
+}
+
+#[cfg(not(feature = "ui"))]
+fn start_window(_file: Option<&str>, _audio: AudioOptions, _no_midi: bool) -> Result<()> {
+    bail!("this ff was built without the window. Use ff serve.")
 }
 
 fn check_conflict(file: &Path) -> Result<()> {

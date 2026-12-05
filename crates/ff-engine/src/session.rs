@@ -321,6 +321,7 @@ impl Session {
                 file,
                 discard,
                 no_midi,
+                ..
             } => self.open(file, discard, no_midi),
             Command::Quit { force } => {
                 self.finish_recording()?;

@@ -194,6 +194,22 @@ pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const BUFFER: ParamSpec = param(
+    "buffer",
+    Integer { min: 64, max: 2048 },
+    false,
+    Some("256"),
+    Flag("FRAMES"),
+    "Requested audio buffer in frames",
+);
+const NO_AUDIO: ParamSpec = param(
+    "no-audio",
+    OnOff,
+    false,
+    Some("off"),
+    Argument::Switch,
+    "Run the playback clock without sound",
+);
 const NO_MIDI: ParamSpec = param(
     "no-midi",
     OnOff,
@@ -360,11 +376,14 @@ commands! {
     Save { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path") }
         => "save", Session, "Save the running project", "ff save song.ffp";
     Open {
-        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path"),
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if no session is running"),
         discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
+        buffer: u32 => BUFFER,
+        #[serde(rename = "no-audio")]
+        no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
         no_midi: bool => NO_MIDI,
-    } => "open", Session, "Open a project in the running app", "ff open song.ffp --discard";
+    } => "open", Session, "Open a project or start the window", "ff open song.ffp";
     Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
         => "quit", Session, "Quit the running app", "ff quit --force";
     Status => "status", Query, "Show the running project's status", "ff status";
@@ -381,9 +400,9 @@ commands! {
         => "seek", Session, "Move the playhead", "ff seek 8";
     Serve {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted"),
-        buffer: u32 => param("buffer", Integer { min: 64, max: 2048 }, false, Some("256"), Flag("FRAMES"), "Requested audio buffer in frames"),
+        buffer: u32 => BUFFER,
         #[serde(rename = "no-audio")]
-        no_audio: bool => param("no-audio", OnOff, false, Some("off"), Argument::Switch, "Run the playback clock without sound"),
+        no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
         no_midi: bool => NO_MIDI,
     } => "serve", Session, "Start a headless live session", "ff serve song.ffp";

@@ -15,7 +15,7 @@ batch   Apply edits from JSON lines on stdin as one step
 undo   Undo the last edit
 redo   Redo the last undone edit
 save [file]   Save the running project
-open [file] [--discard] [--no-midi]   Open a project in the running app
+open [file] [--discard] [--buffer FRAMES] [--no-audio] [--no-midi]   Open a project or start the window
 quit [--force]   Quit the running app
 status   Show the running project's status
 play   Play from the current beat

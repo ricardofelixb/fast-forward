@@ -35,6 +35,16 @@ pub(crate) fn created(path: &Path, json: bool) -> Result<()> {
     }
 }
 
+pub(crate) fn already_running(pid: u32, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        write_json(out, &json!({"pid": pid}))
+    } else {
+        writeln!(out, "Fast Forward is already running (pid {pid}).")?;
+        Ok(())
+    }
+}
+
 pub(crate) fn listening(socket: &Path) -> Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "listening {}", socket.display())?;

@@ -94,7 +94,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff open song.ffp --discard",
+      "example": "ff open song.ffp",
       "group": "",
       "kind": "session",
       "name": "open",
@@ -102,7 +102,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Project path; defaults to the current path",
+          "help": "Project path; starts empty if no session is running",
           "max": null,
           "min": null,
           "name": "file",
@@ -126,6 +126,31 @@ exit_code: 0
           ]
         },
         {
+          "default": "256",
+          "help": "Requested audio buffer in frames",
+          "max": 2048,
+          "min": 64,
+          "name": "buffer",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Run the playback clock without sound",
+          "max": null,
+          "min": null,
+          "name": "no-audio",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        },
+        {
           "default": "off",
           "help": "Disable MIDI input",
           "max": null,
@@ -140,7 +165,7 @@ exit_code: 0
           ]
         }
       ],
-      "summary": "Open a project in the running app",
+      "summary": "Open a project or start the window",
       "undoable": false
     },
     {

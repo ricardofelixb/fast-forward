@@ -47,7 +47,7 @@ tasks:
       ui feature is off, so the test target runs once with each feature set.
     verify: cargo test -p ff-cli --test open && cargo test -p ff-cli --no-default-features --test open
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Look at the window by hand as the spec describes (dark theme, light theme, live theme switch, text size,

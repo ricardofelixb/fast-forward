@@ -9,7 +9,10 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -87,8 +90,36 @@ pub fn connect() -> Result<Option<UnixStream>> {
 /// A listener with exclusive ownership of its socket path.
 #[derive(Debug)]
 pub struct Server {
-    socket: PathBuf,
+    shutdown: Arc<Shutdown>,
     listener: UnixListener,
+}
+
+/// Stops an IPC listener from another thread.
+#[derive(Debug)]
+pub struct Shutdown {
+    socket: PathBuf,
+    stopped: AtomicBool,
+    quit_reply: Mutex<()>,
+}
+
+impl Shutdown {
+    /// Wake and stop the listener, waiting for any accepted IPC quit reply to be written.
+    pub fn stop(&self) {
+        let _reply = self.lock_quit_reply();
+        self.wake();
+    }
+
+    fn lock_quit_reply(&self) -> MutexGuard<'_, ()> {
+        self.quit_reply
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake(&self) {
+        if !self.stopped.swap(true, Ordering::Relaxed) {
+            drop(UnixStream::connect(&self.socket));
+        }
+    }
 }
 
 impl Server {
@@ -130,32 +161,32 @@ impl Server {
         }
         let server = Self {
             listener: UnixListener::bind(socket)?,
-            socket: socket.to_path_buf(),
+            shutdown: Arc::new(Shutdown {
+                socket: socket.to_path_buf(),
+                stopped: AtomicBool::new(false),
+                quit_reply: Mutex::new(()),
+            }),
         };
         fs::set_permissions(socket, Permissions::from_mode(0o600))?;
         Ok(server)
     }
 
-    /// Accepts clients until a successful quit request has been answered.
+    /// Gets a handle to stop the listener after a local window closes.
+    pub fn shutdown_handle(&self) -> Arc<Shutdown> {
+        Arc::clone(&self.shutdown)
+    }
+
+    /// Accepts clients until a successful quit reply or a call to [`Shutdown::stop`].
     ///
     /// # Errors
     /// Returns an error if the listener cannot accept a connection.
     pub fn run(self, session: &SessionHandle) -> Result<()> {
-        let (quit, quitting) = mpsc::channel();
         for peer in self.listener.incoming() {
-            if quitting.try_recv().is_ok() {
+            if self.shutdown.stopped.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            let (peer, session, quit, socket) =
-                (peer?, session.clone(), quit.clone(), self.socket.clone());
-            drop(thread::Builder::new().spawn(move || {
-                connection(peer, &session, || {
-                    if quit.send(()).is_ok() {
-                        // Wake the accepting thread after the reply write (even if the peer left).
-                        drop(UnixStream::connect(socket));
-                    }
-                })
-            }));
+            let (peer, session, shutdown) = (peer?, session.clone(), self.shutdown_handle());
+            drop(thread::Builder::new().spawn(move || connection(peer, &session, &shutdown)));
         }
         Ok(())
     }
@@ -163,11 +194,11 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        drop(fs::remove_file(&self.socket));
+        drop(fs::remove_file(&self.shutdown.socket));
     }
 }
 
-fn connection(stream: UnixStream, session: &SessionHandle, quit: impl FnOnce()) -> Result<()> {
+fn connection(stream: UnixStream, session: &SessionHandle, shutdown: &Shutdown) -> Result<()> {
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
     loop {
@@ -176,12 +207,19 @@ fn connection(stream: UnixStream, session: &SessionHandle, quit: impl FnOnce()) 
         if line.last() != Some(&b'\n') {
             return Ok(());
         }
+        let mut quit_reply = None;
         let (reply, quitting) = match decode(&line) {
             Ok(request) => {
                 let quit = matches!(request, Request::Command(Command::Quit { .. }));
+                if quit {
+                    // Don't let a window reacting to Quit stop IPC before this peer gets its reply.
+                    reader
+                        .get_ref()
+                        .set_write_timeout(Some(Duration::from_secs(2)))?;
+                    quit_reply = Some(shutdown.lock_quit_reply());
+                }
                 let reply = session.execute(request);
-                let quitting = quit && reply.result.is_ok();
-                (reply, quitting)
+                (reply, quit)
             }
             Err(error) => (
                 Reply {
@@ -191,13 +229,17 @@ fn connection(stream: UnixStream, session: &SessionHandle, quit: impl FnOnce()) 
                 false,
             ),
         };
+        let stopping = quitting && reply.result.is_ok();
         let response = match reply.result {
             Ok(result) => json!({"ok": true, "result": result, "revision": reply.revision}),
             Err(error) => json!({"ok": false, "error": error}),
         };
         let sent = write_line(reader.get_mut(), &response);
-        if quitting {
-            quit();
+        if stopping {
+            shutdown.wake();
+        }
+        drop(quit_reply);
+        if stopping {
             return sent;
         }
         sent?;
