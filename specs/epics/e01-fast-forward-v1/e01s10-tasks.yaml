@@ -21,7 +21,7 @@ tasks:
       parent replacement, late creation, text size bounds and a bad font file.
     verify: cargo test -p ff-ui --test watch
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       app.rs, transport_bar.rs, track_list.rs: ff_ui::run, layout, title, rows drawn from snapshot and status,

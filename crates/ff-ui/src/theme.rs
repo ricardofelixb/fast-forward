@@ -54,6 +54,11 @@ impl Palette {
         palette
     }
 
+    pub(crate) fn reload(text: &str) -> Option<Self> {
+        let table: toml::Table = normalized(text).parse().ok()?;
+        (!table.is_empty()).then(|| Self::read(&table))
+    }
+
     /// The focus and playhead color.
     pub fn accent(&self) -> Color32 {
         self.accent
