@@ -14,6 +14,12 @@ pub(crate) enum Shortcut {
     Move(i8),
     Zoom(f64),
     Seek,
+    Enter,
+}
+
+pub(crate) enum KeyAction {
+    Run(Command),
+    FocusRoll,
 }
 
 pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
@@ -21,6 +27,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
         let Event::Key {
             key,
             pressed: true,
+            repeat,
             modifiers,
             ..
         } = event
@@ -32,6 +39,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
                 Key::ArrowLeft => Some(Shortcut::Move(-1)),
                 Key::ArrowRight => Some(Shortcut::Move(1)),
                 Key::P => Some(Shortcut::Seek),
+                Key::Enter if !repeat => Some(Shortcut::Enter),
                 _ => None,
             }
         } else if modifiers.matches_exact(Modifiers::CTRL) {
@@ -47,7 +55,11 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
 }
 
 impl Timeline {
-    pub(crate) fn key(&mut self, shortcut: Shortcut) -> Result<Option<Command>, ValueError> {
+    pub(crate) fn key(
+        &mut self,
+        shortcut: Shortcut,
+        track: Option<&Track>,
+    ) -> Result<Option<KeyAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) => {
                 self.bar = self.bar.saturating_add_signed(i64::from(step)).max(1);
@@ -57,7 +69,21 @@ impl Timeline {
                 let x = self.view.x_of(View::beat_of_bar(self.bar));
                 self.view.zoom(x, factor);
             }
-            Shortcut::Seek => return seek(self.bar).map(Some),
+            Shortcut::Seek => return seek(self.bar).map(|command| Some(KeyAction::Run(command))),
+            Shortcut::Enter => {
+                if let Some(track) = track {
+                    let action = if self.selection(0, track).clip.is_some() {
+                        KeyAction::FocusRoll
+                    } else {
+                        KeyAction::Run(Command::ClipAdd {
+                            track: track.id().to_owned(),
+                            start: Ticks::try_from(View::beat_of_bar(self.bar))?,
+                            length: Ticks::BAR,
+                        })
+                    };
+                    return Ok(Some(action));
+                }
+            }
         }
         Ok(None)
     }

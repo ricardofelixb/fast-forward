@@ -529,8 +529,24 @@ impl App {
         match self.focus {
             Focus::Timeline => {
                 while let Some(shortcut) = timeline::pressed(ctx) {
-                    let result = self.timeline.key(shortcut);
-                    self.apply_timeline(result);
+                    let fresh = self.handle.snapshot();
+                    let armed = self.handle.status().armed;
+                    let track = fresh
+                        .tracks()
+                        .iter()
+                        .find(|track| Some(track.id()) == armed.as_deref())
+                        .map(AsRef::as_ref);
+                    match self.timeline.key(shortcut, track) {
+                        Ok(Some(timeline::KeyAction::Run(command))) => {
+                            self.execute(command.into());
+                        }
+                        Ok(Some(timeline::KeyAction::FocusRoll)) => {
+                            self.focus = Focus::Roll;
+                            break;
+                        }
+                        Ok(None) => {}
+                        Err(error) => self.fail(error.to_string()),
+                    }
                 }
             }
             Focus::Roll => {
