@@ -1,0 +1,48 @@
+//! The command catalog and its two input forms.
+
+use std::collections::BTreeSet;
+
+use ff_core::{Command, registry};
+use serde_json::json;
+
+#[test]
+fn examples_parse_and_map_to_unique_specs() {
+    let mut names = BTreeSet::new();
+    for spec in registry() {
+        assert!(names.insert(spec.name), "duplicate {}", spec.name);
+        let example = spec.example.strip_prefix("ff ").unwrap();
+        let args = example.strip_prefix(spec.name).unwrap();
+        let args = args.split_whitespace().collect::<Vec<_>>();
+        let cmd = Command::parse_text(spec.name, &args).unwrap();
+        assert!(std::ptr::eq(cmd.spec(), spec), "{}", spec.name);
+        let wire = serde_json::to_value(&cmd).unwrap();
+        assert_eq!(Command::parse_wire(wire).unwrap(), cmd);
+    }
+}
+
+#[test]
+fn text_and_wire_share_values_and_errors() {
+    let text = Command::parse_text("note add", &["t1", "C4", "0.5", "1"]).unwrap();
+    let wire = Command::parse_wire(
+        json!({"cmd":"note add","args":{"track":"t1","pitch":60,"start":0.5,"length":1}}),
+    )
+    .unwrap();
+    assert_eq!(text, wire);
+
+    for (args, wire) in [
+        (
+            vec!["t1", "H9", "0", "1"],
+            json!({"track":"t1","pitch":"H9","start":0,"length":1}),
+        ),
+        (
+            vec!["t1", "60", "0", "1", "--vel", "128"],
+            json!({"track":"t1","pitch":60,"start":0,"length":1,"vel":128}),
+        ),
+    ] {
+        let text = Command::parse_text("note add", &args).unwrap_err();
+        let wire = Command::parse_wire(json!({"cmd":"note add","args":wire})).unwrap_err();
+        assert_eq!(text.code(), wire.code());
+        assert_eq!(text.message(), wire.message());
+        assert_eq!(text.hint(), wire.hint());
+    }
+}
