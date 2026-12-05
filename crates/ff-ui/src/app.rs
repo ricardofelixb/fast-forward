@@ -326,8 +326,17 @@ impl App {
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
         if self.roll.focused {
-            let edit = self.roll.key(ctx, track);
-            self.apply_roll(track.map(|track| track.id()), edit);
+            while let Some(key) = piano_roll::pressed(ctx) {
+                let fresh = self.handle.snapshot();
+                if let Some(track) = fresh
+                    .tracks()
+                    .iter()
+                    .find(|t| Some(t.id()) == status.armed.as_deref())
+                {
+                    let edit = self.roll.key(key, track);
+                    self.apply_roll(Some(track.id()), edit);
+                }
+            }
         }
         match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),

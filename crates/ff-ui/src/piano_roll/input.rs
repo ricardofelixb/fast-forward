@@ -33,7 +33,7 @@ pub(super) enum Change {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum KeyAction {
+pub(crate) enum KeyAction {
     Cursor(i16, i16),
     Move(i16, i16),
     Resize(i16),
@@ -48,7 +48,7 @@ pub(super) enum KeyAction {
     Loop,
 }
 
-pub(super) fn pressed(ctx: &Context) -> Option<KeyAction> {
+pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     keys::take_shortcut(ctx, |event| {
         let Event::Key {
             key,

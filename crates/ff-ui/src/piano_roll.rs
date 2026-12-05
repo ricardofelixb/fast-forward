@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use egui::{Context, Rect, Sense, Ui, Vec2};
+use egui::{Rect, Sense, Ui, Vec2};
 use ff_core::{Ticks, Track};
 use ff_engine::Status;
 use serde_json::Value;
@@ -50,14 +50,10 @@ impl Editor {
     }
 }
 
-pub(crate) use input::{Edit, EditResult};
+pub(crate) use input::{Edit, EditResult, KeyAction, pressed};
 
 impl Roll {
-    pub(crate) fn key(&mut self, ctx: &Context, track: Option<&Arc<Track>>) -> EditResult {
-        let Some(key) = input::pressed(ctx) else {
-            return Ok(None);
-        };
-        let Some(track) = track else { return Ok(None) };
+    pub(crate) fn key(&mut self, key: KeyAction, track: &Arc<Track>) -> EditResult {
         let Some(editor) = self.editors.get_mut(track.id()) else {
             return Ok(None);
         };
