@@ -1,0 +1,43 @@
+//! The public voice block catalog.
+use std::collections::BTreeSet;
+
+use ff_core::{BlockKind, BlockParamType, block_catalog};
+
+#[test]
+fn defaults_and_names_are_valid() {
+    let kinds = block_catalog()
+        .iter()
+        .map(|spec| spec.kind)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        [
+            BlockKind::Osc,
+            BlockKind::Noise,
+            BlockKind::Filter,
+            BlockKind::Env,
+            BlockKind::Lfo,
+            BlockKind::Amp
+        ]
+    );
+    for spec in block_catalog() {
+        let mut names = BTreeSet::new();
+        for param in spec.params {
+            assert!(names.insert(param.name));
+            match param.ty {
+                BlockParamType::Float { default, min, max } => {
+                    assert!((min..=max).contains(&default))
+                }
+                BlockParamType::Integer { default, min, max } => {
+                    assert!((min..=max).contains(&default))
+                }
+                BlockParamType::Choice { default, values } => assert!(values.contains(&default)),
+            }
+        }
+        assert_eq!(
+            spec.inputs.iter().collect::<BTreeSet<_>>().len(),
+            spec.inputs.len()
+        );
+        assert_eq!(spec.outputs, ["out"]);
+    }
+}
