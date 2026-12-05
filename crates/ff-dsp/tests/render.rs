@@ -1,7 +1,7 @@
 //! Observable properties of the offline mixer.
 
 use ff_core::{Command, Document, Project};
-use ff_dsp::{Mixer, SAMPLE_RATE, render};
+use ff_dsp::{Mixer, Render, SAMPLE_RATE, render};
 
 fn song() -> Document {
     let mut doc = Document::new(Project::new("song"));
@@ -89,6 +89,53 @@ fn track_volume_and_mute_apply_in_the_mixer() {
             .iter()
             .all(|sample| sample.abs() < f32::EPSILON)
     );
+}
+
+#[test]
+fn track_render_matches_the_mix_and_ignores_mute_and_other_tracks() {
+    let mut doc = song();
+    add(&mut doc, "A4");
+    let from = "0.25".parse().unwrap();
+    let to = Some("0.75".parse().unwrap());
+    let tail = Some(0.25);
+    let mix = read_render(Render::range(doc.project(), from, to, tail, SAMPLE_RATE));
+    assert_eq!(mix.len(), 24_000 * 2);
+    let end_to_end = read_render(Render::new(doc.project(), None));
+    for args in [
+        ["track mute", "t1", "on"].as_slice(),
+        &["track add", "other"],
+        &["note add", "t2", "C3", "0", "8"],
+    ] {
+        doc.execute(Command::parse_text(args[0], &args[1..]).unwrap())
+            .unwrap();
+    }
+    let solo =
+        read_render(Render::track_range(doc.project(), "t1", from, to, tail, SAMPLE_RATE).unwrap());
+    assert_eq!(solo, mix);
+    let solo_default = read_render(
+        Render::track_range(
+            doc.project(),
+            "t1",
+            ff_core::Ticks::ZERO,
+            None,
+            None,
+            SAMPLE_RATE,
+        )
+        .unwrap(),
+    );
+    assert_eq!(solo_default, end_to_end);
+}
+
+fn read_render(mut render: Render) -> Vec<f32> {
+    let mut buffer = [0.0; 1024];
+    let mut samples = Vec::new();
+    loop {
+        let frames = render.read(&mut buffer);
+        if frames == 0 {
+            return samples;
+        }
+        samples.extend_from_slice(&buffer[..frames * 2]);
+    }
 }
 
 #[test]
