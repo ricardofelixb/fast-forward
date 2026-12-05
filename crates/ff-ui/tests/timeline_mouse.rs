@@ -235,7 +235,7 @@ fn overlapping_esc_and_return_to_origin_drags_do_not_edit() {
 }
 
 #[test]
-fn alt_drag_snaps_to_the_nearest_beat_at_maximum_zoom() {
+fn keyboard_moves_keep_the_clip_selected_after_a_beat_snapped_drag() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
@@ -262,6 +262,19 @@ fn alt_drag_snaps_to_the_nearest_beat_at_maximum_zoom() {
         Ticks::try_from(1.0).unwrap()
     );
     ui.get_by_label("bar 1  c1");
+
+    for (start, bar) in [(5.0, 2), (9.0, 3)] {
+        ui.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+        ui.step();
+        assert_eq!(
+            handle.snapshot().clip("c1").unwrap().1.start(),
+            Ticks::try_from(start).unwrap()
+        );
+        assert!(
+            ui.query_by_label(&format!("bar {bar}  c1")).is_some(),
+            "clip c1 should stay selected at beat {start}"
+        );
+    }
 }
 
 #[test]
