@@ -4,11 +4,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Patch, Pitch, Ticks};
 
+mod clip;
 mod document;
 mod file;
 mod patches;
+mod walk;
+pub use clip::Clip;
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
+pub use walk::{Cursor, Sounding};
 
 /// A song and its tracks in creation order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +40,11 @@ impl Project {
             },
             tracks: Vec::new(),
             patches: Vec::new(),
-            next_id: NextId { track: 1, note: 1 },
+            next_id: NextId {
+                track: 1,
+                note: 1,
+                clip: 1,
+            },
         }
     }
 
@@ -70,6 +78,7 @@ impl Project {
 struct NextId {
     track: u64,
     note: u64,
+    clip: u64,
 }
 
 /// The playback loop, disabled by default.
@@ -98,7 +107,7 @@ impl LoopRegion {
     }
 }
 
-/// A named sequence of notes with volume and mute controls.
+/// A named sequence of clips with volume and mute controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     id: String,
@@ -107,7 +116,7 @@ pub struct Track {
     muted: bool,
     #[serde(default = "patches::default_patch")]
     patch: String,
-    notes: Vec<Note>,
+    clips: Vec<Clip>,
 }
 
 impl Track {
@@ -136,9 +145,23 @@ impl Track {
         &self.patch
     }
 
-    /// Returns notes ordered by start, pitch, then identifier.
-    pub fn notes(&self) -> &[Note] {
-        &self.notes
+    /// Returns clips ordered by start.
+    pub fn clips(&self) -> &[Clip] {
+        &self.clips
+    }
+
+    /// Returns the number of stored notes across all clips.
+    pub fn note_count(&self) -> usize {
+        self.clips.iter().map(|clip| clip.notes().len()).sum()
+    }
+
+    /// Collects the track's stored notes in song order.
+    pub fn notes(&self) -> Vec<&Note> {
+        self.stored_notes().collect()
+    }
+
+    fn stored_notes(&self) -> impl Iterator<Item = &Note> {
+        self.clips.iter().flat_map(Clip::notes)
     }
 }
 
@@ -179,6 +202,11 @@ impl Note {
     /// Returns the time the note is held before release.
     pub fn length(&self) -> Ticks {
         self.length
+    }
+
+    /// Returns the stored end before any clip boundary cuts the note.
+    pub fn end(&self) -> Ticks {
+        self.start.plus(self.length)
     }
 
     /// Returns the MIDI velocity.

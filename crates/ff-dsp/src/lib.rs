@@ -11,7 +11,7 @@ mod render;
 mod voice;
 
 use effects::Stereo;
-use ff_core::{Patch, Project, Track};
+use ff_core::{Cursor, Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use measure::{Measurement, measure};
@@ -138,35 +138,37 @@ impl TrackMixer {
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
-        let events = track
-            .notes()
-            .iter()
-            .map(|note| (note, frames(note.start().beats() * seconds_per_beat, rate)))
-            .take_while(|&(_, start)| cutoff_frame.is_none_or(|end| start < end))
-            .enumerate()
-            .map(|(order, (note, start))| {
-                let end = (note.start().beats() + note.length().beats()) * seconds_per_beat;
-                let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
-                last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
-                let end = frames(end, rate).max(start);
-                let slot = slots
-                    .iter()
-                    .position(|&(free, _)| free <= start)
-                    .unwrap_or_else(|| {
-                        slots
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|(_, (_, order))| *order)
-                            .expect("a track always has voice slots")
-                            .0
-                    });
-                slots[slot] = (end.saturating_add(patch.release), order);
-                Event {
-                    slot,
-                    note: NoteOn::new(note, start, end),
-                }
-            })
-            .collect();
+        let mut cursor = Cursor::default();
+        let events = std::iter::from_fn(|| {
+            let note = track.sounding(cursor)?;
+            cursor = track.after(cursor);
+            Some((note, frames(note.start.beats() * seconds_per_beat, rate)))
+        })
+        .take_while(|&(_, start)| cutoff_frame.is_none_or(|end| start < end))
+        .enumerate()
+        .map(|(order, (note, start))| {
+            let end = voice::end_beat(note) * seconds_per_beat;
+            let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
+            last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
+            let end = frames(end, rate).max(start);
+            let slot = slots
+                .iter()
+                .position(|&(free, _)| free <= start)
+                .unwrap_or_else(|| {
+                    slots
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, (_, order))| *order)
+                        .expect("a track always has voice slots")
+                        .0
+                });
+            slots[slot] = (end.saturating_add(patch.release), order);
+            Event {
+                slot,
+                note: NoteOn::new(note, start, end),
+            }
+        })
+        .collect();
         let auto_end = slots
             .iter()
             .map(|&(free, _)| free)

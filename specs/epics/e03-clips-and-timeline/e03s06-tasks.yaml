@@ -1,0 +1,41 @@
+story_id: e03s06
+title: A timeline that shows the arrangement
+spec: e03s06-timeline-view.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      crates/ff-ui/src/timeline.rs and crates/ff-ui/src/timeline/view.rs: cells per beat, scroll, x of a
+      beat, beat at an x, bar of a beat, clip rectangles per pass cut to the view.
+      crates/ff-ui/tests/timeline_view.rs proves the numbers in the spec.
+    verify: cargo test -p ff-ui --test timeline_view
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      Layout in crates/ff-ui/src/app.rs: a top pane with the track list (header row, row scroll that keeps
+      the selected track in view) and the timeline area, the piano roll below, Focus::Timeline in the Tab
+      order with the accent outline. crates/ff-ui/tests/fixtures/roll.rs gains a helper that focuses the roll
+      and the piano roll tests use it. crates/ff-ui/tests/timeline.rs proves the Tab order, the global keys
+      under timeline focus, the track row click and the ten-track case; shell and the piano roll tests pass.
+    verify: cargo test -p ff-ui
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      crates/ff-ui/src/timeline/paint.rs: ruler, lanes, clips with repeats and labels, loop band, playhead,
+      nothing painted out of view. crates/ff-ui/tests/timeline.rs counts painted clip blocks, checks their
+      lines, the looped clip, and clips added and moved by a second handle.
+    verify: cargo test -p ff-ui --test timeline
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      crates/ff-ui/tests/timeline_speed.rs: 32 tracks of 64 clips, median of nine frames under 4 ms.
+      README.md describes the timeline in the window section. Screenshots in a dark and a light theme checked
+      by hand. The whole gate passes.
+    verify: cargo test -p ff-ui --release --test timeline_speed && bash tools/check.sh
+    risk: P2
+    status: failing

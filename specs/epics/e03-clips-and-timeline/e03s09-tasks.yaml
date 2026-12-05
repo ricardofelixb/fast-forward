@@ -1,0 +1,33 @@
+story_id: e03s09
+title: Arrange clips with the mouse
+spec: e03s09-timeline-mouse.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      Double-click and right-click in crates/ff-ui/src/timeline/input.rs: add a one-bar clip on an empty bar
+      (arming the track), focus the piano roll on a clip, remove a clip; disabled under the same conditions
+      as the piano roll's input. crates/ff-ui/tests/timeline_mouse.rs proves each, and that a plain click
+      still only places the cursor.
+    verify: cargo test -p ff-ui --test timeline_mouse --test timeline
+    risk: P2
+    status: failing
+  - id: 2
+    description: >
+      Body drag: a drag state with a preview outline in crates/ff-ui/src/timeline/paint.rs, bar snap and
+      beat snap with Alt, target lane under the pointer, local overlap check that mutes the outline, one clip
+      move at release, none on Esc or at the origin. Tests prove the preview, the result, the undo step, the
+      cross-track move and the refused drop.
+    verify: cargo test -p ff-ui --test timeline_mouse
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      Right-edge drag sends one clip length at release with a minimum of one snap step, shows the resize
+      cursor on hover, and shows the session's refusal when notes are in the way. README.md lists the mouse
+      gestures. The whole gate passes.
+    verify: cargo test -p ff-ui --test timeline_mouse && bash tools/check.sh
+    risk: P2
+    status: failing

@@ -67,13 +67,19 @@ fn note_ids_span_tracks_and_ranges_filter_by_start() {
     assert_eq!(notes[1].vel(), 127);
     let remove = Command::parse_text("note remove", &["n1", "n2"]).unwrap();
     doc.execute(remove).unwrap();
-    assert_eq!(doc.project().tracks()[1].notes(), []);
+    assert_eq!(
+        doc.project().tracks()[1].notes(),
+        Vec::<&ff_core::Note>::new()
+    );
     doc.execute(Command::parse_text("note clear", &["t1", "--from", "0.5", "--to", "2"]).unwrap())
         .unwrap();
     assert_eq!(doc.project().tracks()[0].notes().len(), 1);
     doc.execute(Command::parse_text("note clear", &["t1", "--to", "0.5"]).unwrap())
         .unwrap();
-    assert_eq!(doc.project().tracks()[0].notes(), []);
+    assert_eq!(
+        doc.project().tracks()[0].notes(),
+        Vec::<&ff_core::Note>::new()
+    );
 }
 
 #[test]

@@ -113,7 +113,7 @@ impl Editor {
             }
             return Ok(None);
         }
-        let notes = track.notes();
+        let notes = &track.notes();
         let step = self.view.step();
         match action {
             KeyAction::Cursor(x, y) => {
@@ -185,9 +185,10 @@ impl Editor {
         .into())
     }
 
-    fn selection<'a>(&self, notes: &'a [Note]) -> impl Iterator<Item = &'a Note> {
+    fn selection<'a>(&self, notes: &[&'a Note]) -> impl Iterator<Item = &'a Note> {
         notes
             .iter()
+            .copied()
             .filter(|note| self.selected.contains(note.id()))
     }
 
@@ -205,7 +206,7 @@ impl Editor {
         );
     }
 
-    fn change(&self, notes: &[Note], change: Change, anchor: Option<&str>) -> EditResult {
+    fn change(&self, notes: &[&Note], change: Change, anchor: Option<&str>) -> EditResult {
         let mut commands = Vec::new();
         let mut new_length = None;
         for note in self.selection(notes) {
@@ -334,7 +335,7 @@ impl Change {
 }
 
 impl Editor {
-    pub(super) fn preview(&self, notes: &[Note]) -> Option<Preview> {
+    pub(super) fn preview(&self, notes: &[&Note]) -> Option<Preview> {
         let preview = self.drag.as_ref()?.preview(self.view);
         if let Preview::Notes(change) = preview
             && !self
@@ -346,8 +347,13 @@ impl Editor {
         Some(preview)
     }
 
-    pub(super) fn pointer(&mut self, response: &Response, grid: Rect, track: &Track) -> EditResult {
-        let notes = track.notes();
+    pub(super) fn pointer(
+        &mut self,
+        response: &Response,
+        grid: Rect,
+        track: &str,
+        notes: &[&Note],
+    ) -> EditResult {
         let local = |pos: Pos2| pos - grid.min.to_vec2();
         let (origin, modifiers, down) = response.ctx.input(|input| {
             (
@@ -363,7 +369,7 @@ impl Editor {
             let kind = if from.y < 0.0 {
                 DragKind::Loop
             } else if let Some(hit) = self.view.hit(from, notes) {
-                let note = &notes[hit.index];
+                let note = notes[hit.index];
                 if !self.selected.contains(note.id()) {
                     self.select(note, modifiers.shift);
                 }
@@ -417,11 +423,11 @@ impl Editor {
             }
             self.cursor = (self.view.cell_start(beat, snap), self.view.pitch_at(pos.y));
             if let Some(hit) = self.view.hit(pos, notes) {
-                self.select(&notes[hit.index], modifiers.shift);
+                self.select(notes[hit.index], modifiers.shift);
             } else {
                 self.selected.clear();
                 if response.double_clicked_by(PointerButton::Primary) {
-                    return Ok(Some(self.add(track.id())?));
+                    return Ok(Some(self.add(track)?));
                 }
             }
         } else if response.secondary_clicked()
@@ -445,7 +451,7 @@ impl Editor {
         self.selected.insert(note.id().into());
     }
 
-    fn finish(&mut self, notes: &[Note], drag: &Drag, extend: bool) -> EditResult {
+    fn finish(&mut self, notes: &[&Note], drag: &Drag, extend: bool) -> EditResult {
         match drag.preview(self.view) {
             Preview::Notes(change) => self.change(
                 notes,

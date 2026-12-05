@@ -1,0 +1,66 @@
+use serde::{Deserialize, Serialize};
+
+use super::{Note, Track};
+use crate::Ticks;
+
+/// A non-overlapping window of notes on a track.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clip {
+    pub(super) id: String,
+    pub(super) start: Ticks,
+    #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
+    pub(super) length: Ticks,
+    pub(super) notes: Vec<Note>,
+}
+
+impl Clip {
+    /// Returns the project-wide clip ID.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the start of the clip on the song timeline.
+    pub fn start(&self) -> Ticks {
+        self.start
+    }
+
+    /// Returns the duration of the clip.
+    pub fn length(&self) -> Ticks {
+        self.length
+    }
+
+    /// Returns the exclusive end of the clip on the song timeline.
+    pub fn end(&self) -> Ticks {
+        self.start.plus(self.length)
+    }
+
+    /// Returns stored notes ordered by start, pitch, then ID.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    pub(super) fn end_to_fit(&self, note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
+        if note_end > self.end() {
+            bar_end(note_end, next_start)
+        } else {
+            self.end()
+        }
+    }
+}
+
+pub(super) fn bar_end(note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
+    let rounded = note_end.bar_ceil();
+    next_start.map_or(rounded, |next| rounded.min(next))
+}
+
+impl Track {
+    // Returns the existing clip's index, or the insertion point for a new clip.
+    pub(super) fn placement(&self, start: Ticks) -> Result<usize, usize> {
+        let next = self.clips.partition_point(|clip| clip.start <= start);
+        if next > 0 && start.minus(self.clips[next - 1].end()) < Ticks::BAR {
+            Ok(next - 1)
+        } else {
+            Err(next)
+        }
+    }
+}

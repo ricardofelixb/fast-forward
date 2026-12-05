@@ -1,6 +1,6 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Note, Project, Track};
+use ff_core::{Cursor, Project, Sounding, Track};
 
 use crate::{
     CompiledPatch, Mixer, TrackMixer,
@@ -8,13 +8,13 @@ use crate::{
     effects::{Effect, Stereo},
     graph,
     ramp::Ramp,
-    voice::NoteOn,
+    voice::{NoteOn, end_beat},
 };
 
 #[derive(Debug)]
 pub(crate) struct LiveSchedule {
-    notes: Arc<Track>,
-    next: usize,
+    track: Arc<Track>,
+    next: Cursor,
     gain: Ramp<1>,
     fading: Option<Fading>,
 }
@@ -133,7 +133,7 @@ impl Mixer {
                 track
                     .live
                     .as_ref()
-                    .is_some_and(|live| matches(live.notes.id()))
+                    .is_some_and(|live| matches(live.track.id()))
             })
             .map(Box::as_mut)
     }
@@ -217,11 +217,11 @@ impl Mixer {
                 track.patch.configure(block, values, self.fade_frames);
             }
             Change::Notes(_, notes) => {
-                let old = mem::replace(&mut live.notes, notes);
+                let old = mem::replace(&mut live.track, notes);
                 live.position(self.frame, &frame_at);
-                track.patch.notes(live.notes.notes(), self.frame, |beat| {
-                    frame_index(frame_at(beat))
-                });
+                track
+                    .patch
+                    .notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
                 return Some(Retired {
                     _data: Change::Notes(index, old),
                 });
@@ -262,17 +262,16 @@ impl Mixer {
 impl LiveSchedule {
     fn position(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         self.next = self
-            .notes
-            .notes()
-            .partition_point(|note| frame_at(note.start().beats()) < frame as f64);
+            .track
+            .seek(|start| frame_at(start.beats()) < frame as f64);
     }
 }
 
 impl TrackMixer {
     fn init_live(&mut self, track: &Arc<Track>) {
         self.live = Some(LiveSchedule {
-            notes: Arc::clone(track),
-            next: 0,
+            track: Arc::clone(track),
+            next: track.seek(|_| false),
             gain: Ramp::new([f64::from(self.gain)]),
             fading: None,
         });
@@ -301,11 +300,11 @@ impl TrackMixer {
 
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         let Some(live) = &mut self.live else { return };
-        while let Some(note) = live.notes.notes().get(live.next) {
-            if frame_at(note.start().beats()) > frame as f64 {
+        while let Some(note) = live.track.sounding(live.next) {
+            if frame_at(note.start.beats()) > frame as f64 {
                 break;
             }
-            live.next += 1;
+            live.next = live.track.after(live.next);
             // A tempo edit can round a previously due onset to an earlier frame.
             self.patch.trigger(note_on(note, frame, &frame_at), frame);
         }
@@ -362,7 +361,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
         {
             send(Change::Gain(index, TrackMixer::gain(track, false)));
         }
-        if !Arc::ptr_eq(track, old) && track.notes() != old.notes() {
+        if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
         }
         let a = before.patch(old.patch()).ok();
@@ -396,8 +395,8 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
     changes
 }
 
-fn note_on(note: &Note, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {
-    let end_beat = note.start().beats() + note.length().beats();
+fn note_on(note: Sounding<'_>, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {
+    let end_beat = end_beat(note);
     let mut event = NoteOn::new(note, frame, frame_index(frame_at(end_beat)).max(frame));
     event.end_beat = Some(end_beat);
     event

@@ -1,0 +1,102 @@
+id: e03
+slug: clips-and-timeline
+title: Clips and a timeline to arrange them
+status: planned
+scope: specs/epics/e03-clips-and-timeline/scope.yaml
+architecture: specs/epics/e03-clips-and-timeline/architecture.md
+updated: 2026-12-05
+goal: >
+  Notes live in clips: blocks on a track's timeline that are added, moved, copied, looped, resized and removed by
+  registry commands with undo, shown and arranged in a timeline in the window, and edited one at a time in the
+  piano roll. Projects are read and saved in format version 2.
+bcps: 54
+stories:
+  - id: e03s01
+    title: Notes live in clips
+    spec: e03s01-notes-in-clips.md
+    bcps: 8
+    risk: P0
+    status: planned
+    delta: MODIFIED
+    verify: "cargo test -p ff-core --test clips && cargo test -p ff-core --test file && cargo test -p ff-dsp --test clips"
+  - id: e03s02
+    title: Add, list and remove clips
+    spec: e03s02-clip-commands.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s01]
+    delta: ADDED
+    verify: "cargo test -p ff-core --test clip_commands && cargo test -p ff-cli --test clips"
+  - id: e03s03
+    title: Move, copy and resize clips
+    spec: e03s03-move-copy-resize.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s02]
+    delta: ADDED
+    verify: "cargo test -p ff-core --test clip_arrange && cargo test -p ff-engine --test live_clips"
+  - id: e03s04
+    title: Looped clips, the same offline and live
+    spec: e03s04-looped-clips.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e03s03]
+    delta: ADDED
+    verify: "cargo test -p ff-core --test clip_loops && cargo test -p ff-dsp --test clips && cargo test -p ff-engine --test clip_loops && cargo test -p ff-engine --test realtime"
+  - id: e03s05
+    title: MIDI takes land in clips
+    spec: e03s05-record-into-clips.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e03s04]
+    delta: MODIFIED
+    verify: "cargo test -p ff-engine --test record_clips && cargo test -p ff-engine --test midi_record"
+  - id: e03s06
+    title: A timeline that shows the arrangement
+    spec: e03s06-timeline-view.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s04]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test timeline_view && cargo test -p ff-ui --test timeline"
+  - id: e03s07
+    title: Point at a bar and a clip in the timeline
+    spec: e03s07-timeline-cursor.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s06]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test timeline_cursor && cargo test -p ff-ui --test timeline_view"
+  - id: e03s08
+    title: Arrange clips from the keyboard
+    spec: e03s08-timeline-keys.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s07]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test timeline_keys"
+  - id: e03s09
+    title: Arrange clips with the mouse
+    spec: e03s09-timeline-mouse.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e03s08]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test timeline_mouse"
+  - id: e03s10
+    title: The piano roll edits one clip
+    spec: e03s10-piano-roll-clip.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e03s07]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --test piano_roll_clip"

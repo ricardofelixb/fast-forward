@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Note, Project};
+use super::{Clip, Note, Project};
 use crate::{
     Ticks, factory_patches,
     registry::{TEMPO, VELOCITY, VOLUME},
@@ -10,14 +10,20 @@ use crate::{
 };
 
 const FORMAT: &str = "fast-forward";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
-#[derive(Serialize, Deserialize)]
-struct Envelope<F, P> {
-    format: F,
+#[derive(Deserialize)]
+struct Header {
+    format: String,
+    format_version: u32,
+}
+
+#[derive(Serialize)]
+struct Envelope<'a> {
+    format: &'static str,
     format_version: u32,
     #[serde(flatten)]
-    project: P,
+    project: &'a Project,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<u64>,
 }
@@ -46,19 +52,20 @@ pub enum FileError {
 }
 
 impl Project {
-    /// Loads a version 1 project from disk.
+    /// Loads a project from disk.
     ///
     /// # Errors
     /// Returns a [`FileError`] if the file is unreadable, invalid, or unsupported.
     pub fn load(path: &Path) -> Result<Self, FileError> {
-        let file: Envelope<String, serde_json::Value> = serde_json::from_slice(&fs::read(path)?)?;
-        if file.format != FORMAT {
-            return Err(FileError::Format(file.format));
+        let bytes = fs::read(path)?;
+        let header: Header = serde_json::from_slice(&bytes)?;
+        if header.format != FORMAT {
+            return Err(FileError::Format(header.format));
         }
-        if file.format_version != VERSION {
-            return Err(FileError::Version(file.format_version));
+        if header.format_version != VERSION {
+            return Err(FileError::Version(header.format_version));
         }
-        let mut project: Self = serde_json::from_value(file.project)?;
+        let mut project: Self = serde_json::from_slice(&bytes)?;
         project.normalize()?;
         Ok(project)
     }
@@ -109,7 +116,7 @@ impl Project {
         if !TEMPO.contains(&self.tempo) {
             return Err(FileError::Data("tempo must be from 20 to 400 BPM"));
         }
-        if self.next_id.track == 0 || self.next_id.note == 0 {
+        if self.next_id.track == 0 || self.next_id.note == 0 || self.next_id.clip == 0 {
             return Err(FileError::Data("next ID counters must be positive"));
         }
         let mut patches: BTreeSet<_> = factory_patches().iter().map(crate::Patch::name).collect();
@@ -121,7 +128,8 @@ impl Project {
                 )));
             }
         }
-        let (mut tracks, mut notes) = (BTreeSet::new(), BTreeSet::new());
+        let (mut tracks, mut clips, mut notes) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
             if !patches.contains(track.patch()) {
                 return Err(FileError::Patch(format!(
@@ -135,21 +143,38 @@ impl Project {
             if !VOLUME.contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));
             }
-            for note in &track.notes {
-                check_id(&note.id, 'n', self.next_id.note, &mut notes)?;
-                if note.start < Ticks::ZERO
-                    || note.length <= Ticks::ZERO
-                    || !VELOCITY.contains(&note.vel)
-                {
-                    return Err(FileError::Data(
-                        "note has an invalid start, length, or velocity",
-                    ));
+            track.clips.sort_unstable_by_key(Clip::start);
+            let mut end = Ticks::ZERO;
+            for clip in &mut track.clips {
+                check_id(&clip.id, 'c', self.next_id.clip, &mut clips)?;
+                if clip.start < Ticks::ZERO || clip.length <= Ticks::ZERO {
+                    return Err(FileError::Data("clip has an invalid start or length"));
                 }
+                if clip.start < end {
+                    return Err(FileError::Data("clips overlap on a track"));
+                }
+                end = clip.end();
+                for note in &clip.notes {
+                    check_id(&note.id, 'n', self.next_id.note, &mut notes)?;
+                    validate_note(note)?;
+                    if note.start < clip.start || note.start >= end {
+                        return Err(FileError::Data("note starts outside its clip"));
+                    }
+                }
+                clip.notes.sort_unstable_by(Note::order);
             }
-            track.notes.sort_unstable_by(Note::order);
         }
         Ok(())
     }
+}
+
+fn validate_note(note: &Note) -> Result<(), FileError> {
+    if note.start < Ticks::ZERO || note.length <= Ticks::ZERO || !VELOCITY.contains(&note.vel) {
+        return Err(FileError::Data(
+            "note has an invalid start, length, or velocity",
+        ));
+    }
+    Ok(())
 }
 
 fn check_id(id: &str, prefix: char, next: u64, used: &mut BTreeSet<u64>) -> Result<(), FileError> {

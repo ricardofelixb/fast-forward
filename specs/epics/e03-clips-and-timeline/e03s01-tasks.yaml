@@ -1,0 +1,50 @@
+story_id: e03s01
+title: Notes live in clips
+spec: e03s01-notes-in-clips.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core model: Clip (model/clip.rs), Track.clips with Track::clips and Track::notes -> Vec<&Note>,
+      Ticks::BAR, next_id.clip, and the walk (model/walk.rs: Sounding, Cursor, Track::sounding, after, seek,
+      sounding_note) with the cut at the clip's end. Note commands in model/document.rs follow the placement rule
+      of architecture.md §2, note set keeps a note in its clip or fails with outside_clip. New tests in
+      crates/ff-core/tests/clips.rs cover every line under "Checked by tests in crates/ff-core/tests/clips.rs";
+      existing ff-core tests are changed only where they read the model's shape.
+    verify: cargo test -p ff-core --test clips
+    risk: P0
+    status: passing
+  - id: 2
+    description: >
+      model/file.rs: read and write only format version 2, reject other versions, and check clip invariants.
+      Tests in crates/ff-core/tests/file.rs cover byte-stable round trips, unordered data, and invalid files.
+    verify: cargo test -p ff-core --test file
+    risk: P0
+    status: passing
+  - id: 3
+    description: >
+      ff-dsp: TrackMixer::new builds events from the walk, LiveSchedule holds a Cursor, Voice::update_note looks
+      a voice up through Track::sounding_note, live_changes compares clips. New crates/ff-dsp/tests/clips.rs with
+      overlapping note tails prove that a note sounds only until its clip ends.
+      The live suites in ff-engine (transport, live_edits, realtime, midi_record) pass.
+    verify: cargo test -p ff-dsp --test clips && cargo test -p ff-engine --test transport --test live_edits --test realtime --test midi_record
+    risk: P0
+    status: passing
+  - id: 4
+    description: >
+      Listings and the rest of the workspace: track list rows with clips and notes counts
+      (crates/ff-engine/src/query.rs), both counts in the text forms (crates/ff-cli/src/output.rs), piano roll
+      compile fixes that keep it showing all notes of the selected track, state JSON paths in
+      crates/ff-cli/tests/{notes_to_wav.rs, live_session.rs}, track list counts, and the changed snapshots
+      reviewed and committed.
+    verify: cargo test -p ff-cli --test notes_to_wav --test live_session --test commands && cargo test -p ff-ui
+    risk: P1
+    status: passing
+  - id: 5
+    description: >
+      README.md state example shows clips; run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: passing

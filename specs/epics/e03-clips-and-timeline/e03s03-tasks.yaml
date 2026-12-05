@@ -1,0 +1,38 @@
+story_id: e03s03
+title: Move, copy and resize clips
+spec: e03s03-move-copy-resize.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      clip move with --track: registry entry, validate arm, apply arm that shifts the clip and its notes in ticks
+      and checks overlap without counting the clip itself. Tests in crates/ff-core/tests/clip_arrange.rs cover
+      the move lines and the exact-ticks line.
+    verify: cargo test -p ff-core --test clip_arrange
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      clip copy and clip length: registry entries, validate and apply arms, new IDs for the copy in note order,
+      the clip_too_short error. Tests in crates/ff-core/tests/clip_arrange.rs cover the copy and length lines and
+      the cut note.
+    verify: cargo test -p ff-core --test clip_arrange
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      New crates/ff-engine/tests/live_clips.rs: move, move to another track and lengthen while the live engine
+      plays, compared with an offline render of the edited project as the spec's live acceptance lines say. Fix
+      what it finds in crates/ff-dsp/src/{mixer.rs, voice.rs}.
+    verify: cargo test -p ff-engine --test live_clips
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      Changed command and help snapshots reviewed and committed, README.md rows for the three commands; run the
+      spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

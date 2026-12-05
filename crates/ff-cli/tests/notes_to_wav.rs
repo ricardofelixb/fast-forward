@@ -30,7 +30,7 @@ fn a_project_round_trips_through_the_cli_and_renders_a_wav() {
     successful(dir, &["project", "new", "song.ffp"]);
     let path = dir.join("song.ffp");
     let project: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(project["format_version"], 1);
+    assert_eq!(project["format_version"], 2);
 
     assert_cmd_snapshot!(
         "track_added",
@@ -48,11 +48,14 @@ fn a_project_round_trips_through_the_cli_and_renders_a_wav() {
     assert_cmd_snapshot!("state", ff(dir, &["-p", "song.ffp", "state"]));
     let state: Value =
         serde_json::from_slice(&successful(dir, &["-p", "song.ffp", "state", "--json"])).unwrap();
+    assert_eq!(state["format_version"], 2);
     assert_eq!(state["revision"], 0);
     assert_eq!(state["tempo"], 100.0);
     assert_eq!(state["tracks"].as_array().unwrap().len(), 1);
     assert_eq!(state["tracks"][0]["id"], "t1");
-    let notes = state["tracks"][0]["notes"].as_array().unwrap();
+    let clips = state["tracks"][0]["clips"].as_array().unwrap();
+    assert_eq!(clips.len(), 1);
+    let notes = clips[0]["notes"].as_array().unwrap();
     assert_eq!(notes.len(), 3);
     for (i, note) in notes.iter().enumerate() {
         assert_eq!(note["id"], format!("n{}", i + 1));
@@ -61,6 +64,15 @@ fn a_project_round_trips_through_the_cli_and_renders_a_wav() {
         assert_eq!(note["length"], 1.5);
         assert_eq!(note["vel"], 90);
     }
+
+    let listing: Value = serde_json::from_slice(&successful(
+        dir,
+        &["-p", "song.ffp", "track", "list", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(listing["tracks"][0]["clips"], 1);
+    assert_eq!(listing["tracks"][0]["notes"], 3);
+    assert_cmd_snapshot!("track_list", ff(dir, &["-p", "song.ffp", "track", "list"]));
 
     assert_cmd_snapshot!("render", ff(dir, &["-p", "song.ffp", "render", "out.wav"]));
     let mut wav = WavReader::open(dir.join("out.wav")).unwrap();

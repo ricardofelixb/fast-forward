@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 /// A time or duration in ticks, at 960 ticks per beat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -12,7 +12,52 @@ impl Ticks {
     pub const ZERO: Self = Self(0);
     /// One tick, the shortest note duration.
     pub const ONE: Self = Self(1);
+    /// One bar of four quarter-note beats.
+    pub const BAR: Self = Self(4 * 960);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
+    const INPUT_LIMIT: i64 = 1 << 51;
+
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self(self.0 + other.0)
+    }
+
+    pub(crate) fn minus(self, other: Self) -> Self {
+        Self(self.0 - other.0)
+    }
+
+    pub(crate) fn bar_floor(self) -> Self {
+        self.minus(Self(self.0.rem_euclid(Self::BAR.0)))
+    }
+
+    pub(crate) fn bar_ceil(self) -> Self {
+        self.plus(Self((-self.0).rem_euclid(Self::BAR.0)))
+    }
+
+    // A clip may span the largest allowed note start and length, rounded to a bar.
+    pub(crate) fn deserialize_clip_length<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        let beats = f64::deserialize(deserializer)?;
+        Self::try_from(beats).or_else(|_| {
+            let whole = (beats * 960.0).trunc();
+            // Recover the fraction before rounding: multiplication alone can round twice.
+            let ticks = whole + beats.mul_add(960.0, -whole).round();
+            Self::from_rounded_ticks(ticks, 2 * Self::INPUT_LIMIT + Self::BAR.0)
+                .map_err(de::Error::custom)
+        })
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "rounded ticks are range checked"
+    )]
+    fn from_rounded_ticks(ticks: f64, limit: i64) -> Result<Self, ValueError> {
+        if ticks.abs() <= limit as f64 {
+            Ok(Self(ticks as i64))
+        } else {
+            Err(ValueError::Beats)
+        }
+    }
 
     /// Returns this time in beats.
     pub fn beats(self) -> f64 {
@@ -29,18 +74,9 @@ impl From<Ticks> for f64 {
 impl TryFrom<f64> for Ticks {
     type Error = ValueError;
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "rounded ticks are checked before conversion"
-    )]
     fn try_from(beats: f64) -> Result<Self, Self::Error> {
-        let ticks = (beats * 960.0).round();
         // Leave enough float precision to round trip through decimal beats.
-        if ticks.abs() <= (1_i64 << 51) as f64 {
-            Ok(Self(ticks as i64))
-        } else {
-            Err(ValueError::Beats)
-        }
+        Self::from_rounded_ticks((beats * 960.0).round(), Self::INPUT_LIMIT)
     }
 }
 

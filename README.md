@@ -177,14 +177,26 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 
 | Command | What it does |
 | --- | --- |
-| `state --json` | Read the whole project. |
-| `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks or notes. Note ranges include the start and exclude the end. |
+| `state --json` | Read the whole project, with notes grouped into clips. |
+| `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks with clip and note counts, or list a track's notes. Note ranges include the start and exclude the end. |
 | `track add lead`, `track rename t1 bass`, `track remove t1` | Create, rename, or remove a track. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
+
+`note add` creates or extends clips as needed. In `ff state --json`, the project uses `format_version` 2
+and each track has a `clips` array. For example, `tracks[0].clips[0]` after adding a note at beat zero:
+
+```json
+{
+  "id": "c1",
+  "start": 0.0,
+  "length": 4.0,
+  "notes": [{"id": "n1", "pitch": 60, "start": 0.0, "length": 1.0, "vel": 100}]
+}
+```
 
 `batch` applies all edits or none. It saves once in headless mode:
 

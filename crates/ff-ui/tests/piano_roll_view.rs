@@ -37,7 +37,7 @@ fn snap_and_hit_share_the_drawn_geometry() {
     assert!((view.snap(1.13, false) - 1.13).abs() < f64::EPSILON);
     let note: Note =
         serde_json::from_str(r#"{"id":"n1","pitch":60,"start":0,"length":1,"vel":100}"#).unwrap();
-    let notes = [note];
+    let notes = [&note];
     let y = view.y_of(60) + view.row_height / 2.0;
     assert_eq!(
         view.hit(pos2(10.0, y), &notes),
