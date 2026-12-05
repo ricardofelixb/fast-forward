@@ -18,6 +18,7 @@ pub(crate) enum Action {
     Save,
     Help,
     PatchPanel,
+    PatchPicker,
     Escape,
     Quit,
 }
@@ -197,6 +198,12 @@ const TRACK_KEYS: &[Binding] = &[
         ("N", "Rename track"),
         Action::Rename,
     ),
+    Binding(
+        &[Key::B],
+        Modifiers::NONE,
+        ("B", "Choose instrument"),
+        Action::PatchPicker,
+    ),
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -214,7 +221,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Rename => ["track rename", ""],
             Action::Save => ["save", ""],
             Action::Quit => ["quit", ""],
-            Action::Help | Action::PatchPanel | Action::Escape => ["", ""],
+            Action::Help | Action::PatchPanel | Action::PatchPicker | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
         .chain(patch_panel::COMMANDS.iter().copied())

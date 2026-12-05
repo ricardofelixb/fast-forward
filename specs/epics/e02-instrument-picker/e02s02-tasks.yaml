@@ -1,0 +1,59 @@
+story_id: e02s02
+title: Hear a patch while browsing
+spec: e02s02-patch-audition.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      The audition slot in the mixer: a compiled patch with one note and a gain, added to the mix after the
+      tracks, replaced with the 10 ms fade, finished and offered back when silent, released early on request,
+      and absent from offline rendering. Tests in crates/ff-dsp/tests/audition.rs cover each line of the spec's
+      ff-dsp acceptance list, comparing renders made in the same run.
+    verify: cargo test -p ff-dsp --test audition
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      The `patch audition` command in the registry (parameters, defaults, validation, needs_app, the non-edit
+      arm in document.rs) and its path through Session::execute and the live engine: compiled on the session
+      thread, sent through the ring, displaced and finished auditions returned and freed in reclaim, one waiting
+      audition at most, released by stop, no revision or undo change. Tests in crates/ff-engine/tests/audition.rs
+      cover the spec's engine acceptance list without a device. The registry test parses the example.
+    verify: cargo test -p ff-engine --test audition
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      A second test in crates/ff-engine/tests/realtime.rs drives audition traffic (several factory patches, some
+      finishing, some replaced mid-note, one project reset) and asserts every callback allocates and frees
+      nothing. The existing test passes unchanged.
+    verify: cargo test -p ff-engine --test realtime
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      The CLI: `Playing <patch>.` in output.rs, the live end-to-end test in crates/ff-cli/tests/audition.rs
+      against `ff serve --no-audio --no-midi` (success, unknown patch, -p refusal, revision unchanged), and the
+      two `commands` snapshots accepted with `INSTA_UPDATE=always cargo nextest run --workspace --locked` and
+      reviewed.
+    verify: cargo test -p ff-cli --test audition --test commands
+    risk: P2
+    status: failing
+  - id: 5
+    description: >
+      The picker sends `patch audition` when the highlight moves and on Space, with the track's first pitch or
+      C4 and the picker's track, shows `Playing <patch> at <pitch>.`, and lists Space in its key rows and its
+      last line. shortcut_commands() returns the command. Tests in crates/ff-ui/tests/patch_picker.rs cover the
+      spec's window acceptance list.
+    verify: cargo test -p ff-ui --test patch_picker --test shell
+    risk: P1
+    status: failing
+  - id: 6
+    description: >
+      Check by hand as the spec describes (running through the kit with no click, a preview over a playing song,
+      the command from a second terminal), update README.md and AGENTS.md. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

@@ -13,6 +13,7 @@ use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
+    patch_picker::PatchPicker,
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     track_list, transport_bar,
@@ -72,6 +73,7 @@ pub struct App {
     roll: Roll,
     focus: Focus,
     patch_panel: PatchPanel,
+    patch_picker: Option<PatchPicker>,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
 }
@@ -95,6 +97,7 @@ impl App {
             roll: Roll::default(),
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
+            patch_picker: None,
             confirm_quit: false,
             appearance: None,
         };
@@ -215,6 +218,9 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         self.body(ui, &project, &status, track_width, char_width);
+        if let Some(picker) = &self.patch_picker {
+            picker.draw(&ctx, &project, &self.palette, char_width);
+        }
         if self.help {
             keys::show_help(&ctx, char_width, self.palette.accent());
         } else if let Some(text) = &self.overlay {
@@ -442,6 +448,11 @@ impl App {
                 self.patch_panel.visible = !self.patch_panel.visible;
                 if !self.patch_panel.visible && self.focus == Focus::Patch {
                     self.focus = Focus::Tracks;
+                }
+            }
+            Some(Action::PatchPicker) => {
+                if let Some(track) = track {
+                    self.patch_picker = Some(PatchPicker::new(track));
                 }
             }
             Some(Action::Quit) => self.quit(false),
