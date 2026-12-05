@@ -1,0 +1,90 @@
+use super::{Clip, Note, Track};
+use crate::Ticks;
+
+/// An allocation-free position in a track's sounding order. The default starts at the beginning.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cursor {
+    clip: usize,
+    pass: u32,
+    note: usize,
+}
+
+/// A stored note with its actual playback interval on the timeline.
+#[derive(Clone, Copy, Debug)]
+pub struct Sounding<'a> {
+    /// The stored pitch, velocity and ID.
+    pub note: &'a Note,
+    /// Zero-based pass through the clip.
+    pub pass: u32,
+    /// When the voice starts.
+    pub start: Ticks,
+    /// When the voice releases, at or before the clip's end.
+    pub end: Ticks,
+}
+
+impl Track {
+    /// Returns the sounding note at the cursor, or none at the end of the track.
+    pub fn sounding(&self, cursor: Cursor) -> Option<Sounding<'_>> {
+        let cursor = self.nonempty(cursor);
+        let clip = self.clips.get(cursor.clip)?;
+        clip.sounding(clip.notes.get(cursor.note)?, cursor.pass)
+    }
+
+    /// Advances past the sounding note at the cursor.
+    pub fn after(&self, cursor: Cursor) -> Cursor {
+        let mut cursor = self.nonempty(cursor);
+        if cursor.clip < self.clips.len() {
+            cursor.note += 1;
+        }
+        self.nonempty(cursor)
+    }
+
+    /// Seeks to the first sounding note whose start fails a partition predicate.
+    pub fn seek(&self, before: impl Fn(Ticks) -> bool) -> Cursor {
+        // Only the last clip that starts before the boundary can straddle it.
+        let clip = self
+            .clips
+            .partition_point(|clip| before(clip.start))
+            .saturating_sub(1);
+        let note = self.clips.get(clip).map_or(0, |clip| {
+            clip.notes.partition_point(|note| before(note.start))
+        });
+        self.nonempty(Cursor {
+            clip,
+            note,
+            pass: 0,
+        })
+    }
+
+    /// Finds a sounding note by ID and pass, including its possibly shortened end.
+    pub fn sounding_note(&self, id: &str, pass: u32) -> Option<Sounding<'_>> {
+        self.clips.iter().find_map(|clip| {
+            let note = clip.notes.iter().find(|note| note.id == id)?;
+            clip.sounding(note, pass)
+        })
+    }
+
+    fn nonempty(&self, mut cursor: Cursor) -> Cursor {
+        while let Some(clip) = self.clips.get(cursor.clip) {
+            if cursor.note < clip.notes.len() {
+                break;
+            }
+            cursor = Cursor {
+                clip: cursor.clip + 1,
+                ..Cursor::default()
+            };
+        }
+        cursor
+    }
+}
+
+impl Clip {
+    fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
+        (pass == 0).then(|| Sounding {
+            note,
+            pass,
+            start: note.start,
+            end: note.start.plus(note.length).min(self.end()),
+        })
+    }
+}

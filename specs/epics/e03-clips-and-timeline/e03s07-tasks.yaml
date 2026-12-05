@@ -1,0 +1,38 @@
+story_id: e03s07
+title: Point at a bar and a clip in the timeline
+spec: e03s07-timeline-cursor.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      crates/ff-ui/src/timeline/view.rs: hit test (ruler, lane, clip body, right edge), zoom limits and zoom
+      about a bar, scroll that shows a bar. crates/ff-ui/tests/timeline_view.rs proves the numbers in the
+      spec.
+    verify: cargo test -p ff-ui --test timeline_view
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      crates/ff-ui/src/timeline/input.rs and App::keys: bar cursor with Left and Right, the chosen clip
+      computed from cursor and snapshot, P seeks, zoom keys; cursor outline, chosen clip outline and thinned
+      ruler numbers in paint.rs; the header row shows the cursor. crates/ff-ui/tests/timeline_cursor.rs
+      proves the header text, the seek, the looped clip, Down, and the clip removed by a second handle.
+    verify: cargo test -p ff-ui --test timeline_cursor --test piano_roll_keys
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      Pointer in crates/ff-ui/src/timeline/input.rs: lane click (focus, track arm, cursor), ruler click
+      (seek), wheel and Ctrl+wheel; all input off while the prompt or a question is open. Tests prove each.
+    verify: cargo test -p ff-ui --test timeline_cursor --test timeline
+    risk: P2
+    status: failing
+  - id: 4
+    description: >
+      Rows in the key tables of crates/ff-ui/src/keys.rs so the help overlay lists the timeline keys;
+      README.md keys table. The whole gate passes.
+    verify: cargo test -p ff-ui --test shell && bash tools/check.sh
+    risk: P2
+    status: failing

@@ -1,0 +1,40 @@
+story_id: e03s02
+title: Add, list and remove clips
+spec: e03s02-clip-commands.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      registry.rs: ParamType::ClipId and the entries for clip add and clip remove with their validate arms;
+      model/document.rs: the apply arms, Outcome::Clip, the overlap check with the clip_overlap error,
+      Project::clip with unknown_clip, duplicate_clip. Tests in crates/ff-core/tests/clip_commands.rs cover every
+      line under "Checked by tests in crates/ff-core/tests/clip_commands.rs", counting undo steps.
+    verify: cargo test -p ff-core --test clip_commands
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      clip list as a query: registry entry, handles() and execute() in crates/ff-engine/src/query.rs, text rows
+      and the "Added clip" line in crates/ff-cli/src/output.rs, the clip reply message in
+      crates/ff-ui/src/app.rs. Tests in crates/ff-cli/tests/clips.rs run the commands on a file and pin the text
+      forms and the overlap error with snapshots; crates/ff-cli/tests/live_session.rs gains the socket and undo
+      case.
+    verify: cargo test -p ff-cli --test clips --test live_session
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      Review and commit the changed command and help snapshots (commands__commands_text, commands__commands_json,
+      cli__help); the registry tests still find a spec for every command.
+    verify: cargo test -p ff-cli --test commands --test cli && cargo test -p ff-core --test registry
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      README.md command table and the sentence on clips, AGENTS.md clip IDs and clip list; run the spec's
+      verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

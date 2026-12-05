@@ -1,0 +1,30 @@
+story_id: e03s05
+title: MIDI takes land in clips
+spec: e03s05-record-into-clips.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: >
+      New crates/ff-engine/tests/record_clips.rs with the placement cases of a take: empty track, over a clip,
+      growing a clip, two clips from one take, a key played in a repeat, consecutive note IDs, one undo step
+      each. These need no source change if e03s01 and e03s04 are right; fix what they find.
+    verify: cargo test -p ff-engine --test record_clips
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      Adoption by note ID and pass: Voice::adopt, CompiledPatch::adopt and Mixer::adopt_previews give an adopted
+      preview the latest pass that has started at the playhead and that pass's end;
+      crates/ff-engine/src/live.rs passes what they need. The song-loop case over a repeat in
+      crates/ff-engine/tests/record_clips.rs proves no cut and no double play; midi_record and realtime pass.
+    verify: cargo test -p ff-engine --test record_clips --test midi_record --test realtime
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      README.md recording section says where a take's notes go. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

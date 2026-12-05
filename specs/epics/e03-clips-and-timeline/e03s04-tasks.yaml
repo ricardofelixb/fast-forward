@@ -1,0 +1,50 @@
+story_id: e03s04
+title: Looped clips, the same offline and live
+spec: e03s04-looped-clips.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core: Clip.loops (serde default 1, range check on load), Clip::end over the span, the clip loop command
+      (registry, validate, apply), span-based overlap in every clip command, passes in the walk
+      (Sounding::pass, seek, sounding_note), placement into a repeat and the no-grow rule for looped clips.
+      Tests in crates/ff-core/tests/clip_loops.rs cover every line under "Checked by tests in
+      crates/ff-core/tests/clip_loops.rs".
+    verify: cargo test -p ff-core --test clip_loops && cargo test -p ff-core --test file
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      ff-dsp offline: TrackMixer::new takes every pass from the walk, NoteOn gains pass, the default render end
+      covers the span. Tests in crates/ff-dsp/tests/clips.rs cover the four offline acceptance lines (equal
+      stretches of 96 000 frames, unlooped equals the first stretch, the cut note, mute and --track).
+    verify: cargo test -p ff-dsp --test clips && cargo test -p ff-dsp --test render
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      ff-dsp live: LiveSchedule walks passes, Voice::update_note finds a voice by note ID and pass and releases
+      a voice whose pass is gone. New crates/ff-engine/tests/clip_loops.rs covers bit-for-bit parity with the
+      offline render, seek into a pass, the song loop over passes, and lowering and raising the count while
+      playing.
+    verify: cargo test -p ff-engine --test clip_loops && cargo test -p ff-engine --test transport --test live_edits --test midi_record
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      crates/ff-engine/tests/realtime.rs: the counting allocator test also plays a looped clip across song-loop
+      wraps while clip loop, clip move and note add into a repeat arrive; no allocation and no free in the
+      callback.
+    verify: cargo test -p ff-engine --test realtime
+    risk: P0
+    status: failing
+  - id: 5
+    description: >
+      clip list rows with loops and the span end (crates/ff-engine/src/query.rs, crates/ff-cli/src/output.rs),
+      changed snapshots reviewed and committed, README.md and AGENTS.md lines; run the spec's verification
+      script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

@@ -9,7 +9,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{Note, Project, Track};
+use super::{Clip, Note, Project, Track, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::patches::default_patch;
@@ -235,7 +235,7 @@ impl Project {
                     volume_db: 0.0,
                     muted: false,
                     patch,
-                    notes: Vec::new(),
+                    clips: Vec::new(),
                 }));
                 Outcome::Track { track }
             }
@@ -284,14 +284,7 @@ impl Project {
                 length,
                 vel,
             } => {
-                let (track, index) = self.note_index(&note)?;
-                let notes = &mut Arc::make_mut(&mut self.tracks[track]).notes;
-                let event = &mut notes[index];
-                event.pitch = pitch.unwrap_or(event.pitch);
-                event.start = start.unwrap_or(event.start);
-                event.length = length.unwrap_or(event.length);
-                event.vel = vel.unwrap_or(event.vel);
-                notes.sort_unstable_by(Note::order);
+                self.set_note(&note, pitch, start, length, vel)?;
                 changed
             }
             Command::NoteRemove { note } => {
@@ -299,9 +292,9 @@ impl Project {
                 changed
             }
             Command::NoteClear { track, from, to } => {
-                self.track_mut(&track)?
-                    .notes
-                    .retain(|note| !note.starts_in(from, to));
+                for clip in &mut self.track_mut(&track)?.clips {
+                    clip.notes.retain(|note| !note.starts_in(from, to));
+                }
                 changed
             }
             Command::TrackPatch { track, patch } => {
@@ -404,7 +397,8 @@ impl Project {
         vel: u8,
     ) -> Result<Outcome, CommandError> {
         let index = self.track_index(id)?;
-        let note = next_id(&mut self.next_id.note, 'n')?;
+        let mut next_note = self.next_id.note;
+        let note = next_id(&mut next_note, 'n')?;
         let event = Note {
             id: note.clone(),
             pitch,
@@ -412,10 +406,82 @@ impl Project {
             length,
             vel,
         };
-        let notes = &mut Arc::make_mut(&mut self.tracks[index]).notes;
-        let slot = notes.partition_point(|existing| existing.order(&event).is_lt());
-        notes.insert(slot, event);
+        let note_end = start.plus(length);
+        let track = &mut self.tracks[index];
+        match track.placement(start) {
+            Ok(index) => {
+                let clips = &mut Arc::make_mut(track).clips;
+                let next_start = clips.get(index + 1).map(Clip::start);
+                let clip = &mut clips[index];
+                clip.length = clip.end_to_fit(note_end, next_start).minus(clip.start);
+                let slot = clip
+                    .notes
+                    .partition_point(|existing| existing.order(&event).is_lt());
+                clip.notes.insert(slot, event);
+            }
+            Err(index) => {
+                let id = next_id(&mut self.next_id.clip, 'c')?;
+                let clips = &mut Arc::make_mut(track).clips;
+                let end = bar_end(note_end, clips.get(index).map(Clip::start));
+                let bar = start.bar_floor();
+                let start = index
+                    .checked_sub(1)
+                    .map_or(bar, |prev| clips[prev].end().max(bar));
+                clips.insert(
+                    index,
+                    Clip {
+                        id,
+                        start,
+                        length: end.minus(start),
+                        notes: vec![event],
+                    },
+                );
+            }
+        }
+        self.next_id.note = next_note;
         Ok(Outcome::Note { note })
+    }
+
+    fn set_note(
+        &mut self,
+        note: &str,
+        pitch: Option<Pitch>,
+        start: Option<Ticks>,
+        length: Option<Ticks>,
+        vel: Option<u8>,
+    ) -> Result<(), CommandError> {
+        let (track, clip, index) = self.note_index(note)?;
+        let track = &mut self.tracks[track];
+        let current = &track.clips[clip];
+        let event = &current.notes[index];
+        let start = start.unwrap_or(event.start);
+        let length = length.unwrap_or(event.length);
+        let end = current.end_to_fit(
+            start.plus(length),
+            track.clips.get(clip + 1).map(Clip::start),
+        );
+        if start < current.start || start >= end {
+            return Err(CommandError::new(
+                "outside_clip",
+                format!(
+                    "note {note} cannot start at beat {}: its clip {} covers beats {} to {}.",
+                    start.beats(),
+                    current.id,
+                    current.start.beats(),
+                    current.end().beats()
+                ),
+                "Keep the start inside the clip.",
+            ));
+        }
+        let clip = &mut Arc::make_mut(track).clips[clip];
+        clip.length = end.minus(clip.start);
+        let event = &mut clip.notes[index];
+        event.pitch = pitch.unwrap_or(event.pitch);
+        event.start = start;
+        event.length = length;
+        event.vel = vel.unwrap_or(event.vel);
+        clip.notes.sort_unstable_by(Note::order);
+        Ok(())
     }
 
     fn track_mut(&mut self, id: &str) -> Result<&mut Track, CommandError> {
@@ -423,15 +489,17 @@ impl Project {
         Ok(Arc::make_mut(&mut self.tracks[index]))
     }
 
-    fn note_index(&self, id: &str) -> Result<(usize, usize), CommandError> {
+    fn note_index(&self, id: &str) -> Result<(usize, usize, usize), CommandError> {
         self.tracks
             .iter()
             .enumerate()
             .find_map(|(track, t)| {
-                t.notes
-                    .iter()
-                    .position(|n| n.id == id)
-                    .map(|index| (track, index))
+                t.clips.iter().enumerate().find_map(|(clip, c)| {
+                    c.notes
+                        .iter()
+                        .position(|n| n.id == id)
+                        .map(|index| (track, clip, index))
+                })
             })
             .ok_or_else(|| {
                 CommandError::new(
@@ -455,10 +523,10 @@ impl Project {
             }
         }
         for track in &mut self.tracks {
-            if track.notes.iter().any(|note| remove.contains(&note.id)) {
-                Arc::make_mut(track)
-                    .notes
-                    .retain(|note| !remove.contains(&note.id));
+            if track.stored_notes().any(|note| remove.contains(&note.id)) {
+                for clip in &mut Arc::make_mut(track).clips {
+                    clip.notes.retain(|note| !remove.contains(&note.id));
+                }
             }
         }
         Ok(())
@@ -477,8 +545,7 @@ impl Project {
         check_range(from, to)?;
         Ok(self
             .track(track)?
-            .notes
-            .iter()
+            .stored_notes()
             .filter(move |note| note.starts_in(from, to)))
     }
 

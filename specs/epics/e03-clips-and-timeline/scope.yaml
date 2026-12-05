@@ -1,0 +1,149 @@
+epic: e03
+slug: clips-and-timeline
+title: Clips and a timeline to arrange them
+updated: 2026-12-05
+core_value: >
+  A song is built from blocks. A phrase is written once as a clip, then moved, copied and looped along the song,
+  by an agent through `ff clip …` and by a person in a timeline next to the track list.
+summary: >
+  In v1 a track holds one flat list of notes, so repeating a four-bar pattern means adding every note again and
+  rearranging a song means moving notes one by one. This epic puts notes into clips. A clip is a block on one
+  track's timeline with a start, a length and a number of times it plays. Clips are added, moved, copied, looped,
+  resized and removed by commands in the existing registry, so the CLI, the live socket, the `:` prompt and undo
+  all work the same way as for notes. The window gains a timeline that shows every track's clips, and the piano
+  roll edits the clip chosen there. v1 project files open as before: each track's notes become one clip, and the
+  file is saved as format version 2. Playback of a looped clip is the same in `ff render` and in the live
+  session, and the audio callback still allocates nothing.
+in_scope:
+  - item: >
+      Notes live in clips. The project file becomes format version 2 with clips inside tracks, v1 files are
+      converted when opened, and the note commands keep their v1 form: `note add t1 C4 16 1` puts the note in the
+      clip under beat 16 and makes or extends a clip when there is none. A converted song sounds the same.
+    story: e03s01
+  - item: "Clip commands to add, list and remove clips: `clip add`, `clip list`, `clip remove`, each one undo step."
+    story: e03s02
+  - item: >
+      Clip commands to move a clip along the timeline or to another track, copy it, and change its length:
+      `clip move`, `clip copy`, `clip length`.
+    story: e03s03
+  - item: >
+      Looped clips: `clip loop c1 4` plays a clip four times in a row. Offline render and live playback give the
+      same samples, and the audio callback stays free of allocation.
+    story: e03s04
+  - item: >
+      MIDI takes land in clips: a take recorded over a clip, over one of its repeats, or over empty timeline ends
+      up in the right clip without a click or a cut note.
+    story: e03s05
+  - item: >
+      A timeline in the window: one lane per track beside the track list, clips drawn as blocks with their
+      repeats, a bar ruler and the playhead, updated live as agents edit.
+    story: e03s06
+  - item: >
+      A bar cursor in the timeline, moved with the keyboard or a click, that names the clip under it, with zoom,
+      scroll and seek to the cursor.
+    story: e03s07
+  - item: "Arranging from the keyboard in the timeline: add, move, duplicate, loop, resize and remove the clip under the cursor."
+    story: e03s08
+  - item: "Arranging with the mouse in the timeline: double-click to add, drag to move, drag the right edge to resize, right-click to remove."
+    story: e03s09
+  - item: The piano roll edits the clip chosen in the timeline instead of the whole track.
+    story: e03s10
+out_of_scope:
+  - item: Clips that overlap on one track
+    why: >
+      With no overlap there is one clip under any beat of a track, which is what lets `note add t1 …` keep its v1
+      form and lets the audio thread walk a track in order without sorting or allocating. A command that would
+      overlap fails and names the clip in the way.
+  - item: Linked copies (editing one copy changes the others)
+    why: A copy is independent, with its own note IDs. Looping covers "the same phrase again" without a new idea.
+  - item: A loop that stops partway through a pass, and splitting or joining clips
+    why: A loop count is a whole number. A shorter last pass is a second clip with fewer notes; split can come later.
+  - item: Clip names and colors
+    why: A clip is known by its ID (`c1`) and its place. Names need a rename command and room in the block.
+  - item: Selecting and editing several clips at once in the timeline
+    why: One clip under the cursor keeps the keys and the mouse simple. `ff batch` moves many clips in one step.
+  - item: Small note marks inside the timeline's blocks, and a timeline that follows the playhead
+    why: >
+      A lane is one text row high, as tall as its track row, so marks would be a few pixels of noise. The piano
+      roll below shows the chosen clip's notes. Following the playhead fights with the cursor while editing.
+  - item: Ghost notes of a looped clip's repeats in the piano roll, and one roll view per clip
+    why: The roll shows the first pass, which is what is stored. One view per track is what v1 has and is enough.
+  - item: Copy and paste of notes between clips
+    why: v1 deferred note copy and paste. `clip copy` copies a whole phrase, which is the common case.
+  - item: Time signatures other than 4/4
+    why: v1 deferred them. A bar is four beats wherever this epic rounds to a bar.
+  - item: Automation, audio clips, MIDI file import and export
+    why: Still deferred from v1 (architecture.md §7 of e01). None is needed to arrange notes.
+constraints:
+  - Every project change goes through `Document::execute` or `execute_batch`, and every clip operation is a command in the registry shared by the CLI, the socket and the `:` prompt, with undo.
+  - "`ff-ui` changes nothing except through `SessionHandle::execute`, and every command it sends is in the registry."
+  - The audio callback never allocates, frees, locks or does IO. The counting allocator test covers looped clips and clip edits.
+  - Offline render and live playback run the same mixer code and give the same samples for the same project, looped clips included. Tests compare two renders in one run and never stored audio.
+  - A v1 `.ffp` opens, is converted in memory, and is written as format version 2 on the next save. Nothing is written until the user saves.
+  - Times are song beats everywhere, in commands, in `ff state --json` and in the file. Stored as ticks, 960 to a beat.
+  - Output stays deterministic. IDs are short and never reused (`c1`, `c2`, …).
+  - The window reads every color from the live Omarchy theme, keeps sharp corners, the mono character grid, keyboard first with mouse support.
+  - Same gate as e01 (`bash tools/check.sh`), same story format, one pull request per story, each story about 400 changed lines or fewer, no new dependency.
+success_criteria:
+  - A v1 project opens, `ff measure --json` gives the same numbers as before the change, and the saved file says `"format_version": 2`.
+  - "`ff clip add`, `clip copy`, `clip move` and `clip loop` build an eight-bar arrangement from a one-bar phrase without adding a note twice, and one `ff undo` takes back each step."
+  - A project with looped clips renders to the same samples offline and through the live engine.
+  - The realtime test proves the callback allocates and frees nothing while looped clips play and clips are edited.
+  - In the window, a person adds a clip, opens it in the piano roll, writes a phrase, duplicates and loops it, using the keyboard only.
+  - "`ff commands --json` lists every clip command with its parameters."
+decisions:
+  - decision: A note's `start` stays in song beats, also inside a clip. Moving a clip shifts its notes.
+    why: >
+      v1 code, files, commands and tests all read a note's start as a song beat. Keeping that means one time axis
+      for agents and people, v1 notes go into a clip without arithmetic, and the piano roll, the recorder and both
+      schedulers keep their coordinates. The cost is that `clip move` rewrites the starts of the clip's notes,
+      which is exact in ticks and one undo step.
+  - decision: Clips on one track never overlap.
+    why: >
+      It makes "the clip under beat B on track T" unique, so note commands need no clip argument, and it keeps a
+      track's sounding notes in one fixed order (clip, pass, note) that the audio thread can walk with three
+      counters.
+  - decision: "The note commands keep their v1 signatures. `note add <track>` chooses the clip by a fixed placement rule."
+    why: >
+      Every script, test and document from v1 keeps working, and a quick sketch needs no clip command at all. The
+      rule is written once in architecture.md §2 and used by the CLI, the piano roll and MIDI takes alike.
+  - decision: Looping is a whole number of plays stored on the clip (`loops`), not a second length.
+    why: "`ff clip loop c1 4` reads as it sounds, every pass is identical, and no rule is needed for a cut last pass."
+  - decision: A note that is longer than the rest of its clip is cut where the pass ends.
+    why: Every pass of a looped clip then sounds alike and a voice belongs to one pass, which playback needs to tell repeats apart.
+  - decision: The `loops` field joins the file in e03s04 as an optional field that defaults to 1, without another version bump.
+    why: Version 2 files written by e03s01 to e03s03 stay valid, and only one conversion (1 to 2) ever exists.
+  - decision: The v1 conversion makes one clip per track that has notes, from the bar of its first note to the bar after its last.
+    why: The block then shows where the music is and can be moved or looped at once. A track without notes gets no clip.
+  - decision: The timeline's selection is the clip under its bar cursor on the selected track. There is no stored selection.
+    why: One cursor, as in the piano roll, and no state to keep in step with a project that agents edit live.
+  - decision: The piano roll shows the whole track until e03s10, then the chosen clip.
+    why: The window keeps working after every story, and the roll changes once, when the timeline can choose a clip.
+  - decision: A sounding voice is known by its note ID and the pass of its clip. Its noise seed still comes from the note ID alone.
+    why: >
+      A looped clip plays one note ID several times, and v1 found voices by note ID only, so an edit during
+      playback would cut or double a repeat. The pass makes each sounding note unique. Keeping the seed on the
+      note ID makes every pass sound alike and keeps converted v1 songs bit-identical.
+  - decision: A MIDI take is placed note by note with the same placement rule as `note add`.
+    why: >
+      One rule for the CLI, the piano roll and the keyboard. Playing over a clip adds to it, playing over empty
+      timeline makes a clip, and nothing asks the player to choose. A long silence inside a take gives two
+      clips, which matches what is heard.
+  - decision: The timeline moves and sizes clips in whole bars (beats with Alt on a drag). Commands take any beat.
+    why: Bars are what a person arranges in, and one key press is then one visible step. Agents keep full precision.
+  - decision: "In the timeline `D` duplicates, `,` and `.` change the loop count, Delete removes the clip and never the track."
+    why: >
+      `B` belongs to e02's instrument picker. `,` and `.` already mean less and more in the piano roll, and
+      Shift and Alt with the arrows already mean move and resize there. Delete on a focused timeline that removed
+      a whole track would be a costly slip.
+  - decision: The piano roll keeps sending `note add <track> …` and keeps its cursor inside the range the placement rule gives the chosen clip.
+    why: >
+      No note command gains a clip argument, so the roll, the CLI and the recorder cannot disagree about where a
+      note goes, and a phrase can still be written past a clip's end, which grows it.
+  - decision: A drop or key that the session would refuse is not repaired by the window. A drag onto another clip shows a muted outline and sends nothing; a key shows the command's error.
+    why: The rule lives in one place (`ff-core`). The window only avoids sending what it can already see is refused.
+references:
+  - specs/epics/e03-clips-and-timeline/architecture.md
+  - specs/epics/e01-fast-forward-v1/architecture.md
+  - specs/epics/e01-fast-forward-v1/e01s11-piano-roll.md
+  - /home/ricardo/.local/state/orchestrate/jobs/fast-forward-a05313/explore.md

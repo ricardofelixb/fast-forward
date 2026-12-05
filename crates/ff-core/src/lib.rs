@@ -13,7 +13,10 @@ pub use blocks::{
     BlockKind, BlockParam, BlockParamType, BlockSpec, Modulation, NOTE_VELOCITY, VOICE_OUTPUT,
     block_catalog,
 };
-pub use model::{CommandError, Document, FileError, LoopRegion, Note, Outcome, Project, Track};
+pub use model::{
+    Clip, CommandError, Cursor, Document, FileError, LoopRegion, Note, Outcome, Project, Sounding,
+    Track,
+};
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
 pub use registry::{Argument, Command, CommandSpec, Kind, ParamSpec, ParamType, registry};
 pub use values::{Pitch, Ticks, ValueError};

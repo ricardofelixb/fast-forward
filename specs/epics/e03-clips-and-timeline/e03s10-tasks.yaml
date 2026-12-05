@@ -1,0 +1,41 @@
+story_id: e03s10
+title: The piano roll edits one clip
+spec: e03s10-piano-roll-clip.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      Pure functions in crates/ff-ui/src/piano_roll/view.rs: the cursor range of a clip (looped, not looped,
+      capped by the next clip, and the bar range with no clip) and the playhead's place for a position in a
+      repeat. Tests in crates/ff-ui/tests/piano_roll_view.rs prove the numbers in the spec.
+    verify: cargo test -p ff-ui --test piano_roll_view
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      crates/ff-ui/src/timeline.rs exposes the chosen clip and the cursor's bar; App passes them to Roll::show
+      and Roll::key. The roll draws only that clip's notes, dims beats outside its window, scrolls to the
+      clip's start when the clip or its start changes, and keeps the selection to that clip's notes.
+      crates/ff-ui/tests/piano_roll_clip.rs proves what is painted per cursor place, after clip remove and
+      after clip move from a second handle.
+    verify: cargo test -p ff-ui --test piano_roll_clip
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      Cursor kept in the range, Enter adds into the chosen clip or makes one from the empty grid with the
+      note selected, Ctrl+A selects the clip's notes, a move before the clip's start sends nothing. Tests in
+      crates/ff-ui/tests/piano_roll_clip.rs prove each; the existing piano roll tests pass, making one clip
+      first where their notes would otherwise fall into several.
+    verify: cargo test -p ff-ui
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      README.md says the roll edits the clip under the timeline's cursor. Screenshot checked by hand.
+      piano_roll_speed passes in a release build and the whole gate passes.
+    verify: cargo test -p ff-ui --release --test piano_roll_speed && bash tools/check.sh
+    risk: P2
+    status: failing

@@ -130,7 +130,7 @@ fn undo_and_redo_restore_clip_creation_with_the_same_ids() {
     add(&mut doc, "17", "1");
     let added = doc.project().clone();
     doc.undo().unwrap();
-    assert!(doc.project().tracks()[0].clips().is_empty());
+    assert_eq!(doc.project().tracks()[0].clips(), []);
     doc.redo().unwrap();
     assert_eq!(doc.project(), &added);
     assert_eq!(windows(&doc), [("c1", 16.0, 20.0)]);
