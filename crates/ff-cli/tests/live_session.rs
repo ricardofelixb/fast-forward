@@ -146,6 +146,7 @@ fn history_and_caller_paths_work_while_serving() {
     assert_eq!(status()["dirty"], true);
     fails(run(root, &["quit"]), "--force");
     fails(run(root, &["open", "song.ffp"]), "--discard");
+    ok(run(root, &["track", "add", "percussion"]));
     ok(run(root, &["save", "song.ffp"]));
     assert_eq!(status()["dirty"], false);
     assert_eq!(
@@ -160,6 +161,12 @@ fn history_and_caller_paths_work_while_serving() {
     );
     ok(run(root, &["project", "new", "other.ffp"]));
     ok(run(root, &["-p", "other.ffp", "track", "add", "x"]));
+    let state_text = ok(run(root, &["state"]));
+    assert_eq!(
+        state_text,
+        b"Untitled at 120 BPM\nt1  lead        1 notes\nt2  percussion  0 notes\n"
+    );
+    assert_eq!(ok(run(root, &["-p", "song.ffp", "state"])), state_text);
     for args in [
         &["track", "list"][..],
         &["note", "list", "t1"],
@@ -167,7 +174,6 @@ fn history_and_caller_paths_work_while_serving() {
         &["measure"],
         &["patch", "list", "--json"],
         &["patch", "show", "init", "--json"],
-        &["state"],
     ] {
         let mut headless = vec!["-p", "song.ffp"];
         headless.extend_from_slice(args);
