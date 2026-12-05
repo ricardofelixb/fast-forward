@@ -97,6 +97,34 @@ fn cursor_stops_before_the_neighbor_or_the_end_of_a_loop_window() {
 }
 
 #[test]
+fn a_new_neighbor_cannot_capture_enter_from_an_unsnapped_cursor() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "5"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
+    let mut ui = frame(&handle);
+    let note = notes_painted(&ui).next().unwrap();
+    let point = note.left_center() + vec2(note.width() * 7.99975, 0.0);
+    ui.input_mut().modifiers = Modifiers::ALT;
+    ui.hover_at(point);
+    ui.drag_at(point);
+    ui.step();
+    ui.drop_at(point);
+    ui.step();
+    ui.input_mut().modifiers = Modifiers::NONE;
+    press(&mut ui, Key::P);
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+
+    execute(&handle.clone(), "clip add", &["t1", "8", "4"]);
+    ui.step();
+    press(&mut ui, Key::Enter);
+    let project = handle.snapshot();
+    let clips = project.tracks()[0].clips();
+    assert_eq!(clips[1].notes(), []);
+    assert_eq!(clips[0].notes().len(), 2);
+    assert!(clips[0].notes()[1].start() < clips[1].start());
+}
+
+#[test]
 fn select_all_deletes_only_the_chosen_clip_notes_in_one_step() {
     let handle = song();
     let mut ui = frame(&handle);
