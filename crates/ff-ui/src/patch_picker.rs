@@ -24,8 +24,9 @@ pub(crate) struct PatchPicker {
 }
 
 pub(crate) enum Decision {
-    Choose,
+    Choose(Command),
     Close,
+    TrackGone(String),
 }
 
 impl PatchPicker {
@@ -52,11 +53,7 @@ impl PatchPicker {
         patch.name().clone_into(&mut self.name);
     }
 
-    pub(crate) fn track_id(&self) -> &str {
-        &self.track
-    }
-
-    pub(crate) fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
+    fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
         project
             .tracks()
             .iter()
@@ -65,6 +62,9 @@ impl PatchPicker {
     }
 
     pub(crate) fn input(&mut self, ctx: &Context, project: &Project) -> Option<Decision> {
+        let Some(track) = self.track(project) else {
+            return Some(Decision::TrackGone(self.track.clone()));
+        };
         self.sync(project);
         let last = last_row(project);
         while let Some(key) = keys::picker_pressed(ctx) {
@@ -74,7 +74,7 @@ impl PatchPicker {
                 }
                 PickerAction::First => 0,
                 PickerAction::Last => last,
-                PickerAction::Choose => return Some(Decision::Choose),
+                PickerAction::Choose => return Some(self.choice(track)),
                 PickerAction::Close => return Some(Decision::Close),
             };
             self.select(project, row);
@@ -82,12 +82,15 @@ impl PatchPicker {
         None
     }
 
-    pub(crate) fn choice(&self, project: &Project) -> Option<Command> {
-        let track = self.track(project)?;
-        (self.name != track.patch()).then(|| Command::TrackPatch {
-            track: self.track.clone(),
-            patch: self.name.clone(),
-        })
+    fn choice(&self, track: &Track) -> Decision {
+        if self.name == track.patch() {
+            Decision::Close
+        } else {
+            Decision::Choose(Command::TrackPatch {
+                track: self.track.clone(),
+                patch: self.name.clone(),
+            })
+        }
     }
 
     pub(crate) fn draw(
@@ -96,12 +99,12 @@ impl PatchPicker {
         project: &Project,
         palette: &Palette,
         char_width: f32,
-    ) -> bool {
+        body_height: f32,
+    ) -> Option<Decision> {
         let Some(track) = self.track(project) else {
-            return false;
+            return Some(Decision::TrackGone(self.track.clone()));
         };
         self.sync(project);
-        let rows: Vec<_> = patches(project).collect();
         let frame = Frame::new()
             .fill(palette.background)
             .stroke(Stroke::new(BORDER, palette.muted))
@@ -109,7 +112,7 @@ impl PatchPicker {
         let id = Id::unique("instrument picker");
         let width = (WIDTH_CHARS * char_width).min(ctx.content_rect().width());
         let inner_width = (width - 2.0 * (f32::from(PADDING) + BORDER)).max(0.0);
-        let mut clicked = false;
+        let mut clicked = None;
         Modal::new(id)
             .area(Modal::default_area(id).default_width(width).fade_in(false))
             .frame(frame)
@@ -126,33 +129,35 @@ impl PatchPicker {
                         + BORDER
                         + ui.text_style_height(&TextStyle::Body)
                         + ui.spacing().item_spacing.y);
-                let max_height = (ctx.content_rect().height() - chrome).max(row_height);
-                // Four mark columns, two separating spaces, and a seven-letter kind.
-                let name_limit = ((inner_width / char_width).floor() as usize).saturating_sub(13);
-                let name_width = rows
-                    .iter()
+                let max_height = (body_height - chrome).max(row_height);
+                let longest = patches(project)
                     .map(|(patch, _)| patch.name().len())
                     .max()
-                    .unwrap_or(0)
-                    .min(name_limit);
+                    .unwrap_or(0);
+                // Four mark columns, two separating spaces, and a seven-letter kind.
+                let name_width = (0..=longest)
+                    .rev()
+                    .find(|len| (len + 13) as f32 * char_width <= inner_width)
+                    .unwrap_or(0);
                 ScrollArea::vertical()
                     .max_height(max_height)
                     .min_scrolled_height(0.0)
                     .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                     .scroll_source(ScrollSource::NONE)
                     .show(ui, |ui| {
-                        for (index, (patch, kind)) in rows.into_iter().enumerate() {
+                        for (index, (patch, kind)) in patches(project).enumerate() {
                             let name = patch.name();
                             let selected = index == self.row;
                             let cursor = if selected { '>' } else { ' ' };
                             let current = if name == track.patch() { '*' } else { ' ' };
-                            let short_name = if name.len() > name_width && name_width > 0 {
-                                format!("{}…", &name[..name_width - 1])
+                            let label = if name.len() > name_width
+                                && let Some(prefix) =
+                                    name_width.checked_sub(1).and_then(|len| name.get(..len))
+                            {
+                                format!("{cursor} {current} {prefix}…  {kind}")
                             } else {
-                                name.into()
+                                format!("{cursor} {current} {name:name_width$}  {kind}")
                             };
-                            let label =
-                                format!("{cursor} {current} {short_name:name_width$}  {kind}");
                             let size = vec2(ui.available_width(), row_height);
                             let mut response = ui.add(
                                 Button::selectable(selected, label)
@@ -166,14 +171,14 @@ impl PatchPicker {
                                 response.scroll_to_me_animation(None, ScrollAnimation::none());
                             }
                             if response.clicked_by(PointerButton::Primary) {
-                                self.select(project, index);
-                                clicked = true;
+                                clicked = Some(index);
                             }
                         }
                     });
                 ui.label("Enter choose  Esc close");
             });
-        clicked
+        self.select(project, clicked?);
+        Some(self.choice(track))
     }
 }
 
