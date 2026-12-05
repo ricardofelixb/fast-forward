@@ -54,4 +54,4 @@ tasks:
       idle CPU), fix what the images show, add the window and its keys to README.md. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
