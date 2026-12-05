@@ -269,6 +269,10 @@ impl Project {
                 self.resize_clip(&clip, length)?;
                 changed
             }
+            Command::ClipLoop { clip, count } => {
+                self.loop_clip(&clip, count)?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -432,6 +436,7 @@ impl Project {
                 id: clip.clone(),
                 start,
                 length,
+                loops: 1,
                 notes: Vec::new(),
             },
         );
@@ -453,7 +458,7 @@ impl Project {
         let slot = self.tracks[target].clip_slot(
             format_args!("clip {id}"),
             start,
-            start.plus(clip.length),
+            start.plus(clip.span()),
             skip,
         )?;
         let mut clip = Arc::make_mut(&mut self.tracks[source]).clips.remove(index);
@@ -477,7 +482,7 @@ impl Project {
         let slot = self.tracks[target].clip_slot(
             format_args!("copy of {id}"),
             start,
-            start.plus(source.length),
+            start.plus(source.span()),
             None,
         )?;
         let mut ids = self.next_id.clone();
@@ -502,7 +507,12 @@ impl Project {
         let track = &mut self.tracks[track];
         let clip = &track.clips[index];
         let end = clip.start.plus(length);
-        track.clip_slot(format_args!("clip {id}"), clip.start, end, Some(index))?;
+        track.clip_slot(
+            format_args!("clip {id}"),
+            clip.start,
+            clip.start.plus(length.times(clip.loops)),
+            Some(index),
+        )?;
         if let Some(note) = clip.notes.last().filter(|note| note.start >= end) {
             let end = end.beats();
             return Err(CommandError::new(
@@ -519,6 +529,20 @@ impl Project {
             ));
         }
         Arc::make_mut(track).clips[index].length = length;
+        Ok(())
+    }
+
+    fn loop_clip(&mut self, id: &str, count: u32) -> Result<(), CommandError> {
+        let (track, index) = self.clip_index(id)?;
+        let track = &mut self.tracks[track];
+        let clip = &track.clips[index];
+        track.clip_slot(
+            format_args!("clip {id}"),
+            clip.start,
+            clip.start.plus(clip.length.times(count)),
+            Some(index),
+        )?;
+        Arc::make_mut(track).clips[index].loops = count;
         Ok(())
     }
 
@@ -555,7 +579,7 @@ impl Project {
         let index = self.track_index(id)?;
         let mut next_note = self.next_id.note;
         let note = next_id(&mut next_note, 'n')?;
-        let event = Note {
+        let mut event = Note {
             id: note.clone(),
             pitch,
             start,
@@ -569,7 +593,13 @@ impl Project {
                 let clips = &mut Arc::make_mut(track).clips;
                 let next_start = clips.get(index + 1).map(Clip::start);
                 let clip = &mut clips[index];
-                clip.length = clip.end_to_fit(note_end, next_start).minus(clip.start);
+                if clip.loops == 1 {
+                    clip.length = clip.end_to_fit(note_end, next_start).minus(clip.start);
+                } else {
+                    event.start = clip
+                        .start
+                        .plus(start.minus(clip.start).remainder(clip.length));
+                }
                 let slot = clip
                     .notes
                     .partition_point(|existing| existing.order(&event).is_lt());
@@ -589,6 +619,7 @@ impl Project {
                         id,
                         start,
                         length: end.minus(start),
+                        loops: 1,
                         notes: vec![event],
                     },
                 );
@@ -624,7 +655,7 @@ impl Project {
                     start.beats(),
                     current.id,
                     current.start.beats(),
-                    current.end().beats()
+                    current.window_end().beats()
                 ),
                 "Keep the start inside the clip.",
             ));

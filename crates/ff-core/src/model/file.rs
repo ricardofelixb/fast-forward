@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Clip, Note, Project};
+use super::{Clip, Note, Project, clip::INVALID_CLIP};
 use crate::{
     Ticks, factory_patches,
     registry::{TEMPO, VELOCITY, VOLUME},
@@ -148,16 +148,17 @@ impl Project {
             for clip in &mut track.clips {
                 check_id(&clip.id, 'c', self.next_id.clip, &mut clips)?;
                 if clip.start < Ticks::ZERO || clip.length <= Ticks::ZERO {
-                    return Err(FileError::Data("clip has an invalid start or length"));
+                    return Err(FileError::Data(INVALID_CLIP));
                 }
                 if clip.start < end {
                     return Err(FileError::Data("clips overlap on a track"));
                 }
                 end = clip.end();
+                let window_end = clip.window_end();
                 for note in &clip.notes {
                     check_id(&note.id, 'n', self.next_id.note, &mut notes)?;
                     validate_note(note)?;
-                    if note.start < clip.start || note.start >= end {
+                    if note.start < clip.start || note.start >= window_end {
                         return Err(FileError::Data("note starts outside its clip"));
                     }
                 }

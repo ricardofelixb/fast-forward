@@ -196,6 +196,7 @@ use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
+pub(crate) const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
 const CLIP: ParamSpec = param("clip", ClipId, true, None, Positional, "Clip ID");
 const CLIP_TRACK: ParamSpec = param(
@@ -250,6 +251,11 @@ const TO: ParamSpec = param(
 const VELOCITY_TYPE: ParamType = Integer {
     min: *VELOCITY.start() as i64,
     max: *VELOCITY.end() as i64,
+};
+
+const CLIP_LOOPS_TYPE: ParamType = Integer {
+    min: *CLIP_LOOPS.start() as i64,
+    max: *CLIP_LOOPS.end() as i64,
 };
 
 const AUDIO_FROM: ParamSpec = param(
@@ -365,6 +371,10 @@ commands! {
         clip: String => CLIP,
         length: Ticks => param("length", Beats, true, None, Positional, "New length in beats"),
     } => "clip length", Edit, "Set a clip's length", "ff clip length c1 8";
+    ClipLoop {
+        clip: String => CLIP,
+        count: u32 => param("count", CLIP_LOOPS_TYPE, true, None, Positional, "Number of times the clip plays"),
+    } => "clip loop", Edit, "Set how many times a clip plays", "ff clip loop c1 4";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -590,6 +600,17 @@ impl Command {
                 check_timing(Some(*start), None)
             }
             Self::ClipLength { length, .. } => check_timing(None, Some(*length)),
+            Self::ClipLoop { count, .. } => {
+                if CLIP_LOOPS.contains(count) {
+                    Ok(())
+                } else {
+                    Err(self.spec().arg_error(&format!(
+                        "count must be from {} to {}",
+                        CLIP_LOOPS.start(),
+                        CLIP_LOOPS.end()
+                    )))
+                }
+            }
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),

@@ -1,16 +1,33 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Note, Project, Track};
-use crate::{CommandError, Ticks};
+use crate::{CommandError, Ticks, registry::CLIP_LOOPS};
 
-/// A non-overlapping window of notes on a track.
+pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
+
+/// A window of stored notes that plays one or more times on a track.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clip {
     pub(super) id: String,
     pub(super) start: Ticks,
     #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
     pub(super) length: Ticks,
+    #[serde(default = "once", deserialize_with = "deserialize_loops")]
+    pub(super) loops: u32,
     pub(super) notes: Vec<Note>,
+}
+
+fn once() -> u32 {
+    1
+}
+
+fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let count = u32::deserialize(deserializer).map_err(|_| de::Error::custom(INVALID_CLIP))?;
+    if CLIP_LOOPS.contains(&count) {
+        Ok(count)
+    } else {
+        Err(de::Error::custom(INVALID_CLIP))
+    }
 }
 
 impl Clip {
@@ -24,13 +41,26 @@ impl Clip {
         self.start
     }
 
-    /// Returns the duration of the clip.
+    /// Returns the duration of one pass through the clip.
     pub fn length(&self) -> Ticks {
         self.length
     }
 
-    /// Returns the exclusive end of the clip on the song timeline.
+    /// Returns the number of times the clip plays.
+    pub fn loops(&self) -> u32 {
+        self.loops
+    }
+
+    /// Returns the exclusive end of the last pass on the song timeline.
     pub fn end(&self) -> Ticks {
+        self.start.plus(self.span())
+    }
+
+    pub(super) fn span(&self) -> Ticks {
+        self.length.times(self.loops)
+    }
+
+    pub(super) fn window_end(&self) -> Ticks {
         self.start.plus(self.length)
     }
 
@@ -61,10 +91,11 @@ impl Clip {
     }
 
     pub(super) fn end_to_fit(&self, note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
-        if note_end > self.end() {
+        let end = self.window_end();
+        if self.loops == 1 && note_end > end {
             bar_end(note_end, next_start)
         } else {
-            self.end()
+            end
         }
     }
 }
@@ -158,10 +189,13 @@ impl Track {
     // Returns the existing clip's index, or the insertion point for a new clip.
     pub(super) fn placement(&self, start: Ticks) -> Result<usize, usize> {
         let next = self.clips.partition_point(|clip| clip.start <= start);
-        if next > 0 && start.minus(self.clips[next - 1].end()) < Ticks::BAR {
-            Ok(next - 1)
-        } else {
-            Err(next)
+        if let Some(index) = next.checked_sub(1) {
+            let clip = &self.clips[index];
+            let end = clip.end();
+            if start < end || (clip.loops == 1 && start.minus(end) < Ticks::BAR) {
+                return Ok(index);
+            }
         }
+        Err(next)
     }
 }

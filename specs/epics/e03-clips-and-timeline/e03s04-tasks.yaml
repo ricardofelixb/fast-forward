@@ -14,7 +14,7 @@ tasks:
       crates/ff-core/tests/clip_loops.rs".
     verify: cargo test -p ff-core --test clip_loops && cargo test -p ff-core --test file
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-dsp offline: TrackMixer::new takes every pass from the walk, NoteOn gains pass, the default render end
@@ -22,7 +22,7 @@ tasks:
       stretches of 96 000 frames, unlooped equals the first stretch, the cut note, mute and --track).
     verify: cargo test -p ff-dsp --test clips && cargo test -p ff-dsp --test render
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-dsp live: LiveSchedule walks passes, Voice::update_note finds a voice by note ID and pass and releases
@@ -31,7 +31,7 @@ tasks:
       playing.
     verify: cargo test -p ff-engine --test clip_loops && cargo test -p ff-engine --test transport --test live_edits --test midi_record
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       crates/ff-engine/tests/realtime.rs: the counting allocator test also plays a looped clip across song-loop
@@ -39,7 +39,7 @@ tasks:
       callback.
     verify: cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       clip list rows with loops and the span end (crates/ff-engine/src/query.rs, crates/ff-cli/src/output.rs),
