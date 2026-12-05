@@ -10,13 +10,19 @@ publish.workspace = true
 name = "ff"
 path = "src/main.rs"
 
+[features]
+default = ["ui"]
+ui = ["dep:ff-ui", "dep:shlex"]
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
 ff-core.workspace = true
 ff-engine.workspace = true
+ff-ui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+shlex = { workspace = true, optional = true }
 
 [dev-dependencies]
 ff-dsp.workspace = true

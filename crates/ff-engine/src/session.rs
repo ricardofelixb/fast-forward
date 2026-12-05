@@ -69,6 +69,7 @@ pub struct Session {
 pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
     pub(crate) status: Status,
+    quitting: bool,
 }
 
 type Callback = Box<dyn Fn(&Status) + Send>;
@@ -222,6 +223,7 @@ impl Session {
         Snapshot {
             project: Arc::new(self.document.project().clone()),
             status: self.status(),
+            quitting: self.quit,
         }
     }
 
@@ -319,6 +321,7 @@ impl Session {
                 file,
                 discard,
                 no_midi,
+                ..
             } => self.open(file, discard, no_midi),
             Command::Quit { force } => {
                 self.finish_recording()?;
@@ -493,6 +496,11 @@ impl SessionHandle {
             return status;
         }
         self.view().status
+    }
+
+    /// Whether a quit command has been accepted by the session.
+    pub fn is_quitting(&self) -> bool {
+        self.view().quitting
     }
 
     /// Registers a callback after any project revision or status change.

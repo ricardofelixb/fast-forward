@@ -1,0 +1,162 @@
+//! The command prompt shares the session and keeps unsuccessful input editable.
+#![forbid(unsafe_code)]
+
+use egui::{Event, Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{By, Queryable},
+};
+use ff_core::{Command, registry};
+use ff_engine::{Request, Session, audio::AudioOptions};
+use ff_ui::{App, UiOptions};
+
+fn parse(line: &str) -> anyhow::Result<Request> {
+    let words: Vec<_> = line.split_whitespace().collect();
+    let spec = registry()
+        .iter()
+        .find(|spec| {
+            let (group, leaf) = spec.parts();
+            if group.is_empty() {
+                words.first() == Some(&leaf)
+            } else {
+                words.starts_with(&[group, leaf])
+            }
+        })
+        .ok_or_else(|| anyhow::anyhow!("not a command"))?;
+    let count = if spec.parts().0.is_empty() { 1 } else { 2 };
+    Ok(Command::parse_text(spec.name, &words[count..])?.into())
+}
+
+fn type_key(harness: &mut Harness<'_>, key: Key, text: &str) {
+    // A native keypress delivers both events in one frame. Harness::event queues
+    // each event for a separate frame, so write to RawInput instead.
+    harness.input_mut().events.extend([
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(text.into()),
+    ]);
+}
+
+fn dirty_prompt() -> Harness<'static> {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .expect("start a silent session");
+    handle
+        .execute(
+            Command::parse_text("track add", &[])
+                .expect("track add command")
+                .into(),
+        )
+        .result
+        .expect("add the track to rename");
+    let mut app = None;
+    Harness::new_ui(move |ui| {
+        app.get_or_insert_with(|| {
+            App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+        })
+        .show(ui);
+    })
+}
+
+#[test]
+fn tempo_shortcut_does_not_type_its_letter() {
+    let mut harness = dirty_prompt();
+    type_key(&mut harness, Key::T, "t");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("tempo set "));
+}
+
+#[test]
+fn rename_shortcut_keeps_only_the_text_typed_after_it() {
+    let mut harness = dirty_prompt();
+    type_key(&mut harness, Key::N, "n");
+    type_key(&mut harness, Key::B, "b");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("track rename t1 b"));
+}
+
+#[test]
+fn save_answer_does_not_type_its_letter_into_the_path() {
+    let mut harness = dirty_prompt();
+    harness.key_press(Key::Q);
+    harness.step();
+    harness.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    type_key(&mut harness, Key::S, "s");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("save "));
+}
+
+#[test]
+fn prompt_executes_one_undoable_edit_and_keeps_errors() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let before = handle.snapshot().tempo();
+    let mut app = None;
+    let mut harness = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| {
+            App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+        })
+        .show(ui);
+    });
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text("tempo set 9000".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("tempo set 9000"));
+    harness.get_by_label_contains("tempo must be from 20 to 400 BPM");
+    assert_eq!(handle.status().undo_depth, 0);
+    harness.key_press(Key::Escape);
+    harness.step();
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text("tempo set 90".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    assert!((handle.snapshot().tempo() - 90.0).abs() < f64::EPSILON);
+    assert_eq!(handle.status().undo_depth, 1);
+    handle.execute(Command::Undo.into()).result.unwrap();
+    assert!((handle.snapshot().tempo() - before).abs() < f64::EPSILON);
+
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.key_press(Key::ArrowUp);
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("tempo set 90"));
+    harness.key_press(Key::ArrowDown);
+    harness.step();
+    harness.event(Event::Text("-p x.ffp state".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("-p x.ffp state"));
+    harness.get_by_label_contains("-p is not available in the window prompt");
+    harness.key_press(Key::Escape);
+    harness.step();
+    harness.key_press(Key::Colon);
+    harness.step();
+    harness.event(Event::Text("state".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label("Command output");
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(harness.query_by_label("Command output").is_none());
+}

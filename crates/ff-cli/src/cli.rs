@@ -91,6 +91,29 @@ fn arg(param: &ParamSpec) -> Arg {
     }
 }
 
+#[cfg(feature = "ui")]
+pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
+    let words = shlex::split(line).context("unclosed quote or escape in command")?;
+    let matches = build()
+        .try_get_matches_from(std::iter::once("ff").chain(words.iter().map(String::as_str)))
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "{}",
+                error
+                    .to_string()
+                    .lines()
+                    .find(|line| !line.is_empty())
+                    .unwrap_or("invalid command")
+            )
+        })?;
+    if matches.get_one::<PathBuf>("project").is_some() {
+        anyhow::bail!("-p is not available in the window prompt");
+    }
+    let mut command = operation(&matches)?;
+    crate::route::absolute_file(&mut command)?;
+    Ok(command.into())
+}
+
 pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
     let (name, args) = matches
         .subcommand()
@@ -121,4 +144,32 @@ pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
         }
     }
     Ok(spec.parse_args(values)?)
+}
+
+#[cfg(all(test, feature = "ui"))]
+mod tests {
+    use super::{Operation, parse_line};
+    use ff_engine::Request;
+
+    #[test]
+    fn prompt_accepts_shell_quoting_and_registry_flags() {
+        for (line, name, args) in [
+            (
+                "track rename t1 'lead synth'",
+                "track rename",
+                &["t1", "lead synth"][..],
+            ),
+            (
+                "note add t1 C4 0 1 --vel 90",
+                "note add",
+                &["t1", "C4", "0", "1", "--vel", "90"][..],
+            ),
+        ] {
+            let Request::Command(command) = parse_line(line).unwrap() else {
+                panic!("expected one command");
+            };
+            assert_eq!(command, Operation::parse_text(name, args).unwrap());
+        }
+        assert!(parse_line("state --project=song.ffp").is_err());
+    }
 }

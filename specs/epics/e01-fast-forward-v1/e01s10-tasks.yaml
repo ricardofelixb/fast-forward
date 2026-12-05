@@ -12,7 +12,7 @@ tasks:
       contrast. Tests in crates/ff-ui/tests/theme.rs cover each theme acceptance line.
     verify: cargo test -p ff-ui --test theme
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       watch.rs and font.rs: one notify watcher over the parent directories with re-arming and nearest existing
@@ -21,7 +21,7 @@ tasks:
       parent replacement, late creation, text size bounds and a bad font file.
     verify: cargo test -p ff-ui --test watch
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       app.rs, transport_bar.rs, track_list.rs: ff_ui::run, layout, title, rows drawn from snapshot and status,
@@ -30,7 +30,7 @@ tasks:
       rows, Down, M, Space, the second-handle edit, Q with unsaved changes, and the key-table registry check.
     verify: cargo test -p ff-ui --test shell
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       prompt.rs and the parse_line function supplied by ff-cli: one line in shell syntax, history, errors kept for
@@ -38,7 +38,7 @@ tasks:
       acceptance lines with a parse_line built from the registry.
     verify: cargo test -p ff-ui --test prompt
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       ff open in ff-cli: starts session and window when no app runs, already-running line, the ui feature and the
@@ -47,11 +47,11 @@ tasks:
       ui feature is off, so the test target runs once with each feature set.
     verify: cargo test -p ff-cli --test open && cargo test -p ff-cli --no-default-features --test open
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Look at the window by hand as the spec describes (dark theme, light theme, live theme switch, text size,
       idle CPU), fix what the images show, add the window and its keys to README.md. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

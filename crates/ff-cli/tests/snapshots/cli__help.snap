@@ -20,7 +20,7 @@ Commands:
   undo      Undo the last edit
   redo      Redo the last undone edit
   save      Save the running project
-  open      Open a project in the running app
+  open      Open a project or start the window
   quit      Quit the running app
   status    Show the running project's status
   play      Play from the current beat

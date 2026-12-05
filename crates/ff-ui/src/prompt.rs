@@ -1,0 +1,92 @@
+use anyhow::{Result, bail};
+use egui::{
+    Id, Key, Modifiers, TextEdit, Ui,
+    text::{CCursor, CCursorRange},
+};
+use ff_engine::Request;
+
+#[derive(Debug, Default)]
+pub(crate) struct Prompt {
+    pub(crate) active: bool,
+    line: String,
+    history: Vec<String>,
+    position: Option<usize>,
+    draft: String,
+    move_cursor: bool,
+}
+
+impl Prompt {
+    pub(crate) fn open(&mut self, prefix: &str) {
+        self.line = if prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{prefix} ")
+        };
+        self.position = None;
+        self.move_cursor = true;
+        self.active = true;
+    }
+
+    pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32) -> Option<&str> {
+        let id = Id::unique("command-line");
+        let enter = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowUp)) {
+            if self.position.is_none() {
+                self.draft.clone_from(&self.line);
+            }
+            if let Some(index) = self.position.unwrap_or(self.history.len()).checked_sub(1) {
+                self.position = Some(index);
+                self.line.clone_from(&self.history[index]);
+                self.move_cursor = true;
+            }
+        } else if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowDown))
+            && let Some(index) = self.position
+        {
+            self.position = self.history.get(index + 1).map(|_| index + 1);
+            self.line
+                .clone_from(self.position.map_or(&self.draft, |i| &self.history[i]));
+            self.move_cursor = true;
+        }
+        if self.move_cursor {
+            let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(
+                    self.line.chars().count(),
+                ))));
+            state.store(ui.ctx(), id);
+            self.move_cursor = false;
+        }
+        ui.memory_mut(|memory| memory.request_focus(id));
+        ui.add(
+            TextEdit::singleline(&mut self.line)
+                .id(id)
+                .desired_width(width),
+        );
+        let command = self.line.trim();
+        if !enter || command.is_empty() {
+            return None;
+        }
+        if self.history.last().is_none_or(|line| line != command) {
+            self.history.push(command.to_owned());
+        }
+        self.position = None;
+        Some(command)
+    }
+}
+
+pub(crate) fn parse(line: &str, parser: fn(&str) -> Result<Request>) -> Result<Request> {
+    if let Some("-p" | "--project") = line.split_whitespace().next() {
+        bail!("-p is not available in the window prompt");
+    }
+    let request = parser(line)?;
+    if let Request::Command(command @ (ff_core::Command::Serve { .. } | ff_core::Command::Batch)) =
+        &request
+    {
+        bail!(
+            "{} is not available in the window prompt",
+            command.spec().name
+        );
+    }
+    Ok(request)
+}
