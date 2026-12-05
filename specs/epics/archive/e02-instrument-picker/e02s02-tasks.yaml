@@ -56,4 +56,4 @@ tasks:
       the command from a second terminal), update README.md and AGENTS.md. The whole gate passes.
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
