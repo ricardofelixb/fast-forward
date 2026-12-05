@@ -45,6 +45,37 @@ pub(crate) fn already_running(pid: u32, json: bool) -> Result<()> {
     }
 }
 
+#[cfg(feature = "ui")]
+pub(crate) fn launcher_installed(desktop: &Path, icon: &Path, exe: &str, json: bool) -> Result<()> {
+    let desktop = desktop.display();
+    let icon = icon.display();
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(
+            out,
+            &json!({"desktop": desktop.to_string(), "icon": icon.to_string(), "exec": exe}),
+        );
+    }
+    writeln!(out, "Installed {desktop}")?;
+    writeln!(out, "Installed {icon}")?;
+    writeln!(out, "Fast Forward is in the app launcher.")?;
+    Ok(())
+}
+
+#[cfg(feature = "ui")]
+pub(crate) fn launcher_removed(removed: bool, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(out, &json!({"removed": removed}));
+    }
+    if removed {
+        writeln!(out, "Removed the Fast Forward launcher entry.")?;
+    } else {
+        writeln!(out, "No launcher entry is installed.")?;
+    }
+    Ok(())
+}
+
 pub(crate) fn listening(socket: &Path) -> Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "listening {}", socket.display())?;

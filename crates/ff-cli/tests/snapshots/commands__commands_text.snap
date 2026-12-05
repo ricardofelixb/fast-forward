@@ -32,6 +32,8 @@ cable add <patch> <from> <to> [--amount A]   Connect two ports
 cable remove <patch> <from> <to>   Disconnect two ports
 click on   Enable the metronome
 click off   Disable the metronome
+launcher install   Add Fast Forward to the app launcher
+launcher remove   Remove Fast Forward from the app launcher
 loop set <start> <end>   Set the loop range
 loop on   Enable looping
 loop off   Disable looping

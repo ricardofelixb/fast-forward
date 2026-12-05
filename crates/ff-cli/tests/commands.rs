@@ -94,8 +94,8 @@ fn command_list_and_generated_help_match_the_registry() {
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
-        if spec.needs_app() || spec.name == "serve" {
-            continue; // Covered by the live session tests.
+        if spec.needs_app() || spec.name == "serve" || spec.parts().0 == "launcher" {
+            continue; // Covered by the live session and launcher tests.
         }
         let temp = tempdir().unwrap();
         let dir = temp.path();

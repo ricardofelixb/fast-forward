@@ -697,6 +697,26 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff launcher install",
+      "group": "launcher",
+      "kind": "session",
+      "name": "launcher install",
+      "needs_app": false,
+      "params": [],
+      "summary": "Add Fast Forward to the app launcher",
+      "undoable": false
+    },
+    {
+      "example": "ff launcher remove",
+      "group": "launcher",
+      "kind": "session",
+      "name": "launcher remove",
+      "needs_app": false,
+      "params": [],
+      "summary": "Remove Fast Forward from the app launcher",
+      "undoable": false
+    },
+    {
       "example": "ff loop set 0 4",
       "group": "loop",
       "kind": "edit",

@@ -382,6 +382,8 @@ impl Project {
             | Command::Stop
             | Command::Seek { .. }
             | Command::Serve { .. }
+            | Command::LauncherInstall
+            | Command::LauncherRemove
             | Command::Batch => {
                 return Err(CommandError::new(
                     "not_an_edit",

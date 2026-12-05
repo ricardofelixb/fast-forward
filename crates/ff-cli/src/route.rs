@@ -20,6 +20,16 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if command == Command::Blocks {
         return output::patches::blocks(json);
     }
+    if matches!(command, Command::LauncherInstall | Command::LauncherRemove) {
+        #[cfg(not(feature = "ui"))]
+        bail!("this ff was built without the window, so there is nothing to launch.");
+        #[cfg(feature = "ui")]
+        return if command == Command::LauncherInstall {
+            crate::launcher::install(json)
+        } else {
+            crate::launcher::remove(json)
+        };
+    }
     if let Command::ProjectNew { file } = command {
         let file = Path::new(&file);
         query::create_project(file)?;

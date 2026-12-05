@@ -42,7 +42,7 @@ fn run(command: &mut Command) -> String {
 fn fail(command: &mut Command) -> Output {
     let output = command.output().expect("run ff");
     assert_eq!(output.status.code(), Some(1), "{command:?}: {output:?}");
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     output
 }
 
@@ -141,7 +141,7 @@ fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
             .unwrap()
             .map(|entry| entry.unwrap().path())
             .collect();
-        assert_eq!(files, [file.clone()]);
+        assert_eq!(files, std::slice::from_ref(file));
     }
 }
 
