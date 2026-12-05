@@ -4,7 +4,7 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::Key;
+use egui::{Key, vec2};
 use egui_kittest::kittest::Queryable;
 use patch::{execute, frame, press, session};
 
@@ -84,4 +84,38 @@ fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
     execute(&other, "patch remove", &["after"]);
     ui.step();
     ui.get_by_label(">   keys      factory");
+}
+
+#[test]
+fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
+    let handle = session();
+    for index in 0..20 {
+        execute(&handle, "patch new", &[&format!("patch-{index:02}")]);
+    }
+    execute(&handle, "track patch", &["t1", "patch-18"]);
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(940.0, 250.0));
+    ui.step();
+    press(&mut ui, Key::B);
+    for (key, label) in [
+        (None, "> * patch-18  project"),
+        (Some(Key::Home), ">   init      factory"),
+        (Some(Key::End), ">   patch-19  project"),
+    ] {
+        if let Some(key) = key {
+            press(&mut ui, key);
+        }
+        ui.step();
+        let heading = ui.get_by_label_contains("Instrument  t1").rect();
+        let row = ui.get_by_label(label).rect();
+        let hint = ui.get_by_label("Enter choose  Esc close").rect();
+        assert!(
+            heading.min.y >= 0.0 && hint.max.y <= 250.0,
+            "{heading:?} {hint:?}"
+        );
+        assert!(
+            row.min.y >= heading.max.y && row.max.y <= hint.min.y,
+            "{row:?} not between {heading:?} and {hint:?}"
+        );
+    }
 }
