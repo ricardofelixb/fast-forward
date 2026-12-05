@@ -99,7 +99,7 @@ const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
         &[Key::Enter],
         PickerAction::Choose,
-        ("Enter", "Choose instrument"),
+        ("Enter", "Assign highlighted instrument"),
     ),
     PickerBinding(
         &[Key::Escape, Key::B],

@@ -217,16 +217,23 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     ui.key_up(Key::B);
     press(&mut ui, Key::Escape);
 
-    for (key, label) in [
-        (Key::Questionmark, "B         Choose instrument"),
-        (Key::Q, "unsaved changes: s save, d discard, Esc cancel"),
-    ] {
-        press(&mut ui, key);
-        press(&mut ui, Key::B);
-        ui.get_by_label_contains(label);
-        assert!(ui.query_by_label("Enter choose  Esc close").is_none());
-        press(&mut ui, Key::Escape);
-    }
+    press(&mut ui, Key::Questionmark);
+    press(&mut ui, Key::B);
+    let shortcut = ui.get_by_label("B").rect();
+    let description = ui.get_by_label("Choose instrument").rect();
+    let tracks = ui.get_by_label("Tracks").rect();
+    assert!((shortcut.top() - description.top()).abs() < 1.0);
+    assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
+    ui.get_by_label("Instrument picker");
+    ui.get_by_label("Assign highlighted instrument");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    press(&mut ui, Key::Escape);
+
+    press(&mut ui, Key::Q);
+    press(&mut ui, Key::B);
+    ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    press(&mut ui, Key::Escape);
 
     for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::B] {
         press(&mut ui, key);
