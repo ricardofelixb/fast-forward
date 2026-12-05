@@ -258,12 +258,26 @@ impl Mixer {
         }
     }
 
-    /// Gives sounding previews their project IDs without restarting their voices.
-    pub fn adopt_previews(&mut self, track: &str, id: impl Fn(u64) -> Option<u64>) {
-        if let Some(track) = self.live_track(|candidate| candidate == track) {
-            track.patch.adopt(&id);
+    /// Gives sounding previews their identity and end in the incoming schedule.
+    pub fn adopt_previews(
+        &mut self,
+        change: &LiveChange,
+        id: impl Fn(u64) -> Option<u64>,
+        frame_at: impl Fn(f64) -> f64,
+    ) {
+        let frame = self.frame;
+        if let Change::Notes(index, notes) = &change.0
+            && let Some(track) = self.tracks.get_mut(*index).and_then(Option::as_mut)
+        {
+            let sounding = |serial| {
+                notes.latest_sounding_note_number(id(serial)?, |start| {
+                    frame_at(start.beats()) <= frame as f64
+                })
+            };
+            let end = |beat| frame_index(frame_at(beat));
+            track.patch.adopt(frame, sounding, end);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
-                fade.source.adopt(id);
+                fade.source.adopt(frame, sounding, end);
             }
         }
     }

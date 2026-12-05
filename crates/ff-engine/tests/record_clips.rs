@@ -19,7 +19,7 @@ fn edit(document: &mut Document, name: &str, args: &[&str]) {
 
 fn project() -> Document {
     let mut document = Document::new(Project::new("record clips"));
-    edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "track add", &["lead", "--patch", "init"]);
     edit(&mut document, "tempo set", &["120"]);
     document
 }
@@ -99,7 +99,7 @@ fn a_take_on_empty_timeline_creates_one_clip_and_undo_removes_it() {
     assert_eq!(clip.notes()[0].start().beats(), 1.0);
     assert_eq!(clip.notes()[1].start().beats(), 2.5);
     take.document.undo().unwrap();
-    assert!(take.clips().is_empty());
+    assert_eq!(take.clips(), []);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn one_take_can_create_two_clips_with_consecutive_note_ids() {
         assert_eq!(clip.notes()[0].id(), format!("n{id}"));
     }
     take.document.undo().unwrap();
-    assert!(take.clips().is_empty());
+    assert_eq!(take.clips(), []);
     assert_eq!(take.document.project().tracks()[1].notes().len(), 1);
 }
 
@@ -231,7 +231,7 @@ fn publishing_a_song_loop_pass_in_a_clip_repeat_keeps_the_preview_once() {
             .unwrap()
     );
     assert_eq!(published.clips()[0].notes().len(), 2);
-    assert!(delayed.clips()[0].notes().is_empty());
+    assert_eq!(delayed.clips()[0].notes(), []);
     let (mut actual, mut reference) = ([0.0; BLOCK * 2], [0.0; BLOCK * 2]);
     let mut later_onset = false;
     for block in 0..56 {

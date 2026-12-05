@@ -180,12 +180,23 @@ impl Voice {
         }
     }
 
-    pub(crate) fn adopt(&mut self, id: impl FnOnce(u64) -> Option<u64>) {
+    pub(crate) fn adopt<'a>(
+        &mut self,
+        frame: usize,
+        release: usize,
+        sounding: impl FnOnce(u64) -> Option<Sounding<'a>>,
+        frame_at: impl FnOnce(f64) -> usize,
+    ) {
         if let Some(active) = &mut self.active
-            && let Some(note) = active.note.preview.and_then(id)
+            && active.note.end_beat.is_some()
+            && frame <= active.note.end
+            && let Some(note) = active.note.preview.and_then(sounding)
         {
-            active.note.id = note;
+            active.note.id = note_id(note.note);
+            active.note.pass = note.pass;
             active.note.preview = None;
+            active.note.end_beat = Some(end_beat(note));
+            self.retime(frame, release, frame_at);
         }
     }
 

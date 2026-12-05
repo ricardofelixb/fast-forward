@@ -257,20 +257,21 @@ impl LiveEngine {
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
+        let clock = self.state.transport.clock;
         if let Some(commit) = commit {
-            // Replace the preview and the schedule in the same callback step.
-            // An onset already played is behind both cursors; a sounding voice
-            // acquires its project ID without starting a second voice.
-            let track = change.notes_track().expect("recording only changes notes");
-            self.state.mixer.adopt_previews(track, |serial| {
-                commit
-                    .serials
-                    .contains(&serial)
-                    .then(|| commit.first_id + (serial - commit.serials.start))
-            });
+            // Adopt the voice into the new schedule before its onset can be played again.
+            self.state.mixer.adopt_previews(
+                &change,
+                |serial| {
+                    commit
+                        .serials
+                        .contains(&serial)
+                        .then(|| commit.first_id + (serial - commit.serials.start))
+                },
+                |beat| clock.frame_at(beat),
+            );
             self.acknowledge(&commit.serials);
         }
-        let clock = self.state.transport.clock;
         if let Some(retired) = self.state.mixer.change(change, |beat| clock.frame_at(beat)) {
             self.retire(Returned::Edit { _state: retired });
         }

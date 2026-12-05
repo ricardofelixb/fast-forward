@@ -21,7 +21,7 @@ tasks:
       crates/ff-engine/tests/record_clips.rs proves no cut and no double play; midi_record and realtime pass.
     verify: cargo test -p ff-engine --test record_clips --test midi_record --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       README.md recording section says where a take's notes go. The whole gate passes.
