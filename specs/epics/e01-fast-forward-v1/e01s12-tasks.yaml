@@ -12,7 +12,7 @@ tasks:
       listing, the second-handle update and the track change.
     verify: cargo test -p ff-ui --test patch_panel
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Nudging: row cursor, step rules from the catalog, range limits, Enter filling the prompt, the factory patch
@@ -20,11 +20,11 @@ tasks:
       nudge and factory acceptance line, counting undo steps.
     verify: cargo test -p ff-ui --test patch_nudge
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Check by hand as the spec describes (a pad getting darker while it plays, the look in two themes), add the
       panel and its keys to README.md. The whole gate passes.
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

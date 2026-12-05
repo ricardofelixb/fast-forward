@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::{
     AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
+    patch_panel::{self, PatchPanel},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     track_list, transport_bar,
@@ -47,6 +48,14 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
     .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Focus {
+    #[default]
+    Tracks,
+    Roll,
+    Patch,
+}
+
 /// The shell shared by the native runner and the display-free harness.
 #[derive(Debug)]
 pub struct App {
@@ -61,6 +70,8 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
+    focus: Focus,
+    patch_panel: PatchPanel,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
 }
@@ -82,6 +93,8 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
+            focus: Focus::default(),
+            patch_panel: PatchPanel::default(),
             confirm_quit: false,
             appearance: None,
         };
@@ -198,38 +211,10 @@ impl App {
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
-        let track_width =
-            ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M')) * 36.0
-                + 16.0;
-        Panel::left("tracks")
-            .resizable(false)
-            .exact_size(track_width)
-            .show(ui, |ui| {
-                if let Some(id) = track_list::draw(ui, &project, status.armed.as_deref()) {
-                    self.roll.focused = false;
-                    self.command("track arm", &[&id]);
-                }
-                if !self.roll.focused {
-                    piano_roll::outline(ui, ui.max_rect(), &self.palette);
-                }
-            });
-        let track = project
-            .tracks()
-            .iter()
-            .find(|track| Some(track.id()) == status.armed.as_deref());
-        let edit = egui::CentralPanel::default()
-            .show(ui, |ui| {
-                let enabled = !(self.prompt.active
-                    || self.confirm_quit
-                    || self.overlay.is_some()
-                    || self.help);
-                self.roll.show(ui, track, &status, &self.palette, enabled)
-            })
-            .inner;
-        if !matches!(edit, Ok(None)) {
-            self.apply_roll(track.map(|track| track.id()), edit);
-            ctx.request_repaint();
-        }
+        let char_width =
+            ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
+        let track_width = char_width * 36.0 + 16.0;
+        self.body(ui, &project, &status, track_width, char_width);
         let help = self.help.then(keys::help);
         if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
             egui::Window::new(if self.help { "Keys" } else { "Command output" })
@@ -244,6 +229,67 @@ impl App {
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn body(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        status: &Status,
+        track_width: f32,
+        char_width: f32,
+    ) {
+        Panel::left("tracks")
+            .resizable(false)
+            .exact_size(track_width)
+            .show(ui, |ui| {
+                if let Some(id) = track_list::draw(ui, project, status.armed.as_deref())
+                    && self.patch_panel.pending.is_none()
+                {
+                    self.focus = Focus::Tracks;
+                    self.command("track arm", &[&id]);
+                }
+                if self.focus == Focus::Tracks {
+                    piano_roll::outline(ui, ui.max_rect(), &self.palette);
+                }
+            });
+        let track = project
+            .tracks()
+            .iter()
+            .find(|track| Some(track.id()) == status.armed.as_deref());
+        if self.patch_panel.visible {
+            Panel::right("patch")
+                .resizable(false)
+                .exact_size(char_width * patch_panel::WIDTH_CHARS + 16.0)
+                .show(ui, |ui| {
+                    self.patch_panel.draw(
+                        ui,
+                        project,
+                        track.map(AsRef::as_ref),
+                        &self.palette,
+                        self.focus == Focus::Patch,
+                    );
+                });
+        }
+        let mut roll_focused = self.focus == Focus::Roll;
+        let edit = egui::CentralPanel::default()
+            .show(ui, |ui| {
+                let enabled = !(self.prompt.active
+                    || self.confirm_quit
+                    || self.overlay.is_some()
+                    || self.help
+                    || self.patch_panel.pending.is_some());
+                self.roll
+                    .show(ui, track, status, &self.palette, enabled, &mut roll_focused)
+            })
+            .inner;
+        if roll_focused {
+            self.focus = Focus::Roll;
+        }
+        if !matches!(edit, Ok(None)) {
+            self.apply_roll(track.map(|track| track.id()), edit);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -279,13 +325,18 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(format!("rev {}  ? for keys", status.revision));
+                let question = self
+                    .patch_panel
+                    .pending
+                    .as_ref()
+                    .map(patch_panel::FactoryEdit::question);
                 let text = if self.confirm_quit {
                     "unsaved changes: s save, d discard, Esc cancel"
                 } else {
-                    &self.message
+                    question.as_deref().unwrap_or(&self.message)
                 };
                 let mut label = RichText::new(text);
-                if self.error && !self.confirm_quit {
+                if self.error && !self.confirm_quit && question.is_none() {
                     label = label.color(self.palette.red);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -317,15 +368,29 @@ impl App {
             }
             return;
         }
+        if self.patch_panel.pending.is_some() {
+            self.answer_factory_edit(ctx);
+            return;
+        }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
-            self.roll.focused = !self.roll.focused;
+            self.focus = match self.focus {
+                Focus::Tracks => Focus::Roll,
+                Focus::Roll if self.patch_panel.visible => Focus::Patch,
+                Focus::Roll | Focus::Patch => Focus::Tracks,
+            };
+            if self.focus == Focus::Patch {
+                self.patch_panel.reveal_cursor();
+            }
+        }
+        if self.focus == Focus::Patch && self.patch_keys(ctx) {
+            return;
         }
         let selected = project
             .tracks()
             .iter()
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
-        if self.roll.focused {
+        if self.focus == Focus::Roll {
             while let Some(key) = piano_roll::pressed(ctx) {
                 let fresh = self.handle.snapshot();
                 if let Some(track) = fresh
@@ -372,9 +437,50 @@ impl App {
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
             Some(Action::Save) => self.save(status),
             Some(Action::Help) => self.help = true,
+            Some(Action::PatchPanel) => {
+                self.patch_panel.visible = !self.patch_panel.visible;
+                if !self.patch_panel.visible && self.focus == Focus::Patch {
+                    self.focus = Focus::Tracks;
+                }
+            }
             Some(Action::Quit) => self.quit(false),
             Some(Action::Escape) | None => {}
         }
+    }
+
+    fn answer_factory_edit(&mut self, ctx: &Context) {
+        if let Some(copy) = keys::patch_answer(ctx)
+            && let Some(edit) = self.patch_panel.pending.take()
+            && copy
+        {
+            self.execute(edit.batch());
+        }
+    }
+
+    fn patch_keys(&mut self, ctx: &Context) -> bool {
+        while let Some((action, delta)) = keys::patch_pressed(ctx) {
+            let project = self.handle.snapshot();
+            let armed = self.handle.status().armed;
+            let Some(track) = project
+                .tracks()
+                .iter()
+                .find(|track| Some(track.id()) == armed.as_deref())
+            else {
+                continue;
+            };
+            match self.patch_panel.key(action, delta, &project, track) {
+                Some(patch_panel::Edit::Set(command)) => {
+                    self.execute(command.into());
+                }
+                Some(patch_panel::Edit::Prompt(prefix)) => {
+                    self.open_prompt(&prefix);
+                    return true;
+                }
+                None if self.patch_panel.pending.is_some() => return true,
+                None => {}
+            }
+        }
+        false
     }
 
     fn open_prompt(&mut self, prefix: &str) {

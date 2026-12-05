@@ -4,6 +4,7 @@
 mod app;
 mod font;
 mod keys;
+mod patch_panel;
 pub mod piano_roll;
 mod prompt;
 mod theme;

@@ -46,15 +46,15 @@ another `ff` client appear as they land. MIDI notes appear when the take or loop
 | Keys | Action |
 | --- | --- |
 | Space, R, Home | Play or stop, record, seek to beat zero |
-| L, C | Toggle loop or click |
+| L, C, I | Toggle loop, click, or patch panel |
 | J / Down, K / Up | Select and arm the next or previous track |
 | A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
 | N, T | Start a rename or tempo command |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
-Press Tab to switch between the track list and the piano roll. The focused panel has an accent outline.
-When the piano roll is focused, these keys edit notes:
+Press Tab to cycle through the visible panels: track list, piano roll, and patch panel.
+The focused panel has an accent outline. When the piano roll is focused, these keys edit notes:
 
 | Keys | Action |
 | --- | --- |
@@ -74,6 +74,19 @@ Drag note bodies to move them, right edges to resize them, or empty space to sel
 note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time, or
 Ctrl+scroll to zoom around the pointer. Click the ruler to seek or drag across it to set and enable a loop.
 A drag previews the edit and saves one undo step on release.
+
+Press I to show the selected track's patch on the right, with its blocks, parameter values, and cables.
+When the patch panel is focused:
+
+| Keys | Action |
+| --- | --- |
+| Up / Down | Select a parameter |
+| Left / Right | Nudge the value down or up |
+| Shift+Left / Right | Nudge by a larger step |
+| Enter | Fill the prompt to type an exact value |
+
+Each nudge is one undo step. To nudge a factory patch, press Y when asked to copy it and edit the copy,
+or Esc to cancel. Use the prompt or shell to add or remove blocks and cables.
 
 In the `:` prompt, type the same command you would after `ff`, such as `note add t1 C4 0 1 --vel 90`.
 Use Up and Down for history. Multi-line results appear in an overlay; Esc closes it. `-p`, `serve`,
