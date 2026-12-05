@@ -25,6 +25,15 @@ impl Ticks {
         Self(self.0 - other.0)
     }
 
+    pub(crate) fn times(self, count: u32) -> Self {
+        // Even 1000 times the largest supported clip length fits in i64.
+        Self(self.0 * i64::from(count))
+    }
+
+    pub(crate) fn remainder(self, length: Self) -> Self {
+        Self(self.0 % length.0)
+    }
+
     pub(crate) fn bar_floor(self) -> Self {
         self.minus(Self(self.0.rem_euclid(Self::BAR.0)))
     }

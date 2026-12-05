@@ -185,14 +185,16 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty clip, list clips with note counts, or remove clips and their notes. |
 | `clip move c2 32 [--track t2]` | Move a clip and its notes, optionally to another track, keeping their IDs. |
 | `clip copy c1 16 [--track t2]` | Copy a clip and its notes to a new start. The copy gets new clip and note IDs. |
-| `clip length c1 8` | Change a clip's length. Move or remove notes that start at or after the new end first. |
+| `clip length c1 8` | Change the length of one pass. Move or remove notes that start at or after the new pass end first. |
+| `clip loop c1 4` | Play a clip four times. The count is 1–1000 and applies to live playback and renders. |
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
 
 A clip is a block of beats on a track that holds notes; `note add` uses the clip at the note's start,
-extends a nearby earlier clip, or creates a new one. In `ff state --json`, the project uses
+extends a nearby earlier unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on`
+repeats a range of the song during live playback. In `ff state --json`, the project uses
 `format_version` 2 and each track has a `clips` array. For example, `tracks[0].clips[0]` after adding a note at beat zero:
 
 ```json
@@ -200,6 +202,7 @@ extends a nearby earlier clip, or creates a new one. In `ff state --json`, the p
   "id": "c1",
   "start": 0.0,
   "length": 4.0,
+  "loops": 1,
   "notes": [{"id": "n1", "pitch": 60, "start": 0.0, "length": 1.0, "vel": 100}]
 }
 ```

@@ -226,7 +226,7 @@ fn clip_add_is_visible_over_the_socket_and_undo_removes_it() {
     assert_eq!(
         list(),
         serde_json::json!({"clips": [
-            {"id": "c1", "track": "t1", "start": 8.0, "length": 4.0, "end": 12.0, "notes": 0}
+            {"id": "c1", "track": "t1", "start": 8.0, "length": 4.0, "loops": 1, "end": 12.0, "notes": 0}
         ]})
     );
     ok(run(root, &["undo"]));

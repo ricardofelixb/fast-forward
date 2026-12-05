@@ -20,6 +20,7 @@ Commands:
   move    Move a clip and its notes
   copy    Copy a clip and its notes with new IDs
   length  Set a clip's length
+  loop    Set how many times a clip plays
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -33,5 +34,6 @@ Examples:
   ff clip move c2 32 --track t2
   ff clip copy c1 16
   ff clip length c1 8
+  ff clip loop c1 4
 
 ----- stderr -----

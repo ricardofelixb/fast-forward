@@ -56,10 +56,15 @@ fn lists_clips_by_track_then_start_and_shows_only_the_requested_track() {
     );
     run(&mut saved(dir, &["note", "add", "t1", "C4", "9", "1"]));
 
-    let lead =
-        json!({"id": "c1", "track": "t1", "start": 8.5, "length": 4.0, "end": 12.5, "notes": 1});
-    let bass =
-        json!({"id": "c2", "track": "t2", "start": 0.0, "length": 2.0, "end": 2.0, "notes": 0});
+    let before = json_run(&mut saved(dir, &["measure"]));
+    run(&mut saved(dir, &["clip", "loop", "c1", "4"]));
+    let after = json_run(&mut saved(dir, &["measure"]));
+    assert!(after["duration_s"].as_f64().unwrap() > before["duration_s"].as_f64().unwrap());
+    let state = json_run(&mut saved(dir, &["state"]));
+    assert_eq!(state["tracks"][0]["clips"][0]["loops"], 4);
+
+    let lead = json!({"id": "c1", "track": "t1", "start": 8.5, "length": 4.0, "loops": 4, "end": 24.5, "notes": 1});
+    let bass = json!({"id": "c2", "track": "t2", "start": 0.0, "length": 2.0, "loops": 1, "end": 2.0, "notes": 0});
     assert_eq!(
         json_run(&mut saved(dir, &["clip", "list"])),
         json!({"clips": [lead, bass]})

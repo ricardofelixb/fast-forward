@@ -61,8 +61,8 @@ No new external packages.
 
 #### ADDED: `loops` on a clip (`ff-core`)
 
-- `Clip::loops()`, 1 to 1000, written to the file and to `ff state --json` for every clip and read as 1 when the
-  field is absent. A value outside the range fails to load with `clip has an invalid start, length, or loop count`.
+- `Clip::loops()`, 1 to 1000, is required in project files and written to `ff state --json` for every clip.
+  A value outside the range fails to load with `clip has an invalid start, length, or loop count`.
 - `Clip::end()` is `start + length × loops`. Every overlap check of e03s01 to e03s03 (`clip add`, `clip move`,
   `clip copy`, `clip length`, loading) uses the span. `clip copy` keeps the loop count. `clip move` moves the
   whole span.
@@ -122,7 +122,7 @@ Checked by tests in `crates/ff-core/tests/clip_loops.rs` (new):
   leaves its length at 4.
 - `clip copy` of a looped clip has the same loop count; `clip move` of a looped clip onto a place where only its
   first pass would fit fails with `clip_overlap`.
-- A file without `loops` loads with 1; a saved file has `"loops"` on every clip; `"loops": 0` fails to load.
+- A saved file has `"loops"` on every clip; a missing or zero count fails to load.
 
 Checked by tests in `crates/ff-dsp/tests/clips.rs`:
 

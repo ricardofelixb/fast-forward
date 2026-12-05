@@ -18,7 +18,7 @@ pub struct Sounding<'a> {
     pub pass: u32,
     /// When the voice starts.
     pub start: Ticks,
-    /// When the voice releases, at or before the clip's end.
+    /// When the voice releases, at or before the end of this pass.
     pub end: Ticks,
 }
 
@@ -46,14 +46,33 @@ impl Track {
             .clips
             .partition_point(|clip| before(clip.start))
             .saturating_sub(1);
-        let note = self.clips.get(clip).map_or(0, |clip| {
-            clip.notes.partition_point(|note| before(note.start))
-        });
-        self.nonempty(Cursor {
+        let mut cursor = Cursor {
             clip,
-            note,
-            pass: 0,
-        })
+            ..Cursor::default()
+        };
+        if let Some(clip) = self.clips.get(clip)
+            && let Some(last) = clip.notes.last()
+        {
+            // First pass whose last note is not before the boundary.
+            let mut low = 0;
+            let mut high = clip.loops;
+            while low < high {
+                let mid = u32::midpoint(low, high);
+                if before(last.start.plus(clip.length.times(mid))) {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            cursor.pass = low;
+            if low < clip.loops {
+                let offset = clip.length.times(low);
+                cursor.note = clip
+                    .notes
+                    .partition_point(|note| before(note.start.plus(offset)));
+            }
+        }
+        self.nonempty(cursor)
     }
 
     /// Finds a sounding note by ID and pass, including its possibly shortened end.
@@ -77,8 +96,15 @@ impl Track {
 
     fn nonempty(&self, mut cursor: Cursor) -> Cursor {
         while let Some(clip) = self.clips.get(cursor.clip) {
-            if cursor.note < clip.notes.len() {
-                break;
+            if cursor.pass < clip.loops && !clip.notes.is_empty() {
+                if cursor.note < clip.notes.len() {
+                    break;
+                }
+                if cursor.pass + 1 < clip.loops {
+                    cursor.pass += 1;
+                    cursor.note = 0;
+                    break;
+                }
             }
             cursor = Cursor {
                 clip: cursor.clip + 1,
@@ -91,11 +117,14 @@ impl Track {
 
 impl Clip {
     fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
-        (pass == 0).then(|| Sounding {
-            note,
-            pass,
-            start: note.start,
-            end: note.end().min(self.end()),
+        (pass < self.loops).then(|| {
+            let offset = self.length.times(pass);
+            Sounding {
+                note,
+                pass,
+                start: note.start.plus(offset),
+                end: note.end().min(self.window_end()).plus(offset),
+            }
         })
     }
 }

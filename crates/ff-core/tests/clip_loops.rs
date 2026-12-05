@@ -1,0 +1,195 @@
+//! Clip loops share one stored phrase across playback passes.
+#![forbid(unsafe_code)]
+
+use ff_core::{Command, CommandError, Cursor, Document, Outcome, Project, Ticks};
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) -> Result<Outcome, CommandError> {
+    doc.execute(Command::parse_text(name, args)?)
+}
+
+fn phrase() -> Document {
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, "track add", &["drums"]).expect("add track");
+    edit(&mut doc, "clip add", &["t1", "0", "4"]).expect("add clip");
+    doc
+}
+
+fn beat(value: f64) -> Ticks {
+    Ticks::try_from(value).expect("fixture beat is representable")
+}
+
+#[test]
+fn count_changes_the_span_in_one_undo_step() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip loop", &["c1", "4"]).unwrap();
+    let clip = doc.project().clip("c1").unwrap().1;
+    assert_eq!(clip.loops(), 4);
+    assert_eq!(clip.end(), beat(16.0));
+    doc.undo().unwrap();
+    assert_eq!(doc.project().clip("c1").unwrap().1.end(), beat(4.0));
+
+    for count in ["0", "1001", "1.5"] {
+        let error = Command::parse_text("clip loop", &["c1", count]).unwrap_err();
+        assert!(error.message().contains("1 to 1000"), "{error}");
+    }
+    assert_eq!(
+        edit(&mut doc, "clip loop", &["c2", "4"])
+            .unwrap_err()
+            .code(),
+        "unknown_clip"
+    );
+}
+
+#[test]
+fn arrangement_checks_the_full_span_but_keeps_the_first_pass_window() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
+    assert_eq!(
+        edit(&mut doc, "clip loop", &["c1", "3"])
+            .unwrap_err()
+            .code(),
+        "clip_overlap"
+    );
+    edit(&mut doc, "clip loop", &["c1", "2"]).unwrap();
+    for (name, args) in [
+        ("clip add", &["t1", "4", "1"][..]),
+        ("clip length", &["c1", "5"][..]),
+        ("clip move", &["c1", "4"][..]),
+    ] {
+        assert_eq!(
+            edit(&mut doc, name, args).unwrap_err().code(),
+            "clip_overlap"
+        );
+    }
+    edit(&mut doc, "clip add", &["t1", "16", "4"]).unwrap();
+    assert_eq!(
+        edit(&mut doc, "clip copy", &["c1", "12"])
+            .unwrap_err()
+            .code(),
+        "clip_overlap"
+    );
+    edit(&mut doc, "clip copy", &["c1", "20"]).unwrap();
+    let copy = doc.project().clip("c4").unwrap().1;
+    assert_eq!((copy.loops(), copy.end()), (2, beat(28.0)));
+}
+
+#[test]
+fn the_walk_repeats_and_cuts_notes_in_every_pass() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip loop", &["c1", "3"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "3.5", "1"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "12", "4"]).unwrap();
+    edit(&mut doc, "clip loop", &["c2", "1000"]).unwrap();
+    let track = doc.project().track("t1").unwrap();
+    let mut cursor = Cursor::default();
+    for (pass, start, end) in [
+        (0, 1.0, 2.0),
+        (0, 3.5, 4.0),
+        (1, 5.0, 6.0),
+        (1, 7.5, 8.0),
+        (2, 9.0, 10.0),
+        (2, 11.5, 12.0),
+    ] {
+        let note = track.sounding(cursor).unwrap();
+        assert_eq!(
+            (note.pass, note.start, note.end),
+            (pass, beat(start), beat(end))
+        );
+        cursor = track.after(cursor);
+    }
+    assert!(track.sounding(cursor).is_none());
+    for (boundary, first) in [(0.0, 1.0), (3.6, 5.0), (7.0, 7.5), (8.0, 9.0)] {
+        let cursor = track.seek(|start| start < beat(boundary));
+        assert_eq!(track.sounding(cursor).unwrap().start, beat(first));
+    }
+    assert!(
+        track
+            .sounding(track.seek(|start| start < beat(12.0)))
+            .is_none()
+    );
+    assert_eq!(track.sounding_note("n1", 2).unwrap().start, beat(9.0));
+    assert!(track.sounding_note("n1", 3).is_none());
+}
+
+#[test]
+fn note_edits_fold_repeats_into_the_window_without_growing_it() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip loop", &["c1", "3"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "C4", "9", "1"]).unwrap();
+    let track = doc.project().track("t1").unwrap();
+    assert_eq!(track.clips().len(), 1);
+    assert_eq!(track.notes()[0].start(), beat(1.0));
+    assert_eq!(
+        doc.project()
+            .notes_in("t1", Some(beat(8.0)), Some(beat(12.0)))
+            .unwrap()
+            .count(),
+        0
+    );
+    edit(&mut doc, "note add", &["t1", "E4", "3", "4"]).unwrap();
+    edit(&mut doc, "note set", &["n1", "--length", "8"]).unwrap();
+    assert_eq!(
+        edit(&mut doc, "note set", &["n1", "--start", "4"])
+            .unwrap_err()
+            .code(),
+        "outside_clip"
+    );
+    assert_eq!(doc.project().clip("c1").unwrap().1.length(), beat(4.0));
+    edit(&mut doc, "note add", &["t1", "G4", "13", "1"]).unwrap();
+    let clip = doc.project().clip("c2").unwrap().1;
+    assert_eq!((clip.start(), clip.end()), (beat(12.0), beat(16.0)));
+}
+
+#[test]
+fn loading_requires_loop_counts_and_checks_spans_and_windows() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let clips = &mut file["tracks"][0]["clips"];
+    assert_eq!(clips[0]["loops"], 1);
+    assert_eq!(clips[1]["loops"], 1);
+    clips[0].as_object_mut().unwrap().remove("loops");
+    let write = |file: &serde_json::Value| {
+        std::fs::write(&path, serde_json::to_vec(file).expect("encode fixture"))
+            .expect("write fixture");
+    };
+    write(&file);
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("missing field `loops`")
+    );
+    for count in [0, -1, 1001] {
+        file["tracks"][0]["clips"][0]["loops"] = count.into();
+        write(&file);
+        let error = Project::load(&path).unwrap_err().to_string();
+        assert!(
+            error.contains("clip has an invalid start, length, or loop count"),
+            "{error}"
+        );
+    }
+    file["tracks"][0]["clips"][0]["loops"] = 3.into();
+    write(&file);
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("clips overlap")
+    );
+    file["tracks"][0]["clips"][0]["loops"] = 2.into();
+    file["tracks"][0]["clips"][0]["notes"][0]["start"] = 5.into();
+    write(&file);
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("note starts outside its clip")
+    );
+}
