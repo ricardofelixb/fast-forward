@@ -33,6 +33,7 @@ Commands:
   block     block commands
   cable     cable commands
   click     click commands
+  clip      clip commands
   launcher  launcher commands
   loop      loop commands
   midi      midi commands

@@ -30,7 +30,7 @@ tasks:
       cli__help); the registry tests still find a spec for every command.
     verify: cargo test -p ff-cli --test commands --test cli && cargo test -p ff-core --test registry
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md command table and the sentence on clips, AGENTS.md clip IDs and clip list; run the spec's
