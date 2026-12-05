@@ -21,7 +21,7 @@ tasks:
       project and the muted-track rule.
     verify: cargo test -p ff-dsp --test render
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       The measure query command: registry spec, text and JSON output, AGENTS.md section. End-to-end tests in

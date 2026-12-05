@@ -1,4 +1,4 @@
-use ff_core::{Project, Ticks};
+use ff_core::{CommandError, Project, Ticks, Track};
 
 use crate::{
     Mixer, SAMPLE_RATE,
@@ -35,13 +35,50 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Self {
+        Self::build(project, None, from, to, tail, rate)
+    }
+
+    /// Renders one track with its patch and gain, even when muted.
+    /// Range and tail use the same rules as [`Self::range`].
+    ///
+    /// # Errors
+    /// Returns an error if `track` is not a project track ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn track_range(
+        project: &Project,
+        track: &str,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
+        Ok(Self::build(
+            project,
+            Some(project.track(track)?),
+            from,
+            to,
+            tail,
+            rate,
+        ))
+    }
+
+    fn build(
+        project: &Project,
+        solo: Option<&Track>,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Self {
         assert!(
             matches!(rate, 44_100 | 48_000 | 96_000),
             "unsupported sample rate"
         );
         let seconds_per_beat = 60.0 / project.tempo();
         let to = to.map(|beat| beat.beats() * seconds_per_beat);
-        let mixer = Mixer::at_rate(project, rate, to);
+        let mixer = Mixer::at_rate(project, rate, to, solo);
         let end = to.or(mixer.last_end);
         let limit = frames(
             end.map_or(0.1, |end| end + tail.unwrap_or(30.0).max(0.0)),

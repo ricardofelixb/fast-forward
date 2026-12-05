@@ -442,11 +442,19 @@ impl Project {
         to: Option<Ticks>,
     ) -> Result<impl Iterator<Item = &Note>, CommandError> {
         check_range(from, to)?;
-        let index = self.track_index(track)?;
-        Ok(self.tracks[index]
+        Ok(self
+            .track(track)?
             .notes
             .iter()
             .filter(move |note| note.starts_in(from, to)))
+    }
+
+    /// Finds a track by its stable identifier.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist.
+    pub fn track(&self, id: &str) -> Result<&Track, CommandError> {
+        Ok(&self.tracks[self.track_index(id)?])
     }
 
     fn track_index(&self, id: &str) -> Result<usize, CommandError> {
