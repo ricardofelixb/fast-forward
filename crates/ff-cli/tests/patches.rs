@@ -114,6 +114,14 @@ fn warm_pad_round_trips_and_renders() {
             "init is a factory patch. Copy it first: ff patch new mypad --from init",
         ),
         (
+            "block add pad amp --id out",
+            "block ID \"out\" is reserved for the built-in endpoint out.in",
+        ),
+        (
+            "block add pad amp --id note",
+            "block ID \"note\" is reserved for the built-in endpoint note.vel",
+        ),
+        (
             "cable add pad filter1.out filter1.in",
             "closes a loop: filter1 -> filter1",
         ),

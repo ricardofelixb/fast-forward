@@ -64,6 +64,29 @@ fn patch_edits_round_trip_with_history() {
 }
 
 #[test]
+fn project_load_rejects_reserved_block_ids() {
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, "patch new pad");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+
+    for (id, endpoint) in [("out", "out.in"), ("note", "note.vel")] {
+        data["patches"][0]["blocks"] = json!([{ "id": id, "kind": "amp" }]);
+        std::fs::write(&file, data.to_string()).unwrap();
+        let err = Project::load(&file).unwrap_err();
+        assert!(
+            err.to_string().contains(&format!(
+                "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
+            )),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
     let mut doc = Document::new(Project::new("song"));
     for cmd in [
