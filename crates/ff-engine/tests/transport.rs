@@ -51,6 +51,17 @@ fn loop_restarts_the_note_on_the_same_sample_each_time() {
 }
 
 #[test]
+fn stopped_frames_do_not_expire_the_loop_before_play() {
+    let project = song(&[("loop set", &["2", "3"]), ("loop on", &[])]);
+    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    engine.process(&mut vec![0.0; SAMPLE_RATE as usize * 4]);
+
+    input.transport(TransportCommand::Play);
+    engine.process(&mut vec![0.0; SAMPLE_RATE as usize / 2]);
+    assert!((input.status().position - 0.5).abs() < 1e-12);
+}
+
+#[test]
 fn playback_from_zero_matches_offline_render() {
     let project = song(&[
         ("tempo set", &["123.4"]),
