@@ -22,6 +22,21 @@ fn press(ui: &mut Window, key: Key, modifiers: Modifiers) {
     ui.step();
 }
 
+fn press_together(ui: &mut Window, keys: &[Key]) {
+    for &key in keys {
+        for pressed in [true, false] {
+            ui.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+    ui.step();
+}
+
 fn arrangement() -> (SessionHandle, Window) {
     let handle = session();
     execute(&handle, "track add", &[]);
@@ -53,10 +68,13 @@ fn enter_adds_one_bar_then_focuses_the_roll() {
 #[test]
 fn delete_queued_with_timeline_enter_cannot_remove_a_track() {
     let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    press_together(&mut ui, &[Key::Enter, Key::Delete]);
+    let project = handle.snapshot();
+    assert_eq!(project.tracks().len(), 2);
+    assert!(project.clip("c1").is_ok());
     press(&mut ui, Key::Enter, Modifiers::NONE);
-    ui.key_press(Key::Enter);
-    press(&mut ui, Key::Delete, Modifiers::NONE);
-    assert_eq!(handle.snapshot().tracks().len(), 2);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.notes().len(), 1);
 }
 
 #[test]
@@ -172,8 +190,7 @@ fn repeated_copies_follow_the_latest_clip_and_use_new_note_ids() {
     let base = handle.status().undo_depth;
     press(&mut ui, Key::D, Modifiers::NONE);
     ui.get_by_label("bar 2  c2");
-    ui.key_press(Key::D);
-    press(&mut ui, Key::D, Modifiers::NONE);
+    press_together(&mut ui, &[Key::D, Key::D]);
     ui.get_by_label("bar 4  c4");
     let project = handle.snapshot();
     let clips = project.tracks()[0].clips();
