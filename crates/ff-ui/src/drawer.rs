@@ -132,6 +132,7 @@ impl Drawer {
 fn clamp(height: f32, space: f32, row: f32) -> f32 {
     let half = space * 0.5;
     let min = (row * 8.0 + HANDLE).min(half);
-    let max = (space - row * (timeline::LANES + 1) as f32).max(half);
+    let arrangement = timeline::preferred_row_height(row) * (timeline::MIN_LANES + 1) as f32;
+    let max = (space - arrangement).max(half);
     height.clamp(min, max)
 }

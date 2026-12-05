@@ -361,27 +361,31 @@ impl App {
         width: f32,
         char_width: f32,
     ) {
-        let tracks = project.tracks();
-        self.first_track = self
-            .first_track
-            .min(tracks.len().saturating_sub(timeline::LANES));
-        if let Some(index) = selected {
-            self.first_track = self
-                .first_track
-                .clamp((index + 1).saturating_sub(timeline::LANES), index);
-        }
-        let end = (self.first_track + timeline::LANES).min(tracks.len());
-        let tracks = &tracks[self.first_track..end];
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
-                let row_height = (ui.available_height() / (timeline::LANES + 1) as f32)
-                    .min(ui.spacing().interact_size.y * 3.0);
+                let height = ui.available_height();
+                let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
+                let row_height = preferred.min(height / (timeline::MIN_LANES + 1) as f32);
+                let lane_count = ((height / preferred) as usize)
+                    .saturating_sub(1)
+                    .max(timeline::MIN_LANES);
+                let tracks = project.tracks();
+                self.first_track = self
+                    .first_track
+                    .min(tracks.len().saturating_sub(lane_count));
+                if let Some(index) = selected {
+                    self.first_track = self
+                        .first_track
+                        .clamp((index + 1).saturating_sub(lane_count), index);
+                }
+                let end = (self.first_track + lane_count).min(tracks.len());
+                let tracks = &tracks[self.first_track..end];
                 ui.spacing_mut().interact_size.y = row_height;
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                self.timeline.layout(lanes, char_width);
+                self.timeline.layout(lanes, char_width, lane_count);
                 let selection = selected.map(|index| {
                     let lane = index - self.first_track;
                     self.timeline.selection(lane, &tracks[lane])

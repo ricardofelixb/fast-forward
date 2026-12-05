@@ -57,7 +57,7 @@ fn a_taller_arrangement_fits_all_ten_tracks_without_stretching_rows() {
     let height = ui.get_by_label_contains("t1 ").rect().height();
     assert!(ui.query_by_label_contains("t10 ").is_none());
 
-    ui.set_size(egui::vec2(940.0, 660.0));
+    ui.set_size(egui::vec2(940.0, 730.0));
     ui.step();
     let pane = outlined_pane(&ui);
     for track in 1..=10 {
