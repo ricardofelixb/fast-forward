@@ -16,6 +16,9 @@ mise install
 Rustup reads `rust-toolchain.toml`. Mise reads `mise.toml` and `mise.lock`.
 If you do not use mise, install the four versions listed in `mise.toml` and put them on your `PATH`.
 
+The Linux build needs `libpipewire-0.3-dev`, `libclang-dev`, and `libasound2-dev` on Debian and Ubuntu,
+or `pipewire`, `clang`, and `alsa-lib` on Arch.
+
 ## Render a chord
 
 ```bash
@@ -52,7 +55,24 @@ ff quit
 `ff save` reuses the current file if there is one. `ff open FILE --discard` and `ff quit --force`
 throw away unsaved changes; without those flags, the commands refuse to do so. Ctrl+C in the serving
 terminal also discards unsaved changes. The last 500 undo steps are kept in memory and lost on exit.
-The session has no window or audio playback yet. `ff measure` and `ff render out.wav` still work.
+The session has no window. `ff measure` and `ff render out.wav` still work.
+
+### Play the live project
+
+`ff play` starts at the current beat. `ff stop` releases sounding notes and holds the position;
+stop again to return to the loop start or beat zero. `ff seek 8` moves the playhead to beat eight.
+Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
+
+`ff serve` opens the default stereo output at the device's sample rate. It prefers PipeWire and
+requests 256 frames. Use `--buffer N` to request 64–2048 frames; if the request is refused, the host's
+default is used. Run `ff status` to see the host and buffer. If no device opens, or if you pass
+`ff serve --no-audio`, a silent clock keeps the transport and commands working.
+
+On the Steinberg UR28M, PipeWire reported 48 kHz and 256 frames. The `ff` stream's `pw-top` error
+count stayed at zero for 60 seconds. `ps -Lo comm,cls,rtprio -p PID` showed the callback thread
+(`pw_out`) at `TS`. A test build with cpal's `realtime-dbus` promoted it to `RR` at priority 10,
+but the feature is off in the checked-in build: it pulls in `audio_thread_priority` (MPL-2.0),
+which the repository's dependency policy rejects.
 
 ## Command cheat sheet
 
@@ -72,6 +92,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
+| `play`, `stop`, `seek 8` | Control the running session's playhead. |
 
 `batch` applies all edits or none. It saves once in headless mode:
 
