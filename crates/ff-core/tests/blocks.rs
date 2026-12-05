@@ -1,4 +1,4 @@
-//! The public voice block catalog.
+//! The public block catalog.
 use std::collections::BTreeSet;
 
 use ff_core::{BlockKind, BlockParamType, block_catalog};
@@ -17,8 +17,18 @@ fn defaults_and_names_are_valid() {
             BlockKind::Filter,
             BlockKind::Env,
             BlockKind::Lfo,
-            BlockKind::Amp
+            BlockKind::Amp,
+            BlockKind::Drive,
+            BlockKind::Delay,
+            BlockKind::Reverb,
         ]
+    );
+    assert_eq!(
+        block_catalog()
+            .iter()
+            .filter(|spec| spec.scope == "track")
+            .count(),
+        3
     );
     for spec in block_catalog() {
         let mut names = BTreeSet::new();

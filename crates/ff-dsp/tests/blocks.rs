@@ -22,7 +22,7 @@ fn note(midi: u8, age: usize) -> NoteFrame {
 
 #[test]
 fn catalog_parameters_are_bound_to_dsp() {
-    for spec in block_catalog() {
+    for spec in block_catalog().iter().filter(|spec| spec.scope == "voice") {
         // Construction checks that each editable parameter was read by the DSP binding.
         let node = dsp(spec.name, &json!({}));
         for port in spec.inputs {

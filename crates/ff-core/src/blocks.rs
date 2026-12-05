@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// A voice block available in a patch.
+/// A voice or track block available in a patch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockKind {
@@ -17,6 +17,12 @@ pub enum BlockKind {
     Lfo,
     /// Voltage-controlled amplifier.
     Amp,
+    /// Soft saturation.
+    Drive,
+    /// Feedback echo.
+    Delay,
+    /// Damped room reflections.
+    Reverb,
 }
 
 /// The catalog entry for one block.
@@ -123,6 +129,13 @@ const fn spec(
     }
 }
 
+const fn effect(kind: BlockKind, name: &'static str, params: &'static [BlockParam]) -> BlockSpec {
+    BlockSpec {
+        scope: "track",
+        ..spec(kind, name, &["in"], params)
+    }
+}
+
 const fn number(
     name: &'static str,
     unit: &'static str,
@@ -167,7 +180,7 @@ const fn choice(name: &'static str, values: &'static [&'static str]) -> BlockPar
     }
 }
 
-static CATALOG: [BlockSpec; 6] = [
+static CATALOG: [BlockSpec; 9] = [
     spec(
         BlockKind::Osc,
         "osc",
@@ -229,6 +242,32 @@ static CATALOG: [BlockSpec; 6] = [
         "amp",
         &["in", "cv"],
         &[number("gain", "", 1.0, 0.0, 2.0, Some(""))],
+    ),
+    effect(
+        BlockKind::Drive,
+        "drive",
+        &[
+            number("amount", "", 0.3, 0.0, 1.0, None),
+            number("mix", "", 1.0, 0.0, 1.0, None),
+        ],
+    ),
+    effect(
+        BlockKind::Delay,
+        "delay",
+        &[
+            number("time", "s", 0.3, 0.01, 2.0, None),
+            number("feedback", "", 0.35, 0.0, 0.95, None),
+            number("mix", "", 0.25, 0.0, 1.0, None),
+        ],
+    ),
+    effect(
+        BlockKind::Reverb,
+        "reverb",
+        &[
+            number("size", "", 0.5, 0.0, 1.0, None),
+            number("damp", "", 0.5, 0.0, 1.0, None),
+            number("mix", "", 0.25, 0.0, 1.0, None),
+        ],
     ),
 ];
 

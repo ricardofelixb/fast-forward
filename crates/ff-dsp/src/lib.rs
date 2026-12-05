@@ -2,12 +2,16 @@
 #![forbid(unsafe_code)]
 
 pub mod blocks;
+mod effects;
 mod graph;
+mod render;
 mod voice;
 
+use effects::Stereo;
 use ff_core::{Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
+pub use render::{Render, render};
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
@@ -25,12 +29,21 @@ pub struct Mixer {
 impl Mixer {
     /// Compiles the note schedule and allocates the voices before processing.
     pub fn new(project: &Project) -> Self {
+        Self::at_rate(project, SAMPLE_RATE)
+    }
+
+    fn at_rate(project: &Project, rate: u32) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
         let tracks: Vec<_> = project
             .tracks()
             .iter()
             .map(|track| {
-                TrackMixer::new(track, project.patch(track.patch()).ok(), seconds_per_beat)
+                TrackMixer::new(
+                    track,
+                    project.patch(track.patch()).ok(),
+                    seconds_per_beat,
+                    rate,
+                )
             })
             .collect();
         let last_end = tracks
@@ -46,30 +59,22 @@ impl Mixer {
         }
     }
 
-    /// Returns the full render length in stereo frames, independent of the playhead.
-    ///
-    /// A fixed tail in seconds overrides the automatic release. Empty projects
-    /// always produce 0.1 seconds of silence.
-    pub fn frames(&self, tail: Option<f64>) -> usize {
-        self.last_end.map_or_else(
-            || frames(0.1),
-            |end| tail.map_or(self.auto_end, |seconds| frames(end + seconds.max(0.0))),
-        )
-    }
-
     /// Fills interleaved stereo samples without allocating. An unpaired sample is zeroed.
     pub fn process(&mut self, out: &mut [f32]) {
         let (stereo, remainder) = out.as_chunks_mut::<2>();
         for frame in stereo {
-            let sample = self
-                .tracks
-                .iter_mut()
-                .map(|track| track.sample(self.frame))
-                .sum();
-            frame.fill(sample);
-            self.frame += 1;
+            *frame = self.next_frame();
         }
         remainder.fill(0.0);
+    }
+
+    fn next_frame(&mut self) -> Stereo {
+        let frame = self.tracks.iter_mut().fold([0.0; 2], |[l, r], track| {
+            let [a, b] = track.sample(self.frame);
+            [l + a, r + b]
+        });
+        self.frame += 1;
+        frame
     }
 }
 
@@ -94,8 +99,8 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    fn new(track: &Track, patch: Option<&Patch>, seconds_per_beat: f64) -> Self {
-        let patch = patch.map_or_else(|| graph::build(None), compile);
+    fn new(track: &Track, patch: Option<&Patch>, seconds_per_beat: f64, rate: u32) -> Self {
+        let patch = graph::build(patch, rate);
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
         let events = track
@@ -103,10 +108,10 @@ impl TrackMixer {
             .iter()
             .enumerate()
             .map(|(order, note)| {
-                let start = frames(note.start().beats() * seconds_per_beat);
+                let start = frames(note.start().beats() * seconds_per_beat, rate);
                 let end = (note.start().beats() + note.length().beats()) * seconds_per_beat;
                 last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
-                let end = frames(end);
+                let end = frames(end, rate).max(start);
                 let slot = slots
                     .iter()
                     .position(|&(free, _)| free <= start)
@@ -130,7 +135,7 @@ impl TrackMixer {
             .map(|&(free, _)| free)
             .max()
             .unwrap_or(0)
-            .max(last_end.map_or(0, frames));
+            .max(last_end.map_or(0, |end| frames(end, rate)));
         Self {
             events,
             next: 0,
@@ -145,7 +150,7 @@ impl TrackMixer {
         }
     }
 
-    fn sample(&mut self, frame: usize) -> f32 {
+    fn sample(&mut self, frame: usize) -> Stereo {
         while let Some(event) = self
             .events
             .get(self.next)
@@ -154,7 +159,7 @@ impl TrackMixer {
             self.patch.start(event.slot, event.note);
             self.next += 1;
         }
-        self.patch.sample(frame) * self.gain
+        self.patch.sample(frame).map(|sample| sample * self.gain)
     }
 }
 
@@ -163,23 +168,6 @@ impl TrackMixer {
     clippy::cast_sign_loss,
     reason = "rounded sample counts saturate at usize bounds"
 )]
-fn frames(seconds: f64) -> usize {
-    (seconds * f64::from(SAMPLE_RATE)).round() as usize
-}
-
-/// Renders from beat zero at 48 kHz into interleaved stereo samples.
-///
-/// With no fixed tail, rendering includes the voices' release after the last
-/// note. Patches without envelopes fade out after note off.
-///
-/// ```
-/// let project = ff_core::Project::new("empty");
-/// let audio = ff_dsp::render(&project, None);
-/// assert_eq!(audio.len(), 4_800 * 2);
-/// ```
-pub fn render(project: &Project, tail: Option<f64>) -> Vec<f32> {
-    let mut mixer = Mixer::new(project);
-    let mut audio = vec![0.0; mixer.frames(tail).saturating_mul(2)];
-    mixer.process(&mut audio);
-    audio
+fn frames(seconds: f64, rate: u32) -> usize {
+    (seconds * f64::from(rate)).round() as usize
 }

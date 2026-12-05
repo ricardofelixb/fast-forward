@@ -40,7 +40,14 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
     let dir = tempdir().unwrap();
     let catalog = data(&run(dir.path(), &["blocks", "--json"]));
     let blocks = catalog["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 6);
+    assert_eq!(blocks.len(), 9);
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|block| block["scope"] == "track")
+            .count(),
+        3
+    );
     assert_eq!(blocks[0]["kind"], "osc");
     assert_eq!(blocks[0]["scope"], "voice");
     assert_eq!(catalog["endpoints"]["source"], "note.vel");
@@ -98,7 +105,7 @@ fn warm_pad_round_trips_and_renders() {
 
     edit(dir, &["render", "pad.wav"]);
     let mut audio = WavReader::open(dir.join("pad.wav")).unwrap();
-    assert_eq!(audio.duration(), 182_400);
+    assert_eq!(audio.duration(), 182_400 + 4_800);
     assert!(
         audio
             .samples::<f32>()

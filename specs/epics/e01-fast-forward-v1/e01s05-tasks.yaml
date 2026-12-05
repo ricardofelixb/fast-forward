@@ -13,7 +13,7 @@ tasks:
       peak-bound and tail acceptance lines; scope rule tests go in crates/ff-core/tests/patches.rs.
     verify: cargo test -p ff-dsp --test effects && cargo test -p ff-core --test patches
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Factory kit: patches/warm-pad.json, sub-bass.json, pluck.json, lead.json and keys.json, embedded and

@@ -135,10 +135,10 @@ fn noise_repeats_and_unrouted_patches_are_silent() {
     edit(&mut song, "cable add static noise1.out out.in");
     let a = render(song.project(), None);
     let b = render(song.project(), None);
-    assert_eq!(a.len(), 24_240 * 2);
+    assert_eq!(a.len(), (24_240 + 4_800) * 2);
     assert!(a[..48_000].iter().any(|sample| sample.abs() > 0.01));
     assert!(a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
-    assert!(a[a.len() - 2].abs() < 0.002);
+    assert!(a[24_240 * 2..].iter().all(|x| x.abs() < f32::EPSILON));
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn voice_output_sums_inputs_and_waits_for_the_longest_envelope() {
         "block set direct env2.release 0.4",
     ]);
     let audio = render(song.project(), None);
-    assert_eq!(audio.len(), 43_200 * 2);
+    assert_eq!(audio.len(), (43_200 + 4_800) * 2);
     assert!((audio[0] - 0.502_377_3).abs() < 1e-6);
 }
 

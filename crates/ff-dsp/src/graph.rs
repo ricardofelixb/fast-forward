@@ -1,20 +1,26 @@
 use std::{array, collections::BTreeMap};
 
-use ff_core::{BlockKind, Cable, NOTE_VELOCITY, Patch, VOICE_OUTPUT};
+use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, VOICE_OUTPUT};
 
 use crate::{
+    SAMPLE_RATE,
     blocks::BlockDsp,
+    effects::{Effect, Stereo},
     frames,
     voice::{NoteOn, Voice},
 };
 
 pub(crate) const POLYPHONY: usize = 16;
 
-/// A patch's resolved routing and preallocated voice state for one track.
+/// A patch's resolved routing and preallocated state for one track.
 #[derive(Debug)]
 pub struct CompiledPatch {
     nodes: Vec<Node>,
     output: Vec<Route>,
+    effects: Vec<TrackNode>,
+    wet_output: Vec<Route>,
+    voice_sum: Vec<f32>,
+    stereo: Vec<Stereo>,
     voices: [Voice; POLYPHONY],
     pub(crate) release: usize,
     fade: bool,
@@ -25,6 +31,13 @@ pub(crate) struct Node {
     pub(crate) template: BlockDsp,
     pub(crate) inputs: [Vec<Route>; 3],
     pub(crate) defaults: [f64; 3],
+}
+
+#[derive(Debug)]
+struct TrackNode {
+    effect: Effect,
+    inputs: Vec<Route>,
+    audible: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,57 +56,63 @@ impl Route {
 
 /// Resolves cable endpoints, orders the blocks and allocates all 16 voices.
 pub fn compile(patch: &Patch) -> CompiledPatch {
-    build(Some(patch))
+    build(Some(patch), SAMPLE_RATE)
 }
 
-pub(crate) fn build(patch: Option<&Patch>) -> CompiledPatch {
+pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
     let blocks = patch.map_or(&[][..], Patch::blocks);
     let cables = patch.map_or(&[][..], Patch::cables);
     let mut sources = BTreeMap::from([(NOTE_VELOCITY.to_owned(), 0)]);
-    let mut nodes = Vec::with_capacity(blocks.len());
-    while nodes.len() < blocks.len() {
-        for block in blocks {
-            let output = format!("{}.out", block.id());
-            if sources.contains_key(&output) {
-                continue;
-            }
-            let incoming = || {
-                cables.iter().filter_map(|cable| {
-                    let (id, port) = cable.to.split_once('.')?;
-                    (cable.to != VOICE_OUTPUT && id == block.id()).then_some((port, cable))
-                })
-            };
-            if !incoming().all(|(_, cable)| sources.contains_key(&cable.from)) {
-                continue;
-            }
-            let template = BlockDsp::new(block);
-            let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
-            for (port, cable) in incoming() {
-                let index = template
-                    .input(port)
-                    .expect("validated port is handled by its block");
-                inputs[index].push(resolve(cable, &sources));
-            }
-            let mut defaults = [0.0; 3];
-            if block.kind() == BlockKind::Amp {
-                let cv = template.input("cv").expect("amp has a CV input");
-                if inputs[cv].is_empty() {
-                    defaults[cv] = 1.0;
-                }
-            }
-            nodes.push(Node {
-                template,
-                inputs,
-                defaults,
-            });
-            sources.insert(output, nodes.len());
+    let mut nodes = Vec::new();
+    order(blocks, cables, "voice", &mut sources, |block, incoming| {
+        let template = BlockDsp::new(block);
+        let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
+        for (port, route) in incoming {
+            let index = template
+                .input(port)
+                .expect("validated port is handled by its block");
+            inputs[index].push(route);
         }
-    }
-    let output = cables
+        let mut defaults = [0.0; 3];
+        if block.kind() == BlockKind::Amp {
+            let cv = template.input("cv").expect("amp has a CV input");
+            if inputs[cv].is_empty() {
+                defaults[cv] = 1.0;
+            }
+        }
+        nodes.push(Node {
+            template,
+            inputs,
+            defaults,
+        });
+    });
+    let voice_count = sources.len();
+    let mut effects = Vec::new();
+    order(blocks, cables, "track", &mut sources, |block, incoming| {
+        effects.push(TrackNode {
+            effect: Effect::new(block, rate),
+            inputs: incoming.into_iter().map(|(_, route)| route).collect(),
+            audible: false,
+        });
+    });
+    let (output, wet_output): (Vec<_>, Vec<_>) = cables
         .iter()
         .filter(|cable| cable.to == VOICE_OUTPUT)
         .map(|cable| resolve(cable, &sources))
-        .collect();
+        .partition(|route| route.source < voice_count);
+    for route in &wet_output {
+        effects[route.source - voice_count].audible = true;
+    }
+    for i in (0..effects.len()).rev() {
+        let (upstream, node) = effects.split_at_mut(i);
+        if node[0].audible {
+            for route in &node[0].inputs {
+                if route.source >= voice_count {
+                    upstream[route.source - voice_count].audible = true;
+                }
+            }
+        }
+    }
     let envelope = nodes
         .iter()
         .filter_map(|node| node.template.release())
@@ -103,8 +122,54 @@ pub(crate) fn build(patch: Option<&Patch>) -> CompiledPatch {
         nodes,
         output,
         voices,
-        release: envelope.unwrap_or_else(|| frames(0.005)),
+        effects,
+        wet_output,
+        voice_sum: if voice_count == sources.len() {
+            Vec::new()
+        } else {
+            vec![0.0; voice_count]
+        },
+        stereo: vec![[0.0; 2]; sources.len()],
+        release: envelope.unwrap_or_else(|| frames(0.005, rate)),
         fade: envelope.is_none(),
+    }
+}
+
+fn order(
+    blocks: &[Block],
+    cables: &[Cable],
+    scope: &str,
+    sources: &mut BTreeMap<String, usize>,
+    mut add: impl FnMut(&Block, Vec<(&str, Route)>),
+) {
+    let group = || {
+        blocks
+            .iter()
+            .filter(|block| block.kind().spec().scope == scope)
+    };
+    let target = sources.len() + group().count();
+    while sources.len() < target {
+        for block in group() {
+            let output = format!("{}.out", block.id());
+            if sources.contains_key(&output) {
+                continue;
+            }
+            let incoming = || {
+                cables.iter().filter_map(|cable| {
+                    let (id, port) = cable.to.split_once('.')?;
+                    (id == block.id()).then_some((port, cable))
+                })
+            };
+            if incoming().all(|(_, cable)| sources.contains_key(&cable.from)) {
+                add(
+                    block,
+                    incoming()
+                        .map(|(port, cable)| (port, resolve(cable, sources)))
+                        .collect(),
+                );
+                sources.insert(output, sources.len());
+            }
+        }
     }
 }
 
@@ -120,10 +185,43 @@ impl CompiledPatch {
         self.voices[slot].start(note, self.release, &self.nodes);
     }
 
-    pub(crate) fn sample(&mut self, frame: usize) -> f32 {
-        self.voices
+    pub(crate) fn sample(&mut self, frame: usize) -> Stereo {
+        self.voice_sum.fill(0.0);
+        let dry = self
+            .voices
             .iter_mut()
-            .map(|voice| voice.sample(frame, &self.nodes, &self.output, self.fade))
-            .sum()
+            .map(|voice| {
+                voice.sample(
+                    frame,
+                    &self.nodes,
+                    &self.output,
+                    self.fade,
+                    &mut self.voice_sum,
+                )
+            })
+            .sum::<f32>();
+        for (buffer, &mono) in self.stereo.iter_mut().zip(&self.voice_sum) {
+            buffer.fill(mono);
+        }
+        for (i, node) in self.effects.iter_mut().enumerate() {
+            if node.audible {
+                let input = stereo_sum(&node.inputs, &self.stereo, 0.0);
+                self.stereo[self.voice_sum.len() + i] = node.effect.process(input);
+            }
+        }
+        stereo_sum(&self.wet_output, &self.stereo, dry)
     }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.effects
+            .iter()
+            .any(|node| node.audible && node.effect.pending())
+    }
+}
+
+fn stereo_sum(routes: &[Route], buffers: &[Stereo], base: f32) -> Stereo {
+    routes.iter().fold([base; 2], |[l, r], route| {
+        let [a, b] = buffers[route.source];
+        [l + a, r + b]
+    })
 }

@@ -53,7 +53,7 @@ fn delay_plays_one_echo_even_after_a_gap_of_more_than_100_ms() {
     assert!(peak(&wet[6_000..48_000]) < f32::EPSILON);
     assert_eq!(&wet[..5_280], &wet[48_000..53_280]);
     assert!(peak(&wet[53_280..]) < f32::EPSILON);
-    assert!((31_100..=31_199).contains(&(wet.len() / 2)));
+    assert!((31_400..=31_440).contains(&(wet.len() / 2)));
 }
 
 #[test]

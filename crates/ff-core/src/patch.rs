@@ -20,7 +20,7 @@ pub fn init_patch() -> &'static Patch {
     &PATCH
 }
 
-/// A validated graph of voice blocks and cables.
+/// A validated graph of voice and track blocks and cables.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "PatchData")]
 pub struct Patch {
@@ -267,7 +267,9 @@ impl Patch {
         to: String,
         amount: Option<f64>,
     ) -> Result<(), CommandError> {
-        if from != NOTE_VELOCITY {
+        let source_scope = if from == NOTE_VELOCITY {
+            "voice"
+        } else {
             let (id, port, kind) = self.port_block(&from, NOTE_VELOCITY)?;
             let spec = kind.spec();
             if !spec.outputs.contains(&port) {
@@ -278,12 +280,18 @@ impl Patch {
                     spec.outputs.iter().copied(),
                 ));
             }
-        }
+            spec.scope
+        };
         let modulation = if to == VOICE_OUTPUT {
             false
         } else {
             let (id, port, kind) = self.port_block(&to, VOICE_OUTPUT)?;
             let spec = kind.spec();
+            if source_scope == "track" && spec.scope == "voice" {
+                return Err(invalid(format!(
+                    "cannot connect {from} (track scope) to {to} (voice scope): voice blocks run before track blocks"
+                )));
+            }
             let mods = spec
                 .params
                 .iter()

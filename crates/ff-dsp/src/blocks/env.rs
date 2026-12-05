@@ -13,10 +13,10 @@ pub(super) struct Env {
 impl Env {
     pub(super) fn new(attack: f64, decay: f64, sustain: f64, release: f64, velocity: f64) -> Self {
         Self {
-            attack: frames(attack),
-            decay: frames(decay),
+            attack: frames(attack, crate::SAMPLE_RATE),
+            decay: frames(decay, crate::SAMPLE_RATE),
             sustain,
-            release: frames(release),
+            release: frames(release, crate::SAMPLE_RATE),
             velocity,
         }
     }
