@@ -81,7 +81,7 @@ fn every_pass_releases_at_its_end_even_if_the_stored_note_is_longer() {
     let mut doc = phrase("3", "8");
     let from = Ticks::try_from(1.0).unwrap();
     let to = Ticks::try_from(13.0).unwrap();
-    let audio = |project| {
+    let audio = |project: &Project| {
         samples(Render::range(
             project,
             from,
