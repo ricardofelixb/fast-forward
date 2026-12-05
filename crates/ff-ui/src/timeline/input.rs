@@ -15,6 +15,7 @@ pub(crate) enum Shortcut {
     Zoom(f64),
     Seek,
     Enter,
+    Remove,
 }
 
 pub(crate) enum KeyAction {
@@ -40,6 +41,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Shortcut> {
                 Key::ArrowRight => Some(Shortcut::Move(1)),
                 Key::P => Some(Shortcut::Seek),
                 Key::Enter if !repeat => Some(Shortcut::Enter),
+                Key::Delete | Key::Backspace if !repeat => Some(Shortcut::Remove),
                 _ => None,
             }
         } else if modifiers.matches_exact(Modifiers::CTRL) {
@@ -82,6 +84,13 @@ impl Timeline {
                         })
                     };
                     return Ok(Some(action));
+                }
+            }
+            Shortcut::Remove => {
+                if let Some(clip) = track.and_then(|track| self.selection(0, track).clip) {
+                    return Ok(Some(KeyAction::Run(Command::ClipRemove {
+                        clip: vec![clip.id().to_owned()],
+                    })));
                 }
             }
         }

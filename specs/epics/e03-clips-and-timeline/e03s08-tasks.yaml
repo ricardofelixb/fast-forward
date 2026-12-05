@@ -13,7 +13,7 @@ tasks:
       track survives.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Shift+Left/Right, Shift+Up/Down and D: clip move, clip move --track with track arm, clip copy, with the
