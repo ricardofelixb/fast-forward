@@ -406,17 +406,16 @@ impl Editor {
             return Ok(None);
         };
         if response.clicked_by(PointerButton::Primary) {
-            let beat = self.view.snap(self.view.beat_at(pos.x), snap).max(0.0);
+            let beat = self.view.beat_at(pos.x).max(0.0);
             if pos.y < 0.0 {
                 return Ok(Some(
                     Command::Seek {
-                        beat: Ticks::try_from(beat)?,
+                        beat: Ticks::try_from(self.view.snap(beat, snap))?,
                     }
                     .into(),
                 ));
             }
-            let pitch = self.view.pitch_at(pos.y);
-            self.cursor = (beat, pitch);
+            self.cursor = (self.view.cell_start(beat, snap), self.view.pitch_at(pos.y));
             if let Some(hit) = self.view.hit(pos, notes) {
                 self.select(&notes[hit.index], modifiers.shift);
             } else {

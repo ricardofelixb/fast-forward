@@ -91,6 +91,16 @@ impl View {
         }
     }
 
+    /// Locate the containing cell rather than the nearest grid line.
+    pub(super) fn cell_start(self, beat: f64, snap: bool) -> f64 {
+        if snap {
+            let divisions = f64::from(self.divisions());
+            (beat * divisions).floor() / divisions
+        } else {
+            beat
+        }
+    }
+
     /// Return the note's rectangle in grid coordinates.
     pub fn note_rect(self, note: &Note) -> Rect {
         self.rect(
