@@ -93,3 +93,103 @@ fn enter_shows_a_refused_add_without_moving_the_cursor() {
     assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
     assert_eq!(handle.status().undo_depth, base);
 }
+
+#[test]
+fn horizontal_moves_follow_the_clip_and_stop_at_beat_zero() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::ArrowRight, Modifiers::SHIFT);
+    let project = handle.snapshot();
+    let (_, clip) = project.clip("c1").unwrap();
+    assert_eq!(clip.start(), Ticks::BAR);
+    assert_eq!(clip.end(), Ticks::try_from(8.0).unwrap());
+    ui.get_by_label("bar 2  c1");
+    for _ in 0..2 {
+        press(&mut ui, Key::ArrowLeft, Modifiers::SHIFT);
+    }
+    ui.get_by_label("bar 1  c1");
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+    assert_eq!(handle.status().undo_depth, base + 2);
+}
+
+#[test]
+fn refused_moves_leave_the_clip_cursor_and_armed_track_in_place() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t2", "0", "4"]);
+    let base = handle.status().undo_depth;
+    for (key, blocking) in [(Key::ArrowRight, "c2"), (Key::ArrowDown, "c3")] {
+        press(&mut ui, key, Modifiers::SHIFT);
+        let project = handle.snapshot();
+        let (track, clip) = project.clip("c1").unwrap();
+        assert_eq!(track.id(), "t1");
+        assert_eq!(clip.start(), Ticks::ZERO);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        assert_eq!(handle.status().undo_depth, base);
+        ui.get_by_label("bar 1  c1");
+        ui.get_by_label_contains(&format!("clip c1 would overlap {blocking}"));
+    }
+}
+
+#[test]
+fn vertical_moves_arm_the_neighbor_and_undo_in_one_step() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::ArrowUp, Modifiers::SHIFT);
+    assert_eq!(handle.status().undo_depth, base);
+    press(&mut ui, Key::ArrowDown, Modifiers::SHIFT);
+    let project = handle.snapshot();
+    let (track, clip) = project.clip("c1").unwrap();
+    assert_eq!(track.id(), "t2");
+    assert_eq!(clip.start(), Ticks::ZERO);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 1  c1");
+    press(&mut ui, Key::ArrowDown, Modifiers::SHIFT);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    press(&mut ui, Key::Z, Modifiers::CTRL);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().0.id(), "t1");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn repeated_copies_follow_the_latest_clip_and_use_new_note_ids() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "1"]);
+    execute(&handle, "note add", &["t1", "E4", "2", "1"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::D, Modifiers::NONE);
+    ui.get_by_label("bar 2  c2");
+    ui.key_press(Key::D);
+    press(&mut ui, Key::D, Modifiers::NONE);
+    ui.get_by_label("bar 4  c4");
+    let project = handle.snapshot();
+    let clips = project.tracks()[0].clips();
+    assert_eq!(clips.len(), 4);
+    let mut ids = std::collections::BTreeSet::new();
+    for (clip, beat) in clips.iter().zip([0.0, 4.0, 8.0, 12.0]) {
+        assert_eq!(clip.start(), Ticks::try_from(beat).unwrap());
+        assert_eq!(clip.notes().len(), 2);
+        for (note, offset) in clip.notes().iter().zip([0.0, 2.0]) {
+            assert_eq!(note.start(), Ticks::try_from(beat + offset).unwrap());
+            assert!(ids.insert(note.id()));
+        }
+    }
+    assert_eq!(handle.status().undo_depth, base + 3);
+}
+
+#[test]
+fn copying_off_grid_repeats_follows_the_first_bar_start_inside_the_copy() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "5"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    press(&mut ui, Key::D, Modifiers::NONE);
+    let project = handle.snapshot();
+    let (_, copy) = project.clip("c2").unwrap();
+    assert_eq!(copy.start(), Ticks::try_from(10.0).unwrap());
+    assert_eq!(copy.loops(), 2);
+    ui.get_by_label("bar 4  c2 ×2");
+}
