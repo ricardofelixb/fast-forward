@@ -181,15 +181,6 @@ impl Editor {
         Ok(None)
     }
 
-    fn last_start(&self) -> f64 {
-        // Note commands round to ticks, so a beat just below the end is not enough.
-        (self.range.end - Ticks::ONE.beats()).max(self.range.start)
-    }
-
-    fn bound_cursor(&self, beat: f64) -> f64 {
-        beat.clamp(self.range.start, self.last_start())
-    }
-
     fn add(&self, track: &str) -> Result<Edit, ValueError> {
         Ok(Command::NoteAdd {
             track: track.into(),

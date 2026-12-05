@@ -68,10 +68,12 @@ impl Editor {
             self.clip = clip.map(str::to_owned);
             self.drag = None;
         }
-        if !range.contains(&self.cursor.0) {
-            self.cursor.0 = range.start;
-        }
         self.range = range;
+        self.cursor.0 = if self.range.contains(&self.cursor.0) {
+            self.bound_cursor(self.cursor.0)
+        } else {
+            self.range.start
+        };
         let snapshot = Arc::downgrade(target.track);
         if changed || !self.snapshot.ptr_eq(&snapshot) {
             if !self.selected.is_empty() {
@@ -84,6 +86,15 @@ impl Editor {
             }
             self.snapshot = snapshot;
         }
+    }
+
+    fn last_start(&self) -> f64 {
+        // Note commands round to ticks, so a beat just below the end is not enough.
+        (self.range.end - Ticks::ONE.beats()).max(self.range.start)
+    }
+
+    fn bound_cursor(&self, beat: f64) -> f64 {
+        beat.clamp(self.range.start, self.last_start())
     }
 }
 
