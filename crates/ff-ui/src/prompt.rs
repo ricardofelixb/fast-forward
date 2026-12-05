@@ -76,9 +76,8 @@ impl Prompt {
 }
 
 pub(crate) fn parse(line: &str, parser: fn(&str) -> Result<Request>) -> Result<Request> {
-    match line.split_whitespace().next() {
-        Some("-p" | "--project") => bail!("-p is not available in the window prompt"),
-        _ => (),
+    if let Some("-p" | "--project") = line.split_whitespace().next() {
+        bail!("-p is not available in the window prompt");
     }
     let request = parser(line)?;
     if let Request::Command(command @ (ff_core::Command::Serve { .. } | ff_core::Command::Batch)) =

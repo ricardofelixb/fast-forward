@@ -145,14 +145,13 @@ const KEYS: &[Binding] = &[
 pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
     KEYS.iter()
         .flat_map(|binding| match binding.3 {
-            Action::Run(name, _) | Action::Track(name) => [name, ""],
+            Action::Run(name, _) | Action::Track(name) | Action::Prompt(name) => [name, ""],
             Action::Toggle(on, off, _) => [on, off],
             Action::Move(_) => ["track arm", ""],
             Action::Volume(_) => ["track volume", ""],
             Action::Rename => ["track rename", ""],
             Action::Save => ["save", ""],
             Action::Quit => ["quit", ""],
-            Action::Prompt(name) => [name, ""],
             Action::Help | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())

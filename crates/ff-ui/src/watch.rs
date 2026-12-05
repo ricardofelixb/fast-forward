@@ -34,6 +34,12 @@ impl AppearancePaths {
             fonts: home.join(".config/fontconfig/fonts.conf"),
         }
     }
+
+    pub(crate) fn read(&self) -> (Palette, f32) {
+        let palette = fs::read_to_string(&self.colors)
+            .map_or_else(|_| Palette::default(), |text| Palette::parse(&text));
+        (palette, font::text_size(&self.shell))
+    }
 }
 
 /// One validated update to apply on the UI thread.
@@ -55,14 +61,14 @@ pub struct AppearanceWatch {
 }
 
 impl AppearanceWatch {
-    /// Arm the watches and deliver changes on a background thread.
+    /// Arm the watches, return the initial palette and size, and deliver later changes.
     ///
     /// # Errors
     /// Returns an error if the watcher or its worker cannot start.
     pub fn start(
         paths: AppearancePaths,
         changed: impl Fn(AppearanceChange) + Send + 'static,
-    ) -> notify::Result<Self> {
+    ) -> notify::Result<(Self, Palette, f32)> {
         let (signal, events) = mpsc::channel();
         let callback = signal.clone();
         let mut watcher = notify::recommended_watcher(move |event| {
@@ -70,11 +76,9 @@ impl AppearanceWatch {
         })?;
         let mut watched = BTreeSet::new();
         rearm(&paths, &mut watcher, &mut watched);
-        let mut palette = fs::read_to_string(&paths.colors)
-            .ok()
-            .map(|text| Palette::parse(&text))
-            .unwrap_or_default();
-        let mut size = font::text_size(&paths.shell);
+        let (initial_palette, initial_size) = paths.read();
+        let mut palette = initial_palette.clone();
+        let mut size = initial_size;
         let mut font_config = fs::read(&paths.fonts).ok();
         let worker = thread::Builder::new()
             .name("ff-appearance".into())
@@ -119,10 +123,14 @@ impl AppearanceWatch {
                 }
             })
             .map_err(notify::Error::io)?;
-        Ok(Self {
-            signal,
-            worker: Some(worker),
-        })
+        Ok((
+            Self {
+                signal,
+                worker: Some(worker),
+            },
+            initial_palette,
+            initial_size,
+        ))
     }
 }
 

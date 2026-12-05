@@ -145,3 +145,31 @@ pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
     }
     Ok(spec.parse_args(values)?)
 }
+
+#[cfg(all(test, feature = "ui"))]
+mod tests {
+    use super::{Operation, parse_line};
+    use ff_engine::Request;
+
+    #[test]
+    fn prompt_accepts_shell_quoting_and_registry_flags() {
+        for (line, name, args) in [
+            (
+                "track rename t1 'lead synth'",
+                "track rename",
+                &["t1", "lead synth"][..],
+            ),
+            (
+                "note add t1 C4 0 1 --vel 90",
+                "note add",
+                &["t1", "C4", "0", "1", "--vel", "90"][..],
+            ),
+        ] {
+            let Request::Command(command) = parse_line(line).unwrap() else {
+                panic!("expected one command");
+            };
+            assert_eq!(command, Operation::parse_text(name, args).unwrap());
+        }
+        assert!(parse_line("state --project=song.ffp").is_err());
+    }
+}

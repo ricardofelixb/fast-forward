@@ -22,10 +22,12 @@ fn follows_late_creation_renames_and_in_place_writes() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = AppearancePaths::in_home(tmp.path());
     let (tx, rx) = mpsc::channel();
-    let _watch = AppearanceWatch::start(paths.clone(), move |change| {
+    let (_watch, palette, size) = AppearanceWatch::start(paths.clone(), move |change| {
         tx.send(change).ok();
     })
     .unwrap();
+    assert_eq!(palette, ff_ui::Palette::default());
+    assert_eq!(size, 12.0);
     let theme = paths.colors.parent().unwrap();
     fs::create_dir_all(theme).unwrap();
     write_accent(&paths.colors, "123456").unwrap();

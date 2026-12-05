@@ -87,25 +87,27 @@ impl App {
     }
 
     fn follow_desktop(&mut self, ctx: &Context) {
+        if let Some(home) = env::var_os("HOME") {
+            let paths = AppearancePaths::in_home(Path::new(&home));
+            let (send, receive) = mpsc::channel();
+            let repaint = ctx.clone();
+            let watch = AppearanceWatch::start(paths.clone(), move |change| {
+                if send.send(change).is_ok() {
+                    repaint.request_repaint();
+                }
+            });
+            let (palette, size) = match watch {
+                Ok((watch, palette, size)) => {
+                    self.appearance = Some((watch, receive));
+                    (palette, size)
+                }
+                Err(_) => paths.read(),
+            };
+            self.palette = palette;
+            self.size = size;
+            self.style(ctx);
+        }
         ctx.set_fonts(font::matched_fonts());
-        let Some(home) = env::var_os("HOME") else {
-            return;
-        };
-        let paths = AppearancePaths::in_home(Path::new(&home));
-        let (send, receive) = mpsc::channel();
-        let repaint = ctx.clone();
-        let watch = AppearanceWatch::start(paths.clone(), move |change| {
-            if send.send(change).is_ok() {
-                repaint.request_repaint();
-            }
-        });
-        self.palette = std::fs::read_to_string(&paths.colors)
-            .ok()
-            .map(|text| Palette::parse(&text))
-            .unwrap_or_default();
-        self.size = font::text_size(&paths.shell);
-        self.appearance = watch.ok().map(|watch| (watch, receive));
-        self.style(ctx);
     }
 
     fn style(&self, ctx: &Context) {
@@ -253,7 +255,7 @@ impl App {
                 return;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.weak(format!("rev {}  ? for keys", status.revision));
+                ui.label(format!("rev {}  ? for keys", status.revision));
                 let text = if self.confirm_quit {
                     "unsaved changes: s save, d discard, Esc cancel"
                 } else {
@@ -263,7 +265,9 @@ impl App {
                 if self.error && !self.confirm_quit {
                     label = label.color(self.palette.red);
                 }
-                ui.add(Label::new(label).truncate());
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(label).truncate());
+                });
             });
         });
     }
@@ -298,7 +302,7 @@ impl App {
         match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
-                self.command(if enabled(status) { off } else { on }, &[])
+                self.command(if enabled(status) { off } else { on }, &[]);
             }
             Some(Action::Move(delta)) => {
                 let next = selected.map_or(Some(0), |index| {
@@ -349,11 +353,11 @@ impl App {
     }
 
     fn quit(&mut self, force: bool) {
-        if !force && self.handle.status().dirty {
-            self.confirm_quit = true;
-        } else {
+        if force || !self.handle.status().dirty {
             self.execute(Command::Quit { force }.into());
         }
+        // A clean project may become dirty when Quit finishes an active take.
+        self.confirm_quit = !force && !self.handle.is_quitting() && self.handle.status().dirty;
     }
 
     fn save(&mut self, status: &Status) {
