@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The one gate. CI runs these steps and nothing else; run it before every push.
+# Usage: tools/check.sh [step ...]   no arguments runs every step in order.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export CARGO_BUILD_WARNINGS=deny INSTA_UPDATE=no RUSTDOCFLAGS="-D warnings"
+
+step_fmt() { cargo fmt --all --check; }
+step_typos() { typos; }
+step_unsafe() {
+    local file missing=0
+    for file in crates/*/src/lib.rs crates/*/src/main.rs; do
+        [[ -e $file ]] || continue
+        grep -qxF '#![forbid(unsafe_code)]' "$file" || { echo "missing #![forbid(unsafe_code)]: $file"; missing=1; }
+    done
+    return "$missing"
+}
+step_deny() { cargo deny --locked check; }
+step_shear() { cargo shear --locked --deny-warnings; }
+step_clippy() { cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; }
+step_test() { cargo nextest run --workspace --all-features --locked; }
+step_doc() { cargo doc --workspace --no-deps --document-private-items --locked; }
+
+steps=("$@")
+[[ ${#steps[@]} -gt 0 ]] || steps=(fmt typos unsafe deny shear clippy test doc)
+for step in "${steps[@]}"; do
+    declare -F "step_$step" >/dev/null || { echo "unknown step: $step"; exit 2; }
+    echo "==> $step"
+    "step_$step"
+done
+echo "all checks passed: ${steps[*]}"
