@@ -23,7 +23,7 @@ tasks:
       heading, counting undo steps.
     verify: cargo test -p ff-core --test returns --test registry
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       The mixer query in crates/ff-engine/src/query.rs, text rows and the Added return and Sent lines in

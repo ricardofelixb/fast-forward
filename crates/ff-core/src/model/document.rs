@@ -24,6 +24,12 @@ pub enum Outcome {
         /// The new track's ID.
         track: String,
     },
+    /// A return was created.
+    Return {
+        /// The new return's ID.
+        #[serde(rename = "return")]
+        ret: String,
+    },
     /// A clip was created.
     Clip {
         /// The new clip's ID.
@@ -345,6 +351,50 @@ impl Project {
             }
             Command::MasterLimiter { on } => {
                 self.master.limiter = on.unwrap_or(!self.master.limiter);
+                changed
+            }
+            Command::ReturnAdd { name, effect } => Outcome::Return {
+                ret: self.add_return(name, effect.as_deref())?,
+            },
+            Command::ReturnRemove { ret } => {
+                self.remove_return(&ret)?;
+                changed
+            }
+            Command::ReturnVolume { ret, db } => {
+                self.return_mut(&ret)?.volume_db = db;
+                changed
+            }
+            Command::ReturnPan { ret, pan } => {
+                self.return_mut(&ret)?.pan = pan;
+                changed
+            }
+            Command::ReturnMute { ret, on } => {
+                let ret = self.return_mut(&ret)?;
+                ret.muted = on.unwrap_or(!ret.muted);
+                changed
+            }
+            Command::ReturnEffectAdd { ret, kind, id } => {
+                self.return_mut(&ret)?.add_effect(&kind, id)?;
+                changed
+            }
+            Command::ReturnEffectRemove { ret, block } => {
+                self.return_mut(&ret)?.remove_effect(&block)?;
+                changed
+            }
+            Command::ReturnEffectSet {
+                ret,
+                parameter,
+                value,
+            } => {
+                self.return_mut(&ret)?.set_effect(&parameter, &value)?;
+                changed
+            }
+            Command::SendSet { track, ret, db } => {
+                self.set_send(&track, ret, db)?;
+                changed
+            }
+            Command::SendRemove { track, ret } => {
+                self.remove_send(&track, &ret)?;
                 changed
             }
             Command::NoteSet {
@@ -718,7 +768,7 @@ impl Project {
         Ok(())
     }
 
-    fn track_mut(&mut self, id: &str) -> Result<&mut Track, CommandError> {
+    pub(super) fn track_mut(&mut self, id: &str) -> Result<&mut Track, CommandError> {
         let index = self.track_index(id)?;
         Ok(Arc::make_mut(&mut self.tracks[index]))
     }
@@ -818,7 +868,7 @@ impl Project {
         }
     }
 
-    fn track_index(&self, id: &str) -> Result<usize, CommandError> {
+    pub(super) fn track_index(&self, id: &str) -> Result<usize, CommandError> {
         self.tracks
             .iter()
             .position(|track| track.id == id)
@@ -841,7 +891,7 @@ impl Project {
     }
 }
 
-fn next_id(counter: &mut u64, prefix: char) -> Result<String, CommandError> {
+pub(super) fn next_id(counter: &mut u64, prefix: char) -> Result<String, CommandError> {
     let id = *counter;
     *counter = id.checked_add(1).ok_or_else(|| {
         CommandError::new(
