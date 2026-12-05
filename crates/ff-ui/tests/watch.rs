@@ -51,6 +51,37 @@ fn follows_late_creation_renames_and_in_place_writes() {
 }
 
 #[test]
+fn keeps_text_size_while_shell_config_is_truncated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = AppearancePaths::in_home(tmp.path());
+    fs::create_dir_all(paths.shell.parent().unwrap()).unwrap();
+    fs::write(&paths.shell, "[font]\nbase-size = 16\n").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let (_watch, _, size) = AppearanceWatch::start(paths.clone(), move |change| {
+        tx.send(change).ok();
+    })
+    .unwrap();
+    assert_eq!(size, 16.0);
+
+    fs::write(&paths.shell, "").unwrap();
+    let change = rx.recv_timeout(Duration::from_millis(150));
+    assert!(
+        matches!(change, Err(mpsc::RecvTimeoutError::Timeout)),
+        "empty config sent an update: {change:?}"
+    );
+    fs::write(&paths.shell, "[font]\nbase-size = 20\n").unwrap();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(1)),
+        Ok(AppearanceChange::Size(20.0))
+    ));
+    fs::write(&paths.shell, "# No font size is set.\n").unwrap();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(1)),
+        Ok(AppearanceChange::Size(12.0))
+    ));
+}
+
+#[test]
 fn size_is_bounded_and_invalid_fonts_keep_the_builtin_family() {
     let tmp = tempfile::tempdir().unwrap();
     let shell = tmp.path().join("shell.toml");
