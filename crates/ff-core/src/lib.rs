@@ -15,7 +15,7 @@ pub use blocks::{
 };
 pub use model::{
     AudioClip, Clip, CommandError, Cursor, Document, FileError, LoopRegion, Master, Note, Outcome,
-    Project, Sounding, Track, TrackKind,
+    Project, Return, Send, Sounding, Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
 pub use registry::{

@@ -262,6 +262,7 @@ impl Project {
                     muted: false,
                     pan: 0.0,
                     soloed: false,
+                    sends: Vec::new(),
                     patch,
                     clips: Vec::new(),
                 }));

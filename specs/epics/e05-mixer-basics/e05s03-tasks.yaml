@@ -14,7 +14,7 @@ tasks:
       project in crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs.
     verify: cargo test -p ff-core --test returns --test file && cargo test -p ff-dsp --test render --test effects --test factory_kit && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Registry entries, validate and apply arms for return add, remove, volume, pan, mute, effect add, effect

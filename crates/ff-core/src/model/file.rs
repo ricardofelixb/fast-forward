@@ -63,6 +63,9 @@ pub enum FileError {
     /// Patch assignments or names are inconsistent.
     #[error("invalid project: {0}")]
     Patch(String),
+    /// Return or send settings are inconsistent.
+    #[error("invalid project: {0}")]
+    Mixer(String),
 }
 
 impl From<serde_json::Error> for FileError {
@@ -139,7 +142,11 @@ impl Project {
         if !VOLUME.contains(&self.master.volume_db) {
             return Err(FileError::Data("master volume must be from -60 to 6 dB"));
         }
-        if self.next_id.track == 0 || self.next_id.note == 0 || self.next_id.clip == 0 {
+        if self.next_id.track == 0
+            || self.next_id.note == 0
+            || self.next_id.clip == 0
+            || self.next_id.ret == 0
+        {
             return Err(FileError::Data("next ID counters must be positive"));
         }
         let mut patches: BTreeSet<_> = factory_patches().iter().map(crate::Patch::name).collect();
@@ -192,7 +199,7 @@ impl Project {
                 clip.notes.sort_unstable_by(Note::order);
             }
         }
-        Ok(())
+        self.normalize_returns()
     }
 }
 

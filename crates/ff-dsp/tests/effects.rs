@@ -18,9 +18,9 @@ fn song(level: f64, length: f64, effects: &[(&str, Value)]) -> Project {
     let mut project = serde_json::to_value(Project::new("effects")).expect("project serializes");
     project["patches"] = json!([{"name":"effect", "blocks":blocks,"cables":cables}]);
     project["tracks"] = json!([{"id":"t1","name":"Test","kind":"notes","patch":"effect","volume_db":0.0,
-        "muted":false,"pan":0.0,"soloed":false,"clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,
+        "muted":false,"pan":0.0,"soloed":false,"sends":[],"clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,
             "notes":[{"id":"n1","pitch":69,"start":0,"length":length,"vel":100}]}]}]);
-    project["next_id"] = json!({"track":2,"clip":2,"note":2});
+    project["next_id"] = json!({"track":2,"clip":2,"note":2,"return":1});
     serde_json::from_value(project).expect("valid test project")
 }
 

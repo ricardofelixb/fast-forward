@@ -60,7 +60,7 @@ fn passes_are_cut_to_the_visible_beats_and_edge_touches_are_hidden() {
 fn hit_test_distinguishes_the_ruler_empty_lane_and_loop_span() {
     let track: Track = serde_json::from_value(json!({
         "id": "t1", "name": "Lead", "kind": "notes", "patch": "Default", "volume_db": 0.0,
-        "muted": false, "pan": 0.0, "soloed": false, "clips": [clip(4.0, 4.0, 2)]
+        "muted": false, "pan": 0.0, "soloed": false, "sends": [], "clips": [clip(4.0, 4.0, 2)]
     }))
     .expect("valid track");
     let tracks = [std::sync::Arc::new(track)];

@@ -1,3 +1,5 @@
+//! Tests for return strips and sends in project files and document edits.
+
 use std::{fs, path::Path};
 
 use ff_core::{Command, Document, Project};

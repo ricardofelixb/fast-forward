@@ -179,9 +179,9 @@ fn project_load_reports_a_missing_field_once() {
             "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
             "loop":{"enabled":false,"start":0,"end":4},
             "master":{"volume_db":0.0,"limiter":true},
-            "tracks":[{"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,
+            "tracks":[{"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],
                        "clips":[{"id":"c1","start":0,"loops":1,"audio":null,"notes":[]}]}],
-            "next_id":{"track":2,"note":1,"clip":2}
+            "returns":[], "next_id":{"track":2,"note":1,"clip":2,"return":1}
         }"#,
     )
     .unwrap();

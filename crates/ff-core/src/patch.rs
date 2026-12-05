@@ -75,6 +75,31 @@ impl Block {
                 .default_value()
         })
     }
+
+    pub(crate) fn check_id(id: &str) -> Result<(), CommandError> {
+        check_name("block ID", id)?;
+        for endpoint in [NOTE_VELOCITY, VOICE_OUTPUT] {
+            if id == endpoint_block(endpoint) {
+                return Err(invalid(format!(
+                    "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_params(&self) -> Result<(), CommandError> {
+        for (name, input) in &self.params {
+            self.parse_param(name, input)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_param(&mut self, name: &str, input: &Value) -> Result<(), CommandError> {
+        let value = self.parse_param(name, input)?;
+        self.params.insert(name.into(), value);
+        Ok(())
+    }
 }
 
 /// A directed connection, optionally scaled for parameter modulation.
@@ -172,14 +197,7 @@ impl Patch {
                 .find(|id| !taken(id))
                 .expect("a patch below the limit has a free numbered ID")
         });
-        check_name("block ID", &id)?;
-        for endpoint in [NOTE_VELOCITY, VOICE_OUTPUT] {
-            if id == endpoint_block(endpoint) {
-                return Err(invalid(format!(
-                    "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
-                )));
-            }
-        }
+        Block::check_id(&id)?;
         if taken(&id) {
             return Err(invalid(format!("block {id:?} already exists")));
         }
@@ -203,8 +221,13 @@ impl Patch {
     pub(crate) fn set_param(&mut self, path: &str, input: &Value) -> Result<(), CommandError> {
         let (id, name) = split_endpoint(path)?;
         let index = self.block_index(id)?;
-        let block = &mut self.blocks[index];
-        let mut editable = block
+        self.blocks[index].set_param(name, input)
+    }
+}
+
+impl Block {
+    fn parse_param(&self, name: &str, input: &Value) -> Result<Value, CommandError> {
+        let mut editable = self
             .kind
             .spec()
             .params
@@ -260,10 +283,11 @@ impl Patch {
                 unreachable!("the editable lookup excludes modulation-only ports")
             }
         };
-        block.params.insert(name.into(), value);
-        Ok(())
+        Ok(value)
     }
+}
 
+impl Patch {
     fn port_block<'a>(
         &self,
         endpoint: &'a str,

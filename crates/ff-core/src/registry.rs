@@ -103,6 +103,8 @@ pub enum ParamType {
     NoteId,
     /// A project-wide clip identifier such as c1.
     ClipId,
+    /// An effect return identifier such as r1.
+    ReturnId,
     /// A note name or MIDI pitch.
     Pitch,
     /// A decimal count of quarter notes.
@@ -728,6 +730,14 @@ fn check_track_add(audio: bool, has_patch: bool) -> Result<(), CommandError> {
     Ok(())
 }
 
+pub(crate) fn id_number(id: &str, prefix: char) -> Option<u64> {
+    let digits = id.strip_prefix(prefix)?;
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {
     let start = from.unwrap_or(Ticks::ZERO);
     if start < Ticks::ZERO || to.is_some_and(|end| end <= start) {
@@ -901,6 +911,7 @@ impl ParamSpec {
             TrackId => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),
+            ParamType::ReturnId => self.id(input, 'r'),
             ParamType::Pitch => text
                 .parse::<Pitch>()
                 .map(|pitch| Value::from(pitch.midi()))
@@ -951,12 +962,8 @@ impl ParamSpec {
     fn id(&self, input: Value, prefix: char) -> Result<Value, CommandError> {
         if input
             .as_str()
-            .and_then(|text| text.strip_prefix(prefix))
-            .is_some_and(|id| {
-                !id.starts_with('0')
-                    && id.bytes().all(|b| b.is_ascii_digit())
-                    && id.parse::<u64>().is_ok()
-            })
+            .and_then(|text| id_number(text, prefix))
+            .is_some()
         {
             Ok(input)
         } else {

@@ -8,10 +8,12 @@ mod clip;
 mod document;
 mod file;
 mod patches;
+mod returns;
 mod walk;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
+pub use returns::{Return, Send};
 pub use walk::{Cursor, Sounding};
 
 /// A song and its tracks in creation order.
@@ -23,6 +25,7 @@ pub struct Project {
     loop_region: LoopRegion,
     master: Master,
     tracks: Vec<Arc<Track>>,
+    returns: Vec<Arc<Return>>,
     #[serde(default)]
     patches: Vec<Arc<Patch>>,
     next_id: NextId,
@@ -44,11 +47,13 @@ impl Project {
                 limiter: true,
             },
             tracks: Vec::new(),
+            returns: Vec::new(),
             patches: Vec::new(),
             next_id: NextId {
                 track: 1,
                 note: 1,
                 clip: 1,
+                ret: 1,
             },
         }
     }
@@ -76,6 +81,11 @@ impl Project {
     /// Returns tracks in creation order.
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
+    }
+
+    /// Returns the effect returns in creation order.
+    pub fn returns(&self) -> &[Arc<Return>] {
+        &self.returns
     }
 
     /// Returns whether any track is soloed.
@@ -108,6 +118,8 @@ struct NextId {
     track: u64,
     note: u64,
     clip: u64,
+    #[serde(rename = "return")]
+    ret: u64,
 }
 
 /// The playback loop, disabled by default.
@@ -156,6 +168,7 @@ pub struct Track {
     muted: bool,
     pan: f64,
     soloed: bool,
+    sends: Vec<Send>,
     #[serde(default = "patches::default_patch")]
     patch: String,
     clips: Vec<Clip>,
@@ -175,6 +188,11 @@ impl Track {
     /// Returns the kind of clips this track holds.
     pub fn kind(&self) -> TrackKind {
         self.kind
+    }
+
+    /// Returns this track's post-fader sends in project return order.
+    pub fn sends(&self) -> &[Send] {
+        &self.sends
     }
 
     /// Returns the track gain in decibels.
