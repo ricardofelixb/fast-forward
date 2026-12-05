@@ -66,6 +66,12 @@ fn command_list_and_generated_help_match_the_registry() {
     let list: Value = serde_json::from_slice(&run(dir, &["commands", "--json"])).unwrap();
     let commands = list["commands"].as_array().unwrap();
     assert_eq!(commands.len(), registry().len());
+    let audio = commands
+        .iter()
+        .find(|entry| entry["name"] == "audio info")
+        .unwrap();
+    assert_eq!(audio["kind"], "query");
+    assert_eq!(audio["needs_app"], false);
     let volume = commands
         .iter()
         .find(|entry| entry["name"] == "track volume")
@@ -104,6 +110,17 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
         }
         match spec.name {
+            "audio info" => {
+                fs::create_dir(dir.join("drums")).unwrap();
+                fs::copy(
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../ff-engine/tests/fixtures/tone-mono.wav"
+                    ),
+                    dir.join("drums/kick.wav"),
+                )
+                .unwrap();
+            }
             "clip move" => {
                 edit(dir, &["track", "add", "bass"]);
                 edit(dir, &["clip", "add", "t1", "8", "4"]);
