@@ -1,0 +1,393 @@
+use std::{env, path::Path, sync::mpsc};
+
+use anyhow::Result;
+use egui::{
+    Align, Context, FontFamily, FontId, Key, Label, Layout, Panel, RichText, ScrollArea, Theme, Ui,
+    ViewportBuilder, ViewportCommand,
+};
+use ff_core::{Command, Project};
+use ff_engine::{Request, SessionHandle, Status};
+use serde_json::Value;
+
+use crate::{
+    AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
+    keys::{self, Action},
+    track_list, transport_bar,
+};
+
+/// Services supplied by the application hosting the window.
+#[derive(Clone, Copy, Debug)]
+pub struct UiOptions {
+    /// Parse a prompt line with the same parser as the CLI.
+    pub parse_line: fn(&str) -> Result<Request>,
+}
+
+/// Run the window on the main thread until the session quits.
+///
+/// # Errors
+/// Returns an error if the window or its renderer cannot start.
+pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
+    let native = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_app_id("fast-forward")
+            .with_inner_size([940.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Fast Forward",
+        native,
+        Box::new(move |cc| {
+            let mut app = App::new(&cc.egui_ctx, handle, options);
+            app.follow_desktop(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+/// The shell shared by the native runner and the display-free harness.
+#[derive(Debug)]
+pub struct App {
+    handle: SessionHandle,
+    options: UiOptions,
+    palette: Palette,
+    size: f32,
+    title: String,
+    message: String,
+    error: bool,
+    overlay: Option<String>,
+    help: bool,
+    prompt: Option<String>,
+    confirm_quit: bool,
+    appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
+}
+
+impl App {
+    /// Start a shell with the fallback appearance, observing this live session.
+    pub fn new(ctx: &Context, handle: SessionHandle, options: UiOptions) -> Self {
+        let repaint = ctx.clone();
+        handle.subscribe(move |_| repaint.request_repaint());
+        let app = Self {
+            handle,
+            options,
+            palette: Palette::default(),
+            size: 12.0,
+            title: String::new(),
+            message: String::new(),
+            error: false,
+            overlay: None,
+            help: false,
+            prompt: None,
+            confirm_quit: false,
+            appearance: None,
+        };
+        app.style(ctx);
+        app
+    }
+
+    fn follow_desktop(&mut self, ctx: &Context) {
+        ctx.set_fonts(font::matched_fonts());
+        let Some(home) = env::var_os("HOME") else {
+            return;
+        };
+        let paths = AppearancePaths::in_home(Path::new(&home));
+        let (send, receive) = mpsc::channel();
+        let repaint = ctx.clone();
+        let watch = AppearanceWatch::start(paths.clone(), move |change| {
+            if send.send(change).is_ok() {
+                repaint.request_repaint();
+            }
+        });
+        self.palette = std::fs::read_to_string(&paths.colors)
+            .ok()
+            .map(|text| Palette::parse(&text))
+            .unwrap_or_default();
+        self.size = font::text_size(&paths.shell);
+        self.appearance = watch.ok().map(|watch| (watch, receive));
+        self.style(ctx);
+    }
+
+    fn style(&self, ctx: &Context) {
+        let visuals = self.palette.visuals();
+        ctx.set_theme(if visuals.dark_mode {
+            Theme::Dark
+        } else {
+            Theme::Light
+        });
+        ctx.set_visuals(visuals);
+        ctx.all_styles_mut(|style| {
+            for font in style.text_styles.values_mut() {
+                *font = FontId::new(self.size, FontFamily::Monospace);
+            }
+            style.spacing.interact_size.y = self.size + 6.0;
+            style.spacing.scroll.floating = false;
+        });
+    }
+
+    fn update_appearance(&mut self, ctx: &Context) {
+        let mut restyle = false;
+        if let Some((_, changes)) = &self.appearance {
+            for change in changes.try_iter() {
+                match change {
+                    AppearanceChange::Palette(palette) => {
+                        self.palette = palette;
+                        restyle = true;
+                    }
+                    AppearanceChange::Size(size) => {
+                        self.size = size;
+                        restyle = true;
+                    }
+                    AppearanceChange::Fonts(fonts) => ctx.set_fonts(fonts),
+                }
+            }
+        }
+        if restyle {
+            self.style(ctx);
+        }
+    }
+
+    fn logic(&mut self, ctx: &Context) {
+        self.update_appearance(ctx);
+        if self.handle.is_quitting() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        } else if ctx.input(|input| input.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.quit(false);
+            if self.handle.is_quitting() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// Draw a frame from the live session and dispatch its input.
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.logic(&ctx);
+        let project = self.handle.snapshot();
+        let status = self.handle.status();
+        self.input(&ctx, &project, &status);
+        if self.handle.is_quitting() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        let status = self.handle.status();
+        let project = self.handle.snapshot();
+        let title = format!(
+            "Fast Forward — {}{}",
+            project.name(),
+            if status.dirty { "*" } else { "" }
+        );
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        if status.transport.playing {
+            ctx.request_repaint();
+        }
+
+        let bar_height = self.size + 16.0;
+        Panel::top("transport")
+            .exact_size(bar_height)
+            .show(ui, |ui| transport_bar::draw(ui, &status, &self.palette));
+        Panel::bottom("status")
+            .exact_size(bar_height)
+            .show(ui, |ui| self.status_line(ui, &status));
+        let track_width =
+            ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M')) * 36.0
+                + 16.0;
+        Panel::left("tracks")
+            .exact_size(track_width)
+            .show(ui, |ui| {
+                if let Some(id) = track_list::draw(ui, &project, status.armed.as_deref()) {
+                    self.command("track arm", &[&id]);
+                }
+            });
+        egui::CentralPanel::default().show(ui, |_| {});
+        let help = self.help.then(keys::help);
+        if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
+            egui::Window::new(if self.help { "Keys" } else { "Command output" })
+                .collapsible(false)
+                .resizable(false)
+                .default_width(track_width)
+                .show(&ctx, |ui| {
+                    ScrollArea::vertical()
+                        .max_height(350.0)
+                        .show(ui, |ui| ui.label(text));
+                });
+        }
+    }
+
+    fn status_line(&mut self, ui: &mut Ui, status: &Status) {
+        ui.horizontal_centered(|ui| {
+            if let Some(line) = &mut self.prompt {
+                ui.label(":");
+                let response = ui.text_edit_singleline(line);
+                response.request_focus();
+                if ui.input(|input| input.key_pressed(Key::Enter)) {
+                    let result = (self.options.parse_line)(line);
+                    match result {
+                        Ok(request) => {
+                            if self.execute(request) {
+                                self.prompt = None;
+                            }
+                        }
+                        Err(error) => self.fail(error.to_string()),
+                    }
+                }
+                return;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(format!("rev {}  ? for keys", status.revision));
+                let text = if self.confirm_quit {
+                    "unsaved changes: s save, d discard, Esc cancel"
+                } else {
+                    &self.message
+                };
+                let mut label = RichText::new(text);
+                if self.error && !self.confirm_quit {
+                    label = label.color(self.palette.red);
+                }
+                ui.add(Label::new(label).truncate());
+            });
+        });
+    }
+
+    fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
+        if self.prompt.is_some() || self.confirm_quit || self.overlay.is_some() || self.help {
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                self.prompt = None;
+                self.confirm_quit = false;
+                self.overlay = None;
+                self.help = false;
+            } else if self.confirm_quit {
+                if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
+                    self.confirm_quit = false;
+                    self.quit(true);
+                } else if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::S)) {
+                    self.save(status);
+                    if self.prompt.is_none() && !self.error {
+                        self.quit(false);
+                    }
+                }
+            } else if self.help && matches!(keys::pressed(ctx), Some(Action::Help)) {
+                self.help = false;
+            }
+            return;
+        }
+        let selected = project
+            .tracks()
+            .iter()
+            .position(|track| Some(track.id()) == status.armed.as_deref());
+        let track = selected.map(|index| &project.tracks()[index]);
+        match keys::pressed(ctx) {
+            Some(Action::Run(name, args)) => self.command(name, args),
+            Some(Action::Toggle(on, off, enabled)) => {
+                self.command(if enabled(status) { off } else { on }, &[])
+            }
+            Some(Action::Move(delta)) => {
+                let next = selected.map_or(Some(0), |index| {
+                    index.checked_add_signed(isize::from(delta))
+                });
+                if let Some(track) = next.and_then(|index| project.tracks().get(index)) {
+                    self.command("track arm", &[track.id()]);
+                }
+            }
+            Some(Action::Track(name)) => {
+                if let Some(track) = track {
+                    self.command(name, &[track.id()]);
+                }
+            }
+            Some(Action::Volume(delta)) => {
+                if let Some(track) = track {
+                    self.command(
+                        "track volume",
+                        &[track.id(), &(track.volume_db() + delta).to_string()],
+                    );
+                }
+            }
+            Some(Action::Rename) => {
+                if let Some(track) = track {
+                    self.open_prompt(&format!("track rename {}", track.id()));
+                }
+            }
+            Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
+            Some(Action::Save) => self.save(status),
+            Some(Action::Help) => self.help = true,
+            Some(Action::Quit) => self.quit(false),
+            Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn open_prompt(&mut self, prefix: &str) {
+        self.prompt = Some(if prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{prefix} ")
+        });
+    }
+
+    fn command(&mut self, name: &str, args: &[&str]) {
+        match Command::parse_text(name, args) {
+            Ok(command) => {
+                self.execute(command.into());
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn quit(&mut self, force: bool) {
+        if !force && self.handle.status().dirty {
+            self.confirm_quit = true;
+        } else {
+            self.execute(Command::Quit { force }.into());
+        }
+    }
+
+    fn save(&mut self, status: &Status) {
+        if status.project_path.is_some() {
+            self.command("save", &[]);
+        } else {
+            self.open_prompt("save");
+        }
+    }
+
+    fn fail(&mut self, message: String) {
+        self.message = message;
+        self.error = true;
+    }
+
+    fn execute(&mut self, request: Request) -> bool {
+        match self.handle.execute(request).result {
+            Ok(value) => {
+                self.error = false;
+                if let Some(track) = value.get("track").and_then(Value::as_str) {
+                    self.message = format!("Added track {track}.");
+                } else if let Some(note) = value.get("note").and_then(Value::as_str) {
+                    self.message = format!("Added note {note}.");
+                } else if let Some(tempo) = value.get("tempo").and_then(Value::as_f64) {
+                    self.message = format!("Tempo set to {tempo} BPM.");
+                } else if let Some(command) = value.get("command").and_then(Value::as_str) {
+                    self.message = format!("Applied {command}.");
+                } else if value.is_object() || value.is_array() {
+                    self.overlay = serde_json::to_string_pretty(&value).ok();
+                    self.message = "Command complete".into();
+                } else {
+                    self.message = value.to_string();
+                }
+                true
+            }
+            Err(error) => {
+                self.fail(error.message);
+                false
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.logic(ctx);
+    }
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}

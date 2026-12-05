@@ -1,0 +1,195 @@
+use egui::{Context, Event, Key, Modifiers};
+use ff_engine::Status;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Action {
+    Run(&'static str, &'static [&'static str]),
+    Toggle(&'static str, &'static str, fn(&Status) -> bool),
+    Move(i8),
+    Track(&'static str),
+    Volume(f64),
+    Prompt(&'static str),
+    Rename,
+    Save,
+    Help,
+    Escape,
+    Quit,
+}
+
+struct Binding(&'static [Key], Modifiers, &'static str, Action);
+
+const CTRL_SHIFT: Modifiers = Modifiers {
+    shift: true,
+    ..Modifiers::CTRL
+};
+const KEYS: &[Binding] = &[
+    Binding(
+        &[Key::Space],
+        Modifiers::NONE,
+        "Space     Play / stop",
+        Action::Toggle("play", "stop", |s| s.transport.playing),
+    ),
+    Binding(
+        &[Key::R],
+        Modifiers::NONE,
+        "R         Record",
+        Action::Run("record", &[]),
+    ),
+    Binding(
+        &[Key::L],
+        Modifiers::NONE,
+        "L         Loop on / off",
+        Action::Toggle("loop on", "loop off", |s| s.transport.loop_region.on),
+    ),
+    Binding(
+        &[Key::C],
+        Modifiers::NONE,
+        "C         Click on / off",
+        Action::Toggle("click on", "click off", |s| s.click),
+    ),
+    Binding(
+        &[Key::Home],
+        Modifiers::NONE,
+        "Home      Seek to start",
+        Action::Run("seek", &["0"]),
+    ),
+    Binding(
+        &[Key::J, Key::ArrowDown],
+        Modifiers::NONE,
+        "J / Down  Next track",
+        Action::Move(1),
+    ),
+    Binding(
+        &[Key::K, Key::ArrowUp],
+        Modifiers::NONE,
+        "K / Up    Previous track",
+        Action::Move(-1),
+    ),
+    Binding(
+        &[Key::A],
+        Modifiers::NONE,
+        "A         Add track",
+        Action::Run("track add", &[]),
+    ),
+    Binding(
+        &[Key::Delete],
+        Modifiers::NONE,
+        "Delete    Remove track",
+        Action::Track("track remove"),
+    ),
+    Binding(
+        &[Key::M],
+        Modifiers::NONE,
+        "M         Mute / unmute",
+        Action::Track("track mute"),
+    ),
+    Binding(
+        &[Key::Minus],
+        Modifiers::NONE,
+        "-         Volume down 1 dB",
+        Action::Volume(-1.0),
+    ),
+    Binding(
+        &[Key::Equals],
+        Modifiers::NONE,
+        "=         Volume up 1 dB",
+        Action::Volume(1.0),
+    ),
+    Binding(
+        &[Key::N],
+        Modifiers::NONE,
+        "N         Rename track",
+        Action::Rename,
+    ),
+    Binding(
+        &[Key::T],
+        Modifiers::NONE,
+        "T         Set tempo",
+        Action::Prompt("tempo set"),
+    ),
+    Binding(
+        &[Key::Z],
+        Modifiers::CTRL,
+        "Ctrl+Z    Undo",
+        Action::Run("undo", &[]),
+    ),
+    Binding(
+        &[Key::Z],
+        CTRL_SHIFT,
+        "Ctrl+Shift+Z  Redo",
+        Action::Run("redo", &[]),
+    ),
+    Binding(&[Key::S], Modifiers::CTRL, "Ctrl+S    Save", Action::Save),
+    Binding(
+        &[Key::Colon],
+        Modifiers::NONE,
+        ":         Command prompt",
+        Action::Prompt(""),
+    ),
+    Binding(
+        &[Key::Questionmark],
+        Modifiers::NONE,
+        "?         Show / hide keys",
+        Action::Help,
+    ),
+    Binding(
+        &[Key::Escape],
+        Modifiers::NONE,
+        "Esc       Close prompt or overlay",
+        Action::Escape,
+    ),
+    Binding(&[Key::Q], Modifiers::NONE, "Q         Quit", Action::Quit),
+];
+
+/// The registry commands addressed by the key table.
+pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
+    KEYS.iter()
+        .flat_map(|binding| match binding.3 {
+            Action::Run(name, _) | Action::Track(name) => [name, ""],
+            Action::Toggle(on, off, _) => [on, off],
+            Action::Move(_) => ["track arm", ""],
+            Action::Volume(_) => ["track volume", ""],
+            Action::Rename => ["track rename", ""],
+            Action::Save => ["save", ""],
+            Action::Quit => ["quit", ""],
+            Action::Prompt(name) => [name, ""],
+            Action::Help | Action::Escape => ["", ""],
+        })
+        .filter(|name| !name.is_empty())
+}
+
+pub(crate) fn help() -> String {
+    KEYS.iter().map(|b| b.2).collect::<Vec<_>>().join("\n")
+}
+
+pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
+    ctx.input_mut(|input| {
+        let mut action = None;
+        input.events.retain(|event| {
+            if action.is_some() {
+                return true;
+            }
+            let Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            // These printable symbols may be unshifted on non-US layouts.
+            let mut modifiers = *modifiers;
+            if matches!(key, Key::Colon | Key::Questionmark) {
+                modifiers.shift = false;
+            }
+            action = KEYS
+                .iter()
+                .find(|b| b.0.contains(key) && modifiers.matches_exact(b.1))
+                .map(|b| b.3);
+            action.is_none()
+        });
+        action
+    })
+}

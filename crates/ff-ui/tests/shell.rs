@@ -19,14 +19,14 @@ fn keyboard_and_other_clients_change_the_same_project() {
         None,
         AudioOptions {
             no_audio: true,
-            buffer: None,
+            ..AudioOptions::default()
         },
         true,
     )
     .unwrap();
-    let add = Command::parse_text("track add", &[]).unwrap();
-    handle.execute(add.clone().into()).result.unwrap();
-    handle.execute(add.clone().into()).result.unwrap();
+    let add = || Command::parse_text("track add", &[]).unwrap().into();
+    handle.execute(add()).result.unwrap();
+    handle.execute(add()).result.unwrap();
     let mut app = None;
     let mut harness = Harness::new_ui(|ui| {
         app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
@@ -43,7 +43,7 @@ fn keyboard_and_other_clients_change_the_same_project() {
     handle.execute(Command::Undo.into()).result.unwrap();
     assert!(!handle.snapshot().tracks()[1].muted());
     let other = handle.clone();
-    other.execute(add.into()).result.unwrap();
+    other.execute(add()).result.unwrap();
     harness.step();
     harness.get_by_label_contains("t3 ");
     harness.key_press(Key::Space);

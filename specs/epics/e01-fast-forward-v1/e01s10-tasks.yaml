@@ -30,7 +30,7 @@ tasks:
       rows, Down, M, Space, the second-handle edit, Q with unsaved changes, and the key-table registry check.
     verify: cargo test -p ff-ui --test shell
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       prompt.rs and the parse_line function supplied by ff-cli: one line in shell syntax, history, errors kept for

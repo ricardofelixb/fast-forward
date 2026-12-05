@@ -1,9 +1,16 @@
 //! The keyboard-first Fast Forward window.
 #![forbid(unsafe_code)]
 
+mod app;
 mod font;
+mod keys;
 mod theme;
+mod track_list;
+mod transport_bar;
 mod watch;
+
+pub use app::{App, UiOptions, run};
+pub use keys::shortcut_commands;
 
 pub use font::{desktop_fonts, text_size};
 pub use theme::Palette;
