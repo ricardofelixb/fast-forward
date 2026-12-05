@@ -1,7 +1,9 @@
 use std::io::{self, Write};
 
 use anyhow::Result;
-use ff_core::{BlockParam, NOTE_VELOCITY, Patch, Project, VOICE_OUTPUT, block_catalog, init_patch};
+use ff_core::{
+    BlockParam, NOTE_VELOCITY, Patch, Project, VOICE_OUTPUT, block_catalog, factory_patches,
+};
 use serde_json::{Map, Value, json};
 
 use super::{rows, write_json};
@@ -70,7 +72,7 @@ fn parameter(param: &BlockParam) -> Value {
 
 pub(crate) fn list(project: &Project, json: bool) -> Result<()> {
     let out = io::stdout().lock();
-    let patches = std::iter::once((init_patch(), true)).chain(
+    let patches = factory_patches().iter().map(|patch| (patch, true)).chain(
         project
             .patches()
             .iter()

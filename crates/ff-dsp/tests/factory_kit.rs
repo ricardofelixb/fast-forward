@@ -16,7 +16,7 @@ fn play(patch: &str, pitches: &[u8]) -> Vec<f32> {
     assert!(
         project
             .patch(patch)
-            .unwrap_or_else(|err| panic!("{err:?}"))
+            .expect("the named factory patch is embedded")
             .reaches_output()
     );
     render(&project, Some(0.0)).into_iter().step_by(2).collect()

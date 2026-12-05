@@ -11,13 +11,25 @@ use crate::{BlockKind, BlockParamType, CommandError, NOTE_VELOCITY, VOICE_OUTPUT
 const MAX_BLOCKS: usize = 32;
 pub(crate) const INIT: &str = "init";
 
-/// The embedded read-only factory patch.
+/// The embedded read-only default patch.
 pub fn init_patch() -> &'static Patch {
-    static PATCH: LazyLock<Patch> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../patches/init.json"))
-            .expect("the embedded factory patch is valid")
+    &factory_patches()[0]
+}
+
+/// The embedded read-only kit, with the default patch first.
+pub fn factory_patches() -> &'static [Patch] {
+    static KIT: LazyLock<[Patch; 6]> = LazyLock::new(|| {
+        [
+            include_str!("../../../patches/init.json"),
+            include_str!("../../../patches/warm-pad.json"),
+            include_str!("../../../patches/sub-bass.json"),
+            include_str!("../../../patches/pluck.json"),
+            include_str!("../../../patches/lead.json"),
+            include_str!("../../../patches/keys.json"),
+        ]
+        .map(|data| serde_json::from_str(data).expect("the embedded factory patch is valid"))
     });
-    &PATCH
+    &*KIT
 }
 
 /// A validated graph of voice and track blocks and cables.

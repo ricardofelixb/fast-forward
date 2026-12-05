@@ -1,0 +1,15 @@
+{
+  "name": "lead",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square", "semi": 12}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.01, "decay": 0.1, "sustain": 0.75, "release": 0.15, "velocity": 1}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.25}},
+    {"id": "drive1", "kind": "drive", "params": {"amount": 0.4}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "drive1.in"},
+    {"from": "drive1.out", "to": "out.in"}
+  ]
+}

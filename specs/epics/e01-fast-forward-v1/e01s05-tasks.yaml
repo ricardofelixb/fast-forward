@@ -21,7 +21,7 @@ tasks:
       level window and the centroid and envelope characters from the spec.
     verify: cargo test -p ff-dsp --test factory_kit
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Patch export and import (commands, registry specs, file format with format and format_version, undo for

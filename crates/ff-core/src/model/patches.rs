@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::Project;
 use crate::{
-    CommandError, Patch, init_patch,
+    CommandError, Patch, factory_patches,
     patch::{INIT, check_name, choices, invalid},
 };
 
@@ -21,8 +21,8 @@ impl Project {
     /// # Errors
     /// Returns an error listing available patches if the name is missing.
     pub fn patch(&self, name: &str) -> Result<&Patch, CommandError> {
-        if name == INIT {
-            return Ok(init_patch());
+        if let Some(patch) = factory_patch(name) {
+            return Ok(patch);
         }
         self.patches
             .iter()
@@ -32,7 +32,10 @@ impl Project {
                 invalid(format!(
                     "unknown patch {name:?}. Patches: {}",
                     choices(
-                        std::iter::once(INIT).chain(self.patches.iter().map(|patch| patch.name()))
+                        factory_patches()
+                            .iter()
+                            .map(Patch::name)
+                            .chain(self.patches.iter().map(|patch| patch.name()))
                     )
                 ))
             })
@@ -40,8 +43,8 @@ impl Project {
 
     fn vacant_patch(&self, name: &str) -> Result<(), CommandError> {
         check_name("patch name", name)?;
-        if name == INIT {
-            return Err(factory_error());
+        if factory_patch(name).is_some() {
+            return Err(factory_error(name));
         }
         if self.patches.iter().any(|patch| patch.name() == name) {
             return Err(invalid(format!("patch {name:?} already exists")));
@@ -50,8 +53,8 @@ impl Project {
     }
 
     fn editable_patch(&self, name: &str) -> Result<usize, CommandError> {
-        if name == INIT {
-            return Err(factory_error());
+        if factory_patch(name).is_some() {
+            return Err(factory_error(name));
         }
         self.patches
             .iter()
@@ -113,10 +116,14 @@ impl Project {
     }
 }
 
-fn factory_error() -> CommandError {
+fn factory_patch(name: &str) -> Option<&'static Patch> {
+    factory_patches().iter().find(|patch| patch.name() == name)
+}
+
+fn factory_error(name: &str) -> CommandError {
     CommandError::new(
         "factory_patch",
-        "init is a factory patch. Copy it first: ff patch new mypad --from init",
+        format!("{name} is a factory patch. Copy it first: ff patch new mypad --from {name}"),
         "Edit the copy instead.",
     )
 }

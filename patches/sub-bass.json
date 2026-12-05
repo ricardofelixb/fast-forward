@@ -1,0 +1,13 @@
+{
+  "name": "sub-bass",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "semi": -12}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.02, "decay": 0.13, "sustain": 0.85, "release": 0.12, "velocity": 1}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.26}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}
