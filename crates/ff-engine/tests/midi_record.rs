@@ -83,7 +83,7 @@ fn records_block_timing_and_all_notes_share_one_history_step() {
         take.midi.handle(&[0x80, pitch, 0]);
     }
     take.frames(256);
-    assert!(take.notes().is_empty());
+    assert_eq!(take.notes(), []);
     assert!(take.input.record());
     take.frames(256);
     assert!(take.input.status().playing, "ending the take keeps playing");
@@ -95,7 +95,7 @@ fn records_block_timing_and_all_notes_share_one_history_step() {
     assert!((first.start().beats() - 1.0).abs() < 0.02);
     assert!((first.length().beats() - 1.0).abs() < 0.02);
     take.document.undo().unwrap();
-    assert!(take.notes().is_empty());
+    assert_eq!(take.notes(), []);
     take.document.redo().unwrap();
     assert_eq!(take.notes().len(), 3);
 }
@@ -153,7 +153,7 @@ fn loop_pass_plays_back_and_held_note_ends_at_the_wrap() {
     take.document.undo().unwrap();
     assert_eq!(take.notes().len(), 2);
     take.document.undo().unwrap();
-    assert!(take.notes().is_empty());
+    assert_eq!(take.notes(), []);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn changing_arm_finishes_the_take_on_the_original_track() {
     take.frames(256);
     assert!(!take.input.recording());
     assert_eq!(take.notes().len(), 1);
-    assert!(take.document.project().tracks()[1].notes().is_empty());
+    assert_eq!(take.document.project().tracks()[1].notes(), []);
 }
 
 #[test]

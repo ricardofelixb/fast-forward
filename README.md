@@ -74,6 +74,30 @@ count stayed at zero for 60 seconds. `ps -Lo comm,cls,rtprio -p PID` showed the 
 but the feature is off in the checked-in build: it pulls in `audio_thread_priority` (MPL-2.0),
 which the repository's dependency policy rejects.
 
+### Play and record from a MIDI keyboard
+
+Start the session with the keyboard connected. `ff midi list` shows which inputs are connected.
+After plugging in a keyboard, run `ff midi rescan`, or use `ff midi connect UR28M` with a unique part
+of the port name. To run without MIDI input, use `ff serve --no-midi`. Opening a project with
+`ff open FILE --no-midi` disables MIDI for the rest of that session.
+
+The first track is armed by default. Use `ff track arm t2` for a different track. The armed track
+plays keys even when the transport is stopped, unless the track is muted.
+
+```bash
+ff click on
+ff record
+# Play the keyboard.
+ff stop
+ff note list t1
+ff undo
+```
+
+`ff record` starts playback if needed. Run it again to end the take without stopping, or use
+`ff stop` to do both. Notes appear when the take or loop pass ends, with one undo step per nonempty
+pass or take. The metronome plays in 4/4 and is never rendered. Recording keeps pitch, velocity and
+block timing. It does not quantize or capture pedals, pitch bend, or other controllers.
+
 ## Command cheat sheet
 
 `ff commands` lists the commands and `ff commands --json` adds types, ranges, defaults, and examples.
