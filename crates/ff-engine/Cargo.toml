@@ -7,14 +7,17 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+cpal.workspace = true
 ff-core.workspace = true
 ff-dsp.workspace = true
 hound.workspace = true
+rtrb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+allocation-counter.workspace = true
 tempfile.workspace = true
 
 [lints]

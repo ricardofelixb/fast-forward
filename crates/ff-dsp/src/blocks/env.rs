@@ -3,11 +3,11 @@ use crate::frames;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Env {
-    attack: usize,
-    decay: usize,
-    sustain: f64,
+    pub(super) attack: usize,
+    pub(super) decay: usize,
+    pub(super) sustain: f64,
     pub(super) release: usize,
-    velocity: f64,
+    pub(super) velocity: f64,
 }
 
 impl Env {

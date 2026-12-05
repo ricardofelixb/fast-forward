@@ -23,6 +23,9 @@ Commands:
   open      Open a project in the running app
   quit      Quit the running app
   status    Show the running project's status
+  play      Play from the current beat
+  stop      Stop playback; stop again to rewind
+  seek      Move the playhead
   serve     Start a headless live session
   measure   Measure levels and brightness
   render    Render a stereo WAV

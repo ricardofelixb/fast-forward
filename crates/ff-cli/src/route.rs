@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, FileError, Kind, Project};
-use ff_engine::{Request, Session, Status, ipc, query};
+use ff_engine::{Request, Session, Status, audio::AudioOptions, ipc, query};
 use serde_json::{Value, json};
 
 use crate::output;
@@ -23,10 +23,16 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if let Command::ProjectNew { file } = command {
         return create(Path::new(&file), json);
     }
-    if let Command::Serve { file } = command {
+    if let Command::Serve {
+        file,
+        buffer,
+        no_audio,
+    } = command
+    {
         let socket = ipc::socket_path()?;
         let server = ipc::Server::bind(&socket)?;
-        let session = Session::start(file.map(PathBuf::from))?;
+        let session =
+            Session::start_with_audio(file.map(PathBuf::from), AudioOptions { buffer, no_audio })?;
         output::listening(&socket)?;
         return server.run(&session);
     }

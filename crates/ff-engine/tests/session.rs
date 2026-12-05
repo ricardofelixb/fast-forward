@@ -4,8 +4,19 @@
 use std::{path::Path, sync::mpsc};
 
 use ff_core::{Command, Project};
-use ff_engine::{Request, Session};
+use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions};
 use serde_json::json;
+
+fn silent_session() -> SessionHandle {
+    Session::start_with_audio(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+    )
+    .expect("the silent clock starts")
+}
 
 fn request(name: &str, args: &[&str]) -> Request {
     Command::parse_text(name, args)
@@ -15,7 +26,7 @@ fn request(name: &str, args: &[&str]) -> Request {
 
 #[test]
 fn one_document_orders_edits_undo_and_redo() {
-    let session = Session::start(None).unwrap();
+    let session = silent_session();
     let other = session.clone();
     assert_eq!(
         session
@@ -46,7 +57,7 @@ fn dirty_guards_save_reopen_and_notify_only_after_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let file = path.to_str().unwrap();
-    let session = Session::start(None).unwrap();
+    let session = silent_session();
     let (send, changes) = mpsc::channel();
     session.subscribe(move |status| {
         let _sent = send.send((status.revision, status.dirty));
@@ -105,7 +116,7 @@ fn dirty_guards_save_reopen_and_notify_only_after_changes() {
 
 #[test]
 fn history_retains_only_the_latest_five_hundred_steps() {
-    let session = Session::start(None).unwrap();
+    let session = silent_session();
     for _ in 0..501 {
         session
             .execute(request("tempo set", &["120"]))

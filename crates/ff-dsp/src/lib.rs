@@ -5,6 +5,8 @@ pub mod blocks;
 mod effects;
 mod graph;
 mod measure;
+mod mixer;
+mod ramp;
 mod render;
 mod voice;
 
@@ -13,6 +15,8 @@ use ff_core::{Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use measure::{Measurement, measure};
+use mixer::LiveSchedule;
+pub use mixer::{LiveChange, Retired, live_changes};
 pub use render::{Render, render};
 use voice::NoteOn;
 
@@ -22,7 +26,8 @@ pub const SAMPLE_RATE: u32 = 48_000;
 /// A deterministic synth mixer starting at frame zero.
 #[derive(Debug)]
 pub struct Mixer {
-    tracks: Vec<TrackMixer>,
+    tracks: Vec<Option<Box<TrackMixer>>>,
+    fade_frames: usize,
     frame: usize,
     last_end: Option<f64>,
     auto_end: usize,
@@ -56,13 +61,24 @@ impl Mixer {
             },
             |track| vec![compile(track)],
         );
+        let tracks: Vec<_> = tracks
+            .into_iter()
+            .map(|track| Some(Box::new(track)))
+            .collect();
         let last_end = tracks
             .iter()
+            .flatten()
             .filter_map(|track| track.last_end)
             .reduce(f64::max);
-        let auto_end = tracks.iter().map(|track| track.auto_end).max().unwrap_or(0);
+        let auto_end = tracks
+            .iter()
+            .flatten()
+            .map(|track| track.auto_end)
+            .max()
+            .unwrap_or(0);
         Self {
             tracks,
+            fade_frames: frames(0.01, rate).max(1),
             frame: 0,
             last_end,
             auto_end,
@@ -79,10 +95,14 @@ impl Mixer {
     }
 
     fn next_frame(&mut self) -> Stereo {
-        let frame = self.tracks.iter_mut().fold([0.0; 2], |[l, r], track| {
-            let [a, b] = track.sample(self.frame);
-            [l + a, r + b]
-        });
+        let frame = self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .fold([0.0; 2], |[l, r], track| {
+                let [a, b] = track.sample(self.frame);
+                [l + a, r + b]
+            });
         self.frame += 1;
         frame
     }
@@ -92,10 +112,11 @@ impl Mixer {
 struct TrackMixer {
     events: Vec<Event>,
     next: usize,
-    patch: CompiledPatch,
+    patch: Box<CompiledPatch>,
     gain: f32,
     last_end: Option<f64>,
     auto_end: usize,
+    live: Option<LiveSchedule>,
 }
 
 #[derive(Debug)]
@@ -105,10 +126,6 @@ struct Event {
 }
 
 impl TrackMixer {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "track gain is applied to f32 samples"
-    )]
     fn new(
         track: &Track,
         patch: Option<&Patch>,
@@ -117,7 +134,7 @@ impl TrackMixer {
         cutoff: Option<f64>,
         ignore_mute: bool,
     ) -> Self {
-        let patch = graph::build(patch, rate);
+        let patch = Box::new(graph::build(patch, rate));
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
@@ -162,11 +179,20 @@ impl TrackMixer {
             patch,
             last_end,
             auto_end,
-            gain: if track.muted() && !ignore_mute {
-                0.0
-            } else {
-                10.0_f32.powf(track.volume_db() as f32 / 20.0)
-            },
+            live: None,
+            gain: Self::gain(track, ignore_mute),
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "track gain is applied to f32 samples"
+    )]
+    fn gain(track: &Track, ignore_mute: bool) -> f32 {
+        if track.muted() && !ignore_mute {
+            0.0
+        } else {
+            10.0_f32.powf(track.volume_db() as f32 / 20.0)
         }
     }
 
@@ -178,6 +204,9 @@ impl TrackMixer {
         {
             self.patch.start(event.slot, event.note);
             self.next += 1;
+        }
+        if self.live.is_some() {
+            return self.sample_live(frame);
         }
         self.patch.sample(frame).map(|sample| sample * self.gain)
     }

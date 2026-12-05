@@ -104,6 +104,30 @@ fn status(status: &Status, json: bool) -> Result<()> {
         "{} ({file}), revision {}{dirty}; {} undo, {} redo (pid {}).",
         status.name, status.revision, status.undo_depth, status.redo_depth, status.pid
     )?;
+    let transport = &status.transport;
+    let action = if transport.playing {
+        "Playing"
+    } else {
+        "Stopped"
+    };
+    writeln!(
+        out,
+        "{action} at beat {:.3}, {} BPM.",
+        transport.position, transport.tempo
+    )?;
+    if let Some(audio) = &status.audio {
+        let buffer = audio.buffer.map_or_else(
+            || "unknown buffer size".to_owned(),
+            |n| format!("{n}-frame buffer"),
+        );
+        writeln!(
+            out,
+            "Audio: {} ({}), {} Hz, {buffer}, {} errors.",
+            audio.host, audio.device, audio.rate, audio.errors
+        )?;
+    } else if let Some(reason) = &status.audio_reason {
+        writeln!(out, "Audio: silent ({reason}).")?;
+    }
     Ok(())
 }
 

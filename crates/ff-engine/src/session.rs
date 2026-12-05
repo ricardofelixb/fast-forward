@@ -2,6 +2,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, RwLock, mpsc},
     thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result};
@@ -9,10 +10,15 @@ use ff_core::{Command, Document, Kind, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Reply, Request, RequestError, query};
+use crate::{
+    Reply, Request, RequestError,
+    audio::{AudioOptions, AudioOutput, AudioStatus},
+    live::{EngineInput, TransportCommand, TransportStatus},
+    query,
+};
 
 /// The running project's identity and edit history.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Status {
     /// Location of the project, if it has one.
     pub project_path: Option<PathBuf>,
@@ -28,6 +34,13 @@ pub struct Status {
     pub redo_depth: usize,
     /// Process owning the document.
     pub pid: u32,
+    /// Current playback position and settings.
+    pub transport: TransportStatus,
+    /// Output device, if open.
+    pub audio: Option<AudioStatus>,
+    /// Why no device is open, when running silently.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_reason: Option<String>,
 }
 
 /// Starts the thread that owns the live project.
@@ -37,6 +50,8 @@ pub struct Session {
     project_path: Option<PathBuf>,
     saved_revision: u64,
     quit: bool,
+    output: AudioOutput,
+    engine: EngineInput,
 }
 
 #[derive(Clone, Debug)]
@@ -49,6 +64,7 @@ type Callback = Box<dyn Fn(&Status) + Send>;
 enum Message {
     Execute(Request, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
+    Status(mpsc::SyncSender<Status>),
 }
 
 /// A cloneable connection to the document owner.
@@ -64,15 +80,29 @@ impl Session {
     /// # Errors
     /// Returns an error if the file cannot be loaded or the thread cannot be spawned.
     pub fn start(project_path: Option<PathBuf>) -> Result<SessionHandle> {
+        Self::start_with_audio(project_path, AudioOptions::default())
+    }
+
+    /// Starts the session with explicit audio options.
+    ///
+    /// # Errors
+    /// Returns an error if the project, audio clock or session cannot start.
+    pub fn start_with_audio(
+        project_path: Option<PathBuf>,
+        audio: AudioOptions,
+    ) -> Result<SessionHandle> {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
+        let (output, engine) = AudioOutput::open(&project, audio)?;
         let mut session = Self {
             document: Document::new(project),
             project_path,
             saved_revision: 0,
             quit: false,
+            output,
+            engine,
         };
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
@@ -81,19 +111,40 @@ impl Session {
             .name("ff-session".into())
             .spawn(move || {
                 let mut callbacks: Vec<Callback> = Vec::new();
-                for message in receive {
-                    match message {
-                        Message::Subscribe(callback) => callbacks.push(callback),
-                        Message::Execute(request, reply) => {
-                            let before = session.status();
+                loop {
+                    session.engine.flush();
+                    match receive.recv_timeout(Duration::from_millis(10)) {
+                        Ok(Message::Subscribe(callback)) => callbacks.push(callback),
+                        Ok(Message::Status(reply)) => {
+                            let _sent = reply.send(session.status());
+                        }
+                        Ok(Message::Execute(request, reply)) => {
+                            let revision = session.document.revision();
+                            let saved = session.saved_revision;
+                            let path = session.project_path.clone();
                             let opening =
                                 matches!(&request, Request::Command(Command::Open { .. }));
+                            let transport = matches!(
+                                &request,
+                                Request::Command(
+                                    Command::Play | Command::Stop | Command::Seek { .. }
+                                )
+                            );
                             let result = session.execute(request);
-                            let after = session.status();
-                            let changed =
-                                before != after || (opening && result.is_ok()) || session.quit;
-                            if changed {
+                            let edited = revision != session.document.revision();
+                            if opening && result.is_ok() {
+                                session.engine.reset(session.document.project());
+                            } else if edited {
+                                session.engine.update(session.document.project());
+                            }
+                            if edited
+                                || saved != session.saved_revision
+                                || path != session.project_path
+                                || ((opening || transport) && result.is_ok())
+                                || session.quit
+                            {
                                 let next = session.snapshot();
+                                let after = next.status.clone();
                                 *published
                                     .write()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
@@ -103,12 +154,14 @@ impl Session {
                             }
                             let _sent = reply.send(Reply {
                                 result,
-                                revision: after.revision,
+                                revision: session.document.revision(),
                             });
                             if session.quit {
                                 break;
                             }
                         }
+                        Err(mpsc::RecvTimeoutError::Timeout) => (),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })?;
@@ -125,6 +178,9 @@ impl Session {
             undo_depth,
             redo_depth,
             pid: std::process::id(),
+            transport: self.engine.status(),
+            audio: self.output.status(),
+            audio_reason: self.output.reason().map(str::to_owned),
         }
     }
 
@@ -147,6 +203,9 @@ impl Session {
             Request::Command(command) => command,
         };
         match command {
+            Command::Play => self.transport("play", TransportCommand::Play),
+            Command::Stop => self.transport("stop", TransportCommand::Stop),
+            Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),
             Command::Undo => Ok(json!(self.document.undo()?)),
             Command::Redo => Ok(json!(self.document.redo()?)),
             Command::Save { file } => {
@@ -178,6 +237,19 @@ impl Session {
                 format!("cannot execute {} on the document.", other.spec().name),
                 "Pass an edit or session command.",
             )),
+        }
+    }
+
+    fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {
+        self.engine.transport(command);
+        if self.engine.wait_for_transport() {
+            Ok(json!({"command":name}))
+        } else {
+            Err(RequestError::new(
+                "audio_timeout",
+                "the audio clock did not acknowledge the command yet.",
+                "Check ff status or restart with ff serve --no-audio.",
+            ))
         }
     }
 
@@ -249,7 +321,7 @@ impl SessionHandle {
                 "the session has ended.",
                 "Start a session with ff serve.",
             )),
-            revision: self.status().revision,
+            revision: self.view().status.revision,
         }
     }
 
@@ -260,11 +332,17 @@ impl SessionHandle {
 
     /// Returns the current project's status.
     pub fn status(&self) -> Status {
+        let (send, receive) = mpsc::sync_channel(1);
+        if self.send.send(Message::Status(send)).is_ok()
+            && let Ok(status) = receive.recv()
+        {
+            return status;
+        }
         self.view().status
     }
 
     /// Registers a callback after any project revision or status change.
-    /// The callback runs on the owner thread and must not execute commands or panic.
+    /// The callback runs on the owner thread and must not execute commands, read `status`, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
     }

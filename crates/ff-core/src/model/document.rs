@@ -371,6 +371,9 @@ impl Project {
             | Command::Open { .. }
             | Command::Quit { .. }
             | Command::Status
+            | Command::Play
+            | Command::Stop
+            | Command::Seek { .. }
             | Command::Serve { .. }
             | Command::Batch => {
                 return Err(CommandError::new(

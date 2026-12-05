@@ -12,7 +12,7 @@ tasks:
       process directly and cover the position, loop and render-equality acceptance lines.
     verify: cargo test -p ff-engine --test transport
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Live edits: the session thread turns commands into the smallest engine message over an rtrb ring, replaced
@@ -21,14 +21,14 @@ tasks:
       crates/ff-engine/tests/live_edits.rs cover the cutoff change, note-ahead, note-removed and stop lines.
     verify: cargo test -p ff-engine --test live_edits
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Real-time safety: a test-only counting global allocator in crates/ff-engine/tests/realtime.rs proves 10 000
       process calls with message traffic allocate and free nothing after warm-up.
     verify: cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       cpal output with the pipewire feature: default host and device, stereo f32, Fixed(256) with fallback,
@@ -37,14 +37,14 @@ tasks:
       crates/ff-engine/tests/device_smoke.rs opens the real default output for half a second.
     verify: cargo test -p ff-engine --test audio
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       Session commands play, stop and seek with registry specs, transport and audio in status. End-to-end tests in
       crates/ff-cli/tests/transport.rs run ff serve --no-audio and cover the binary acceptance lines.
     verify: cargo test -p ff-cli --test transport
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Check the audio thread's scheduling class by hand on PipeWire as the spec describes, enable cpal's
@@ -52,4 +52,4 @@ tasks:
       The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

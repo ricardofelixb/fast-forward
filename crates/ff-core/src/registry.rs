@@ -37,7 +37,7 @@ impl CommandSpec {
     pub fn needs_app(&self) -> bool {
         matches!(
             self.name,
-            "undo" | "redo" | "save" | "open" | "quit" | "status"
+            "undo" | "redo" | "save" | "open" | "quit" | "status" | "play" | "stop" | "seek"
         )
     }
 
@@ -121,14 +121,14 @@ pub enum ParamType {
 }
 
 macro_rules! commands {
-    ($($variant:ident $({$($field:ident: $ty:ty => $param:expr),+ $(,)?})?
+    ($($variant:ident $({$($(#[$attr:meta])* $field:ident: $ty:ty => $param:expr),+ $(,)?})?
         => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
         /// An operation described by the registry.
         #[derive(Debug, PartialEq, Serialize)]
         #[serde(tag = "cmd", content = "args")]
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
-                $(#[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty),+
+                $($(#[$attr])* #[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty),+
             })?),*
         }
         enum Slot { $($variant),* }
@@ -341,8 +341,16 @@ commands! {
     Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
         => "quit", Session, "Quit the running app", "ff quit --force";
     Status => "status", Query, "Show the running project's status", "ff status";
-    Serve { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted") }
-        => "serve", Session, "Start a headless live session", "ff serve song.ffp";
+    Play => "play", Session, "Play from the current beat", "ff play";
+    Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
+    Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
+        => "seek", Session, "Move the playhead", "ff seek 8";
+    Serve {
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted"),
+        buffer: u32 => param("buffer", Integer { min: 64, max: 2048 }, false, Some("256"), Flag("FRAMES"), "Requested audio buffer in frames"),
+        #[serde(rename = "no-audio")]
+        no_audio: bool => param("no-audio", OnOff, false, Some("off"), Argument::Switch, "Run the playback clock without sound"),
+    } => "serve", Session, "Start a headless live session", "ff serve song.ffp";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
     Measure {
@@ -501,6 +509,9 @@ impl Command {
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
+            Self::Seek { beat } if *beat < Ticks::ZERO => {
+                Err(self.spec().arg_error("beat must not be negative"))
+            }
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
@@ -539,6 +550,9 @@ impl Command {
             | Self::Open { .. }
             | Self::Quit { .. }
             | Self::Status
+            | Self::Play
+            | Self::Stop
+            | Self::Seek { .. }
             | Self::Serve { .. }
             | Self::ProjectNew { .. } => Ok(()),
         }
