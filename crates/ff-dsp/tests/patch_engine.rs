@@ -164,12 +164,12 @@ fn voice_output_sums_inputs_and_waits_for_the_longest_envelope() {
 fn init_chord_stays_below_full_scale() {
     let song = song(&[
         "track patch t1 init",
-        "note add t1 C4 0 1",
-        "note add t1 E4 0 1",
-        "note add t1 G4 0 1",
-        "note add t1 B4 0 1",
-        "note add t1 D5 0 1",
-        "note add t1 F5 0 1",
+        "note add t1 C4 0 1 --vel 127",
+        "note add t1 E4 0 1 --vel 127",
+        "note add t1 G4 0 1 --vel 127",
+        "note add t1 B4 0 1 --vel 127",
+        "note add t1 D5 0 1 --vel 127",
+        "note add t1 F5 0 1 --vel 127",
     ]);
     let peak = render(song.project(), None)
         .into_iter()
