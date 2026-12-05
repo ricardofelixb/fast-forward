@@ -36,7 +36,7 @@ pub(super) fn read(
 fn probe(source: &Source, reader: &mut Reader) -> Result<LayoutAndLength, MediaError> {
     let mut layout = None;
     let mut serial = None;
-    let mut frames = 0_u64;
+    let mut frames = None;
     let mut position = 0;
     let size = reader
         .get_ref()
@@ -85,7 +85,10 @@ fn probe(source: &Source, reader: &mut Reader) -> Result<LayoutAndLength, MediaE
         if position > size {
             return Err(source.unreadable("truncated Ogg page"));
         }
-        if serial.is_none() && flags & 2 != 0 {
+        if flags & 2 != 0 {
+            if layout.is_some() {
+                return Err(source.unsupported("contains chained Ogg streams."));
+            }
             // Vorbis places its 30-byte identification packet on its own first page.
             let mut ident = [0; 30];
             let count = payload.min(30);
@@ -100,9 +103,7 @@ fn probe(source: &Source, reader: &mut Reader) -> Result<LayoutAndLength, MediaE
                 .map_err(|e| source.unreadable(e))?;
             let current = (u16::from(ident.audio_channels), ident.audio_sample_rate);
             source.layout(current.0, current.1)?;
-            if *layout.get_or_insert(current) != current {
-                return Err(source.unreadable("Vorbis changes channel count or sample rate"));
-            }
+            layout = Some(current);
             serial = Some(page_serial);
         }
         if serial != Some(page_serial) {
@@ -110,21 +111,15 @@ fn probe(source: &Source, reader: &mut Reader) -> Result<LayoutAndLength, MediaE
         }
         if flags & 4 != 0 {
             serial = None;
-            frames = frames
-                .checked_add(u64::from_le_bytes(granule))
-                .ok_or_else(|| source.unreadable("invalid Ogg granule position"))?;
-            if let Some((_, rate)) = layout {
-                source.length(frames, rate)?;
-            }
+            frames = Some(u64::from_le_bytes(granule));
         }
         reader
             .seek_relative(i64::from(payload))
             .map_err(|e| source.unreadable(e))?;
     }
-    if serial.is_some() {
-        return Err(source.unreadable("missing final Ogg page"));
-    }
     let (channels, rate) =
         layout.ok_or_else(|| source.unreadable("missing Vorbis identification header"))?;
+    let frames = frames.ok_or_else(|| source.unreadable("missing final Ogg page"))?;
+    source.length(frames, rate)?;
     Ok((channels, rate, frames))
 }
