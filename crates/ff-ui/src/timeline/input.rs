@@ -80,8 +80,13 @@ impl Timeline {
                         ..
                     } = event
                     {
-                        let amount = f64::from(if delta.x == 0.0 { delta.y } else { delta.x });
-                        let points = amount
+                        // Zoom uses vertical motion; scrolling ignores jitter on the weaker axis.
+                        let amount = if modifiers.ctrl || delta.y.abs() >= delta.x.abs() {
+                            delta.y
+                        } else {
+                            delta.x
+                        };
+                        let points = f64::from(amount)
                             * f64::from(match unit {
                                 MouseWheelUnit::Point => 1.0,
                                 MouseWheelUnit::Line => row_height,
