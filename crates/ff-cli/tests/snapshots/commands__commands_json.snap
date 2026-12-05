@@ -124,6 +124,20 @@ exit_code: 0
             "on",
             "off"
           ]
+        },
+        {
+          "default": "off",
+          "help": "Disable MIDI input",
+          "max": null,
+          "min": null,
+          "name": "no-midi",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
       "summary": "Open a project in the running app",
@@ -172,6 +186,16 @@ exit_code: 0
       "needs_app": true,
       "params": [],
       "summary": "Play from the current beat",
+      "undoable": false
+    },
+    {
+      "example": "ff record",
+      "group": "",
+      "kind": "session",
+      "name": "record",
+      "needs_app": true,
+      "params": [],
+      "summary": "Start or end a MIDI take",
       "undoable": false
     },
     {
@@ -241,6 +265,20 @@ exit_code: 0
           "max": null,
           "min": null,
           "name": "no-audio",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        },
+        {
+          "default": "off",
+          "help": "Disable MIDI input",
+          "max": null,
+          "min": null,
+          "name": "no-midi",
           "required": false,
           "type": "on_off",
           "unit": null,
@@ -614,6 +652,26 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff click on",
+      "group": "click",
+      "kind": "session",
+      "name": "click on",
+      "needs_app": true,
+      "params": [],
+      "summary": "Enable the metronome",
+      "undoable": false
+    },
+    {
+      "example": "ff click off",
+      "group": "click",
+      "kind": "session",
+      "name": "click off",
+      "needs_app": true,
+      "params": [],
+      "summary": "Disable the metronome",
+      "undoable": false
+    },
+    {
       "example": "ff loop set 0 4",
       "group": "loop",
       "kind": "edit",
@@ -665,6 +723,48 @@ exit_code: 0
       "params": [],
       "summary": "Disable looping",
       "undoable": true
+    },
+    {
+      "example": "ff midi list",
+      "group": "midi",
+      "kind": "query",
+      "name": "midi list",
+      "needs_app": true,
+      "params": [],
+      "summary": "List MIDI inputs and their connection status",
+      "undoable": false
+    },
+    {
+      "example": "ff midi connect UR28M",
+      "group": "midi",
+      "kind": "session",
+      "name": "midi connect",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Case-insensitive part of the port name",
+          "max": null,
+          "min": null,
+          "name": "port",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Connect one MIDI input",
+      "undoable": false
+    },
+    {
+      "example": "ff midi rescan",
+      "group": "midi",
+      "kind": "session",
+      "name": "midi rescan",
+      "needs_app": true,
+      "params": [],
+      "summary": "Find and connect new MIDI inputs",
+      "undoable": false
     },
     {
       "example": "ff note add t1 C4 0 1 --vel 90",
@@ -1336,6 +1436,28 @@ exit_code: 0
       "needs_app": false,
       "params": [],
       "summary": "List tracks",
+      "undoable": false
+    },
+    {
+      "example": "ff track arm t2",
+      "group": "track",
+      "kind": "session",
+      "name": "track arm",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Play MIDI on this track",
       "undoable": false
     }
   ]

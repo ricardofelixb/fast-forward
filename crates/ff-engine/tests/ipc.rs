@@ -35,12 +35,13 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
     fs::create_dir(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     drop(UnixListener::bind(&socket).unwrap());
-    let session = Session::start_with_audio(
+    let session = Session::start_with_options(
         None,
         AudioOptions {
             no_audio: true,
             ..AudioOptions::default()
         },
+        true,
     )
     .unwrap();
     let server = Server::bind(&socket).unwrap();

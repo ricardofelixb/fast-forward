@@ -3,17 +3,26 @@
 use std::{
     collections::VecDeque,
     mem,
-    sync::Arc,
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
     thread,
     time::{Duration, Instant},
 };
 
-use ff_core::Project;
+use ff_core::{CommandError, Document, Project};
 use ff_dsp::{LiveChange, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
-use crate::transport::{Playhead, Transport};
+use crate::{
+    click::Click,
+    midi::{MidiRouter, Source},
+    recorder::{self, Capture, Recorder, Take, track_number},
+    transport::{Playhead, Transport},
+};
 
 #[derive(Debug)]
 enum Message {
@@ -21,13 +30,25 @@ enum Message {
     Reset(Box<State>),
     Tempo(f64),
     Loop(Loop),
-    Edit(LiveChange),
+    Edit(LiveChange, Option<Commit>),
+    DiscardPreview(Range<u64>),
+    Midi(Box<Source>),
+    Arm(Option<Arc<str>>),
+    Record(bool, u64),
+    Click(bool),
+}
+
+#[derive(Debug)]
+struct Commit {
+    serials: Range<u64>,
+    first_id: u64,
 }
 
 #[derive(Debug)]
 struct State {
     transport: Transport,
     mixer: Mixer,
+    armed: Option<Arc<str>>,
 }
 
 impl State {
@@ -35,6 +56,7 @@ impl State {
         Self {
             transport: Transport::new(project, rate),
             mixer: Mixer::live(project, rate),
+            armed: first_track(project),
         }
     }
 }
@@ -43,6 +65,8 @@ impl State {
 enum Returned {
     Edit { _state: Retired },
     Project { _state: Box<State> },
+    Midi { _source: Box<Source> },
+    Arm { _track: Arc<str> },
 }
 
 /// Owns the mixer and the playback clock on the audio thread.
@@ -53,6 +77,11 @@ pub struct LiveEngine {
     playhead: Arc<Playhead>,
     state: State,
     applied: u64,
+    midi: Option<Box<Source>>,
+    held: [usize; 128],
+    dropped: Arc<AtomicU64>,
+    capture: Capture,
+    click: Click,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -65,6 +94,11 @@ pub struct EngineInput {
     rate: u32,
     playhead: Arc<Playhead>,
     project: Project,
+    armed: Option<Arc<str>>,
+    dropped: Arc<AtomicU64>,
+    recorder: Recorder,
+    recording: bool,
+    click: bool,
 }
 
 impl LiveEngine {
@@ -73,6 +107,8 @@ impl LiveEngine {
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
+        let (capture, recorder) = recorder::channel();
+        let dropped = Arc::default();
         (
             Self {
                 receive,
@@ -80,6 +116,11 @@ impl LiveEngine {
                 playhead: Arc::clone(&playhead),
                 state: State::new(project, rate),
                 applied: 0,
+                midi: None,
+                held: [0; 128],
+                dropped: Arc::clone(&dropped),
+                capture,
+                click: Click::new(rate),
             },
             EngineInput {
                 send,
@@ -89,12 +130,35 @@ impl LiveEngine {
                 rate,
                 playhead,
                 project: project.clone(),
+                armed: first_track(project),
+                dropped,
+                recorder,
+                recording: false,
+                click: false,
             },
         )
     }
 
     /// Fills interleaved stereo audio without allocating, freeing, locking or doing IO.
     pub fn process(&mut self, out: &mut [f32]) {
+        self.read_controls();
+        let (stereo, remainder) = out.as_chunks_mut::<2>();
+        self.wrap();
+        self.read_midi(stereo.len());
+        for frame in stereo {
+            if self.state.transport.playing {
+                self.schedule();
+            }
+            self.state.mixer.process(frame);
+            self.click.mix(&self.state.transport, frame);
+            self.state.transport.advance();
+            self.wrap();
+        }
+        remainder.fill(0.0);
+        self.playhead.publish(&self.state.transport, self.applied);
+    }
+
+    fn read_controls(&mut self) {
         while !self.retire.is_full() {
             let Some(patch) = self.state.mixer.retired_patch() else {
                 break;
@@ -103,7 +167,7 @@ impl LiveEngine {
         }
         for _ in 0..self.receive.slots() {
             if self.retire.is_full()
-                || matches!(self.receive.peek(), Ok(Message::Edit(change)) if !self.state.mixer.ready(change))
+                || matches!(self.receive.peek(), Ok(Message::Edit(change, _)) if !self.state.mixer.ready(change))
             {
                 break;
             }
@@ -112,45 +176,143 @@ impl LiveEngine {
             };
             match message {
                 Message::Transport(command, sequence) => {
+                    let was_playing = self.state.transport.playing;
                     if self.state.transport.command(command) {
                         self.state.mixer.release_live();
+                        self.click.silence();
+                    }
+                    if !was_playing || !matches!(command, TransportCommand::Play) {
+                        self.click.sync(&self.state.transport);
                     }
                     self.applied = sequence;
                     self.reposition();
                 }
+                Message::Click(on) => {
+                    self.click.on = on;
+                    self.click.silence();
+                    self.click.sync(&self.state.transport);
+                }
+                Message::Record(active, sequence) => {
+                    if active {
+                        if !self.state.transport.playing {
+                            self.click.sync(&self.state.transport);
+                        }
+                        self.state.transport.command(TransportCommand::Play);
+                        self.capture.active = true;
+                    } else {
+                        self.capture.end(self.state.transport.beat());
+                    }
+                    self.applied = sequence;
+                }
                 Message::Reset(mut state) => {
+                    self.clear_keys();
                     mem::swap(&mut self.state, &mut *state);
+                    self.capture.discard_previews();
+                    self.click.silence();
+                    self.click.sync(&self.state.transport);
                     self.retire(Returned::Project { _state: state });
+                }
+                Message::Midi(mut source) => {
+                    source.next = self.midi.take();
+                    self.midi = Some(source);
+                }
+                Message::Arm(track) => {
+                    self.clear_keys();
+                    if let Some(old) = mem::replace(&mut self.state.armed, track) {
+                        self.state.mixer.release_keyboard(&old, None);
+                        self.retire(Returned::Arm { _track: old });
+                    }
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
+                    self.click.sync(&self.state.transport);
                     let clock = self.state.transport.clock;
                     self.state.mixer.retime_live(|beat| clock.frame_at(beat));
                 }
                 Message::Loop(region) => self.state.transport.set_loop(region),
-                Message::Edit(change) => {
-                    let clock = self.state.transport.clock;
-                    if let Some(retired) =
-                        self.state.mixer.change(change, |beat| clock.frame_at(beat))
-                    {
-                        self.retire(Returned::Edit { _state: retired });
+                Message::Edit(change, commit) => self.apply_edit(change, commit),
+                Message::DiscardPreview(serials) => self.acknowledge(&serials),
+            }
+        }
+    }
+
+    fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
+        if let Some(commit) = commit {
+            // Replace the preview and the schedule in the same callback step.
+            // An onset already played is behind both cursors; a sounding voice
+            // acquires its project ID without starting a second voice.
+            let track = change.notes_track().expect("recording only changes notes");
+            self.state.mixer.adopt_previews(track, |serial| {
+                commit
+                    .serials
+                    .contains(&serial)
+                    .then(|| commit.first_id + (serial - commit.serials.start))
+            });
+            self.acknowledge(&commit.serials);
+        }
+        let clock = self.state.transport.clock;
+        if let Some(retired) = self.state.mixer.change(change, |beat| clock.frame_at(beat)) {
+            self.retire(Returned::Edit { _state: retired });
+        }
+    }
+
+    fn acknowledge(&mut self, serials: &Range<u64>) {
+        self.capture.acknowledge(
+            serials,
+            self.state.transport.clock,
+            self.state.transport.frame,
+        );
+    }
+
+    fn schedule(&mut self) {
+        let clock = self.state.transport.clock;
+        self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
+        while let Some(preview) = self.capture.due(clock, self.state.transport.frame) {
+            self.state.mixer.preview_note(
+                |track| track_number(track) == preview.track,
+                preview.note.pitch,
+                preview.note.velocity,
+                preview.serial,
+                preview.note.end(),
+                |beat| clock.frame_at(beat),
+            );
+        }
+    }
+
+    fn clear_keys(&mut self) {
+        self.held.fill(0);
+        let mut source = self.midi.as_deref_mut();
+        while let Some(current) = source {
+            current.clear();
+            source = current.next.as_deref_mut();
+        }
+    }
+
+    fn read_midi(&mut self, buffer: usize) {
+        let beat = self.state.transport.heard_beat(buffer);
+        let capture = &mut self.capture;
+        let mut link = &mut self.midi;
+        let mixer = &mut self.state.mixer;
+        let armed = self.state.armed.as_deref();
+        while let Some(source) = link {
+            let disconnected = source.drain(&mut self.held, |note| {
+                if let Some(track) = armed {
+                    mixer.keyboard(track, note.pitch, note.velocity);
+                    if !capture.note(note, beat) {
+                        self.dropped.fetch_add(1, Relaxed);
                     }
                 }
+            });
+            if disconnected && !self.retire.is_full() {
+                let mut source = link.take().expect("the current MIDI source exists");
+                *link = source.next.take();
+                self.retire
+                    .push(Returned::Midi { _source: source })
+                    .expect("only the audio thread fills checked return slots");
+            } else {
+                link = &mut link.as_mut().expect("the current MIDI source exists").next;
             }
         }
-        let (stereo, remainder) = out.as_chunks_mut::<2>();
-        for frame in stereo {
-            self.wrap();
-            if self.state.transport.playing {
-                let clock = self.state.transport.clock;
-                self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
-            }
-            self.state.mixer.process(frame);
-            self.state.transport.advance();
-        }
-        remainder.fill(0.0);
-        self.wrap();
-        self.playhead.publish(&self.state.transport, self.applied);
     }
 
     fn retire(&mut self, data: Returned) {
@@ -162,10 +324,13 @@ impl LiveEngine {
     fn reposition(&mut self) {
         let clock = self.state.transport.clock;
         self.state.mixer.position_live(|beat| clock.frame_at(beat));
+        self.capture.position(clock, self.state.transport.frame);
     }
 
     fn wrap(&mut self) {
-        if self.state.transport.wrap() {
+        if let Some(end) = self.state.transport.wrap() {
+            self.capture.wrap(end, self.state.armed.as_deref());
+            self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
             self.reposition();
         }
@@ -175,8 +340,84 @@ impl LiveEngine {
 impl EngineInput {
     /// Queues a transport action.
     pub fn transport(&mut self, command: TransportCommand) {
+        if matches!(command, TransportCommand::Stop | TransportCommand::Seek(_)) {
+            self.finish_recording();
+        }
         self.sequence += 1;
         self.push(Message::Transport(command, self.sequence));
+    }
+
+    /// Toggles recording. Returns false without an armed track or while a prior end is pending.
+    pub fn record(&mut self) -> bool {
+        if self.recording {
+            self.finish_recording();
+        } else {
+            let Some(track) = self.armed().map(str::to_owned) else {
+                return false;
+            };
+            if self.recorder.take.is_some() {
+                return false;
+            }
+            self.recorder.take = Some(Take::new(track));
+            self.set_recording(true);
+        }
+        true
+    }
+
+    /// Enables or disables the live metronome.
+    pub fn click(&mut self, on: bool) {
+        if self.click != on {
+            self.click = on;
+            self.push(Message::Click(on));
+        }
+    }
+
+    pub(crate) const fn click_enabled(&self) -> bool {
+        self.click
+    }
+
+    /// Whether the current take is active.
+    pub const fn recording(&self) -> bool {
+        self.recording
+    }
+
+    pub(crate) fn finish_recording(&mut self) {
+        if self.recording {
+            self.set_recording(false);
+        }
+    }
+
+    fn set_recording(&mut self, recording: bool) {
+        self.recording = recording;
+        self.sequence += 1;
+        self.push(Message::Record(recording, self.sequence));
+    }
+
+    /// Drains capture messages and commits any completed passes or take.
+    ///
+    /// # Errors
+    /// Returns a document error if a recorded batch cannot be applied.
+    pub fn commit_recording(&mut self, document: &mut Document) -> Result<bool, CommandError> {
+        let mut edited = false;
+        while let Some(mut pass) = self.recorder.next_pass() {
+            let first_id = document.project().next_note_number();
+            if let Err(error) = pass.commit(document) {
+                self.push(Message::DiscardPreview(pass.serials));
+                return Err(error);
+            }
+            self.update_with_commit(
+                document.project(),
+                Some((
+                    &pass.track,
+                    Commit {
+                        serials: pass.serials,
+                        first_id,
+                    },
+                )),
+            );
+            edited = true;
+        }
+        Ok(edited)
     }
 
     pub(crate) fn wait_for_transport(&mut self) -> bool {
@@ -192,12 +433,24 @@ impl EngineInput {
     }
 
     pub(crate) fn reset(&mut self, project: &Project) {
+        self.finish_recording();
         self.push(Message::Reset(Box::new(State::new(project, self.rate))));
         self.project = project.clone();
+        self.armed = first_track(project);
     }
 
     /// Queues changes since the previous project snapshot.
     pub fn update(&mut self, project: &Project) {
+        self.update_with_commit(project, None);
+    }
+
+    fn update_with_commit(&mut self, project: &Project, mut committed: Option<(&str, Commit)>) {
+        if self
+            .armed()
+            .is_some_and(|id| !project.tracks().iter().any(|track| track.id() == id))
+        {
+            self.set_armed(None);
+        }
         if project.tempo().to_bits() != self.project.tempo().to_bits() {
             self.push(Message::Tempo(project.tempo()));
         }
@@ -205,9 +458,54 @@ impl EngineInput {
             self.push(Message::Loop(project.loop_region().into()));
         }
         for change in live_changes(&self.project, project, self.rate) {
-            self.push(Message::Edit(change));
+            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(*track));
+            self.push(Message::Edit(change, commit.map(|(_, commit)| commit)));
+        }
+        if let Some((_, commit)) = committed {
+            self.push(Message::DiscardPreview(commit.serials));
         }
         self.project = project.clone();
+        if self.armed.is_none() {
+            self.set_armed(first_track(project));
+        }
+    }
+
+    /// The track listening to the keyboard, if the project has one.
+    pub fn armed(&self) -> Option<&str> {
+        self.armed.as_deref()
+    }
+
+    /// Routes the keyboard to an existing track, returning false for an unknown ID.
+    pub fn arm(&mut self, track: &str) -> bool {
+        if !self
+            .project
+            .tracks()
+            .iter()
+            .any(|current| current.id() == track)
+        {
+            return false;
+        }
+        self.set_armed(Some(Arc::from(track)));
+        true
+    }
+
+    fn set_armed(&mut self, track: Option<Arc<str>>) {
+        if self.armed != track {
+            self.finish_recording();
+            self.armed.clone_from(&track);
+            self.push(Message::Arm(track));
+        }
+    }
+
+    /// Adds an independent MIDI source. Dropping the router releases its keys.
+    pub fn midi_router(&mut self) -> MidiRouter {
+        let (router, notes) = MidiRouter::with_counter(256, Arc::clone(&self.dropped));
+        self.push(Message::Midi(Box::new(Source::new(notes))));
+        router
+    }
+
+    pub(crate) fn dropped_midi(&self) -> u64 {
+        self.dropped.load(Relaxed)
     }
 
     /// Reads the position most recently published by the audio thread.
@@ -238,4 +536,8 @@ impl EngineInput {
         self.pending.push_back(message);
         self.flush();
     }
+}
+
+fn first_track(project: &Project) -> Option<Arc<str>> {
+    project.tracks().first().map(|track| Arc::from(track.id()))
 }

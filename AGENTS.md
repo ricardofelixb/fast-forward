@@ -23,6 +23,9 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
 - For many edits, send JSON lines to `ff batch` live (one undo step) or `ff -p song.ffp batch` on disk (one save). Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Either every edit succeeds or none is applied.
 - Separate `ff -p` invocations don't share undo history.
+- Use `ff midi list` to check keyboard connections and `ff midi rescan` after plugging one in. `ff track arm t1` selects the keyboard's track; the first track is armed by default.
+- Use `ff click on` for the metronome, `ff record` to start a take, and `ff stop` to commit and stop. `ff record` again commits and keeps playing. Each nonempty take or loop pass is one undo step. The click is live only.
+- Use `ff serve --no-audio --no-midi` for sessions that must not open devices.
 
 ### Measuring changes
 

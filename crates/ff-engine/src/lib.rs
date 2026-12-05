@@ -2,10 +2,13 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+mod click;
 pub mod ipc;
 pub mod live;
+pub mod midi;
 pub mod query;
 mod query_wav;
+mod recorder;
 mod session;
 mod transport;
 

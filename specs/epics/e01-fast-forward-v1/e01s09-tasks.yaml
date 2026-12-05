@@ -12,7 +12,7 @@ tasks:
       every message in the spec, including short and empty ones, and a full ring.
     verify: cargo test -p ff-engine --test midi_input
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Live notes: the audio thread plays MIDI events on the armed track with the transport stopped or running;
@@ -20,7 +20,7 @@ tasks:
       zero-allocation test in crates/ff-engine/tests/realtime.rs gains MIDI events in its traffic.
     verify: cargo test -p ff-engine --test live_notes --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Recorder: ff record and ff stop, position stamping minus one output buffer, take committed as one batch of
@@ -28,7 +28,7 @@ tasks:
       crates/ff-engine/tests/midi_record.rs cover each recording acceptance line.
     verify: cargo test -p ff-engine --test midi_record
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Metronome: ff click on|off, clicks on the exact sample of each beat with the bar accent, mixed in LiveEngine
@@ -36,7 +36,7 @@ tasks:
       render is unchanged.
     verify: cargo test -p ff-engine --test click
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       midir ports: connect at start except Midi Through, ff midi list, connect, rescan, --no-midi, release on a
@@ -45,11 +45,11 @@ tasks:
       crates/ff-engine/tests/midi_device.rs sends notes through a midir virtual port.
     verify: cargo test -p ff-cli --test midi
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Check by hand with the UR28M as the spec describes, add recording to AGENTS.md and README.md. The whole gate
       passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

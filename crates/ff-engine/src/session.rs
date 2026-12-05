@@ -14,6 +14,7 @@ use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
     live::{EngineInput, TransportCommand, TransportStatus},
+    midi::{MidiStatus, Ports},
     query,
 };
 
@@ -36,6 +37,14 @@ pub struct Status {
     pub pid: u32,
     /// Current playback position and settings.
     pub transport: TransportStatus,
+    /// Track listening to the keyboard.
+    pub armed: Option<String>,
+    /// Whether a MIDI take is active.
+    pub recording: bool,
+    /// Whether the playback metronome is enabled.
+    pub click: bool,
+    /// MIDI inputs, or null when disabled.
+    pub midi: Option<MidiStatus>,
     /// Output device, if open.
     pub audio: Option<AudioStatus>,
     /// Why no device is open, when running silently.
@@ -52,6 +61,8 @@ pub struct Session {
     quit: bool,
     output: AudioOutput,
     engine: EngineInput,
+    midi: Option<Ports>,
+    capture_error: Option<RequestError>,
 }
 
 #[derive(Clone, Debug)]
@@ -80,22 +91,24 @@ impl Session {
     /// # Errors
     /// Returns an error if the file cannot be loaded or the thread cannot be spawned.
     pub fn start(project_path: Option<PathBuf>) -> Result<SessionHandle> {
-        Self::start_with_audio(project_path, AudioOptions::default())
+        Self::start_with_options(project_path, AudioOptions::default(), false)
     }
 
-    /// Starts the session with explicit audio options.
+    /// Starts the session with explicit audio and MIDI options.
     ///
     /// # Errors
     /// Returns an error if the project, audio clock or session cannot start.
-    pub fn start_with_audio(
+    pub fn start_with_options(
         project_path: Option<PathBuf>,
         audio: AudioOptions,
+        no_midi: bool,
     ) -> Result<SessionHandle> {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
-        let (output, engine) = AudioOutput::open(&project, audio)?;
+        let (output, mut engine) = AudioOutput::open(&project, audio)?;
+        let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let mut session = Self {
             document: Document::new(project),
             project_path,
@@ -103,6 +116,8 @@ impl Session {
             quit: false,
             output,
             engine,
+            midi,
+            capture_error: None,
         };
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
@@ -113,7 +128,18 @@ impl Session {
                 let mut callbacks: Vec<Callback> = Vec::new();
                 loop {
                     session.engine.flush();
-                    match receive.recv_timeout(Duration::from_millis(10)) {
+                    if let Some(midi) = &mut session.midi {
+                        midi.poll();
+                    }
+                    let revision = session.document.revision();
+                    if let Err(error) = session.engine.commit_recording(&mut session.document) {
+                        session.capture_error = Some(error.into());
+                    }
+                    if revision != session.document.revision() {
+                        session.publish(&published, &callbacks);
+                    }
+                    let poll = if session.engine.recording() { 1 } else { 10 };
+                    match receive.recv_timeout(Duration::from_millis(poll)) {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
@@ -127,7 +153,15 @@ impl Session {
                             let transport = matches!(
                                 &request,
                                 Request::Command(
-                                    Command::Play | Command::Stop | Command::Seek { .. }
+                                    Command::Play
+                                        | Command::Stop
+                                        | Command::Seek { .. }
+                                        | Command::TrackArm { .. }
+                                        | Command::Record
+                                        | Command::ClickOn
+                                        | Command::ClickOff
+                                        | Command::MidiConnect { .. }
+                                        | Command::MidiRescan
                                 )
                             );
                             let result = session.execute(request);
@@ -143,14 +177,7 @@ impl Session {
                                 || ((opening || transport) && result.is_ok())
                                 || session.quit
                             {
-                                let next = session.snapshot();
-                                let after = next.status.clone();
-                                *published
-                                    .write()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
-                                for callback in &callbacks {
-                                    callback(&after);
-                                }
+                                session.publish(&published, &callbacks);
                             }
                             let _sent = reply.send(Reply {
                                 result,
@@ -179,6 +206,13 @@ impl Session {
             redo_depth,
             pid: std::process::id(),
             transport: self.engine.status(),
+            armed: self.engine.armed().map(str::to_owned),
+            recording: self.engine.recording(),
+            click: self.engine.click_enabled(),
+            midi: self.midi.as_ref().map(|midi| MidiStatus {
+                ports: midi.list(),
+                dropped: self.engine.dropped_midi(),
+            }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
         }
@@ -191,23 +225,86 @@ impl Session {
         }
     }
 
+    fn publish(&self, published: &RwLock<Snapshot>, callbacks: &[Callback]) {
+        let next = self.snapshot();
+        let status = next.status.clone();
+        *published
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+        for callback in callbacks {
+            callback(&status);
+        }
+    }
+
     fn dirty(&self) -> bool {
         self.document.revision() != self.saved_revision
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
+        if let Some(error) = self.capture_error.take() {
+            return Err(error);
+        }
         let command = match request {
             Request::Batch(commands) => {
+                if commands
+                    .iter()
+                    .any(|(_, command)| self.removes_armed(command))
+                {
+                    self.finish_recording()?;
+                }
                 return Ok(json!(self.document.execute_numbered_batch(commands)?));
             }
             Request::Command(command) => command,
         };
         match command {
+            Command::MidiList => Ok(self.midi.as_mut().map_or_else(
+                || json!([]),
+                |midi| {
+                    midi.refresh();
+                    json!(midi.list())
+                },
+            )),
+            Command::MidiRescan => {
+                if let Some(midi) = &mut self.midi {
+                    midi.rescan(&mut self.engine);
+                }
+                Ok(json!({"command":"midi rescan"}))
+            }
+            Command::MidiConnect { port } => {
+                let midi = self.midi.as_mut().ok_or_else(|| {
+                    RequestError::new(
+                        "midi_disabled",
+                        "MIDI is disabled. Available ports: none.",
+                        "Start ff serve without --no-midi.",
+                    )
+                })?;
+                midi.connect(&port, &mut self.engine)?;
+                Ok(json!({"command":"midi connect"}))
+            }
+            Command::TrackArm { track } => {
+                self.document.project().track(&track)?;
+                if self.engine.armed() != Some(&track) {
+                    self.finish_recording()?;
+                    self.engine.arm(&track);
+                }
+                Ok(json!({"command":"track arm"}))
+            }
+            Command::ClickOn | Command::ClickOff => {
+                self.engine.click(matches!(command, Command::ClickOn));
+                Ok(json!({"command":command.spec().name}))
+            }
+            Command::Record => self.record(),
             Command::Play => self.transport("play", TransportCommand::Play),
             Command::Stop => self.transport("stop", TransportCommand::Stop),
             Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),
-            Command::Undo => Ok(json!(self.document.undo()?)),
-            Command::Redo => Ok(json!(self.document.redo()?)),
+            Command::Undo => {
+                self.finish_recording()?;
+                Ok(json!(self.document.undo()?))
+            }
+            Command::Redo => {
+                self.finish_recording()?;
+                Ok(json!(self.document.redo()?))
+            }
             Command::Save { file } => {
                 let file = self.path(file)?;
                 self.document
@@ -218,20 +315,23 @@ impl Session {
                 self.project_path = Some(file);
                 Ok(json!({"command":"save"}))
             }
-            Command::Open { file, discard } => {
-                self.guard(discard, "--discard")?;
-                let file = self.path(file)?;
-                self.document = Document::new(load(&file)?);
-                self.saved_revision = 0;
-                self.project_path = Some(file);
-                Ok(json!({"command":"open"}))
-            }
+            Command::Open {
+                file,
+                discard,
+                no_midi,
+            } => self.open(file, discard, no_midi),
             Command::Quit { force } => {
+                self.finish_recording()?;
                 self.guard(force, "--force")?;
                 self.quit = true;
                 Ok(json!({"command":"quit"}))
             }
-            edit if edit.spec().kind == Kind::Edit => Ok(json!(self.document.execute(edit)?)),
+            edit if edit.spec().kind == Kind::Edit => {
+                if self.removes_armed(&edit) {
+                    self.finish_recording()?;
+                }
+                Ok(json!(self.document.execute(edit)?))
+            }
             other => Err(RequestError::new(
                 "invalid_command",
                 format!("cannot execute {} on the document.", other.spec().name),
@@ -240,17 +340,63 @@ impl Session {
         }
     }
 
+    fn open(
+        &mut self,
+        file: Option<String>,
+        discard: bool,
+        no_midi: bool,
+    ) -> Result<Value, RequestError> {
+        self.finish_recording()?;
+        self.guard(discard, "--discard")?;
+        let file = self.path(file)?;
+        self.document = Document::new(load(&file)?);
+        if no_midi {
+            self.midi = None;
+        }
+        self.saved_revision = 0;
+        self.project_path = Some(file);
+        Ok(json!({"command":"open"}))
+    }
+
+    fn record(&mut self) -> Result<Value, RequestError> {
+        if self.engine.armed().is_none() {
+            return Err(RequestError::new(
+                "no_record_track",
+                "there is no track to record on. Add one with ff track add.",
+                "Add one with ff track add.",
+            ));
+        }
+        if !self.engine.record() {
+            return Err(audio_timeout());
+        }
+        self.await_audio()?;
+        Ok(json!({"command":"record"}))
+    }
+
     fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {
         self.engine.transport(command);
-        if self.engine.wait_for_transport() {
-            Ok(json!({"command":name}))
-        } else {
-            Err(RequestError::new(
-                "audio_timeout",
-                "the audio clock did not acknowledge the command yet.",
-                "Check ff status or restart with ff serve --no-audio.",
-            ))
+        self.await_audio()?;
+        Ok(json!({"command":name}))
+    }
+
+    fn removes_armed(&self, command: &Command) -> bool {
+        matches!(command, Command::TrackRemove { track } if self.engine.armed() == Some(track))
+    }
+
+    fn finish_recording(&mut self) -> Result<(), RequestError> {
+        if self.engine.recording() {
+            self.engine.finish_recording();
+            self.await_audio()?;
         }
+        Ok(())
+    }
+
+    fn await_audio(&mut self) -> Result<(), RequestError> {
+        if !self.engine.wait_for_transport() {
+            return Err(audio_timeout());
+        }
+        self.engine.commit_recording(&mut self.document)?;
+        Ok(())
     }
 
     fn path(&self, file: Option<String>) -> Result<PathBuf, RequestError> {
@@ -277,6 +423,14 @@ impl Session {
         }
         Ok(())
     }
+}
+
+fn audio_timeout() -> RequestError {
+    RequestError::new(
+        "audio_timeout",
+        "the audio clock did not acknowledge the command yet.",
+        "Check ff status or restart with ff serve --no-audio.",
+    )
 }
 
 pub(crate) fn load(path: &Path) -> Result<Project> {

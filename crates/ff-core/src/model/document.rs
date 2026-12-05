@@ -372,6 +372,13 @@ impl Project {
             | Command::Quit { .. }
             | Command::Status
             | Command::Play
+            | Command::Record
+            | Command::ClickOn
+            | Command::ClickOff
+            | Command::MidiList
+            | Command::MidiConnect { .. }
+            | Command::MidiRescan
+            | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }
             | Command::Serve { .. }
