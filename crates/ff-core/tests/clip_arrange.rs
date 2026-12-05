@@ -176,3 +176,53 @@ fn copy_allocates_ids_in_source_note_order_only_on_success() {
         3
     );
 }
+
+#[test]
+fn resizes_without_leaving_notes_outside_or_overlapping_other_clips() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
+    edit(&mut doc, "clip length", &["c1", "8"]).unwrap();
+    let clip = doc.project().clip("c1").unwrap().1;
+    assert_eq!((clip.start(), clip.end()), (beat(0.0), beat(8.0)));
+    let before = doc.project().clone();
+    let error = edit(&mut doc, "clip length", &["c1", "1"]).unwrap_err();
+    assert_eq!(error.code(), "clip_too_short");
+    assert!(error.message().contains("note n1 starts at beat 1"));
+    for (args, code) in [
+        (&["c1", "12"][..], "clip_overlap"),
+        (&["c1", "0"][..], "invalid_length"),
+        (&["c9", "4"][..], "unknown_clip"),
+    ] {
+        assert_eq!(
+            edit(&mut doc, "clip length", args).unwrap_err().code(),
+            code
+        );
+    }
+    assert_eq!(doc.project(), &before);
+
+    edit(&mut doc, "note add", &["t1", "D4", "2", "1"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "3", "1"]).unwrap();
+    let error = edit(&mut doc, "clip length", &["c1", "2"]).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "clip c1 cannot end at beat 2: note n3 starts at beat 3."
+    );
+    assert_eq!(
+        error.hint(),
+        "Move or remove the notes from beat 2 on first, e.g. ff note clear t1 --from 2."
+    );
+}
+
+#[test]
+fn shortening_cuts_playback_without_truncating_the_stored_note() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip length", &["c1", "8"]).unwrap();
+    edit(&mut doc, "note set", &["n1", "--length", "6"]).unwrap();
+    let before = doc.project().clone();
+    edit(&mut doc, "clip length", &["c1", "4"]).unwrap();
+    let (track, clip) = doc.project().clip("c1").unwrap();
+    assert_eq!(clip.notes(), before.clip("c1").unwrap().1.notes());
+    assert_eq!(track.sounding_note("n1", 0).unwrap().end, beat(4.0));
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+}
