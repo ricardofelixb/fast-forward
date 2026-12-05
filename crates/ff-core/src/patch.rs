@@ -243,6 +243,17 @@ impl Patch {
         Ok(())
     }
 
+    fn port_block<'a>(
+        &self,
+        endpoint: &'a str,
+        builtin: &str,
+    ) -> Result<(&'a str, &'a str, BlockKind), CommandError> {
+        let with_builtin = |error| invalid(format!("{error}. Built-in port: {builtin}"));
+        let (id, port) = split_endpoint(endpoint).map_err(with_builtin)?;
+        let index = self.block_index(id).map_err(with_builtin)?;
+        Ok((id, port, self.blocks[index].kind))
+    }
+
     pub(crate) fn add_cable(
         &mut self,
         from: String,
@@ -250,8 +261,8 @@ impl Patch {
         amount: Option<f64>,
     ) -> Result<(), CommandError> {
         if from != NOTE_VELOCITY {
-            let (id, port) = split_endpoint(&from)?;
-            let spec = self.blocks[self.block_index(id)?].kind.spec();
+            let (id, port, kind) = self.port_block(&from, NOTE_VELOCITY)?;
+            let spec = kind.spec();
             if !spec.outputs.contains(&port) {
                 return Err(port_error(
                     &from,
@@ -264,8 +275,8 @@ impl Patch {
         let modulation = if to == VOICE_OUTPUT {
             false
         } else {
-            let (id, port) = split_endpoint(&to)?;
-            let spec = self.blocks[self.block_index(id)?].kind.spec();
+            let (id, port, kind) = self.port_block(&to, VOICE_OUTPUT)?;
+            let spec = kind.spec();
             let mods = spec
                 .params
                 .iter()
