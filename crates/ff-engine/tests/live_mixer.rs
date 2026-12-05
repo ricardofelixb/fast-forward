@@ -4,10 +4,10 @@
 use std::f32::consts::SQRT_2;
 
 use ff_core::{Command, Document, Project};
-use ff_dsp::SAMPLE_RATE;
 use ff_engine::live::{LiveEngine, TransportCommand};
 
-const FADE: u16 = (SAMPLE_RATE / 100) as u16;
+const SAMPLE_RATE: u32 = 48_000;
+const FADE: u16 = 480; // 10 ms at 48 kHz.
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
