@@ -27,4 +27,4 @@ tasks:
       panel and its keys to README.md. The whole gate passes.
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
