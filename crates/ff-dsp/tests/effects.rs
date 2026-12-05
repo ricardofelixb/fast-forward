@@ -18,7 +18,9 @@ fn song(level: f64, length: f64, effects: &[(&str, Value)]) -> Project {
     let mut project = serde_json::to_value(Project::new("effects")).expect("project serializes");
     project["patches"] = json!([{"name":"effect", "blocks":blocks,"cables":cables}]);
     project["tracks"] = json!([{"id":"t1","name":"Test","patch":"effect","volume_db":0.0,
-        "muted":false,"notes":[{"id":"n1","pitch":69,"start":0,"length":length,"vel":100}]}]);
+        "muted":false,"clips":[{"id":"c1","start":0,"length":4,
+            "notes":[{"id":"n1","pitch":69,"start":0,"length":length,"vel":100}]}]}]);
+    project["next_id"] = json!({"track":2,"clip":2,"note":2});
     serde_json::from_value(project).expect("valid test project")
 }
 
@@ -87,8 +89,9 @@ fn the_effect_stage_bounds_hot_signals_and_the_automatic_tail_is_capped() {
         ("reverb", json!({"size":1,"damp":0,"mix":0.5})),
     ] {
         let mut data = serde_json::to_value(song(1.0, 1.0, &[(kind, params)])).unwrap();
-        let note = data["tracks"][0]["notes"][0].clone();
-        data["tracks"][0]["notes"] = Value::Array(
+        let notes = &mut data["tracks"][0]["clips"][0]["notes"];
+        let note = notes[0].clone();
+        *notes = Value::Array(
             (1..=16)
                 .map(|i| {
                     let mut note = note.clone();
@@ -97,6 +100,7 @@ fn the_effect_stage_bounds_hot_signals_and_the_automatic_tail_is_capped() {
                 })
                 .collect(),
         );
+        data["next_id"]["note"] = json!(17);
         let song = serde_json::from_value(data).unwrap();
         let audio = render(&song, None);
         assert!(
