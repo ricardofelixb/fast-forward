@@ -1,0 +1,15 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - project
+    - new
+    - song.ffp
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: project already exists: song.ffp.

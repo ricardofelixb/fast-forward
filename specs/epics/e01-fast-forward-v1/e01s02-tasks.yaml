@@ -13,7 +13,7 @@ tasks:
       dependency to [workspace.dependencies] when they first use it, since the gate rejects an unused one.
     verify: bash tools/check.sh unsafe clippy test
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-core model: Project, Track, Note with private fields and accessors; Ticks (960 per beat) that serializes
@@ -21,7 +21,7 @@ tasks:
       cover pitch parsing (C4 = 60, F#3, Bb2, rejects H9 and 128), tick rounding and id allocation.
     verify: cargo test -p ff-core --test model
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-core commands: Command (TrackAdd, NoteAdd, TempoSet) with the JSON wire form, Document::execute with
@@ -30,7 +30,7 @@ tasks:
       Document::execute carries a doctest.
     verify: cargo test -p ff-core --test commands
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       ff-core project file: load and atomic save of .ffp JSON with format and format_version, stable ordering,
@@ -38,7 +38,7 @@ tasks:
       load and save round trip and both rejections.
     verify: cargo test -p ff-core --test file
     risk: P2
-    status: failing
+    status: passing
   - id: 5
     description: >
       ff-dsp: Osc (PolyBLEP saw), Env (ADSR), the fixed voice, 16-voice allocation with oldest-voice stealing,
@@ -48,7 +48,7 @@ tasks:
       render() carries a doctest.
     verify: cargo test -p ff-dsp --test render
     risk: P0
-    status: failing
+    status: passing
   - id: 6
     description: >
       ff-cli: the ff binary with project new, track add, note add, tempo set, state and render, the -p and --json
@@ -57,9 +57,9 @@ tasks:
       line of the spec. All output goes through crates/ff-cli/src/output.rs; the help snapshot is updated.
     verify: cargo test -p ff-cli --test notes_to_wav
     risk: P0
-    status: failing
+    status: passing
   - id: 7
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

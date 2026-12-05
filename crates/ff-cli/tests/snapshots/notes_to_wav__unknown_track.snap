@@ -1,0 +1,20 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - note
+    - add
+    - t9
+    - C4
+    - "0"
+    - "1"
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: track "t9" does not exist. Tracks: t1 (lead).

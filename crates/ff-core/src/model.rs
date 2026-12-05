@@ -1,0 +1,165 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{Pitch, Ticks};
+
+mod command;
+mod file;
+pub use command::{Command, CommandError, Document, Outcome};
+pub use file::FileError;
+
+/// A song and its tracks in creation order.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Project {
+    name: String,
+    tempo: f64,
+    #[serde(rename = "loop")]
+    loop_region: LoopRegion,
+    tracks: Vec<Track>,
+    next_id: NextId,
+}
+
+impl Project {
+    /// Starts a song with no tracks at 120 BPM.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            tempo: 120.0,
+            loop_region: LoopRegion {
+                enabled: false,
+                start: Ticks::ZERO,
+                end: Ticks::SIXTEEN_BEATS,
+            },
+            tracks: Vec::new(),
+            next_id: NextId { track: 1, note: 1 },
+        }
+    }
+
+    /// Returns the song name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the tempo in beats per minute.
+    pub fn tempo(&self) -> f64 {
+        self.tempo
+    }
+
+    /// Returns the loop settings.
+    pub fn loop_region(&self) -> &LoopRegion {
+        &self.loop_region
+    }
+
+    /// Returns tracks in creation order.
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct NextId {
+    track: u64,
+    note: u64,
+}
+
+/// The playback loop, disabled by default.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LoopRegion {
+    enabled: bool,
+    start: Ticks,
+    end: Ticks,
+}
+
+impl LoopRegion {
+    /// Returns whether looping is enabled.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Returns the start of the loop.
+    pub fn start(&self) -> Ticks {
+        self.start
+    }
+
+    /// Returns the end of the loop.
+    pub fn end(&self) -> Ticks {
+        self.end
+    }
+}
+
+/// A named sequence of notes with volume and mute controls.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Track {
+    id: String,
+    name: String,
+    volume_db: f64,
+    muted: bool,
+    notes: Vec<Note>,
+}
+
+impl Track {
+    /// Returns the stable track identifier.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the track name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the track gain in decibels.
+    pub fn volume_db(&self) -> f64 {
+        self.volume_db
+    }
+
+    /// Returns whether the track is muted.
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// Returns notes ordered by start, pitch, then identifier.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+}
+
+/// A pitched event on a track.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Note {
+    id: String,
+    pitch: Pitch,
+    start: Ticks,
+    length: Ticks,
+    vel: u8,
+}
+
+impl Note {
+    fn order(&self, other: &Self) -> std::cmp::Ordering {
+        (self.start, self.pitch, &self.id).cmp(&(other.start, other.pitch, &other.id))
+    }
+
+    /// Returns the stable note identifier.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the MIDI pitch.
+    pub fn pitch(&self) -> Pitch {
+        self.pitch
+    }
+
+    /// Returns the time when the note starts.
+    pub fn start(&self) -> Ticks {
+        self.start
+    }
+
+    /// Returns the time the note is held before release.
+    pub fn length(&self) -> Ticks {
+        self.length
+    }
+
+    /// Returns the MIDI velocity.
+    pub fn vel(&self) -> u8 {
+        self.vel
+    }
+}

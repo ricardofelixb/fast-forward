@@ -1,0 +1,16 @@
+[package]
+name = "ff-core"
+description = "Project data and commands for Fast Forward."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

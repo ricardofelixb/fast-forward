@@ -19,7 +19,10 @@ step_unsafe() {
 step_deny() { cargo deny --locked check; }
 step_shear() { cargo shear --locked --deny-warnings; }
 step_clippy() { cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; }
-step_test() { cargo nextest run --workspace --all-features --locked; }
+step_test() {
+    cargo nextest run --workspace --all-features --locked
+    cargo test --doc --workspace --locked
+}
 step_doc() { cargo doc --workspace --no-deps --document-private-items --locked; }
 
 steps=("$@")

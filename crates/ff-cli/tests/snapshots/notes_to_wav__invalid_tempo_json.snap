@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - tempo
+    - set
+    - "401"
+    - "--json"
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+{"error":{"code":"invalid_tempo","hint":"Pass a BPM in that range.","message":"tempo must be from 20 to 400 BPM."}}

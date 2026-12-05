@@ -1,0 +1,20 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - note
+    - add
+    - t1
+    - H9
+    - "0"
+    - "1"
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: invalid pitch "H9": expected a note name such as C4, F#3 or Bb2, or a MIDI number from 0 to 127

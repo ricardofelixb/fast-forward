@@ -1,0 +1,16 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - render
+    - out.wav
+---
+success: true
+exit_code: 0
+----- stdout -----
+Rendered out.wav: 1.350 s, peak 0.491.
+
+----- stderr -----
