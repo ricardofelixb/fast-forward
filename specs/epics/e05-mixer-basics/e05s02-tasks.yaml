@@ -23,7 +23,7 @@ tasks:
       crates/ff-dsp/tests/master.rs cover every line under that heading.
     verify: cargo test -p ff-dsp --test master
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Existing ff-dsp renders still pass: fix only expectations that rendered above -1 dBFS and now limit, each

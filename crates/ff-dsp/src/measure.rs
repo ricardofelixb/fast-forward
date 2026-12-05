@@ -23,6 +23,8 @@ pub struct Measurement {
     pub centroid_hz: Option<f64>,
     /// Number of individual samples at or above full scale in magnitude.
     pub clipped_samples: usize,
+    /// Largest limiter attenuation in dB, or zero when not limiting.
+    pub limiter_reduction_db: f64,
     /// Whether the peak is below −90 dBFS.
     pub silent: bool,
 }
@@ -129,6 +131,7 @@ impl Meter {
                 self.centroids / self.windows as f64 * f64::from(self.rate) / WINDOW as f64
             }),
             clipped_samples: self.clipped,
+            limiter_reduction_db: 0.0,
             silent,
         }
     }
