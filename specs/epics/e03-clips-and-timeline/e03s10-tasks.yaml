@@ -22,7 +22,7 @@ tasks:
       after clip move from a second handle.
     verify: cargo test -p ff-ui --test piano_roll_clip
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Cursor kept in the range, Enter adds into the chosen clip or makes one from the empty grid with the

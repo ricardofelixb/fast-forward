@@ -1,11 +1,15 @@
-use std::{env, path::Path, sync::mpsc};
+use std::{
+    env,
+    path::Path,
+    sync::{Arc, mpsc},
+};
 
 use anyhow::Result;
 use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
     Sense, Theme, Ui, ViewportBuilder, ViewportCommand,
 };
-use ff_core::{Command, Project};
+use ff_core::{Command, Project, Track};
 use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
@@ -281,10 +285,17 @@ impl App {
         self.arrangement(ui, project, status, selected, track_width, char_width);
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
+        let target = track.map(|track| self.roll_target(track));
         let edit = egui::CentralPanel::default()
             .show(ui, |ui| {
-                self.roll
-                    .show(ui, track, status, &self.palette, enabled, &mut roll_focused)
+                self.roll.show(
+                    ui,
+                    target,
+                    status,
+                    &self.palette,
+                    enabled,
+                    &mut roll_focused,
+                )
             })
             .inner;
         if roll_focused {
@@ -567,7 +578,8 @@ impl App {
         while let Some(key) = piano_roll::pressed(ctx) {
             let fresh = self.handle.snapshot();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
-                let edit = self.roll.key(key, track);
+                let target = self.roll_target(track);
+                let edit = self.roll.key(key, target);
                 self.apply_roll(Some(track.id()), edit);
             }
         }
@@ -694,6 +706,14 @@ impl App {
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn roll_target<'a>(&self, track: &'a Arc<Track>) -> piano_roll::Target<'a> {
+        piano_roll::Target {
+            track,
+            clip: self.timeline.chosen_clip(track),
+            bar: self.timeline.cursor_beat(),
         }
     }
 

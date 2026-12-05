@@ -41,10 +41,18 @@ impl Timeline {
         self.width = pane.width();
     }
 
+    pub(crate) fn cursor_beat(&self) -> f64 {
+        View::beat_of_bar(self.bar)
+    }
+
+    pub(crate) fn chosen_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
+        clip_at(track, self.cursor_beat())
+    }
+
     pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {
         Selection {
             lane,
-            clip: clip_at(track, View::beat_of_bar(self.bar)),
+            clip: self.chosen_clip(track),
         }
     }
 

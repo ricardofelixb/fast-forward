@@ -17,7 +17,10 @@ pub(super) fn window(clip: &Clip) -> Range<f64> {
 pub fn cursor_range(clip: Option<&Clip>, bar: f64, next_start: Option<f64>) -> Range<f64> {
     let (start, end) = match clip {
         Some(clip) if clip.loops() > 1 => return window(clip),
-        Some(clip) => (clip.start().beats(), clip.end().beats() + Ticks::BAR.beats()),
+        Some(clip) => (
+            clip.start().beats(),
+            clip.end().beats() + Ticks::BAR.beats(),
+        ),
         None => (bar, bar + Ticks::BAR.beats()),
     };
     start..next_start.map_or(end, |next| end.min(next))
@@ -147,7 +150,7 @@ impl View {
     }
 
     /// Find the last-drawn note at a point and its resize zone.
-    pub fn hit(self, pos: Pos2, notes: &[&Note]) -> Option<Hit> {
+    pub fn hit(self, pos: Pos2, notes: &[Note]) -> Option<Hit> {
         notes.iter().enumerate().rev().find_map(|(index, note)| {
             let rect = self.note_rect(note);
             (rect.contains(pos) && pos.y < rect.max.y).then_some(Hit {
@@ -171,7 +174,7 @@ impl View {
     }
 
     /// Centre the pitch range in the viewport, returning its middle pitch.
-    pub fn center(&mut self, notes: &[&Note], height: f32) -> u8 {
+    pub fn center(&mut self, notes: &[Note], height: f32) -> u8 {
         let center = notes
             .iter()
             .map(|note| note.pitch().midi())
