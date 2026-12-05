@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod ipc;
 pub mod live;
+pub mod midi;
 pub mod query;
 mod query_wav;
 mod session;

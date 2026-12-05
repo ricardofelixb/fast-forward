@@ -12,7 +12,7 @@ tasks:
       every message in the spec, including short and empty ones, and a full ring.
     verify: cargo test -p ff-engine --test midi_input
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Live notes: the audio thread plays MIDI events on the armed track with the transport stopped or running;
