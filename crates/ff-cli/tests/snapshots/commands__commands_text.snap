@@ -35,6 +35,7 @@ click off   Disable the metronome
 clip add <track> <start> <length>   Add an empty clip
 clip list [track]   List clips and their note counts
 clip remove <clip>...   Remove clips and their notes by ID
+clip move <clip> <start> [--track T]   Move a clip and its notes
 launcher install   Add Fast Forward to the app launcher
 launcher remove   Remove Fast Forward from the app launcher
 loop set <start> <end>   Set the loop range

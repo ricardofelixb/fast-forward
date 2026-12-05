@@ -104,6 +104,10 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
         }
         match spec.name {
+            "clip move" => {
+                edit(dir, &["track", "add", "bass"]);
+                edit(dir, &["clip", "add", "t1", "8", "4"]);
+            }
             "patch import" => {
                 edit(dir, &["patch", "export", "init", "pad.json"]);
             }

@@ -258,6 +258,10 @@ impl Project {
                 self.remove_clips(&clip)?;
                 changed
             }
+            Command::ClipMove { clip, start, track } => {
+                self.move_clip(&clip, start, track.as_deref())?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -414,7 +418,7 @@ impl Project {
         let track = &mut self.tracks[index];
         let mut next_clip = self.next_id.clip;
         let clip = next_id(&mut next_clip, 'c')?;
-        let slot = track.clip_slot(&clip, start, start.plus(length))?;
+        let slot = track.clip_slot(&clip, start, start.plus(length), None)?;
         Arc::make_mut(track).clips.insert(
             slot,
             Clip {
@@ -426,6 +430,26 @@ impl Project {
         );
         self.next_id.clip = next_clip;
         Ok(Outcome::Clip { clip })
+    }
+
+    fn move_clip(
+        &mut self,
+        id: &str,
+        start: Ticks,
+        track: Option<&str>,
+    ) -> Result<(), CommandError> {
+        let (source, index) = self.clip_index(id)?;
+        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let clip = &self.tracks[source].clips[index];
+        let delta = clip.move_delta(start)?;
+        let skip = (source == target).then_some(index);
+        let slot = self.tracks[target].clip_slot(id, start, start.plus(clip.length), skip)?;
+        let mut clip = Arc::make_mut(&mut self.tracks[source]).clips.remove(index);
+        clip.shift_by(delta);
+        Arc::make_mut(&mut self.tracks[target])
+            .clips
+            .insert(slot, clip);
+        Ok(())
     }
 
     fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {

@@ -17,3 +17,8 @@ fn version() {
 fn help() {
     assert_cmd_snapshot!(ff().arg("--help"));
 }
+
+#[test]
+fn clip_help() {
+    assert_cmd_snapshot!(ff().args(["clip", "--help"]));
+}

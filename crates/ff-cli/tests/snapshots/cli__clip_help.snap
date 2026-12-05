@@ -1,0 +1,33 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - clip
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+clip commands
+
+Usage: ff clip [OPTIONS] <COMMAND>
+
+Commands:
+  add     Add an empty clip
+  list    List clips and their note counts
+  remove  Remove clips and their notes by ID
+  move    Move a clip and its notes
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Examples:
+  ff clip add t1 8 4
+  ff clip list
+  ff clip remove c1
+  ff clip move c2 32 --track t2
+
+----- stderr -----

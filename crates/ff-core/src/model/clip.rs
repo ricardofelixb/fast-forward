@@ -39,6 +39,27 @@ impl Clip {
         &self.notes
     }
 
+    pub(super) fn move_delta(&self, start: Ticks) -> Result<Ticks, CommandError> {
+        let delta = start.minus(self.start);
+        if let Some(note) = self.notes.last()
+            && note.start.plus(delta) > Ticks::INPUT_LIMIT
+        {
+            return Err(CommandError::new(
+                "invalid_start",
+                format!("start would move note {} beyond the beat limit.", note.id),
+                "Choose an earlier start.",
+            ));
+        }
+        Ok(delta)
+    }
+
+    pub(super) fn shift_by(&mut self, delta: Ticks) {
+        self.start = self.start.plus(delta);
+        for note in &mut self.notes {
+            note.start = note.start.plus(delta);
+        }
+    }
+
     pub(super) fn end_to_fit(&self, note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
         if note_end > self.end() {
             bar_end(note_end, next_start)
@@ -54,14 +75,30 @@ impl Project {
     /// # Errors
     /// Returns `unknown_clip` with the available clips if the ID does not exist.
     pub fn clip(&self, id: &str) -> Result<(&Track, &Clip), CommandError> {
-        let clips = || {
-            self.tracks()
-                .iter()
-                .flat_map(|track| track.clips().iter().map(|clip| (track.as_ref(), clip)))
-        };
-        clips().find(|(_, clip)| clip.id == id).ok_or_else(|| {
-            let mut names = clips()
-                .map(|(track, clip)| {
+        let (track, clip) = self.clip_index(id)?;
+        let track = &self.tracks[track];
+        Ok((track, &track.clips[clip]))
+    }
+
+    pub(super) fn clip_index(&self, id: &str) -> Result<(usize, usize), CommandError> {
+        self.tracks
+            .iter()
+            .enumerate()
+            .find_map(|(track, t)| {
+                t.clips
+                    .iter()
+                    .position(|clip| clip.id == id)
+                    .map(|clip| (track, clip))
+            })
+            .ok_or_else(|| self.unknown_clip(id))
+    }
+
+    fn unknown_clip(&self, id: &str) -> CommandError {
+        let mut names = self
+            .tracks
+            .iter()
+            .flat_map(|track| {
+                track.clips.iter().map(|clip| {
                     format!(
                         "{} ({}, beats {} to {})",
                         clip.id,
@@ -70,17 +107,17 @@ impl Project {
                         clip.end().beats()
                     )
                 })
-                .collect::<Vec<_>>()
-                .join(", ");
-            if names.is_empty() {
-                names.push_str("none");
-            }
-            CommandError::new(
-                "unknown_clip",
-                format!("clip {id:?} does not exist. Clips: {names}."),
-                "Use ff clip list to find clip IDs.",
-            )
-        })
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        if names.is_empty() {
+            names.push_str("none");
+        }
+        CommandError::new(
+            "unknown_clip",
+            format!("clip {id:?} does not exist. Clips: {names}."),
+            "Use ff clip list to find clip IDs.",
+        )
     }
 }
 
@@ -95,8 +132,12 @@ impl Track {
         id: &str,
         start: Ticks,
         end: Ticks,
+        skip: Option<usize>,
     ) -> Result<usize, CommandError> {
-        let slot = self.clips.partition_point(|clip| clip.end() <= start);
+        let mut slot = self.clips.partition_point(|clip| clip.end() <= start);
+        if skip == Some(slot) {
+            slot += 1;
+        }
         if let Some(other) = self.clips.get(slot).filter(|clip| clip.start < end) {
             return Err(CommandError::new(
                 "clip_overlap",
@@ -110,7 +151,8 @@ impl Track {
                 format!("Move or remove {}, or choose another start.", other.id),
             ));
         }
-        Ok(slot)
+        // The insertion index is for the list after the source has been removed.
+        Ok(slot - usize::from(skip.is_some_and(|index| index < slot)))
     }
 
     // Returns the existing clip's index, or the insertion point for a new clip.

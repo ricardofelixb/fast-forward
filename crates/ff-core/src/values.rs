@@ -15,7 +15,7 @@ impl Ticks {
     /// One bar of four quarter-note beats.
     pub const BAR: Self = Self(4 * 960);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
-    const INPUT_LIMIT: i64 = 1 << 51;
+    pub(crate) const INPUT_LIMIT: Self = Self(1 << 51);
 
     pub(crate) fn plus(self, other: Self) -> Self {
         Self(self.0 + other.0)
@@ -42,7 +42,7 @@ impl Ticks {
             let whole = (beats * 960.0).trunc();
             // Recover the fraction before rounding: multiplication alone can round twice.
             let ticks = whole + beats.mul_add(960.0, -whole).round();
-            Self::from_rounded_ticks(ticks, 2 * Self::INPUT_LIMIT + Self::BAR.0)
+            Self::from_rounded_ticks(ticks, 2 * Self::INPUT_LIMIT.0 + Self::BAR.0)
                 .map_err(de::Error::custom)
         })
     }
@@ -76,7 +76,7 @@ impl TryFrom<f64> for Ticks {
 
     fn try_from(beats: f64) -> Result<Self, Self::Error> {
         // Leave enough float precision to round trip through decimal beats.
-        Self::from_rounded_ticks((beats * 960.0).round(), Self::INPUT_LIMIT)
+        Self::from_rounded_ticks((beats * 960.0).round(), Self::INPUT_LIMIT.0)
     }
 }
 
