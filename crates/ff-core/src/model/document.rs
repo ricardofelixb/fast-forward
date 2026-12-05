@@ -338,6 +338,14 @@ impl Project {
                 track.soloed = on.unwrap_or(!track.soloed);
                 changed
             }
+            Command::MasterVolume { db } => {
+                self.master.volume_db = db;
+                changed
+            }
+            Command::MasterLimiter { on } => {
+                self.master.limiter = on.unwrap_or(!self.master.limiter);
+                changed
+            }
             Command::NoteSet {
                 note,
                 pitch,

@@ -71,6 +71,7 @@ fn v2() -> Value {
     json!({
         "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
+        "master": {"volume_db": 0.0, "limiter": true},
         "tracks": [
             {"id":"t1", "name":"lead", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[
                 {"id":"c1", "start":4, "length":16, "loops":1, "audio":null, "notes":[
@@ -82,6 +83,27 @@ fn v2() -> Value {
         ],
         "next_id": {"track":3,"note":3,"clip":3}
     })
+}
+
+#[test]
+fn master_is_required_and_its_volume_must_be_valid() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("bad.ffp");
+    let mut input = v2();
+    input["master"]["volume_db"] = json!(9.0);
+    fs::write(&path, input.to_string()).unwrap();
+    assert_eq!(
+        Project::load(&path).unwrap_err().to_string(),
+        "invalid project: master volume must be from -60 to 6 dB"
+    );
+    input.as_object_mut().unwrap().remove("master");
+    fs::write(&path, input.to_string()).unwrap();
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("missing field `master`")
+    );
 }
 
 #[test]
@@ -145,7 +167,8 @@ fn projects_with_the_original_loop_key_still_load() {
         &path,
         r#"{
         "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
-        "loop":{"enabled":true,"start":0,"end":4}, "tracks":[], "next_id":{"track":1,"note":1,"clip":1}
+        "loop":{"enabled":true,"start":0,"end":4}, "master":{"volume_db":0.0,"limiter":true},
+        "tracks":[], "next_id":{"track":1,"note":1,"clip":1}
     }"#,
     )
     .unwrap();

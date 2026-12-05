@@ -136,6 +136,9 @@ impl Project {
         if !TEMPO.contains(&self.tempo) {
             return Err(FileError::Data("tempo must be from 20 to 400 BPM"));
         }
+        if !VOLUME.contains(&self.master.volume_db) {
+            return Err(FileError::Data("master volume must be from -60 to 6 dB"));
+        }
         if self.next_id.track == 0 || self.next_id.note == 0 || self.next_id.clip == 0 {
             return Err(FileError::Data("next ID counters must be positive"));
         }

@@ -420,6 +420,12 @@ commands! {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
     } => "track solo", Edit, "Set or toggle track solo", "ff track solo t1";
+    MasterVolume {
+        db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Master gain in decibels"),
+    } => "master volume", Edit, "Set master volume", "ff master volume -3";
+    MasterLimiter {
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "master limiter", Edit, "Set or toggle the master limiter", "ff master limiter off";
     NoteSet {
         note: String => NOTE,
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
@@ -610,7 +616,9 @@ impl Command {
     pub(crate) fn validate(&self) -> Result<(), CommandError> {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
-            Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::TrackVolume { db, .. } | Self::MasterVolume { db } if !VOLUME.contains(db) => {
+                Err(volume_error())
+            }
             Self::TrackPan { pan, .. } if !PAN.contains(pan) => Err(pan_error()),
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
@@ -673,6 +681,8 @@ impl Command {
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
             | Self::TrackSolo { .. }
+            | Self::MasterVolume { .. }
+            | Self::MasterLimiter { .. }
             | Self::LoopOn
             | Self::LoopOff
             | Self::LoopSet { .. }
