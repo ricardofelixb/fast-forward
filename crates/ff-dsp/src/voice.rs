@@ -104,7 +104,7 @@ impl Voice {
         notes: &[Note],
         frame: usize,
         release: usize,
-        end: impl FnOnce(f64) -> usize,
+        frame_at: impl Fn(f64) -> usize,
     ) {
         let Some(active) = &mut self.active else {
             return;
@@ -112,9 +112,11 @@ impl Voice {
         if active.note.end_beat.is_none() || frame > active.note.end {
             return;
         }
-        if let Some(note) = notes.iter().find(|note| note_id(note) == active.note.id) {
+        if let Some(note) = notes.iter().find(|note| note_id(note) == active.note.id)
+            && frame_at(note.start().beats()) <= frame
+        {
             active.note.end_beat = Some(note.start().beats() + note.length().beats());
-            self.retime(frame, release, end);
+            self.retime(frame, release, frame_at);
         } else {
             self.release(frame, release);
         }
