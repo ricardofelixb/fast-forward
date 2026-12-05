@@ -52,7 +52,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libpipewire-0.3-dev libclang-dev libasound2-dev
-      - run: bash tools/check.sh clippy test doc
+      - run: bash tools/check.sh clippy test headless doc
 
   ci:
     name: ci

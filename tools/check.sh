@@ -23,10 +23,14 @@ step_test() {
     cargo nextest run --workspace --all-features --locked
     cargo test --doc --workspace --locked
 }
+step_headless() {
+    cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings
+    cargo nextest run -p ff-cli --no-default-features --locked
+}
 step_doc() { cargo doc --workspace --no-deps --document-private-items --locked; }
 
 steps=("$@")
-[[ ${#steps[@]} -gt 0 ]] || steps=(fmt typos unsafe deny shear clippy test doc)
+[[ ${#steps[@]} -gt 0 ]] || steps=(fmt typos unsafe deny shear clippy test headless doc)
 for step in "${steps[@]}"; do
     declare -F "step_$step" >/dev/null || { echo "unknown step: $step"; exit 2; }
     echo "==> $step"

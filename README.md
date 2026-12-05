@@ -1,8 +1,8 @@
 # Fast Forward
 
 Fast Forward is a digital audio workstation for people and AI agents, written in Rust.
-The goal is for people to play and edit in a window while agents work on the same project through `ff`.
-`ff` runs headless. It can edit tracks, notes, tempo, and loops, and render a WAV without a display or sound card.
+Play and edit in a window while agents work on the same project through `ff`.
+`ff` also runs headless: it can edit tracks, notes, tempo, and loops, and render a WAV without a display or sound card.
 
 ## Setup
 
@@ -37,10 +37,30 @@ Note times are in beats. Pitches can be note names such as `C4` and `Bb2`, or MI
 The built-in saw synth renders 48 kHz stereo float WAV. `render out.wav --tail 1` keeps exactly one second
 after the last note instead of stopping when the envelope finishes.
 
+## Open the window
+
+Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
+live theme, text size, and monospace font changes. The centre is empty for now; the transport and
+track list update as you or another `ff` client make changes.
+
+| Keys | Action |
+| --- | --- |
+| Space, R, Home | Play or stop, record, seek to beat zero |
+| L, C | Toggle loop or click |
+| J / Down, K / Up | Select and arm the next or previous track |
+| A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
+| N, T | Start a rename or tempo command |
+| Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
+| `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
+
+In the `:` prompt, type the same command you would after `ff`, such as `note add t1 C4 0 1 --vel 90`.
+Use Up and Down for history. Multi-line results appear in an overlay; Esc closes it. `-p`, `serve`,
+and `batch` are not available at the prompt.
+
 ## Edit a live project
 
-Start `ff serve song.ffp` in one terminal, or use `ff serve` to start with an empty project.
-The server prints `listening` when it is ready. In another terminal, leave off `-p`:
+Run `ff open song.ffp` for a window or `ff serve song.ffp` for a headless session. Omit the filename to
+start empty. `ff serve` prints `listening` when ready. In another terminal, leave off `-p`:
 
 ```bash
 ff track add lead
@@ -55,7 +75,8 @@ ff quit
 `ff save` reuses the current file if there is one. `ff open FILE --discard` and `ff quit --force`
 throw away unsaved changes; without those flags, the commands refuse to do so. Ctrl+C in the serving
 terminal also discards unsaved changes. The last 500 undo steps are kept in memory and lost on exit.
-The session has no window. `ff measure` and `ff render out.wav` still work.
+Both session types support `ff measure` and `ff render out.wav`. To build without window dependencies,
+run `cargo build -p ff-cli --no-default-features --locked` and start sessions with `ff serve`.
 
 ### Play the live project
 
@@ -63,7 +84,7 @@ The session has no window. `ff measure` and `ff render out.wav` still work.
 stop again to return to the loop start or beat zero. `ff seek 8` moves the playhead to beat eight.
 Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
 
-`ff serve` opens the default stereo output at the device's sample rate. It prefers PipeWire and
+`ff open` and `ff serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
 requests 256 frames. Use `--buffer N` to request 64–2048 frames; if the request is refused, the host's
 default is used. Run `ff status` to see the host and buffer. If no device opens, or if you pass
 `ff serve --no-audio`, a silent clock keeps the transport and commands working.
@@ -133,6 +154,6 @@ Use `ff batch` without `-p` for one live undo step. Separate headless invocation
 
 Run `bash tools/check.sh` before pushing. CI runs the same gate.
 If the mise tools aren't on your `PATH`, run `mise exec -- bash tools/check.sh`.
-Use `bash tools/check.sh clippy test` to run just those two steps.
+Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 
 This repository has no licence yet.
