@@ -183,6 +183,9 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `track add lead`, `track rename t1 bass`, `track remove t1` | Create, rename, or remove a track. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty clip, list clips with note counts, or remove clips and their notes. |
+| `clip move c2 32 [--track t2]` | Move a clip and its notes, optionally to another track, keeping their IDs. |
+| `clip copy c1 16 [--track t2]` | Copy a clip and its notes to a new start. The copy gets new clip and note IDs. |
+| `clip length c1 8` | Change a clip's length. Move or remove notes that start at or after the new end first. |
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
