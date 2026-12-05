@@ -1,0 +1,232 @@
+//! Launcher commands never touch the real user's data or need a running app.
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "ui")]
+use std::{fs, path::PathBuf};
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
+
+use serde_json::Value;
+#[cfg(feature = "ui")]
+use serde_json::json;
+use tempfile::tempdir;
+
+#[cfg(feature = "ui")]
+const DESKTOP: &str = "applications/fast-forward.desktop";
+#[cfg(feature = "ui")]
+const ICON: &str = "icons/hicolor/scalable/apps/fast-forward.svg";
+
+fn ff(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    command
+        .current_dir(root)
+        .env("HOME", root.join("home"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .args(args);
+    command
+}
+
+fn run(command: &mut Command) -> String {
+    let output = command.output().expect("run ff");
+    assert!(
+        output.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+fn fail(command: &mut Command) -> Output {
+    let output = command.output().expect("run ff");
+    assert_eq!(output.status.code(), Some(1), "{command:?}: {output:?}");
+    assert!(output.stdout.is_empty());
+    output
+}
+
+#[cfg(feature = "ui")]
+fn validate(entry: &Path) {
+    let output = Command::new("desktop-file-validate")
+        .arg(entry)
+        .output()
+        .expect("install desktop-file-utils to run the launcher tests");
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+}
+
+#[cfg(feature = "ui")]
+fn binary_in(root: &Path, directory: &str) -> PathBuf {
+    let dir = root.join(directory);
+    fs::create_dir(&dir).expect("create binary directory");
+    let path = dir.join("ff");
+    fs::copy(env!("CARGO_BIN_EXE_ff"), &path).expect("copy ff");
+    path.canonicalize().expect("canonical copied ff path")
+}
+
+#[cfg(feature = "ui")]
+#[test]
+fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = dir.join("data").join(DESKTOP);
+    let icon = dir.join("data").join(ICON);
+    let exe = Path::new(env!("CARGO_BIN_EXE_ff")).canonicalize().unwrap();
+    let output = run(&mut ff(dir, &["launcher", "install"]));
+    assert!(output.contains(entry.to_str().unwrap()));
+    assert!(output.contains(icon.to_str().unwrap()));
+    assert!(output.ends_with("Fast Forward is in the app launcher.\n"));
+    assert_eq!(
+        fs::read_to_string(&entry).unwrap(),
+        format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Fast Forward\n\
+             Comment=The AI+Human DAW\n\
+             Exec={exe} open %f\n\
+             TryExec={exe}\n\
+             Icon=fast-forward\n\
+             Terminal=false\n\
+             Categories=AudioVideo;Audio;Midi;Sequencer;\n\
+             StartupWMClass=fast-forward\n",
+            exe = exe.display(),
+        )
+    );
+    assert_eq!(
+        fs::read(icon).unwrap(),
+        include_bytes!("../assets/fast-forward.svg")
+    );
+    validate(&entry);
+}
+
+#[cfg(feature = "ui")]
+#[test]
+fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = dir.join("data").join(DESKTOP);
+    let icon = dir.join("data").join(ICON);
+    run(&mut ff(dir, &["launcher", "install"]));
+    fs::write(&icon, "old icon").unwrap();
+
+    let exe = binary_in(dir, "ff $release");
+    let mut command = Command::new(&exe);
+    command
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .args(["launcher", "install", "--json"]);
+    let output: Value = serde_json::from_str(&run(&mut command)).unwrap();
+    assert_eq!(output, json!({"desktop": entry, "icon": icon, "exec": exe}));
+    let desktop = fs::read_to_string(&entry).unwrap();
+    assert!(desktop.lines().any(|line| line
+        == format!(
+            "Exec=\"{}/ff \\\\$release/ff\" open %f",
+            exe.parent().unwrap().parent().unwrap().display(),
+        )));
+    assert!(
+        desktop
+            .lines()
+            .any(|line| line == format!("TryExec={}", exe.display()))
+    );
+    validate(&entry);
+    assert_eq!(
+        fs::read(&icon).unwrap(),
+        include_bytes!("../assets/fast-forward.svg")
+    );
+    for file in [&entry, &icon] {
+        let files: Vec<_> = fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files, [file.clone()]);
+    }
+}
+
+#[cfg(feature = "ui")]
+#[test]
+fn install_rejects_a_line_break_without_writing_files() {
+    let tmp = tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let exe = binary_in(tmp.path(), "newline\npath");
+    let output = fail(
+        Command::new(exe)
+            .env("XDG_DATA_HOME", &data)
+            .args(["launcher", "install"]),
+    );
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(error.lines().count(), 1);
+    assert!(error.contains("line break"), "{error}");
+    assert!(!data.exists());
+}
+
+#[cfg(feature = "ui")]
+#[test]
+fn remove_deletes_only_the_launcher_files_and_is_idempotent() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    run(&mut ff(dir, &["launcher", "install"]));
+    let data = dir.join("data");
+    let unrelated = data.join("applications/other.desktop");
+    fs::write(&unrelated, "other app").unwrap();
+    run(&mut ff(dir, &["launcher", "remove"]));
+    assert!(!data.join(DESKTOP).exists());
+    assert!(!data.join(ICON).exists());
+    assert_eq!(fs::read_to_string(unrelated).unwrap(), "other app");
+    assert_eq!(
+        run(&mut ff(dir, &["launcher", "remove"])),
+        "No launcher entry is installed.\n"
+    );
+}
+
+#[cfg(feature = "ui")]
+#[test]
+fn install_falls_back_to_home_when_xdg_data_home_is_unset_or_relative() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let data = dir.join("home/.local/share");
+    for relative in [false, true] {
+        let mut command = ff(dir, &["launcher", "install"]);
+        if relative {
+            command.env("XDG_DATA_HOME", "not-absolute");
+        } else {
+            command.env_remove("XDG_DATA_HOME");
+        }
+        run(&mut command);
+        assert!(data.join(DESKTOP).is_file());
+        assert!(data.join(ICON).is_file());
+        assert!(!dir.join("not-absolute").exists());
+        fs::remove_dir_all(&data).unwrap();
+    }
+}
+
+#[test]
+fn catalog_lists_launcher_commands_as_session_commands() {
+    let tmp = tempdir().unwrap();
+    let output = run(&mut ff(tmp.path(), &["commands", "--json"]));
+    let output: Value = serde_json::from_str(&output).unwrap();
+    for name in ["launcher install", "launcher remove"] {
+        assert!(
+            output["commands"].as_array().unwrap().iter().any(|spec| {
+                spec["name"] == name && spec["kind"] == "session" && spec["undoable"] == false
+            }),
+            "missing session command {name}"
+        );
+    }
+}
+
+#[cfg(not(feature = "ui"))]
+#[test]
+fn a_headless_binary_refuses_to_change_launcher_files() {
+    let tmp = tempdir().unwrap();
+    for verb in ["install", "remove"] {
+        let output = fail(&mut ff(tmp.path(), &["launcher", verb]));
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "error: this ff was built without the window, so there is nothing to launch.\n"
+        );
+        assert!(!tmp.path().join("data").exists());
+    }
+}

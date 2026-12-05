@@ -98,6 +98,21 @@ fn save_answer_does_not_type_its_letter_into_the_path() {
 }
 
 #[test]
+fn launcher_commands_are_only_available_in_the_cli() {
+    let mut harness = dirty_prompt();
+    for command in ["launcher", "launcher install", "launcher remove"] {
+        harness.event(Event::Text(":".into()));
+        harness.step();
+        harness.event(Event::Text(command.into()));
+        harness.key_press(Key::Enter);
+        harness.step();
+        harness.get_by_label_contains(&format!("{command} is not available in the window prompt"));
+        harness.key_press(Key::Escape);
+        harness.step();
+    }
+}
+
+#[test]
 fn prompt_executes_one_undoable_edit_and_keeps_errors() {
     let handle = Session::start_with_options(
         None,
