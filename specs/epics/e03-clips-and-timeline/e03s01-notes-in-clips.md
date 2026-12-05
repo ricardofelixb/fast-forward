@@ -1,10 +1,9 @@
-# e03s01 — Notes live in clips, and a v1 project opens as clips
+# e03s01 — Notes live in clips
 
 ## 1. Story
 
-As someone with songs made in v1, I open them in the new version and they sound exactly as before, and I keep
-adding notes with the commands I know, so that clips arrive without breaking anything I have. As an agent, I read
-`ff state --json` and see each track's notes grouped into clips.
+As a musician, I keep adding notes with the commands I know and have them grouped into clips automatically.
+As an agent, I read `ff state --json` and see each track's notes grouped into clips.
 
 ## 2. Type, risk, context
 
@@ -12,8 +11,9 @@ adding notes with the commands I know, so that clips arrive without breaking any
 - Depends on: nothing in this epic. Builds on e01s02, e01s03, e01s07, e01s08.
 - Shared reference: `specs/epics/e03-clips-and-timeline/architecture.md` §1 to §4.
 
-Accepted limits: there is no clip command yet, so clips only come from the v1 conversion and from the placement
-rule (they can be seen in `ff state --json` but not moved or removed, except by removing the track); `loops` does
+Accepted limits: version 1 files are not supported. There is no clip command yet, so edits create clips only
+through the placement rule (they can be seen in `ff state --json` but not moved or removed, except by removing
+the track); `loops` does
 not exist yet and every clip plays once; the piano roll still shows all notes of the selected track; this story
 may run somewhat over 400 changed lines because `Track` has to change in every crate at once for the workspace to
 compile.
@@ -107,9 +107,9 @@ the rule allows, and otherwise fails with code `outside_clip`, message
 
 **Before:** `format_version` 1, notes directly in tracks, any other version refused.
 
-**After:** format version 2 as in architecture.md §3 (without `loops`). Loading dispatches on the version,
-converts version 1 as described there, and refuses others with
-`unsupported project format version N; expected 1 or 2`. Loading checks the invariants of §1 and reports
+**After:** format version 2 as in architecture.md §3 (without `loops`) is the only supported version. Loading
+refuses any other version with `unsupported project format version N; expected 2`. It checks the invariants of
+§1 and reports
 `note starts outside its clip` or `clips overlap on a track` through `FileError::Data`; ID and counter checks
 cover `c` IDs. Clips and notes are sorted on load. Saving and `ff state --json` write version 2.
 
@@ -134,16 +134,13 @@ differ. Output for a project is the same samples as before for the same notes.
 
 Checked by tests in `crates/ff-core/tests/file.rs`:
 
-- A v1 file with two tracks, one with notes at beats 5 and 17.5 (length 1) and one empty, loads as: track one has
-  one clip `c1` from beat 4 to beat 20 holding both notes with their v1 IDs and starts; track two has no clip;
-  `next_id.clip` is 2.
-- Saving that project writes `"format_version": 2`, and loading the saved file gives an equal project. Saving it
+- Saving a project writes `"format_version": 2`; loading the saved file gives an equal project, and saving it
   again gives the same bytes.
-- A v1 file whose notes are out of order loads with them in order.
-- A v1 file with a note of length 0, of negative start, or of velocity 0 fails with the v1 message.
+- A version 2 file whose notes are out of order loads with them in order.
+- A version 2 file with a note of length 0, negative start, or velocity 0 reports invalid note data.
 - A v2 file with a note outside its clip, with two overlapping clips on a track, or with a repeated clip ID fails
   to load and names the reason.
-- Version 3 fails with `unsupported project format version 3; expected 1 or 2`.
+- Versions 1 and 3 fail with `unsupported project format version N; expected 2`.
 
 Checked by tests in `crates/ff-core/tests/clips.rs` (new):
 
@@ -162,8 +159,6 @@ Checked by tests in `crates/ff-core/tests/clips.rs` (new):
 
 Checked by tests in `crates/ff-dsp/tests/clips.rs` (new) and existing suites:
 
-- A project built with v1-style `note add` calls renders the same samples as the same notes loaded from a v1
-  file fixture.
 - A note cut by the next clip stops sounding at that clip's start (the render differs from the same note uncut).
 - `crates/ff-engine/tests/transport.rs`, `live_edits.rs`, `realtime.rs` and `midi_record.rs` pass, with test code
   changed only where it reads the model's shape.
@@ -182,21 +177,16 @@ bash tools/check.sh
 cargo build -p ff-cli --locked
 ff=target/debug/ff
 tmp=$(mktemp -d)
-cat > "$tmp/v1.ffp" <<'JSON'
-{"format":"fast-forward","format_version":1,"name":"v1","tempo":120,
- "loop":{"on":false,"start":0,"end":16},
- "tracks":[{"id":"t1","name":"lead","volume_db":0.0,"muted":false,
-   "notes":[{"id":"n1","pitch":60,"start":5,"length":1,"vel":100},
-            {"id":"n2","pitch":64,"start":17.5,"length":1,"vel":100}]}],
- "next_id":{"track":2,"note":3}}
-JSON
-"$ff" -p "$tmp/v1.ffp" state --json | jq -e '.format_version == 2 and .tracks[0].clips[0].start == 4 and .tracks[0].clips[0].length == 16'
-"$ff" -p "$tmp/v1.ffp" note list t1 --json | jq -e '.notes | length == 2 and .[1].start == 17.5'
-grep -q '"format_version":1' "$tmp/v1.ffp"   # reading wrote nothing
-"$ff" -p "$tmp/v1.ffp" note add t1 G4 21 1
-jq -e '.format_version == 2 and .tracks[0].clips[0].length == 20 and .next_id.clip == 2' "$tmp/v1.ffp"
-"$ff" -p "$tmp/v1.ffp" note add t1 C5 40 1
-"$ff" -p "$tmp/v1.ffp" track list --json | jq -e '.tracks[0].clips == 2 and .tracks[0].notes == 4'
-! "$ff" -p "$tmp/v1.ffp" note set n1 --start 60
-rm -rf "$tmp"
+trap 'rm -rf "$tmp"' EXIT
+song="$tmp/clips.ffp"
+"$ff" new "$song"
+"$ff" -p "$song" track add lead
+"$ff" -p "$song" note add t1 C4 17 1
+"$ff" -p "$song" note add t1 E4 18.5 1
+"$ff" -p "$song" note add t1 G4 21 1
+"$ff" -p "$song" state --json | jq -e '.format_version == 2 and .tracks[0].clips[0].start == 16 and .tracks[0].clips[0].length == 8 and .next_id.clip == 2'
+"$ff" -p "$song" note list t1 --json | jq -e '.notes | length == 3 and .[1].start == 18.5'
+"$ff" -p "$song" note add t1 C5 40 1
+"$ff" -p "$song" track list --json | jq -e '.tracks[0].clips == 2 and .tracks[0].notes == 4'
+if "$ff" -p "$song" note set n1 --start 60; then exit 1; fi
 ```

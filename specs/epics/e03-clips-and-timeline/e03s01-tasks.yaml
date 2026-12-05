@@ -1,5 +1,5 @@
 story_id: e03s01
-title: Notes live in clips, and a v1 project opens as clips
+title: Notes live in clips
 spec: e03s01-notes-in-clips.md
 repo: fast-forward
 status: failing
@@ -18,10 +18,8 @@ tasks:
     status: passing
   - id: 2
     description: >
-      model/file.rs: format version 2, dispatch on format_version, conversion of version 1 on the JSON value,
-      invariant checks for clips, the new version error text. Tests in crates/ff-core/tests/file.rs cover the six
-      file acceptance lines, including the two cases the impact map found without a test (unordered notes, bad
-      note data).
+      model/file.rs: read and write only format version 2, reject other versions, and check clip invariants.
+      Tests in crates/ff-core/tests/file.rs cover byte-stable round trips, unordered data, and invalid files.
     verify: cargo test -p ff-core --test file
     risk: P0
     status: passing
@@ -29,7 +27,7 @@ tasks:
     description: >
       ff-dsp: TrackMixer::new builds events from the walk, LiveSchedule holds a Cursor, Voice::update_note looks
       a voice up through Track::sounding_note, live_changes compares clips. New crates/ff-dsp/tests/clips.rs with
-      a v1 fixture proves the same samples for v1-loaded and command-built notes and the cut at the next clip.
+      overlapping note tails prove that a note sounds only until its clip ends.
       The live suites in ff-engine (transport, live_edits, realtime, midi_record) pass.
     verify: cargo test -p ff-dsp --test clips && cargo test -p ff-engine --test transport --test live_edits --test realtime --test midi_record
     risk: P0
@@ -39,8 +37,8 @@ tasks:
       Listings and the rest of the workspace: track list rows with clips and notes counts
       (crates/ff-engine/src/query.rs), both counts in the text forms (crates/ff-cli/src/output.rs), piano roll
       compile fixes that keep it showing all notes of the selected track, state JSON paths in
-      crates/ff-cli/tests/{notes_to_wav.rs, live_session.rs}, a CLI test for the v1 file opening as clips, and
-      the changed snapshots reviewed and committed.
+      crates/ff-cli/tests/{notes_to_wav.rs, live_session.rs}, track list counts, and the changed snapshots
+      reviewed and committed.
     verify: cargo test -p ff-cli --test notes_to_wav --test live_session --test commands && cargo test -p ff-ui
     risk: P1
     status: failing

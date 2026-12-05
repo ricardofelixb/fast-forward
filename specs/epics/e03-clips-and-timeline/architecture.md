@@ -74,14 +74,9 @@ repeat is not a stored note, so `note list t1 --from 4 --to 8` over the second p
 
 - `ff state --json` is this document plus `revision`, as in v1.
 - `loops` is written from e03s04 on and read as 1 when absent.
-- Loading dispatches on `format_version`: 2 is read as is, 1 is converted and then read as 2, anything else fails
-  with `unsupported project format version N; expected 1 or 2`.
-- Conversion of version 1, on the JSON before it becomes a `Project`: for each track in order, a `notes` array
-  that is not empty becomes one clip, numbered `c1`, `c2`, … in track order. The clip starts at the bar line at
-  or before the earliest note start and ends at the bar line at or after the latest note end. An empty `notes`
-  array becomes an empty `clips` array. `next_id.clip` is one more than the number of clips made. Then the
-  version 2 checks run, so a v1 file with bad note data fails as it did before.
-- Saving always writes version 2. Opening a v1 file does not mark the project dirty and writes nothing.
+- Loading accepts only `format_version` 2. Any other version fails with
+  `unsupported project format version N; expected 2`.
+- Saving always writes version 2.
 
 ## 4. Playback
 

@@ -65,57 +65,30 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     assert_eq!(doc.project().tracks()[1].notes()[0].id(), "n5");
 }
 
-fn v1() -> Value {
+fn v2() -> Value {
     json!({
-        "format": "fast-forward", "format_version": 1, "name": "old song", "tempo": 120,
+        "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
         "tracks": [
-            {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "notes":[
-                {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
-                {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
+            {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "clips":[
+                {"id":"c1", "start":4, "length":16, "notes":[
+                    {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
+                    {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
+                ]}
             ]},
-            {"id":"t2", "name":"empty", "volume_db":0, "muted":false, "notes":[]}
+            {"id":"t2", "name":"empty", "volume_db":0, "muted":false, "clips":[]}
         ],
-        "next_id": {"track":3,"note":3}
+        "next_id": {"track":3,"note":3,"clip":3}
     })
 }
 
 #[test]
-fn v1_notes_migrate_into_bar_aligned_clips_without_writing_on_load() {
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("song.ffp");
-    let original = v1().to_string();
-    fs::write(&path, &original).unwrap();
-    let project = Project::load(&path).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
-    project.save(&path).unwrap();
-    let saved = fs::read(&path).unwrap();
-    let value: Value = serde_json::from_slice(&saved).unwrap();
-    let clip = &value["tracks"][0]["clips"][0];
-    assert_eq!(value["format_version"], 2);
-    assert_eq!(value["tracks"][0]["clips"].as_array().unwrap().len(), 1);
-    assert_eq!(clip["id"], "c1");
-    assert_eq!(clip["start"], 4.0);
-    assert_eq!(clip["length"], 16.0);
-    assert_eq!(clip["notes"][0]["id"], "n1");
-    assert_eq!(clip["notes"][0]["start"], 5.0);
-    assert_eq!(clip["notes"][1]["id"], "n2");
-    assert_eq!(clip["notes"][1]["start"], 17.5);
-    assert_eq!(value["tracks"][1]["clips"], json!([]));
-    assert_eq!(value["next_id"]["clip"], 2);
-    let reloaded = Project::load(&path).unwrap();
-    assert_eq!(reloaded, project);
-    reloaded.save(&path).unwrap();
-    assert_eq!(fs::read(&path).unwrap(), saved);
-}
-
-#[test]
-fn v1_rejects_bad_note_data_with_the_original_error() {
+fn rejects_bad_note_data() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("bad.ffp");
     for (field, value) in [("length", 0), ("start", -1), ("vel", 0)] {
-        let mut input = v1();
-        input["tracks"][0]["notes"][0][field] = json!(value);
+        let mut input = v2();
+        input["tracks"][0]["clips"][0]["notes"][0][field] = json!(value);
         fs::write(&path, input.to_string()).unwrap();
         assert_eq!(
             Project::load(&path).unwrap_err().to_string(),
@@ -128,17 +101,7 @@ fn v1_rejects_bad_note_data_with_the_original_error() {
 fn v2_rejects_bad_windows_and_checks_clip_ids_across_tracks() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("bad.ffp");
-    let mut base = v1();
-    base["format_version"] = json!(2);
-    base["next_id"]["clip"] = json!(3);
-    let notes = base["tracks"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("notes")
-        .unwrap();
-    base["tracks"][0]["clips"] = json!([{"id":"c1", "start":4, "length":16, "notes":notes}]);
-    base["tracks"][1].as_object_mut().unwrap().remove("notes");
-    base["tracks"][1]["clips"] = json!([]);
+    let base = v2();
     fs::write(&path, base.to_string()).unwrap();
     let project = Project::load(&path).unwrap();
     assert_eq!(project.tracks()[0].notes()[0].id(), "n1");
@@ -175,8 +138,8 @@ fn projects_with_the_original_loop_key_still_load() {
     fs::write(
         &path,
         r#"{
-        "format":"fast-forward", "format_version":1, "name":"song", "tempo":120,
-        "loop":{"enabled":true,"start":0,"end":4}, "tracks":[], "next_id":{"track":1,"note":1}
+        "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
+        "loop":{"enabled":true,"start":0,"end":4}, "tracks":[], "next_id":{"track":1,"note":1,"clip":1}
     }"#,
     )
     .unwrap();
@@ -186,7 +149,7 @@ fn projects_with_the_original_loop_key_still_load() {
 }
 
 #[test]
-fn foreign_and_future_files_are_reported_before_decoding_the_project() {
+fn foreign_and_unsupported_files_are_reported_before_decoding_the_project() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     for (data, error) in [
@@ -195,8 +158,12 @@ fn foreign_and_future_files_are_reported_before_decoding_the_project() {
             "not a Fast Forward project",
         ),
         (
+            r#"{"format":"fast-forward","format_version":1}"#,
+            "unsupported project format version 1; expected 2",
+        ),
+        (
             r#"{"format":"fast-forward","format_version":3}"#,
-            "unsupported project format version 3; expected 1 or 2",
+            "unsupported project format version 3; expected 2",
         ),
     ] {
         fs::write(&path, data).unwrap();
