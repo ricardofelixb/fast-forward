@@ -169,27 +169,33 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
             if action.is_some() {
                 return true;
             }
-            let Event::Key {
-                key,
-                pressed: true,
-                repeat: false,
-                modifiers,
-                ..
-            } = event
-            else {
-                return true;
+            let (key, mut modifiers) = match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } => (*key, *modifiers),
+                Event::Text(text) if text == ":" => (Key::Colon, Modifiers::NONE),
+                Event::Text(text) if text == "?" => (Key::Questionmark, Modifiers::NONE),
+                _ => return true,
             };
             // These printable symbols may be unshifted on non-US layouts.
-            let mut modifiers = *modifiers;
             if matches!(key, Key::Colon | Key::Questionmark) {
                 modifiers.shift = false;
             }
             action = KEYS
                 .iter()
-                .find(|b| b.0.contains(key) && modifiers.matches_exact(b.1))
+                .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
                 .map(|b| b.3);
             action.is_none()
         });
+        if matches!(action, Some(Action::Prompt(""))) {
+            input
+                .events
+                .retain(|event| !matches!(event, Event::Text(text) if text == ":"));
+        }
         action
     })
 }

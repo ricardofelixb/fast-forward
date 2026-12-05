@@ -91,6 +91,29 @@ fn arg(param: &ParamSpec) -> Arg {
     }
 }
 
+#[cfg(feature = "ui")]
+pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
+    let words = shlex::split(line).context("unclosed quote or escape in command")?;
+    let matches = build()
+        .try_get_matches_from(std::iter::once("ff").chain(words.iter().map(String::as_str)))
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "{}",
+                error
+                    .to_string()
+                    .lines()
+                    .find(|line| !line.is_empty())
+                    .unwrap_or("invalid command")
+            )
+        })?;
+    if matches.get_one::<PathBuf>("project").is_some() {
+        anyhow::bail!("-p is not available in the window prompt");
+    }
+    let mut command = operation(&matches)?;
+    crate::route::absolute_file(&mut command)?;
+    Ok(command.into())
+}
+
 pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
     let (name, args) = matches
         .subcommand()

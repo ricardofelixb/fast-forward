@@ -1294,10 +1294,12 @@ dependencies = [
  "ff-core",
  "ff-dsp",
  "ff-engine",
+ "ff-ui",
  "hound",
  "insta-cmd",
  "serde",
  "serde_json",
+ "shlex 2.0.1",
  "tempfile",
 ]
 

@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::{
     AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
+    prompt::{self, Prompt},
     track_list, transport_bar,
 };
 
@@ -57,7 +58,7 @@ pub struct App {
     error: bool,
     overlay: Option<String>,
     help: bool,
-    prompt: Option<String>,
+    prompt: Prompt,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
 }
@@ -77,7 +78,7 @@ impl App {
             error: false,
             overlay: None,
             help: false,
-            prompt: None,
+            prompt: Prompt::default(),
             confirm_quit: false,
             appearance: None,
         };
@@ -161,14 +162,15 @@ impl App {
 
     /// Draw a frame from the live session and dispatch its input.
     pub fn show(&mut self, ui: &mut Ui) {
+        self.logic(ui.ctx());
+        self.draw(ui);
+    }
+
+    fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        self.logic(&ctx);
         let project = self.handle.snapshot();
         let status = self.handle.status();
         self.input(&ctx, &project, &status);
-        if self.handle.is_quitting() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
         let status = self.handle.status();
         let project = self.handle.snapshot();
         let title = format!(
@@ -195,6 +197,7 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M')) * 36.0
                 + 16.0;
         Panel::left("tracks")
+            .resizable(false)
             .exact_size(track_width)
             .show(ui, |ui| {
                 if let Some(id) = track_list::draw(ui, &project, status.armed.as_deref()) {
@@ -214,24 +217,38 @@ impl App {
                         .show(ui, |ui| ui.label(text));
                 });
         }
+        if self.handle.is_quitting() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
     }
 
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
         ui.horizontal_centered(|ui| {
-            if let Some(line) = &mut self.prompt {
+            if self.prompt.active {
                 ui.label(":");
-                let response = ui.text_edit_singleline(line);
-                response.request_focus();
-                if ui.input(|input| input.key_pressed(Key::Enter)) {
-                    let result = (self.options.parse_line)(line);
+                let width = ui.available_width() * if self.error { 0.5 } else { 1.0 };
+                if let Some(result) = self
+                    .prompt
+                    .draw(ui, width)
+                    .map(|line| prompt::parse(line, self.options.parse_line))
+                {
                     match result {
                         Ok(request) => {
+                            let saving = matches!(&request, Request::Command(Command::Save { .. }));
                             if self.execute(request) {
-                                self.prompt = None;
+                                self.prompt.active = false;
+                                if self.confirm_quit && saving {
+                                    self.quit(false);
+                                }
                             }
                         }
                         Err(error) => self.fail(error.to_string()),
                     }
+                }
+                if self.error {
+                    ui.add(
+                        Label::new(RichText::new(&self.message).color(self.palette.red)).truncate(),
+                    );
                 }
                 return;
             }
@@ -252,19 +269,19 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
-        if self.prompt.is_some() || self.confirm_quit || self.overlay.is_some() || self.help {
+        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
             if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-                self.prompt = None;
+                self.prompt.active = false;
                 self.confirm_quit = false;
                 self.overlay = None;
                 self.help = false;
-            } else if self.confirm_quit {
+            } else if self.confirm_quit && !self.prompt.active {
                 if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
                     self.confirm_quit = false;
                     self.quit(true);
                 } else if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::S)) {
                     self.save(status);
-                    if self.prompt.is_none() && !self.error {
+                    if !self.prompt.active && !self.error {
                         self.quit(false);
                     }
                 }
@@ -318,11 +335,8 @@ impl App {
     }
 
     fn open_prompt(&mut self, prefix: &str) {
-        self.prompt = Some(if prefix.is_empty() {
-            String::new()
-        } else {
-            format!("{prefix} ")
-        });
+        self.error = false;
+        self.prompt.open(prefix);
     }
 
     fn command(&mut self, name: &str, args: &[&str]) {
@@ -356,6 +370,10 @@ impl App {
     }
 
     fn execute(&mut self, request: Request) -> bool {
+        let name = match &request {
+            Request::Command(command) => command.spec().name,
+            Request::Batch(_) => "batch",
+        };
         match self.handle.execute(request).result {
             Ok(value) => {
                 self.error = false;
@@ -363,10 +381,16 @@ impl App {
                     self.message = format!("Added track {track}.");
                 } else if let Some(note) = value.get("note").and_then(Value::as_str) {
                     self.message = format!("Added note {note}.");
-                } else if let Some(tempo) = value.get("tempo").and_then(Value::as_f64) {
+                } else if name == "tempo set"
+                    && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
+                {
                     self.message = format!("Tempo set to {tempo} BPM.");
                 } else if let Some(command) = value.get("command").and_then(Value::as_str) {
                     self.message = format!("Applied {command}.");
+                } else if let Some(project) = value.get("project").and_then(Value::as_str) {
+                    self.message = format!("Created {project}.");
+                } else if let Some(file) = value.get("file").and_then(Value::as_str) {
+                    self.message = format!("Applied {name}: {file}");
                 } else if value.is_object() || value.is_array() {
                     self.overlay = serde_json::to_string_pretty(&value).ok();
                     self.message = "Command complete".into();
@@ -388,6 +412,6 @@ impl eframe::App for App {
         self.logic(ctx);
     }
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.show(ui);
+        self.draw(ui);
     }
 }

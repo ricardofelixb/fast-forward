@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use ff_core::{Command, Document, FileError, Kind, Project};
+use ff_core::{Command, Document, Kind, Project};
 use ff_engine::{Request, Session, Status, audio::AudioOptions, ipc, query};
 use serde_json::{Value, json};
 
@@ -21,7 +21,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         return output::patches::blocks(json);
     }
     if let Command::ProjectNew { file } = command {
-        return create(Path::new(&file), json);
+        let file = Path::new(&file);
+        query::create_project(file)?;
+        return output::created(file, json);
     }
     if let Command::Serve {
         file,
@@ -108,7 +110,7 @@ fn headless(file: &Path, command: Command) -> Result<Value> {
     Ok(json!(result))
 }
 
-fn absolute_file(command: &mut Command) -> Result<Option<String>> {
+pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     let file = if let Command::Save { file } | Command::Open { file, .. } = command {
         file.as_mut()
     } else if let Command::Render { file, .. }
@@ -153,18 +155,4 @@ fn read_batch(input: impl BufRead) -> Result<Vec<(usize, Command)>> {
         cmds.push((number, cmd));
     }
     Ok(cmds)
-}
-
-fn create(file: &Path, json: bool) -> Result<()> {
-    let stem = file
-        .file_stem()
-        .context("pass a project filename.")?
-        .to_string_lossy();
-    match Project::new(stem).save_new(file) {
-        Err(FileError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
-            bail!("project already exists: {}.", file.display());
-        }
-        result => result.with_context(|| format!("could not create {}", file.display()))?,
-    }
-    output::created(file, json)
 }

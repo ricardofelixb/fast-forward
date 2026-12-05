@@ -38,7 +38,7 @@ tasks:
       acceptance lines with a parse_line built from the registry.
     verify: cargo test -p ff-ui --test prompt
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       ff open in ff-cli: starts session and window when no app runs, already-running line, the ui feature and the

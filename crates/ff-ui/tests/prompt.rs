@@ -1,8 +1,11 @@
 //! The command prompt shares the session and keeps unsuccessful input editable.
 #![forbid(unsafe_code)]
 
-use egui::{Event, Key};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui::{Event, Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{By, Queryable},
+};
 use ff_core::{Command, registry};
 use ff_engine::{Request, Session, audio::AudioOptions};
 use ff_ui::{App, UiOptions};
@@ -48,8 +51,8 @@ fn prompt_executes_one_undoable_edit_and_keeps_errors() {
     harness.event(Event::Text("tempo set 9000".into()));
     harness.key_press(Key::Enter);
     harness.step();
-    harness.get_by_value("tempo set 9000");
-    harness.get_by_label_contains("tempo");
+    harness.get(By::new().role(Role::TextInput).value("tempo set 9000"));
+    harness.get_by_label_contains("tempo must be from 20 to 400 BPM");
     assert_eq!(handle.status().undo_depth, 0);
     harness.key_press(Key::Escape);
     harness.step();
@@ -67,12 +70,23 @@ fn prompt_executes_one_undoable_edit_and_keeps_errors() {
     harness.step();
     harness.key_press(Key::ArrowUp);
     harness.step();
-    harness.get_by_value("tempo set 90");
+    harness.get(By::new().role(Role::TextInput).value("tempo set 90"));
     harness.key_press(Key::ArrowDown);
     harness.step();
     harness.event(Event::Text("-p x.ffp state".into()));
     harness.key_press(Key::Enter);
     harness.step();
-    harness.get_by_value("-p x.ffp state");
+    harness.get(By::new().role(Role::TextInput).value("-p x.ffp state"));
     harness.get_by_label_contains("-p is not available in the window prompt");
+    harness.key_press(Key::Escape);
+    harness.step();
+    harness.key_press(Key::Colon);
+    harness.step();
+    harness.event(Event::Text("state".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label("Command output");
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(harness.query_by_label("Command output").is_none());
 }

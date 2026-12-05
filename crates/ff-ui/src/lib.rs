@@ -4,6 +4,7 @@
 mod app;
 mod font;
 mod keys;
+mod prompt;
 mod theme;
 mod track_list;
 mod transport_bar;

@@ -1,9 +1,9 @@
 //! Commands that can run on an immutable project snapshot.
 
-use std::path::Path;
+use std::{io, path::Path};
 
 use anyhow::{Context, Result, bail};
-use ff_core::{Command, Project, Ticks, factory_patches};
+use ff_core::{Command, FileError, Project, Ticks, block_catalog, factory_patches, registry};
 use ff_dsp::{Measurement, Render, SAMPLE_RATE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,7 +28,10 @@ pub struct MeasureReport {
 pub(crate) fn handles(command: &Command) -> bool {
     matches!(
         command,
-        Command::State
+        Command::Commands
+            | Command::Blocks
+            | Command::ProjectNew { .. }
+            | Command::State
             | Command::TrackList
             | Command::NoteList { .. }
             | Command::PatchList
@@ -50,6 +53,19 @@ pub fn execute(
     command: &Command,
 ) -> Result<Value> {
     Ok(match command {
+        Command::Commands => json!(
+            registry()
+                .iter()
+                .map(|spec| json!({
+                    "name": spec.name, "summary": spec.summary, "example": spec.example,
+                }))
+                .collect::<Vec<_>>()
+        ),
+        Command::Blocks => json!(block_catalog()),
+        Command::ProjectNew { file } => {
+            create_project(Path::new(file))?;
+            json!({"project": file})
+        }
         Command::State => {
             let mut json = Vec::new();
             project.write_json(&mut json, Some(revision))?;
@@ -131,6 +147,23 @@ pub fn execute(
         }
         other => bail!("{} does not run on a project snapshot.", other.spec().name),
     })
+}
+
+/// Creates a blank project on disk without replacing an existing file.
+///
+/// # Errors
+/// Returns an error for an invalid filename or if the project cannot be saved.
+pub fn create_project(file: &Path) -> Result<()> {
+    let stem = file
+        .file_stem()
+        .context("pass a project filename.")?
+        .to_string_lossy();
+    match Project::new(stem).save_new(file) {
+        Err(FileError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
+            bail!("project already exists: {}.", file.display());
+        }
+        result => result.with_context(|| format!("could not create {}", file.display())),
+    }
 }
 
 fn patch_list(project: &Project) -> Value {
