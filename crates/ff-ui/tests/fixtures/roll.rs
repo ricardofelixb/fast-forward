@@ -51,8 +51,8 @@ pub(super) fn frame_with(
 }
 
 pub(super) fn focus_roll(harness: &mut Harness<'_, Option<App>>) {
-    for _ in 0..2 {
-        harness.key_press(Key::Tab);
+    for key in [Key::Tab, Key::Enter] {
+        harness.key_press(key);
         harness.step();
     }
 }

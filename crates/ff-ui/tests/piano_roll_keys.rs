@@ -13,8 +13,8 @@ use roll::{execute, focus_roll, frame, notes_painted, session};
 fn add_move_resize_change_velocity_and_delete_are_separate_undo_steps() {
     let handle = session();
     let mut ui = frame(&handle);
-    let base = handle.status().undo_depth;
     focus_roll(&mut ui);
+    let base = handle.status().undo_depth;
     ui.key_press(Key::Enter);
     ui.step();
     let snapshot = handle.snapshot();
@@ -186,7 +186,7 @@ fn each_roll_key_in_one_frame_uses_the_previous_keys_result() {
     };
     run(&[]);
     run(&[Key::Tab]);
-    run(&[Key::Tab]);
+    run(&[Key::Enter]);
     let depth = handle.status().undo_depth;
     run(&[Key::Enter, Key::Enter, Key::ArrowRight, Key::Enter]);
     let project = handle.snapshot();

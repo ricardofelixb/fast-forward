@@ -202,7 +202,7 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::Escape],
         Modifiers::NONE,
-        ("Esc", "Close prompt, overlay or focused drawer"),
+        ("Esc", "Dismiss, close roll or cancel drag"),
         Action::Escape,
     ),
     Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
@@ -315,7 +315,7 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::Enter, S::Enter)],
-            ("Enter", "Add clip / focus piano roll"),
+            ("Enter", "Open roll (add clip if empty)"),
             &["clip add"],
         ),
         TimelineBinding(

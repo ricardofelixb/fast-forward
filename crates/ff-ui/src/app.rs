@@ -508,16 +508,13 @@ impl App {
             }
             return;
         }
+        if ctx.input(|input| input.key_pressed(Key::Escape))
+            && (self.drawer.cancel_drag() || self.roll.cancel_drag())
+        {
+            return;
+        }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
-            self.focus = match self.focus {
-                Focus::Tracks => Focus::Timeline,
-                Focus::Timeline if self.drawer.open => Focus::Roll,
-                Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
-                Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
-            };
-            if self.focus == Focus::Patch {
-                self.patch_panel.reveal_cursor();
-            }
+            self.next_pane();
         }
         if self.focus == Focus::Patch && self.patch_keys(ctx) {
             return;
@@ -579,14 +576,23 @@ impl App {
             Some(Action::ResizeDrawer(direction)) => {
                 self.drawer.nudge(direction, body_height, self.size + 6.0);
             }
-            Some(Action::Escape) if self.drawer.cancel_drag() => {}
             Some(Action::Escape) if self.focus == Focus::Roll => {
-                if !self.roll.cancel_drag() {
-                    self.drawer.open = false;
-                    self.focus = Focus::Timeline;
-                }
+                self.drawer.open = false;
+                self.focus = Focus::Timeline;
             }
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn next_pane(&mut self) {
+        self.focus = match self.focus {
+            Focus::Tracks => Focus::Timeline,
+            Focus::Timeline if self.drawer.open => Focus::Roll,
+            Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
+            Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
+        };
+        if self.focus == Focus::Patch {
+            self.patch_panel.reveal_cursor();
         }
     }
 

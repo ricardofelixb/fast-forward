@@ -18,6 +18,7 @@ fn paints_visible_snapshot_notes_and_not_offscreen_notes() {
         &["t1", "C4", "1000", "1", "--vel", "127"],
     );
     let mut harness = frame(&handle);
+    focus_roll(&mut harness);
     assert_eq!(notes_painted(&harness).count(), 1);
 
     let other = handle.clone();
@@ -25,7 +26,6 @@ fn paints_visible_snapshot_notes_and_not_offscreen_notes() {
     harness.step();
     assert_eq!(notes_painted(&harness).count(), 2);
 
-    focus_roll(&mut harness);
     assert!(harness.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, egui::Shape::Rect(rect)
             if rect.rect.width() > 400.0 && rect.stroke.color == Palette::default().accent())

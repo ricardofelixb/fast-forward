@@ -44,6 +44,7 @@ fn body_drag_previews_then_commits_and_escape_or_return_to_origin_cancel() {
         &["t1", "C4", "1", "0.5", "--vel", "127"],
     );
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let original = notes_painted(&ui).next().unwrap();
     let from = original.center();
     let to = from + vec2(original.width(), -original.height());
@@ -84,6 +85,7 @@ fn edge_drag_resizes_and_box_drag_selects_only_enclosed_notes() {
         );
     }
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let base = handle.status().undo_depth;
     let first = notes_painted(&ui).next().unwrap();
     let from = pos2(first.right() - 3.0, first.center().y);
@@ -121,6 +123,7 @@ fn double_click_adds_in_the_clicked_cell_and_right_click_removes() {
         &["t1", "C4", "1", "0.5", "--vel", "127"],
     );
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let base = handle.status().undo_depth;
     let first = notes_painted(&ui).next().unwrap();
     // Beat 2.1875 is in the right half of the cell that starts at beat 2.
@@ -190,6 +193,7 @@ fn wheel_pans_and_zooms_without_changing_the_track() {
     let handle = session();
     execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let before = handle.snapshot();
     let original = notes_painted(&ui).next().unwrap();
     point(&mut ui, original.left_center());

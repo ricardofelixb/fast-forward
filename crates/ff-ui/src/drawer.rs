@@ -122,7 +122,9 @@ impl Drawer {
             {
                 return;
             }
-            let _ = ff_core::write_atomic(path, true, |file| writeln!(file, "{next}"));
+            drop(ff_core::write_atomic(path, true, |file| {
+                writeln!(file, "{next}")
+            }));
         }
     }
 }

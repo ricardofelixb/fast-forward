@@ -188,7 +188,7 @@ impl Roll {
             } else {
                 editor.drag = None;
             }
-            paint::draw(ui, grid, editor, target.clip, status, palette);
+            paint::draw(ui, rect, grid, editor, target.clip, status, palette);
         }
         if *focused {
             outline(ui, rect, palette);

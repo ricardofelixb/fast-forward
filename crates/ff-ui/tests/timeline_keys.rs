@@ -74,6 +74,11 @@ fn escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement() {
     press(&mut ui, Key::Enter, Modifiers::NONE);
     assert_eq!(roll::notes_painted(&ui).count(), 1);
 
+    for modal in [Key::Questionmark, Key::Colon, Key::B] {
+        press(&mut ui, modal, Modifiers::NONE);
+        press(&mut ui, Key::Escape, Modifiers::NONE);
+        assert_eq!(roll::notes_painted(&ui).count(), 1);
+    }
     press(&mut ui, Key::Escape, Modifiers::NONE);
     assert_eq!(roll::notes_painted(&ui).count(), 0);
     ui.get_by_label("bar 2  c2");

@@ -3,7 +3,7 @@ use egui::{
     TextStyle, Ui, Window, vec2,
 };
 
-use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS};
+use super::{Action, HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS};
 
 const TIMELINE_POINTER: &[HelpRow] = &[
     ("Lane click", "Point at bar and arm track"),
@@ -19,7 +19,7 @@ const ROLL_KEYS: &[HelpRow] = &[
     ("Alt+Left/Right", "Shorten / lengthen notes"),
     (", / .", "Lower / raise velocity by 10"),
     ("Delete / Backspace", "Remove selected notes"),
-    ("Ctrl+A / Esc", "Select all / clear or cancel drag"),
+    ("Ctrl+A", "Select all notes in clip"),
     ("[ / ]", "Finer / coarser grid"),
     ("Ctrl+= / -", "Zoom time"),
     ("P", "Seek to cursor"),
@@ -82,8 +82,12 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         Section::new(
             "General / transport",
             KEYS.iter()
+                .filter(|b| !matches!(b.3, Action::ResizeDrawer(_)))
                 .map(|b| b.2)
-                .chain([("Tab", "Focus next visible panel")]),
+                .chain([
+                    ("Tab", "Focus next visible panel"),
+                    ("Alt+Up/Down", "Resize drawer or drag top edge"),
+                ]),
             char_width,
         ),
         Section::new("Tracks", TRACK_KEYS.iter().map(|b| b.2), char_width),

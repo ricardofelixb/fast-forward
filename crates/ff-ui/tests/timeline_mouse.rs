@@ -118,14 +118,7 @@ fn enter_selects_a_new_clip_after_deleting_the_mouse_selection() {
     let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t1"));
     click(&mut ui, pos, PointerButton::Primary, 2);
     ui.get_by_label("bar 2  c1");
-    for key in [
-        Key::Tab,
-        Key::Tab,
-        Key::Delete,
-        Key::Enter,
-        Key::Enter,
-        Key::Enter,
-    ] {
+    for key in [Key::Escape, Key::Delete, Key::Enter, Key::Enter] {
         ui.key_press(key);
         ui.step();
     }
@@ -396,6 +389,7 @@ fn shrinking_a_clip_keeps_it_selected_after_double_clicking_near_its_end() {
     click(&mut ui, edge, PointerButton::Primary, 2);
     ui.get_by_label("bar 1  c1");
 
+    let edge = pos2(edge.x, lane_y(&ui, "t1"));
     let to = edge - vec2(bar.width() / 2.0, 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::ALT));
     begin_drag(&mut ui, edge, to);

@@ -16,6 +16,7 @@ pub(crate) fn outline(ui: &Ui, rect: Rect, palette: &Palette) {
 
 pub(super) fn draw(
     ui: &Ui,
+    outer: Rect,
     grid: Rect,
     editor: &Editor,
     clip: Option<&Clip>,
@@ -26,7 +27,6 @@ pub(super) fn draw(
         return;
     }
     let view = editor.view;
-    let outer = ui.max_rect();
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let ruler = Rect::from_min_max(
         pos2(grid.left(), outer.top()),

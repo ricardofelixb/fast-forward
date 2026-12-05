@@ -36,7 +36,8 @@ fn press(ui: &mut Window, key: Key) {
 #[test]
 fn roll_paints_only_the_clip_at_the_timeline_cursor() {
     let mut ui = frame(&song());
-    press(&mut ui, Key::Tab);
+    focus_roll(&mut ui);
+    focus_timeline(&mut ui);
     let first = notes_painted(&ui).next().unwrap();
     assert_eq!(notes_painted(&ui).count(), 2);
     press(&mut ui, Key::ArrowRight);
@@ -46,20 +47,29 @@ fn roll_paints_only_the_clip_at_the_timeline_cursor() {
     assert_eq!(notes_painted(&ui).next(), Some(first));
 }
 
-fn focus_bar(ui: &mut Window, offset: usize) {
+fn focus_timeline(ui: &mut Window) {
     press(ui, Key::Tab);
+    press(ui, Key::Tab);
+}
+
+fn move_bars(ui: &mut Window, offset: usize) {
     for _ in 0..offset {
         ui.key_press(Key::ArrowRight);
     }
     ui.step();
+}
+
+fn open_bar(ui: &mut Window, offset: usize) {
     press(ui, Key::Tab);
+    move_bars(ui, offset);
+    press(ui, Key::Enter);
 }
 
 #[test]
 fn enter_adds_at_the_chosen_clip_start() {
     let handle = song();
     let mut ui = frame(&handle);
-    focus_bar(&mut ui, 2);
+    open_bar(&mut ui, 2);
     press(&mut ui, Key::ArrowUp); // C4 already starts at beat eight.
     press(&mut ui, Key::Enter);
     let project = handle.snapshot();
@@ -102,6 +112,7 @@ fn a_new_neighbor_cannot_capture_enter_from_an_unsnapped_cursor() {
     execute(&handle, "clip add", &["t1", "0", "5"]);
     execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let note = notes_painted(&ui).next().unwrap();
     let point = note.left_center() + vec2(note.width() * 7.99975, 0.0);
     ui.event(egui::Event::ModifiersChanged(Modifiers::ALT));
@@ -143,7 +154,7 @@ fn select_all_deletes_only_the_chosen_clip_notes_in_one_step() {
 fn moving_before_the_clip_start_sends_no_edit_but_the_session_checks_the_end() {
     let handle = song();
     let mut ui = frame(&handle);
-    focus_bar(&mut ui, 2);
+    open_bar(&mut ui, 2);
     press(&mut ui, Key::Enter);
     let before = handle.snapshot();
     let depth = handle.status().undo_depth;
@@ -180,7 +191,10 @@ fn moving_before_the_clip_start_sends_no_edit_but_the_session_checks_the_end() {
 fn entering_on_an_empty_bar_extends_the_clip_and_keeps_the_note_selected() {
     let handle = song();
     let mut ui = frame(&handle);
-    focus_bar(&mut ui, 1);
+    focus_roll(&mut ui);
+    focus_timeline(&mut ui);
+    move_bars(&mut ui, 1);
+    press(&mut ui, Key::Tab);
     press(&mut ui, Key::Enter);
     let project = handle.snapshot();
     let clip = &project.tracks()[0].clips()[0];
@@ -226,7 +240,8 @@ fn roll_updates_after_another_client_removes_or_moves_a_clip() {
     let handle = song();
     let other = handle.clone();
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
+    focus_roll(&mut ui);
+    focus_timeline(&mut ui);
     let first = notes_painted(&ui).next().unwrap();
     execute(&other, "clip remove", &["c1"]);
     ui.step();
