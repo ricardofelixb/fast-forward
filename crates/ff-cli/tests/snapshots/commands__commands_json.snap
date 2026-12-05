@@ -165,6 +165,48 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff play",
+      "group": "",
+      "kind": "session",
+      "name": "play",
+      "needs_app": true,
+      "params": [],
+      "summary": "Play from the current beat",
+      "undoable": false
+    },
+    {
+      "example": "ff stop",
+      "group": "",
+      "kind": "session",
+      "name": "stop",
+      "needs_app": true,
+      "params": [],
+      "summary": "Stop playback; stop again to rewind",
+      "undoable": false
+    },
+    {
+      "example": "ff seek 8",
+      "group": "",
+      "kind": "session",
+      "name": "seek",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "New position in beats",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Move the playhead",
+      "undoable": false
+    },
+    {
       "example": "ff serve song.ffp",
       "group": "",
       "kind": "session",
@@ -181,6 +223,31 @@ exit_code: 0
           "type": "file_path",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "256",
+          "help": "Requested audio buffer in frames",
+          "max": 2048,
+          "min": 64,
+          "name": "buffer",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Run the playback clock without sound",
+          "max": null,
+          "min": null,
+          "name": "no-audio",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
       "summary": "Start a headless live session",

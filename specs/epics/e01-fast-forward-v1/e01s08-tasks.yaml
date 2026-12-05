@@ -37,14 +37,14 @@ tasks:
       crates/ff-engine/tests/device_smoke.rs opens the real default output for half a second.
     verify: cargo test -p ff-engine --test audio
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       Session commands play, stop and seek with registry specs, transport and audio in status. End-to-end tests in
       crates/ff-cli/tests/transport.rs run ff serve --no-audio and cover the binary acceptance lines.
     verify: cargo test -p ff-cli --test transport
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Check the audio thread's scheduling class by hand on PipeWire as the spec describes, enable cpal's

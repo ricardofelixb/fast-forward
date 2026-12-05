@@ -13,7 +13,7 @@ use std::{
 };
 
 use ff_core::Project;
-use ff_engine::{Session, ipc::Server};
+use ff_engine::{Session, audio::AudioOptions, ipc::Server};
 use serde_json::{Value, json};
 
 fn exchange(stream: &mut BufReader<UnixStream>, request: &str) -> Value {
@@ -35,7 +35,14 @@ fn stale_socket_permissions_and_clients_share_one_ordered_project() {
     fs::create_dir(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     drop(UnixListener::bind(&socket).unwrap());
-    let session = Session::start(None).unwrap();
+    let session = Session::start_with_audio(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+    )
+    .unwrap();
     let server = Server::bind(&socket).unwrap();
     let serving = thread::spawn(move || server.run(&session));
     for (path, mode) in [(&dir, 0o700), (&socket, 0o600)] {

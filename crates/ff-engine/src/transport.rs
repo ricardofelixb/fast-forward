@@ -1,7 +1,10 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 use ff_core::{LoopRegion, Project, Ticks};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// An action on the playhead, independent of the edit history.
 #[derive(Clone, Copy, Debug)]
@@ -15,7 +18,7 @@ pub enum TransportCommand {
 }
 
 /// Loop settings in quarter-note beats.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Loop {
     /// Whether to wrap at `end`.
     pub on: bool,
@@ -36,7 +39,7 @@ impl From<&LoopRegion> for Loop {
 }
 
 /// Playback state in quarter-note beats and BPM.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct TransportStatus {
     /// Whether the playhead is moving.
     pub playing: bool,
@@ -53,6 +56,7 @@ pub struct TransportStatus {
 pub(crate) struct Playhead {
     playing: AtomicBool,
     position: AtomicU64,
+    applied: AtomicU64,
 }
 
 impl Playhead {
@@ -65,9 +69,14 @@ impl Playhead {
         }
     }
 
-    pub(crate) fn publish(&self, transport: &Transport) {
+    pub(crate) fn publish(&self, transport: &Transport, applied: u64) {
         self.position.store(transport.beat().to_bits(), Relaxed);
         self.playing.store(transport.playing, Relaxed);
+        self.applied.store(applied, Release);
+    }
+
+    pub(crate) fn applied(&self) -> u64 {
+        self.applied.load(Acquire)
     }
 }
 
@@ -145,7 +154,10 @@ impl Transport {
     /// Returns whether currently sounding notes must be released and the schedule reset.
     pub(crate) fn command(&mut self, command: TransportCommand) -> bool {
         match command {
-            TransportCommand::Play => self.playing = true,
+            TransportCommand::Play => {
+                self.update_loop_end();
+                self.playing = true;
+            }
             TransportCommand::Stop => {
                 let beat = if self.playing {
                     self.beat()

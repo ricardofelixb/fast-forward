@@ -26,7 +26,7 @@ fn ff(runtime: &Path, args: &[&str]) -> Command {
 }
 
 fn run(runtime: &Path, args: &[&str]) -> Vec<u8> {
-    let output = ff(runtime, args).output().unwrap();
+    let output = ff(runtime, args).output().expect("the test binary can run");
     assert!(
         output.status.success(),
         "{:?}: {}",

@@ -61,7 +61,7 @@ struct Live(Child);
 impl Live {
     fn start(root: &Path) -> Self {
         let mut live = Self(
-            ff(root, "server", &["serve"])
+            ff(root, "server", &["serve", "--no-audio"])
                 .stdout(Stdio::piped())
                 .spawn()
                 .expect("serve starts"),
