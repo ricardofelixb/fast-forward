@@ -11,6 +11,6 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-t1  lead  0.0 dB  1 clips  3 notes
+t1  lead  0.0 dB  C  1 clips  3 notes
 
 ----- stderr -----
