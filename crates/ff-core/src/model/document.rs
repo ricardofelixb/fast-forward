@@ -244,6 +244,7 @@ impl Project {
                     name: name.unwrap_or_else(|| track.clone()),
                     volume_db: 0.0,
                     muted: false,
+                    pan: 0.0,
                     patch,
                     clips: Vec::new(),
                 }));
@@ -304,6 +305,10 @@ impl Project {
             }
             Command::TrackVolume { track, db } => {
                 self.track_mut(&track)?.volume_db = db;
+                changed
+            }
+            Command::TrackPan { track, pan } => {
+                self.track_mut(&track)?.pan = pan;
                 changed
             }
             Command::TrackMute { track, on } => {

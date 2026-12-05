@@ -195,6 +195,7 @@ use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 
 pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
+pub(crate) const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
@@ -401,6 +402,10 @@ commands! {
         track: String => TRACK,
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Track gain in decibels"),
     } => "track volume", Edit, "Set track volume", "ff track volume t1 -6";
+    TrackPan {
+        track: String => TRACK,
+        pan: f64 => param("pan", Float { min: *PAN.start(), max: Some(*PAN.end()), unit: "" }, true, None, Positional, "Stereo position from -1 to 1"),
+    } => "track pan", Edit, "Set track pan", "ff track pan t1 -0.3";
     TrackMute {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
@@ -596,6 +601,7 @@ impl Command {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::TrackPan { pan, .. } if !PAN.contains(pan) => Err(pan_error()),
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
                 check_timing(Some(*start), None)
@@ -660,6 +666,7 @@ impl Command {
             | Self::LoopOff
             | Self::LoopSet { .. }
             | Self::TrackVolume { .. }
+            | Self::TrackPan { .. }
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
             | Self::ClipRemove { .. }
@@ -756,6 +763,14 @@ fn volume_error() -> CommandError {
         "invalid_volume",
         "volume must be between -60 and 6 dB",
         "Pass a gain in that range.",
+    )
+}
+
+fn pan_error() -> CommandError {
+    CommandError::new(
+        "invalid_pan",
+        "pan must be from -1 to 1",
+        "Use -1 for hard left, 0 for centre, 1 for hard right.",
     )
 }
 
@@ -916,6 +931,7 @@ impl ParamSpec {
     fn invalid(&self, detail: &str) -> CommandError {
         let (code, message, hint) = match self.name {
             "db" => return volume_error(),
+            "pan" => return pan_error(),
             "bpm" => return tempo_error(),
             "start" if matches!(self.ty, Beats) => (
                 "invalid_start",

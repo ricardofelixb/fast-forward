@@ -114,6 +114,7 @@ pub struct Track {
     name: String,
     volume_db: f64,
     muted: bool,
+    pan: f64,
     #[serde(default = "patches::default_patch")]
     patch: String,
     clips: Vec<Clip>,
@@ -138,6 +139,11 @@ impl Track {
     /// Returns whether the track is muted.
     pub fn muted(&self) -> bool {
         self.muted
+    }
+
+    /// Returns the stereo position from hard left (-1) to hard right (1).
+    pub fn pan(&self) -> f64 {
+        self.pan
     }
 
     /// Returns the name of the assigned patch.
