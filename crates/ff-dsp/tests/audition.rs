@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use ff_core::{Command, Document, Project};
-use ff_dsp::{Audition, Mixer, SAMPLE_RATE, render};
+use ff_dsp::{Audition, Master, Mixer, SAMPLE_RATE, render};
 
 fn audition(project: &Project, name: &str, length: usize, gain: f32) -> Audition {
     Audition::new(
@@ -77,17 +77,21 @@ fn replacing_a_preview_fades_its_contribution_for_ten_ms() {
     assert!(!mix.audition_ready());
     let faded = samples(&mut mix, 479);
     assert!(mix.retired_audition().is_none());
-    let dry = samples(&mut new, 479);
-    let prior = samples(&mut old, 479);
+    let mut faded = faded;
+    faded.extend(samples(&mut mix, 1));
+    assert!(mix.retired_audition().is_some());
+    assert!(mix.audition_ready());
+    let latency = Master::new(project.master(), SAMPLE_RATE).latency();
+    faded.extend(samples(&mut mix, latency + 480));
+    let dry = samples(&mut new, 960 + latency);
+    let prior = samples(&mut old, 480 + latency);
     for (i, (mixed, (dry, prior))) in faded.iter().zip(dry.iter().zip(prior)).enumerate() {
-        let step = u16::try_from(i / 2).unwrap();
+        let step = u16::try_from((i / 2).saturating_sub(latency)).unwrap();
         let expected = dry + prior * f32::from(480 - step) / 480.0;
         assert!((mixed - expected).abs() < 1e-6);
     }
-    samples(&mut mix, 1);
-    assert!(mix.retired_audition().is_some());
-    assert!(mix.audition_ready());
-    assert_eq!(samples(&mut mix, 480), samples(&mut new, 481)[2..]);
+    let end = (480 + latency) * 2;
+    assert_eq!(faded[end..], dry[end..]);
 }
 
 #[test]
@@ -114,8 +118,8 @@ fn a_mixer_without_an_audition_matches_offline_render() {
     }
     let project = document.project();
     let rendered = render(project, None);
-    assert_eq!(
-        samples(&mut Mixer::new(project), rendered.len() / 2),
-        rendered
-    );
+    let latency = Master::new(project.master(), SAMPLE_RATE).latency();
+    let live = samples(&mut Mixer::new(project), rendered.len() / 2 + latency);
+    assert!(live[..latency * 2].iter().all(|&sample| sample == 0.0));
+    assert_eq!(live[latency * 2..], rendered);
 }

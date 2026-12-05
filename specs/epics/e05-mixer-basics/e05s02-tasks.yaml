@@ -30,7 +30,7 @@ tasks:
       named with its reason in the pull request.
     verify: cargo test -p ff-dsp
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Live: Change::Master from live_changes, applied with the gain ramp and the limiter target switch. Tests in
