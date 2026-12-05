@@ -1,4 +1,9 @@
-use egui::{Button, Context, Frame, Id, Label, Modal, PointerButton, Stroke, vec2};
+use egui::{
+    Button, Context, Frame, Id, Label, Modal, PointerButton, ScrollArea, Stroke, TextStyle,
+    scroll_area::{ScrollBarVisibility, ScrollSource},
+    style::ScrollAnimation,
+    vec2,
+};
 use ff_core::{Command, Patch, Project, Track, factory_patches};
 
 use crate::{
@@ -115,28 +120,57 @@ impl PatchPicker {
                 ui.add(
                     Label::new(format!("Instrument  {} {}", track.id(), track.name())).truncate(),
                 );
+                let row_height = ui.spacing().interact_size.y;
+                let chrome = 2.0
+                    * (f32::from(PADDING)
+                        + BORDER
+                        + ui.text_style_height(&TextStyle::Body)
+                        + ui.spacing().item_spacing.y);
+                let max_height = (ctx.content_rect().height() - chrome).max(row_height);
+                // Four mark columns, two separating spaces, and a seven-letter kind.
+                let name_limit = ((inner_width / char_width).floor() as usize).saturating_sub(13);
                 let name_width = rows
                     .iter()
                     .map(|(patch, _)| patch.name().len())
                     .max()
-                    .unwrap_or(0);
-                for (index, (patch, kind)) in rows.into_iter().enumerate() {
-                    let name = patch.name();
-                    let selected = index == self.row;
-                    let cursor = if selected { '>' } else { ' ' };
-                    let current = if name == track.patch() { '*' } else { ' ' };
-                    let label = format!("{cursor} {current} {name:name_width$}  {kind}");
-                    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-                    let response = ui.add(
-                        Button::selectable(selected, label)
-                            .min_size(size)
-                            .truncate(),
-                    );
-                    if response.clicked_by(PointerButton::Primary) {
-                        self.select(project, index);
-                        clicked = true;
-                    }
-                }
+                    .unwrap_or(0)
+                    .min(name_limit);
+                ScrollArea::vertical()
+                    .max_height(max_height)
+                    .min_scrolled_height(0.0)
+                    .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+                    .scroll_source(ScrollSource::NONE)
+                    .show(ui, |ui| {
+                        for (index, (patch, kind)) in rows.into_iter().enumerate() {
+                            let name = patch.name();
+                            let selected = index == self.row;
+                            let cursor = if selected { '>' } else { ' ' };
+                            let current = if name == track.patch() { '*' } else { ' ' };
+                            let short_name = if name.len() > name_width && name_width > 0 {
+                                format!("{}…", &name[..name_width - 1])
+                            } else {
+                                name.into()
+                            };
+                            let label =
+                                format!("{cursor} {current} {short_name:name_width$}  {kind}");
+                            let size = vec2(ui.available_width(), row_height);
+                            let mut response = ui.add(
+                                Button::selectable(selected, label)
+                                    .min_size(size)
+                                    .truncate(),
+                            );
+                            if name.len() > name_width {
+                                response = response.on_hover_text(name);
+                            }
+                            if selected {
+                                response.scroll_to_me_animation(None, ScrollAnimation::none());
+                            }
+                            if response.clicked_by(PointerButton::Primary) {
+                                self.select(project, index);
+                                clicked = true;
+                            }
+                        }
+                    });
                 ui.label("Enter choose  Esc close");
             });
         clicked
