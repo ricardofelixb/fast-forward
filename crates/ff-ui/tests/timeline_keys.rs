@@ -49,3 +49,47 @@ fn enter_adds_one_bar_then_focuses_the_roll() {
     assert_eq!(project.tracks()[0].clips().len(), 1);
     assert_eq!(project.clip("c1").unwrap().1.notes().len(), 1);
 }
+
+#[test]
+fn timeline_delete_and_backspace_remove_only_clips() {
+    let (handle, mut ui) = arrangement();
+    let base = handle.status().undo_depth;
+    ui.key_press(Key::ArrowRight);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        handle.snapshot().clip("c1").unwrap().1.start(),
+        Ticks::BAR.times(2)
+    );
+    ui.get_by_label("bar 3  c1");
+
+    for key in [Key::Delete, Key::Backspace] {
+        press(&mut ui, key, Modifiers::NONE);
+        assert!(handle.snapshot().tracks()[0].clips().is_empty());
+        ui.get_by_label("bar 3");
+        press(&mut ui, key, Modifiers::NONE);
+        assert_eq!(handle.snapshot().tracks().len(), 2);
+        assert_eq!(handle.status().undo_depth, base + 2);
+        press(&mut ui, Key::Z, Modifiers::CTRL);
+        ui.get_by_label("bar 3  c1");
+    }
+    press(&mut ui, Key::Z, Modifiers::CTRL | Modifiers::SHIFT);
+    ui.get_by_label("bar 3");
+    press(&mut ui, Key::Tab, Modifiers::NONE);
+    press(&mut ui, Key::Tab, Modifiers::NONE);
+    press(&mut ui, Key::Delete, Modifiers::NONE);
+    assert_eq!(handle.snapshot().tracks()[0].id(), "t2");
+    assert_eq!(handle.snapshot().tracks().len(), 1);
+}
+
+#[test]
+fn enter_shows_a_refused_add_without_moving_the_cursor() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "2", "4"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::Enter, Modifiers::NONE);
+    ui.get_by_label_contains("would overlap c1");
+    ui.get_by_label("bar 1");
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
+    assert_eq!(handle.status().undo_depth, base);
+}
