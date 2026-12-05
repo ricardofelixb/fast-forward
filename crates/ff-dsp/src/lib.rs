@@ -8,6 +8,7 @@ mod measure;
 mod mixer;
 mod ramp;
 mod render;
+mod strip;
 mod voice;
 
 use effects::Stereo;
@@ -50,7 +51,7 @@ impl Mixer {
                 seconds_per_beat,
                 rate,
                 end,
-                solo.is_some(),
+                strip::strip_gains(project, track, solo.is_some()),
             )
         };
         let tracks: Vec<_> = solo.map_or_else(
@@ -117,7 +118,7 @@ struct TrackMixer {
     events: Vec<Event>,
     next: usize,
     patch: Box<CompiledPatch>,
-    gain: f32,
+    gain: Stereo,
     last_end: Option<f64>,
     auto_end: usize,
     live: Option<LiveSchedule>,
@@ -136,7 +137,7 @@ impl TrackMixer {
         seconds_per_beat: f64,
         rate: u32,
         cutoff: Option<f64>,
-        ignore_mute: bool,
+        gain: Stereo,
     ) -> Self {
         let patch = Box::new(graph::build(patch, rate));
         let mut slots = [(0, 0); POLYPHONY];
@@ -186,19 +187,7 @@ impl TrackMixer {
             last_end,
             auto_end,
             live: None,
-            gain: Self::gain(track, ignore_mute),
-        }
-    }
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "track gain is applied to f32 samples"
-    )]
-    fn gain(track: &Track, ignore_mute: bool) -> f32 {
-        if track.muted() && !ignore_mute {
-            0.0
-        } else {
-            10.0_f32.powf(track.volume_db() as f32 / 20.0)
+            gain,
         }
     }
 
@@ -214,7 +203,8 @@ impl TrackMixer {
         if self.live.is_some() {
             return self.sample_live(frame);
         }
-        self.patch.sample(frame).map(|sample| sample * self.gain)
+        let [left, right] = self.patch.sample(frame);
+        [left * self.gain[0], right * self.gain[1]]
     }
 }
 

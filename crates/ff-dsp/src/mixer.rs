@@ -8,6 +8,7 @@ use crate::{
     effects::{Effect, QUIET, Stereo},
     frames, graph,
     ramp::Ramp,
+    strip::strip_gains,
     voice::{NoteOn, end_beat},
 };
 
@@ -15,7 +16,7 @@ use crate::{
 pub(crate) struct LiveSchedule {
     track: Arc<Track>,
     next: Cursor,
-    gain: Ramp<1>,
+    gain: Ramp<2>,
     fading: Option<Fading<Box<CompiledPatch>>>,
 }
 
@@ -135,7 +136,7 @@ pub struct LiveChange(Change);
 
 #[derive(Debug)]
 enum Change {
-    Gain(usize, f32),
+    Gain(usize, Stereo),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
     Patch(usize, Box<CompiledPatch>),
@@ -369,7 +370,7 @@ impl Mixer {
             return Some(Retired { _data: change.0 });
         };
         match change.0 {
-            Change::Gain(_, gain) => live.gain.set([f64::from(gain)], self.fade_frames),
+            Change::Gain(_, gain) => live.gain.set(gain.map(f64::from), self.fade_frames),
             Change::Block(_, block, values) => {
                 track.patch.configure(block, values, self.fade_frames);
             }
@@ -429,7 +430,7 @@ impl TrackMixer {
         self.live = Some(LiveSchedule {
             track: Arc::clone(track),
             next: track.seek(|_| false),
-            gain: Ramp::new([f64::from(self.gain)]),
+            gain: Ramp::new(self.gain.map(f64::from)),
             fading: None,
         });
     }
@@ -440,8 +441,8 @@ impl TrackMixer {
     )]
     pub(crate) fn sample_live(&mut self, frame: usize) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
-        if let Some([gain]) = live.gain.step() {
-            self.gain = gain as f32;
+        if let Some(gain) = live.gain.step() {
+            self.gain = gain.map(|value| value as f32);
         }
         let [mut l, mut r] = self.patch.sample(frame);
         if let Some(fade) = &mut live.fading
@@ -452,7 +453,7 @@ impl TrackMixer {
             l += a * gain;
             r += b * gain;
         }
-        [l * self.gain, r * self.gain]
+        [l * self.gain[0], r * self.gain[1]]
     }
 
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
@@ -499,7 +500,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
                     60.0 / after.tempo(),
                     rate,
                     Some(0.0),
-                    false,
+                    strip_gains(after, track, false),
                 );
                 mixer.init_live(track);
                 Some(Box::new(mixer))
@@ -516,7 +517,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
         };
         if track.muted() != old.muted() || track.volume_db().to_bits() != old.volume_db().to_bits()
         {
-            send(Change::Gain(index, TrackMixer::gain(track, false)));
+            send(Change::Gain(index, strip_gains(after, track, false)));
         }
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));

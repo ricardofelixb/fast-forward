@@ -30,7 +30,7 @@ tasks:
       crates/ff-dsp/tests/pan_solo.rs; the existing render expectations stay unchanged for centred, unsoloed tracks.
     verify: cargo test -p ff-dsp --test pan_solo && cargo test -p ff-dsp --test render --test clips
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Live path: Change::Gain(usize, [f32; 2]), Ramp<2> in LiveSchedule, live_changes recomputing every track's
