@@ -71,7 +71,7 @@ fn v2() -> Value {
         "loop": {"on":false,"start":0,"end":16},
         "tracks": [
             {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "clips":[
-                {"id":"c1", "start":4, "length":16, "notes":[
+                {"id":"c1", "start":4, "length":16, "loops":1, "notes":[
                     {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
                     {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
                 ]}
@@ -112,9 +112,13 @@ fn v2_rejects_bad_windows_and_checks_clip_ids_across_tracks() {
     overlap["tracks"][0]["clips"]
         .as_array_mut()
         .unwrap()
-        .insert(0, json!({"id":"c2", "start":8, "length":4, "notes":[]}));
+        .insert(
+            0,
+            json!({"id":"c2", "start":8, "length":4, "loops":1, "notes":[]}),
+        );
     let mut duplicate = base;
-    duplicate["tracks"][1]["clips"] = json!([{"id":"c1", "start":0, "length":4, "notes":[]}]);
+    duplicate["tracks"][1]["clips"] =
+        json!([{"id":"c1", "start":0, "length":4, "loops":1, "notes":[]}]);
     for (input, error) in [
         (outside, "note starts outside its clip"),
         (overlap, "clips overlap on a track"),

@@ -12,13 +12,9 @@ pub struct Clip {
     pub(super) start: Ticks,
     #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
     pub(super) length: Ticks,
-    #[serde(default = "once", deserialize_with = "deserialize_loops")]
+    #[serde(deserialize_with = "deserialize_loops")]
     pub(super) loops: u32,
     pub(super) notes: Vec<Note>,
-}
-
-fn once() -> u32 {
-    1
 }
 
 fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {

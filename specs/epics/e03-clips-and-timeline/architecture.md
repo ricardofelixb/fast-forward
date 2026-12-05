@@ -73,7 +73,7 @@ repeat is not a stored note, so `note list t1 --from 4 --to 8` over the second p
 ```
 
 - `ff state --json` is this document plus `revision`, as in v1.
-- `loops` is written from e03s04 on and read as 1 when absent.
+- Every saved clip must specify `loops`, even when it plays only once.
 - Loading accepts only `format_version` 2. Any other version fails with
   `unsupported project format version N; expected 2`.
 - Saving always writes version 2.
