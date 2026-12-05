@@ -28,7 +28,7 @@ tasks:
       process calls with message traffic allocate and free nothing after warm-up.
     verify: cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       cpal output with the pipewire feature: default host and device, stereo f32, Fixed(256) with fallback,
