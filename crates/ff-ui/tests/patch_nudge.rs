@@ -9,7 +9,7 @@ use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
 };
-use ff_core::registry;
+use ff_core::{Project, registry};
 use ff_engine::SessionHandle;
 use ff_ui::shortcut_commands;
 use patch::{execute, frame, press, session};
@@ -104,6 +104,32 @@ fn choices_integers_and_range_based_steps_follow_the_catalog() {
     ui.step();
     assert_eq!(value(&handle, 0, "detune"), json!(22.0));
     assert_eq!(handle.status().undo_depth, base + 5);
+}
+
+#[test]
+fn repeated_resonance_nudges_show_and_save_a_clean_decimal() {
+    let handle = session();
+    execute(&handle, "patch new", &["pad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
+    let mut ui = frame(&handle);
+    focus_patch(&mut ui);
+    for _ in 0..7 {
+        press(&mut ui, Key::ArrowDown);
+    }
+    assert_eq!(value(&handle, 1, "resonance"), json!(0.1));
+    for _ in 0..5 {
+        press(&mut ui, Key::ArrowRight);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pad.ffp");
+    execute(&handle, "save", &[path.to_str().unwrap()]);
+    let saved = Project::load(&path).unwrap();
+    assert_eq!(
+        saved.patch("pad").unwrap().blocks()[1].value("resonance"),
+        Some(json!(0.15))
+    );
+    ui.get_by_label("> resonance: 0.15");
 }
 
 #[test]
