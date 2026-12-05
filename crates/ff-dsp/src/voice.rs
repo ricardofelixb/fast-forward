@@ -1,90 +1,107 @@
 use ff_core::Note;
 
-use crate::SAMPLE_RATE;
+use crate::{
+    blocks::{BlockDsp, NoteFrame},
+    graph::{Node, Route},
+};
 
-const ATTACK: usize = 240;
-const DECAY: usize = 4_800;
-pub(crate) const RELEASE: usize = 7_200;
-const SUSTAIN: f32 = 0.7;
-const VOICE_GAIN: f32 = 0.251_188_64; // -12 dB
+const VOICE_GAIN: f64 = 0.251_188_64; // -12 dB
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Voice {
-    osc: Osc,
-    env: Env,
-    gain: f32,
+    states: Vec<BlockDsp>,
+    buffers: Vec<f32>,
+    active: Option<Active>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NoteOn {
+    pub(crate) start: usize,
+    end: usize,
+    midi: u8,
+    velocity: f32,
+    seed: u32,
+}
+
+#[derive(Debug)]
+struct Active {
+    note: NoteOn,
+    free: usize,
+}
+
+impl NoteOn {
+    pub(crate) fn new(note: &Note, start: usize, end: usize) -> Self {
+        // FNV-1a maps stable note IDs to deterministic, non-sequential seeds.
+        let seed = note.id().bytes().fold(2_166_136_261, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+        });
+        Self {
+            start,
+            end,
+            midi: note.pitch().midi(),
+            velocity: f32::from(note.vel()) / 127.0,
+            seed,
+        }
+    }
 }
 
 impl Voice {
-    pub(crate) fn new(note: &Note, start: usize, end: usize) -> Self {
-        let semitones = f32::from(note.pitch().midi()) - 69.0;
-        let hz = 440.0 * 2.0_f32.powf(semitones / 12.0);
+    pub(crate) fn new(nodes: &[Node]) -> Self {
         Self {
-            osc: Osc {
-                phase: 0.0,
-                step: hz / SAMPLE_RATE as f32,
-            },
-            env: Env { start, end },
-            gain: f32::from(note.vel()) / 127.0 * VOICE_GAIN,
+            states: nodes.iter().map(|node| node.template).collect(),
+            buffers: vec![0.0; nodes.len() + 1],
+            active: None,
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize) -> f32 {
-        if self.gain <= 0.0 || frame >= self.env.end.saturating_add(RELEASE) {
+    pub(crate) fn start(&mut self, note: NoteOn, release: usize, nodes: &[Node]) {
+        self.active = Some(Active {
+            note,
+            free: note.end.saturating_add(release),
+        });
+        self.buffers[0] = note.velocity;
+        for (state, node) in self.states.iter_mut().zip(nodes) {
+            *state = node.template;
+            state.seed(note.seed);
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the mix uses f32 voice samples"
+    )]
+    pub(crate) fn sample(
+        &mut self,
+        frame: usize,
+        nodes: &[Node],
+        output: &[Route],
+        fade: bool,
+    ) -> f32 {
+        let Some(active) = &self.active else {
+            return 0.0;
+        };
+        if frame >= active.free {
+            self.active = None;
             return 0.0;
         }
-        self.osc.sample() * self.env.level(frame) * self.gain
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Osc {
-    phase: f32,
-    step: f32,
-}
-
-impl Osc {
-    fn sample(&mut self) -> f32 {
-        let phase = self.phase;
-        let step = self.step;
-        // Smooth the discontinuity on each side of the phase wrap.
-        let correction = if phase < step {
-            let x = phase / step;
-            x + x - x * x - 1.0
-        } else if phase > 1.0 - step {
-            let x = (phase - 1.0) / step;
-            x * x + x + x + 1.0
-        } else {
-            0.0
+        let note = active.note;
+        let context = NoteFrame {
+            midi: note.midi,
+            velocity: note.velocity,
+            age: frame - note.start,
+            held: note.end - note.start,
         };
-        self.phase = (phase + step).fract();
-        2.0 * phase - 1.0 - correction
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Env {
-    start: usize,
-    end: usize,
-}
-
-impl Env {
-    fn level(self, frame: usize) -> f32 {
-        if frame < self.end {
-            Self::held(frame - self.start)
-        } else {
-            let remaining = 1.0 - (frame - self.end) as f32 / RELEASE as f32;
-            Self::held(self.end - self.start) * remaining
+        for (i, (state, node)) in self.states.iter_mut().zip(nodes).enumerate() {
+            let inputs = std::array::from_fn(|port| {
+                Route::sum(&node.inputs[port], &self.buffers, node.defaults[port])
+            });
+            self.buffers[i + 1] = state.sample(inputs, context);
         }
-    }
-
-    fn held(age: usize) -> f32 {
-        if age < ATTACK {
-            age as f32 / ATTACK as f32
-        } else if age < ATTACK + DECAY {
-            1.0 - (1.0 - SUSTAIN) * (age - ATTACK) as f32 / DECAY as f32
+        let gain = if fade && frame >= note.end {
+            VOICE_GAIN * (active.free - frame) as f64 / (active.free - note.end) as f64
         } else {
-            SUSTAIN
-        }
+            VOICE_GAIN
+        };
+        (Route::sum(output, &self.buffers, 0.0) * gain) as f32
     }
 }

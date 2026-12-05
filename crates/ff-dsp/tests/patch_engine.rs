@@ -28,7 +28,9 @@ fn edit(song: &mut Document, cmd: &str) {
 fn centroid(stereo: &[f32]) -> f64 {
     let n = stereo.len() / 2;
     let mono = stereo
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
         .map(|(i, frame)| {
             let window = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos();
@@ -76,7 +78,9 @@ fn cutoff_and_envelope_shapes_change_brightness() {
 
 fn pitch(stereo: &[f32]) -> f64 {
     let crossings = stereo
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|f| f64::from(f[0]))
         .collect::<Vec<_>>();
     let crossings = crossings
@@ -110,6 +114,9 @@ fn a_voice_lfo_modulates_pitch_per_note() {
         mixer.process(chunk);
     }
     assert_eq!(chunks, vibrato);
+    edit(&mut song, "note add t1 A4 3 2");
+    let repeats = render(song.project(), None);
+    assert_eq!(&repeats[..9_600], &repeats[144_000..153_600]);
 }
 
 #[test]
