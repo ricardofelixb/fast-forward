@@ -39,8 +39,9 @@ impl Editor {
         let snapshot = Arc::downgrade(track);
         if !self.snapshot.ptr_eq(&snapshot) {
             self.selected = track
-                .notes()
+                .clips()
                 .iter()
+                .flat_map(ff_core::Clip::notes)
                 .filter(|note| self.selected.contains(note.id()))
                 .map(|note| note.id().to_owned())
                 .collect();
@@ -99,6 +100,7 @@ impl Roll {
         }
         let mut edit = Ok(None);
         if let Some(track) = track {
+            let notes = track.notes();
             let font = egui::TextStyle::Monospace.resolve(ui.style());
             let grid = Rect::from_min_max(
                 rect.min + egui::vec2(font.size * 3.4, font.size + 6.0),
@@ -110,7 +112,7 @@ impl Roll {
                 .or_insert_with(|| {
                     let mut view = view::View::default();
                     view.row_height = font.size + 6.0;
-                    let pitch = view.center(track.notes(), grid.height());
+                    let pitch = view.center(&notes, grid.height());
                     Editor {
                         view,
                         cursor: (0.0, pitch),
@@ -127,11 +129,11 @@ impl Roll {
             editor.size = grid.size();
             editor.view.row_height = font.size + 6.0;
             if enabled && grid.is_positive() {
-                edit = editor.pointer(&response, grid, track);
+                edit = editor.pointer(&response, grid, track.id(), &notes);
             } else {
                 editor.drag = None;
             }
-            paint::draw(ui, grid, editor, track.notes(), status, palette);
+            paint::draw(ui, grid, editor, &notes, status, palette);
         }
         if *focused {
             outline(ui, rect, palette);

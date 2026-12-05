@@ -43,7 +43,10 @@ fn add_move_resize_change_velocity_and_delete_are_separate_undo_steps() {
 
     ui.key_press(Key::Delete);
     ui.step();
-    assert_eq!(handle.snapshot().tracks()[0].notes(), []);
+    assert_eq!(
+        handle.snapshot().tracks()[0].notes(),
+        Vec::<&ff_core::Note>::new()
+    );
     assert_eq!(handle.status().undo_depth, base + 5);
     for _ in 0..4 {
         execute(&handle, "undo", &[]);

@@ -150,6 +150,11 @@ impl Track {
         &self.clips
     }
 
+    /// Returns the number of stored notes across all clips.
+    pub fn note_count(&self) -> usize {
+        self.clips.iter().map(|clip| clip.notes().len()).sum()
+    }
+
     /// Collects the track's stored notes in song order.
     pub fn notes(&self) -> Vec<&Note> {
         self.stored_notes().collect()

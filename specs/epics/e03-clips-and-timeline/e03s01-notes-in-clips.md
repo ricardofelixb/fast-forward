@@ -179,7 +179,7 @@ ff=target/debug/ff
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 song="$tmp/clips.ffp"
-"$ff" new "$song"
+"$ff" project new "$song"
 "$ff" -p "$song" track add lead
 "$ff" -p "$song" note add t1 C4 17 1
 "$ff" -p "$song" note add t1 E4 18.5 1

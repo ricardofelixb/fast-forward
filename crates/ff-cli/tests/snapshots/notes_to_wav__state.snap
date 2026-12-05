@@ -11,6 +11,6 @@ success: true
 exit_code: 0
 ----- stdout -----
 song at 100 BPM
-t1  lead  3 notes
+t1  lead  1 clips  3 notes
 
 ----- stderr -----

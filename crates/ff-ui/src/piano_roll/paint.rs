@@ -14,7 +14,7 @@ pub(super) fn draw(
     ui: &Ui,
     grid: Rect,
     editor: &Editor,
-    notes: &[Note],
+    notes: &[&Note],
     status: &Status,
     palette: &Palette,
 ) {

@@ -94,6 +94,22 @@ impl Drop for Live {
     }
 }
 
+fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
+    let mut batch = ff(root, "client", &["batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = batch.stdin.take().expect("child stdin was piped");
+    for beat in 1..=10 {
+        writeln!(
+            input,
+            r#"{{"cmd":"note add","args":{{"track":"t1","pitch":"E4","start":{beat},"length":1}}}}"#
+        )?;
+    }
+    drop(input);
+    batch.wait_with_output()
+}
+
 #[test]
 fn history_and_caller_paths_work_while_serving() {
     let tmp = dirs();
@@ -115,34 +131,32 @@ fn history_and_caller_paths_work_while_serving() {
     let note = json_ok(run(root, &["note", "add", "t1", "C4", "0", "1", "--json"]));
     let state = || json_ok(run(root, &["state", "--json"]));
     let status = || json_ok(run(root, &["status", "--json"]));
-    assert_eq!(state()["tracks"][0]["notes"][0]["id"], note["note"]);
+    assert_eq!(
+        state()["tracks"][0]["clips"][0]["notes"][0]["id"],
+        note["note"]
+    );
     ok(run(root, &["undo"]));
-    assert_eq!(state()["tracks"][0]["notes"], serde_json::json!([]));
+    assert_eq!(state()["tracks"][0]["clips"], serde_json::json!([]));
     ok(run(root, &["redo"]));
-    assert_eq!(state()["tracks"][0]["notes"][0]["id"], note["note"]);
+    assert_eq!(
+        state()["tracks"][0]["clips"][0]["notes"][0]["id"],
+        note["note"]
+    );
     ok(run(root, &["undo"]));
     ok(run(root, &["undo"]));
     fails(run(root, &["undo"]), "nothing to undo");
     ok(run(root, &["redo"]));
     ok(run(root, &["redo"]));
-    let mut batch = ff(root, "client", &["batch", "--json"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = batch.stdin.take().unwrap();
-    for beat in 1..=10 {
-        writeln!(
-            input,
-            r#"{{"cmd":"note add","args":{{"track":"t1","pitch":"E4","start":{beat},"length":1}}}}"#
-        )
-        .unwrap();
-    }
-    drop(input);
-    assert_eq!(json_ok(batch.wait_with_output().unwrap())["applied"], 10);
-    assert_eq!(state()["tracks"][0]["notes"].as_array().unwrap().len(), 11);
+    assert_eq!(json_ok(apply_note_batch(root).unwrap())["applied"], 10);
+    let note_count = || {
+        state()["tracks"][0]["clips"][0]["notes"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(note_count(), 11);
     ok(run(root, &["undo"]));
-    assert_eq!(state()["tracks"][0]["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(note_count(), 1);
     assert_eq!(status()["dirty"], true);
     fails(run(root, &["quit"]), "--force");
     fails(run(root, &["open", "song.ffp"]), "--discard");
@@ -164,7 +178,7 @@ fn history_and_caller_paths_work_while_serving() {
     let state_text = ok(run(root, &["state"]));
     assert_eq!(
         state_text,
-        b"Untitled at 120 BPM\nt1  lead        1 notes\nt2  percussion  0 notes\n"
+        b"Untitled at 120 BPM\nt1  lead        1 clips  1 notes\nt2  percussion  0 clips  0 notes\n"
     );
     assert_eq!(ok(run(root, &["-p", "song.ffp", "state"])), state_text);
     for args in [

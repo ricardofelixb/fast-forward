@@ -187,7 +187,8 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
             [
                 track.id().to_owned(),
                 track.name().to_owned(),
-                format!("{} notes", track.notes().len()),
+                format!("{} clips", track.clips().len()),
+                format!("{} notes", track.note_count()),
             ]
         }),
     )
@@ -252,6 +253,7 @@ fn tracks(data: Value) -> Result<()> {
         name: String,
         volume_db: f64,
         muted: bool,
+        clips: usize,
         notes: usize,
     }
     let tracks: Vec<TrackRow> = serde_json::from_value(data)?;
@@ -262,6 +264,7 @@ fn tracks(data: Value) -> Result<()> {
                 track.id,
                 track.name,
                 format!("{:.1} dB", track.volume_db),
+                format!("{} clips", track.clips),
                 format!(
                     "{} notes{}",
                     track.notes,

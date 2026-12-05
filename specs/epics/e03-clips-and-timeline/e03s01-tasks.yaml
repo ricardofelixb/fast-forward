@@ -41,7 +41,7 @@ tasks:
       reviewed and committed.
     verify: cargo test -p ff-cli --test notes_to_wav --test live_session --test commands && cargo test -p ff-ui
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       README.md state example shows clips; run the spec's verification script. The whole gate passes.

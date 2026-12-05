@@ -119,7 +119,7 @@ impl View {
     }
 
     /// Find the last-drawn note at a point and its resize zone.
-    pub fn hit(self, pos: Pos2, notes: &[Note]) -> Option<Hit> {
+    pub fn hit(self, pos: Pos2, notes: &[&Note]) -> Option<Hit> {
         notes.iter().enumerate().rev().find_map(|(index, note)| {
             let rect = self.note_rect(note);
             (rect.contains(pos) && pos.y < rect.max.y).then_some(Hit {
@@ -143,7 +143,7 @@ impl View {
     }
 
     /// Centre the pitch range in the viewport, returning its middle pitch.
-    pub fn center(&mut self, notes: &[Note], height: f32) -> u8 {
+    pub fn center(&mut self, notes: &[&Note], height: f32) -> u8 {
         let center = notes
             .iter()
             .map(|note| note.pitch().midi())

@@ -1,0 +1,16 @@
+---
+source: crates/ff-cli/tests/notes_to_wav.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - track
+    - list
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  lead  0.0 dB  1 clips  3 notes
+
+----- stderr -----
