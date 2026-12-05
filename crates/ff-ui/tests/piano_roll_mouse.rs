@@ -113,7 +113,7 @@ fn edge_drag_resizes_and_box_drag_selects_only_enclosed_notes() {
 }
 
 #[test]
-fn double_click_adds_and_right_click_removes() {
+fn double_click_adds_in_the_clicked_cell_and_right_click_removes() {
     let handle = session();
     execute(
         &handle,
@@ -123,7 +123,8 @@ fn double_click_adds_and_right_click_removes() {
     let mut ui = frame(&handle);
     let base = handle.status().undo_depth;
     let first = notes_painted(&ui).next().unwrap();
-    let pos = first.left_center() + vec2(2.0 * first.width(), first.height());
+    // Beat 2.1875 is in the right half of the cell that starts at beat 2.
+    let pos = first.left_center() + vec2(2.375 * first.width(), first.height());
     point(&mut ui, pos);
     for _ in 0..2 {
         button(&mut ui, pos, PointerButton::Primary, true);
@@ -134,10 +135,8 @@ fn double_click_adds_and_right_click_removes() {
     assert_eq!(second.pitch().midi(), 59);
     assert!((second.start().beats() - 2.0).abs() < f64::EPSILON);
     assert_eq!(handle.status().undo_depth, base + 1);
-    let inside = pos + vec2(4.0, 0.0);
-    point(&mut ui, inside);
-    button(&mut ui, inside, PointerButton::Secondary, true);
-    button(&mut ui, inside, PointerButton::Secondary, false);
+    button(&mut ui, pos, PointerButton::Secondary, true);
+    button(&mut ui, pos, PointerButton::Secondary, false);
     assert_eq!(handle.snapshot().tracks()[0].notes().len(), 1);
     assert_eq!(handle.status().undo_depth, base + 2);
 }
