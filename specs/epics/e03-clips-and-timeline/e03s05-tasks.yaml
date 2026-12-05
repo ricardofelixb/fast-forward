@@ -27,4 +27,4 @@ tasks:
       README.md recording section says where a take's notes go. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
