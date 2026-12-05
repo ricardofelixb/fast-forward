@@ -8,6 +8,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Role, pos2, vec2};
 use egui_kittest::kittest::{By, Queryable};
 use patch::{execute, frame, press, session};
 
+const HINT: &str = "Enter choose  Space hear  Esc close";
+
 #[test]
 fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     let handle = session();
@@ -18,7 +20,7 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     ui.get_by_label("Instrument  t1 lead");
-    ui.get_by_label("Enter choose  Esc close");
+    ui.get_by_label(HINT);
 
     let mut previous_y = 0.0;
     for label in [
@@ -49,10 +51,55 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
 
     assert_eq!(handle.snapshot().tracks()[0].patch(), "warm-pad");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
     ui.get_by_label("Applied track patch.");
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+}
+
+#[test]
+fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight() {
+    let handle = session();
+    for start in ["0", "8", "16"] {
+        execute(&handle, "clip add", &["t1", start, "4"]);
+    }
+    for (pitch, start) in [("C1", "16"), ("C1", "10"), ("E2", "9"), ("C2", "9")] {
+        execute(&handle, "note add", &["t1", pitch, start, "1"]);
+    }
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    for key in [Key::Space, Key::Space] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label("Applied stop.");
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::ArrowUp); // Already at the first row.
+    ui.get_by_label("Applied stop.");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing warm-pad at C2.");
+    assert!(ui.query_by_label("Command output").is_none());
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Applied track patch.");
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing warm-pad at C2.");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    assert!(ui.query_by_label("Command output").is_none());
+}
+
+#[test]
+fn browsing_an_empty_track_uses_c4() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing warm-pad at C4.");
+    assert!(ff_ui::shortcut_commands().any(|name| name == "patch audition"));
 }
 
 #[test]
@@ -64,7 +111,7 @@ fn closing_or_choosing_the_current_patch_does_not_edit_the_project() {
         press(&mut ui, Key::B);
         ui.get_by_label("> * init      factory");
         press(&mut ui, key);
-        assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+        assert!(ui.query_by_label(HINT).is_none());
         assert_eq!(handle.status().revision, before.revision, "{key:?}");
         assert_eq!(handle.status().undo_depth, before.undo_depth, "{key:?}");
     }
@@ -75,22 +122,25 @@ fn navigation_clamps_and_repeats_without_wrapping() {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
-    for (key, label) in [
-        (Key::ArrowUp, "> * init      factory"),
-        (Key::J, ">   warm-pad  factory"),
-        (Key::K, "> * init      factory"),
-        (Key::End, ">   keys      factory"),
-        (Key::ArrowDown, ">   keys      factory"),
-        (Key::Home, "> * init      factory"),
+    for (key, label, patch) in [
+        (Key::ArrowUp, "> * init      factory", None),
+        (Key::J, ">   warm-pad  factory", Some("warm-pad")),
+        (Key::K, "> * init      factory", Some("init")),
+        (Key::End, ">   keys      factory", Some("keys")),
+        (Key::ArrowDown, ">   keys      factory", Some("keys")),
+        (Key::Home, "> * init      factory", Some("init")),
     ] {
         press(&mut ui, key);
         ui.get_by_label(label);
+        if let Some(patch) = patch {
+            ui.get_by_label(&format!("Playing {patch} at C4."));
+        }
     }
-    for (key, label) in [
-        (Key::ArrowDown, ">   sub-bass  factory"),
-        (Key::ArrowUp, "> * init      factory"),
-        (Key::J, ">   sub-bass  factory"),
-        (Key::K, "> * init      factory"),
+    for (key, label, patch) in [
+        (Key::ArrowDown, ">   sub-bass  factory", "sub-bass"),
+        (Key::ArrowUp, "> * init      factory", "init"),
+        (Key::J, ">   sub-bass  factory", "sub-bass"),
+        (Key::K, "> * init      factory", "init"),
     ] {
         // Two key-down events without a release model a held key and its repeat.
         ui.key_down(key);
@@ -98,6 +148,7 @@ fn navigation_clamps_and_repeats_without_wrapping() {
         ui.key_down(key);
         ui.step();
         ui.get_by_label(label);
+        ui.get_by_label(&format!("Playing {patch} at C4."));
         ui.key_up(key);
         ui.step();
     }
@@ -113,7 +164,7 @@ fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
     ui.get_by_label("    warm-pad  factory").click();
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "warm-pad");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
     ui.get_by_label("warm-pad (factory)");
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.step();
@@ -145,7 +196,7 @@ fn removing_the_pickers_track_closes_it_even_when_another_track_remains() {
     execute(&handle.clone(), "track remove", &["t1"]);
     ui.step();
     ui.get_by_label("Track t1 is gone.");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
 }
 
 #[test]
@@ -155,7 +206,7 @@ fn opening_without_a_track_explains_what_to_do() {
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     ui.get_by_label("Add a track first (A).");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
 }
 
 #[test]
@@ -213,7 +264,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     ]);
     ui.step();
     ui.get(By::new().role(Role::TextInput).value("b"));
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
     ui.key_up(Key::B);
     press(&mut ui, Key::Escape);
 
@@ -226,20 +277,21 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
     ui.get_by_label("Assign highlighted instrument");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    ui.get_by_label("Hear the highlighted patch");
+    assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
     press(&mut ui, Key::Q);
     press(&mut ui, Key::B);
     ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
     for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::B] {
         press(&mut ui, key);
     }
     ui.get_by_label_contains("y copies it to init-1");
-    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    assert!(ui.query_by_label(HINT).is_none());
 }
 
 #[test]
@@ -295,7 +347,7 @@ fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
         ui.step();
         let heading = ui.get_by_label_contains("Instrument  t1").rect();
         let row = ui.get_by_label(label).rect();
-        let hint = ui.get_by_label("Enter choose  Esc close").rect();
+        let hint = ui.get_by_label(HINT).rect();
         assert!(
             heading.min.y >= 0.0 && hint.max.y <= 250.0,
             "{heading:?} {hint:?}"

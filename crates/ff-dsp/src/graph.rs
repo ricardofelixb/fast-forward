@@ -318,6 +318,10 @@ impl CompiledPatch {
         stereo_sum(&self.wet_output, &self.stereo, dry)
     }
 
+    pub(crate) fn voices_free(&self, frame: usize) -> bool {
+        self.voices.iter().all(|voice| voice.free_at(frame))
+    }
+
     pub(crate) fn pending(&self) -> bool {
         self.effects
             .iter()

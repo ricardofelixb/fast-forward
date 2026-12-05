@@ -101,8 +101,9 @@ and `batch` are not available at the prompt.
 
 Press B from any panel to browse patches for the armed track. The picker starts on the current patch (`*`)
 and lists factory patches before project patches. Move the highlight with Up / K or Down / J, or jump to
-the first or last patch with Home or End. Press Enter or click a row to assign it. Esc or B closes the
-picker without changing the patch. Ctrl+Z undoes a choice.
+the first or last patch with Home or End. Moving the highlight plays a note on that patch; press Space to
+hear it again. Press Enter or click a row to assign it. Esc or B closes the picker without changing the
+patch. Ctrl+Z undoes a choice.
 
 ## Edit a live project
 

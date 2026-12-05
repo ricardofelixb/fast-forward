@@ -369,8 +369,12 @@ impl App {
             self.answer_factory_edit(ctx);
             return;
         }
-        if let Some(picker) = &mut self.patch_picker {
-            if let Some(decision) = picker.input(ctx, project) {
+        if self.patch_picker.is_some() {
+            while let Some(decision) = self
+                .patch_picker
+                .as_mut()
+                .and_then(|picker| picker.input(ctx, project))
+            {
                 self.picker_decision(decision);
             }
             return;
@@ -491,6 +495,14 @@ impl App {
                     self.patch_picker = None;
                 }
             }
+            patch_picker::Decision::Audition {
+                patch,
+                pitch,
+                track,
+            } => self.command(
+                patch_picker::AUDITION,
+                &[&patch, "--pitch", &pitch.to_string(), "--track", &track],
+            ),
         }
     }
 
@@ -583,6 +595,10 @@ impl App {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
         };
+        let audition_pitch = match &request {
+            Request::Command(Command::PatchAudition { pitch, .. }) => Some(pitch.midi()),
+            _ => None,
+        };
         match self.handle.execute(request).result {
             Ok(value) => {
                 self.error = false;
@@ -596,6 +612,10 @@ impl App {
                     && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
                 {
                     self.message = format!("Tempo set to {tempo} BPM.");
+                } else if let Some(pitch) = audition_pitch
+                    && let Some(patch) = value.get("patch").and_then(Value::as_str)
+                {
+                    self.message = format!("Playing {patch} at {}.", piano_roll::pitch_name(pitch));
                 } else if let Some(command) = value.get("command").and_then(Value::as_str) {
                     self.message = format!("Applied {command}.");
                 } else if let Some(project) = value.get("project").and_then(Value::as_str) {

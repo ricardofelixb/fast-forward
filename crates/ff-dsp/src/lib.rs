@@ -15,8 +15,9 @@ use ff_core::{Cursor, Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use measure::{Measurement, measure};
+use mixer::AuditionSlot;
 use mixer::LiveSchedule;
-pub use mixer::{LiveChange, Retired, live_changes};
+pub use mixer::{Audition, LiveChange, Retired, live_changes};
 pub use render::{Render, render};
 use voice::NoteOn;
 
@@ -27,6 +28,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 #[derive(Debug)]
 pub struct Mixer {
     tracks: Vec<Option<Box<TrackMixer>>>,
+    audition: AuditionSlot,
     fade_frames: usize,
     frame: usize,
     last_end: Option<f64>,
@@ -78,6 +80,7 @@ impl Mixer {
             .unwrap_or(0);
         Self {
             tracks,
+            audition: AuditionSlot::default(),
             fade_frames: frames(0.01, rate).max(1),
             frame: 0,
             last_end,
@@ -95,7 +98,7 @@ impl Mixer {
     }
 
     fn next_frame(&mut self) -> Stereo {
-        let frame = self
+        let mut frame = self
             .tracks
             .iter_mut()
             .flatten()
@@ -103,6 +106,7 @@ impl Mixer {
                 let [a, b] = track.sample(self.frame);
                 [l + a, r + b]
             });
+        self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
         frame
     }

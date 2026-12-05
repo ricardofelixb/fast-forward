@@ -26,6 +26,7 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - Separate `ff -p` invocations don't share undo history.
 - Use `ff midi list` to check keyboard connections and `ff midi rescan` after plugging one in. `ff track arm t1` selects the keyboard's track; the first track is armed by default.
 - Use `ff click on` for the metronome, `ff record` to start a take, and `ff stop` to commit and stop. `ff record` again commits and keeps playing. Each nonempty take or loop pass is one undo step. The click is live only.
+- Use `ff patch audition <patch>` in a live session to hear a patch without assigning it. It is not an edit.
 - Use `ff serve --no-audio --no-midi` for sessions that must not open devices.
 
 ### Measuring changes
