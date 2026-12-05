@@ -1,6 +1,8 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
+use crate::patch_panel;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Action {
     Run(&'static str, &'static [&'static str]),
@@ -18,6 +20,47 @@ pub(crate) enum Action {
 }
 
 struct Binding(&'static [Key], Modifiers, &'static str, Action);
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PatchAction {
+    Row,
+    Step(bool),
+    Exact,
+}
+
+// The first key moves toward the start, the second toward the end.
+struct PatchBinding(Key, Key, Modifiers, PatchAction, &'static str);
+
+const PATCH_KEYS: &[PatchBinding] = &[
+    PatchBinding(
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Modifiers::NONE,
+        PatchAction::Row,
+        "Up/Down        Select parameter",
+    ),
+    PatchBinding(
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Modifiers::NONE,
+        PatchAction::Step(false),
+        "Left/Right     Nudge value",
+    ),
+    PatchBinding(
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Modifiers::SHIFT,
+        PatchAction::Step(true),
+        "Shift+Left/Right  Nudge by a large step",
+    ),
+    PatchBinding(
+        Key::Enter,
+        Key::Enter,
+        Modifiers::NONE,
+        PatchAction::Exact,
+        "Enter          Type an exact value",
+    ),
+];
 
 const CTRL_SHIFT: Modifiers = Modifiers {
     shift: true,
@@ -162,13 +205,59 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Help | Action::PatchPanel | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
+        .chain(patch_panel::COMMANDS.iter().copied())
 }
 
 pub(crate) fn help() -> String {
     const ROLL: &str = "\n\nTab            Focus next visible panel\n\nPiano roll\nArrows         Move cell cursor\nPage Up/Down   Move cursor an octave\nEnter          Add or select note\nShift+Arrows   Move selected notes\nAlt+Left/Right Shorten / lengthen notes\n, / .          Lower / raise velocity by 10\nDelete / Backspace  Remove selected notes\nCtrl+A / Esc   Select all / clear or cancel drag\n[ / ]          Finer / coarser grid\nCtrl+= / -     Zoom time\nP              Seek to cursor\nShift+L        Set loop from selection";
     let mut text = KEYS.iter().map(|b| b.2).collect::<Vec<_>>().join("\n");
     text.push_str(ROLL);
+    text.push_str("\n\nPatch panel");
+    for binding in PATCH_KEYS {
+        text.push('\n');
+        text.push_str(binding.4);
+    }
+    text.push_str("\nY / Esc        Copy factory patch and edit / cancel");
     text
+}
+
+pub(crate) fn patch_pressed(ctx: &Context) -> Option<(PatchAction, i8)> {
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        PATCH_KEYS.iter().find_map(|binding| {
+            if !modifiers.matches_exact(binding.2) {
+                return None;
+            }
+            if *key == binding.0 {
+                Some((binding.3, -1))
+            } else if *key == binding.1 {
+                Some((binding.3, 1))
+            } else {
+                None
+            }
+        })
+    })
+}
+
+pub(crate) fn patch_answer(ctx: &Context) -> Option<bool> {
+    take_shortcut(ctx, |event| match event {
+        Event::Key {
+            key: key @ (Key::Y | Key::Escape),
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } if modifiers.matches_exact(Modifiers::NONE) => Some(*key == Key::Y),
+        _ => None,
+    })
 }
 
 pub(crate) fn pressed(ctx: &Context) -> Option<Action> {

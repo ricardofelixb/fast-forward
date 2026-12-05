@@ -20,7 +20,7 @@ tasks:
       nudge and factory acceptance line, counting undo steps.
     verify: cargo test -p ff-ui --test patch_nudge
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Check by hand as the spec describes (a pad getting darker while it plays, the look in two themes), add the
