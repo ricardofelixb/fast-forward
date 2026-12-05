@@ -549,6 +549,12 @@ impl App {
                 }
             }
             Some(Action::Quit) => self.quit(false),
+            Some(Action::Escape) if self.focus == Focus::Roll => {
+                if !self.roll.cancel_drag() {
+                    self.drawer_open = false;
+                    self.focus = Focus::Timeline;
+                }
+            }
             Some(Action::Escape) | None => {}
         }
     }
@@ -562,10 +568,8 @@ impl App {
                     let result = self
                         .timeline
                         .key(shortcut, fresh.tracks(), armed.as_deref());
-                    let focus_roll =
-                        matches!(result, Ok(Some(timeline::TimelineAction::FocusRoll)));
                     self.apply_timeline(result);
-                    if focus_roll {
+                    if self.focus == Focus::Roll {
                         self.roll_keys(ctx, armed.as_deref());
                         break;
                     }
@@ -723,6 +727,7 @@ impl App {
                 if self.execute(command.into()).is_some() {
                     match after {
                         AfterCommand::Stay => {}
+                        AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
                         }

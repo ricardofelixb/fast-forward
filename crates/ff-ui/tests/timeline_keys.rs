@@ -68,6 +68,7 @@ fn enter_on_an_empty_bar_adds_a_clip_and_immediately_focuses_its_roll() {
 fn escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement() {
     let (handle, mut ui) = arrangement();
     execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
     execute(&handle, "note add", &["t1", "E4", "4", "1", "--vel", "127"]);
     press(&mut ui, Key::ArrowRight, Modifiers::NONE);
     press(&mut ui, Key::Enter, Modifiers::NONE);
@@ -145,7 +146,6 @@ fn timeline_delete_and_backspace_remove_only_clips() {
     }
     press(&mut ui, Key::Z, Modifiers::CTRL | Modifiers::SHIFT);
     ui.get_by_label("bar 3");
-    press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Delete, Modifiers::NONE);
     assert_eq!(handle.snapshot().tracks()[0].id(), "t2");
