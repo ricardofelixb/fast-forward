@@ -3,7 +3,7 @@
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project};
-use ff_engine::live::{LiveEngine, TransportCommand};
+use ff_engine::live::LiveEngine;
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
@@ -11,8 +11,15 @@ fn edit(document: &mut Document, name: &str, args: &[&str]) {
         .expect("valid test edit");
 }
 
+fn process(engine: &mut LiveEngine, out: &mut [f32]) {
+    let count = measure(|| engine.process(out));
+    assert_eq!(count.count_total, 0, "allocation in callback");
+    // With no allocations, a free can only decrease the net count.
+    assert_eq!(count.count_current, 0, "free in callback");
+}
+
 #[test]
-fn callback_neither_allocates_nor_frees_with_edit_traffic() {
+fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
     let mut document = Document::new(Project::new("realtime"));
     edit(&mut document, "track add", &["lead"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "8"]);
@@ -31,9 +38,31 @@ fn callback_neither_allocates_nor_frees_with_edit_traffic() {
     let mut midi = input.midi_router();
     let mut out = [0.0; 128];
     input.click(true);
-    input.transport(TransportCommand::Play);
-    engine.process(&mut out);
-    let _warmup = measure(|| engine.process(&mut out));
+    assert!(input.record());
+    // At 120 BPM and 48 kHz, four beats are 1,500 blocks of 64 frames.
+    // Offset the blocks by 32 frames so each wrap starts a preview mid-callback.
+    process(&mut engine, &mut out[..64]);
+    let mut take = Document::new(base.clone());
+    for (pitch, publish) in [(67, true), (72, false)] {
+        midi.handle(&[0x90, pitch, 90]);
+        for _ in 0..1_500 {
+            process(&mut engine, &mut out);
+        }
+        midi.handle(&[0x80, pitch, 0]);
+        if publish {
+            // The next counted callback hands the sounding preview to the schedule.
+            assert!(input.commit_recording(&mut take).unwrap());
+        } else {
+            // Without the armed track the commit fails and queues a preview discard.
+            let mut missing_track = Document::new(Project::new("missing track"));
+            let error = input.commit_recording(&mut missing_track).unwrap_err();
+            assert_eq!(error.code(), "unknown_track");
+        }
+    }
+    assert!(input.record());
+    process(&mut engine, &mut out); // Applies the discard and ends the take.
+    assert!(!input.commit_recording(&mut take).unwrap());
+
     for i in 0..10_000 {
         if i % 16 == 0 {
             let project = [&base, &value, &patch, &layout][i / 16 % 4];
@@ -44,10 +73,7 @@ fn callback_neither_allocates_nor_frees_with_edit_traffic() {
         } else {
             midi.handle(&[0x80, 67, 0]);
         }
-        let count = measure(|| engine.process(&mut out));
-        assert_eq!(count.count_total, 0, "allocation in callback {i}");
-        // With no allocations, a free can only decrease the net count.
-        assert_eq!(count.count_current, 0, "free in callback {i}");
+        process(&mut engine, &mut out);
         input.reclaim();
     }
 }
