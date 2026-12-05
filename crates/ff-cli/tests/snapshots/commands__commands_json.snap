@@ -48,6 +48,60 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff measure --track t1",
+      "group": "",
+      "kind": "query",
+      "name": "measure",
+      "params": [
+        {
+          "default": null,
+          "help": "Measure one track even if muted; defaults to the mix",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "First beat to keep; defaults to zero",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; defaults to the last note end",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Override the automatic release tail",
+          "max": null,
+          "min": 0.0,
+          "name": "tail",
+          "required": false,
+          "type": "float",
+          "unit": "seconds",
+          "values": null
+        }
+      ],
+      "summary": "Measure levels and brightness",
+      "undoable": false
+    },
+    {
       "example": "ff render out.wav",
       "group": "",
       "kind": "session",

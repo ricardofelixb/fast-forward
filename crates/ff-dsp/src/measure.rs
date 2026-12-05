@@ -4,6 +4,8 @@ use ebur128::{EbuR128, Mode};
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex64};
 use serde::Serialize;
 
+use crate::Render;
+
 const WINDOW: usize = 4096;
 
 /// Levels and brightness of interleaved stereo audio.
@@ -41,6 +43,18 @@ pub fn measure(samples: &[f32], rate: u32) -> Measurement {
         meter.push(&window[..paired]);
     }
     meter.finish()
+}
+
+pub(super) fn render(render: &mut Render, rate: u32) -> Measurement {
+    let mut meter = Meter::new(rate);
+    let mut buffer = vec![0.0; WINDOW * 2];
+    loop {
+        let frames = render.read(&mut buffer);
+        if frames == 0 {
+            return meter.finish();
+        }
+        meter.push(&buffer[..frames * 2]);
+    }
 }
 
 struct Meter {
@@ -132,9 +146,7 @@ impl Spectrum {
     fn new() -> Self {
         let fft = RealFftPlanner::new().plan_fft_forward(WINDOW);
         Self {
-            hann: (0..WINDOW)
-                .map(|i| hann(i, WINDOW))
-                .collect(),
+            hann: (0..WINDOW).map(|i| hann(i, WINDOW)).collect(),
             input: fft.make_input_vec(),
             output: fft.make_output_vec(),
             scratch: fft.make_scratch_vec(),

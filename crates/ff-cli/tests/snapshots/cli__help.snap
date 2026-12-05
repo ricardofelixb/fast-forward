@@ -17,6 +17,7 @@ Commands:
   state     Show the project
   commands  List commands and their parameters
   batch     Apply edits from JSON lines on stdin as one step
+  measure   Measure levels and brightness
   render    Render a stereo WAV
   block     block commands
   cable     cable commands

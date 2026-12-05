@@ -191,6 +191,35 @@ const VELOCITY_TYPE: ParamType = Integer {
     max: *VELOCITY.end() as i64,
 };
 
+const AUDIO_FROM: ParamSpec = param(
+    "from",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "First beat to keep; defaults to zero",
+);
+const AUDIO_TO: ParamSpec = param(
+    "to",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "End beat before the tail; defaults to the last note end",
+);
+const AUDIO_TAIL: ParamSpec = param(
+    "tail",
+    Float {
+        min: 0.0,
+        max: None,
+        unit: "seconds",
+    },
+    false,
+    None,
+    Flag("SECONDS"),
+    "Override the automatic release tail",
+);
+
 const PATCH: ParamSpec = text("patch", "Patch name");
 const PATCH_NAME: ParamSpec = text("name", "Patch name");
 const SOURCE: ParamSpec = text("from", "Source endpoint as block.port");
@@ -293,11 +322,17 @@ commands! {
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
+    Measure {
+        track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Measure one track even if muted; defaults to the mix"),
+        from: Option<Ticks> => AUDIO_FROM,
+        to: Option<Ticks> => AUDIO_TO,
+        tail: Option<f64> => AUDIO_TAIL,
+    } => "measure", Query, "Measure levels and brightness", "ff measure --track t1";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
-        from: Option<Ticks> => param("from", Beats, false, None, Flag("B"), "First beat to keep; defaults to zero"),
-        to: Option<Ticks> => param("to", Beats, false, None, Flag("B"), "End beat before the tail; defaults to the last note end"),
-        tail: Option<f64> => param("tail", Float { min: 0.0, max: None, unit: "seconds" }, false, None, Flag("SECONDS"), "Override the automatic release tail"),
+        from: Option<Ticks> => AUDIO_FROM,
+        to: Option<Ticks> => AUDIO_TO,
+        tail: Option<f64> => AUDIO_TAIL,
         rate: String => param("rate", ParamType::OneOf { values: &["44100", "48000", "96000"] }, false, Some("48000"), Flag("HZ"), "Sample rate in Hz"),
         bits: String => param("bits", ParamType::OneOf { values: &["16", "24", "32f"] }, false, Some("32f"), Flag("BITS"), "WAV sample encoding"),
     } => "render", Session, "Render a stereo WAV", "ff render out.wav";
@@ -439,7 +474,8 @@ impl Command {
                 .arg_error("end must be after start, and start must not be negative")),
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
-            | Self::Render { from, to, .. } => check_range(*from, *to),
+            | Self::Render { from, to, .. }
+            | Self::Measure { from, to, .. } => check_range(*from, *to),
             Self::TrackAdd { .. }
             | Self::TrackPatch { .. }
             | Self::PatchNew { .. }

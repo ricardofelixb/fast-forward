@@ -12,6 +12,7 @@ blocks   List voice and track blocks and their parameters
 state   Show the project
 commands   List commands and their parameters
 batch   Apply edits from JSON lines on stdin as one step
+measure [--track T] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables

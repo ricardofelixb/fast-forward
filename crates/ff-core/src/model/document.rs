@@ -351,6 +351,7 @@ impl Project {
             | Command::Commands
             | Command::ProjectNew { .. }
             | Command::Render { .. }
+            | Command::Measure { .. }
             | Command::Batch => {
                 return Err(CommandError::new(
                     "not_an_edit",

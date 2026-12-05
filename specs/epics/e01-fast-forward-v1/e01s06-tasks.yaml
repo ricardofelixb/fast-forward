@@ -28,7 +28,7 @@ tasks:
       crates/ff-cli/tests/measure.rs cover the cutoff, volume, mute, empty-project and registry acceptance lines.
     verify: cargo test -p ff-cli --test measure
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
