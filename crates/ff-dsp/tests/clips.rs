@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{SAMPLE_RATE, render, render::Render};
+use ff_dsp::{Render, SAMPLE_RATE, render};
 use serde_json::json;
 
 const PASS_SAMPLES: usize = 96_000 * 2;
