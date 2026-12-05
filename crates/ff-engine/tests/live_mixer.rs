@@ -34,7 +34,8 @@ fn check_fade(audio: &[f32], reference: &[f32], start: [f32; 2], target: [f32; 2
     // Comparing each sample against the unchanged voice and the expected ramp
     // also catches a gain step at the edit boundary or a voice restart.
     for (i, (actual, source)) in (1_u16..).zip(audio.as_chunks::<2>().0.iter().zip(reference)) {
-        let fraction = f32::from(i.min(FADE)) / f32::from(FADE);
+        let step = i.saturating_sub(48); // 1 ms of live master lookahead.
+        let fraction = f32::from(step.min(FADE)) / f32::from(FADE);
         for channel in 0..2 {
             let gain = start[channel] + (target[channel] - start[channel]) * fraction;
             let expected = source[channel] * gain;

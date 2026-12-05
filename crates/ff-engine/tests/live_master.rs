@@ -54,12 +54,23 @@ fn master_volume_fades_over_ten_ms_after_the_lookahead() {
 #[test]
 fn bypass_releases_gradually_during_limiting() {
     let mut doc = steady_note("127", "6");
+    for pitch in ["E4", "G4"] {
+        edit(
+            &mut doc,
+            "note add",
+            &["t1", pitch, "0", "8", "--vel", "127"],
+        );
+    }
     let (mut engine, mut input) = LiveEngine::new(doc.project(), RATE);
     input.transport(TransportCommand::Play);
     let limited = f64::from(run(&mut engine, 240)[478]);
-    let raw = 10.0_f64.powf(6.0 / 20.0);
-    assert!((limited - 10.0_f64.powf(-1.0 / 20.0)).abs() < 1e-6);
+    let ceiling = 10.0_f64.powf(-1.0 / 20.0);
+    assert!((limited - ceiling).abs() < 1e-6);
     edit(&mut doc, "master limiter", &["off"]);
+    let (mut control, mut control_input) = LiveEngine::new(doc.project(), RATE);
+    control_input.transport(TransportCommand::Play);
+    let raw = f64::from(run(&mut control, 240)[478]);
+    assert!(raw > 1.0);
     input.update(doc.project());
     let audio = run(&mut engine, 24_000);
     for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {

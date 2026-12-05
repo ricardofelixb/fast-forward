@@ -102,6 +102,9 @@ fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
             2_400 => Some(("note add", &["t1", "E4", "3", "0.5"][..])),
             3_200 => Some(("track pan", &["t1", "-0.3"][..])),
             3_400 => Some(("track solo", &["t2"][..])),
+            3_600 => Some(("master volume", &["-12"][..])),
+            3_700 => Some(("master limiter", &["off"][..])),
+            3_800 => Some(("master limiter", &["on"][..])),
             _ => None,
         };
         if let Some((name, args)) = change {

@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, mem};
 
-use crate::{effects::Stereo, frames};
+use crate::{effects::Stereo, frames, ramp::Ramp};
 
 // The largest f32 at or below 10^(-1/20).
 const CEILING: f32 = 0.891_250_9;
@@ -8,7 +8,7 @@ const CEILING: f32 = 0.891_250_9;
 /// Master gain and a stereo-linked, sample-peak lookahead limiter.
 #[derive(Debug)]
 pub struct Master {
-    volume: f32,
+    volume: Ramp<1>,
     enabled: bool,
     delay: Box<[Stereo]>,
     minimum: VecDeque<(usize, f64)>,
@@ -23,7 +23,7 @@ impl Master {
     pub fn new(master: &ff_core::Master, rate: u32) -> Self {
         let latency = frames(0.001, rate).max(1);
         Self {
-            volume: volume_gain(master.volume_db),
+            volume: Ramp::new([f64::from(volume_gain(master.volume_db))]),
             enabled: master.limiter,
             delay: vec![[0.0; 2]; latency].into_boxed_slice(),
             minimum: VecDeque::with_capacity(latency + 1),
@@ -48,9 +48,16 @@ impl Master {
         self.gain
     }
 
+    pub(crate) fn change(&mut self, gain: f32, limiter: bool, fade: usize) {
+        self.volume.set([f64::from(gain)], fade);
+        self.enabled = limiter;
+    }
+
     /// Delays one stereo frame and applies master volume and limiting.
     pub fn process(&mut self, frame: Stereo) -> Stereo {
-        let frame = frame.map(|sample| sample * self.volume);
+        self.volume.step();
+        let [volume] = self.volume.value;
+        let frame = frame.map(|sample| scale_sample(sample, volume));
         let latency = self.latency();
         let delayed = mem::replace(&mut self.delay[self.index % latency], frame);
         let first = self.index.saturating_sub(latency);

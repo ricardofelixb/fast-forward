@@ -38,7 +38,7 @@ tasks:
       playback with zero allocations.
     verify: cargo test -p ff-engine --test live_master && cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       limiter_reduction_db in Measurement and MeasureReport, the measure text line, the Master and Limiter text
