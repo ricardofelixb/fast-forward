@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Pitch, Ticks};
 
+mod command;
+pub use command::{Command, CommandError, Document, Outcome};
+
 /// A song and its tracks in creation order.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
@@ -129,6 +132,10 @@ pub struct Note {
 }
 
 impl Note {
+    fn order(&self, other: &Self) -> std::cmp::Ordering {
+        (self.start, self.pitch, &self.id).cmp(&(other.start, other.pitch, &other.id))
+    }
+
     /// Returns the stable note identifier.
     pub fn id(&self) -> &str {
         &self.id

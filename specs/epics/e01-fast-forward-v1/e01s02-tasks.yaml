@@ -21,7 +21,7 @@ tasks:
       cover pitch parsing (C4 = 60, F#3, Bb2, rejects H9 and 128), tick rounding and id allocation.
     verify: cargo test -p ff-core --test model
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-core commands: Command (TrackAdd, NoteAdd, TempoSet) with the JSON wire form, Document::execute with
@@ -30,7 +30,7 @@ tasks:
       Document::execute carries a doctest.
     verify: cargo test -p ff-core --test commands
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       ff-core project file: load and atomic save of .ffp JSON with format and format_version, stable ordering,

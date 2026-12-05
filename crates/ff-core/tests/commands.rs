@@ -51,7 +51,7 @@ fn invalid_edits_leave_the_document_unchanged() {
         let cmd = serde_json::from_value(json!({"cmd":"note add", "args": args})).unwrap();
         let error = doc.execute(cmd).unwrap_err();
         assert_eq!(error.code(), code);
-        assert!(!error.hint().is_empty());
+        assert_ne!(error.hint(), "");
         if field == "track" {
             assert_eq!(
                 error.to_string(),
