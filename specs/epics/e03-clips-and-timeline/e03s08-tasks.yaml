@@ -21,7 +21,7 @@ tasks:
       overlap refusal.
     verify: cargo test -p ff-ui --test timeline_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Alt+Left/Right, comma, period and Shift+L: clip length, clip loop, loop set, with nothing sent at the

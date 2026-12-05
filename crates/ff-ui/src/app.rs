@@ -531,14 +531,22 @@ impl App {
                 while let Some(shortcut) = timeline::pressed(ctx) {
                     let fresh = self.handle.snapshot();
                     let armed = self.handle.status().armed;
-                    let track = fresh
-                        .tracks()
-                        .iter()
-                        .find(|track| Some(track.id()) == armed.as_deref())
-                        .map(AsRef::as_ref);
-                    match self.timeline.key(shortcut, track) {
-                        Ok(Some(timeline::KeyAction::Run(command))) => {
-                            self.execute(command.into());
+                    match self
+                        .timeline
+                        .key(shortcut, fresh.tracks(), armed.as_deref())
+                    {
+                        Ok(Some(timeline::KeyAction::Run(command, after))) => {
+                            if self.execute(command.into()).is_some() {
+                                match after {
+                                    timeline::AfterCommand::Stay => {}
+                                    timeline::AfterCommand::FollowBar(bar) => {
+                                        self.timeline.follow_bar(bar);
+                                    }
+                                    timeline::AfterCommand::ArmTrack(track) => {
+                                        self.command("track arm", &[&track]);
+                                    }
+                                }
+                            }
                         }
                         Ok(Some(timeline::KeyAction::FocusRoll)) => {
                             self.focus = Focus::Roll;
