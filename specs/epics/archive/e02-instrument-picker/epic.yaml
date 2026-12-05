@@ -2,7 +2,7 @@ id: e02
 slug: instrument-picker
 title: Instrument picker
 status: planned
-scope: specs/epics/e02-instrument-picker/scope.yaml
+scope: specs/epics/archive/e02-instrument-picker/scope.yaml
 architecture: specs/epics/e01-fast-forward-v1/architecture.md
 updated: 2026-12-05
 goal: >
