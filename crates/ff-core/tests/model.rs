@@ -1,6 +1,6 @@
 //! Project value types.
 
-use ff_core::{Pitch, Project, Ticks};
+use ff_core::{Command, Document, Pitch, Project, Ticks};
 
 #[test]
 fn pitch_accepts_names_and_midi_numbers() {
@@ -29,4 +29,25 @@ fn new_project_defaults() {
     assert!(!region.enabled());
     assert_eq!(region.start().beats(), 0.0);
     assert_eq!(region.end().beats(), 16.0);
+}
+
+#[test]
+fn ids_are_allocated_in_separate_project_wide_sequences() {
+    let mut doc = Document::new(Project::new("song"));
+    for track in ["t1", "t2"] {
+        doc.execute(Command::TrackAdd { name: None }).unwrap();
+        doc.execute(Command::NoteAdd {
+            track: track.into(),
+            pitch: "C4".parse().unwrap(),
+            start: "0".parse().unwrap(),
+            length: "1".parse().unwrap(),
+            vel: 100,
+        })
+        .unwrap();
+    }
+    let tracks = doc.project().tracks();
+    assert_eq!(tracks[0].id(), "t1");
+    assert_eq!(tracks[1].id(), "t2");
+    assert_eq!(tracks[0].notes()[0].id(), "n1");
+    assert_eq!(tracks[1].notes()[0].id(), "n2");
 }
