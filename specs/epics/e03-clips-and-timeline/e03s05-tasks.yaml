@@ -12,7 +12,7 @@ tasks:
       each. These need no source change if e03s01 and e03s04 are right; fix what they find.
     verify: cargo test -p ff-engine --test record_clips
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Adoption by note ID and pass: Voice::adopt, CompiledPatch::adopt and Mixer::adopt_previews give an adopted
