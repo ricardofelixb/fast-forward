@@ -68,15 +68,21 @@ impl Mixer {
         }
     }
 
-    /// Repositions the note cursors and retimes any gates still held.
+    /// Repositions the note cursors after a transport jump.
     pub fn position_live(&mut self, frame_at: impl Fn(f64) -> f64) {
         for track in self.tracks.iter_mut().flatten() {
             if let Some(live) = &mut track.live {
                 live.position(self.frame, &frame_at);
-                track
-                    .patch
-                    .retime(self.frame, |beat| frame_index(frame_at(beat)));
             }
+        }
+    }
+
+    /// Retimes held gates after a tempo change without revisiting consumed notes.
+    pub fn retime_live(&mut self, frame_at: impl Fn(f64) -> f64) {
+        for track in self.tracks.iter_mut().flatten() {
+            track
+                .patch
+                .retime(self.frame, |beat| frame_index(frame_at(beat)));
         }
     }
 
@@ -219,14 +225,12 @@ impl TrackMixer {
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         let Some(live) = &mut self.live else { return };
         while let Some(note) = live.notes.notes().get(live.next) {
-            let start = frame_at(note.start().beats());
-            if start > frame as f64 {
+            if frame_at(note.start().beats()) > frame as f64 {
                 break;
             }
             live.next += 1;
-            if start >= frame as f64 {
-                self.patch.trigger(note_on(note, frame, &frame_at), frame);
-            }
+            // A tempo edit can round a previously due onset to an earlier frame.
+            self.patch.trigger(note_on(note, frame, &frame_at), frame);
         }
     }
 }

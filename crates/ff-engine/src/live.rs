@@ -124,7 +124,8 @@ impl LiveEngine {
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
-                    self.reposition();
+                    let clock = self.state.transport.clock;
+                    self.state.mixer.retime_live(|beat| clock.frame_at(beat));
                 }
                 Message::Loop(region) => self.state.transport.set_loop(region),
                 Message::Edit(change) => {
