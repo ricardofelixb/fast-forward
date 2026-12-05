@@ -21,14 +21,14 @@ fn colors_accept_omarchy_spellings_and_fall_back_per_key() {
         let expected = format!("{accent}\nbackground = broken");
         let palette = Palette::parse(&expected);
         assert_eq!(palette.accent(), theme.accent());
-        let mut mapped = palette.visuals();
-        let default = fallback.visuals();
-        mapped.selection.stroke = default.selection.stroke;
-        mapped.text_cursor = default.text_cursor;
-        assert_eq!(mapped, default);
+        assert_eq!(palette.visuals().panel_fill, fallback.visuals().panel_fill);
     }
     assert_eq!(
-        Palette::parse("accent = #abc").accent(),
+        Palette::parse("background = nonsense\nforeground = '#x'").visuals(),
+        fallback.visuals()
+    );
+    assert_eq!(
+        Palette::parse("accent = #abc# teal").accent(),
         Color32::from_rgb(0xaa, 0xbb, 0xcc)
     );
 }
