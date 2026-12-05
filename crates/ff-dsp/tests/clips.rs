@@ -12,7 +12,8 @@ fn releases_at_next_clip_even_if_the_stored_note_is_longer() {
         ("note add", &["t1", "G4", "8", "1"]),
         ("note add", &["t1", "C4", "2", "8"]),
     ] {
-        doc.execute(Command::parse_text(command, args).unwrap()).unwrap();
+        doc.execute(Command::parse_text(command, args).unwrap())
+            .unwrap();
     }
     let project = doc.project();
     let clipped = render(project, None);
@@ -26,7 +27,10 @@ fn releases_at_next_clip_even_if_the_stored_note_is_longer() {
     let next = clips.pop().unwrap();
     clips[0]["length"] = json!(12);
     clips[0]["notes"][0]["length"] = json!(8);
-    clips[0]["notes"].as_array_mut().unwrap().push(next["notes"][0].clone());
+    clips[0]["notes"]
+        .as_array_mut()
+        .unwrap()
+        .push(next["notes"][0].clone());
     let uncut = render(&serde_json::from_value(reference).unwrap(), None);
     let boundary = 8 * 24_000 * 2;
     assert_eq!(&clipped[..boundary], &uncut[..boundary]);

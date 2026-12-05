@@ -1,6 +1,6 @@
 use std::{array, collections::BTreeMap};
 
-use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Note, Patch, VOICE_OUTPUT};
+use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, Track, VOICE_OUTPUT};
 
 use crate::{
     SAMPLE_RATE,
@@ -251,9 +251,9 @@ impl CompiledPatch {
         }
     }
 
-    pub(crate) fn notes(&mut self, notes: &[Note], frame: usize, end: impl Fn(f64) -> usize) {
+    pub(crate) fn notes(&mut self, track: &Track, frame: usize, end: impl Fn(f64) -> usize) {
         for voice in &mut self.voices {
-            voice.update_note(notes, frame, self.release, &end);
+            voice.update_note(track, frame, self.release, &end);
         }
     }
 

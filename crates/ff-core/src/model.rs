@@ -199,6 +199,11 @@ impl Note {
         self.length
     }
 
+    /// Returns the stored end before any clip boundary cuts the note.
+    pub fn end(&self) -> Ticks {
+        self.start.plus(self.length)
+    }
+
     /// Returns the MIDI velocity.
     pub fn vel(&self) -> u8 {
         self.vel

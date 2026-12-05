@@ -58,8 +58,19 @@ impl Track {
 
     /// Finds a sounding note by ID and pass, including its possibly shortened end.
     pub fn sounding_note(&self, id: &str, pass: u32) -> Option<Sounding<'_>> {
+        self.find_sounding(pass, |note| note.id == id)
+    }
+
+    /// Finds a sounding note using the numeric key carried by a realtime voice.
+    pub fn sounding_note_number(&self, id: u64, pass: u32) -> Option<Sounding<'_>> {
+        self.find_sounding(pass, |note| {
+            note.id.strip_prefix('n').and_then(|id| id.parse().ok()) == Some(id)
+        })
+    }
+
+    fn find_sounding(&self, pass: u32, matches: impl Fn(&Note) -> bool) -> Option<Sounding<'_>> {
         self.clips.iter().find_map(|clip| {
-            let note = clip.notes.iter().find(|note| note.id == id)?;
+            let note = clip.notes.iter().find(|note| matches(note))?;
             clip.sounding(note, pass)
         })
     }
@@ -84,7 +95,7 @@ impl Clip {
             note,
             pass,
             start: note.start,
-            end: note.start.plus(note.length).min(self.end()),
+            end: note.end().min(self.end()),
         })
     }
 }

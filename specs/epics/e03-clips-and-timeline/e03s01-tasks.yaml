@@ -31,7 +31,7 @@ tasks:
       The live suites in ff-engine (transport, live_edits, realtime, midi_record) pass.
     verify: cargo test -p ff-dsp --test clips && cargo test -p ff-engine --test transport --test live_edits --test realtime --test midi_record
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Listings and the rest of the workspace: track list rows with clips and notes counts

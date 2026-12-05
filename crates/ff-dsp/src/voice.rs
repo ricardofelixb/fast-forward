@@ -1,4 +1,4 @@
-use ff_core::Note;
+use ff_core::{Note, Sounding, Track};
 
 use crate::{
     blocks::{BlockDsp, NoteFrame},
@@ -22,6 +22,7 @@ pub(crate) struct NoteOn {
     velocity: f32,
     seed: u32,
     id: u64,
+    pass: u32,
     preview: Option<u64>,
     pub(crate) end_beat: Option<f64>,
 }
@@ -34,7 +35,8 @@ struct Active {
 }
 
 impl NoteOn {
-    pub(crate) fn new(note: &Note, start: usize, end: usize) -> Self {
+    pub(crate) fn new(sounding: Sounding<'_>, start: usize, end: usize) -> Self {
+        let note = sounding.note;
         // FNV-1a maps stable note IDs to deterministic, non-sequential seeds.
         let seed = note.id().bytes().fold(2_166_136_261, |hash, byte| {
             (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
@@ -46,6 +48,7 @@ impl NoteOn {
             velocity: f32::from(note.vel()) / 127.0,
             seed,
             id: note_id(note),
+            pass: sounding.pass,
             preview: None,
             end_beat: None,
         }
@@ -59,6 +62,7 @@ impl NoteOn {
             velocity: f32::from(velocity) / 127.0,
             seed: u32::from(midi),
             id: 0,
+            pass: 0,
             preview: None,
             end_beat: None,
         }
@@ -78,6 +82,15 @@ impl NoteOn {
             end_beat: Some(end_beat),
             ..Self::keyboard(midi, velocity, start)
         }
+    }
+}
+
+pub(crate) fn end_beat(sounding: Sounding<'_>) -> f64 {
+    if sounding.start == sounding.note.start() && sounding.end == sounding.note.end() {
+        // Preserve sample rounding for notes whose release didn't move.
+        sounding.note.start().beats() + sounding.note.length().beats()
+    } else {
+        sounding.end.beats()
     }
 }
 
@@ -132,7 +145,7 @@ impl Voice {
 
     pub(crate) fn update_note(
         &mut self,
-        notes: &[Note],
+        track: &Track,
         frame: usize,
         release: usize,
         frame_at: impl Fn(f64) -> usize,
@@ -146,10 +159,10 @@ impl Voice {
         {
             return;
         }
-        if let Some(note) = notes.iter().find(|note| note_id(note) == active.note.id)
-            && frame_at(note.start().beats()) <= frame
+        if let Some(note) = track.sounding_note_number(active.note.id, active.note.pass)
+            && frame_at(note.start.beats()) <= frame
         {
-            active.note.end_beat = Some(note.start().beats() + note.length().beats());
+            active.note.end_beat = Some(end_beat(note));
             self.retime(frame, release, frame_at);
         } else {
             self.release(frame, release);

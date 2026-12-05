@@ -60,7 +60,7 @@ impl Take {
         audible
     }
 
-    fn notes(&self) -> &[Note] {
+    fn notes(&self) -> Vec<&Note> {
         self.document.project().tracks()[0].notes()
     }
 }
@@ -79,7 +79,7 @@ fn records_block_timing_and_all_notes_share_one_history_step() {
         take.midi.handle(&[0x80, pitch, 0]);
     }
     take.frames(256);
-    assert_eq!(take.notes(), []);
+    assert_eq!(take.notes(), Vec::<&Note>::new());
     assert!(take.input.record());
     take.frames(256);
     assert!(take.input.status().playing, "ending the take keeps playing");
@@ -91,7 +91,7 @@ fn records_block_timing_and_all_notes_share_one_history_step() {
     assert!((first.start().beats() - 1.0).abs() < 0.02);
     assert!((first.length().beats() - 1.0).abs() < 0.02);
     take.document.undo().unwrap();
-    assert_eq!(take.notes(), []);
+    assert_eq!(take.notes(), Vec::<&Note>::new());
     take.document.redo().unwrap();
     assert_eq!(take.notes().len(), 3);
 }
@@ -149,7 +149,7 @@ fn loop_pass_plays_back_and_held_note_ends_at_the_wrap() {
     take.document.undo().unwrap();
     assert_eq!(take.notes().len(), 2);
     take.document.undo().unwrap();
-    assert_eq!(take.notes(), []);
+    assert_eq!(take.notes(), Vec::<&Note>::new());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn next_pass_downbeat_sounds_before_the_session_can_publish() {
     // At 120 BPM and 48 kHz, the wrap at frame 96,000 falls 128 frames
     // into the next 256-frame callback. Nothing has committed yet.
     take.frames(95_360);
-    assert_eq!(take.notes(), []);
+    assert_eq!(take.notes(), Vec::<&Note>::new());
     let mut out = [0.0; 512];
     let allocations = allocation_counter::measure(|| take.engine.process(&mut out));
     assert_eq!(allocations.count_total, 0);
@@ -197,7 +197,7 @@ fn publishing_the_pass_does_not_cut_or_double_play_previews() {
             .unwrap()
     );
     assert_eq!(published.notes().len(), 2);
-    assert_eq!(delayed.notes(), []);
+    assert_eq!(delayed.notes(), Vec::<&Note>::new());
     // The downbeat is still held when the schedule arrives. A second, later
     // onset must play once whether or not the session published in time.
     let (mut actual, mut reference) = ([0.0_f32; 512], [0.0_f32; 512]);
@@ -225,7 +225,10 @@ fn changing_arm_finishes_the_take_on_the_original_track() {
     take.frames(256);
     assert!(!take.input.recording());
     assert_eq!(take.notes().len(), 1);
-    assert_eq!(take.document.project().tracks()[1].notes(), []);
+    assert_eq!(
+        take.document.project().tracks()[1].notes(),
+        Vec::<&Note>::new()
+    );
 }
 
 #[test]
