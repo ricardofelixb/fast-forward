@@ -130,6 +130,63 @@ fn editing_errors_leave_the_project_unchanged() {
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
+#[cfg(unix)]
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::metadata(path)
+        .expect("the command created the file")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn file_modes_follow_the_umask_for_new_projects_and_wavs() {
+    for (mask, expected) in [("0022", 0o644), ("0077", 0o600)] {
+        let temp = tempdir().unwrap();
+        let dir = temp.path();
+        for args in [
+            &["project", "new", "song.ffp"][..],
+            &["-p", "song.ffp", "render", "out.wav"][..],
+        ] {
+            let output = Command::new("sh")
+                .current_dir(dir)
+                // Limit the umask change to the child process.
+                .args(["-c", "umask \"$1\"; shift; exec \"$@\"", "sh", mask])
+                .arg(env!("CARGO_BIN_EXE_ff"))
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+        assert_eq!(
+            (mode(&dir.join("song.ffp")), mode(&dir.join("out.wav"))),
+            (expected, expected),
+            "umask {mask}: project and WAV modes"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn file_modes_survive_replacing_a_project_or_wav() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let project = dir.join("song.ffp");
+    let wav = dir.join("out.wav");
+    successful(dir, &["project", "new", "song.ffp"]);
+    successful(dir, &["-p", "song.ffp", "render", "out.wav"]);
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o664)).unwrap();
+    fs::set_permissions(&wav, fs::Permissions::from_mode(0o640)).unwrap();
+    successful(dir, &["-p", "song.ffp", "track", "add"]);
+    successful(dir, &["-p", "song.ffp", "render", "out.wav"]);
+    assert_eq!((mode(&project), mode(&wav)), (0o664, 0o640));
+}
+
 #[test]
 fn an_a4_wav_keeps_the_440_hz_period() {
     let temp = tempdir().unwrap();
