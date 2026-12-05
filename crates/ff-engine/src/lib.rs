@@ -1,0 +1,75 @@
+//! Live project ownership and the command protocol.
+#![forbid(unsafe_code)]
+
+mod session;
+
+pub use session::{Session, SessionHandle, Status};
+
+use ff_core::{Command, CommandError};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// A command or a batch retaining its source line numbers.
+#[derive(Debug)]
+pub enum Request {
+    /// An individual command.
+    Command(Command),
+    /// Edit commands to apply as one transaction.
+    Batch(Vec<(usize, Command)>),
+}
+
+impl From<Command> for Request {
+    fn from(command: Command) -> Self {
+        Self::Command(command)
+    }
+}
+
+/// The result of a request and the revision it ran against.
+#[derive(Debug)]
+pub struct Reply {
+    /// The result data or the error explaining why the request failed.
+    pub result: Result<Value, Error>,
+    /// Project revision for a successful request.
+    pub revision: u64,
+}
+
+/// A command error that can cross a process boundary.
+#[derive(Debug, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
+pub struct Error {
+    /// Machine-readable error code.
+    pub code: String,
+    /// What went wrong.
+    pub message: String,
+    /// How to correct the request.
+    pub hint: String,
+}
+
+impl Error {
+    fn new(code: &str, message: impl Into<String>, hint: &str) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            hint: hint.into(),
+        }
+    }
+}
+
+impl From<CommandError> for Error {
+    fn from(error: CommandError) -> Self {
+        Self::new(error.code(), error.message(), error.hint())
+    }
+}
+
+impl From<anyhow::Error> for Error {
+    fn from(error: anyhow::Error) -> Self {
+        match error.downcast::<CommandError>() {
+            Ok(error) => error.into(),
+            Err(error) => Self::new(
+                "cli_error",
+                format!("{error:#}"),
+                "Use --help for command usage.",
+            ),
+        }
+    }
+}

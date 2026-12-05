@@ -13,7 +13,7 @@ tasks:
       handle, the unsaved-changes guards, save and reopen, and the subscribe callback.
     verify: cargo test -p ff-engine --test session
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Socket server: path and permissions, line protocol, batch request, single-instance check, stale socket

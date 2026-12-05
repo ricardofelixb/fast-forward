@@ -160,6 +160,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ff-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ff-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

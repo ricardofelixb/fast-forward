@@ -34,6 +34,15 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
     match cli::operation(matches)? {
         Command::ProjectNew { file } => create(Path::new(&file), json),
         Command::Commands => output::commands(json),
+        Command::Undo
+        | Command::Redo
+        | Command::Save { .. }
+        | Command::Open { .. }
+        | Command::Quit { .. }
+        | Command::Status
+        | Command::Serve { .. } => {
+            bail!("live session routing is not available.")
+        }
         Command::Blocks => output::patches::blocks(json),
         Command::PatchList => output::patches::list(open_for_patch_query()?.project(), json),
         Command::PatchShow { patch } => {

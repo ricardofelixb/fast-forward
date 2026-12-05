@@ -79,11 +79,12 @@ fn arg(param: &ParamSpec) -> Arg {
                 | ParamType::Pitch
                 | ParamType::BlockValue
         ));
-    if let Some(default) = param.default {
+    if let Some(default) = param.default.filter(|_| param.argument != Argument::Switch) {
         arg = arg.default_value(default);
     }
     match param.argument {
         Argument::Flag(label) => arg.long(param.name).value_name(label),
+        Argument::Switch => arg.long(param.name).action(ArgAction::SetTrue),
         Argument::Rest => arg.num_args(1..),
         Argument::Positional if matches!(param.ty, ParamType::OnOff) => arg.value_name("on|off"),
         Argument::Positional => arg,
@@ -103,7 +104,9 @@ pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
         .expect("the CLI tree was generated from the registry");
     let mut values = Map::new();
     for param in spec.params {
-        if let Some(mut items) = args.get_many::<String>(param.name) {
+        if param.argument == Argument::Switch {
+            values.insert(param.name.into(), Value::Bool(args.get_flag(param.name)));
+        } else if let Some(mut items) = args.get_many::<String>(param.name) {
             let value = if param.argument == Argument::Rest {
                 items.cloned().map(Value::from).collect()
             } else {

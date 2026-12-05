@@ -111,6 +111,7 @@ fn usage(param: &ParamSpec) -> String {
     };
     let text = match param.argument {
         Argument::Flag(value) => format!("--{} {value}", param.name),
+        Argument::Switch => format!("--{}", param.name),
         Argument::Rest => format!("<{label}>..."),
         Argument::Positional if param.required => format!("<{label}>"),
         Argument::Positional => label.to_owned(),
