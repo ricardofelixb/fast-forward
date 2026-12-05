@@ -1,0 +1,189 @@
+//! Exercise the registered command surface through the headless binary.
+
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+use ff_core::registry;
+use hound::WavReader;
+use insta_cmd::assert_cmd_snapshot;
+use serde_json::Value;
+use tempfile::tempdir;
+
+fn ff(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    command.current_dir(dir).args(args);
+    command
+}
+
+fn ok(args: &[&str], output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn run(dir: &Path, args: &[&str]) -> Vec<u8> {
+    ok(args, ff(dir, args).output().expect("test binary can run"))
+}
+
+fn edit(dir: &Path, args: &[&str]) -> Vec<u8> {
+    run(dir, &[&["-p", "song.ffp"], args].concat())
+}
+
+fn project(dir: &Path) {
+    run(dir, &["project", "new", "song.ffp"]);
+    edit(dir, &["track", "add", "lead"]);
+}
+
+fn batch(dir: &Path, input: &str) -> Output {
+    let mut child = ff(dir, &["-p", "song.ffp", "batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("test binary can run");
+    child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(input.as_bytes())
+        .expect("test input fits in the pipe");
+    child.wait_with_output().expect("test binary exits")
+}
+
+#[test]
+fn command_list_and_generated_help_match_the_registry() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    assert_cmd_snapshot!("commands_text", ff(dir, &["commands"]));
+    assert_cmd_snapshot!("commands_json", ff(dir, &["commands", "--json"]));
+    let list: Value = serde_json::from_slice(&run(dir, &["commands", "--json"])).unwrap();
+    let commands = list["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), registry().len());
+    let volume = commands
+        .iter()
+        .find(|entry| entry["name"] == "track volume")
+        .unwrap();
+    assert_eq!(volume["params"][1]["min"], -60.0);
+    assert_eq!(volume["params"][1]["unit"], "dB");
+    assert_eq!(volume["undoable"], true);
+
+    let group = String::from_utf8(run(dir, &["note", "--help"])).unwrap();
+    for verb in ["add", "set", "remove", "clear", "list"] {
+        assert!(
+            group
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(verb))
+        );
+    }
+    let meta = registry()
+        .iter()
+        .find(|entry| entry.name == "note add")
+        .unwrap();
+    assert!(group.contains(meta.example));
+    let leaf = String::from_utf8(run(dir, &["note", "add", "--help"])).unwrap();
+    assert!(leaf.contains(meta.example));
+}
+
+#[test]
+fn each_registry_example_runs_against_a_fixture() {
+    for spec in registry() {
+        let temp = tempdir().unwrap();
+        let dir = temp.path();
+        project(dir);
+        for pitch in ["C4", "E4"] {
+            edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
+        }
+        let args = spec.example.split_whitespace().skip(1).collect::<Vec<_>>();
+        if spec.name == "batch" {
+            let output = ok(
+                &args,
+                batch(dir, "{\"cmd\":\"tempo set\",\"args\":{\"bpm\":100}}\n"),
+            );
+            let reply: Value = serde_json::from_slice(&output).unwrap();
+            assert_eq!(reply["applied"], 1);
+        } else if matches!(spec.name, "commands" | "project new") {
+            run(dir, &args);
+        } else {
+            edit(dir, &args);
+        }
+    }
+}
+
+#[test]
+fn cli_edits_update_lists_loop_and_render() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    let invalid = ff(dir, &["-p", "song.ffp", "track", "volume", "t1", "9"])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(
+        String::from_utf8(invalid.stderr)
+            .unwrap()
+            .contains("volume must be between -60 and 6 dB")
+    );
+    edit(dir, &["track", "volume", "t1", "-6"]);
+    edit(dir, &["note", "add", "t1", "C4", "0", "1"]);
+    edit(dir, &["note", "add", "t1", "E4", "1", "1"]);
+    edit(dir, &["note", "set", "n2", "--length", "0.5"]);
+    let list = edit(dir, &["note", "list", "t1", "--json"]);
+    let list: Value = serde_json::from_slice(&list).unwrap();
+    assert_eq!(list["notes"][1]["length"], 0.5);
+    let list = edit(dir, &["note", "list", "t1", "--from", "1", "--to", "2"]);
+    let list = String::from_utf8(list).unwrap();
+    assert!(!list.contains("n1"));
+    assert!(list.contains("n2") && list.contains("0.5"));
+    let tracks = String::from_utf8(edit(dir, &["track", "list"])).unwrap();
+    assert_eq!(tracks.trim_end(), "t1  lead  -6.0 dB  2 notes");
+    edit(dir, &["loop", "set", "0", "4"]);
+    edit(dir, &["loop", "on"]);
+    let state: Value = serde_json::from_slice(&edit(dir, &["state", "--json"])).unwrap();
+    assert_eq!(state["loop"]["on"], true);
+    assert_eq!(state["loop"]["end"], 4.0);
+    for silent in [true, false] {
+        edit(dir, &["track", "mute", "t1"]);
+        edit(dir, &["render", "out.wav"]);
+        let signal = WavReader::open(dir.join("out.wav"))
+            .unwrap()
+            .samples::<f32>()
+            .any(|sample| sample.expect("rendered sample decodes").abs() > 0.0);
+        assert_eq!(signal, !silent);
+    }
+}
+
+#[test]
+fn a_batch_saves_once_or_leaves_the_file_untouched() {
+    const ADD: &str = "{\"cmd\":\"note add\",\"args\":{\"track\":\"t1\",\"pitch\":\"C4\",\"start\":0,\"length\":1}}\n";
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    let path = dir.join("song.ffp");
+    let before = fs::read(&path).unwrap();
+    for tail in [
+        r#"{"cmd":"track remove","args":{"track":"t9"}}"#,
+        r#"{"cmd":"note set","args":{"note":"n1"}}"#,
+        "not JSON",
+    ] {
+        let output = batch(dir, &format!("# comment\n{ADD}{tail}\n"));
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8(output.stderr).unwrap().contains("line 3"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    let output = ok(
+        &["batch"],
+        batch(dir, &format!("# comment\n\n{}", ADD.repeat(64))),
+    );
+    let reply: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(reply["applied"], 64);
+    let list: Value =
+        serde_json::from_slice(&edit(dir, &["note", "list", "t1", "--json"])).unwrap();
+    assert_eq!(list["notes"].as_array().unwrap().len(), 64);
+}
