@@ -104,13 +104,13 @@ fn a_new_neighbor_cannot_capture_enter_from_an_unsnapped_cursor() {
     let mut ui = frame(&handle);
     let note = notes_painted(&ui).next().unwrap();
     let point = note.left_center() + vec2(note.width() * 7.99975, 0.0);
-    ui.input_mut().modifiers = Modifiers::ALT;
+    ui.event(egui::Event::ModifiersChanged(Modifiers::ALT));
     ui.hover_at(point);
     ui.drag_at(point);
     ui.step();
     ui.drop_at(point);
     ui.step();
-    ui.input_mut().modifiers = Modifiers::NONE;
+    ui.event(egui::Event::ModifiersChanged(Modifiers::NONE));
     press(&mut ui, Key::P);
     assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
 
