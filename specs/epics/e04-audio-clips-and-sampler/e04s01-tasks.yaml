@@ -11,7 +11,7 @@ tasks:
       updated; the deny and shear steps pass.
     verify: bash tools/check.sh deny shear
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Pcm in crates/ff-dsp/src/audio.rs; crates/ff-engine/src/media.rs with probe, decode, resample, format sniffing
@@ -19,7 +19,7 @@ tasks:
       tests in crates/ff-engine/tests/media.rs cover every line under that heading of the spec.
     verify: cargo nextest run -p ff-engine --locked -E 'binary(media)'
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       audio info: registry entry, query arm, absolute_file, text output; tests in crates/ff-cli/tests/audio.rs;

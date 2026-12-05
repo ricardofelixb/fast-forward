@@ -30,6 +30,7 @@ nanomp3 = "0.2"
 notify = "9.0"
 realfft = "3.5"
 rtrb = "0.4"
+rubato = "5.1"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 shlex = "2.0"

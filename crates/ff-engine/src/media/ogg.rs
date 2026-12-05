@@ -1,12 +1,39 @@
 //! Vorbis duration comes from the final Ogg page, not from decoding packets.
 
-use std::io::Read;
+use std::io::{Read, Seek};
 
-use lewton::header::read_header_ident;
+use lewton::{header::read_header_ident, inside_ogg::OggStreamReader, samples::InterleavedSamples};
 
-use super::{MediaError, Reader, Source};
+use super::{Frames, LayoutAndLength, MediaError, Reader, Source, extend_interleaved};
 
-pub(super) fn probe(source: &Source, mut reader: Reader) -> Result<(u16, u32, u64), MediaError> {
+pub(super) fn read(
+    source: &Source,
+    mut reader: Reader,
+    output: Option<&mut Frames>,
+) -> Result<LayoutAndLength, MediaError> {
+    let (channels, rate, frames) = probe(source, &mut reader)?;
+    if let Some(output) = output {
+        reader.rewind().map_err(|e| source.unreadable(e))?;
+        let mut vorbis = OggStreamReader::new(reader).map_err(|e| source.unreadable(e))?;
+        while let Some(packet) = vorbis
+            .read_dec_packet_generic::<InterleavedSamples<f32>>()
+            .map_err(|e| source.unreadable(e))?
+        {
+            extend_interleaved(output, &packet.samples, channels);
+            source.length(output.len() as u64, rate)?;
+        }
+        // If the first audio page is also the last, lewton has no prior granule
+        // position to trim against. The end page still gives the exact length.
+        if (output.len() as u64) < frames {
+            return Err(source.unreadable("Vorbis audio ends before the declared duration"));
+        }
+        let frames = usize::try_from(frames).map_err(|e| source.unreadable(e))?;
+        output.truncate(frames);
+    }
+    Ok((channels, rate, frames))
+}
+
+fn probe(source: &Source, reader: &mut Reader) -> Result<LayoutAndLength, MediaError> {
     let mut layout = None;
     let mut serial = None;
     let mut frames = 0_u64;

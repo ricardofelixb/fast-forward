@@ -1,8 +1,13 @@
-//! File format detection and native audio metadata.
+//! Probe and decode audio files off the audio thread.
 
+mod lossless;
 mod ogg;
+mod rate;
+
+pub use rate::resample;
 
 use std::{
+    ffi::OsStr,
     fmt::Display,
     fs::File,
     io::{self, BufRead, BufReader},
@@ -11,6 +16,7 @@ use std::{
 };
 
 use ff_core::CommandError;
+use ff_dsp::Pcm;
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +94,7 @@ struct Source(String);
 
 impl Source {
     fn open(path: &Path) -> Result<(Self, Format, Reader), MediaError> {
-        let name = path.file_name().unwrap_or(path.as_os_str());
+        let name = path.file_name().unwrap_or_else(|| OsStr::new("<audio>"));
         let source = Self(name.to_string_lossy().into_owned());
         let file = File::open(path).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
@@ -160,41 +166,33 @@ impl Source {
 /// # Errors
 /// Returns an error if the file cannot be read or exceeds a supported limit.
 pub fn probe(path: &Path) -> Result<AudioInfo, MediaError> {
+    read(path, None)
+}
+
+/// Decodes a file to stereo PCM at its native sample rate.
+///
+/// # Errors
+/// Returns an error if the file cannot be read or exceeds a supported limit.
+pub fn decode(path: &Path) -> Result<Pcm, MediaError> {
+    let mut frames = Vec::new();
+    let info = read(path, Some(&mut frames))?;
+    Ok(Pcm {
+        rate: info.rate,
+        frames: frames.into_boxed_slice(),
+    })
+}
+
+type LayoutAndLength = (u16, u32, u64);
+type Frames = Vec<[f32; 2]>;
+
+fn read(path: &Path, output: Option<&mut Frames>) -> Result<AudioInfo, MediaError> {
     let (source, format, reader) = Source::open(path)?;
     let (channels, rate, frames) = match format {
-        Format::Wav => {
-            let wav = hound::WavReader::new(reader).map_err(|e| source.unreadable(e))?;
-            let spec = wav.spec();
-            (spec.channels, spec.sample_rate, u64::from(wav.duration()))
-        }
-        Format::Flac => {
-            let mut flac = claxon::FlacReader::new(reader).map_err(|e| source.unreadable(e))?;
-            let spec = flac.streaminfo();
-            let channels = u16::try_from(spec.channels).expect("FLAC has at most eight channels");
-            source.layout(channels, spec.sample_rate)?;
-            let frames = if let Some(length) = spec.samples {
-                length
-            } else {
-                let mut frames = 0;
-                let mut blocks = flac.blocks();
-                let mut buffer = Vec::new();
-                while let Some(block) = blocks
-                    .read_next_or_eof(buffer)
-                    .map_err(|e| source.unreadable(e))?
-                {
-                    frames += u64::from(block.duration());
-                    source.length(frames, spec.sample_rate)?;
-                    buffer = block.into_buffer();
-                }
-                frames
-            };
-            (channels, spec.sample_rate, frames)
-        }
-        Format::Mp3 => read_mp3(&source, reader)?,
-        Format::Ogg => ogg::probe(&source, reader)?,
+        Format::Wav => lossless::wav(&source, reader, output)?,
+        Format::Flac => lossless::flac(&source, reader, output)?,
+        Format::Mp3 => read_mp3(&source, reader, output)?,
+        Format::Ogg => ogg::read(&source, reader, output)?,
     };
-    source.layout(channels, rate)?;
-    source.length(frames, rate)?;
     Ok(AudioInfo {
         file: source.0,
         format: format.name().into(),
@@ -205,7 +203,11 @@ pub fn probe(path: &Path) -> Result<AudioInfo, MediaError> {
     })
 }
 
-fn read_mp3(source: &Source, reader: Reader) -> Result<(u16, u32, u64), MediaError> {
+fn read_mp3(
+    source: &Source,
+    reader: Reader,
+    mut output: Option<&mut Frames>,
+) -> Result<LayoutAndLength, MediaError> {
     let mut decoder = Decoder::new();
     let mut samples = [0.0_f32; MAX_SAMPLES_PER_FRAME];
     let mut layout = None;
@@ -231,6 +233,10 @@ fn read_mp3(source: &Source, reader: Reader) -> Result<(u16, u32, u64), MediaErr
                 if result.is_err() {
                     return ControlFlow::Break(());
                 }
+                if let Some(output) = output.as_deref_mut() {
+                    let count = info.samples_produced * usize::from(current.0);
+                    extend_interleaved(output, &samples[..count], current.0);
+                }
                 ControlFlow::Continue(())
             }
             Err(DecodeError::ReservoirUnavailable(_)) => ControlFlow::Continue(()),
@@ -244,4 +250,18 @@ fn read_mp3(source: &Source, reader: Reader) -> Result<(u16, u32, u64), MediaErr
     result?;
     let (channels, rate) = layout.ok_or_else(|| source.unreadable("no MP3 audio frames found"))?;
     Ok((channels, rate, frames))
+}
+
+fn extend_interleaved(output: &mut Frames, samples: &[f32], channels: u16) {
+    let clip = |sample: f32| sample.clamp(-1.0, 1.0);
+    if channels == 1 {
+        output.extend(samples.iter().map(|&sample| [clip(sample); 2]));
+    } else {
+        let (stereo, _) = samples.as_chunks::<2>();
+        output.extend(
+            stereo
+                .iter()
+                .map(|&[left, right]| [clip(left), clip(right)]),
+        );
+    }
 }
