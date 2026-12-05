@@ -8,7 +8,7 @@
 )]
 mod roll;
 
-use egui::{Color32, CornerRadius, Key, Rect, Shape};
+use egui::{Color32, CornerRadius, Event, Key, Modifiers, PointerButton, Rect, Shape, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -70,6 +70,60 @@ fn tab_skips_the_closed_roll_and_global_keys_still_work() {
     assert!(outlined_pane(&ui).left() > timeline.left());
     press(&mut ui, Key::Tab);
     assert_eq!(outlined_pane(&ui).left(), tracks.left());
+}
+
+#[test]
+fn drawer_resize_keys_leave_room_for_both_panes() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    let body = outlined_pane(&ui);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let default = outlined_pane(&ui);
+
+    let mut resize = |key| {
+        for _ in 0..30 {
+            ui.key_press_modifiers(Modifiers::ALT, key);
+            ui.step();
+        }
+        outlined_pane(&ui)
+    };
+    let minimum = resize(Key::ArrowDown);
+    assert!(minimum.height() < default.height());
+    assert!(minimum.height() >= 120.0);
+    assert_eq!(minimum, resize(Key::ArrowDown));
+    let maximum = resize(Key::ArrowUp);
+    assert!(maximum.height() > default.height());
+    assert!(maximum.top() - body.top() >= 160.0);
+    assert_eq!(maximum, resize(Key::ArrowUp));
+}
+
+#[test]
+fn dragging_the_drawer_edge_resizes_it_without_editing_the_clip() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
+    let start = outlined_pane(&ui);
+    let edge = pos2(start.center().x, start.top() - 5.0);
+    let destination = edge - egui::vec2(0.0, 50.0);
+    for (pos, pressed) in [(edge, true), (destination, false)] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.run_steps(2);
+    }
+    let end = outlined_pane(&ui);
+    assert!((start.top() - end.top() - 50.0).abs() <= 1.0);
+    assert_eq!(end.bottom(), start.bottom());
+    assert_eq!(handle.status().undo_depth, base);
 }
 
 #[test]
