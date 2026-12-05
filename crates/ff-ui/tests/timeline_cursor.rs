@@ -8,7 +8,9 @@
 )]
 mod roll;
 
-use egui::{Color32, Key, Modifiers, Rect, Shape};
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, pos2, vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -129,5 +131,107 @@ fn zoom_anchors_the_cursor_and_long_navigation_keeps_it_visible() {
     ui.step();
     ui.get_by_label("bar 209");
     assert!(focused_pane(&ui).expand(0.5).contains_rect(cursor(&ui)));
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+fn click(ui: &mut Window, point: Pos2) {
+    ui.hover_at(point);
+    ui.drag_at(point);
+    ui.step();
+    ui.drop_at(point);
+    ui.run_steps(2);
+}
+
+fn wheel(ui: &mut Window, point: Pos2, lines: f32, modifiers: Modifiers) {
+    ui.hover_at(point);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, lines),
+        modifiers,
+        source: MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.step();
+}
+
+#[test]
+fn lane_click_points_and_arms_while_ruler_click_only_seeks() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let start = cursor(&ui);
+    let lane = ui.get_by_label_contains("t2 ").rect();
+    let ruler_y = ui.get_by_label("bar 1").rect().center().y;
+    click(
+        &mut ui,
+        pos2(start.center().x + 2.0 * start.width(), lane.center().y),
+    );
+    let timeline = focused_pane(&ui);
+    assert!((timeline.left() - start.left()).abs() < 1.0);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 3");
+    assert!(lane.y_range().contains(cursor(&ui).center().y));
+    assert!(handle.status().transport.position.abs() < f64::EPSILON);
+
+    click(
+        &mut ui,
+        pos2(start.center().x + 4.0 * start.width(), ruler_y),
+    );
+    assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 3");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    let start = cursor(&ui);
+    let pointer = pos2(start.center().x + 3.0 * start.width(), start.center().y);
+    click(&mut ui, pointer);
+    ui.get_by_label("bar 4");
+    let before = cursor(&ui);
+    wheel(&mut ui, pointer, -4.0, Modifiers::CTRL);
+    let zoomed = cursor(&ui);
+    assert!(zoomed.width() > before.width());
+    assert!((zoomed.center().x - before.center().x).abs() < 0.01);
+    wheel(&mut ui, pointer, -1.0, Modifiers::NONE);
+    let scrolled = cursor(&ui);
+    assert!(scrolled.left() < zoomed.left());
+    assert!((scrolled.width() - zoomed.width()).abs() < 0.01);
+    ui.get_by_label("bar 4");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn prompt_and_quit_question_block_timeline_input() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::ArrowRight);
+    let before = cursor(&ui);
+    let lane = ui.get_by_label_contains("t2 ").rect();
+    let point = pos2(before.center().x + before.width(), lane.center().y);
+    for modal in [Key::Colon, Key::Q] {
+        press(&mut ui, modal);
+        ui.get_by_label(if modal == Key::Colon {
+            ":"
+        } else {
+            "unsaved changes: s save, d discard, Esc cancel"
+        });
+        press(&mut ui, Key::ArrowRight);
+        click(&mut ui, point);
+        wheel(&mut ui, point, -4.0, Modifiers::CTRL);
+        ui.get_by_label("bar 2");
+        assert_eq!(cursor(&ui), before);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        press(&mut ui, Key::Escape);
+    }
     assert_eq!(handle.status().undo_depth, base);
 }
