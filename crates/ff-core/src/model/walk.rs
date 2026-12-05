@@ -54,19 +54,9 @@ impl Track {
             && let Some(last) = clip.notes.last()
         {
             // First pass whose last note is not before the boundary.
-            let mut low = 0;
-            let mut high = clip.loops;
-            while low < high {
-                let mid = u32::midpoint(low, high);
-                if before(last.start.plus(clip.length.times(mid))) {
-                    low = mid + 1;
-                } else {
-                    high = mid;
-                }
-            }
-            cursor.pass = low;
-            if low < clip.loops {
-                let offset = clip.length.times(low);
+            cursor.pass = clip.partition_pass(last, &before);
+            if cursor.pass < clip.loops {
+                let offset = clip.length.times(cursor.pass);
                 cursor.note = clip
                     .notes
                     .partition_point(|note| before(note.start.plus(offset)));
@@ -77,20 +67,37 @@ impl Track {
 
     /// Finds a sounding note by ID and pass, including its possibly shortened end.
     pub fn sounding_note(&self, id: &str, pass: u32) -> Option<Sounding<'_>> {
-        self.find_sounding(pass, |note| note.id == id)
+        let (clip, note) = self.find_note(|note| note.id == id)?;
+        clip.sounding(note, pass)
     }
 
     /// Finds a sounding note using the numeric key carried by a realtime voice.
     pub fn sounding_note_number(&self, id: u64, pass: u32) -> Option<Sounding<'_>> {
-        self.find_sounding(pass, |note| {
-            note.id.strip_prefix('n').and_then(|id| id.parse().ok()) == Some(id)
-        })
+        let (clip, note) = self.find_note_number(id)?;
+        clip.sounding(note, pass)
     }
 
-    fn find_sounding(&self, pass: u32, matches: impl Fn(&Note) -> bool) -> Option<Sounding<'_>> {
+    /// Finds the latest pass of a note that has started. `started` must be true for
+    /// all pass starts up to the playhead and false for all later starts.
+    pub fn latest_sounding_note_number(
+        &self,
+        id: u64,
+        started: impl Fn(Ticks) -> bool,
+    ) -> Option<Sounding<'_>> {
+        let (clip, note) = self.find_note_number(id)?;
+        clip.sounding(note, clip.partition_pass(note, started).checked_sub(1)?)
+    }
+
+    fn find_note_number(&self, id: u64) -> Option<(&Clip, &Note)> {
+        self.find_note(|note| note.id.strip_prefix('n').and_then(|id| id.parse().ok()) == Some(id))
+    }
+
+    fn find_note(&self, matches: impl Fn(&Note) -> bool) -> Option<(&Clip, &Note)> {
         self.clips.iter().find_map(|clip| {
-            let note = clip.notes.iter().find(|note| matches(note))?;
-            clip.sounding(note, pass)
+            clip.notes
+                .iter()
+                .find(|note| matches(note))
+                .map(|note| (clip, note))
         })
     }
 
@@ -116,6 +123,20 @@ impl Track {
 }
 
 impl Clip {
+    fn partition_pass(&self, note: &Note, before: impl Fn(Ticks) -> bool) -> u32 {
+        let mut low = 0;
+        let mut high = self.loops;
+        while low < high {
+            let mid = u32::midpoint(low, high);
+            if before(note.start.plus(self.length.times(mid))) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    }
+
     fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
         (pass < self.loops).then(|| {
             let offset = self.length.times(pass);

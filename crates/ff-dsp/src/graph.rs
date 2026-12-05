@@ -1,6 +1,6 @@
 use std::{array, collections::BTreeMap};
 
-use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, Track, VOICE_OUTPUT};
+use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, Sounding, Track, VOICE_OUTPUT};
 
 use crate::{
     SAMPLE_RATE,
@@ -249,9 +249,14 @@ impl CompiledPatch {
         }
     }
 
-    pub(crate) fn adopt(&mut self, id: impl Fn(u64) -> Option<u64>) {
+    pub(crate) fn adopt<'a>(
+        &mut self,
+        frame: usize,
+        sounding: impl Fn(u64) -> Option<Sounding<'a>>,
+        frame_at: impl Fn(f64) -> usize,
+    ) {
         for voice in &mut self.voices {
-            voice.adopt(&id);
+            voice.adopt(frame, self.release, &sounding, &frame_at);
         }
     }
 
