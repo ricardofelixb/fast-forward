@@ -697,6 +697,94 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff clip add t1 8 4",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip add",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Start in beats",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Length in beats",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Add an empty clip",
+      "undoable": true
+    },
+    {
+      "example": "ff clip list",
+      "group": "clip",
+      "kind": "query",
+      "name": "clip list",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "List clips on one track; defaults to all tracks",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List clips and their note counts",
+      "undoable": false
+    },
+    {
+      "example": "ff clip remove c1",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "One or more clip IDs",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove clips and their notes by ID",
+      "undoable": true
+    },
+    {
       "example": "ff launcher install",
       "group": "launcher",
       "kind": "session",

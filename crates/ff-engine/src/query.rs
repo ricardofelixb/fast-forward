@@ -36,6 +36,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::ProjectNew { .. }
             | Command::State
             | Command::TrackList
+            | Command::ClipList { .. }
             | Command::NoteList { .. }
             | Command::PatchList
             | Command::PatchShow { .. }
@@ -80,6 +81,7 @@ pub fn execute(
                 .collect();
             json!({"tracks": tracks})
         }
+        Command::ClipList { track } => clip_list(project, track.as_deref())?,
         Command::NoteList { track, from, to } => {
             json!({"notes": project.notes_in(track, *from, *to)?.collect::<Vec<_>>()})
         }
@@ -143,6 +145,27 @@ pub fn execute(
         }
         other => bail!("{} does not run on a project snapshot.", other.spec().name),
     })
+}
+
+fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
+    if let Some(id) = track {
+        project.track(id)?;
+    }
+    let clips = project
+        .tracks()
+        .iter()
+        .filter(|item| track.is_none_or(|id| id == item.id()))
+        .flat_map(|track| {
+            track.clips().iter().map(|clip| {
+                json!({
+                    "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
+                    "length": clip.length().beats(), "end": clip.end().beats(),
+                    "notes": clip.notes().len(),
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"clips": clips}))
 }
 
 /// Command syntax, parameters and examples for text clients.

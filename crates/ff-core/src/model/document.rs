@@ -1,6 +1,7 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
 use std::{
+    borrow::Cow,
     collections::{BTreeSet, VecDeque},
     mem,
     path::Path,
@@ -22,6 +23,11 @@ pub enum Outcome {
     Track {
         /// The new track's ID.
         track: String,
+    },
+    /// A clip was created.
+    Clip {
+        /// The new clip's ID.
+        clip: String,
     },
     /// A note was created.
     Note {
@@ -51,15 +57,19 @@ pub enum Outcome {
 pub struct CommandError {
     code: &'static str,
     message: String,
-    hint: &'static str,
+    hint: Cow<'static, str>,
 }
 
 impl CommandError {
-    pub(crate) fn new(code: &'static str, message: impl Into<String>, hint: &'static str) -> Self {
+    pub(crate) fn new(
+        code: &'static str,
+        message: impl Into<String>,
+        hint: impl Into<Cow<'static, str>>,
+    ) -> Self {
         Self {
             code,
             message: message.into(),
-            hint,
+            hint: hint.into(),
         }
     }
 
@@ -81,8 +91,8 @@ impl CommandError {
     }
 
     /// Returns a suggestion for correcting the edit.
-    pub fn hint(&self) -> &'static str {
-        self.hint
+    pub fn hint(&self) -> &str {
+        &self.hint
     }
 }
 
@@ -239,6 +249,15 @@ impl Project {
                 }));
                 Outcome::Track { track }
             }
+            Command::ClipAdd {
+                track,
+                start,
+                length,
+            } => self.add_clip(&track, start, length)?,
+            Command::ClipRemove { clip } => {
+                self.remove_clips(&clip)?;
+                changed
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -353,6 +372,7 @@ impl Project {
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }
             | Command::NoteList { .. }
+            | Command::ClipList { .. }
             | Command::State
             | Command::Commands
             | Command::ProjectNew { .. }
@@ -386,6 +406,47 @@ impl Project {
             }
         };
         Ok(outcome)
+    }
+
+    fn add_clip(&mut self, id: &str, start: Ticks, length: Ticks) -> Result<Outcome, CommandError> {
+        let index = self.track_index(id)?;
+        let track = &mut self.tracks[index];
+        let mut next_clip = self.next_id.clip;
+        let clip = next_id(&mut next_clip, 'c')?;
+        let slot = track.clip_slot(&clip, start, start.plus(length))?;
+        Arc::make_mut(track).clips.insert(
+            slot,
+            Clip {
+                id: clip.clone(),
+                start,
+                length,
+                notes: Vec::new(),
+            },
+        );
+        self.next_id.clip = next_clip;
+        Ok(Outcome::Clip { clip })
+    }
+
+    fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {
+        let mut remove = BTreeSet::new();
+        for id in ids {
+            self.clip(id)?;
+            if !remove.insert(id) {
+                return Err(CommandError::new(
+                    "duplicate_clip",
+                    format!("duplicate clip ID {id:?}."),
+                    "Pass each clip ID once.",
+                ));
+            }
+        }
+        for track in &mut self.tracks {
+            if track.clips.iter().any(|clip| remove.contains(&clip.id)) {
+                Arc::make_mut(track)
+                    .clips
+                    .retain(|clip| !remove.contains(&clip.id));
+            }
+        }
+        Ok(())
     }
 
     fn add_note(

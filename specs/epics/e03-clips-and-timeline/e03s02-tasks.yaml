@@ -13,7 +13,7 @@ tasks:
       line under "Checked by tests in crates/ff-core/tests/clip_commands.rs", counting undo steps.
     verify: cargo test -p ff-core --test clip_commands
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       clip list as a query: registry entry, handles() and execute() in crates/ff-engine/src/query.rs, text rows
@@ -23,18 +23,18 @@ tasks:
       case.
     verify: cargo test -p ff-cli --test clips --test live_session
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Review and commit the changed command and help snapshots (commands__commands_text, commands__commands_json,
       cli__help); the registry tests still find a spec for every command.
     verify: cargo test -p ff-cli --test commands --test cli && cargo test -p ff-core --test registry
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md command table and the sentence on clips, AGENTS.md clip IDs and clip list; run the spec's
       verification script. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

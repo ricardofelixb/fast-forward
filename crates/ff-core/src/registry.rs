@@ -100,6 +100,8 @@ pub enum ParamType {
     TrackId,
     /// A project-wide note identifier such as n1.
     NoteId,
+    /// A project-wide clip identifier such as c1.
+    ClipId,
     /// A note name or MIDI pitch.
     Pitch,
     /// A decimal count of quarter notes.
@@ -188,7 +190,7 @@ const fn param(
 }
 
 use Argument::{Flag, Positional, Rest};
-use ParamType::{Beats, Float, Integer, NoteId, OnOff, Text, TrackId};
+use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 
 pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
@@ -323,6 +325,15 @@ commands! {
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
+    ClipAdd {
+        track: String => TRACK,
+        start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
+        length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
+    } => "clip add", Edit, "Add an empty clip", "ff clip add t1 8 4";
+    ClipList { track: Option<String> => param("track", TrackId, false, None, Positional, "List clips on one track; defaults to all tracks") }
+        => "clip list", Query, "List clips and their note counts", "ff clip list";
+    ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
+        => "clip remove", Edit, "Remove clips and their notes by ID", "ff clip remove c1";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -543,6 +554,7 @@ impl Command {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
@@ -559,6 +571,9 @@ impl Command {
                         .arg_error("pass at least one of --pitch, --start, --length or --vel"));
                 }
                 check_note(*start, *length, *vel)
+            }
+            Self::ClipRemove { clip } if clip.is_empty() => {
+                Err(self.spec().arg_error("pass at least one clip ID"))
             }
             Self::NoteRemove { note } if note.is_empty() => {
                 Err(self.spec().arg_error("pass at least one note ID"))
@@ -597,6 +612,8 @@ impl Command {
             | Self::TrackVolume { .. }
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
+            | Self::ClipRemove { .. }
+            | Self::ClipList { .. }
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State
@@ -642,6 +659,14 @@ fn check_note(
     length: Option<Ticks>,
     vel: Option<u8>,
 ) -> Result<(), CommandError> {
+    check_timing(start, length)?;
+    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
+        return Err(velocity_error());
+    }
+    Ok(())
+}
+
+fn check_timing(start: Option<Ticks>, length: Option<Ticks>) -> Result<(), CommandError> {
     if start.is_some_and(|n| n < Ticks::ZERO) {
         return Err(CommandError::new(
             "invalid_start",
@@ -655,9 +680,6 @@ fn check_note(
             "length must be positive.",
             "Pass a length of at least one tick.",
         ));
-    }
-    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
-        return Err(velocity_error());
     }
     Ok(())
 }
@@ -766,18 +788,9 @@ impl ParamSpec {
             }
         };
         match self.ty {
-            TrackId | NoteId => {
-                let prefix = if matches!(self.ty, TrackId) { 't' } else { 'n' };
-                if text.strip_prefix(prefix).is_some_and(|id| {
-                    !id.starts_with('0')
-                        && id.bytes().all(|b| b.is_ascii_digit())
-                        && id.parse::<u64>().is_ok()
-                }) {
-                    Ok(input)
-                } else {
-                    Err(self.invalid(&format!("expected an ID such as {prefix}1")))
-                }
-            }
+            TrackId => self.id(input, 't'),
+            NoteId => self.id(input, 'n'),
+            ClipId => self.id(input, 'c'),
             ParamType::Pitch => text
                 .parse::<Pitch>()
                 .map(|pitch| Value::from(pitch.midi()))
@@ -822,6 +835,22 @@ impl ParamSpec {
             ParamType::OneOf { .. } | Text | ParamType::FilePath | ParamType::BlockValue => {
                 Ok(input)
             }
+        }
+    }
+
+    fn id(&self, input: Value, prefix: char) -> Result<Value, CommandError> {
+        if input
+            .as_str()
+            .and_then(|text| text.strip_prefix(prefix))
+            .is_some_and(|id| {
+                !id.starts_with('0')
+                    && id.bytes().all(|b| b.is_ascii_digit())
+                    && id.parse::<u64>().is_ok()
+            })
+        {
+            Ok(input)
+        } else {
+            Err(self.invalid(&format!("expected an ID such as {prefix}1")))
         }
     }
 

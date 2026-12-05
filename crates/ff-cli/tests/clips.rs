@@ -1,0 +1,110 @@
+//! Clip commands against a saved project.
+#![forbid(unsafe_code)]
+
+use std::{path::Path, process::Command};
+
+use insta_cmd::assert_cmd_snapshot;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+fn ff(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    command.current_dir(dir).args(args);
+    command
+}
+
+fn run(command: &mut Command) -> Vec<u8> {
+    let output = command.output().expect("ff starts");
+    assert!(
+        output.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn project(args: &[&str]) -> TempDir {
+    let dir = tempfile::tempdir().expect("test directory");
+    run(&mut ff(dir.path(), &["project", "new", "song.ffp"]));
+    for name in args {
+        run(&mut saved(dir.path(), &["track", "add", name]));
+    }
+    dir
+}
+
+fn saved(dir: &Path, args: &[&str]) -> Command {
+    let mut command = ff(dir, &["-p", "song.ffp"]);
+    command.args(args);
+    command
+}
+
+fn json_run(command: &mut Command) -> Value {
+    serde_json::from_slice(&run(command.arg("--json"))).expect("ff writes JSON")
+}
+
+#[test]
+fn lists_clips_by_track_then_start_and_shows_only_the_requested_track() {
+    let dir = project(&["lead", "bass"]);
+    let dir = dir.path();
+    assert_eq!(
+        run(&mut saved(dir, &["clip", "add", "t1", "8.5", "4"])),
+        b"Added clip c1.\n"
+    );
+    assert_eq!(
+        json_run(&mut saved(dir, &["clip", "add", "t2", "0", "2"])),
+        json!({"clip": "c2"})
+    );
+    run(&mut saved(dir, &["note", "add", "t1", "C4", "9", "1"]));
+
+    let lead =
+        json!({"id": "c1", "track": "t1", "start": 8.5, "length": 4.0, "end": 12.5, "notes": 1});
+    let bass =
+        json!({"id": "c2", "track": "t2", "start": 0.0, "length": 2.0, "end": 2.0, "notes": 0});
+    assert_eq!(
+        json_run(&mut saved(dir, &["clip", "list"])),
+        json!({"clips": [lead, bass]})
+    );
+    assert_eq!(
+        json_run(&mut saved(dir, &["clip", "list", "t2"])),
+        json!({"clips": [bass]})
+    );
+    assert_cmd_snapshot!("clip_list", saved(dir, &["clip", "list"]));
+
+    run(&mut saved(dir, &["clip", "add", "t1", "0", "4"]));
+    let clips = json_run(&mut saved(dir, &["clip", "list", "t1"]));
+    assert_eq!(clips["clips"][0]["id"], "c3");
+    assert_eq!(clips["clips"][1]["id"], "c1");
+}
+
+#[test]
+fn reports_overlap_and_removes_clips_with_their_notes() {
+    let dir = project(&["lead"]);
+    let dir = dir.path();
+    run(&mut saved(dir, &["clip", "add", "t1", "8", "4"]));
+    run(&mut saved(dir, &["note", "add", "t1", "C4", "9", "1"]));
+    let overlap = ["clip", "add", "t1", "10", "4"];
+    let error = saved(dir, &overlap).arg("--json").output().unwrap();
+    assert_eq!(error.status.code(), Some(1));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&error.stderr).unwrap(),
+        json!({
+            "error": {
+                "code": "clip_overlap",
+                "message": "clip c2 would overlap c1 (beats 8 to 12) on t1.",
+                "hint": "Move or remove c1, or choose another start."
+            }
+        })
+    );
+    assert_cmd_snapshot!("clip_overlap", saved(dir, &overlap));
+
+    run(&mut saved(dir, &["clip", "add", "t1", "12", "4"]));
+    run(&mut saved(dir, &["clip", "remove", "c1", "c2"]));
+    assert_eq!(
+        json_run(&mut saved(dir, &["clip", "list"])),
+        json!({"clips": []})
+    );
+    assert_eq!(
+        json_run(&mut saved(dir, &["note", "list", "t1"])),
+        json!({"notes": []})
+    );
+}

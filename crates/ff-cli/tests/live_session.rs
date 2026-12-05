@@ -213,6 +213,28 @@ fn history_and_caller_paths_work_while_serving() {
 }
 
 #[test]
+fn clip_add_is_visible_over_the_socket_and_undo_removes_it() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    let reply = json_ok(run(root, &["clip", "add", "t1", "8", "4", "--json"]));
+    assert_eq!(reply, serde_json::json!({"clip": "c1"}));
+    let state = || json_ok(run(root, &["state", "--json"]));
+    assert_eq!(state()["tracks"][0]["clips"][0]["id"], "c1");
+    let list = || json_ok(run(root, &["clip", "list", "--json"]));
+    assert_eq!(
+        list(),
+        serde_json::json!({"clips": [
+            {"id": "c1", "track": "t1", "start": 8.0, "length": 4.0, "end": 12.0, "notes": 0}
+        ]})
+    );
+    ok(run(root, &["undo"]));
+    assert_eq!(state()["tracks"][0]["clips"], serde_json::json!([]));
+    assert_eq!(list(), serde_json::json!({"clips": []}));
+}
+
+#[test]
 fn singleton_private_socket_recovers_after_sigkill() {
     let tmp = dirs();
     let root = tmp.path();
