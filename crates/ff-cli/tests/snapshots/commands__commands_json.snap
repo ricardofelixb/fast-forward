@@ -829,6 +829,50 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff clip copy c1 16",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip copy",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New start in beats",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Destination track ID; defaults to the source track",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Copy a clip and its notes with new IDs",
+      "undoable": true
+    },
+    {
       "example": "ff launcher install",
       "group": "launcher",
       "kind": "session",

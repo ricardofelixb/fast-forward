@@ -262,6 +262,9 @@ impl Project {
                 self.move_clip(&clip, start, track.as_deref())?;
                 changed
             }
+            Command::ClipCopy { clip, start, track } => {
+                self.copy_clip(&clip, start, track.as_deref())?
+            }
             Command::NoteAdd {
                 track,
                 pitch,
@@ -450,6 +453,34 @@ impl Project {
             .clips
             .insert(slot, clip);
         Ok(())
+    }
+
+    fn copy_clip(
+        &mut self,
+        id: &str,
+        start: Ticks,
+        track: Option<&str>,
+    ) -> Result<Outcome, CommandError> {
+        let (source, index) = self.clip_index(id)?;
+        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let source = &self.tracks[source].clips[index];
+        let delta = source.move_delta(start)?;
+        let mut ids = self.next_id.clone();
+        let id = next_id(&mut ids.clip, 'c')?;
+        let slot = self.tracks[target].clip_slot(&id, start, start.plus(source.length), None)?;
+        let mut copy = source.clone();
+        copy.id.clone_from(&id);
+        copy.shift_by(delta);
+        for note in &mut copy.notes {
+            note.id = next_id(&mut ids.note, 'n')?;
+        }
+        // New IDs can change the lexical order of notes with the same start and pitch.
+        copy.notes.sort_unstable_by(Note::order);
+        Arc::make_mut(&mut self.tracks[target])
+            .clips
+            .insert(slot, copy);
+        self.next_id = ids;
+        Ok(Outcome::Clip { clip: id })
     }
 
     fn remove_clips(&mut self, ids: &[String]) -> Result<(), CommandError> {

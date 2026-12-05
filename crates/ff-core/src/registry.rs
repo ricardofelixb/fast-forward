@@ -356,6 +356,11 @@ commands! {
         start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
         track: Option<String> => CLIP_TRACK,
     } => "clip move", Edit, "Move a clip and its notes", "ff clip move c2 32 --track t2";
+    ClipCopy {
+        clip: String => CLIP,
+        start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
+        track: Option<String> => CLIP_TRACK,
+    } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "ff clip copy c1 16";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -577,7 +582,9 @@ impl Command {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
-            Self::ClipMove { start, .. } => check_timing(Some(*start), None),
+            Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
+                check_timing(Some(*start), None)
+            }
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
