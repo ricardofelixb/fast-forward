@@ -1,0 +1,35 @@
+story_id: e04s01
+title: Decode audio files
+spec: e04s01-decode-audio-files.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      Workspace dependencies claxon 0.4, nanomp3 0.2, lewton 0.10, rubato 5.1 inherited by ff-engine; Cargo.lock
+      updated; the deny and shear steps pass.
+    verify: bash tools/check.sh deny shear
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      Pcm in crates/ff-dsp/src/audio.rs; crates/ff-engine/src/media.rs with probe, decode, resample, format sniffing
+      and MediaError mapped to unsupported_audio, unreadable_audio and audio_too_long; fixtures and their README;
+      tests in crates/ff-engine/tests/media.rs cover every line under that heading of the spec.
+    verify: cargo nextest run -p ff-engine --locked -E 'binary(media)'
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      audio info: registry entry, query arm, absolute_file, text output; tests in crates/ff-cli/tests/audio.rs;
+      command and help snapshots reviewed and committed.
+    verify: 'cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(commands) | binary(cli)'''
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      README command table; run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

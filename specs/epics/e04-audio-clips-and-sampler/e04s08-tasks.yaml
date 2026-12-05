@@ -1,0 +1,28 @@
+story_id: e04s08
+title: Drum mode and the factory kit
+spec: e04s08-drum-kit.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      Drum mode in the sampler DSP, release from the longest drum sample and no fade for all-drum patches; cases in
+      crates/ff-dsp/tests/sampler.rs; factory_kit.rs skips all-sampler patches.
+    verify: 'cargo nextest run -p ff-dsp --locked -E ''binary(sampler) | binary(factory_kit) | binary(patch_engine)'''
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      tools/factory-samples.sh and the eight committed samples; FACTORY_SAMPLES; embedded factory samples in every
+      pool; patches/drums.json as the seventh factory patch; tests in crates/ff-engine/tests/factory_drums.rs and
+      crates/ff-core/tests/patches.rs; patch list snapshots reviewed.
+    verify: 'cargo nextest run -p ff-engine --locked -E ''binary(factory_drums)'' && cargo nextest run -p ff-core --locked -E ''binary(patches)'' && cargo nextest run -p ff-cli --locked -E ''binary(patches) | binary(effects_and_kit)'''
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      README factory patch list and kit how-to; run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

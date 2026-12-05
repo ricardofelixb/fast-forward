@@ -1,0 +1,35 @@
+story_id: e04s07
+title: The sampler block
+spec: e04s07-sampler-block.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      BlockKind::Sampler and BlockParamType::Sample in crates/ff-core/src/blocks.rs, set_param rules for sample,
+      mode and key (note names accepted); cases in crates/ff-core/tests/blocks.rs; blocks snapshot reviewed.
+    verify: 'cargo nextest run -p ff-core --locked -E ''binary(blocks) | binary(patches)'''
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Pitched sampler DSP with a Copy BlockDsp indexing CompiledPatch::samples, graph::build taking the pool; tests
+      in crates/ff-dsp/tests/sampler.rs; existing ff-dsp tests pass.
+    verify: cargo nextest run -p ff-dsp --locked
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      sample set as a prepared edit; pool, live_changes, audio list, missing_audio and the render check cover
+      sampler references; live and realtime cases in crates/ff-engine/tests/audio_playback.rs and realtime.rs; CLI
+      cases in crates/ff-cli/tests/audio.rs; snapshots reviewed and committed.
+    verify: 'cargo nextest run -p ff-engine --locked -E ''binary(audio_playback) | binary(realtime) | binary(live_edits) | binary(audition)'' && cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(commands) | binary(cli)'''
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      README on the sampler; run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing
