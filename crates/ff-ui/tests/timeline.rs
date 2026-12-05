@@ -8,7 +8,7 @@
 )]
 mod roll;
 
-use egui::{Color32, Key, Rect, Shape};
+use egui::{Color32, CornerRadius, Key, Rect, Shape};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -79,6 +79,8 @@ fn the_track_window_follows_the_selection_beyond_eight_rows() {
     for _ in 1..10 {
         execute(&handle, "track add", &[]);
     }
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t10", "4", "4"]);
     let mut ui = frame(&handle);
     assert_eq!(ui.query_all_by_label_contains("t9 ").count(), 0);
     for _ in 1..10 {
@@ -92,4 +94,91 @@ fn the_track_window_follows_the_selection_beyond_eight_rows() {
         "row {row:?} outside {tracks:?}"
     );
     assert_eq!(ui.query_all_by_label_contains("t1 ").count(), 0);
+    let blocks = first_passes(&ui);
+    assert_eq!(blocks.len(), 1);
+    assert!(row.y_range().contains(blocks[0].center().y));
+}
+
+fn first_passes(ui: &Harness<'_, Option<App>>) -> Vec<Rect> {
+    ui.output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Palette::default().accent() && rect.stroke.is_empty() =>
+            {
+                assert_eq!(rect.corner_radius, CornerRadius::ZERO);
+                assert!(clipped.clip_rect.expand(0.5).contains_rect(rect.rect));
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn clip_blocks_align_with_their_tracks_and_follow_external_adds_and_moves() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t1", "16", "4"]);
+    execute(&handle, "clip add", &["t2", "4", "4"]);
+    execute(&handle, "clip add", &["t2", "4000", "4"]);
+    let mut ui = frame(&handle);
+    let original = first_passes(&ui);
+    assert_eq!(original.len(), 3);
+    for (block, label) in original.iter().zip(["t1 ", "t1 ", "t2 "]) {
+        let row = ui.get_by_label_contains(label).rect();
+        assert!(row.y_range().contains(block.center().y));
+    }
+    let other = handle.clone();
+    execute(&other, "clip add", &["t2", "12", "4"]);
+    ui.step();
+    let added = first_passes(&ui);
+    assert_eq!(added.len(), 4);
+    assert!(original.iter().all(|block| added.contains(block)));
+
+    execute(&other, "clip move", &["c1", "8"]);
+    ui.step();
+    let moved = first_passes(&ui);
+    assert_eq!(moved.len(), 4);
+    assert!(!moved.contains(&original[0]));
+    let expected = original[0].translate(egui::vec2(original[0].width(), 0.0));
+    assert!((moved[0].left() - expected.left()).abs() < 0.01);
+    assert_eq!(moved[1..], added[1..]);
+}
+
+#[test]
+fn external_loop_edits_paint_four_contiguous_passes_with_dimmer_repeats() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "4", "8"]);
+    let mut ui = frame(&handle);
+    let first = first_passes(&ui)[0];
+    execute(&handle.clone(), "clip loop", &["c1", "4"]);
+    ui.step();
+    let passes: Vec<_> = ui
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if (rect.rect.top() - first.top()).abs() < 0.01
+                    && (rect.rect.height() - first.height()).abs() < 0.01
+                    && (rect.rect.width() - first.width()).abs() < 0.01 =>
+            {
+                Some(rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(passes.len(), 4);
+    assert_eq!(passes[0].rect, first);
+    assert!((passes[3].rect.right() - first.left() - 4.0 * first.width()).abs() < 0.01);
+    for pair in passes.windows(2) {
+        assert!((pair[0].rect.right() - pair[1].rect.left()).abs() < 0.01);
+    }
+    assert!(passes[1..].iter().all(|pass| pass.fill != passes[0].fill));
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "c1 ×4")
+    }));
 }
