@@ -1241,6 +1241,72 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff patch audition warm-pad --pitch C3",
+      "group": "patch",
+      "kind": "session",
+      "name": "patch audition",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "C4",
+          "help": "Note name or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "pitch",
+          "required": false,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "100",
+          "help": "MIDI velocity from 1 to 127",
+          "max": 127,
+          "min": 1,
+          "name": "vel",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "1",
+          "help": "Length in beats",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Use this track's volume, even if muted",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Play one note on a patch without changing the project",
+      "undoable": false
+    },
+    {
       "example": "ff patch remove pad",
       "group": "patch",
       "kind": "edit",

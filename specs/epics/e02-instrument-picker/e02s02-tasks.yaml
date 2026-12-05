@@ -40,7 +40,7 @@ tasks:
       reviewed.
     verify: cargo test -p ff-cli --test audition --test commands
     risk: P2
-    status: failing
+    status: passing
   - id: 5
     description: >
       The picker sends `patch audition` when the highlight moves and on Space, with the track's first pitch or

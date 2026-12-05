@@ -108,6 +108,13 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
             writeln!(io::stdout().lock(), "Exported patch to {file}.")?;
             Ok(())
         }
+        "patch audition" => {
+            let patch = data["patch"]
+                .as_str()
+                .context("missing audition patch name")?;
+            writeln!(io::stdout().lock(), "Playing {patch}.")?;
+            Ok(())
+        }
         _ => edited(&data),
     }
 }
