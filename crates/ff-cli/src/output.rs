@@ -5,11 +5,11 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Kind, Note, ParamSpec, ParamType, Project};
+use ff_core::{Argument, Note, ParamSpec, ParamType, Project};
 use ff_engine::{
     RequestError, Status,
     midi::MidiPortStatus,
-    query::{MeasureReport, WavReport},
+    query::{MeasureReport, WavReport, command_catalog},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -163,20 +163,12 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
 }
 
 pub(crate) fn commands(json: bool) -> Result<()> {
-    let groups = cli::groups();
     let mut out = io::stdout().lock();
     if json {
-        let commands = groups.iter().flat_map(|(group, specs)| {
-            specs.iter().map(move |spec| json!({
-                "name": spec.name, "group": group, "kind": spec.kind, "undoable": spec.kind == Kind::Edit,
-                "summary": spec.summary, "params": spec.params.iter().map(parameter).collect::<Vec<_>>(),
-                "example": spec.example, "needs_app": spec.needs_app(),
-            }))
-        }).collect::<Vec<_>>();
-        serde_json::to_writer_pretty(&mut out, &json!({"commands": commands}))?;
+        serde_json::to_writer_pretty(&mut out, &command_catalog())?;
         writeln!(out)?;
     } else {
-        for specs in groups.values() {
+        for specs in cli::groups().values() {
             for spec in specs {
                 let args = spec.params.iter().map(usage).collect::<String>();
                 writeln!(out, "{}{args}   {}", spec.name, spec.summary)?;
@@ -184,16 +176,6 @@ pub(crate) fn commands(json: bool) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn parameter(param: &ParamSpec) -> Value {
-    let ty = json!(param.ty);
-    json!({
-        "name": param.name, "type": ty["type"], "required": param.required, "default": param.default,
-        "min": ty["min"], "max": ty["max"], "help": param.help,
-        "unit": if matches!(param.ty, ParamType::Beats) { json!("beats") } else { ty["unit"].clone() },
-        "values": if matches!(param.ty, ParamType::OnOff) { json!(["on", "off"]) } else { ty["values"].clone() },
-    })
 }
 
 fn usage(param: &ParamSpec) -> String {
