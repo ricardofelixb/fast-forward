@@ -15,6 +15,7 @@ const BORDER: f32 = 1.0;
 pub(crate) struct PatchPicker {
     track: String,
     row: usize,
+    name: String,
 }
 
 pub(crate) enum Decision {
@@ -24,12 +25,26 @@ pub(crate) enum Decision {
 
 impl PatchPicker {
     pub(crate) fn new(track: &Track, project: &Project) -> Self {
-        Self {
+        let mut picker = Self {
             track: track.id().into(),
-            row: patches(project)
-                .position(|(patch, _)| patch.name() == track.patch())
-                .unwrap_or(0),
-        }
+            row: 0,
+            name: track.patch().into(),
+        };
+        picker.sync(project);
+        picker
+    }
+
+    fn sync(&mut self, project: &Project) {
+        let row = patches(project)
+            .position(|(patch, _)| patch.name() == self.name)
+            .unwrap_or_else(|| self.row.min(last_row(project)));
+        self.select(project, row);
+    }
+
+    fn select(&mut self, project: &Project, row: usize) {
+        self.row = row;
+        let (patch, _) = patches(project).nth(row).expect("the cursor is in bounds");
+        patch.name().clone_into(&mut self.name);
     }
 
     pub(crate) fn track_id(&self) -> &str {
@@ -45,11 +60,10 @@ impl PatchPicker {
     }
 
     pub(crate) fn input(&mut self, ctx: &Context, project: &Project) -> Option<Decision> {
-        // The factory kit is never empty.
-        let last = patches(project).count() - 1;
-        self.row = self.row.min(last);
+        self.sync(project);
+        let last = last_row(project);
         while let Some(key) = keys::picker_pressed(ctx) {
-            self.row = match key {
+            let row = match key {
                 PickerAction::Move(delta) => {
                     self.row.saturating_add_signed(isize::from(delta)).min(last)
                 }
@@ -58,16 +72,16 @@ impl PatchPicker {
                 PickerAction::Choose => return Some(Decision::Choose),
                 PickerAction::Close => return Some(Decision::Close),
             };
+            self.select(project, row);
         }
         None
     }
 
     pub(crate) fn choice(&self, project: &Project) -> Option<Command> {
         let track = self.track(project)?;
-        let (patch, _) = patches(project).nth(self.row)?;
-        (patch.name() != track.patch()).then(|| Command::TrackPatch {
+        (self.name != track.patch()).then(|| Command::TrackPatch {
             track: self.track.clone(),
-            patch: patch.name().into(),
+            patch: self.name.clone(),
         })
     }
 
@@ -81,6 +95,7 @@ impl PatchPicker {
         let Some(track) = self.track(project) else {
             return false;
         };
+        self.sync(project);
         let rows: Vec<_> = patches(project).collect();
         let frame = Frame::new()
             .fill(palette.background)
@@ -118,7 +133,7 @@ impl PatchPicker {
                             .truncate(),
                     );
                     if response.clicked_by(PointerButton::Primary) {
-                        self.row = index;
+                        self.select(project, index);
                         clicked = true;
                     }
                 }
@@ -126,6 +141,11 @@ impl PatchPicker {
             });
         clicked
     }
+}
+
+fn last_row(project: &Project) -> usize {
+    // The factory kit is never empty.
+    factory_patches().len() + project.patches().len() - 1
 }
 
 fn patches(project: &Project) -> impl Iterator<Item = (&Patch, &'static str)> {
