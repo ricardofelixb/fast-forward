@@ -1,7 +1,7 @@
 //! The command prompt shares the session and keeps unsuccessful input editable.
 #![forbid(unsafe_code)]
 
-use egui::{Event, Key, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -25,6 +25,76 @@ fn parse(line: &str) -> anyhow::Result<Request> {
         .ok_or_else(|| anyhow::anyhow!("not a command"))?;
     let count = if spec.parts().0.is_empty() { 1 } else { 2 };
     Ok(Command::parse_text(spec.name, &words[count..])?.into())
+}
+
+fn type_key(harness: &mut Harness<'_>, key: Key, text: &str) {
+    // A native keypress delivers both events in one frame. Harness::event queues
+    // each event for a separate frame, so write to RawInput instead.
+    harness.input_mut().events.extend([
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(text.into()),
+    ]);
+}
+
+fn dirty_prompt() -> Harness<'static> {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .expect("start a silent session");
+    handle
+        .execute(
+            Command::parse_text("track add", &[])
+                .expect("track add command")
+                .into(),
+        )
+        .result
+        .expect("add the track to rename");
+    let mut app = None;
+    Harness::new_ui(move |ui| {
+        app.get_or_insert_with(|| {
+            App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+        })
+        .show(ui);
+    })
+}
+
+#[test]
+fn tempo_shortcut_does_not_type_its_letter() {
+    let mut harness = dirty_prompt();
+    type_key(&mut harness, Key::T, "t");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("tempo set "));
+}
+
+#[test]
+fn rename_shortcut_keeps_only_the_text_typed_after_it() {
+    let mut harness = dirty_prompt();
+    type_key(&mut harness, Key::N, "n");
+    type_key(&mut harness, Key::B, "b");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("track rename t1 b"));
+}
+
+#[test]
+fn save_answer_does_not_type_its_letter_into_the_path() {
+    let mut harness = dirty_prompt();
+    harness.key_press(Key::Q);
+    harness.step();
+    harness.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    type_key(&mut harness, Key::S, "s");
+    harness.step();
+    harness.get(By::new().role(Role::TextInput).value("save "));
 }
 
 #[test]
