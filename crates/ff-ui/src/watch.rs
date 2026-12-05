@@ -75,7 +75,7 @@ impl AppearanceWatch {
             callback.send(Some(event)).ok();
         })?;
         let mut watched = BTreeSet::new();
-        rearm(&paths, &mut watcher, &mut watched);
+        while rearm(&paths, &mut watcher, &mut watched) {}
         let (initial_palette, initial_size) = paths.read();
         let mut palette = initial_palette.clone();
         let mut size = initial_size;
