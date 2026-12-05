@@ -14,7 +14,9 @@ use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
 use crate::{
-    APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
+    APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
+    drawer::Drawer,
+    font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
@@ -77,7 +79,7 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
-    drawer_open: bool,
+    drawer: Drawer,
     timeline: Timeline,
     first_track: usize,
     focus: Focus,
@@ -104,7 +106,7 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
-            drawer_open: false,
+            drawer: Drawer::default(),
             timeline: Timeline::default(),
             first_track: 0,
             focus: Focus::default(),
@@ -203,7 +205,9 @@ impl App {
         let ctx = ui.ctx().clone();
         let project = self.handle.snapshot();
         let status = self.handle.status();
-        self.input(&ctx, &project, &status);
+        let bar_height = self.size + 16.0;
+        let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
+        self.input(&ctx, &project, &status, body_height);
         let status = self.handle.status();
         let project = self.handle.snapshot();
         let title = format!(
@@ -219,7 +223,6 @@ impl App {
             ctx.request_repaint();
         }
 
-        let bar_height = self.size + 16.0;
         Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| transport_bar::draw(ui, &status, &self.palette));
@@ -284,7 +287,7 @@ impl App {
                     );
                 });
         }
-        if self.drawer_open {
+        if self.drawer.open {
             self.draw_roll(ui, status, track);
         }
         self.arrangement(ui, project, status, selected, track_width, char_width);
@@ -293,10 +296,24 @@ impl App {
     fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
+        if !enabled {
+            self.drawer.cancel_drag();
+        }
+        let height = self
+            .drawer
+            .height(ui.ctx(), ui.available_height(), self.size + 6.0);
         let target = track.map(|track| self.roll_target(track));
         let edit = Panel::bottom("roll")
-            .exact_size((ui.available_height() * 0.5).min(280.0))
+            .exact_size(height)
+            .show_separator_line(false)
+            .frame(
+                Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(8, 0))
+                    .fill(self.palette.background),
+            )
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.drawer.handle(ui, &self.palette, enabled, height);
                 self.roll.show(
                     ui,
                     target,
@@ -459,7 +476,7 @@ impl App {
         });
     }
 
-    fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
+    fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
         if ctx.input(|input| input.key_pressed(Key::Escape)) && self.timeline.cancel_drag() {
             return;
         }
@@ -484,7 +501,7 @@ impl App {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
             self.focus = match self.focus {
                 Focus::Tracks => Focus::Timeline,
-                Focus::Timeline if self.drawer_open => Focus::Roll,
+                Focus::Timeline if self.drawer.open => Focus::Roll,
                 Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
                 Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
             };
@@ -549,9 +566,13 @@ impl App {
                 }
             }
             Some(Action::Quit) => self.quit(false),
+            Some(Action::ResizeDrawer(direction)) => {
+                self.drawer.nudge(direction, body_height, self.size + 6.0);
+            }
+            Some(Action::Escape) if self.drawer.cancel_drag() => {}
             Some(Action::Escape) if self.focus == Focus::Roll => {
                 if !self.roll.cancel_drag() {
-                    self.drawer_open = false;
+                    self.drawer.open = false;
                     self.focus = Focus::Timeline;
                 }
             }
@@ -769,7 +790,7 @@ impl App {
     }
 
     fn open_roll(&mut self) {
-        self.drawer_open = true;
+        self.drawer.open = true;
         self.focus = Focus::Roll;
     }
 

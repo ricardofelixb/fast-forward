@@ -1,0 +1,100 @@
+use egui::{Context, CursorIcon, PointerButton, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::{Palette, timeline};
+
+const DEFAULT_HEIGHT: f32 = 260.0;
+const HANDLE: f32 = 8.0;
+const STEP: f32 = 24.0;
+
+#[derive(Debug)]
+pub(crate) struct Drawer {
+    pub(crate) open: bool,
+    preferred: f32,
+    drag: Option<(f32, f32)>, // Starting height and pointer y.
+}
+
+impl Default for Drawer {
+    fn default() -> Self {
+        Self {
+            open: false,
+            preferred: DEFAULT_HEIGHT,
+            drag: None,
+        }
+    }
+}
+
+impl Drawer {
+    pub(crate) fn cancel_drag(&mut self) -> bool {
+        self.drag.take().is_some()
+    }
+
+    pub(crate) fn height(&self, ctx: &Context, space: f32, row: f32) -> f32 {
+        let height = self.drag.map_or(self.preferred, |(height, origin)| {
+            let y = ctx.input(|input| input.pointer.interact_pos().map_or(origin, |pos| pos.y));
+            height + origin - y
+        });
+        clamp(height, space, row)
+    }
+
+    pub(crate) fn nudge(&mut self, direction: i8, space: f32, row: f32) {
+        if self.open && self.drag.is_none() {
+            let current = clamp(self.preferred, space, row);
+            self.resize(
+                current,
+                clamp(current + f32::from(direction) * STEP, space, row),
+            );
+        }
+    }
+
+    pub(crate) fn handle(&mut self, ui: &mut Ui, palette: &Palette, enabled: bool, height: f32) {
+        let sense = if enabled {
+            Sense::drag()
+        } else {
+            Sense::hover()
+        };
+        let (edge, response) = ui.allocate_exact_size(vec2(ui.available_width(), HANDLE), sense);
+        let response = response.on_hover_cursor(CursorIcon::ResizeVertical);
+        let highlighted = enabled && (response.hovered() || self.drag.is_some());
+        ui.painter().hline(
+            edge.x_range(),
+            edge.center().y,
+            Stroke::new(1.0, palette.selection),
+        );
+        let center = edge.center();
+        ui.painter().line_segment(
+            [
+                pos2(center.x - 16.0, center.y),
+                pos2(center.x + 16.0, center.y),
+            ],
+            Stroke::new(
+                2.0,
+                if highlighted {
+                    palette.accent()
+                } else {
+                    palette.dark_foreground
+                },
+            ),
+        );
+        if enabled && response.drag_started_by(PointerButton::Primary) {
+            self.drag = ui.input(|input| input.pointer.press_origin().map(|pos| (height, pos.y)));
+            ui.ctx().request_repaint();
+        } else if response.drag_stopped()
+            && let Some((start, _)) = self.drag.take()
+        {
+            self.resize(start, height);
+        }
+    }
+
+    fn resize(&mut self, current: f32, next: f32) {
+        if (current - next).abs() >= 0.5 {
+            self.preferred = next;
+        }
+    }
+}
+
+fn clamp(height: f32, space: f32, row: f32) -> f32 {
+    let half = space * 0.5;
+    let min = (row * 8.0 + HANDLE).min(half);
+    let max = (space - row * (timeline::LANES + 1) as f32).max(half);
+    height.clamp(min, max)
+}
