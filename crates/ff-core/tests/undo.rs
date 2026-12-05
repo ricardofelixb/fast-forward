@@ -1,3 +1,5 @@
+//! Snapshot sharing, undo and atomic batches.
+
 use std::sync::Arc;
 
 use ff_core::{Command, Document, Kind, Project, registry};

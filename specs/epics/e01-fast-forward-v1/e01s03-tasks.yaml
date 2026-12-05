@@ -28,7 +28,7 @@ tasks:
       command through execute, undo and redo and compare projects, and cover the batch rules.
     verify: cargo test -p ff-core --test undo
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       ff-cli: build the clap tree from the registry, remove the hand-written subcommands, add commands, track list,

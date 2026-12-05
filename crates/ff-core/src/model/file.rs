@@ -107,6 +107,7 @@ impl Project {
         }
         let (mut tracks, mut notes) = (BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
+            let track = super::Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
             if !(-60.0..=6.0).contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));

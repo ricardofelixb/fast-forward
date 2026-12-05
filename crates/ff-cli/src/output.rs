@@ -37,6 +37,7 @@ pub(crate) fn edited(outcome: &Outcome, json: bool) -> Result<()> {
         Outcome::Note { note } => writeln!(out, "Added note {note}."),
         Outcome::Tempo { tempo } => writeln!(out, "Tempo set to {tempo} BPM."),
         Outcome::Changed { command } => writeln!(out, "Applied {command}."),
+        Outcome::Batch { applied } => writeln!(out, "Applied {applied} edits."),
     }?;
     Ok(())
 }

@@ -24,7 +24,7 @@ fn new_project_defaults() {
     let project = Project::new("song");
     assert_eq!(project.name(), "song");
     assert_eq!(project.tempo(), 120.0);
-    assert!(project.tracks().is_empty());
+    assert_eq!(project.tracks(), []);
     let region = project.loop_region();
     assert!(!region.enabled());
     assert_eq!(region.start().beats(), 0.0);

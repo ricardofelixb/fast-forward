@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Pitch, Ticks};
@@ -8,13 +10,13 @@ pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
 
 /// A song and its tracks in creation order.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     name: String,
     tempo: f64,
     #[serde(rename = "loop")]
     loop_region: LoopRegion,
-    tracks: Vec<Track>,
+    tracks: Vec<Arc<Track>>,
     next_id: NextId,
 }
 
@@ -50,19 +52,19 @@ impl Project {
     }
 
     /// Returns tracks in creation order.
-    pub fn tracks(&self) -> &[Track] {
+    pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct NextId {
     track: u64,
     note: u64,
 }
 
 /// The playback loop, disabled by default.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopRegion {
     enabled: bool,
     start: Ticks,
@@ -87,7 +89,7 @@ impl LoopRegion {
 }
 
 /// A named sequence of notes with volume and mute controls.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     id: String,
     name: String,
@@ -124,7 +126,7 @@ impl Track {
 }
 
 /// A pitched event on a track.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     id: String,
     pitch: Pitch,
