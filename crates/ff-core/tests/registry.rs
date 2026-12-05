@@ -12,6 +12,8 @@ fn examples_parse_and_map_to_unique_specs() {
         assert!(names.insert(spec.name), "duplicate {}", spec.name);
         let example = spec.example.strip_prefix("ff ").unwrap();
         let args = example.strip_prefix(spec.name).unwrap();
+        // The CLI handles this output flag before the command parser sees its arguments.
+        let args = args.strip_suffix(" --json").unwrap_or(args);
         let args = args.split_whitespace().collect::<Vec<_>>();
         let cmd = Command::parse_text(spec.name, &args).unwrap();
         assert!(std::ptr::eq(cmd.spec(), spec), "{}", spec.name);
