@@ -10,6 +10,7 @@ use roll::{execute, focus_roll, frame, notes_painted, session};
 #[test]
 fn paints_visible_snapshot_notes_and_not_offscreen_notes() {
     let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "1004"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1", "--vel", "127"]);
     execute(
         &handle,
