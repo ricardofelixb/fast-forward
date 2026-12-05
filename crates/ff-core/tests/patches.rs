@@ -1,6 +1,4 @@
 //! Patch edits, history and persistence through the public command interface.
-use std::error::Error;
-
 use ff_core::{Command, Document, Project};
 use serde_json::json;
 
@@ -101,12 +99,11 @@ fn project_load_rejects_reserved_block_ids() {
         data["patches"][0]["blocks"] = json!([{ "id": id, "kind": "amp" }]);
         std::fs::write(&file, data.to_string()).unwrap();
         let err = Project::load(&file).unwrap_err();
-        let source = err.source().unwrap();
         assert!(
-            source.to_string().contains(&format!(
+            err.to_string().contains(&format!(
                 "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
             )),
-            "{source}"
+            "{err}"
         );
     }
 }

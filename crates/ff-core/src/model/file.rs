@@ -35,8 +35,9 @@ pub enum FileError {
     #[error(transparent)]
     Io(#[from] io::Error),
     /// The JSON could not be read or written.
-    #[error("invalid project JSON")]
-    Json(#[from] serde_json::Error),
+    /// The diagnostic is in the display message, not repeated as a source.
+    #[error("invalid project JSON: {0}")]
+    Json(serde_json::Error),
     /// The file belongs to another application.
     #[error("not a Fast Forward project (format: {0:?})")]
     Format(String),
@@ -49,6 +50,12 @@ pub enum FileError {
     /// Patch assignments or names are inconsistent.
     #[error("invalid project: {0}")]
     Patch(String),
+}
+
+impl From<serde_json::Error> for FileError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
 }
 
 impl Project {
