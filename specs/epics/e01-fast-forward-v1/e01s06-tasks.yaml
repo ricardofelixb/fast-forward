@@ -1,0 +1,36 @@
+story_id: e01s06
+title: Measurements — the agent checks what it cannot hear
+spec: e01s06-measure.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      ff-dsp measure(): peak, RMS, integrated loudness with ebur128, spectral centroid with realfft over
+      4096-sample Hann windows gated at -60 dBFS, clipped sample count, silent flag, null for levels of silence.
+      Tests in crates/ff-dsp/tests/measure.rs use generated sines and noise and cover the first four acceptance
+      lines of the spec.
+    verify: cargo test -p ff-dsp --test measure
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Render one track alone (after patch and volume, ignoring mute) and share the range and tail handling with
+      render. Tests in crates/ff-dsp/tests/render.rs cover a solo-track render equal to the mix of a one-track
+      project and the muted-track rule.
+    verify: cargo test -p ff-dsp --test render
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      The measure query command: registry spec, text and JSON output, AGENTS.md section. End-to-end tests in
+      crates/ff-cli/tests/measure.rs cover the cutoff, volume, mute, empty-project and registry acceptance lines.
+    verify: cargo test -p ff-cli --test measure
+    risk: P1
+    status: failing
+  - id: 4
+    description: The whole gate passes (tools/check.sh, every step).
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

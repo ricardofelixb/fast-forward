@@ -1,0 +1,111 @@
+epic: e01
+slug: fast-forward-v1
+title: Fast Forward v1 — the AI+Human DAW, slim first version
+updated: 2026-12-05
+
+core_value: >
+  A person says what they want to hear and an AI agent builds or changes it through the `ff` command line, while
+  the person plays, records and edits the same project in a window that shows every change live.
+
+summary: >
+  Fast Forward is a new DAW written fully in Rust. Every action is a named, validated, undoable command in one
+  command API, reachable from the CLI, the UI and the MIDI keyboard alike. Instruments are data: patches that wire
+  a small kit of sound blocks. The agent cannot hear, so the CLI gives it measurements of a render. v1 is a minimal
+  DAW: MIDI tracks, a piano roll, the patch synth, transport, keyboard recording, volume and mute, a project file
+  and WAV export.
+
+in_scope:
+  - item: Strict verification before any feature code, with a pinned toolchain, strict lints, one gate script and CI on every pull request
+    story: e01s01
+  - item: Add notes to a project file from the CLI and render it to a WAV file, headless
+    story: e01s02
+  - item: One command registry that lists, validates and undoes every command, with full editing of tracks, notes, tempo and loop
+    story: e01s03
+  - item: Patches as data built from voice blocks (oscillator, noise, filter, envelope, LFO, amp) with cables and modulation
+    story: e01s04
+  - item: Track effects (drive, delay, reverb), a factory patch kit, patch import and export, render options
+    story: e01s05
+  - item: Measurements of a render or one track (peak, RMS, loudness, brightness, clipping)
+    story: e01s06
+  - item: A running session the CLI talks to live, with undo, redo, save and open
+    story: e01s07
+  - item: Real-time playback on PipeWire with play, stop, seek, loop and tempo
+    story: e01s08
+  - item: Playing and recording from the MIDI keyboard, with a metronome
+    story: e01s09
+  - item: A keyboard-first window that follows the Omarchy theme live, with transport, track list and a command prompt
+    story: e01s10
+  - item: A piano roll to view and edit notes
+    story: e01s11
+  - item: A patch panel to read a patch and nudge its values from the keyboard
+    story: e01s12
+  - item: An entry in the Omarchy app launcher, a desktop file and an icon that `ff launcher install` writes for the user
+    story: e01s13
+
+out_of_scope:
+  - item: Audio recording and audio tracks
+    why: Decision 7 keeps v1 to MIDI tracks and the patch synth
+  - item: Plugin hosting (CLAP, VST3, LV2)
+    why: Decision 7; instruments are data in v1
+  - item: Sample-based instruments and drum kits
+    why: Decision 7
+  - item: Mixer features beyond volume and mute (pan, sends, buses, master chain, meters)
+    why: Decision 7
+  - item: Automation and tempo changes over time
+    why: Decision 7; one tempo per project
+  - item: Clips, an arrangement view and time signatures other than 4/4
+    why: Smallest thing that works; a track holds one list of notes
+  - item: Quantize, count-in, sustain pedal and other MIDI controllers
+    why: Recording keeps raw note on and note off in v1
+  - item: MIDI file import and export
+    why: Not asked for; the project file is readable JSON
+  - item: MCP server
+    why: Decision 3; not nearly free, since it needs an async runtime and protocol tests, and the CLI already lists every command as JSON
+  - item: In-app chat and API keys
+    why: Decision 3; the AI lives outside the app
+  - item: Code generation and user scripts for sounds
+    why: Decision 5; instruments are data
+  - item: Undo history across separate headless `ff -p` runs
+    why: Each headless run is its own process; the running app keeps the undo history
+  - item: MIDI hot-plug without `ff midi rescan`, and an output device picker
+    why: midir has no port-change events; the app follows the PipeWire default output
+  - item: A graphical patch editor with drawn cables
+    why: The patch panel and the CLI cover v1
+  - item: Following Omarchy's language setting and Hyprland's window rounding
+    why: The user confirmed English only for v1, and decision 8 fixes sharp corners
+  - item: A PKGBUILD, an omarchy-pkgs package and released binaries
+    why: The user deferred packaging; v1 installs its launcher entry with `ff launcher install`
+  - item: macOS and Windows
+    why: Linux with PipeWire on Omarchy is the only target for now, and CI runs on Linux only
+  - item: A licence
+    why: The user keeps the choice open; the public repository carries no licence file, so all rights stay reserved
+  - item: Automatic dependency updates, a public API check, test coverage reports and bit-identical builds
+    why: Rejected as noise for a young app (architecture.md §6); updates are made by hand
+
+constraints:
+  - Fully Rust, one Cargo workspace with five small crates (see architecture.md)
+  - Only open, permissively licensed Rust libraries; no code copied from Cadenza (GPL-3.0) or Synkopa (AGPL)
+  - Every project change goes through `Document::execute`; the model has no public setters
+  - The audio callback never allocates, locks or does IO
+  - The UI reads every colour from ~/.local/state/omarchy/current/theme/colors.toml, reloads by file watching and never polls
+  - No network access and no API keys in the app
+  - Rust pinned to 1.100.1 in rust-toolchain.toml; check tools pinned in mise.toml and mise.lock
+  - Every change reaches main through a pull request whose `ci` check is green; the repository is public at github.com/ricardofelixb/fast-forward
+  - No unsafe code in any crate; the one exception is the counting allocator of a test in ff-engine
+  - Linux x86_64 only, in the app and in CI
+  - Planning only touches this capsule; stories create the source code
+
+success_criteria:
+  - An agent with only a shell can discover every command from `ff commands --json`, build a patch, add notes, render a WAV and confirm the result with `ff measure`, without reading source code
+  - A command sent from the CLI to the running app appears in the window at once and is one Ctrl+Z step
+  - A person can play the Steinberg UR28M's MIDI keyboard through a patch, record a take, edit it in the piano roll, save, reopen and export a WAV
+  - Switching the Omarchy theme recolours the window with no restart
+  - "`bash tools/check.sh` passes on this machine and the `ci` check is green on every merged pull request"
+  - Fast Forward shows in the Omarchy app launcher after `ff launcher install`, and opens its window from there
+
+references:
+  - specs/epics/e01-fast-forward-v1/architecture.md
+  - /home/ricardo/.pi/agent/skills/omarchy-make-app/SKILL.md (theme and behaviour rules only, not Qt)
+  - https://github.com/Pep3M/cadenza (GPL-3.0, ideas only)
+  - https://github.com/miskibin/synkopa (AGPL, ideas only)
+  - https://docs.rs/cpal/0.18.2 · https://docs.rs/egui/0.38.0 · https://docs.rs/midir/0.11.2 · https://docs.rs/notify/9.0.0

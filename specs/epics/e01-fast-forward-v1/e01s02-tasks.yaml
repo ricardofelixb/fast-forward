@@ -1,0 +1,65 @@
+story_id: e01s02
+title: Notes in, WAV out
+spec: e01s02-notes-to-wav.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      Add the library crates ff-core and ff-dsp to the workspace e01s01 made: each with [lints] workspace = true,
+      a crate doc comment and #![forbid(unsafe_code)] at the top of src/lib.rs. Add
+      cargo test --doc --workspace --locked to the test step of tools/check.sh, after nextest. Later tasks add each
+      dependency to [workspace.dependencies] when they first use it, since the gate rejects an unused one.
+    verify: bash tools/check.sh unsafe clippy test
+    risk: P2
+    status: failing
+  - id: 2
+    description: >
+      ff-core model: Project, Track, Note with private fields and accessors; Ticks (960 per beat) that serializes
+      as beats; Pitch that parses note names and MIDI numbers; id counters. Tests in crates/ff-core/tests/model.rs
+      cover pitch parsing (C4 = 60, F#3, Bb2, rejects H9 and 128), tick rounding and id allocation.
+    verify: cargo test -p ff-core --test model
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      ff-core commands: Command (TrackAdd, NoteAdd, TempoSet) with the JSON wire form, Document::execute with
+      validation, Outcome, CommandError with code, message and hint. Tests in crates/ff-core/tests/commands.rs cover
+      each command, each validation rule, and that a failed command leaves the project and revision unchanged.
+      Document::execute carries a doctest.
+    verify: cargo test -p ff-core --test commands
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      ff-core project file: load and atomic save of .ffp JSON with format and format_version, stable ordering,
+      rejection of a foreign format or a newer version. Tests in crates/ff-core/tests/file.rs cover a byte-identical
+      load and save round trip and both rejections.
+    verify: cargo test -p ff-core --test file
+    risk: P2
+    status: failing
+  - id: 5
+    description: >
+      ff-dsp: Osc (PolyBLEP saw), Env (ADSR), the fixed voice, 16-voice allocation with oldest-voice stealing,
+      Mixer::process with track volume and mute, and render(). Tests in crates/ff-dsp/tests/render.rs cover a
+      bit-identical double render, A4 peaking within 1 percent of 440 Hz, peak below 1.0 for a 6-note chord, a muted
+      track rendering silence, the render ending when the voices finish, and an exact length with a fixed tail.
+      render() carries a doctest.
+    verify: cargo test -p ff-dsp --test render
+    risk: P0
+    status: failing
+  - id: 6
+    description: >
+      ff-cli: the ff binary with project new, track add, note add, tempo set, state and render, the -p and --json
+      flags, text and JSON output, exit codes. End-to-end tests in crates/ff-cli/tests/notes_to_wav.rs run the real
+      binary in a temporary working directory, snapshot what it prints with insta-cmd, and cover every acceptance
+      line of the spec. All output goes through crates/ff-cli/src/output.rs; the help snapshot is updated.
+    verify: cargo test -p ff-cli --test notes_to_wav
+    risk: P0
+    status: failing
+  - id: 7
+    description: The whole gate passes (tools/check.sh, every step).
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

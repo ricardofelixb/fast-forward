@@ -1,0 +1,57 @@
+story_id: e01s10
+title: A keyboard-first window that follows the Omarchy theme
+spec: e01s10-window-and-theme.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      Create crates/ff-ui with theme.rs: Palette::parse (quoted, bare, commented colours, missing keys, light
+      mode), the fallback palette, Palette::visuals with zero corner radius and no shadows, text-on-accent by
+      contrast. Tests in crates/ff-ui/tests/theme.rs cover each theme acceptance line.
+    verify: cargo test -p ff-ui --test theme
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      watch.rs and font.rs: one notify watcher over the parent directories with re-arming and nearest existing
+      ancestor, half-written files ignored, text size from shell.toml, font file from fc-match with the built-in
+      fallback. Tests in crates/ff-ui/tests/watch.rs use temporary directories and cover in-place rewrite, rename,
+      parent replacement, late creation, text size bounds and a bad font file.
+    verify: cargo test -p ff-ui --test watch
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      app.rs, transport_bar.rs, track_list.rs: ff_ui::run, layout, title, rows drawn from snapshot and status,
+      repaint on subscribe, selection arming the track. keys.rs with the key table and the ? overlay. Tests in
+      crates/ff-ui/tests/shell.rs use egui_kittest with a real Session (no audio, no MIDI) and cover the track
+      rows, Down, M, Space, the second-handle edit, Q with unsaved changes, and the key-table registry check.
+    verify: cargo test -p ff-ui --test shell
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      prompt.rs and the parse_line function supplied by ff-cli: one line in shell syntax, history, errors kept for
+      editing, multi-line output overlay, refused words. Tests in crates/ff-ui/tests/prompt.rs cover the prompt
+      acceptance lines with a parse_line built from the registry.
+    verify: cargo test -p ff-ui --test prompt
+    risk: P1
+    status: failing
+  - id: 5
+    description: >
+      ff open in ff-cli: starts session and window when no app runs, already-running line, the ui feature and the
+      message of a build without it. End-to-end tests in crates/ff-cli/tests/open.rs cover the two binary
+      acceptance lines that need no display; the one for a build without the window is compiled only when the
+      ui feature is off, so the test target runs once with each feature set.
+    verify: cargo test -p ff-cli --test open && cargo test -p ff-cli --no-default-features --test open
+    risk: P1
+    status: failing
+  - id: 6
+    description: >
+      Look at the window by hand as the spec describes (dark theme, light theme, live theme switch, text size,
+      idle CPU), fix what the images show, add the window and its keys to README.md. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

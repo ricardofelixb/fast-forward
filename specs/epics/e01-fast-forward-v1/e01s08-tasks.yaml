@@ -1,0 +1,55 @@
+story_id: e01s08
+title: Real-time playback on PipeWire
+spec: e01s08-realtime-playback.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      LiveEngine::process and the transport: play, stop, seek, loop wrap on the exact sample, tempo change keeping
+      the beat position, position published through an atomic. Tests in crates/ff-engine/tests/transport.rs drive
+      process directly and cover the position, loop and render-equality acceptance lines.
+    verify: cargo test -p ff-engine --test transport
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Live edits: the session thread turns commands into the smallest engine message over an rtrb ring, replaced
+      data returns over a second ring, value changes ramp over 10 ms, sounding notes survive value and note edits,
+      structural patch edits swap one track's compiled patch with a fade. Tests in
+      crates/ff-engine/tests/live_edits.rs cover the cutoff change, note-ahead, note-removed and stop lines.
+    verify: cargo test -p ff-engine --test live_edits
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      Real-time safety: a test-only counting global allocator in crates/ff-engine/tests/realtime.rs proves 10 000
+      process calls with message traffic allocate and free nothing after warm-up.
+    verify: cargo test -p ff-engine --test realtime
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      cpal output with the pipewire feature: default host and device, stereo f32, Fixed(256) with fallback,
+      ff serve --buffer and --no-audio, the silent clock thread, error counting, host fallback. Tests in
+      crates/ff-engine/tests/audio.rs cover the silent clock and the status fields; an ignored test in
+      crates/ff-engine/tests/device_smoke.rs opens the real default output for half a second.
+    verify: cargo test -p ff-engine --test audio
+    risk: P0
+    status: failing
+  - id: 5
+    description: >
+      Session commands play, stop and seek with registry specs, transport and audio in status. End-to-end tests in
+      crates/ff-cli/tests/transport.rs run ff serve --no-audio and cover the binary acceptance lines.
+    verify: cargo test -p ff-cli --test transport
+    risk: P1
+    status: failing
+  - id: 6
+    description: >
+      Check the audio thread's scheduling class by hand on PipeWire as the spec describes, enable cpal's
+      realtime-dbus feature only when needed, and note the result and the build requirements in README.md.
+      The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

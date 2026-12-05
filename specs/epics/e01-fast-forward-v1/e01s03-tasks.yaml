@@ -1,0 +1,52 @@
+story_id: e01s03
+title: One registry — every command listed, validated, undoable
+spec: e01s03-command-registry.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core registry: CommandSpec, ParamSpec, ParamType, registry(), the exhaustive Command-to-spec match, and
+      the two parsers (text arguments and JSON wire form) that share validation. Tests in
+      crates/ff-core/tests/registry.rs check that every spec's example parses, that both parsers yield the same
+      Command for the same input, and that names are unique.
+    verify: cargo test -p ff-core --test registry
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      ff-core edit commands: loop set/on/off, track remove/rename/volume/mute, note set/remove/clear, with their
+      validation and specs. Tests in crates/ff-core/tests/edits.rs cover each command and each rule.
+    verify: cargo test -p ff-core --test edits
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      ff-core undo: snapshot undo and redo with Arc-shared tracks, redo cleared by a new edit, stable ids across
+      undo and redo, execute_batch as one all-or-nothing step. Tests in crates/ff-core/tests/undo.rs run every edit
+      command through execute, undo and redo and compare projects, and cover the batch rules.
+    verify: cargo test -p ff-core --test undo
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      ff-cli: build the clap tree from the registry, remove the hand-written subcommands, add commands, track list,
+      note list and batch with text and JSON output. End-to-end tests in crates/ff-cli/tests/commands.rs cover every
+      acceptance line of the spec, including a loop that runs each registry example against a fixture project, and
+      hold insta snapshots of ff commands and ff commands --json.
+    verify: cargo test -p ff-cli --test commands
+    risk: P0
+    status: failing
+  - id: 5
+    description: >
+      Add the section on driving ff to AGENTS.md (under 40 lines for the section) and extend README.md with the
+      command cheat sheet. The e01s02 end-to-end test still passes on the generated CLI.
+    verify: cargo test -p ff-cli --test notes_to_wav && grep -q 'ff commands --json' AGENTS.md
+    risk: P3
+    status: failing
+  - id: 6
+    description: The whole gate passes (tools/check.sh, every step).
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

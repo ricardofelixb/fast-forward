@@ -1,0 +1,71 @@
+story_id: e01s01
+title: Strict verification from the first pull request
+spec: e01s01-strict-verification.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      Pin the toolchain and create the workspace, starting from verification-files.md: rust-toolchain.toml (Rust
+      1.100.1, minimal profile, clippy and rustfmt), the root Cargo.toml (resolver 3, edition 2024, rust-version
+      1.100, publish false, workspace dependencies, the four lint tables, the dev profile), .cargo/config.toml with
+      the three-day cooldown, .gitignore, and crates/ff-cli with the ff binary that prints its help and version.
+      Run `rustup toolchain install`, then commit the Cargo.lock that cargo writes.
+    verify: cargo build --workspace --locked
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      Add rustfmt.toml and clippy.toml, and write tools/check.sh with the steps fmt, unsafe, clippy and doc, the
+      step selection by argument, the exit code 2 for an unknown step and the final `all checks passed` line. The
+      crate must pass with every lint of the workspace tables as an error.
+    verify: bash tools/check.sh fmt unsafe clippy doc
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      Pin the check tools in mise.toml (typos 1.53.0, cargo-deny 0.22.3, cargo-nextest 0.9.152, cargo-shear 1.14.1
+      through the github backend), generate mise.lock with `mise lock --platform linux-x64` and run
+      `mise install`. Add .config/nextest.toml and the test step. Write crates/ff-cli/tests/cli.rs with the
+      version and help snapshot tests, create the two snapshots once with
+      `INSTA_UPDATE=always cargo nextest run --workspace --locked`, and commit them.
+    verify: bash tools/check.sh test
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      Add deny.toml, typos.toml and the typos, deny and shear steps. The capsule under specs/ must pass typos; a
+      real word that typos flags goes into typos.toml with a comment that says where it is used.
+    verify: bash tools/check.sh typos deny shear
+    risk: P1
+    status: failing
+  - id: 5
+    description: >
+      Write .github/workflows/ci.yml from verification-files.md: the triggers, read-only permissions, concurrency,
+      the lint, test and ci jobs on ubuntu-26.04, every action pinned to a full commit, and no direct call of
+      cargo or a check tool.
+    verify: >-
+      grep -q 'bash tools/check.sh' .github/workflows/ci.yml
+      && test -z "$(grep 'uses:' .github/workflows/ci.yml | grep -v -E '@[0-9a-f]{40} # v[0-9]')"
+      && test -z "$(grep -E '^\s+- run: (cargo|typos)' .github/workflows/ci.yml)"
+    risk: P1
+    status: failing
+  - id: 6
+    description: >
+      Write AGENTS.md (under 60 lines) with the working rules listed in the spec, and README.md with what Fast
+      Forward is, the setup, the gate and the note that the repository has no licence yet. Do not add a LICENSE
+      file.
+    verify: >-
+      test -s AGENTS.md && test "$(wc -l < AGENTS.md)" -lt 60 && test -s README.md && test ! -e LICENSE
+      && bash tools/check.sh typos
+    risk: P3
+    status: failing
+  - id: 7
+    description: >
+      Prove the gate: run the Verification Script of the spec, which plants thirteen faults one at a time in a
+      throwaway copy and requires the named step to fail for the stated reason. Then run the whole gate, open
+      the pull request and confirm that the lint, test and ci checks are green on GitHub.
+    verify: bash tools/check.sh
+    risk: P0
+    status: failing

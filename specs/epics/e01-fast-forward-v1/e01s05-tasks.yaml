@@ -1,0 +1,38 @@
+story_id: e01s05
+title: Effects, a factory kit and render options
+spec: e01s05-effects-and-kit.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: >
+      ff-core: add drive, delay and reverb to the catalog with scope track, and the scope rules to cable
+      validation. ff-dsp: Drive, Delay and Reverb blocks, the per-track effect chain after the voice sum, and the
+      automatic render tail. Tests in crates/ff-dsp/tests/effects.rs cover the reverb, delay, drive, dry-at-mix-0,
+      peak-bound and tail acceptance lines; scope rule tests go in crates/ff-core/tests/patches.rs.
+    verify: cargo test -p ff-dsp --test effects && cargo test -p ff-core --test patches
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Factory kit: patches/warm-pad.json, sub-bass.json, pluck.json, lead.json and keys.json, embedded and
+      read-only. Tests in crates/ff-dsp/tests/factory_kit.rs load and validate every factory patch and check the
+      level window and the centroid and envelope characters from the spec.
+    verify: cargo test -p ff-dsp --test factory_kit
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      Patch export and import (commands, registry specs, file format with format and format_version, undo for
+      import) and the render options --from, --to, --tail, --rate, --bits with the JSON report. End-to-end tests in
+      crates/ff-cli/tests/effects_and_kit.rs cover the export and import, range render and failing-cable acceptance
+      lines.
+    verify: cargo test -p ff-cli --test effects_and_kit
+    risk: P1
+    status: failing
+  - id: 4
+    description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

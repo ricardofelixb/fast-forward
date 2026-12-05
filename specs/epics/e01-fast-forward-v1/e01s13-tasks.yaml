@@ -1,0 +1,33 @@
+story_id: e01s13
+title: Launcher entry
+spec: e01s13-launcher-entry.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: >
+      The icon asset and ff_ui::APP_ID: crates/ff-cli/assets/fast-forward.svg as the spec draws it, and the
+      window's app id moved into the public constant the viewport builder uses. A unit test in ff-ui covers the
+      constant.
+    verify: cargo test -p ff-ui --test shell
+    risk: P3
+    status: failing
+  - id: 2
+    description: >
+      launcher.rs: the data directory rule, the desktop entry text with Exec quoting and TryExec, atomic writes,
+      install and remove, text and JSON output, the two registry specs, routing as local commands, the refusal in
+      a build without the window and at the prompt. End-to-end tests in crates/ff-cli/tests/launcher.rs cover
+      every tested acceptance line of the spec with XDG_DATA_HOME in a temporary directory, and fail when
+      desktop-file-validate is missing. The command snapshots are updated.
+    verify: cargo test -p ff-cli --test launcher && cargo test -p ff-cli --no-default-features --test launcher
+    risk: P2
+    status: failing
+  - id: 3
+    description: >
+      Add desktop-file-utils to the test job's packages in .github/workflows/ci.yml, add the launcher commands to
+      AGENTS.md and README.md, install the entry by hand as the spec describes and check it in the Omarchy
+      launcher. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

@@ -1,0 +1,129 @@
+id: e01
+slug: fast-forward-v1
+title: Fast Forward v1 — the AI+Human DAW, slim first version
+status: planned
+scope: specs/epics/e01-fast-forward-v1/scope.yaml
+architecture: specs/epics/e01-fast-forward-v1/architecture.md
+updated: 2026-12-05
+goal: >
+  A person and an AI agent make music in one project. The agent works through the `ff` command line, the person
+  through a keyboard-first window and a MIDI keyboard, and every change from either is a named, validated,
+  undoable command.
+bcps: 85
+stories:
+  - id: e01s01
+    title: Strict verification from the first pull request
+    spec: e01s01-strict-verification.md
+    bcps: 5
+    risk: P0
+    status: planned
+    delta: ADDED
+    verify: "bash tools/check.sh"
+  - id: e01s02
+    title: Notes in, WAV out
+    spec: e01s02-notes-to-wav.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s01]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test notes_to_wav"
+  - id: e01s03
+    title: One registry — every command listed, validated, undoable
+    spec: e01s03-command-registry.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s02]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test commands"
+  - id: e01s04
+    title: Instruments are data — patches from voice blocks
+    spec: e01s04-patches-as-data.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s03]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test patches"
+  - id: e01s05
+    title: Effects, a factory kit and render options
+    spec: e01s05-effects-and-kit.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e01s04]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test effects_and_kit"
+  - id: e01s06
+    title: Measurements — the agent checks what it cannot hear
+    spec: e01s06-measure.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e01s05]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test measure"
+  - id: e01s07
+    title: A running session the CLI talks to
+    spec: e01s07-live-session.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s06]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test live_session"
+  - id: e01s08
+    title: Real-time playback on PipeWire
+    spec: e01s08-realtime-playback.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s07]
+    delta: ADDED
+    verify: "cargo test -p ff-engine --test transport"
+  - id: e01s09
+    title: Play and record from the MIDI keyboard
+    spec: e01s09-midi-keyboard.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s08]
+    delta: ADDED
+    verify: "cargo test -p ff-engine --test midi_record"
+  - id: e01s10
+    title: A keyboard-first window that follows the Omarchy theme
+    spec: e01s10-window-and-theme.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s09]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --test shell"
+  - id: e01s11
+    title: Piano roll
+    spec: e01s11-piano-roll.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e01s10]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test piano_roll_keys"
+  - id: e01s12
+    title: Patch panel
+    spec: e01s12-patch-panel.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e01s11]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test patch_nudge"
+  - id: e01s13
+    title: Launcher entry
+    spec: e01s13-launcher-entry.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e01s12]
+    delta: ADDED
+    verify: "cargo test -p ff-cli --test launcher"

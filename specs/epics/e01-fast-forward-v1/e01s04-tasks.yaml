@@ -1,0 +1,55 @@
+story_id: e01s04
+title: Instruments are data — patches from voice blocks
+spec: e01s04-patches-as-data.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core block catalog (osc, noise, filter, env, lfo, amp, endpoints note.vel and out.in) as static data with
+      ports, parameter ranges, defaults, units and modulation units. Tests in crates/ff-core/tests/blocks.rs check
+      every default lies in its range and names are unique.
+    verify: cargo test -p ff-core --test blocks
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      ff-core patch model and commands: Patch, Block, Cable behind Arc, Track.patch, the embedded read-only factory
+      patch patches/init.json, the commands patch new/remove/rename, block add/remove/set, cable add/remove, track
+      patch, track add --patch with all validation rules, registry specs, undo, and the project file. Tests in
+      crates/ff-core/tests/patches.rs cover each command, each rule, undo and redo, and file round trip.
+    verify: cargo test -p ff-core --test patches
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      ff-dsp blocks: Noise (seeded), Filter (state-variable, three modes, keytrack), Lfo, Amp with cv, and Osc
+      waves sine, square and triangle beside saw. Tests in crates/ff-dsp/tests/blocks.rs cover each block alone:
+      filter attenuation above and below cutoff per mode, stability at the range edges, lfo rate, amp cv, and a
+      check that every catalog kind and parameter has a DSP implementation.
+    verify: cargo test -p ff-dsp --test blocks
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      ff-dsp patch engine: compile(&Patch) into an allocation-free CompiledPatch, dependency ordering, summed
+      inputs, modulation with amounts, voice lifetime rules, replacing the fixed voice in Mixer. Tests in
+      crates/ff-dsp/tests/patch_engine.rs cover the centroid, envelope-to-cutoff, vibrato, silence-when-unrouted,
+      chord headroom and bit-identical noise acceptance lines.
+    verify: cargo test -p ff-dsp --test patch_engine
+    risk: P0
+    status: failing
+  - id: 5
+    description: >
+      ff-cli: blocks, patch list and patch show with text and JSON output, patches in state --json. End-to-end
+      tests in crates/ff-cli/tests/patches.rs run the warm pad sequence, the three failing commands of the spec,
+      and re-run the e01s02 render checks on the init patch.
+    verify: cargo test -p ff-cli --test patches
+    risk: P1
+    status: failing
+  - id: 6
+    description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing

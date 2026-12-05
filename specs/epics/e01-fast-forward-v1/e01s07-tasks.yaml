@@ -1,0 +1,41 @@
+story_id: e01s07
+title: A running session the CLI talks to
+spec: e01s07-live-session.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      Create crates/ff-engine with Session and SessionHandle (execute, snapshot, status, subscribe), the session
+      commands undo, redo, save, open, quit and the status query with their registry specs, dirty tracking and the
+      500-step history cap. Tests in crates/ff-engine/tests/session.rs cover ordering, undo and redo through the
+      handle, the unsaved-changes guards, save and reopen, and the subscribe callback.
+    verify: cargo test -p ff-engine --test session
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Socket server: path and permissions, line protocol, batch request, single-instance check, stale socket
+      replacement, malformed lines, dropped clients, queries and render on the connection thread against a
+      snapshot. Tests in crates/ff-engine/tests/ipc.rs use a temporary XDG_RUNTIME_DIR and cover each rule,
+      including 200 edits from four concurrent clients.
+    verify: cargo test -p ff-engine --test ipc
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      ff-cli routing: ff serve, the socket client, the not-running hint, the -p conflict check, absolute file
+      arguments, identical output for headless and live, needs_app in ff commands. End-to-end tests in
+      crates/ff-cli/tests/live_session.rs start ff serve as a child process in a temporary XDG_RUNTIME_DIR, wait
+      for its listening line, and cover every acceptance line of the spec.
+    verify: cargo test -p ff-cli --test live_session
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      Update AGENTS.md and README.md with live use (ff serve, undo, redo, save, status). All earlier end-to-end
+      tests still pass and the whole gate passes.
+    verify: bash tools/check.sh
+    risk: P3
+    status: failing
