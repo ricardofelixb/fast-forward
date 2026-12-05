@@ -13,7 +13,7 @@ tasks:
       crates/ff-core/tests/file.rs and clip_loops.rs updated in place.
     verify: 'cargo nextest run -p ff-core --locked -E ''binary(audio_clips) | binary(file) | binary(model) | binary(clip_loops)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Update in place every other inline test project and clip (crates/ff-dsp/tests render.rs, effects.rs,

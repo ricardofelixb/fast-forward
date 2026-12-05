@@ -5,8 +5,8 @@ use crate::{CommandError, Ticks, registry::CLIP_LOOPS};
 
 pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
 
-/// A window of stored notes that plays one or more times on a track.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A window of notes or audio that plays one or more times on a track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     pub(super) id: String,
     pub(super) start: Ticks,
@@ -14,7 +14,46 @@ pub struct Clip {
     pub(super) length: Ticks,
     #[serde(deserialize_with = "deserialize_loops")]
     pub(super) loops: u32,
+    #[serde(deserialize_with = "deserialize_audio")]
+    pub(super) audio: Option<AudioClip>,
     pub(super) notes: Vec<Note>,
+}
+
+/// A reference to audio stored outside the project file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioClip {
+    file: String,
+    seconds: f64,
+    offset: f64,
+    gain_db: f64,
+}
+
+impl AudioClip {
+    /// Returns the path relative to the project folder.
+    pub fn file(&self) -> &str {
+        &self.file
+    }
+
+    /// Returns the duration of the source file in seconds.
+    pub fn seconds(&self) -> f64 {
+        self.seconds
+    }
+
+    /// Returns where each pass starts within the file, in seconds.
+    pub fn offset(&self) -> f64 {
+        self.offset
+    }
+
+    /// Returns the clip gain in decibels.
+    pub fn gain_db(&self) -> f64 {
+        self.gain_db
+    }
+}
+
+fn deserialize_audio<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<AudioClip>, D::Error> {
+    Option::<AudioClip>::deserialize(deserializer)
 }
 
 fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
@@ -47,6 +86,11 @@ impl Clip {
     /// Returns the number of times the clip plays.
     pub fn loops(&self) -> u32 {
         self.loops
+    }
+
+    /// Returns the audio reference for an audio clip.
+    pub fn audio(&self) -> Option<&AudioClip> {
+        self.audio.as_ref()
     }
 
     /// Returns the exclusive end of the last pass on the song timeline.

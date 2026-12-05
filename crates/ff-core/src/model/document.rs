@@ -10,7 +10,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{Clip, Note, Project, Track, clip::bar_end};
+use super::{Clip, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::patches::default_patch;
@@ -252,6 +252,7 @@ impl Project {
                 self.tracks.push(Arc::new(Track {
                     id: track.clone(),
                     name: name.unwrap_or_else(|| track.clone()),
+                    kind: TrackKind::Notes,
                     volume_db: 0.0,
                     muted: false,
                     pan: 0.0,
@@ -459,6 +460,7 @@ impl Project {
                 start,
                 length,
                 loops: 1,
+                audio: None,
                 notes: Vec::new(),
             },
         );
@@ -642,6 +644,7 @@ impl Project {
                         start,
                         length: end.minus(start),
                         loops: 1,
+                        audio: None,
                         notes: vec![event],
                     },
                 );

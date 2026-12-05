@@ -19,9 +19,9 @@ fn song() -> Value {
         "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
         "tracks": [
-            {"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"patch":"init",
+            {"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"patch":"init",
              "clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,"notes":[]}]},
-            {"id":"t2","name":"drums","kind":"audio","volume_db":0,"muted":false,"patch":"init",
+            {"id":"t2","name":"drums","kind":"audio","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"patch":"init",
              "clips":[{"id":"c2","start":0,"length":4,"loops":1,"audio":audio_value(),"notes":[]}]}
         ],
         "next_id": {"track":3,"note":2,"clip":3}

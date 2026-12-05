@@ -1,11 +1,16 @@
-use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Component, Path},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Clip, Note, Project, clip::INVALID_CLIP};
+use super::{Clip, Note, Project, TrackKind, clip::INVALID_CLIP};
 use crate::{
     Ticks, factory_patches,
-    registry::{PAN, TEMPO, VELOCITY, VOLUME},
+    registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
 
@@ -47,6 +52,14 @@ pub enum FileError {
     /// The project contains inconsistent data.
     #[error("invalid project: {0}")]
     Data(&'static str),
+    /// A clip's contents do not match its track or contain invalid audio metadata.
+    #[error("invalid project: clip {clip} {reason}")]
+    Clip {
+        /// The invalid clip's ID.
+        clip: String,
+        /// What is invalid about the clip.
+        reason: &'static str,
+    },
     /// Patch assignments or names are inconsistent.
     #[error("invalid project: {0}")]
     Patch(String),
@@ -164,6 +177,7 @@ impl Project {
                     return Err(FileError::Data("clips overlap on a track"));
                 }
                 end = clip.end();
+                validate_clip_kind(clip, track.kind)?;
                 let window_end = clip.window_end();
                 for note in &clip.notes {
                     check_id(&note.id, 'n', self.next_id.note, &mut notes)?;
@@ -177,6 +191,44 @@ impl Project {
         }
         Ok(())
     }
+}
+
+fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
+    let invalid = |reason| FileError::Clip {
+        clip: clip.id.clone(),
+        reason,
+    };
+    let audio = match (kind, clip.audio()) {
+        (TrackKind::Notes, None) => return Ok(()),
+        (TrackKind::Notes, Some(_)) => return Err(invalid("holds audio on a note track")),
+        (TrackKind::Audio, None) => return Err(invalid("has no audio on an audio track")),
+        (TrackKind::Audio, Some(audio)) => audio,
+    };
+    if !clip.notes.is_empty() {
+        return Err(invalid("holds notes on an audio track"));
+    }
+    let file = audio.file();
+    if file.is_empty()
+        || file.len() > 255
+        || Path::new(file).components().any(|component| {
+            matches!(
+                component,
+                Component::Prefix(_) | Component::RootDir | Component::ParentDir
+            )
+        })
+    {
+        return Err(invalid("has an invalid project-relative audio path"));
+    }
+    if audio.seconds() <= 0.0 {
+        return Err(invalid("must have a positive audio duration"));
+    }
+    if !(0.0..audio.seconds()).contains(&audio.offset()) {
+        return Err(invalid("has an audio offset outside the file"));
+    }
+    if !CLIP_GAIN.contains(&audio.gain_db()) {
+        return Err(invalid("has audio gain outside -60 to 12 dB"));
+    }
+    Ok(())
 }
 
 fn validate_note(note: &Note) -> Result<(), FileError> {

@@ -152,8 +152,10 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
     let mut file: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let clips = &mut file["tracks"][0]["clips"];
-    assert_eq!(clips[0]["loops"], 1);
-    assert_eq!(clips[1]["loops"], 1);
+    for clip in clips.as_array().unwrap() {
+        assert_eq!(clip["loops"], 1);
+        assert_eq!(clip.get("audio"), Some(&serde_json::Value::Null));
+    }
     clips[0].as_object_mut().unwrap().remove("loops");
     let write = |file: &serde_json::Value| {
         std::fs::write(&path, serde_json::to_vec(file).expect("encode fixture"))
