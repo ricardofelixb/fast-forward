@@ -7,6 +7,7 @@ pub mod live;
 pub mod midi;
 pub mod query;
 mod query_wav;
+mod recorder;
 mod session;
 mod transport;
 

@@ -123,11 +123,21 @@ impl Transport {
         transport
     }
 
-    fn beat(&self) -> f64 {
+    pub(crate) fn beat(&self) -> f64 {
         self.clock.beat
             + (self.frame - self.clock.origin) as f64
                 / self.clock.rate
                 / self.clock.seconds_per_beat
+    }
+
+    pub(crate) fn heard_beat(&self, buffer: usize) -> f64 {
+        let beat = self.beat();
+        let floor = if self.region.on && beat >= self.region.start {
+            self.region.start
+        } else {
+            0.0
+        };
+        (beat - buffer as f64 / self.clock.rate / self.clock.seconds_per_beat).max(floor)
     }
 
     pub(crate) fn tempo(&mut self, bpm: f64) {
@@ -178,12 +188,12 @@ impl Transport {
         false
     }
 
-    pub(crate) fn wrap(&mut self) -> bool {
+    pub(crate) fn wrap(&mut self) -> Option<f64> {
         if self.playing && self.region.on && self.frame as f64 >= self.loop_end {
             self.anchor(self.region.start);
-            return true;
+            return Some(self.region.end);
         }
-        false
+        None
     }
 
     pub(crate) fn advance(&mut self) {

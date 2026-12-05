@@ -28,7 +28,7 @@ tasks:
       crates/ff-engine/tests/midi_record.rs cover each recording acceptance line.
     verify: cargo test -p ff-engine --test midi_record
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Metronome: ff click on|off, clicks on the exact sample of each beat with the bar accent, mixed in LiveEngine

@@ -8,13 +8,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::Project;
+use ff_core::{CommandError, Document, Project};
 use ff_dsp::{LiveChange, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     midi::{MidiRouter, Source},
+    recorder::{Capture, Recorder, Take},
     transport::{Playhead, Transport},
 };
 
@@ -27,6 +28,7 @@ enum Message {
     Edit(LiveChange),
     Midi(Box<Source>),
     Arm(Option<Arc<str>>),
+    Record(bool, u64),
 }
 
 #[derive(Debug)]
@@ -64,6 +66,7 @@ pub struct LiveEngine {
     applied: u64,
     midi: Option<Box<Source>>,
     held: [usize; 128],
+    capture: Capture,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -78,6 +81,8 @@ pub struct EngineInput {
     project: Project,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
+    recorder: Recorder,
+    recording: bool,
 }
 
 impl LiveEngine {
@@ -86,6 +91,7 @@ impl LiveEngine {
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
+        let (capture, recordings) = RingBuffer::new(4096);
         (
             Self {
                 receive,
@@ -95,6 +101,7 @@ impl LiveEngine {
                 applied: 0,
                 midi: None,
                 held: [0; 128],
+                capture: Capture::new(capture),
             },
             EngineInput {
                 send,
@@ -106,6 +113,8 @@ impl LiveEngine {
                 project: project.clone(),
                 armed: first_track(project),
                 dropped: Arc::default(),
+                recorder: Recorder::new(recordings),
+                recording: false,
             },
         )
     }
@@ -134,6 +143,15 @@ impl LiveEngine {
                     }
                     self.applied = sequence;
                     self.reposition();
+                }
+                Message::Record(active, sequence) => {
+                    if active {
+                        self.state.transport.command(TransportCommand::Play);
+                        self.capture.active = true;
+                    } else {
+                        self.capture.end(self.state.transport.beat());
+                    }
+                    self.applied = sequence;
                 }
                 Message::Reset(mut state) => {
                     self.clear_keys();
@@ -167,19 +185,19 @@ impl LiveEngine {
                 }
             }
         }
-        self.read_midi();
         let (stereo, remainder) = out.as_chunks_mut::<2>();
+        self.wrap();
+        self.read_midi(stereo.len());
         for frame in stereo {
-            self.wrap();
             if self.state.transport.playing {
                 let clock = self.state.transport.clock;
                 self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
             }
             self.state.mixer.process(frame);
             self.state.transport.advance();
+            self.wrap();
         }
         remainder.fill(0.0);
-        self.wrap();
         self.playhead.publish(&self.state.transport, self.applied);
     }
 
@@ -192,7 +210,9 @@ impl LiveEngine {
         }
     }
 
-    fn read_midi(&mut self) {
+    fn read_midi(&mut self, buffer: usize) {
+        let beat = self.state.transport.heard_beat(buffer);
+        let capture = &mut self.capture;
         let mut link = &mut self.midi;
         let mixer = &mut self.state.mixer;
         let armed = self.state.armed.as_deref();
@@ -200,6 +220,7 @@ impl LiveEngine {
             source.drain(&mut self.held, |note| {
                 if let Some(track) = armed {
                     mixer.keyboard(track, note.pitch, note.velocity);
+                    capture.note(note, beat);
                 }
             });
             if !self.retire.is_full() && source.disconnected() {
@@ -226,7 +247,8 @@ impl LiveEngine {
     }
 
     fn wrap(&mut self) {
-        if self.state.transport.wrap() {
+        if let Some(end) = self.state.transport.wrap() {
+            self.capture.wrap(end);
             self.state.mixer.release_live();
             self.reposition();
         }
@@ -236,8 +258,53 @@ impl LiveEngine {
 impl EngineInput {
     /// Queues a transport action.
     pub fn transport(&mut self, command: TransportCommand) {
+        if matches!(command, TransportCommand::Stop | TransportCommand::Seek(_)) {
+            self.finish_recording();
+        }
         self.sequence += 1;
         self.push(Message::Transport(command, self.sequence));
+    }
+
+    /// Toggles recording. Returns false without an armed track or while a prior end is pending.
+    pub fn record(&mut self) -> bool {
+        if self.recording {
+            self.finish_recording();
+        } else {
+            let Some(track) = self.armed().map(str::to_owned) else {
+                return false;
+            };
+            if self.recorder.take.is_some() {
+                return false;
+            }
+            self.recorder.take = Some(Take::new(track));
+            self.set_recording(true);
+        }
+        true
+    }
+
+    /// Whether the current take is active.
+    pub const fn recording(&self) -> bool {
+        self.recording
+    }
+
+    pub(crate) fn finish_recording(&mut self) {
+        if self.recording {
+            self.set_recording(false);
+        }
+    }
+
+    fn set_recording(&mut self, recording: bool) {
+        self.recording = recording;
+        self.sequence += 1;
+        self.push(Message::Record(recording, self.sequence));
+    }
+
+    /// Drains capture messages and commits any completed passes or take.
+    ///
+    /// # Errors
+    /// Returns a document error if a recorded batch cannot be applied.
+    pub fn commit_recording(&mut self, document: &mut Document) -> Result<bool, CommandError> {
+        self.recorder.commit(document)
     }
 
     pub(crate) fn wait_for_transport(&mut self) -> bool {
@@ -253,6 +320,7 @@ impl EngineInput {
     }
 
     pub(crate) fn reset(&mut self, project: &Project) {
+        self.finish_recording();
         self.push(Message::Reset(Box::new(State::new(project, self.rate))));
         self.project = project.clone();
         self.armed = first_track(project);
@@ -302,6 +370,7 @@ impl EngineInput {
 
     fn set_armed(&mut self, track: Option<Arc<str>>) {
         if self.armed != track {
+            self.finish_recording();
             self.armed.clone_from(&track);
             self.push(Message::Arm(track));
         }

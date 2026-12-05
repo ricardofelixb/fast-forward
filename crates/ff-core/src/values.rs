@@ -10,6 +10,8 @@ pub struct Ticks(i64);
 impl Ticks {
     /// The beginning of the beat timeline.
     pub const ZERO: Self = Self(0);
+    /// One tick, the shortest note duration.
+    pub const ONE: Self = Self(1);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
 
     /// Returns this time in beats.

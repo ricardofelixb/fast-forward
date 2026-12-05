@@ -47,6 +47,7 @@ impl CommandSpec {
                 | "stop"
                 | "seek"
                 | "track arm"
+                | "record"
         )
     }
 
@@ -353,6 +354,7 @@ commands! {
         => "quit", Session, "Quit the running app", "ff quit --force";
     Status => "status", Query, "Show the running project's status", "ff status";
     Play => "play", Session, "Play from the current beat", "ff play";
+    Record => "record", Session, "Start or end a MIDI take", "ff record";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -563,6 +565,7 @@ impl Command {
             | Self::Quit { .. }
             | Self::Status
             | Self::Play
+            | Self::Record
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }
