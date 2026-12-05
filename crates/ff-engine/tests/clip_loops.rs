@@ -35,13 +35,11 @@ fn audible(samples: &[f32]) -> bool {
 
 fn same_samples(actual: &[f32], expected: &[f32]) {
     assert_eq!(actual.len(), expected.len());
-    if let Some(i) = actual
+    let mismatch = actual
         .iter()
         .zip(expected)
-        .position(|(a, b)| a.to_bits() != b.to_bits())
-    {
-        panic!("sample {i}: live {}, reference {}", actual[i], expected[i]);
-    }
+        .position(|(a, b)| a.to_bits() != b.to_bits());
+    assert_eq!(mismatch, None, "index of first sample mismatch");
 }
 
 #[test]

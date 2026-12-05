@@ -22,7 +22,9 @@ fn once() -> u32 {
 }
 
 fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
-    let count = u32::deserialize(deserializer).map_err(|_| de::Error::custom(INVALID_CLIP))?;
+    let Ok(count) = u32::deserialize(deserializer) else {
+        return Err(de::Error::custom(INVALID_CLIP));
+    };
     if CLIP_LOOPS.contains(&count) {
         Ok(count)
     } else {

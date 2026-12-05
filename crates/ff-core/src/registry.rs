@@ -600,16 +600,8 @@ impl Command {
                 check_timing(Some(*start), None)
             }
             Self::ClipLength { length, .. } => check_timing(None, Some(*length)),
-            Self::ClipLoop { count, .. } => {
-                if CLIP_LOOPS.contains(count) {
-                    Ok(())
-                } else {
-                    Err(self.spec().arg_error(&format!(
-                        "count must be from {} to {}",
-                        CLIP_LOOPS.start(),
-                        CLIP_LOOPS.end()
-                    )))
-                }
+            Self::ClipLoop { count, .. } if !CLIP_LOOPS.contains(count) => {
+                Err(self.spec().arg_error(&clip_loop_count_message()))
             }
             Self::NoteAdd {
                 start, length, vel, ..
@@ -671,6 +663,7 @@ impl Command {
             | Self::NoteRemove { .. }
             | Self::ClipRemove { .. }
             | Self::ClipList { .. }
+            | Self::ClipLoop { .. }
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State
@@ -739,6 +732,14 @@ fn check_timing(start: Option<Ticks>, length: Option<Ticks>) -> Result<(), Comma
         ));
     }
     Ok(())
+}
+
+fn clip_loop_count_message() -> String {
+    format!(
+        "count must be from {} to {}",
+        CLIP_LOOPS.start(),
+        CLIP_LOOPS.end()
+    )
 }
 
 fn tempo_error() -> CommandError {

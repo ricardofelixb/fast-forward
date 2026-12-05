@@ -51,9 +51,7 @@ fn repeats_sound_identical_and_extend_the_default_render() {
             .iter()
             .any(|sample| sample.abs() > 0.01)
     );
-    for pass in full.chunks_exact(PASS_SAMPLES) {
-        assert_eq!(pass, &full[..PASS_SAMPLES]);
-    }
+    assert_equal_passes(&full);
 
     edit(&mut doc, "track mute", &["t1"]);
     let mix = samples(Render::range(
@@ -93,9 +91,14 @@ fn every_pass_releases_at_its_end_even_if_the_stored_note_is_longer() {
     let cut = audio(doc.project());
     edit(&mut doc, "note set", &["n1", "--length", "3"]);
     assert_eq!(cut, audio(doc.project()));
-    assert_eq!(cut.len(), 3 * PASS_SAMPLES);
-    for pass in cut.chunks_exact(PASS_SAMPLES) {
-        assert_eq!(pass, &cut[..PASS_SAMPLES]);
+    assert_equal_passes(&cut);
+}
+
+fn assert_equal_passes(samples: &[f32]) {
+    assert_eq!(samples.len(), 3 * PASS_SAMPLES);
+    let (passes, _) = samples.as_chunks::<PASS_SAMPLES>();
+    for pass in &passes[1..] {
+        assert_eq!(pass, &passes[0]);
     }
 }
 
