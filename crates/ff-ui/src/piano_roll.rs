@@ -1,13 +1,18 @@
 //! Note editing in the selected track's pitch and time grid.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Weak},
+};
 
-use egui::{Rect, Sense, Ui};
-use ff_core::Track;
+use egui::{Context, Rect, Sense, Ui, Vec2};
+use ff_core::{Ticks, Track};
 use ff_engine::Status;
+use serde_json::Value;
 
 use crate::Palette;
 
+mod input;
 mod paint;
 pub mod view;
 
@@ -17,17 +22,61 @@ pub(crate) struct Roll {
     editors: BTreeMap<String, Editor>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Editor {
     view: view::View,
     cursor: (f64, u8),
+    length: Ticks,
+    selected: BTreeSet<String>,
+    snapshot: Weak<Track>,
+    size: Vec2,
 }
 
+impl Editor {
+    fn sync(&mut self, track: &Arc<Track>) {
+        let snapshot = Arc::downgrade(track);
+        if !self.snapshot.ptr_eq(&snapshot) {
+            self.selected = track
+                .notes()
+                .iter()
+                .filter(|note| self.selected.contains(note.id()))
+                .map(|note| note.id().to_owned())
+                .collect();
+            self.snapshot = snapshot;
+        }
+    }
+}
+
+pub(crate) use input::{Edit, EditResult};
+
 impl Roll {
+    pub(crate) fn key(&mut self, ctx: &Context, track: Option<&Arc<Track>>) -> EditResult {
+        let Some(key) = input::pressed(ctx) else {
+            return Ok(None);
+        };
+        let Some(track) = track else { return Ok(None) };
+        let Some(editor) = self.editors.get_mut(track.id()) else {
+            return Ok(None);
+        };
+        editor.sync(track);
+        editor.keyboard(key, track)
+    }
+
+    pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {
+        if let Some(editor) = self.editors.get_mut(track) {
+            if let Some(id) = reply.get("note").and_then(Value::as_str) {
+                editor.selected = BTreeSet::from([id.into()]);
+            }
+            if let Some(length) = length {
+                editor.length = length;
+            }
+        }
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        track: Option<&Track>,
+        track: Option<&Arc<Track>>,
         status: &Status,
         palette: &Palette,
     ) {
@@ -48,8 +97,15 @@ impl Roll {
                     Editor {
                         view,
                         cursor: (0.0, pitch),
+                        length: Ticks::try_from(view.step())
+                            .expect("the default grid is representable"),
+                        selected: BTreeSet::new(),
+                        snapshot: Arc::downgrade(track),
+                        size: grid.size(),
                     }
                 });
+            editor.sync(track);
+            editor.size = grid.size();
             editor.view.row_height = font.size + 6.0;
             paint::draw(ui, grid, editor, track.notes(), status, palette);
         }

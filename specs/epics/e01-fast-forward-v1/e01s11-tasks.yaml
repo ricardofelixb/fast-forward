@@ -29,7 +29,7 @@ tasks:
       acceptance lines, counting undo steps.
     verify: cargo test -p ff-ui --test piano_roll_keys
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Mouse editing: add, select, move, resize, box select, remove, scroll and zoom, ruler seek and loop; a drag

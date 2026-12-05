@@ -92,7 +92,14 @@ pub(super) fn draw(
                 rect,
                 0,
                 palette.accent.gamma_multiply(brightness),
-                (1.0, palette.background),
+                (
+                    1.0,
+                    if editor.selected.contains(note.id()) {
+                        palette.foreground
+                    } else {
+                        palette.background
+                    },
+                ),
                 StrokeKind::Inside,
             );
         }

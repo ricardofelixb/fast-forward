@@ -218,12 +218,7 @@ impl App {
             .iter()
             .find(|track| Some(track.id()) == status.armed.as_deref());
         egui::CentralPanel::default().show(ui, |ui| {
-            self.roll.show(
-                ui,
-                track.map(AsRef::as_ref),
-                &status,
-                &self.palette,
-            );
+            self.roll.show(ui, track, &status, &self.palette);
         });
         let help = self.help.then(keys::help);
         if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
@@ -255,7 +250,7 @@ impl App {
                     match result {
                         Ok(request) => {
                             let saving = matches!(&request, Request::Command(Command::Save { .. }));
-                            if self.execute(request) {
+                            if self.execute(request).is_some() {
                                 self.prompt.active = false;
                                 if self.confirm_quit && saving {
                                     self.quit(false);
@@ -320,6 +315,10 @@ impl App {
             .iter()
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
+        if self.roll.focused {
+            let edit = self.roll.key(ctx, track);
+            self.apply_roll(track.map(|track| track.id()), edit);
+        }
         match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
@@ -394,7 +393,21 @@ impl App {
         self.error = true;
     }
 
-    fn execute(&mut self, request: Request) -> bool {
+    fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {
+        match edit {
+            Ok(Some(piano_roll::Edit { request, length })) => {
+                if let Some(reply) = self.execute(request)
+                    && let Some(track) = track
+                {
+                    self.roll.committed(track, length, &reply);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn execute(&mut self, request: Request) -> Option<Value> {
         let name = match &request {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
@@ -416,17 +429,19 @@ impl App {
                     self.message = format!("Created {project}.");
                 } else if let Some(file) = value.get("file").and_then(Value::as_str) {
                     self.message = format!("Applied {name}: {file}");
+                } else if let Some(applied) = value.get("applied").and_then(Value::as_u64) {
+                    self.message = format!("Applied {applied} edits.");
                 } else if value.is_object() || value.is_array() {
                     self.overlay = serde_json::to_string_pretty(&value).ok();
                     self.message = "Command complete".into();
                 } else {
                     self.message = value.to_string();
                 }
-                true
+                Some(value)
             }
             Err(error) => {
                 self.fail(error.message);
-                false
+                None
             }
         }
     }

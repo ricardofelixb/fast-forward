@@ -194,7 +194,7 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
     .is_some()
 }
 
-fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {
+pub(crate) fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {
     ctx.input_mut(|input| {
         let (index, action) = input
             .events

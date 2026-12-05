@@ -116,6 +116,7 @@ fn cursor_shortcuts_seek_set_loop_and_reuse_the_last_length() {
     ui.key_press(Key::Tab);
     ui.key_press(Key::PageUp);
     ui.key_press(Key::CloseBracket);
+    ui.key_press(Key::CloseBracket);
     ui.key_press(Key::ArrowRight);
     ui.key_press(Key::Enter);
     ui.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
