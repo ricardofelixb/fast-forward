@@ -3,7 +3,7 @@ use std::{env, path::Path, sync::mpsc};
 use anyhow::Result;
 use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Theme, Ui, ViewportBuilder, ViewportCommand,
+    Sense, Theme, Ui, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project};
 use ff_engine::{Request, SessionHandle, Status};
@@ -280,14 +280,9 @@ impl App {
         }
         self.arrangement(ui, project, status, selected, track_width, char_width);
         let mut roll_focused = self.focus == Focus::Roll;
+        let enabled = self.pane_input_enabled();
         let edit = egui::CentralPanel::default()
             .show(ui, |ui| {
-                let enabled = !(self.prompt.active
-                    || self.confirm_quit
-                    || self.overlay.is_some()
-                    || self.help
-                    || self.patch_panel.pending.is_some()
-                    || self.patch_picker.is_some());
                 self.roll
                     .show(ui, track, status, &self.palette, enabled, &mut roll_focused)
             })
@@ -299,6 +294,15 @@ impl App {
             self.apply_roll(track.map(|track| track.id()), edit);
             ui.ctx().request_repaint();
         }
+    }
+
+    fn pane_input_enabled(&self) -> bool {
+        !(self.prompt.active
+            || self.confirm_quit
+            || self.overlay.is_some()
+            || self.help
+            || self.patch_panel.pending.is_some()
+            || self.patch_picker.is_some())
     }
 
     fn arrangement(
@@ -359,6 +363,15 @@ impl App {
                     self.focus = Focus::Tracks;
                     self.command("track arm", &[id]);
                     ui.ctx().request_repaint();
+                }
+                if self.pane_input_enabled() && lanes.is_positive() {
+                    let response =
+                        ui.interact(lanes, ui.scope_id().with("timeline"), Sense::click());
+                    let result = self.timeline.pointer(&response, row_height, tracks);
+                    if matches!(result, Ok(Some(Command::TrackArm { .. }))) {
+                        self.focus = Focus::Timeline;
+                    }
+                    self.apply_timeline(result);
                 }
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),

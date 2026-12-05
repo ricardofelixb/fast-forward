@@ -28,7 +28,7 @@ tasks:
       (seek), wheel and Ctrl+wheel; all input off while the prompt or a question is open. Tests prove each.
     verify: cargo test -p ff-ui --test timeline_cursor --test timeline
     risk: P2
-    status: failing
+    status: passing
   - id: 4
     description: >
       Rows in the key tables of crates/ff-ui/src/keys.rs so the help overlay lists the timeline keys;

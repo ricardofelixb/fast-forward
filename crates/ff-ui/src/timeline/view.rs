@@ -97,6 +97,10 @@ impl View {
         self.first_beat = (anchor - f64::from(x) / self.points_per_beat()).max(0.0);
     }
 
+    pub(super) fn scroll(&mut self, points: f64) {
+        self.first_beat = (self.first_beat + points / self.points_per_beat()).max(0.0);
+    }
+
     /// Scroll just enough to reveal a bar, favoring its start if it cannot fit.
     pub fn show_bar(&mut self, bar: u64, width: f32) {
         let start = Self::beat_of_bar(bar);

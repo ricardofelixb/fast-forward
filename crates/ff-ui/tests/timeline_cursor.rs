@@ -151,7 +151,7 @@ fn wheel(ui: &mut Window, point: Pos2, lines: f32, modifiers: Modifiers) {
         source: MouseWheelSource::Wheel,
         phase: egui::TouchPhase::Move,
     });
-    ui.step();
+    ui.run_steps(2);
 }
 
 #[test]

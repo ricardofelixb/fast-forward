@@ -1,7 +1,12 @@
-use egui::{Context, Event, Key, Modifiers};
-use ff_core::{Command, Ticks, ValueError};
+use std::sync::Arc;
 
-use super::{Timeline, view::View};
+use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, Response};
+use ff_core::{Command, Ticks, Track, ValueError};
+
+use super::{
+    Timeline,
+    view::{Hit, View},
+};
 use crate::keys;
 
 #[derive(Clone, Copy)]
@@ -53,6 +58,62 @@ impl Timeline {
                 self.view.zoom(x, factor);
             }
             Shortcut::Seek => return seek(self.bar).map(Some),
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn pointer(
+        &mut self,
+        response: &Response,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+    ) -> Result<Option<Command>, ValueError> {
+        if let Some(point) = response.hover_pos() {
+            let x = point.x - response.rect.left();
+            let mut scrolled = false;
+            response.ctx.input(|input| {
+                for event in &input.events {
+                    if let Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } = event
+                    {
+                        let amount = f64::from(if delta.x == 0.0 { delta.y } else { delta.x });
+                        let points = amount
+                            * f64::from(match unit {
+                                MouseWheelUnit::Point => 1.0,
+                                MouseWheelUnit::Line => row_height,
+                                MouseWheelUnit::Page => self.width,
+                            });
+                        if modifiers.ctrl {
+                            self.view
+                                .zoom(x, (-points / (4.0 * f64::from(row_height))).exp2());
+                        } else {
+                            self.view.scroll(-points);
+                        }
+                        scrolled = true;
+                    }
+                }
+            });
+            if scrolled {
+                response.ctx.request_repaint();
+            }
+        }
+        if response.clicked()
+            && let Some(point) = response.interact_pointer_pos()
+        {
+            match self.view.hit_test(response.rect, row_height, tracks, point) {
+                Some(Hit::Ruler { bar }) => return seek(bar).map(Some),
+                Some(Hit::Lane { index, beat, .. }) => {
+                    self.bar = View::bar_of(beat);
+                    return Ok(Some(Command::TrackArm {
+                        track: tracks[index].id().to_owned(),
+                    }));
+                }
+                None => {}
+            }
         }
         Ok(None)
     }
