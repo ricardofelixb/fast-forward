@@ -10,7 +10,7 @@ use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
 use crate::{
-    AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
+    APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
     piano_roll::{self, Roll},
@@ -32,7 +32,7 @@ pub struct UiOptions {
 pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
     let native = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_app_id("fast-forward")
+            .with_app_id(APP_ID)
             .with_inner_size([940.0, 600.0]),
         ..Default::default()
     };

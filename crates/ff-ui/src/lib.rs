@@ -18,3 +18,6 @@ pub use keys::shortcut_commands;
 pub use font::{desktop_fonts, text_size};
 pub use theme::Palette;
 pub use watch::{AppearanceChange, AppearancePaths, AppearanceWatch};
+
+/// Wayland application ID, shared with the desktop entry.
+pub const APP_ID: &str = "fast-forward";
