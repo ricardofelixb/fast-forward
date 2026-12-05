@@ -170,6 +170,7 @@ fn a_batch_saves_once_or_leaves_the_file_untouched() {
     for tail in [
         r#"{"cmd":"track remove","args":{"track":"t9"}}"#,
         r#"{"cmd":"note set","args":{"note":"n1"}}"#,
+        r#"{"cmd":"state"}"#,
         "not JSON",
     ] {
         let output = batch(dir, &format!("# comment\n{ADD}{tail}\n"));

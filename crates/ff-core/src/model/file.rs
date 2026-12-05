@@ -1,9 +1,13 @@
-use std::{collections::BTreeSet, fs, io, path::Path};
+use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
 use super::{Note, Project};
-use crate::{Ticks, write_atomic};
+use crate::{
+    Ticks,
+    registry::{TEMPO, VELOCITY, VOLUME},
+    write_atomic,
+};
 
 const FORMAT: &str = "fast-forward";
 const VERSION: u32 = 1;
@@ -99,7 +103,7 @@ impl Project {
     }
 
     fn normalize(&mut self) -> Result<(), FileError> {
-        if !(20.0..=400.0).contains(&self.tempo) {
+        if !TEMPO.contains(&self.tempo) {
             return Err(FileError::Data("tempo must be from 20 to 400 BPM"));
         }
         if self.next_id.track == 0 || self.next_id.note == 0 {
@@ -107,16 +111,16 @@ impl Project {
         }
         let (mut tracks, mut notes) = (BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
-            let track = super::Arc::make_mut(track);
+            let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
-            if !(-60.0..=6.0).contains(&track.volume_db) {
+            if !VOLUME.contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));
             }
             for note in &track.notes {
                 check_id(&note.id, 'n', self.next_id.note, &mut notes)?;
                 if note.start < Ticks::ZERO
                     || note.length <= Ticks::ZERO
-                    || !(1..=127).contains(&note.vel)
+                    || !VELOCITY.contains(&note.vel)
                 {
                     return Err(FileError::Data(
                         "note has an invalid start, length, or velocity",

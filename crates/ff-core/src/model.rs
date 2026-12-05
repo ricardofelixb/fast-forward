@@ -66,6 +66,7 @@ struct NextId {
 /// The playback loop, disabled by default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopRegion {
+    #[serde(rename = "on", alias = "enabled")]
     enabled: bool,
     start: Ticks,
     end: Ticks,

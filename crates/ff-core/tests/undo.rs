@@ -23,7 +23,11 @@ fn fixture() -> Document {
 
 #[test]
 fn every_edit_round_trips_through_history() {
-    for spec in registry().iter().filter(|spec| spec.kind == Kind::Edit) {
+    // Batch uses stdin rather than command arguments and has a dedicated history test below.
+    for spec in registry()
+        .iter()
+        .filter(|spec| spec.kind == Kind::Edit && spec.name != "batch")
+    {
         let mut doc = fixture();
         if spec.name == "loop off" {
             doc.execute(edit("loop on", &[])).unwrap();

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, mem, sync::Arc};
 use serde::Serialize;
 
 use super::{Note, Project, Track};
-use crate::{Command, Pitch, Ticks};
+use crate::{Command, Pitch, Ticks, registry::check_range};
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -282,6 +282,19 @@ impl Project {
                     .retain(|note| !note.starts_in(from, to));
                 changed
             }
+            Command::TrackList
+            | Command::NoteList { .. }
+            | Command::State
+            | Command::Commands
+            | Command::ProjectNew { .. }
+            | Command::Render { .. }
+            | Command::Batch => {
+                return Err(CommandError::new(
+                    "not_an_edit",
+                    format!("{} is not an individual project edit.", cmd.spec().name),
+                    "Pass individual edit commands to the document or batch.",
+                ));
+            }
         };
         Ok(outcome)
     }
@@ -353,6 +366,24 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    /// Lists notes whose starts fall in the half-open range `[from, to)`.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist or the beat range is invalid.
+    pub fn notes_in(
+        &self,
+        track: &str,
+        from: Option<Ticks>,
+        to: Option<Ticks>,
+    ) -> Result<impl Iterator<Item = &Note>, CommandError> {
+        check_range(from, to)?;
+        let index = self.track_index(track)?;
+        Ok(self.tracks[index]
+            .notes
+            .iter()
+            .filter(move |note| note.starts_in(from, to)))
     }
 
     fn track_index(&self, id: &str) -> Result<usize, CommandError> {

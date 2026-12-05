@@ -1,0 +1,555 @@
+---
+source: crates/ff-cli/tests/commands.rs
+info:
+  program: ff
+  args:
+    - commands
+    - "--json"
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "commands": [
+    {
+      "example": "ff state",
+      "group": "",
+      "kind": "query",
+      "name": "state",
+      "params": [],
+      "summary": "Show the project",
+      "undoable": false
+    },
+    {
+      "example": "ff commands",
+      "group": "",
+      "kind": "query",
+      "name": "commands",
+      "params": [],
+      "summary": "List commands and their parameters",
+      "undoable": false
+    },
+    {
+      "example": "ff batch",
+      "group": "",
+      "kind": "edit",
+      "name": "batch",
+      "params": [],
+      "summary": "Apply edits from JSON lines on stdin as one step",
+      "undoable": true
+    },
+    {
+      "example": "ff render out.wav",
+      "group": "",
+      "kind": "session",
+      "name": "render",
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the output WAV",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Override the automatic release tail",
+          "max": null,
+          "min": 0.0,
+          "name": "tail",
+          "required": false,
+          "type": "float",
+          "unit": "seconds",
+          "values": null
+        }
+      ],
+      "summary": "Render a stereo WAV",
+      "undoable": false
+    },
+    {
+      "example": "ff loop set 0 4",
+      "group": "loop",
+      "kind": "edit",
+      "name": "loop set",
+      "params": [
+        {
+          "default": null,
+          "help": "First beat of the loop",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat, after start",
+          "max": null,
+          "min": null,
+          "name": "end",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Set the loop range",
+      "undoable": true
+    },
+    {
+      "example": "ff loop on",
+      "group": "loop",
+      "kind": "edit",
+      "name": "loop on",
+      "params": [],
+      "summary": "Enable looping",
+      "undoable": true
+    },
+    {
+      "example": "ff loop off",
+      "group": "loop",
+      "kind": "edit",
+      "name": "loop off",
+      "params": [],
+      "summary": "Disable looping",
+      "undoable": true
+    },
+    {
+      "example": "ff note add t1 C4 0 1 --vel 90",
+      "group": "note",
+      "kind": "edit",
+      "name": "note add",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Note name or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "pitch",
+          "required": true,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Start in beats",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Length in beats",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": "100",
+          "help": "MIDI velocity from 1 to 127",
+          "max": 127,
+          "min": 1,
+          "name": "vel",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Add a note",
+      "undoable": true
+    },
+    {
+      "example": "ff note set n1 --length 0.5",
+      "group": "note",
+      "kind": "edit",
+      "name": "note set",
+      "params": [
+        {
+          "default": null,
+          "help": "Note ID",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "note_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New pitch",
+          "max": null,
+          "min": null,
+          "name": "pitch",
+          "required": false,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New start in beats",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New length in beats",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New MIDI velocity",
+          "max": 127,
+          "min": 1,
+          "name": "vel",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Change at least one note property",
+      "undoable": true
+    },
+    {
+      "example": "ff note remove n1 n2",
+      "group": "note",
+      "kind": "edit",
+      "name": "note remove",
+      "params": [
+        {
+          "default": null,
+          "help": "One or more note IDs",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "note_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove notes by ID",
+      "undoable": true
+    },
+    {
+      "example": "ff note clear t1 --from 0 --to 4",
+      "group": "note",
+      "kind": "edit",
+      "name": "note clear",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Include notes starting at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Exclude notes starting at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Clear notes from a track",
+      "undoable": true
+    },
+    {
+      "example": "ff note list t1 --from 0 --to 4",
+      "group": "note",
+      "kind": "query",
+      "name": "note list",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Include notes starting at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Exclude notes starting at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "List notes on a track",
+      "undoable": false
+    },
+    {
+      "example": "ff project new fresh.ffp",
+      "group": "project",
+      "kind": "session",
+      "name": "project new",
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the new project",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Create a project",
+      "undoable": false
+    },
+    {
+      "example": "ff tempo set 100",
+      "group": "tempo",
+      "kind": "edit",
+      "name": "tempo set",
+      "params": [
+        {
+          "default": null,
+          "help": "Beats per minute",
+          "max": 400.0,
+          "min": 20.0,
+          "name": "bpm",
+          "required": true,
+          "type": "float",
+          "unit": "BPM",
+          "values": null
+        }
+      ],
+      "summary": "Set the tempo",
+      "undoable": true
+    },
+    {
+      "example": "ff track add lead",
+      "group": "track",
+      "kind": "edit",
+      "name": "track add",
+      "params": [
+        {
+          "default": null,
+          "help": "Track name; defaults to its ID",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Add a track",
+      "undoable": true
+    },
+    {
+      "example": "ff track remove t1",
+      "group": "track",
+      "kind": "edit",
+      "name": "track remove",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a track and its notes",
+      "undoable": true
+    },
+    {
+      "example": "ff track rename t1 bass",
+      "group": "track",
+      "kind": "edit",
+      "name": "track rename",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New track name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Rename a track",
+      "undoable": true
+    },
+    {
+      "example": "ff track volume t1 -6",
+      "group": "track",
+      "kind": "edit",
+      "name": "track volume",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Track gain in decibels",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "db",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Set track volume",
+      "undoable": true
+    },
+    {
+      "example": "ff track mute t1",
+      "group": "track",
+      "kind": "edit",
+      "name": "track mute",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle track mute",
+      "undoable": true
+    },
+    {
+      "example": "ff track list",
+      "group": "track",
+      "kind": "query",
+      "name": "track list",
+      "params": [],
+      "summary": "List tracks",
+      "undoable": false
+    }
+  ]
+}
+
+----- stderr -----

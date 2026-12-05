@@ -37,7 +37,7 @@ tasks:
       hold insta snapshots of ff commands and ff commands --json.
     verify: cargo test -p ff-cli --test commands
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       Add the section on driving ff to AGENTS.md (under 40 lines for the section) and extend README.md with the

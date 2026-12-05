@@ -34,7 +34,7 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     /// Returns the group and leaf name. Ungrouped commands have an empty group.
-    pub fn parts(&self) -> (&str, &str) {
+    pub fn parts(&self) -> (&'static str, &'static str) {
         self.name.split_once(' ').unwrap_or(("", self.name))
     }
 }
@@ -232,6 +232,18 @@ commands! {
         => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note clear", Edit, "Clear notes from a track", "ff note clear t1 --from 0 --to 4";
+    TrackList => "track list", Query, "List tracks", "ff track list";
+    NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
+        => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
+    State => "state", Query, "Show the project", "ff state";
+    Commands => "commands", Query, "List commands and their parameters", "ff commands";
+    Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
+    ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
+        => "project new", Session, "Create a project", "ff project new fresh.ffp";
+    Render {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
+        tail: Option<f64> => param("tail", Float { min: 0.0, max: None, unit: "seconds" }, false, None, Flag("SECONDS"), "Override the automatic release tail"),
+    } => "render", Session, "Render a stereo WAV", "ff render out.wav";
 }
 
 /// Lists all commands and their documentation.
@@ -309,7 +321,9 @@ impl Command {
                 return Err(spec.arg_error(&format!("unexpected argument {token:?}")));
             }
         }
-        if let Some(param) = rest {
+        if let Some(param) = rest
+            && !remaining.is_empty()
+        {
             values.insert(param.name.into(), Value::Array(remaining));
         }
         spec.parse_args(values)
@@ -366,7 +380,9 @@ impl Command {
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
-            Self::NoteClear { from, to, .. } => check_range(*from, *to),
+            Self::NoteClear { from, to, .. } | Self::NoteList { from, to, .. } => {
+                check_range(*from, *to)
+            }
             Self::TrackAdd { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
@@ -376,7 +392,13 @@ impl Command {
             | Self::LoopSet { .. }
             | Self::TrackVolume { .. }
             | Self::TempoSet { .. }
-            | Self::NoteRemove { .. } => Ok(()),
+            | Self::NoteRemove { .. }
+            | Self::TrackList
+            | Self::State
+            | Self::Commands
+            | Self::Batch
+            | Self::ProjectNew { .. }
+            | Self::Render { .. } => Ok(()),
         }
     }
 }

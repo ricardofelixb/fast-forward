@@ -61,6 +61,23 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
 }
 
 #[test]
+fn projects_with_the_original_loop_key_still_load() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    fs::write(
+        &path,
+        r#"{
+        "format":"fast-forward", "format_version":1, "name":"song", "tempo":120,
+        "loop":{"enabled":true,"start":0,"end":4}, "tracks":[], "next_id":{"track":1,"note":1}
+    }"#,
+    )
+    .unwrap();
+    let project = Project::load(&path).unwrap();
+    assert!(project.loop_region().enabled());
+    assert_eq!(project.loop_region().end(), "4".parse().unwrap());
+}
+
+#[test]
 fn foreign_and_future_files_are_reported_before_decoding_the_project() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

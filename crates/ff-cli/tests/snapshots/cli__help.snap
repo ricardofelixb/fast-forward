@@ -10,16 +10,18 @@ exit_code: 0
 ----- stdout -----
 Fast Forward: the AI+Human DAW
 
-Usage: ff [OPTIONS] [COMMAND]
+Usage: ff [OPTIONS] <COMMAND>
 
 Commands:
-  project  Create a project
-  track    Edit tracks
-  note     Edit notes
-  tempo    Edit tempo
-  state    Show the project
-  render   Render a stereo WAV
-  help     Print this message or the help of the given subcommand(s)
+  state     Show the project
+  commands  List commands and their parameters
+  batch     Apply edits from JSON lines on stdin as one step
+  render    Render a stereo WAV
+  loop      loop commands
+  note      note commands
+  project   project commands
+  tempo     tempo commands
+  track     track commands
 
 Options:
   -p, --project <FILE>  Edit a project file

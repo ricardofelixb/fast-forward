@@ -22,6 +22,10 @@ fn examples_parse_and_map_to_unique_specs() {
 
 #[test]
 fn text_and_wire_share_values_and_errors() {
+    let text_missing = Command::parse_text("note remove", &[]).unwrap_err();
+    let wire_missing = Command::parse_wire(json!({"cmd": "note remove"})).unwrap_err();
+    assert_eq!(text_missing.message(), wire_missing.message());
+
     let text = Command::parse_text("note add", &["t1", "C4", "0.5", "1"]).unwrap();
     let wire = Command::parse_wire(
         json!({"cmd":"note add","args":{"track":"t1","pitch":60,"start":0.5,"length":1}}),

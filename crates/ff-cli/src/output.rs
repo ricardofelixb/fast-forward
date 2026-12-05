@@ -5,9 +5,13 @@ use std::{
 };
 
 use anyhow::Result;
-use ff_core::{CommandError, Document, Outcome};
+use ff_core::{
+    Argument, CommandError, Document, Kind, Note, Outcome, ParamSpec, ParamType, Project,
+};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::cli;
 
 fn write_json(mut out: impl Write, value: &impl Serialize) -> Result<()> {
     serde_json::to_writer(&mut out, value)?;
@@ -58,6 +62,133 @@ pub(crate) fn state(document: &Document, json: bool) -> Result<()> {
             track.name(),
             track.notes().len()
         )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn commands(json: bool) -> Result<()> {
+    let groups = cli::groups();
+    let mut out = io::stdout().lock();
+    if json {
+        let commands = groups.iter().flat_map(|(group, specs)| {
+            specs.iter().map(move |spec| json!({
+                "name": spec.name, "group": group, "kind": spec.kind, "undoable": spec.kind == Kind::Edit,
+                "summary": spec.summary, "params": spec.params.iter().map(parameter).collect::<Vec<_>>(),
+                "example": spec.example,
+            }))
+        }).collect::<Vec<_>>();
+        serde_json::to_writer_pretty(&mut out, &json!({"commands": commands}))?;
+        writeln!(out)?;
+    } else {
+        for specs in groups.values() {
+            for spec in specs {
+                let args = spec.params.iter().map(usage).collect::<String>();
+                writeln!(out, "{}{args}   {}", spec.name, spec.summary)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn parameter(param: &ParamSpec) -> Value {
+    let ty = json!(param.ty);
+    json!({
+        "name": param.name, "type": ty["type"], "required": param.required, "default": param.default,
+        "min": ty["min"], "max": ty["max"], "help": param.help,
+        "unit": if matches!(param.ty, ParamType::Beats) { json!("beats") } else { ty["unit"].clone() },
+        "values": if matches!(param.ty, ParamType::OnOff) { json!(["on", "off"]) } else { ty["values"].clone() },
+    })
+}
+
+fn usage(param: &ParamSpec) -> String {
+    let label = if matches!(param.ty, ParamType::OnOff) {
+        "on|off"
+    } else {
+        param.name
+    };
+    let text = match param.argument {
+        Argument::Flag(value) => format!("--{} {value}", param.name),
+        Argument::Rest => format!("<{label}>..."),
+        Argument::Positional if param.required => format!("<{label}>"),
+        Argument::Positional => label.to_owned(),
+    };
+    if param.required {
+        format!(" {text}")
+    } else {
+        format!(" [{text}]")
+    }
+}
+
+pub(crate) fn tracks(project: &Project, json: bool) -> Result<()> {
+    let out = io::stdout().lock();
+    if json {
+        let tracks = project
+            .tracks()
+            .iter()
+            .map(|track| {
+                json!({
+                    "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
+                    "muted": track.muted(), "notes": track.notes().len(),
+                })
+            })
+            .collect::<Vec<_>>();
+        return write_json(out, &json!({"tracks": tracks}));
+    }
+    rows(
+        out,
+        project.tracks().iter().map(|track| {
+            [
+                track.id().to_owned(),
+                track.name().to_owned(),
+                format!("{:.1} dB", track.volume_db()),
+                format!(
+                    "{} notes{}",
+                    track.notes().len(),
+                    if track.muted() { " (muted)" } else { "" }
+                ),
+            ]
+        }),
+    )
+}
+
+pub(crate) fn notes<'a>(notes: impl Iterator<Item = &'a Note>, json: bool) -> Result<()> {
+    let out = io::stdout().lock();
+    if json {
+        return write_json(out, &json!({"notes": notes.collect::<Vec<_>>()}));
+    }
+    rows(
+        out,
+        notes.map(|note| {
+            [
+                note.id().to_owned(),
+                note.pitch().midi().to_string(),
+                note.start().beats().to_string(),
+                note.length().beats().to_string(),
+                note.vel().to_string(),
+            ]
+        }),
+    )
+}
+
+fn rows<const N: usize>(
+    mut out: impl Write,
+    rows: impl Iterator<Item = [String; N]>,
+) -> Result<()> {
+    let rows: Vec<_> = rows.collect();
+    let mut widths = [0; N];
+    for row in &rows {
+        for (cell, width) in row.iter().zip(&mut widths) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    for row in &rows {
+        for (index, (cell, width)) in row.iter().zip(widths).enumerate() {
+            if index + 1 == N {
+                writeln!(out, "{cell}")?;
+            } else {
+                write!(out, "{cell:width$}  ")?;
+            }
+        }
     }
     Ok(())
 }

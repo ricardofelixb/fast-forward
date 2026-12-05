@@ -1,0 +1,32 @@
+---
+source: crates/ff-cli/tests/commands.rs
+info:
+  program: ff
+  args:
+    - commands
+---
+success: true
+exit_code: 0
+----- stdout -----
+state   Show the project
+commands   List commands and their parameters
+batch   Apply edits from JSON lines on stdin as one step
+render <file> [--tail SECONDS]   Render a stereo WAV
+loop set <start> <end>   Set the loop range
+loop on   Enable looping
+loop off   Disable looping
+note add <track> <pitch> <start> <length> [--vel N]   Add a note
+note set <note> [--pitch P] [--start B] [--length B] [--vel N]   Change at least one note property
+note remove <note>...   Remove notes by ID
+note clear <track> [--from B] [--to B]   Clear notes from a track
+note list <track> [--from B] [--to B]   List notes on a track
+project new <file>   Create a project
+tempo set <bpm>   Set the tempo
+track add [name]   Add a track
+track remove <track>   Remove a track and its notes
+track rename <track> <name>   Rename a track
+track volume <track> <db>   Set track volume
+track mute <track> [on|off]   Set or toggle track mute
+track list   List tracks
+
+----- stderr -----
