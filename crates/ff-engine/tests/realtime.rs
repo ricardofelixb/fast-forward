@@ -3,7 +3,7 @@
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project, Ticks};
-use ff_engine::live::{EngineInput, LiveEngine};
+use ff_engine::live::{EngineInput, LiveEngine, TransportCommand};
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
@@ -76,6 +76,42 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
         process(&mut engine, &mut out);
         input.reclaim();
     }
+}
+
+#[test]
+fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
+    let mut document = Document::new(Project::new("realtime clip loops"));
+    edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "clip add", &["t1", "0", "2"]);
+    edit(&mut document, "clip loop", &["c1", "3"]);
+    edit(&mut document, "note add", &["t1", "C4", "0", "2"]);
+    edit(&mut document, "loop set", &["0", "4"]);
+    edit(&mut document, "loop on", &[]);
+    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 128];
+    // Each cycle takes 1,500 blocks; this offset puts wraps inside a block.
+    process(&mut engine, &mut out[..64]);
+    let mut wraps = 0;
+    let mut previous = input.status().position;
+    for i in 0..4_600 {
+        let change = match i {
+            900 => Some(("clip loop", &["c1", "4"][..])),
+            1_600 => Some(("clip move", &["c1", "0.25"][..])),
+            2_400 => Some(("note add", &["t1", "E4", "3", "0.5"][..])),
+            _ => None,
+        };
+        if let Some((name, args)) = change {
+            edit(&mut document, name, args);
+            input.update(document.project());
+        }
+        process(&mut engine, &mut out);
+        input.reclaim();
+        let position = input.status().position;
+        wraps += usize::from(position < previous);
+        previous = position;
+    }
+    assert_eq!(wraps, 3);
 }
 
 #[test]
