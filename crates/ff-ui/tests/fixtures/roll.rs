@@ -4,7 +4,7 @@ use ff_core::Command;
 use ff_engine::{Session, SessionHandle, audio::AudioOptions};
 use ff_ui::{App, Palette, UiOptions};
 
-pub fn session() -> SessionHandle {
+pub(super) fn session() -> SessionHandle {
     let handle = Session::start_with_options(
         None,
         AudioOptions {
@@ -18,7 +18,7 @@ pub fn session() -> SessionHandle {
     handle
 }
 
-pub fn execute(handle: &SessionHandle, name: &str, args: &[&str]) {
+pub(super) fn execute(handle: &SessionHandle, name: &str, args: &[&str]) {
     let command = Command::parse_text(name, args).expect("fixture command is valid");
     handle
         .execute(command.into())
@@ -26,7 +26,7 @@ pub fn execute(handle: &SessionHandle, name: &str, args: &[&str]) {
         .expect("fixture command succeeds");
 }
 
-pub fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
+pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
     let handle = handle.clone();
     Harness::builder()
         .with_size(vec2(940.0, 600.0))
@@ -42,7 +42,9 @@ pub fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
         )
 }
 
-pub fn notes_painted<'a>(harness: &'a Harness<'_, Option<App>>) -> impl Iterator<Item = Rect> + 'a {
+pub(super) fn notes_painted<'a>(
+    harness: &'a Harness<'_, Option<App>>,
+) -> impl Iterator<Item = Rect> + 'a {
     let accent = Palette::default().accent();
     harness
         .output()

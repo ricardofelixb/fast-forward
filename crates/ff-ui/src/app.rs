@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::{
     AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
+    piano_roll::{self, Roll},
     prompt::{self, Prompt},
     track_list, transport_bar,
 };
@@ -59,6 +60,7 @@ pub struct App {
     overlay: Option<String>,
     help: bool,
     prompt: Prompt,
+    roll: Roll,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
 }
@@ -79,6 +81,7 @@ impl App {
             overlay: None,
             help: false,
             prompt: Prompt::default(),
+            roll: Roll::default(),
             confirm_quit: false,
             appearance: None,
         };
@@ -203,10 +206,25 @@ impl App {
             .exact_size(track_width)
             .show(ui, |ui| {
                 if let Some(id) = track_list::draw(ui, &project, status.armed.as_deref()) {
+                    self.roll.focused = false;
                     self.command("track arm", &[&id]);
                 }
+                if !self.roll.focused {
+                    piano_roll::outline(ui, ui.max_rect(), &self.palette);
+                }
             });
-        egui::CentralPanel::default().show(ui, |_| {});
+        let track = project
+            .tracks()
+            .iter()
+            .find(|track| Some(track.id()) == status.armed.as_deref());
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.roll.show(
+                ui,
+                track.map(AsRef::as_ref),
+                &status,
+                &self.palette,
+            );
+        });
         let help = self.help.then(keys::help);
         if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
             egui::Window::new(if self.help { "Keys" } else { "Command output" })
@@ -293,6 +311,9 @@ impl App {
                 self.help = false;
             }
             return;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+            self.roll.focused = !self.roll.focused;
         }
         let selected = project
             .tracks()

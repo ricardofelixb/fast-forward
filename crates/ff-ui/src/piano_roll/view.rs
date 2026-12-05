@@ -3,7 +3,7 @@
 use egui::{Pos2, Rect, pos2};
 use ff_core::Note;
 
-const STEPS: [f64; 7] = [0.0625, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0];
+const DIVISIONS: [u8; 7] = [16, 8, 6, 4, 3, 2, 1];
 
 /// A hit in drawing order, with a separate resize zone on the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +67,19 @@ impl View {
 
     /// Return the active grid step in beats.
     pub fn step(self) -> f64 {
-        STEPS[self.grid]
+        1.0 / f64::from(self.divisions())
+    }
+
+    pub(super) fn divisions(self) -> u8 {
+        DIVISIONS[self.grid]
     }
 
     /// Choose a finer or coarser grid step.
     pub fn change_grid(&mut self, delta: isize) {
-        self.grid = self.grid.saturating_add_signed(delta).min(STEPS.len() - 1);
+        self.grid = self
+            .grid
+            .saturating_add_signed(delta)
+            .min(DIVISIONS.len() - 1);
     }
 
     /// Round to the nearest grid point unless snapping is disabled.

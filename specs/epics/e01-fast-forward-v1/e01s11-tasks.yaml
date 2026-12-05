@@ -21,7 +21,7 @@ tasks:
       a second handle are painted, and crates/ff-ui/tests/piano_roll_speed.rs times one frame with 5 000 notes.
     verify: cargo test -p ff-ui --test piano_roll && cargo test -p ff-ui --release --test piano_roll_speed
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Keyboard editing: the cell cursor and every key in the spec's table, the current length, the all-or-nothing
