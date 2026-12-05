@@ -15,7 +15,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::ArgMatches;
-use ff_core::{Command, Document, FileError, Outcome, Project};
+use ff_core::{Command, Document, FileError, Outcome, Project, Ticks};
 use serde_json::Value;
 
 fn run(matches: &ArgMatches, json: bool) -> Result<()> {
@@ -38,17 +38,39 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
         Command::PatchShow { patch } => {
             output::patches::show(open_for_patch_query()?.project().patch(&patch)?, json)
         }
+        Command::PatchExport { patch, file } => {
+            let document = open_for_patch_query()?;
+            document
+                .project()
+                .patch(&patch)?
+                .export(Path::new(&file))
+                .with_context(|| format!("could not export patch to {file}"))?;
+            output::exported(&file, json)
+        }
         Command::State => output::state(&open()?, json),
         Command::TrackList => output::tracks(open()?.project(), json),
         Command::NoteList { track, from, to } => {
             let document = open()?;
             output::notes(document.project().notes_in(&track, from, to)?, json)
         }
-        Command::Render { file, tail } => render(
+        Command::Render {
+            file,
+            from,
+            to,
+            tail,
+            rate,
+            bits,
+        } => render(
             project_path()?,
             open()?.project(),
             Path::new(&file),
-            tail,
+            wav::Options {
+                from: from.unwrap_or(Ticks::ZERO),
+                to,
+                tail,
+                rate: rate.parse()?,
+                bits,
+            },
             json,
         ),
         Command::Batch => {
@@ -59,6 +81,7 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
         edit @ (Command::TrackAdd { .. }
         | Command::TrackPatch { .. }
         | Command::PatchNew { .. }
+        | Command::PatchImport { .. }
         | Command::PatchRemove { .. }
         | Command::PatchRename { .. }
         | Command::BlockAdd { .. }
@@ -137,16 +160,22 @@ fn create(file: &Path, json: bool) -> Result<()> {
     output::created(file, json)
 }
 
-fn render(file: &Path, project: &Project, out: &Path, tail: Option<f64>, json: bool) -> Result<()> {
+fn render(
+    file: &Path,
+    project: &Project,
+    out: &Path,
+    opts: wav::Options,
+    json: bool,
+) -> Result<()> {
     if out
         .canonicalize()
         .is_ok_and(|dest| file.canonicalize().is_ok_and(|source| dest == source))
     {
         bail!("the WAV path must not be the project file.");
     }
-    let (duration, peak) = wav::render(project, out, tail)
+    let report = wav::render(project, out, opts)
         .with_context(|| format!("could not render {}", out.display()))?;
-    output::rendered(out, duration, peak, json)
+    output::rendered(&report, json)
 }
 
 fn main() -> ExitCode {

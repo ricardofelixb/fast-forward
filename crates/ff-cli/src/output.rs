@@ -11,7 +11,7 @@ use ff_core::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::cli;
+use crate::{cli, wav};
 
 pub(crate) mod patches;
 
@@ -195,18 +195,34 @@ fn rows<const N: usize>(
     Ok(())
 }
 
-pub(crate) fn rendered(path: &Path, duration: f64, peak: f32, json: bool) -> Result<()> {
+pub(crate) fn exported(file: &str, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
-    let path = path.display();
     if json {
-        write_json(
-            out,
-            &json!({"path": path.to_string(), "duration": duration, "peak": peak}),
-        )
-    } else {
-        writeln!(out, "Rendered {path}: {duration:.3} s, peak {peak:.3}.")?;
-        Ok(())
+        return write_json(out, &json!({"file": file}));
     }
+    writeln!(out, "Exported patch to {file}.")?;
+    Ok(())
+}
+
+pub(crate) fn rendered(report: &wav::Report, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(out, report);
+    }
+    let peak = report
+        .peak_dbfs
+        .map_or_else(|| "silence".into(), |db| format!("{db:.1} dBFS"));
+    let encoding = if report.bits == "32f" {
+        "32-bit float".into()
+    } else {
+        format!("{}-bit PCM", report.bits)
+    };
+    writeln!(
+        out,
+        "Rendered {}: {:.3} s, {} Hz, {encoding}, peak {peak}, {} clipped samples.",
+        report.file, report.duration_s, report.rate, report.clipped_samples
+    )?;
+    Ok(())
 }
 
 pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {

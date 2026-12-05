@@ -40,7 +40,14 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
     let dir = tempdir().unwrap();
     let catalog = data(&run(dir.path(), &["blocks", "--json"]));
     let blocks = catalog["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 6);
+    assert_eq!(blocks.len(), 9);
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|block| block["scope"] == "track")
+            .count(),
+        3
+    );
     assert_eq!(blocks[0]["kind"], "osc");
     assert_eq!(blocks[0]["scope"], "voice");
     assert_eq!(catalog["endpoints"]["source"], "note.vel");
@@ -90,15 +97,23 @@ fn warm_pad_round_trips_and_renders() {
     assert!(text.contains("osc2.out → filter1.in"));
     assert!(text.contains("cutoff: 900 Hz"));
     let list = data(&edit(dir, &["patch", "list", "--json"]));
-    assert_eq!(list["patches"][0]["factory"], true);
-    assert_eq!(list["patches"][1]["tracks"][0], "t1");
+    let patches = list["patches"].as_array().unwrap();
+    assert_eq!(
+        patches
+            .iter()
+            .filter(|patch| patch["factory"] == true)
+            .count(),
+        6
+    );
+    assert_eq!(patches[0]["name"], "init");
+    assert_eq!(patches[6]["tracks"][0], "t1");
     let state = data(&edit(dir, &["state", "--json"]));
     assert_eq!(state["tracks"][0]["patch"], "pad");
     assert_eq!(state["patches"][0]["name"], "pad");
 
     edit(dir, &["render", "pad.wav"]);
     let mut audio = WavReader::open(dir.join("pad.wav")).unwrap();
-    assert_eq!(audio.duration(), 182_400);
+    assert_eq!(audio.duration(), 182_400 + 4_800);
     assert!(
         audio
             .samples::<f32>()
@@ -112,6 +127,10 @@ fn warm_pad_round_trips_and_renders() {
         (
             "block set init osc1.wave sine",
             "init is a factory patch. Copy it first: ff patch new mypad --from init",
+        ),
+        (
+            "block set warm-pad osc1.wave sine",
+            "warm-pad is a factory patch. Copy it first: ff patch new mypad --from warm-pad",
         ),
         (
             "block add pad amp --id out",

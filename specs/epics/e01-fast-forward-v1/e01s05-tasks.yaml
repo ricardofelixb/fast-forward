@@ -13,7 +13,7 @@ tasks:
       peak-bound and tail acceptance lines; scope rule tests go in crates/ff-core/tests/patches.rs.
     verify: cargo test -p ff-dsp --test effects && cargo test -p ff-core --test patches
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Factory kit: patches/warm-pad.json, sub-bass.json, pluck.json, lead.json and keys.json, embedded and
@@ -21,7 +21,7 @@ tasks:
       level window and the centroid and envelope characters from the spec.
     verify: cargo test -p ff-dsp --test factory_kit
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Patch export and import (commands, registry specs, file format with format and format_version, undo for
@@ -30,9 +30,9 @@ tasks:
       lines.
     verify: cargo test -p ff-cli --test effects_and_kit
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

@@ -136,7 +136,7 @@ macro_rules! commands {
 
         fn build(spec: &CommandSpec, mut args: Map<String, Value>) -> Result<Command, CommandError> {
             let cmd = match spec.name {
-                $($name => Command::$variant $({$($field: field(&mut args, stringify!($field))?),+})?,)*
+                $($name => Command::$variant $({$($field: field(&mut args, $param.name)?),+})?,)*
                 _ => return Err(unknown_command(spec.name)),
             };
             Ok(cmd)
@@ -211,6 +211,14 @@ commands! {
         name: String => PATCH_NAME,
         from: Option<String> => param("from", Text, false, None, Flag("PATCH"), "Existing patch to copy"),
     } => "patch new", Edit, "Create an empty patch or copy one", "ff patch new pad --from init";
+    PatchImport {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the patch file"),
+        r#as: Option<String> => param("as", Text, false, None, Flag("NAME"), "Import under a different name"),
+    } => "patch import", Edit, "Import a patch file into the project", "ff patch import pad.json --as warm";
+    PatchExport {
+        patch: String => PATCH,
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
+    } => "patch export", Session, "Export one patch to a JSON file", "ff patch export init init.json";
     PatchRemove { name: String => PATCH_NAME }
         => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
@@ -233,7 +241,7 @@ commands! {
     } => "cable add", Edit, "Connect two ports", "ff cable add pad osc2.out filter1.in";
     CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
         => "cable remove", Edit, "Disconnect two ports", "ff cable remove pad osc2.out filter1.in";
-    Blocks => "blocks", Query, "List voice blocks and their parameters", "ff blocks";
+    Blocks => "blocks", Query, "List voice and track blocks and their parameters", "ff blocks";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
@@ -287,7 +295,11 @@ commands! {
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
+        from: Option<Ticks> => param("from", Beats, false, None, Flag("B"), "First beat to keep; defaults to zero"),
+        to: Option<Ticks> => param("to", Beats, false, None, Flag("B"), "End beat before the tail; defaults to the last note end"),
         tail: Option<f64> => param("tail", Float { min: 0.0, max: None, unit: "seconds" }, false, None, Flag("SECONDS"), "Override the automatic release tail"),
+        rate: String => param("rate", ParamType::OneOf { values: &["44100", "48000", "96000"] }, false, Some("48000"), Flag("HZ"), "Sample rate in Hz"),
+        bits: String => param("bits", ParamType::OneOf { values: &["16", "24", "32f"] }, false, Some("32f"), Flag("BITS"), "WAV sample encoding"),
     } => "render", Session, "Render a stereo WAV", "ff render out.wav";
 }
 
@@ -425,12 +437,14 @@ impl Command {
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
-            Self::NoteClear { from, to, .. } | Self::NoteList { from, to, .. } => {
-                check_range(*from, *to)
-            }
+            Self::NoteClear { from, to, .. }
+            | Self::NoteList { from, to, .. }
+            | Self::Render { from, to, .. } => check_range(*from, *to),
             Self::TrackAdd { .. }
             | Self::TrackPatch { .. }
             | Self::PatchNew { .. }
+            | Self::PatchImport { .. }
+            | Self::PatchExport { .. }
             | Self::PatchRemove { .. }
             | Self::PatchRename { .. }
             | Self::BlockAdd { .. }
@@ -454,8 +468,7 @@ impl Command {
             | Self::State
             | Self::Commands
             | Self::Batch
-            | Self::ProjectNew { .. }
-            | Self::Render { .. } => Ok(()),
+            | Self::ProjectNew { .. } => Ok(()),
         }
     }
 }
@@ -581,7 +594,11 @@ impl ParamSpec {
             Value::Number(_)
                 if matches!(
                     self.ty,
-                    ParamType::Pitch | Beats | Float { .. } | Integer { .. }
+                    ParamType::Pitch
+                        | Beats
+                        | Float { .. }
+                        | Integer { .. }
+                        | ParamType::OneOf { .. }
                 ) =>
             {
                 return self.scalar(Value::String(input.to_string()));

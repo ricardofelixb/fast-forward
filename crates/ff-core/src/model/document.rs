@@ -1,6 +1,6 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
-use std::{collections::BTreeSet, mem, sync::Arc};
+use std::{collections::BTreeSet, mem, path::Path, sync::Arc};
 
 use serde::Serialize;
 
@@ -300,6 +300,10 @@ impl Project {
                 self.add_patch(name, from.as_deref())?;
                 changed
             }
+            Command::PatchImport { file, r#as } => {
+                self.import_patch(Path::new(&file), r#as)?;
+                changed
+            }
             Command::PatchRemove { name } => {
                 self.remove_patch(&name)?;
                 changed
@@ -341,6 +345,7 @@ impl Project {
             | Command::Blocks
             | Command::PatchList
             | Command::PatchShow { .. }
+            | Command::PatchExport { .. }
             | Command::NoteList { .. }
             | Command::State
             | Command::Commands

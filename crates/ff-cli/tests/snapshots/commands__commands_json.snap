@@ -17,7 +17,7 @@ exit_code: 0
       "kind": "query",
       "name": "blocks",
       "params": [],
-      "summary": "List voice blocks and their parameters",
+      "summary": "List voice and track blocks and their parameters",
       "undoable": false
     },
     {
@@ -66,6 +66,28 @@ exit_code: 0
         },
         {
           "default": null,
+          "help": "First beat to keep; defaults to zero",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; defaults to the last note end",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
           "help": "Override the automatic release tail",
           "max": null,
           "min": 0.0,
@@ -74,6 +96,36 @@ exit_code: 0
           "type": "float",
           "unit": "seconds",
           "values": null
+        },
+        {
+          "default": "48000",
+          "help": "Sample rate in Hz",
+          "max": null,
+          "min": null,
+          "name": "rate",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "44100",
+            "48000",
+            "96000"
+          ]
+        },
+        {
+          "default": "32f",
+          "help": "WAV sample encoding",
+          "max": null,
+          "min": null,
+          "name": "bits",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "16",
+            "24",
+            "32f"
+          ]
         }
       ],
       "summary": "Render a stereo WAV",
@@ -612,6 +664,70 @@ exit_code: 0
       ],
       "summary": "Create an empty patch or copy one",
       "undoable": true
+    },
+    {
+      "example": "ff patch import pad.json --as warm",
+      "group": "patch",
+      "kind": "edit",
+      "name": "patch import",
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the patch file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Import under a different name",
+          "max": null,
+          "min": null,
+          "name": "as",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Import a patch file into the project",
+      "undoable": true
+    },
+    {
+      "example": "ff patch export init init.json",
+      "group": "patch",
+      "kind": "session",
+      "name": "patch export",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Path of the new patch file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Export one patch to a JSON file",
+      "undoable": false
     },
     {
       "example": "ff patch remove pad",

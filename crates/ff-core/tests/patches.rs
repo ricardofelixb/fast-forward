@@ -64,6 +64,28 @@ fn patch_edits_round_trip_with_history() {
 }
 
 #[test]
+fn track_outputs_cannot_feed_voice_blocks() {
+    let mut doc = Document::new(Project::new("song"));
+    for cmd in [
+        "patch new pad --from init",
+        "block add pad reverb",
+        "cable add pad amp1.out reverb1.in",
+        "cable add pad reverb1.out out.in",
+    ] {
+        edit(&mut doc, cmd);
+    }
+    for (target, expected) in [("filter1.in", "track scope"), ("reverb1.mix", "reverb1.in")] {
+        let err = doc
+            .execute(Command::parse_text("cable add", &["pad", "reverb1.out", target]).unwrap())
+            .unwrap_err();
+        assert!(err.message().contains(expected), "{err}");
+        if target == "filter1.in" {
+            assert!(err.message().contains("voice scope"), "{err}");
+        }
+    }
+}
+
+#[test]
 fn project_load_rejects_reserved_block_ids() {
     let mut doc = Document::new(Project::new("song"));
     edit(&mut doc, "patch new pad");
@@ -167,7 +189,7 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
             vec!["pad", "amp1.out", "filter1.in"],
             "amp1 -> filter1 -> amp1",
         ),
-        ("track add", vec!["--patch", "missing"], "init, pad"),
+        ("track add", vec!["--patch", "missing"], "keys, pad"),
     ] {
         let before = doc.project().clone();
         let revision = doc.revision();

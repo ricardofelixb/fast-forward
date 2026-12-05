@@ -1,0 +1,202 @@
+//! Patch files and sample-accurate WAV ranges exercised through the CLI.
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+use ff_core::{Command as Edit, Document, Project};
+use hound::{SampleFormat, WavReader};
+use serde_json::{Value, json};
+use tempfile::tempdir;
+
+fn ff(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ff"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .expect("test binary can run")
+}
+
+fn run(dir: &Path, args: &[&str]) -> Value {
+    let output = ff(dir, &[args, &["--json"]].concat());
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("CLI prints JSON")
+}
+
+#[test]
+fn patch_file_round_trips_and_import_has_one_undo_step() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    run(dir, &["project", "new", "other.ffp"]);
+    run(
+        dir,
+        &[
+            "-p", "song.ffp", "patch", "new", "pad", "--from", "warm-pad",
+        ],
+    );
+    let source = fs::read(dir.join("song.ffp")).unwrap();
+    run(
+        dir,
+        &["-p", "song.ffp", "patch", "export", "pad", "pad.json"],
+    );
+    assert_eq!(source, fs::read(dir.join("song.ffp")).unwrap());
+    let path = dir.join("pad.json");
+    let patch: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(patch["format"], "fast-forward-patch");
+    assert_eq!(patch["format_version"], 1);
+    let import = ["-p", "other.ffp", "patch", "import", "pad.json"];
+    run(dir, &import);
+    let original = Project::load(&dir.join("song.ffp")).unwrap();
+    let imported = Project::load(&dir.join("other.ffp")).unwrap();
+    assert_eq!(
+        original.patch("pad").unwrap(),
+        imported.patch("pad").unwrap()
+    );
+    let duplicate = ff(dir, &import);
+    assert_eq!(duplicate.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("--as"));
+    run(dir, &[&import[..], &["--as", "copy"]].concat());
+    assert!(
+        Project::load(&dir.join("other.ffp"))
+            .unwrap()
+            .patch("copy")
+            .is_ok()
+    );
+
+    let mut doc = Document::new(Project::new("Undo"));
+    let cmd = Edit::parse_wire(json!({"cmd":"patch import","args":{"file":path}})).unwrap();
+    doc.execute(cmd).unwrap();
+    assert_eq!(doc.revision(), 1);
+    assert!(doc.project().patch("pad").is_ok());
+    doc.undo().unwrap();
+    assert!(doc.project().patch("pad").is_err());
+    doc.redo().unwrap();
+    assert_eq!(
+        doc.project().patch("pad").unwrap(),
+        imported.patch("pad").unwrap()
+    );
+}
+
+#[test]
+fn ranged_24_bit_render_keeps_voice_and_effect_history() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let edit = |args: &[&str]| run(dir, &[&["-p", "song.ffp"], args].concat());
+    edit(&["patch", "new", "pad", "--from", "warm-pad"]);
+    edit(&["track", "add", "Pad", "--patch", "pad"]);
+    edit(&["note", "add", "t1", "C4", "0", "6"]);
+    edit(&["note", "add", "t1", "E4", "3", "6"]);
+    let invalid = ff(
+        dir,
+        &[
+            "-p",
+            "song.ffp",
+            "cable",
+            "add",
+            "pad",
+            "reverb1.out",
+            "filter1.in",
+        ],
+    );
+    assert_eq!(invalid.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&invalid.stderr);
+    assert!(
+        error.contains("track") && error.contains("voice"),
+        "{error}"
+    );
+    edit(&["render", "full.wav", "--rate", "44100", "--bits", "24"]);
+    let report = edit(&[
+        "render",
+        "range.wav",
+        "--from",
+        "4",
+        "--to",
+        "8",
+        "--tail",
+        "0",
+        "--rate",
+        "44100",
+        "--bits",
+        "24",
+    ]);
+    assert_eq!(report["file"], "range.wav");
+    assert_eq!(report["rate"], 44_100);
+    assert_eq!(report["bits"], "24");
+    assert_eq!(report["duration_s"], 2.0);
+    assert_eq!(report["clipped_samples"], 0);
+    assert_eq!(report.as_object().unwrap().len(), 6);
+    let mut range = WavReader::open(dir.join("range.wav")).unwrap();
+    assert_eq!(range.spec().sample_rate, 44_100);
+    assert_eq!(range.spec().bits_per_sample, 24);
+    assert_eq!(range.spec().sample_format, SampleFormat::Int);
+    assert_eq!(range.duration(), 88_200);
+    let mut full = WavReader::open(dir.join("full.wav")).unwrap();
+    full.seek(88_200).unwrap();
+    let range: Vec<_> = range
+        .samples::<i32>()
+        .map(|sample| sample.unwrap())
+        .collect();
+    let full: Vec<_> = full
+        .samples::<i32>()
+        .take(range.len())
+        .map(|sample| sample.unwrap())
+        .collect();
+    assert_eq!(range, full);
+}
+
+#[test]
+fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let edit = |args: &[&str]| run(dir, &[&["-p", "song.ffp"], args].concat());
+    edit(&["patch", "new", "sine"]);
+    edit(&["block", "add", "sine", "osc"]);
+    edit(&["block", "set", "sine", "osc1.wave", "sine"]);
+    edit(&["cable", "add", "sine", "osc1.out", "out.in"]);
+    edit(&["track", "add", "Solo", "--patch", "sine"]);
+    edit(&["track", "volume", "t1", "6"]);
+    for _ in 0..4 {
+        edit(&["note", "add", "t1", "A4", "0", "1"]);
+    }
+    let floats = edit(&["render", "float.wav", "--tail", "0", "--rate", "96000"]);
+    assert_eq!(floats["bits"], "32f");
+    assert_eq!(floats["clipped_samples"], 0);
+    let ints = edit(&[
+        "render", "int.wav", "--tail", "0", "--rate", "96000", "--bits", "16",
+    ]);
+    let mut float = WavReader::open(dir.join("float.wav")).unwrap();
+    let mut int = WavReader::open(dir.join("int.wav")).unwrap();
+    assert_eq!(int.spec().sample_rate, 96_000);
+    assert_eq!(int.spec().bits_per_sample, 16);
+    assert_eq!(int.duration(), 48_000);
+    let samples: Vec<_> = float
+        .samples::<f32>()
+        .map(|sample| sample.unwrap())
+        .collect();
+    let clamped = samples.iter().filter(|x| x.abs() > 1.0).count();
+    assert!(clamped > 0);
+    assert_eq!(ints["clipped_samples"], clamped);
+    assert_eq!(ints["peak_dbfs"], 0.0);
+    assert!(
+        int.samples::<i16>()
+            .any(|sample| sample.unwrap() == i16::MAX)
+    );
+    let crossings = samples
+        .iter()
+        .step_by(2)
+        .zip(samples.iter().step_by(2).skip(1))
+        .filter(|(a, b)| **a <= 0.0 && **b > 0.0)
+        .count();
+    assert!(
+        (219..=221).contains(&crossings),
+        "{crossings} crossings in half a second"
+    );
+}

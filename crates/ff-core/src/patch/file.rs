@@ -1,0 +1,68 @@
+use std::{fs, io::Write, path::Path};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::Patch;
+use crate::{CommandError, write_atomic};
+
+const FORMAT: &str = "fast-forward-patch";
+const VERSION: u32 = 1;
+
+#[derive(Deserialize, Serialize)]
+struct PatchFile<F, P> {
+    format: F,
+    format_version: u32,
+    #[serde(flatten)]
+    patch: P,
+}
+
+impl Patch {
+    /// Reads and validates a standalone version 1 patch file.
+    ///
+    /// # Errors
+    /// Returns an error for unreadable, invalid, or unsupported patch files.
+    pub fn load(path: &Path) -> Result<Self, CommandError> {
+        let file_error = |message| {
+            CommandError::new(
+                "patch_file",
+                format!("cannot import {}: {message}", path.display()),
+                "Pass a version 1 file created by ff patch export.",
+            )
+        };
+        let data = fs::read(path).map_err(|err| file_error(err.to_string()))?;
+        let file: PatchFile<String, Value> =
+            serde_json::from_slice(&data).map_err(|err| file_error(err.to_string()))?;
+        if file.format != FORMAT {
+            return Err(file_error(format!(
+                "not a Fast Forward patch (format: {:?})",
+                file.format
+            )));
+        }
+        if file.format_version != VERSION {
+            return Err(file_error(format!(
+                "unsupported patch format version {}; expected {VERSION}",
+                file.format_version
+            )));
+        }
+        serde_json::from_value(file.patch).map_err(|err| file_error(err.to_string()))
+    }
+
+    /// Writes a standalone version 1 patch file without overwriting an existing file.
+    ///
+    /// # Errors
+    /// Returns an error if writing fails or the destination already exists.
+    pub fn export(&self, path: &Path) -> std::io::Result<()> {
+        write_atomic(path, false, |file| {
+            serde_json::to_writer_pretty(
+                &mut *file,
+                &PatchFile {
+                    format: FORMAT,
+                    format_version: VERSION,
+                    patch: self,
+                },
+            )?;
+            file.write_all(b"\n")
+        })
+    }
+}

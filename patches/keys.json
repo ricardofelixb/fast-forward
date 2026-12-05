@@ -1,0 +1,17 @@
+{
+  "name": "keys",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine"}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "triangle", "semi": 12, "level": 0.25}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.012, "decay": 0.45, "sustain": 0.32, "release": 0.2, "velocity": 1}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.23}},
+    {"id": "delay1", "kind": "delay", "params": {"time": 0.19, "mix": 0.12}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "osc2.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "delay1.in"},
+    {"from": "delay1.out", "to": "out.in"}
+  ]
+}

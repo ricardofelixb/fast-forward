@@ -37,7 +37,7 @@ fn render_is_repeatable_and_stops_after_release() {
             .zip(render(doc.project(), None))
             .all(|(a, b)| a.to_bits() == b.to_bits())
     );
-    assert_eq!(audio.len(), 31_200 * 2);
+    assert_eq!(audio.len(), (31_200 + 4_800) * 2);
     let peak = audio.iter().map(|sample| sample.abs()).fold(0.0, f32::max);
     assert!(peak > 0.1 && peak < 1.0, "peak was {peak}");
     assert_eq!(render(doc.project(), Some(1.0)).len(), 72_000 * 2);
@@ -120,7 +120,7 @@ fn a_full_track_steals_the_oldest_voice() {
     let reference = render(reference.project(), None);
     let after_steal = 24_000 * 2..reference.len();
     assert_eq!(&crowded[after_steal.clone()], &reference[after_steal]);
-    assert_eq!(crowded.len(), 96_000 * 2);
+    assert_eq!(crowded.len(), (96_000 + 4_800) * 2);
 }
 
 #[test]

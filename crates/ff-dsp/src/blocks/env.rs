@@ -11,12 +11,19 @@ pub(super) struct Env {
 }
 
 impl Env {
-    pub(super) fn new(attack: f64, decay: f64, sustain: f64, release: f64, velocity: f64) -> Self {
+    pub(super) fn new(
+        attack: f64,
+        decay: f64,
+        sustain: f64,
+        release: f64,
+        velocity: f64,
+        rate: u32,
+    ) -> Self {
         Self {
-            attack: frames(attack),
-            decay: frames(decay),
+            attack: frames(attack, rate),
+            decay: frames(decay, rate),
             sustain,
-            release: frames(release),
+            release: frames(release, rate),
             velocity,
         }
     }

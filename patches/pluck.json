@@ -1,0 +1,13 @@
+{
+  "name": "pluck",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle"}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.002, "decay": 0.35, "sustain": 0.025, "release": 0.1, "velocity": 1}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.35}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Note, Project};
 use crate::{
-    Ticks,
-    patch::INIT,
+    Ticks, factory_patches,
     registry::{TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
@@ -113,7 +112,7 @@ impl Project {
         if self.next_id.track == 0 || self.next_id.note == 0 {
             return Err(FileError::Data("next ID counters must be positive"));
         }
-        let mut patches = BTreeSet::from([INIT]);
+        let mut patches: BTreeSet<_> = factory_patches().iter().map(crate::Patch::name).collect();
         for patch in &self.patches {
             if !patches.insert(patch.name()) {
                 return Err(FileError::Patch(format!(

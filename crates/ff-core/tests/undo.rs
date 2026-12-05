@@ -23,6 +23,8 @@ fn fixture() -> Document {
 
 #[test]
 fn every_edit_round_trips_through_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let patch_file = dir.path().join("pad.json");
     // Batch uses stdin rather than command arguments and has a dedicated history test below.
     for spec in registry()
         .iter()
@@ -50,10 +52,20 @@ fn every_edit_round_trips_through_history() {
                 doc.execute(edit("cable add", &["pad", "osc2.out", "filter1.in"]))
                     .unwrap();
             }
+            "patch import" => {
+                doc.project()
+                    .patch("init")
+                    .unwrap()
+                    .export(&patch_file)
+                    .unwrap();
+            }
             _ => {}
         }
         let before = doc.project().clone();
-        let words: Vec<_> = spec.example.split_whitespace().skip(3).collect();
+        let mut words: Vec<_> = spec.example.split_whitespace().skip(3).collect();
+        if spec.name == "patch import" {
+            words[0] = patch_file.to_str().unwrap();
+        }
         doc.execute(edit(spec.name, &words)).unwrap();
         let after = doc.project().clone();
         assert_ne!(

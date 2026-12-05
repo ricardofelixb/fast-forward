@@ -76,6 +76,7 @@ impl Voice {
         nodes: &[Node],
         output: &[Route],
         fade: bool,
+        voice_sum: &mut [f32],
     ) -> f32 {
         let Some(active) = &self.active else {
             return 0.0;
@@ -102,6 +103,9 @@ impl Voice {
         } else {
             VOICE_GAIN
         };
+        for (sum, &sample) in voice_sum.iter_mut().zip(&self.buffers) {
+            *sum += (f64::from(sample) * gain) as f32;
+        }
         (Route::sum(output, &self.buffers, 0.0) * gain) as f32
     }
 }

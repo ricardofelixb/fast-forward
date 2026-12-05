@@ -8,19 +8,33 @@ use serde_json::Value;
 
 use crate::{BlockKind, BlockParamType, CommandError, NOTE_VELOCITY, VOICE_OUTPUT, block_catalog};
 
+mod file;
+
 const MAX_BLOCKS: usize = 32;
 pub(crate) const INIT: &str = "init";
 
-/// The embedded read-only factory patch.
+/// The embedded read-only default patch.
 pub fn init_patch() -> &'static Patch {
-    static PATCH: LazyLock<Patch> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../patches/init.json"))
-            .expect("the embedded factory patch is valid")
-    });
-    &PATCH
+    &factory_patches()[0]
 }
 
-/// A validated graph of voice blocks and cables.
+/// The embedded read-only kit, with the default patch first.
+pub fn factory_patches() -> &'static [Patch] {
+    static KIT: LazyLock<[Patch; 6]> = LazyLock::new(|| {
+        [
+            include_str!("../../../patches/init.json"),
+            include_str!("../../../patches/warm-pad.json"),
+            include_str!("../../../patches/sub-bass.json"),
+            include_str!("../../../patches/pluck.json"),
+            include_str!("../../../patches/lead.json"),
+            include_str!("../../../patches/keys.json"),
+        ]
+        .map(|data| serde_json::from_str(data).expect("the embedded factory patch is valid"))
+    });
+    &*KIT
+}
+
+/// A validated graph of voice and track blocks and cables.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "PatchData")]
 pub struct Patch {
@@ -267,7 +281,9 @@ impl Patch {
         to: String,
         amount: Option<f64>,
     ) -> Result<(), CommandError> {
-        if from != NOTE_VELOCITY {
+        let source_scope = if from == NOTE_VELOCITY {
+            "voice"
+        } else {
             let (id, port, kind) = self.port_block(&from, NOTE_VELOCITY)?;
             let spec = kind.spec();
             if !spec.outputs.contains(&port) {
@@ -278,12 +294,18 @@ impl Patch {
                     spec.outputs.iter().copied(),
                 ));
             }
-        }
+            spec.scope
+        };
         let modulation = if to == VOICE_OUTPUT {
             false
         } else {
             let (id, port, kind) = self.port_block(&to, VOICE_OUTPUT)?;
             let spec = kind.spec();
+            if source_scope == "track" && spec.scope == "voice" {
+                return Err(invalid(format!(
+                    "cannot connect {from} (track scope) to {to} (voice scope): voice blocks run before track blocks"
+                )));
+            }
             let mods = spec
                 .params
                 .iter()
