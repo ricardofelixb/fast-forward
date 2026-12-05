@@ -40,8 +40,8 @@ after the last note instead of stopping when the envelope finishes.
 ## Open the window
 
 Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
-live theme, text size, and monospace font changes. The centre is empty for now; the transport and
-track list update as you or another `ff` client make changes.
+live theme, text size, and monospace font changes. The centre shows the armed track's notes. Edits from
+another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
 | Keys | Action |
 | --- | --- |
@@ -52,6 +52,28 @@ track list update as you or another `ff` client make changes.
 | N, T | Start a rename or tempo command |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
+
+Press Tab to switch between the track list and the piano roll. The focused panel has an accent outline.
+When the piano roll is focused, these keys edit notes:
+
+| Keys | Action |
+| --- | --- |
+| Arrows, Page Up / Down | Move the cell cursor by a grid step, a semitone or an octave |
+| Enter | Add a note at the cursor or select the note under it |
+| Shift+Arrows | Move selected notes |
+| Alt+Left / Right | Shorten or lengthen selected notes |
+| `,` / `.` | Lower or raise velocity by 10 |
+| Delete, Backspace | Remove selected notes |
+| Ctrl+A, Esc | Select all, clear the selection or cancel a drag |
+| `[` / `]` | Use a finer or coarser grid |
+| Ctrl+`=` / Ctrl+`-` | Zoom time around the cursor |
+| P, Shift+L | Seek to the cursor, set the loop range from selected notes |
+
+Click a note to select it or Shift+click to add to the selection. Double-click an empty cell to add a note.
+Drag note bodies to move them, right edges to resize them, or empty space to select a box. Right-click a
+note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time, or
+Ctrl+scroll to zoom around the pointer. Click the ruler to seek or drag across it to set and enable a loop.
+A drag previews the edit and saves one undo step on release.
 
 In the `:` prompt, type the same command you would after `ff`, such as `note add t1 C4 0 1 --vel 90`.
 Use Up and Down for history. Multi-line results appear in an overlay; Esc closes it. `-p`, `serve`,
