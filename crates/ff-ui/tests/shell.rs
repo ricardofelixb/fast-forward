@@ -1,7 +1,10 @@
 //! Keyboard and project updates in the same UI used by the native window.
 #![forbid(unsafe_code)]
 
-use egui::{Key, ViewportCommand, ViewportId};
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, ViewportCommand,
+    ViewportId, vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, registry};
 use ff_engine::{Session, audio::AudioOptions};
@@ -66,6 +69,72 @@ fn keyboard_and_other_clients_change_the_same_project() {
             .commands
             .contains(&ViewportCommand::Close)
     );
+}
+
+#[test]
+fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let mut app = None;
+    let mut ui = Harness::builder()
+        .with_size(vec2(940.0, 600.0))
+        .build_ui(|ui| {
+            app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+                .show(ui);
+        });
+    ui.key_press(Key::Questionmark);
+    ui.run_steps(4);
+
+    let general = ui.get_by_label("General / transport").rect();
+    let roll = ui.get_by_label("Piano roll").rect();
+    assert!(roll.left() > general.right() && (roll.top() - general.top()).abs() < 1.0);
+    let undo = ui.get_by_label("Undo").rect();
+    let redo = ui.get_by_label("Redo").rect();
+    let chord = ui.get_by_label("Ctrl+Shift+Z").rect();
+    assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
+
+    let first = ui.get_by_label("Play / stop").rect();
+    let last = ui
+        .get_by_label("Copy factory patch and edit / cancel")
+        .rect();
+    ui.hover_at(first.center());
+    let down = || Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, -1400.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    };
+    ui.event(down());
+    ui.run_steps(4);
+    assert_eq!(ui.get_by_label("Play / stop").rect(), first);
+    assert!(last.bottom() < ui.get_by_label("Keys").rect().bottom());
+
+    ui.set_size(vec2(390.0, 280.0));
+    ui.run_steps(4);
+    let general = ui.get_by_label("General / transport").rect();
+    let roll = ui.get_by_label("Piano roll").rect();
+    let keys = ui.get_by_label("Keys").rect();
+    assert!(roll.top() > general.bottom() && (roll.left() - general.left()).abs() < 1.0);
+    assert!(keys.right() <= 390.0 && keys.bottom() <= 280.0);
+
+    ui.hover_at(ui.get_by_label("Play / stop").rect().center());
+    ui.event(down());
+    ui.run_steps(4);
+    let last = ui
+        .get_by_label("Copy factory patch and edit / cancel")
+        .rect();
+    assert!(last.top() > keys.top() && last.bottom() < keys.bottom());
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!(ui.query_by_label("Keys").is_none());
 }
 
 #[test]
