@@ -47,7 +47,7 @@ tasks:
       and re-run the e01s02 render checks on the init patch.
     verify: cargo test -p ff-cli --test patches
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh

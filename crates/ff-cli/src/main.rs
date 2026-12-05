@@ -25,9 +25,19 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
             .context("no project. Pass -p FILE.")
     };
     let open = || load(project_path()?);
+    let open_for_patch_query = || {
+        matches
+            .get_one::<PathBuf>("project")
+            .map_or_else(|| Ok(Document::new(Project::new(""))), |file| load(file))
+    };
     match cli::operation(matches)? {
         Command::ProjectNew { file } => create(Path::new(&file), json),
         Command::Commands => output::commands(json),
+        Command::Blocks => output::patches::blocks(json),
+        Command::PatchList => output::patches::list(open_for_patch_query()?.project(), json),
+        Command::PatchShow { patch } => {
+            output::patches::show(open_for_patch_query()?.project().patch(&patch)?, json)
+        }
         Command::State => output::state(&open()?, json),
         Command::TrackList => output::tracks(open()?.project(), json),
         Command::NoteList { track, from, to } => {
@@ -47,6 +57,15 @@ fn run(matches: &ArgMatches, json: bool) -> Result<()> {
             save(project_path()?, &document, &outcome, json)
         }
         edit @ (Command::TrackAdd { .. }
+        | Command::TrackPatch { .. }
+        | Command::PatchNew { .. }
+        | Command::PatchRemove { .. }
+        | Command::PatchRename { .. }
+        | Command::BlockAdd { .. }
+        | Command::BlockRemove { .. }
+        | Command::BlockSet { .. }
+        | Command::CableAdd { .. }
+        | Command::CableRemove { .. }
         | Command::TrackRemove { .. }
         | Command::TrackRename { .. }
         | Command::TrackVolume { .. }

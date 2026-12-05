@@ -1,0 +1,172 @@
+use std::io::{self, Write};
+
+use anyhow::Result;
+use ff_core::{BlockParam, NOTE_VELOCITY, Patch, Project, VOICE_OUTPUT, block_catalog, init_patch};
+use serde_json::{Map, Value, json};
+
+use super::{rows, write_json};
+
+pub(crate) fn blocks(json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    let catalog = block_catalog();
+    if json {
+        let blocks = catalog.iter().map(|spec| json!({
+            "kind": spec.kind, "scope": spec.scope, "inputs": spec.inputs, "outputs": spec.outputs,
+            "params": spec.params.iter().map(parameter).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>();
+        return write_json(
+            out,
+            &json!({"blocks": blocks, "endpoints": {"source": NOTE_VELOCITY, "sink": VOICE_OUTPUT}}),
+        );
+    }
+    writeln!(
+        out,
+        "Built-in source: {NOTE_VELOCITY}; sink: {VOICE_OUTPUT}"
+    )?;
+    for spec in catalog {
+        let inputs = if spec.inputs.is_empty() {
+            "none".into()
+        } else {
+            spec.inputs.join(", ")
+        };
+        writeln!(
+            out,
+            "{} ({}): inputs {inputs}; outputs {}",
+            spec.name,
+            spec.scope,
+            spec.outputs.join(", ")
+        )?;
+        for param in spec.params {
+            let meta = parameter(param);
+            write!(out, "  {}", param.name)?;
+            if let Some(value) = param.ty.default_value() {
+                write!(out, ": {}", setting(&value, param.unit))?;
+            }
+            if let Some(words) = meta["values"].as_array() {
+                let words = words.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                write!(out, " [{}]", words.join(", "))?;
+            } else if let (Some(min), Some(max)) = (meta["min"].as_f64(), meta["max"].as_f64()) {
+                write!(out, " [{min}..{max}]")?;
+            }
+            if let Some(modulation) = param.modulation {
+                let unit = if modulation.unit.is_empty() {
+                    "unitless"
+                } else {
+                    modulation.unit
+                };
+                write!(out, "; modulation: {unit}")?;
+            }
+            writeln!(out)?;
+        }
+    }
+    Ok(())
+}
+
+fn parameter(param: &BlockParam) -> Value {
+    let ty = json!(param.ty);
+    json!({"name": param.name, "type": ty["type"], "default": ty["default"], "min": ty["min"],
+        "max": ty["max"], "unit": param.unit, "values": ty["values"], "modulation": param.modulation})
+}
+
+pub(crate) fn list(project: &Project, json: bool) -> Result<()> {
+    let out = io::stdout().lock();
+    let patches = std::iter::once((init_patch(), true)).chain(
+        project
+            .patches()
+            .iter()
+            .map(|patch| (patch.as_ref(), false)),
+    );
+    let tracks = |name: &str| {
+        project
+            .tracks()
+            .iter()
+            .filter(|t| t.patch() == name)
+            .map(|t| t.id())
+            .collect::<Vec<_>>()
+    };
+    if json {
+        let patches = patches.map(|(patch, factory)| json!({"name": patch.name(), "factory": factory, "tracks": tracks(patch.name())})).collect::<Vec<_>>();
+        return write_json(out, &json!({"patches": patches}));
+    }
+    rows(
+        out,
+        patches.map(|(patch, factory)| {
+            let tracks = tracks(patch.name());
+            [
+                patch.name().into(),
+                if factory { "factory" } else { "project" }.into(),
+                if tracks.is_empty() {
+                    "unused".into()
+                } else {
+                    tracks.join(", ")
+                },
+            ]
+        }),
+    )
+}
+
+pub(crate) fn show(patch: &Patch, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        let blocks = patch
+            .blocks()
+            .iter()
+            .map(|block| {
+                let params = block
+                    .kind()
+                    .spec()
+                    .params
+                    .iter()
+                    .filter_map(|param| {
+                        Some((
+                            param.name.to_owned(),
+                            json!({"value": block.value(param.name)?, "unit": param.unit}),
+                        ))
+                    })
+                    .collect::<Map<_, _>>();
+                json!({"id": block.id(), "kind": block.kind(), "params": params})
+            })
+            .collect::<Vec<_>>();
+        return write_json(
+            out,
+            &json!({"name": patch.name(), "blocks": blocks, "cables": patch.cables()}),
+        );
+    }
+    writeln!(out, "{}", patch.name())?;
+    for block in patch.blocks() {
+        let spec = block.kind().spec();
+        writeln!(out, "{} ({})", block.id(), spec.name)?;
+        for param in spec.params {
+            if let Some(value) = block.value(param.name) {
+                writeln!(out, "  {}: {}", param.name, setting(&value, param.unit))?;
+            }
+        }
+    }
+    for cable in patch.cables() {
+        write!(out, "{} → {}", cable.from, cable.to)?;
+        if let Some(amount) = cable.amount {
+            write!(out, " × {amount}")?;
+        }
+        writeln!(out)?;
+    }
+    if !patch.reaches_output() {
+        writeln!(out, "Warning: nothing reaches {VOICE_OUTPUT}.")?;
+    }
+    Ok(())
+}
+
+fn setting(value: &Value, unit: &str) -> String {
+    let value = value.as_str().map_or_else(
+        || {
+            value
+                .as_f64()
+                .map_or_else(|| value.to_string(), |n| n.to_string())
+        },
+        str::to_owned,
+    );
+    if unit.is_empty() {
+        value
+    } else {
+        format!("{value} {unit}")
+    }
+}
