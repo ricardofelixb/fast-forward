@@ -38,4 +38,4 @@ tasks:
       by hand. The whole gate passes.
     verify: cargo test -p ff-ui --release --test timeline_speed && bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
