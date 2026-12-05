@@ -3,7 +3,7 @@
 
 use ff_core::{Clip, Command, Document, Project};
 use ff_engine::{
-    live::{EngineInput, LiveEngine},
+    live::{EngineInput, LiveEngine, TransportCommand},
     midi::MidiRouter,
 };
 
@@ -200,4 +200,84 @@ fn a_key_in_the_third_pass_is_stored_in_the_first_and_heard_in_the_fourth() {
     assert!(take.until(13 * BEAT + BLOCK));
     take.document.undo().unwrap();
     assert_eq!(take.clips(), before);
+}
+
+#[test]
+fn publishing_a_song_loop_pass_in_a_clip_repeat_keeps_the_preview_once() {
+    fn after_wrap() -> Take {
+        let mut document = looped_clip();
+        edit(&mut document, "loop set", &["8", "12"]);
+        edit(&mut document, "loop on", &[]);
+        let mut take = Take::new(document);
+        take.input
+            .transport(TransportCommand::Seek(8.0.try_into().expect("valid seek")));
+        assert!(take.input.record());
+        take.midi.handle(&[0x90, 60, 90]);
+        take.until(12_032);
+        take.midi.handle(&[0x80, 60, 0]);
+        take.midi.handle(&[0x90, 67, 90]);
+        take.until(12_544);
+        take.midi.handle(&[0x80, 67, 0]);
+        // Start the preview mid-callback at the wrap, then publish while it sounds.
+        take.until(4 * BEAT + BLOCK / 2);
+        take
+    }
+
+    let (mut published, mut delayed) = (after_wrap(), after_wrap());
+    assert!(
+        published
+            .input
+            .commit_recording(&mut published.document)
+            .unwrap()
+    );
+    assert_eq!(published.clips()[0].notes().len(), 2);
+    assert!(delayed.clips()[0].notes().is_empty());
+    let (mut actual, mut reference) = ([0.0; BLOCK * 2], [0.0; BLOCK * 2]);
+    let mut later_onset = false;
+    for block in 0..56 {
+        let allocations = allocation_counter::measure(|| published.engine.process(&mut actual));
+        assert_eq!(allocations.count_total, 0);
+        assert_eq!(allocations.count_current, 0);
+        delayed.engine.process(&mut reference);
+        assert!(
+            actual.map(f32::to_bits) == reference.map(f32::to_bits),
+            "publishing changed playback in block {block}"
+        );
+        if block >= 46 {
+            later_onset |= actual.iter().any(|sample| sample.abs() > 1e-6);
+        }
+    }
+    assert!(later_onset);
+}
+
+#[test]
+fn an_adopted_preview_releases_at_the_clip_end_but_is_stored_whole() {
+    let mut document = looped_clip();
+    edit(&mut document, "loop set", &["12", "17"]);
+    edit(&mut document, "loop on", &[]);
+    let mut take = Take::new(document);
+    take.input
+        .transport(TransportCommand::Seek(12.0.try_into().unwrap()));
+    assert!(take.input.record());
+    // Hold from beat 15.5 to 16.5, past the last clip pass but inside the song loop.
+    let onset = 7 * BEAT / 2;
+    take.until(onset + BLOCK);
+    take.midi.handle(&[0x90, 60, 90]);
+    take.until(onset + BEAT + BLOCK);
+    take.midi.handle(&[0x80, 60, 0]);
+    take.until(5 * BEAT + onset + BLOCK);
+    assert!(take.input.commit_recording(&mut take.document).unwrap());
+    let note = &take.clips()[0].notes()[0];
+    assert_eq!(note.start().beats(), 3.5);
+    assert_eq!(note.length().beats(), 1.0);
+
+    let clip_end = 9 * BEAT;
+    take.until(clip_end - BLOCK);
+    assert!(
+        take.until(clip_end),
+        "the note was cut before the clip ended"
+    );
+    // The init patch's 0.15 s release has faded by here, before the stored end.
+    take.until(clip_end + 2 * BEAT / 5);
+    assert!(!take.until(clip_end + BEAT / 2));
 }
