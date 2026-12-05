@@ -5,7 +5,9 @@ use std::{collections::BTreeSet, mem, sync::Arc};
 use serde::Serialize;
 
 use super::{Note, Project, Track};
-use crate::{Command, Pitch, Ticks, registry::check_range};
+use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
+
+use super::patches::default_patch;
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -115,7 +117,7 @@ impl Document {
     /// use ff_core::{Command, Document, Project};
     ///
     /// let mut doc = Document::new(Project::new("song"));
-    /// doc.execute(Command::TrackAdd { name: Some("lead".into()) })?;
+    /// doc.execute(Command::TrackAdd { name: Some("lead".into()), patch: None })?;
     /// assert_eq!(doc.project().tracks()[0].id(), "t1");
     /// assert_eq!(doc.revision(), 1);
     /// # Ok::<(), ff_core::CommandError>(())
@@ -200,19 +202,26 @@ impl Document {
 }
 
 impl Project {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one exhaustive dispatch keeps all edits accounted for"
+    )]
     fn apply(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
         cmd.validate()?;
         let changed = Outcome::Changed {
             command: cmd.spec().name,
         };
         let outcome = match cmd {
-            Command::TrackAdd { name } => {
+            Command::TrackAdd { name, patch } => {
+                let patch = patch.unwrap_or_else(default_patch);
+                self.patch(&patch)?;
                 let track = next_id(&mut self.next_id.track, 't')?;
                 self.tracks.push(Arc::new(Track {
                     id: track.clone(),
                     name: name.unwrap_or_else(|| track.clone()),
                     volume_db: 0.0,
                     muted: false,
+                    patch,
                     notes: Vec::new(),
                 }));
                 Outcome::Track { track }
@@ -282,7 +291,56 @@ impl Project {
                     .retain(|note| !note.starts_in(from, to));
                 changed
             }
+            Command::TrackPatch { track, patch } => {
+                self.patch(&patch)?;
+                self.track_mut(&track)?.patch = patch;
+                changed
+            }
+            Command::PatchNew { name, from } => {
+                self.add_patch(name, from.as_deref())?;
+                changed
+            }
+            Command::PatchRemove { name } => {
+                self.remove_patch(&name)?;
+                changed
+            }
+            Command::PatchRename { name, new } => {
+                self.rename_patch(&name, new)?;
+                changed
+            }
+            Command::BlockAdd { patch, kind, id } => {
+                self.patch_mut(&patch)?.add_block(parse_kind(&kind)?, id)?;
+                changed
+            }
+            Command::BlockRemove { patch, block } => {
+                self.patch_mut(&patch)?.remove_block(&block)?;
+                changed
+            }
+            Command::BlockSet {
+                patch,
+                parameter,
+                value,
+            } => {
+                self.patch_mut(&patch)?.set_param(&parameter, &value)?;
+                changed
+            }
+            Command::CableAdd {
+                patch,
+                from,
+                to,
+                amount,
+            } => {
+                self.patch_mut(&patch)?.add_cable(from, to, amount)?;
+                changed
+            }
+            Command::CableRemove { patch, from, to } => {
+                self.patch_mut(&patch)?.remove_cable(&from, &to)?;
+                changed
+            }
             Command::TrackList
+            | Command::Blocks
+            | Command::PatchList
+            | Command::PatchShow { .. }
             | Command::NoteList { .. }
             | Command::State
             | Command::Commands

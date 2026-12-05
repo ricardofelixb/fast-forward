@@ -12,6 +12,15 @@ exit_code: 0
 {
   "commands": [
     {
+      "example": "ff blocks",
+      "group": "",
+      "kind": "query",
+      "name": "blocks",
+      "params": [],
+      "summary": "List voice blocks and their parameters",
+      "undoable": false
+    },
+    {
       "example": "ff state",
       "group": "",
       "kind": "query",
@@ -69,6 +78,221 @@ exit_code: 0
       ],
       "summary": "Render a stereo WAV",
       "undoable": false
+    },
+    {
+      "example": "ff block add pad osc --id osc2",
+      "group": "block",
+      "kind": "edit",
+      "name": "block add",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Block kind from ff blocks",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Block ID; defaults to the first free numbered ID",
+          "max": null,
+          "min": null,
+          "name": "id",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Add a block to a patch",
+      "undoable": true
+    },
+    {
+      "example": "ff block remove pad osc2",
+      "group": "block",
+      "kind": "edit",
+      "name": "block remove",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Block ID",
+          "max": null,
+          "min": null,
+          "name": "block",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a block and its cables",
+      "undoable": true
+    },
+    {
+      "example": "ff block set pad osc2.detune 9",
+      "group": "block",
+      "kind": "edit",
+      "name": "block set",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Parameter as block.param",
+          "max": null,
+          "min": null,
+          "name": "parameter",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Value from the block catalog",
+          "max": null,
+          "min": null,
+          "name": "value",
+          "required": true,
+          "type": "block_value",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Set a block parameter",
+      "undoable": true
+    },
+    {
+      "example": "ff cable add pad osc2.out filter1.in",
+      "group": "cable",
+      "kind": "edit",
+      "name": "cable add",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Source endpoint as block.port",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Target endpoint as block.port",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Modulation depth; defaults to 1 for modulation ports",
+          "max": null,
+          "min": -1.7976931348623157e+308,
+          "name": "amount",
+          "required": false,
+          "type": "float",
+          "unit": "",
+          "values": null
+        }
+      ],
+      "summary": "Connect two ports",
+      "undoable": true
+    },
+    {
+      "example": "ff cable remove pad osc2.out filter1.in",
+      "group": "cable",
+      "kind": "edit",
+      "name": "cable remove",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Source endpoint as block.port",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Target endpoint as block.port",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Disconnect two ports",
+      "undoable": true
     },
     {
       "example": "ff loop set 0 4",
@@ -358,6 +582,121 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff patch new pad --from init",
+      "group": "patch",
+      "kind": "edit",
+      "name": "patch new",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Existing patch to copy",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Create an empty patch or copy one",
+      "undoable": true
+    },
+    {
+      "example": "ff patch remove pad",
+      "group": "patch",
+      "kind": "edit",
+      "name": "patch remove",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove an unused patch",
+      "undoable": true
+    },
+    {
+      "example": "ff patch rename pad warm",
+      "group": "patch",
+      "kind": "edit",
+      "name": "patch rename",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New patch name",
+          "max": null,
+          "min": null,
+          "name": "new",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Rename a patch and update its tracks",
+      "undoable": true
+    },
+    {
+      "example": "ff patch list",
+      "group": "patch",
+      "kind": "query",
+      "name": "patch list",
+      "params": [],
+      "summary": "List available patches and their tracks",
+      "undoable": false
+    },
+    {
+      "example": "ff patch show init",
+      "group": "patch",
+      "kind": "query",
+      "name": "patch show",
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Show blocks, settings and cables",
+      "undoable": false
+    },
+    {
       "example": "ff project new fresh.ffp",
       "group": "project",
       "kind": "session",
@@ -415,9 +754,52 @@ exit_code: 0
           "type": "text",
           "unit": null,
           "values": null
+        },
+        {
+          "default": null,
+          "help": "Patch name; defaults to init",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
         }
       ],
       "summary": "Add a track",
+      "undoable": true
+    },
+    {
+      "example": "ff track patch t1 init",
+      "group": "track",
+      "kind": "edit",
+      "name": "track patch",
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Assign a patch to a track",
       "undoable": true
     },
     {

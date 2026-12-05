@@ -100,6 +100,19 @@ fn each_registry_example_runs_against_a_fixture() {
         for pitch in ["C4", "E4"] {
             edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
         }
+        match spec.name {
+            "patch remove" | "patch rename" | "block add" | "block remove" | "block set"
+            | "cable add" | "cable remove" => {
+                edit(dir, &["patch", "new", "pad", "--from", "init"]);
+                if spec.name != "block add" && matches!(spec.parts().0, "block" | "cable") {
+                    edit(dir, &["block", "add", "pad", "osc", "--id", "osc2"]);
+                }
+                if spec.name == "cable remove" {
+                    edit(dir, &["cable", "add", "pad", "osc2.out", "filter1.in"]);
+                }
+            }
+            _ => {}
+        }
         let args = spec.example.split_whitespace().skip(1).collect::<Vec<_>>();
         if spec.name == "batch" {
             let output = ok(
@@ -108,7 +121,7 @@ fn each_registry_example_runs_against_a_fixture() {
             );
             let reply: Value = serde_json::from_slice(&output).unwrap();
             assert_eq!(reply["applied"], 1);
-        } else if matches!(spec.name, "commands" | "project new") {
+        } else if matches!(spec.name, "blocks" | "commands" | "project new") {
             run(dir, &args);
         } else {
             edit(dir, &args);

@@ -35,7 +35,11 @@ fn new_project_defaults() {
 fn ids_are_allocated_in_separate_project_wide_sequences() {
     let mut doc = Document::new(Project::new("song"));
     for track in ["t1", "t2"] {
-        doc.execute(Command::TrackAdd { name: None }).unwrap();
+        doc.execute(Command::TrackAdd {
+            name: None,
+            patch: None,
+        })
+        .unwrap();
         doc.execute(Command::NoteAdd {
             track: track.into(),
             pitch: "C4".parse().unwrap(),

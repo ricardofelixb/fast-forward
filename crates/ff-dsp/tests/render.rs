@@ -5,8 +5,11 @@ use ff_dsp::{Mixer, SAMPLE_RATE, render};
 
 fn song() -> Document {
     let mut doc = Document::new(Project::new("song"));
-    doc.execute(Command::TrackAdd { name: None })
-        .expect("a fresh project can add a track");
+    doc.execute(Command::TrackAdd {
+        name: None,
+        patch: None,
+    })
+    .expect("a fresh project can add a track");
     doc
 }
 

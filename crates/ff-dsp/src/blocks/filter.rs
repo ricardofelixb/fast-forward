@@ -1,0 +1,54 @@
+use crate::SAMPLE_RATE;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Filter {
+    low: f64,
+    band: f64,
+    mode: Mode,
+    cutoff: f64,
+    resonance: f64,
+    keytrack: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    Low,
+    High,
+    Band,
+}
+
+impl Filter {
+    pub(super) fn new(mode: &str, cutoff: f64, resonance: f64, keytrack: f64) -> Self {
+        let mode = match mode {
+            "lowpass" => Mode::Low,
+            "highpass" => Mode::High,
+            "bandpass" => Mode::Band,
+            _ => unreachable!("validated filter mode {mode}"),
+        };
+        Self {
+            low: 0.0,
+            band: 0.0,
+            mode,
+            cutoff,
+            resonance,
+            keytrack,
+        }
+    }
+
+    pub(super) fn sample(&mut self, midi: u8, input: f64, cutoff_mod: f64, res_mod: f64) -> f64 {
+        let shift = (f64::from(midi) - 60.0) * self.keytrack + cutoff_mod;
+        let hz = (self.cutoff * 2.0_f64.powf(shift / 12.0)).clamp(20.0, 20_000.0);
+        let g = (std::f64::consts::PI * hz / f64::from(SAMPLE_RATE)).tan();
+        let damping = std::f64::consts::SQRT_2 - 1.31 * (self.resonance + res_mod).clamp(0.0, 1.0);
+        // Trapezoidal integrators with the feedback equation solved for this sample.
+        let band = (self.band + g * (input - self.low)) / (1.0 + g * (g + damping));
+        let low = self.low + g * band;
+        self.band = 2.0 * band - self.band;
+        self.low = 2.0 * low - self.low;
+        match self.mode {
+            Mode::Low => low,
+            Mode::High => input - damping * band - low,
+            Mode::Band => band,
+        }
+    }
+}

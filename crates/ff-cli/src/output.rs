@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::cli;
 
+pub(crate) mod patches;
+
 fn write_json(mut out: impl Write, value: &impl Serialize) -> Result<()> {
     serde_json::to_writer(&mut out, value)?;
     out.write_all(b"\n")?;

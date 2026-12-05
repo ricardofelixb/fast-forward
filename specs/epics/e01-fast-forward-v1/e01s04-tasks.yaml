@@ -12,7 +12,7 @@ tasks:
       every default lies in its range and names are unique.
     verify: cargo test -p ff-core --test blocks
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-core patch model and commands: Patch, Block, Cable behind Arc, Track.patch, the embedded read-only factory
@@ -21,7 +21,7 @@ tasks:
       crates/ff-core/tests/patches.rs cover each command, each rule, undo and redo, and file round trip.
     verify: cargo test -p ff-core --test patches
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-dsp blocks: Noise (seeded), Filter (state-variable, three modes, keytrack), Lfo, Amp with cv, and Osc
@@ -30,7 +30,7 @@ tasks:
       check that every catalog kind and parameter has a DSP implementation.
     verify: cargo test -p ff-dsp --test blocks
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       ff-dsp patch engine: compile(&Patch) into an allocation-free CompiledPatch, dependency ordering, summed
@@ -39,7 +39,7 @@ tasks:
       chord headroom and bit-identical noise acceptance lines.
     verify: cargo test -p ff-dsp --test patch_engine
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       ff-cli: blocks, patch list and patch show with text and JSON output, patches in state --json. End-to-end
@@ -47,9 +47,9 @@ tasks:
       and re-run the e01s02 render checks on the init patch.
     verify: cargo test -p ff-cli --test patches
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: Earlier end-to-end tests still pass; the whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing

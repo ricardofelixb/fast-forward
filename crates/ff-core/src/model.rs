@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Pitch, Ticks};
+use crate::{Patch, Pitch, Ticks};
 
 mod document;
 mod file;
+mod patches;
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
 
@@ -17,6 +18,8 @@ pub struct Project {
     #[serde(rename = "loop")]
     loop_region: LoopRegion,
     tracks: Vec<Arc<Track>>,
+    #[serde(default)]
+    patches: Vec<Arc<Patch>>,
     next_id: NextId,
 }
 
@@ -32,6 +35,7 @@ impl Project {
                 end: Ticks::SIXTEEN_BEATS,
             },
             tracks: Vec::new(),
+            patches: Vec::new(),
             next_id: NextId { track: 1, note: 1 },
         }
     }
@@ -96,6 +100,8 @@ pub struct Track {
     name: String,
     volume_db: f64,
     muted: bool,
+    #[serde(default = "patches::default_patch")]
+    patch: String,
     notes: Vec<Note>,
 }
 
@@ -118,6 +124,11 @@ impl Track {
     /// Returns whether the track is muted.
     pub fn muted(&self) -> bool {
         self.muted
+    }
+
+    /// Returns the name of the assigned patch.
+    pub fn patch(&self) -> &str {
+        &self.patch
     }
 
     /// Returns notes ordered by start, pitch, then identifier.

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Note, Project};
 use crate::{
     Ticks,
+    patch::INIT,
     registry::{TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
@@ -40,6 +41,9 @@ pub enum FileError {
     /// The project contains inconsistent data.
     #[error("invalid project: {0}")]
     Data(&'static str),
+    /// Patch assignments or names are inconsistent.
+    #[error("invalid project: {0}")]
+    Patch(String),
 }
 
 impl Project {
@@ -109,8 +113,24 @@ impl Project {
         if self.next_id.track == 0 || self.next_id.note == 0 {
             return Err(FileError::Data("next ID counters must be positive"));
         }
+        let mut patches = BTreeSet::from([INIT]);
+        for patch in &self.patches {
+            if !patches.insert(patch.name()) {
+                return Err(FileError::Patch(format!(
+                    "duplicate or reserved patch name {:?}",
+                    patch.name()
+                )));
+            }
+        }
         let (mut tracks, mut notes) = (BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
+            if !patches.contains(track.patch()) {
+                return Err(FileError::Patch(format!(
+                    "{} references missing patch {:?}",
+                    track.id(),
+                    track.patch()
+                )));
+            }
             let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
             if !VOLUME.contains(&track.volume_db) {

@@ -1,14 +1,17 @@
 //! Sound synthesis and offline rendering for Fast Forward.
 #![forbid(unsafe_code)]
 
+pub mod blocks;
+mod graph;
 mod voice;
 
-use ff_core::{Project, Track};
-use voice::{RELEASE, Voice};
+use ff_core::{Patch, Project, Track};
+use graph::POLYPHONY;
+pub use graph::{CompiledPatch, compile};
+use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
 pub const SAMPLE_RATE: u32 = 48_000;
-const POLYPHONY: usize = 16;
 
 /// A deterministic synth mixer starting at frame zero.
 #[derive(Debug)]
@@ -26,7 +29,9 @@ impl Mixer {
         let tracks: Vec<_> = project
             .tracks()
             .iter()
-            .map(|track| TrackMixer::new(track, seconds_per_beat))
+            .map(|track| {
+                TrackMixer::new(track, project.patch(track.patch()).ok(), seconds_per_beat)
+            })
             .collect();
         let last_end = tracks
             .iter()
@@ -72,7 +77,7 @@ impl Mixer {
 struct TrackMixer {
     events: Vec<Event>,
     next: usize,
-    voices: [Voice; POLYPHONY],
+    patch: CompiledPatch,
     gain: f32,
     last_end: Option<f64>,
     auto_end: usize,
@@ -80,9 +85,8 @@ struct TrackMixer {
 
 #[derive(Debug)]
 struct Event {
-    start: usize,
     slot: usize,
-    voice: Voice,
+    note: NoteOn,
 }
 
 impl TrackMixer {
@@ -90,7 +94,8 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    fn new(track: &Track, seconds_per_beat: f64) -> Self {
+    fn new(track: &Track, patch: Option<&Patch>, seconds_per_beat: f64) -> Self {
+        let patch = patch.map_or_else(|| graph::build(None), compile);
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
         let events = track
@@ -113,11 +118,10 @@ impl TrackMixer {
                             .expect("a track always has voice slots")
                             .0
                     });
-                slots[slot] = (end.saturating_add(RELEASE), order);
+                slots[slot] = (end.saturating_add(patch.release), order);
                 Event {
-                    start,
                     slot,
-                    voice: Voice::new(note, start, end),
+                    note: NoteOn::new(note, start, end),
                 }
             })
             .collect();
@@ -130,7 +134,7 @@ impl TrackMixer {
         Self {
             events,
             next: 0,
-            voices: [Voice::default(); POLYPHONY],
+            patch,
             last_end,
             auto_end,
             gain: if track.muted() {
@@ -145,16 +149,12 @@ impl TrackMixer {
         while let Some(event) = self
             .events
             .get(self.next)
-            .filter(|event| event.start == frame)
+            .filter(|event| event.note.start == frame)
         {
-            self.voices[event.slot] = event.voice;
+            self.patch.start(event.slot, event.note);
             self.next += 1;
         }
-        self.voices
-            .iter_mut()
-            .map(|voice| voice.sample(frame))
-            .sum::<f32>()
-            * self.gain
+        self.patch.sample(frame) * self.gain
     }
 }
 
@@ -170,7 +170,7 @@ fn frames(seconds: f64) -> usize {
 /// Renders from beat zero at 48 kHz into interleaved stereo samples.
 ///
 /// With no fixed tail, rendering includes the voices' release after the last
-/// note. The built-in envelope finishes well within the 30-second tail cap.
+/// note. Patches without envelopes fade out after note off.
 ///
 /// ```
 /// let project = ff_core::Project::new("empty");

@@ -77,6 +77,7 @@ fn arg(param: &ParamSpec) -> Arg {
                 | ParamType::Float { .. }
                 | ParamType::Integer { .. }
                 | ParamType::Pitch
+                | ParamType::BlockValue
         ));
     if let Some(default) = param.default {
         arg = arg.default_value(default);

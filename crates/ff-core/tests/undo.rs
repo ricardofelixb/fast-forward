@@ -29,8 +29,28 @@ fn every_edit_round_trips_through_history() {
         .filter(|spec| spec.kind == Kind::Edit && spec.name != "batch")
     {
         let mut doc = fixture();
-        if spec.name == "loop off" {
-            doc.execute(edit("loop on", &[])).unwrap();
+        let patch_example = matches!(spec.parts().0, "block" | "cable")
+            || matches!(spec.name, "patch rename" | "patch remove" | "track patch");
+        if patch_example {
+            doc.execute(edit("patch new", &["pad", "--from", "init"]))
+                .unwrap();
+        }
+        if matches!(spec.parts().0, "block" | "cable") && spec.name != "block add" {
+            doc.execute(edit("block add", &["pad", "osc", "--id", "osc2"]))
+                .unwrap();
+        }
+        match spec.name {
+            "loop off" => {
+                doc.execute(edit("loop on", &[])).unwrap();
+            }
+            "track patch" => {
+                doc.execute(edit("track patch", &["t1", "pad"])).unwrap();
+            }
+            "cable remove" => {
+                doc.execute(edit("cable add", &["pad", "osc2.out", "filter1.in"]))
+                    .unwrap();
+            }
+            _ => {}
         }
         let before = doc.project().clone();
         let words: Vec<_> = spec.example.split_whitespace().skip(3).collect();

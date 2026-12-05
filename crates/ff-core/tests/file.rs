@@ -13,6 +13,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     let mut doc = Document::new(Project::new("song"));
     doc.execute(Command::TrackAdd {
         name: Some("lead".into()),
+        patch: None,
     })
     .unwrap();
     for (pitch, start) in [
@@ -47,7 +48,11 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     project.save(&path).unwrap();
     assert_eq!(fs::read(&path).unwrap(), saved);
     let mut doc = Document::new(project);
-    doc.execute(Command::TrackAdd { name: None }).unwrap();
+    doc.execute(Command::TrackAdd {
+        name: None,
+        patch: None,
+    })
+    .unwrap();
     assert_eq!(doc.project().tracks()[1].id(), "t2");
     doc.execute(Command::NoteAdd {
         track: "t2".into(),

@@ -36,6 +36,7 @@ fn invalid_edits_leave_the_document_unchanged() {
     let mut doc = Document::new(Project::new("song"));
     doc.execute(Command::TrackAdd {
         name: Some("lead".into()),
+        patch: None,
     })
     .unwrap();
     let before = serde_json::to_value(doc.project()).unwrap();
