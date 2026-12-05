@@ -13,6 +13,7 @@ use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette, font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
+    patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     track_list, transport_bar,
@@ -72,6 +73,7 @@ pub struct App {
     roll: Roll,
     focus: Focus,
     patch_panel: PatchPanel,
+    patch_picker: Option<PatchPicker>,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
 }
@@ -95,6 +97,7 @@ impl App {
             roll: Roll::default(),
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
+            patch_picker: None,
             confirm_quit: false,
             appearance: None,
         };
@@ -214,7 +217,15 @@ impl App {
         let char_width =
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
+        let body_height = ui.available_height();
         self.body(ui, &project, &status, track_width, char_width);
+        if let Some(picker) = &mut self.patch_picker
+            && let Some(decision) =
+                picker.draw(&ctx, &project, &self.palette, char_width, body_height)
+        {
+            self.picker_decision(decision);
+            ctx.request_repaint();
+        }
         if self.help {
             keys::show_help(&ctx, char_width, self.palette.accent());
         } else if let Some(text) = &self.overlay {
@@ -247,6 +258,7 @@ impl App {
             .show(ui, |ui| {
                 if let Some(id) = track_list::draw(ui, project, status.armed.as_deref())
                     && self.patch_panel.pending.is_none()
+                    && self.patch_picker.is_none()
                 {
                     self.focus = Focus::Tracks;
                     self.command("track arm", &[&id]);
@@ -280,7 +292,8 @@ impl App {
                     || self.confirm_quit
                     || self.overlay.is_some()
                     || self.help
-                    || self.patch_panel.pending.is_some());
+                    || self.patch_panel.pending.is_some()
+                    || self.patch_picker.is_some());
                 self.roll
                     .show(ui, track, status, &self.palette, enabled, &mut roll_focused)
             })
@@ -349,28 +362,17 @@ impl App {
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status) {
         if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
-            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-                self.prompt.active = false;
-                self.confirm_quit = false;
-                self.overlay = None;
-                self.help = false;
-            } else if self.confirm_quit && !self.prompt.active {
-                if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
-                    self.confirm_quit = false;
-                    self.quit(true);
-                } else if keys::save_answer(ctx) {
-                    self.save(status);
-                    if !self.prompt.active && !self.error {
-                        self.quit(false);
-                    }
-                }
-            } else if self.help && matches!(keys::pressed(ctx), Some(Action::Help)) {
-                self.help = false;
-            }
+            self.overlay_input(ctx, status);
             return;
         }
         if self.patch_panel.pending.is_some() {
             self.answer_factory_edit(ctx);
+            return;
+        }
+        if let Some(picker) = &mut self.patch_picker {
+            if let Some(decision) = picker.input(ctx, project) {
+                self.picker_decision(decision);
+            }
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -444,8 +446,51 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
+            Some(Action::PatchPicker) => {
+                if let Some(track) = track {
+                    self.patch_picker = Some(PatchPicker::new(track, project));
+                } else {
+                    self.fail("Add a track first (A).".into());
+                }
+            }
             Some(Action::Quit) => self.quit(false),
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn overlay_input(&mut self, ctx: &Context, status: &Status) {
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            self.prompt.active = false;
+            self.confirm_quit = false;
+            self.overlay = None;
+            self.help = false;
+        } else if self.confirm_quit && !self.prompt.active {
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
+                self.confirm_quit = false;
+                self.quit(true);
+            } else if keys::save_answer(ctx) {
+                self.save(status);
+                if !self.prompt.active && !self.error {
+                    self.quit(false);
+                }
+            }
+        } else if self.help && matches!(keys::pressed(ctx), Some(Action::Help)) {
+            self.help = false;
+        }
+    }
+
+    fn picker_decision(&mut self, decision: patch_picker::Decision) {
+        match decision {
+            patch_picker::Decision::Close => self.patch_picker = None,
+            patch_picker::Decision::TrackGone(id) => {
+                self.fail(format!("Track {id} is gone."));
+                self.patch_picker = None;
+            }
+            patch_picker::Decision::Choose(command) => {
+                if self.execute(command.into()).is_some() {
+                    self.patch_picker = None;
+                }
+            }
         }
     }
 

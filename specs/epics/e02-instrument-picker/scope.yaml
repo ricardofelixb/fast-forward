@@ -1,0 +1,95 @@
+epic: e02
+slug: instrument-picker
+title: Instrument picker
+updated: 2026-12-05
+core_value: >
+  Choosing an instrument for a track takes one key, the arrow keys and Enter, and you hear a patch before you
+  choose it.
+summary: >
+  Today a track gets its instrument by typing `track patch t1 warm-pad` in the `:` prompt, which means knowing the
+  track ID and the patch name by heart. This epic adds a list in the window that shows every patch, marks the one
+  the track plays, and assigns the highlighted one with Enter. While browsing, the highlighted patch plays one
+  note, so the choice is made by ear. The assignment is still the `track patch` command, and the sound comes from
+  one new session command, so the CLI, the live session and undo stay the single path.
+in_scope:
+  - item: >
+      An instrument picker in the window: `B` opens a list of the factory patches and the project's own patches
+      for the selected track, with the current one marked. Arrow keys move, Enter assigns through `track patch`,
+      Esc closes. It follows the live theme and the character grid like the rest of the window.
+    story: e02s01
+  - item: >
+      Hearing a patch while browsing: a `patch audition` session command plays one note on any patch without
+      changing the project, and the picker runs it when the highlight moves.
+    story: e02s02
+out_of_scope:
+  - item: Typing to filter or search the list
+    why: The kit has six patches and a project adds a few. A filter earns its place once lists are long.
+  - item: Playing the track's own notes, or a phrase, through the highlighted patch
+    why: >
+      That needs a second, temporary version of the track on the audio thread. One note at the track's own pitch
+      answers "what does this sound like here" at a fraction of the cost.
+  - item: Playing the highlighted patch from the MIDI keyboard before choosing it
+    why: >
+      The keyboard plays the armed track's patch. Routing it elsewhere while a list is open touches recording and
+      arming. Enter then play is two keystrokes, and Ctrl+Z takes the choice back.
+  - item: Creating, copying, renaming or deleting patches from the picker
+    why: The picker chooses. `patch new`, `patch rename` and `patch remove` stay in the prompt and the CLI.
+  - item: A setting to turn the preview off
+    why: No settings file exists yet. Without sound the picker still works from the names.
+  - item: Changing the Keys overlay's layout
+    why: A parallel job (branch `work/cleaner-keys-menu-e256ae`) owns it. This epic only adds rows to the key tables.
+constraints:
+  - Every project change goes through `Document::execute`. The picker assigns with the registry's `track patch`.
+  - "`ff-ui` changes or sounds nothing except through `SessionHandle::execute`, and every command it sends is in the registry."
+  - The audio callback never allocates, frees, locks or does IO. The counting allocator test covers the new traffic.
+  - "Offline output (`ff render`, `ff measure`) is unchanged by anything in this epic."
+  - The window reads every colour from the live Omarchy theme, keeps sharp corners and the mono character grid.
+  - Same gate as e01 (`bash tools/check.sh`), same story format, one pull request per story, no new dependency.
+success_criteria:
+  - With a track selected, `B`, Down, Enter gives the track the next patch in the list as one undo step.
+  - Moving the highlight plays that patch within a moment, and the project's revision and undo depth do not change.
+  - "`ff patch audition warm-pad` in a second terminal sounds in the running session."
+  - The realtime test proves the callback allocates and frees nothing while auditions arrive and end.
+  - The picker reads cleanly in a dark and a light Omarchy theme.
+decisions:
+  - decision: Two stories. The picker ships first without sound; the preview is its own story on top.
+    why: >
+      The picker is window-only and small. The preview crosses the registry, the mixer, the live engine, the CLI
+      and the window. Split, the first story is useful alone and the second can be reviewed for audio-thread
+      safety on its own.
+  - decision: The key is `B` ("browse"). `B` again or Esc closes.
+    why: >
+      It is the only mnemonic letter free in all three focus states. `P` seeks in the piano roll, `I` is the patch
+      panel, and Enter already adds a note or opens an exact value depending on focus. Checked against
+      `crates/ff-ui/src/keys.rs`, `crates/ff-ui/src/piano_roll/input.rs`, the quit question (S, D) and the
+      factory question (Y), on main and on the keys-menu branch.
+  - decision: The window says "instrument" for the act of choosing. "Patch" stays the name of the thing chosen.
+    why: The user asked for an instrument picker. Commands, files and the patch panel already say patch.
+  - decision: The picker is modal and belongs to the track that was selected when it opened.
+    why: >
+      Up, Down, J and K move the list, so they cannot also move the track selection. A list that silently changed
+      its target would assign to the wrong track.
+  - decision: Browsing never assigns. Only Enter (or a click on a row) runs `track patch`.
+    why: >
+      Assigning on every move would fill the undo history, and swapping the track's patch for the preview would
+      point later `block set` edits and undo steps at the wrong patch.
+  - decision: The preview is cheap and safe enough to build, as a separate audition voice in the mixer.
+    why: >
+      `track patch` already compiles a patch on the session thread, hands it to the callback through the ring,
+      fades for 10 ms and hands the old one back to be freed. The audition reuses that pattern with a patch that
+      belongs to no track, so the callback does no new kind of work.
+  - decision: The preview is a registry command, `patch audition`, of kind session.
+    why: >
+      The window may only act through `SessionHandle::execute`. A command also gives agents and the CLI the same
+      ability, and keeps it out of undo, the revision and the saved file like `play` and `click on`.
+  - decision: The picker's note uses the pitch of the track's first note, or C4 on an empty track, for one beat.
+    why: A bass patch judged at C4, or keys judged at C1, says little about how it will sound in the track.
+  - decision: The preview plays when the highlight moves, not when the picker opens. Space repeats it.
+    why: Opening on the current patch would replay what the track already plays. Space is otherwise unused there.
+  - decision: This epic adds rows to the key tables and does not draw anything in the Keys overlay.
+    why: The parallel keys-menu job is rewriting that drawing. Rows in the tables survive either order of merging.
+references:
+  - specs/epics/e01-fast-forward-v1/architecture.md
+  - specs/epics/e01-fast-forward-v1/e01s10-window-and-theme.md
+  - specs/epics/e01-fast-forward-v1/e01s12-patch-panel.md
+  - specs/epics/e01-fast-forward-v1/e01s08-realtime-playback.md

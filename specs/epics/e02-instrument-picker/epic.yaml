@@ -1,0 +1,30 @@
+id: e02
+slug: instrument-picker
+title: Instrument picker
+status: planned
+scope: specs/epics/e02-instrument-picker/scope.yaml
+architecture: specs/epics/e01-fast-forward-v1/architecture.md
+updated: 2026-12-05
+goal: >
+  Choose a track's instrument from a list in the window with one key, the arrow keys and Enter, and hear each
+  patch while browsing. Every change still runs through the command registry.
+bcps: 8
+stories:
+  - id: e02s01
+    title: Instrument picker
+    spec: e02s01-instrument-picker.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo test -p ff-ui --test patch_picker"
+  - id: e02s02
+    title: Hear a patch while browsing
+    spec: e02s02-patch-audition.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e02s01]
+    delta: ADDED
+    verify: "cargo test -p ff-engine --test audition"

@@ -3,7 +3,7 @@ use egui::{
     Window, vec2,
 };
 
-use super::{HelpRow, KEYS, PATCH_KEYS, TRACK_KEYS};
+use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TRACK_KEYS};
 
 const ROLL_KEYS: &[HelpRow] = &[
     ("Arrows", "Move cell cursor"),
@@ -71,7 +71,7 @@ impl Section {
 }
 
 pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
-    let [general, tracks, roll, patch] = [
+    let [general, tracks, roll, patch, picker] = [
         Section::new(
             "General / transport",
             KEYS.iter()
@@ -89,9 +89,14 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 .chain([("Y / Esc", "Copy factory patch and edit / cancel")]),
             char_width,
         ),
+        Section::new(
+            "Instrument picker",
+            PICKER_KEYS.iter().map(|b| b.2),
+            char_width,
+        ),
     ];
     let left = general.width.max(tracks.width);
-    let right = roll.width.max(patch.width);
+    let right = roll.width.max(patch.width).max(picker.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
     let bounds = ctx.content_rect().shrink(12.0);
@@ -122,11 +127,16 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
                     draw_column(ui, left, [&general, &tracks], accent);
-                    draw_column(ui, right, [&roll, &patch], accent);
+                    draw_column(ui, right, [&roll, &patch, &picker], accent);
                 });
             } else {
                 let width = ui.available_width();
-                draw_column(ui, width, [&general, &tracks, &roll, &patch], accent);
+                draw_column(
+                    ui,
+                    width,
+                    [&general, &tracks, &roll, &patch, &picker],
+                    accent,
+                );
             }
         });
 }

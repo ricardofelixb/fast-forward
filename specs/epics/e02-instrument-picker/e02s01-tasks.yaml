@@ -1,0 +1,32 @@
+story_id: e02s01
+title: Instrument picker
+spec: e02s01-instrument-picker.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: >
+      patch_picker.rs and its wiring in app.rs: the B key, the modal list drawn from the snapshot (factory then
+      project patches, cursor and current marks, heading, key line), moving with Up/Down/J/K/Home/End, Enter
+      sending `track patch` once, Esc and B closing, the click, the no-track and track-removed cases, every other
+      shortcut off while it is open. Tests in crates/ff-ui/tests/patch_picker.rs cover each acceptance line,
+      counting undo steps and using a second handle for the live updates.
+    verify: cargo test -p ff-ui --test patch_picker
+    risk: P1
+    status: passing
+  - id: 2
+    description: >
+      Key table rows for B and the picker's keys in keys.rs, in the form the tables have when the story starts
+      (see the spec on the keys-menu branch), with the picker's commands in shortcut_commands(). The Keys overlay
+      lists them. crates/ff-ui/tests/shell.rs passes unedited.
+    verify: cargo test -p ff-ui --test patch_picker --test shell
+    risk: P2
+    status: passing
+  - id: 3
+    description: >
+      Check by hand as the spec describes (the look in a dark and a light theme, a choice heard and undone), add
+      the picker and its keys to README.md. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P3
+    status: passing
