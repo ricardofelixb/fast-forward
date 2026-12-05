@@ -107,6 +107,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Timeline",
         "Move bar cursor",
         "Seek to bar cursor",
+        "Add clip / focus piano roll",
+        "Duplicate clip after its span",
+        "Set loop to clip span",
         "Scroll / zoom time",
         "Copy factory patch and edit / cancel",
     ] {
@@ -150,7 +153,21 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
 
 #[test]
 fn shortcuts_name_registry_commands() {
-    for command in shortcut_commands() {
+    let commands: Vec<_> = shortcut_commands().collect();
+    for expected in [
+        "seek",
+        "clip add",
+        "clip move",
+        "track arm",
+        "clip copy",
+        "clip length",
+        "clip loop",
+        "clip remove",
+        "loop set",
+    ] {
+        assert!(commands.contains(&expected), "missing {expected}");
+    }
+    for command in commands {
         assert!(
             registry().iter().any(|spec| spec.name == command),
             "{command}"

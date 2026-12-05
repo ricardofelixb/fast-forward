@@ -51,6 +51,15 @@ fn enter_adds_one_bar_then_focuses_the_roll() {
 }
 
 #[test]
+fn delete_queued_with_timeline_enter_cannot_remove_a_track() {
+    let (handle, mut ui) = arrangement();
+    press(&mut ui, Key::Enter, Modifiers::NONE);
+    ui.key_press(Key::Enter);
+    press(&mut ui, Key::Delete, Modifiers::NONE);
+    assert_eq!(handle.snapshot().tracks().len(), 2);
+}
+
+#[test]
 fn timeline_delete_and_backspace_remove_only_clips() {
     let (handle, mut ui) = arrangement();
     let base = handle.status().undo_depth;
