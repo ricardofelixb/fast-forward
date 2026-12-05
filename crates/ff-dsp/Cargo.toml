@@ -1,0 +1,10 @@
+[package]
+name = "ff-dsp"
+description = "Sound synthesis and offline rendering for Fast Forward."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
