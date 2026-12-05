@@ -12,7 +12,7 @@ tasks:
       view acceptance line.
     verify: cargo test -p ff-ui --test piano_roll_view
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       piano_roll/paint.rs and its place in app.rs: key column, grid and ruler, notes with velocity brightness,

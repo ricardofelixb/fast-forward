@@ -30,10 +30,8 @@ fn coordinates_round_trip_after_scrolling_and_zooming() {
 
 #[test]
 fn snap_and_hit_share_the_drawn_geometry() {
-    let mut view = View {
-        beats_per_px: 0.025,
-        ..View::default()
-    };
+    let mut view = View::default();
+    view.zoom(0.0, 2.0);
     assert!((view.snap(1.1, true) - 1.0).abs() < f64::EPSILON);
     assert!((view.snap(1.13, true) - 1.25).abs() < f64::EPSILON);
     assert!((view.snap(1.13, false) - 1.13).abs() < f64::EPSILON);
