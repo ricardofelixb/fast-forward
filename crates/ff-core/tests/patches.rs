@@ -122,6 +122,8 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
             vec!["pad", "filter1.in", "amp1.in"],
             "filter1.out",
         ),
+        ("cable add", vec!["pad", "note.gate", "out.in"], "note.vel"),
+        ("cable add", vec!["pad", "amp1.out", "out.left"], "out.in"),
         (
             "cable add",
             vec!["pad", "amp1.out", "filter1.out"],
