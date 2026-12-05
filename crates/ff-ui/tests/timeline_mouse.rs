@@ -8,7 +8,7 @@
 )]
 mod roll;
 
-use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2};
+use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Ticks;
 use ff_ui::{App, Palette};
@@ -102,13 +102,166 @@ fn plain_click_only_arms_and_points_and_right_click_only_removes_clips() {
     assert_eq!(handle.status().undo_depth, base);
     ui.get_by_label("bar 2  c1");
 
-    let empty = pos + egui::vec2(bar.width(), 0.0);
+    let empty = pos + vec2(bar.width(), 0.0);
     click(&mut ui, empty, PointerButton::Secondary, 1);
     assert_eq!(handle.status().undo_depth, base);
     ui.get_by_label("bar 2  c1");
     click(&mut ui, pos, PointerButton::Secondary, 1);
     assert_eq!(handle.status().undo_depth, base + 1);
     assert!(handle.snapshot().clip("c1").is_err());
+}
+
+fn begin_drag(ui: &mut Window, from: Pos2, to: Pos2) {
+    point(ui, from);
+    button(ui, from, PointerButton::Primary, true);
+    point(ui, to);
+    ui.step();
+}
+
+fn release(ui: &mut Window, to: Pos2) {
+    button(ui, to, PointerButton::Primary, false);
+    ui.step();
+}
+
+fn has_outline(ui: &Window, color: Color32, left: f32, right: f32, y: f32) -> bool {
+    outlines(ui, color).any(|rect| {
+        (rect.left() - left).abs() < 0.5
+            && (rect.right() - right).abs() < 0.5
+            && rect.y_range().contains(y)
+    })
+}
+
+#[test]
+fn body_drag_previews_then_moves_clip_and_notes_in_one_undo_step() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let to = from + vec2(2.0 * bar.width(), 0.0);
+    begin_drag(&mut ui, from, to);
+    let accent = Palette::default().accent();
+    assert!(has_outline(
+        &ui,
+        accent,
+        bar.left() + 2.0 * bar.width(),
+        bar.left() + 3.0 * bar.width(),
+        from.y
+    ));
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == accent && rect.rect.contains(from))
+    }));
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+    assert_eq!(handle.status().undo_depth, base);
+
+    release(&mut ui, to);
+    let project = handle.snapshot();
+    let (_, clip) = project.clip("c1").unwrap();
+    assert_eq!(clip.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.end(), Ticks::try_from(12.0).unwrap());
+    assert_eq!(clip.notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    assert_eq!(handle.status().undo_depth, base + 1);
+    ui.get_by_label("bar 3  c1");
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+}
+
+#[test]
+fn cross_lane_drag_arms_the_destination_only_after_release() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let x = bar_cursor(&ui).center().x;
+    let from = pos2(x, lane_y(&ui, "t1"));
+    let to = pos2(x, lane_y(&ui, "t2"));
+    begin_drag(&mut ui, from, to);
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    release(&mut ui, to);
+    let project = handle.snapshot();
+    let (track, clip) = project.clip("c1").unwrap();
+    assert_eq!(track.id(), "t2");
+    assert_eq!(clip.start(), Ticks::ZERO);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert_eq!(handle.status().undo_depth, base + 1);
+    ui.get_by_label("bar 1  c1");
+}
+
+#[test]
+fn overlapping_esc_and_return_to_origin_drags_do_not_edit() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "8", "4"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let overlap = from + vec2(2.0 * bar.width(), 0.0);
+    let valid = from + vec2(bar.width(), 0.0);
+    let muted = Palette::default().visuals().window_stroke.color;
+    begin_drag(&mut ui, from, overlap);
+    assert!(has_outline(
+        &ui,
+        muted,
+        bar.left() + 2.0 * bar.width(),
+        bar.left() + 3.0 * bar.width(),
+        from.y
+    ));
+    release(&mut ui, overlap);
+    assert_eq!(handle.status().undo_depth, base);
+
+    begin_drag(&mut ui, from, valid);
+    ui.key_press(Key::Escape);
+    ui.step();
+    ui.step();
+    assert!(!has_outline(
+        &ui,
+        Palette::default().accent(),
+        bar.right(),
+        bar.right() + bar.width(),
+        from.y
+    ));
+    release(&mut ui, valid);
+    assert_eq!(handle.status().undo_depth, base);
+
+    begin_drag(&mut ui, from, valid);
+    point(&mut ui, from);
+    release(&mut ui, from);
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+}
+
+#[test]
+fn alt_drag_snaps_to_the_nearest_beat_at_maximum_zoom() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    let y = lane_y(&ui, "t1");
+    let left = bar_cursor(&ui).left();
+    point(&mut ui, pos2(left, y));
+    ui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, -12.0),
+        modifiers: Modifiers::CTRL,
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.step();
+    ui.step();
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x, y);
+    let to = from + vec2(1.2 * bar.width() / 4.0, 0.0);
+    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert_eq!(
+        handle.snapshot().clip("c1").unwrap().1.start(),
+        Ticks::try_from(1.0).unwrap()
+    );
+    ui.get_by_label("bar 1  c1");
 }
 
 #[test]
