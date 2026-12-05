@@ -68,4 +68,4 @@ tasks:
       the pull request and confirm that the lint, test and ci checks are green on GitHub.
     verify: bash tools/check.sh
     risk: P0
-    status: failing
+    status: passing
