@@ -36,3 +36,21 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
         previous_y = y;
     }
 }
+
+#[test]
+fn choosing_with_the_keyboard_is_one_undo_step() {
+    let handle = session();
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label(">   warm-pad  factory");
+    press(&mut ui, Key::Enter);
+
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "warm-pad");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    assert!(ui.query_by_label("Enter choose  Esc close").is_none());
+    ui.get_by_label("Applied track patch.");
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+}
