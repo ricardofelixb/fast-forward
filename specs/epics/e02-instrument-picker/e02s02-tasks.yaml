@@ -49,7 +49,7 @@ tasks:
       spec's window acceptance list.
     verify: cargo test -p ff-ui --test patch_picker --test shell
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       Check by hand as the spec describes (running through the kit with no click, a preview over a playing song,

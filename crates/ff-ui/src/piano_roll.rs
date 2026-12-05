@@ -142,4 +142,4 @@ impl Roll {
     }
 }
 
-pub(crate) use paint::outline;
+pub(crate) use paint::{outline, pitch_name};

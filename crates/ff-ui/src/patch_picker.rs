@@ -11,7 +11,8 @@ use crate::{
     keys::{self, PickerAction},
 };
 
-pub(crate) const COMMAND: &str = "track patch";
+pub(crate) const ASSIGN: &str = "track patch";
+pub(crate) const AUDITION: &str = "patch audition";
 const WIDTH_CHARS: f32 = 44.0;
 const PADDING: i8 = 4;
 const BORDER: f32 = 1.0;
@@ -25,6 +26,11 @@ pub(crate) struct PatchPicker {
 
 pub(crate) enum Decision {
     Choose(Command),
+    Audition {
+        patch: String,
+        pitch: u8,
+        track: String,
+    },
     Close,
     TrackGone(String),
 }
@@ -75,11 +81,23 @@ impl PatchPicker {
                 PickerAction::First => 0,
                 PickerAction::Last => last,
                 PickerAction::Choose => return Some(self.choice(track)),
+                PickerAction::Hear => return Some(self.audition(track)),
                 PickerAction::Close => return Some(Decision::Close),
             };
-            self.select(project, row);
+            if row != self.row {
+                self.select(project, row);
+                return Some(self.audition(track));
+            }
         }
         None
+    }
+
+    fn audition(&self, track: &Track) -> Decision {
+        Decision::Audition {
+            patch: self.name.clone(),
+            pitch: track.notes().first().map_or(60, |note| note.pitch().midi()),
+            track: self.track.clone(),
+        }
     }
 
     fn choice(&self, track: &Track) -> Decision {
@@ -175,7 +193,7 @@ impl PatchPicker {
                             }
                         }
                     });
-                ui.label("Enter choose  Esc close");
+                ui.label("Enter choose  Space hear  Esc close");
             });
         self.select(project, clicked?);
         Some(self.choice(track))

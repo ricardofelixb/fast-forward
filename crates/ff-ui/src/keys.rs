@@ -74,6 +74,7 @@ pub(crate) enum PickerAction {
     First,
     Last,
     Choose,
+    Hear,
     Close,
 }
 
@@ -100,6 +101,11 @@ const PICKER_KEYS: &[PickerBinding] = &[
         &[Key::Enter],
         PickerAction::Choose,
         ("Enter", "Assign highlighted instrument"),
+    ),
+    PickerBinding(
+        &[Key::Space],
+        PickerAction::Hear,
+        ("Space", "Hear the highlighted patch"),
     ),
     PickerBinding(
         &[Key::Escape, Key::B],
@@ -265,7 +271,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         })
         .filter(|name| !name.is_empty())
         .chain(patch_panel::COMMANDS.iter().copied())
-        .chain([patch_picker::COMMAND])
+        .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
 }
 
 pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
@@ -284,8 +290,11 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
             return None;
         }
         PICKER_KEYS.iter().find_map(|binding| {
-            (binding.0.contains(key) && (!repeat || matches!(binding.1, PickerAction::Move(_))))
-                .then_some(binding.1)
+            let navigation = matches!(
+                binding.1,
+                PickerAction::Move(_) | PickerAction::First | PickerAction::Last
+            );
+            (binding.0.contains(key) && (!repeat || navigation)).then_some(binding.1)
         })
     })
 }

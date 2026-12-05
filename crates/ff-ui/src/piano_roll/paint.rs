@@ -125,19 +125,23 @@ fn draw_rows(ui: &Ui, rows: Rect, view: View, font: &FontId, palette: &Palette) 
         );
         painter.hline(row.x_range(), top, (1.0, palette.lighter_background));
         if step == 0 || hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom()) {
-            let name = [
-                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-            ][usize::from(step)];
-            let octave = i16::from(pitch / 12) - 1;
             painter.text(
                 pos2(rows.left() + 4.0, row.center().y),
                 Align2::LEFT_CENTER,
-                format!("{name}{octave}"),
+                pitch_name(pitch),
                 font.clone(),
                 palette.foreground,
             );
         }
     }
+}
+
+pub(crate) fn pitch_name(pitch: u8) -> String {
+    let name = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ][usize::from(pitch % 12)];
+    let octave = i16::from(pitch / 12) - 1;
+    format!("{name}{octave}")
 }
 
 fn band(painter: &Painter, ruler: Rect, start: f32, end: f32, palette: &Palette) {
