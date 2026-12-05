@@ -22,7 +22,7 @@ tasks:
       crates/*/tests for "volume_db" to catch others), with their expected values unchanged.
     verify: cargo test -p ff-core --test file && cargo test -p ff-dsp --test render --test effects --test factory_kit && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-dsp: crates/ff-dsp/src/strip.rs with pan_gains and strip_gains; TrackMixer keeps [f32; 2] gains and

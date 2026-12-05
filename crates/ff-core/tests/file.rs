@@ -70,13 +70,13 @@ fn v2() -> Value {
         "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
         "tracks": [
-            {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "clips":[
+            {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[
                 {"id":"c1", "start":4, "length":16, "loops":1, "notes":[
                     {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
                     {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
                 ]}
             ]},
-            {"id":"t2", "name":"empty", "volume_db":0, "muted":false, "clips":[]}
+            {"id":"t2", "name":"empty", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[]}
         ],
         "next_id": {"track":3,"note":3,"clip":3}
     })
