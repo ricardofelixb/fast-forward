@@ -9,7 +9,8 @@
 mod roll;
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, Vec2,
+    pos2, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
@@ -142,13 +143,13 @@ fn click(ui: &mut Window, point: Pos2) {
     ui.run_steps(2);
 }
 
-fn wheel(ui: &mut Window, point: Pos2, lines: f32, modifiers: Modifiers) {
+fn wheel(ui: &mut Window, point: Pos2, unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) {
     ui.hover_at(point);
     ui.event(Event::MouseWheel {
-        unit: MouseWheelUnit::Line,
-        delta: vec2(0.0, lines),
+        unit,
+        delta,
         modifiers,
-        source: MouseWheelSource::Wheel,
+        source: MouseWheelSource::Unknown,
         phase: egui::TouchPhase::Move,
     });
     ui.run_steps(2);
@@ -184,27 +185,88 @@ fn lane_click_points_and_arms_while_ruler_click_only_seeks() {
     assert_eq!(handle.status().undo_depth, base);
 }
 
+fn point_at_bar_four(ui: &mut Window) -> Pos2 {
+    let start = cursor(ui);
+    let point = pos2(start.center().x + 3.0 * start.width(), start.center().y);
+    click(ui, point);
+    ui.get_by_label("bar 4");
+    point
+}
+
 #[test]
 fn wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
     let handle = session();
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
-    let start = cursor(&ui);
-    let pointer = pos2(start.center().x + 3.0 * start.width(), start.center().y);
-    click(&mut ui, pointer);
-    ui.get_by_label("bar 4");
+    let pointer = point_at_bar_four(&mut ui);
     let before = cursor(&ui);
-    wheel(&mut ui, pointer, -4.0, Modifiers::CTRL);
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -4.0),
+        Modifiers::CTRL,
+    );
     let zoomed = cursor(&ui);
     assert!(zoomed.width() > before.width());
     assert!((zoomed.center().x - before.center().x).abs() < 0.01);
-    wheel(&mut ui, pointer, -1.0, Modifiers::NONE);
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -1.0),
+        Modifiers::NONE,
+    );
     let scrolled = cursor(&ui);
     assert!(scrolled.left() < zoomed.left());
     assert!((scrolled.width() - zoomed.width()).abs() < 0.01);
     ui.get_by_label("bar 4");
     assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
+    let zoom = |delta| {
+        let mut ui = frame(&session());
+        let pointer = point_at_bar_four(&mut ui);
+        let before = cursor(&ui).width();
+        wheel(
+            &mut ui,
+            pointer,
+            MouseWheelUnit::Point,
+            delta,
+            Modifiers::CTRL,
+        );
+        cursor(&ui).width() - before
+    };
+    let vertical = zoom(vec2(0.0, -40.0));
+    assert!(vertical > 0.0);
+    assert!((zoom(vec2(0.5, -40.0)) - vertical).abs() < 0.01);
+}
+
+#[test]
+fn wheel_scrolls_by_the_dominant_axis_despite_jitter() {
+    let mut ui = frame(&session());
+    let pointer = point_at_bar_four(&mut ui);
+    let before = cursor(&ui).left();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Point,
+        vec2(0.5, -40.0),
+        Modifiers::NONE,
+    );
+    assert!((before - cursor(&ui).left() - 40.0).abs() < 0.01);
+
+    let before = cursor(&ui).left();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Point,
+        vec2(-20.0, 0.5),
+        Modifiers::NONE,
+    );
+    assert!((before - cursor(&ui).left() - 20.0).abs() < 0.01);
 }
 
 #[test]
@@ -227,7 +289,13 @@ fn prompt_and_quit_question_block_timeline_input() {
         });
         press(&mut ui, Key::ArrowRight);
         click(&mut ui, point);
-        wheel(&mut ui, point, -4.0, Modifiers::CTRL);
+        wheel(
+            &mut ui,
+            point,
+            MouseWheelUnit::Line,
+            vec2(0.0, -4.0),
+            Modifiers::CTRL,
+        );
         ui.get_by_label("bar 2");
         assert_eq!(cursor(&ui), before);
         assert_eq!(handle.status().armed.as_deref(), Some("t1"));
