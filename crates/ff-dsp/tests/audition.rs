@@ -1,3 +1,6 @@
+//! Listen to audition voices without an audio device.
+#![forbid(unsafe_code)]
+
 use ff_core::{Command, Document, Project};
 use ff_dsp::{Audition, Mixer, SAMPLE_RATE, render};
 

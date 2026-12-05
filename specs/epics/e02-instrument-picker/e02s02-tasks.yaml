@@ -13,7 +13,7 @@ tasks:
       ff-dsp acceptance list, comparing renders made in the same run.
     verify: cargo test -p ff-dsp --test audition
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       The `patch audition` command in the registry (parameters, defaults, validation, needs_app, the non-edit

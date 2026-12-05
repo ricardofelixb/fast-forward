@@ -1,12 +1,12 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Cursor, Project, Sounding, Track};
+use ff_core::{Cursor, Patch, Project, Sounding, Track};
 
 use crate::{
     CompiledPatch, Mixer, TrackMixer,
     blocks::BlockDsp,
-    effects::{Effect, Stereo},
-    graph,
+    effects::{Effect, QUIET, Stereo},
+    frames, graph,
     ramp::Ramp,
     voice::{NoteOn, end_beat},
 };
@@ -16,14 +16,111 @@ pub(crate) struct LiveSchedule {
     track: Arc<Track>,
     next: Cursor,
     gain: Ramp<1>,
-    fading: Option<Fading>,
+    fading: Option<Fading<Box<CompiledPatch>>>,
 }
 
 #[derive(Debug)]
-struct Fading {
-    patch: Box<CompiledPatch>,
+struct Fading<T> {
+    source: T,
     start: usize,
     end: usize,
+}
+
+impl<T> Fading<T> {
+    fn gain(&self, frame: usize) -> f32 {
+        (self.end - frame) as f32 / (self.end - self.start) as f32
+    }
+}
+
+/// A compiled patch with one note, prepared outside the audio callback.
+#[derive(Debug)]
+pub struct Audition {
+    patch: Box<CompiledPatch>,
+    length: usize,
+    gain: f32,
+    elapsed: usize,
+    quiet_frames: usize,
+    quiet: usize,
+    finished: bool,
+}
+
+impl Audition {
+    /// Prepares one note, with its length in frames and a linear gain.
+    pub fn new(
+        patch: &Patch,
+        rate: u32,
+        pitch: u8,
+        velocity: u8,
+        length: usize,
+        gain: f32,
+    ) -> Self {
+        let mut patch = Box::new(graph::build(Some(patch), rate));
+        patch.start(0, NoteOn::keyboard(pitch, velocity, 0));
+        Self {
+            patch,
+            length: length.max(1),
+            gain,
+            elapsed: 0,
+            quiet_frames: frames(0.1, rate).max(1),
+            quiet: 0,
+            finished: false,
+        }
+    }
+
+    fn release(&mut self) {
+        self.length = self.length.min(self.elapsed);
+    }
+
+    fn sample(&mut self) -> Stereo {
+        if self.finished {
+            return [0.0; 2];
+        }
+        if self.elapsed == self.length {
+            self.patch.release_keyboard(None, self.elapsed);
+        }
+        let out = self
+            .patch
+            .sample(self.elapsed)
+            .map(|sample| sample * self.gain);
+        if self.elapsed >= self.length {
+            if out.iter().all(|sample| sample.abs() < QUIET) {
+                self.quiet += 1;
+            } else {
+                self.quiet = 0;
+            }
+            self.finished = self.quiet >= self.quiet_frames
+                && self.patch.voices_free(self.elapsed)
+                && !self.patch.pending();
+        }
+        self.elapsed += 1;
+        out
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct AuditionSlot {
+    current: Option<Audition>,
+    fading: Option<Fading<Audition>>,
+}
+
+impl AuditionSlot {
+    pub(crate) fn mix(&mut self, frame: usize, out: &mut Stereo) {
+        if let Some(current) = &mut self.current
+            && !current.finished
+        {
+            let [l, r] = current.sample();
+            out[0] += l;
+            out[1] += r;
+        }
+        if let Some(fade) = &mut self.fading
+            && frame < fade.end
+        {
+            let gain = fade.gain(frame);
+            let [l, r] = fade.source.sample();
+            out[0] += gain * l;
+            out[1] += gain * r;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -62,6 +159,52 @@ impl LiveChange {
 }
 
 impl Mixer {
+    /// Whether a new audition can start without discarding a previous one.
+    pub fn audition_ready(&self) -> bool {
+        self.audition.fading.is_none()
+            && self
+                .audition
+                .current
+                .as_ref()
+                .is_none_or(|voice| !voice.finished)
+    }
+
+    /// Starts a prepared audition and fades any current one.
+    ///
+    /// # Panics
+    /// Panics if the mixer is not ready for an audition.
+    pub fn audition(&mut self, audition: Audition) {
+        assert!(self.audition_ready(), "retire the previous audition first");
+        self.audition.fading = self
+            .audition
+            .current
+            .replace(audition)
+            .map(|source| Fading {
+                source,
+                start: self.frame,
+                end: self.frame + self.fade_frames,
+            });
+    }
+
+    /// Releases audition notes now, leaving their tails to ring.
+    pub fn release_audition(&mut self) {
+        if let Some(current) = &mut self.audition.current {
+            current.release();
+        }
+        if let Some(fade) = &mut self.audition.fading {
+            fade.source.release();
+        }
+    }
+
+    /// Takes one finished audition for destruction outside the audio callback.
+    pub fn retired_audition(&mut self) -> Option<Audition> {
+        self.audition
+            .fading
+            .take_if(|fade| fade.end <= self.frame)
+            .map(|fade| fade.source)
+            .or_else(|| self.audition.current.take_if(|voice| voice.finished))
+    }
+
     /// Prepares the mixer for an externally clocked live transport.
     pub fn live(project: &Project, rate: u32) -> Self {
         let mut mixer = Self::at_rate(project, rate, Some(0.0), None);
@@ -90,7 +233,7 @@ impl Mixer {
         if let Some(track) = self.live_track(|id| id == track) {
             track.patch.release_keyboard(pitch, frame);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
-                fade.patch.release_keyboard(pitch, frame);
+                fade.source.release_keyboard(pitch, frame);
             }
         }
     }
@@ -120,7 +263,7 @@ impl Mixer {
         if let Some(track) = self.live_track(|candidate| candidate == track) {
             track.patch.adopt(&id);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
-                fade.patch.adopt(id);
+                fade.source.adopt(id);
             }
         }
     }
@@ -233,7 +376,7 @@ impl Mixer {
                     });
                 }
                 live.fading = Some(Fading {
-                    patch: mem::replace(&mut track.patch, patch),
+                    source: mem::replace(&mut track.patch, patch),
                     start: self.frame,
                     end: self.frame + self.fade_frames,
                 });
@@ -251,7 +394,7 @@ impl Mixer {
             };
             if let Some(fade) = live.fading.take_if(|fade| fade.end <= self.frame) {
                 return Some(Retired {
-                    _data: Change::Patch(index, fade.patch),
+                    _data: Change::Patch(index, fade.source),
                 });
             }
         }
@@ -290,8 +433,8 @@ impl TrackMixer {
         if let Some(fade) = &mut live.fading
             && frame < fade.end
         {
-            let gain = (fade.end - frame) as f32 / (fade.end - fade.start) as f32;
-            let [a, b] = fade.patch.sample(frame);
+            let gain = fade.gain(frame);
+            let [a, b] = fade.source.sample(frame);
             l += a * gain;
             r += b * gain;
         }
