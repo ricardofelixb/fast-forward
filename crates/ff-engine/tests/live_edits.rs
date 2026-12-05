@@ -95,6 +95,45 @@ fn notes_added_ahead_start_on_time_and_removal_or_stop_releases_them() {
 }
 
 #[test]
+fn moving_a_sounding_note_ahead_releases_it_before_the_new_start() {
+    let mut document = Document::new(Project::new("moved note"));
+    edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "note add", &["t1", "C4", "0", "4"]);
+    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    drop(run(&mut engine, 24_000));
+
+    edit(
+        &mut document,
+        "note set",
+        &["n1", "--start", "2", "--pitch", "C5"],
+    );
+    input.update(document.project());
+    let until_new_start = run(&mut engine, 24_000);
+    assert!(
+        until_new_start[..200]
+            .iter()
+            .any(|sample| sample.abs() > 0.01)
+    );
+
+    let rendered = ff_dsp::render(document.project(), None);
+    let new_note = run(&mut engine, 48_000);
+    assert!(new_note.iter().any(|sample| sample.abs() > 0.01));
+    assert!(
+        new_note
+            .iter()
+            .zip(&rendered[96_000..192_000])
+            .all(|(live, offline)| live.to_bits() == offline.to_bits()),
+        "the moved note must sound alone at its new start"
+    );
+    assert!(
+        until_new_start[14_400..]
+            .iter()
+            .all(|sample| sample.abs() < 1e-9)
+    );
+}
+
+#[test]
 fn assigning_a_new_patch_fades_only_the_edited_track() {
     let mut document = Document::new(Project::new("patch"));
     edit(&mut document, "track add", &["lead"]);
