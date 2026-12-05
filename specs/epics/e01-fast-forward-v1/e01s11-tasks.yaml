@@ -12,7 +12,7 @@ tasks:
       view acceptance line.
     verify: cargo test -p ff-ui --test piano_roll_view
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       piano_roll/paint.rs and its place in app.rs: key column, grid and ruler, notes with velocity brightness,
@@ -21,7 +21,7 @@ tasks:
       a second handle are painted, and crates/ff-ui/tests/piano_roll_speed.rs times one frame with 5 000 notes.
     verify: cargo test -p ff-ui --test piano_roll && cargo test -p ff-ui --release --test piano_roll_speed
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Keyboard editing: the cell cursor and every key in the spec's table, the current length, the all-or-nothing
@@ -29,7 +29,7 @@ tasks:
       acceptance lines, counting undo steps.
     verify: cargo test -p ff-ui --test piano_roll_keys
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Mouse editing: add, select, move, resize, box select, remove, scroll and zoom, ruler seek and loop; a drag
@@ -37,7 +37,7 @@ tasks:
       mouse acceptance lines with simulated pointer events.
     verify: cargo test -p ff-ui --test piano_roll_mouse
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       Look at the piano roll by hand as the spec describes (dark and light theme, a recorded phrase, live edits
@@ -45,4 +45,4 @@ tasks:
       gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

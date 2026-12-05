@@ -1,0 +1,535 @@
+use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
+use ff_core::{Command, Note, Pitch, Ticks, Track, ValueError};
+use ff_engine::Request;
+
+use super::{
+    Editor,
+    view::{View, midi},
+};
+use crate::keys;
+
+pub(crate) struct Edit {
+    pub(crate) request: Request,
+    pub(crate) length: Option<Ticks>,
+}
+
+pub(crate) type EditResult = Result<Option<Edit>, ValueError>;
+
+impl From<Command> for Edit {
+    fn from(command: Command) -> Self {
+        Self {
+            request: command.into(),
+            length: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    Move(f64, i16),
+    Resize(f64),
+    Velocity(i16),
+    Remove,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum KeyAction {
+    Cursor(i16, i16),
+    Move(i16, i16),
+    Resize(i16),
+    Velocity(i16),
+    Remove,
+    Enter,
+    All,
+    Clear,
+    Grid(isize),
+    Zoom(f64),
+    Seek,
+    Loop,
+}
+
+pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
+    keys::take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            modifiers,
+            pressed: true,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        let direction = match key {
+            Key::ArrowLeft => Some((-1, 0)),
+            Key::ArrowRight => Some((1, 0)),
+            Key::ArrowUp => Some((0, 1)),
+            Key::ArrowDown => Some((0, -1)),
+            _ => None,
+        };
+        if modifiers.matches_exact(Modifiers::SHIFT) {
+            return if *key == Key::L {
+                Some(KeyAction::Loop)
+            } else {
+                direction.map(|(x, y)| KeyAction::Move(x, y))
+            };
+        }
+        if modifiers.matches_exact(Modifiers::ALT) {
+            return direction
+                .filter(|(_, y)| *y == 0)
+                .map(|(x, _)| KeyAction::Resize(x));
+        }
+        if modifiers.matches_exact(Modifiers::CTRL) {
+            return match key {
+                Key::A => Some(KeyAction::All),
+                Key::Equals | Key::Plus => Some(KeyAction::Zoom(0.8)),
+                Key::Minus => Some(KeyAction::Zoom(1.25)),
+                _ => None,
+            };
+        }
+        if !modifiers.matches_exact(Modifiers::NONE) {
+            return None;
+        }
+        match key {
+            Key::PageUp => Some(KeyAction::Cursor(0, 12)),
+            Key::PageDown => Some(KeyAction::Cursor(0, -12)),
+            Key::Enter => Some(KeyAction::Enter),
+            Key::Comma => Some(KeyAction::Velocity(-10)),
+            Key::Period => Some(KeyAction::Velocity(10)),
+            Key::Delete | Key::Backspace => Some(KeyAction::Remove),
+            Key::Escape => Some(KeyAction::Clear),
+            Key::OpenBracket => Some(KeyAction::Grid(-1)),
+            Key::CloseBracket => Some(KeyAction::Grid(1)),
+            Key::P => Some(KeyAction::Seek),
+            _ => direction.map(|(x, y)| KeyAction::Cursor(x, y)),
+        }
+    })
+}
+
+impl Editor {
+    pub(super) fn keyboard(&mut self, action: KeyAction, track: &Track) -> EditResult {
+        if self.drag.is_some() {
+            if matches!(action, KeyAction::Clear) {
+                self.drag = None;
+            }
+            return Ok(None);
+        }
+        let notes = track.notes();
+        let step = self.view.step();
+        match action {
+            KeyAction::Cursor(x, y) => {
+                self.cursor.0 = (self.cursor.0 + f64::from(x) * step).max(0.0);
+                self.cursor.1 = midi(i16::from(self.cursor.1) + y);
+                self.reveal();
+            }
+            KeyAction::Enter => {
+                let start = Ticks::try_from(self.cursor.0)?;
+                if let Some(note) = notes.iter().rev().find(|note| {
+                    note.pitch().midi() == self.cursor.1
+                        && note.start() <= start
+                        && start.beats() < note.start().beats() + note.length().beats()
+                }) {
+                    self.selected.clear();
+                    self.selected.insert(note.id().into());
+                } else {
+                    return Ok(Some(self.add(track.id())?));
+                }
+            }
+            KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
+            KeyAction::Clear => self.selected.clear(),
+            KeyAction::Grid(delta) => self.view.change_grid(delta),
+            KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
+            KeyAction::Seek => {
+                return Ok(Some(
+                    Command::Seek {
+                        beat: Ticks::try_from(self.cursor.0)?,
+                    }
+                    .into(),
+                ));
+            }
+            KeyAction::Loop => {
+                let mut selected = self.selection(notes);
+                if let Some(first) = selected.next() {
+                    let end = selected
+                        .chain([first])
+                        .map(|note| note.start().beats() + note.length().beats())
+                        .fold(0.0, f64::max);
+                    return Ok(Some(
+                        Command::LoopSet {
+                            start: first.start(),
+                            end: Ticks::try_from(end)?,
+                        }
+                        .into(),
+                    ));
+                }
+            }
+            KeyAction::Move(x, y) => {
+                return self.change(notes, Change::Move(f64::from(x) * step, y), None);
+            }
+            KeyAction::Resize(x) => {
+                return self.change(notes, Change::Resize(f64::from(x) * step), None);
+            }
+            KeyAction::Velocity(delta) => return self.change(notes, Change::Velocity(delta), None),
+            KeyAction::Remove => return self.change(notes, Change::Remove, None),
+        }
+        Ok(None)
+    }
+
+    fn add(&self, track: &str) -> Result<Edit, ValueError> {
+        Ok(Command::NoteAdd {
+            track: track.into(),
+            pitch: pitch(self.cursor.1)?,
+            start: Ticks::try_from(self.cursor.0)?,
+            length: self.length,
+            vel: 100,
+        }
+        .into())
+    }
+
+    fn selection<'a>(&self, notes: &'a [Note]) -> impl Iterator<Item = &'a Note> {
+        notes
+            .iter()
+            .filter(|note| self.selected.contains(note.id()))
+    }
+
+    fn reveal(&mut self) {
+        let start = self.view.x_of(self.cursor.0);
+        let end = self.view.x_of(self.cursor.0 + self.view.step());
+        let pan = (end - self.size.x).max(0.0).min(start);
+        let rows = self
+            .view
+            .row_offset((self.size.y - self.view.row_height).max(0.0));
+        let row = i16::from(self.view.top_pitch) - i16::from(self.cursor.1);
+        self.view.scroll(
+            f64::from(pan) * self.view.beats_per_px,
+            -row.min(0) - (row - rows).max(0),
+        );
+    }
+
+    fn change(&self, notes: &[Note], change: Change, anchor: Option<&str>) -> EditResult {
+        let mut commands = Vec::new();
+        let mut new_length = None;
+        for note in self.selection(notes) {
+            let (mut start, mut key, mut length, mut vel) = (None, None, None, None);
+            match change {
+                Change::Move(beats, semitones) => {
+                    let target = Ticks::try_from(note.start().beats() + beats)?;
+                    let new_pitch = i16::from(note.pitch().midi()) + semitones;
+                    if target < Ticks::ZERO || !(0..=127).contains(&new_pitch) {
+                        return Ok(None);
+                    }
+                    if target != note.start() {
+                        start = Some(target);
+                    }
+                    if semitones != 0 {
+                        key = Some(pitch(midi(new_pitch))?);
+                    }
+                }
+                Change::Resize(delta) => {
+                    let target = Ticks::try_from(note.length().beats() + delta)?;
+                    if target != note.length() {
+                        if new_length.is_none() || anchor == Some(note.id()) {
+                            new_length = Some(target);
+                        }
+                        length = Some(target);
+                    }
+                }
+                Change::Velocity(delta) => {
+                    let target = midi(i16::from(note.vel()) + delta).max(1);
+                    if target != note.vel() {
+                        vel = Some(target);
+                    }
+                }
+                Change::Remove => {
+                    commands.push(Command::NoteRemove {
+                        note: vec![note.id().into()],
+                    });
+                    continue;
+                }
+            }
+            if start.is_some() || key.is_some() || length.is_some() || vel.is_some() {
+                commands.push(Command::NoteSet {
+                    note: note.id().into(),
+                    start,
+                    pitch: key,
+                    length,
+                    vel,
+                });
+            }
+        }
+        Ok(request(commands).map(|request| Edit {
+            request,
+            length: new_length,
+        }))
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Drag {
+    from: Pos2,
+    to: Pos2,
+    snap: bool,
+    kind: DragKind,
+}
+
+#[derive(Debug)]
+enum DragKind {
+    Move,
+    Resize(String),
+    Box,
+    Loop,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Preview {
+    Notes(Change),
+    Box(Rect),
+    Loop(f64, f64),
+}
+
+impl Drag {
+    fn preview(&self, view: View) -> Preview {
+        let beats = view.snap(
+            f64::from(self.to.x - self.from.x) * view.beats_per_px,
+            self.snap,
+        );
+        match self.kind {
+            DragKind::Move => Preview::Notes(Change::Move(
+                beats,
+                i16::from(view.pitch_at(self.to.y)) - i16::from(view.pitch_at(self.from.y)),
+            )),
+            DragKind::Resize(_) => Preview::Notes(Change::Resize(beats)),
+            DragKind::Box => Preview::Box(Rect::from_two_pos(self.from, self.to)),
+            DragKind::Loop => {
+                let at = |x| view.snap(view.beat_at(x).max(0.0), self.snap);
+                Preview::Loop(
+                    at(self.from.x.min(self.to.x)),
+                    at(self.from.x.max(self.to.x)),
+                )
+            }
+        }
+    }
+}
+
+impl Change {
+    pub(super) fn rect(self, view: View, note: &Note) -> Option<Rect> {
+        let (start, length, pitch) = (
+            note.start().beats(),
+            note.length().beats(),
+            note.pitch().midi(),
+        );
+        match self {
+            Self::Move(beats, semitones) => {
+                let pitch = i16::from(pitch) + semitones;
+                let start = Ticks::try_from(start + beats).ok()?;
+                (start >= Ticks::ZERO && (0..=127).contains(&pitch))
+                    .then(|| view.rect(start.beats(), length, midi(pitch)))
+            }
+            Self::Resize(beats) => {
+                let length = Ticks::try_from(length + beats).ok()?;
+                (length >= Ticks::ONE).then(|| view.rect(start, length.beats(), pitch))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Editor {
+    pub(super) fn preview(&self, notes: &[Note]) -> Option<Preview> {
+        let preview = self.drag.as_ref()?.preview(self.view);
+        if let Preview::Notes(change) = preview
+            && !self
+                .selection(notes)
+                .all(|note| change.rect(self.view, note).is_some())
+        {
+            return None;
+        }
+        Some(preview)
+    }
+
+    pub(super) fn pointer(&mut self, response: &Response, grid: Rect, track: &Track) -> EditResult {
+        let notes = track.notes();
+        let local = |pos: Pos2| pos - grid.min.to_vec2();
+        let (origin, modifiers, down) = response.ctx.input(|input| {
+            (
+                input.pointer.press_origin(),
+                input.modifiers,
+                input.pointer.primary_down(),
+            )
+        });
+        let snap = !modifiers.alt;
+        if response.drag_started_by(PointerButton::Primary)
+            && let Some(from) = origin.map(local).filter(|pos| pos.x >= 0.0)
+        {
+            let kind = if from.y < 0.0 {
+                DragKind::Loop
+            } else if let Some(hit) = self.view.hit(from, notes) {
+                let note = &notes[hit.index];
+                if !self.selected.contains(note.id()) {
+                    self.select(note, modifiers.shift);
+                }
+                if hit.edge {
+                    DragKind::Resize(note.id().into())
+                } else {
+                    DragKind::Move
+                }
+            } else {
+                DragKind::Box
+            };
+            self.drag = Some(Drag {
+                from,
+                to: from,
+                snap,
+                kind,
+            });
+        }
+        let pos = response.interact_pointer_pos().map(local);
+        if let Some(drag) = &mut self.drag {
+            if let Some(pos) = pos {
+                drag.to = pos;
+            }
+            drag.snap = snap;
+            if response.drag_stopped_by(PointerButton::Primary) {
+                if let Some(drag) = self.drag.take() {
+                    return self.finish(notes, &drag, modifiers.shift);
+                }
+            } else if !down {
+                self.drag = None;
+            }
+            return Ok(None);
+        }
+        if let Some(hover) = response.hover_pos() {
+            response
+                .ctx
+                .input(|input| self.scroll(&input.events, local(hover).x));
+        }
+        let Some(pos) = pos.filter(|pos| pos.x >= 0.0) else {
+            return Ok(None);
+        };
+        if response.clicked_by(PointerButton::Primary) {
+            let beat = self.view.beat_at(pos.x).max(0.0);
+            if pos.y < 0.0 {
+                return Ok(Some(
+                    Command::Seek {
+                        beat: Ticks::try_from(self.view.snap(beat, snap))?,
+                    }
+                    .into(),
+                ));
+            }
+            self.cursor = (self.view.cell_start(beat, snap), self.view.pitch_at(pos.y));
+            if let Some(hit) = self.view.hit(pos, notes) {
+                self.select(&notes[hit.index], modifiers.shift);
+            } else {
+                self.selected.clear();
+                if response.double_clicked_by(PointerButton::Primary) {
+                    return Ok(Some(self.add(track.id())?));
+                }
+            }
+        } else if response.secondary_clicked()
+            && pos.y >= 0.0
+            && let Some(hit) = self.view.hit(pos, notes)
+        {
+            return Ok(Some(
+                Command::NoteRemove {
+                    note: vec![notes[hit.index].id().into()],
+                }
+                .into(),
+            ));
+        }
+        Ok(None)
+    }
+
+    fn select(&mut self, note: &Note, extend: bool) {
+        if !extend {
+            self.selected.clear();
+        }
+        self.selected.insert(note.id().into());
+    }
+
+    fn finish(&mut self, notes: &[Note], drag: &Drag, extend: bool) -> EditResult {
+        match drag.preview(self.view) {
+            Preview::Notes(change) => self.change(
+                notes,
+                change,
+                match &drag.kind {
+                    DragKind::Resize(id) => Some(id),
+                    _ => None,
+                },
+            ),
+            Preview::Box(rect) => {
+                if !extend {
+                    self.selected.clear();
+                }
+                self.selected.extend(
+                    notes
+                        .iter()
+                        .filter(|note| rect.intersect(self.view.note_rect(note)).is_positive())
+                        .map(|note| note.id().to_owned()),
+                );
+                Ok(None)
+            }
+            Preview::Loop(start, end) => {
+                let (start, end) = (Ticks::try_from(start)?, Ticks::try_from(end)?);
+                Ok((start < end).then(|| Edit {
+                    request: Request::Batch(vec![
+                        (1, Command::LoopSet { start, end }),
+                        (2, Command::LoopOn),
+                    ]),
+                    length: None,
+                }))
+            }
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "whole rows are taken from accumulated scroll motion"
+    )]
+    fn scroll(&mut self, events: &[Event], x: f32) {
+        for event in events {
+            let Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let amount = if delta.y == 0.0 { delta.x } else { delta.y };
+            let rows = amount
+                * match unit {
+                    MouseWheelUnit::Point => 1.0 / self.view.row_height,
+                    MouseWheelUnit::Line => 1.0,
+                    MouseWheelUnit::Page => self.size.y / self.view.row_height,
+                };
+            if modifiers.ctrl {
+                self.view.zoom(x.max(0.0), (-f64::from(rows) * 0.15).exp());
+            } else if modifiers.shift {
+                self.view.scroll(-f64::from(rows) * self.view.step(), 0);
+            } else {
+                self.wheel_rows += rows;
+                let whole = self.wheel_rows.trunc();
+                self.wheel_rows -= whole;
+                self.view.scroll(0.0, whole as i16);
+            }
+        }
+    }
+}
+
+fn pitch(midi: u8) -> Result<Pitch, ValueError> {
+    midi.to_string().parse()
+}
+
+fn request(mut commands: Vec<Command>) -> Option<Request> {
+    if commands.len() > 1 {
+        Some(Request::Batch(
+            commands
+                .into_iter()
+                .enumerate()
+                .map(|(i, command)| (i + 1, command))
+                .collect(),
+        ))
+    } else {
+        commands.pop().map(Request::Command)
+    }
+}

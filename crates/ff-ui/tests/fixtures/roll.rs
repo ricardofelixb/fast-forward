@@ -1,0 +1,58 @@
+use egui::{Rect, Shape, vec2};
+use egui_kittest::Harness;
+use ff_core::Command;
+use ff_engine::{Session, SessionHandle, audio::AudioOptions};
+use ff_ui::{App, Palette, UiOptions};
+
+pub(super) fn session() -> SessionHandle {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .expect("device-free test session starts");
+    execute(&handle, "track add", &[]);
+    handle
+}
+
+pub(super) fn execute(handle: &SessionHandle, name: &str, args: &[&str]) {
+    let command = Command::parse_text(name, args).expect("fixture command is valid");
+    handle
+        .execute(command.into())
+        .result
+        .expect("fixture command succeeds");
+}
+
+pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
+    let handle = handle.clone();
+    Harness::builder()
+        .with_size(vec2(940.0, 600.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, app: &mut Option<App>| {
+                let options = UiOptions {
+                    parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                };
+                app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options))
+                    .show(ui);
+            },
+            None,
+        )
+}
+
+pub(super) fn notes_painted<'a>(
+    harness: &'a Harness<'_, Option<App>>,
+) -> impl Iterator<Item = Rect> + 'a {
+    let accent = Palette::default().accent();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(move |clipped| match &clipped.shape {
+            Shape::Rect(rect) if rect.fill == accent && rect.stroke.width > 0.0 => Some(rect.rect),
+            _ => None,
+        })
+}
