@@ -91,7 +91,8 @@ impl AppearanceWatch {
                     {
                         continue;
                     }
-                    rearm(&paths, &mut watcher, &mut watched);
+                    // More directories may have appeared before their ancestor was watched.
+                    while rearm(&paths, &mut watcher, &mut watched) {}
                     let affects = |file: &Path| {
                         event.as_ref().map_or(true, |event| {
                             event.need_rescan()
@@ -147,7 +148,7 @@ fn rearm(
     paths: &AppearancePaths,
     watcher: &mut RecommendedWatcher,
     watched: &mut BTreeSet<PathBuf>,
-) {
+) -> bool {
     let mut next = BTreeSet::new();
     for file in [&paths.colors, &paths.shell, &paths.fonts] {
         // Keep the directory above each watched parent armed to see it replaced.
@@ -164,5 +165,7 @@ fn rearm(
     for dir in watched.difference(&next) {
         watcher.unwatch(dir).ok();
     }
+    let changed = *watched != next;
     *watched = next;
+    changed
 }
