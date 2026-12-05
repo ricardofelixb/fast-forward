@@ -129,7 +129,7 @@ pub(super) fn bar_end(note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
 impl Track {
     pub(super) fn clip_slot(
         &self,
-        id: &str,
+        subject: std::fmt::Arguments<'_>,
         start: Ticks,
         end: Ticks,
         skip: Option<usize>,
@@ -142,7 +142,7 @@ impl Track {
             return Err(CommandError::new(
                 "clip_overlap",
                 format!(
-                    "clip {id} would overlap {} (beats {} to {}) on {}.",
+                    "{subject} would overlap {} (beats {} to {}) on {}.",
                     other.id,
                     other.start.beats(),
                     other.end().beats(),

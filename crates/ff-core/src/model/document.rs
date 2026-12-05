@@ -425,7 +425,7 @@ impl Project {
         let track = &mut self.tracks[index];
         let mut next_clip = self.next_id.clip;
         let clip = next_id(&mut next_clip, 'c')?;
-        let slot = track.clip_slot(&clip, start, start.plus(length), None)?;
+        let slot = track.clip_slot(format_args!("clip {clip}"), start, start.plus(length), None)?;
         Arc::make_mut(track).clips.insert(
             slot,
             Clip {
@@ -450,7 +450,12 @@ impl Project {
         let clip = &self.tracks[source].clips[index];
         let delta = clip.move_delta(start)?;
         let skip = (source == target).then_some(index);
-        let slot = self.tracks[target].clip_slot(id, start, start.plus(clip.length), skip)?;
+        let slot = self.tracks[target].clip_slot(
+            format_args!("clip {id}"),
+            start,
+            start.plus(clip.length),
+            skip,
+        )?;
         let mut clip = Arc::make_mut(&mut self.tracks[source]).clips.remove(index);
         clip.shift_by(delta);
         Arc::make_mut(&mut self.tracks[target])
@@ -469,9 +474,14 @@ impl Project {
         let target = track.map_or(Ok(source), |track| self.track_index(track))?;
         let source = &self.tracks[source].clips[index];
         let delta = source.move_delta(start)?;
+        let slot = self.tracks[target].clip_slot(
+            format_args!("copy of {id}"),
+            start,
+            start.plus(source.length),
+            None,
+        )?;
         let mut ids = self.next_id.clone();
         let id = next_id(&mut ids.clip, 'c')?;
-        let slot = self.tracks[target].clip_slot(&id, start, start.plus(source.length), None)?;
         let mut copy = source.clone();
         copy.id.clone_from(&id);
         copy.shift_by(delta);
@@ -492,7 +502,7 @@ impl Project {
         let track = &mut self.tracks[track];
         let clip = &track.clips[index];
         let end = clip.start.plus(length);
-        track.clip_slot(id, clip.start, end, Some(index))?;
+        track.clip_slot(format_args!("clip {id}"), clip.start, end, Some(index))?;
         if let Some(note) = clip.notes.last().filter(|note| note.start >= end) {
             let end = end.beats();
             return Err(CommandError::new(
