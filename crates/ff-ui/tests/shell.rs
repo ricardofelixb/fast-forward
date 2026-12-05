@@ -111,7 +111,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Resize drawer or drag top edge",
         "Duplicate clip after its span",
         "Set loop to clip span",
-        "Scroll / zoom time",
+        "Tracks / bars; Shift pans, Ctrl zooms",
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();
