@@ -35,6 +35,14 @@ struct Active {
 }
 
 impl NoteOn {
+    pub(crate) fn is_project_note(&self) -> bool {
+        self.end_beat.is_some() && self.preview.is_none()
+    }
+
+    fn held_at(&self, frame: usize) -> bool {
+        self.is_project_note() && frame <= self.end
+    }
+
     pub(crate) fn new(sounding: Sounding<'_>, start: usize, end: usize) -> Self {
         let note = sounding.note;
         // FNV-1a maps stable note IDs to deterministic, non-sequential seeds.
@@ -129,6 +137,12 @@ impl Voice {
             .is_none_or(|active| active.free <= frame)
     }
 
+    pub(crate) fn holds(&self, note: &NoteOn, frame: usize) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            active.note.id == note.id && active.note.pass == note.pass && active.note.held_at(frame)
+        })
+    }
+
     pub(crate) fn order(&self) -> Option<usize> {
         self.active.as_ref().map(|active| active.order)
     }
@@ -153,10 +167,7 @@ impl Voice {
         let Some(active) = &mut self.active else {
             return;
         };
-        if active.note.preview.is_some()
-            || active.note.end_beat.is_none()
-            || frame > active.note.end
-        {
+        if !active.note.held_at(frame) {
             return;
         }
         if let Some(note) = track.sounding_note_number(active.note.id, active.note.pass)

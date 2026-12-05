@@ -28,7 +28,7 @@ tasks:
       what it finds in crates/ff-dsp/src/{mixer.rs, voice.rs}.
     verify: cargo test -p ff-engine --test live_clips
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Changed command and help snapshots reviewed and committed, README.md rows for the three commands; run the
