@@ -28,6 +28,7 @@ fn callback_neither_allocates_nor_frees_with_edit_traffic() {
     let layout = document.project().clone();
 
     let (mut engine, mut input) = LiveEngine::new(&base, 48_000);
+    let mut midi = input.midi_router();
     let mut out = [0.0; 128];
     input.transport(TransportCommand::Play);
     engine.process(&mut out);
@@ -36,6 +37,11 @@ fn callback_neither_allocates_nor_frees_with_edit_traffic() {
         if i % 16 == 0 {
             let project = [&base, &value, &patch, &layout][i / 16 % 4];
             input.update(project);
+        }
+        if i % 2 == 0 {
+            midi.handle(&[0x90, 67, 90]);
+        } else {
+            midi.handle(&[0x80, 67, 0]);
         }
         let count = measure(|| engine.process(&mut out));
         assert_eq!(count.count_total, 0, "allocation in callback {i}");
