@@ -1,0 +1,19 @@
+---
+source: crates/ff-cli/tests/clips.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - clip
+    - add
+    - t1
+    - "10"
+    - "4"
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: clip c2 would overlap c1 (beats 8 to 12) on t1.

@@ -97,6 +97,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
+        "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
@@ -117,6 +118,8 @@ fn edited(outcome: &Value) -> Result<()> {
         writeln!(out, "Added track {track}.")?;
     } else if let Some(note) = outcome["note"].as_str() {
         writeln!(out, "Added note {note}.")?;
+    } else if let Some(clip) = outcome["clip"].as_str() {
+        writeln!(out, "Added clip {clip}.")?;
     } else if let Some(tempo) = outcome["tempo"].as_f64() {
         writeln!(out, "Tempo set to {tempo} BPM.")?;
     } else if let Some(applied) = outcome["applied"].as_u64() {
@@ -285,6 +288,30 @@ fn list_notes(notes: &[Note]) -> Result<()> {
                 note.start().beats().to_string(),
                 note.length().beats().to_string(),
                 note.vel().to_string(),
+            ]
+        }),
+    )
+}
+
+fn list_clips(data: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct ClipRow {
+        id: String,
+        track: String,
+        start: f64,
+        length: f64,
+        notes: usize,
+    }
+    let clips: Vec<ClipRow> = serde_json::from_value(data)?;
+    rows(
+        io::stdout().lock(),
+        clips.into_iter().map(|clip| {
+            [
+                clip.id,
+                clip.track,
+                clip.start.to_string(),
+                clip.length.to_string(),
+                format!("{} notes", clip.notes),
             ]
         }),
     )

@@ -330,6 +330,8 @@ commands! {
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
         length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
     } => "clip add", Edit, "Add an empty clip", "ff clip add t1 8 4";
+    ClipList { track: Option<String> => param("track", TrackId, false, None, Positional, "List clips on one track; defaults to all tracks") }
+        => "clip list", Query, "List clips and their note counts", "ff clip list";
     ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
         => "clip remove", Edit, "Remove clips and their notes by ID", "ff clip remove c1";
     NoteAdd {
@@ -611,6 +613,7 @@ impl Command {
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
             | Self::ClipRemove { .. }
+            | Self::ClipList { .. }
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State

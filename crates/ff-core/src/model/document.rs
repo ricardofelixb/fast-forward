@@ -372,6 +372,7 @@ impl Project {
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }
             | Command::NoteList { .. }
+            | Command::ClipList { .. }
             | Command::State
             | Command::Commands
             | Command::ProjectNew { .. }
