@@ -1,7 +1,7 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
-use crate::patch_panel;
+use crate::{patch_panel, patch_picker};
 
 mod help;
 pub(crate) use help::show_help;
@@ -65,6 +65,46 @@ const PATCH_KEYS: &[PatchBinding] = &[
         Modifiers::NONE,
         PatchAction::Exact,
         ("Enter", "Type an exact value"),
+    ),
+];
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PickerAction {
+    Move(i8),
+    First,
+    Last,
+    Choose,
+    Close,
+}
+
+struct PickerBinding(&'static [Key], PickerAction, HelpRow);
+
+const PICKER_KEYS: &[PickerBinding] = &[
+    PickerBinding(
+        &[Key::ArrowUp, Key::K],
+        PickerAction::Move(-1),
+        ("Up / K", "Previous instrument"),
+    ),
+    PickerBinding(
+        &[Key::ArrowDown, Key::J],
+        PickerAction::Move(1),
+        ("Down / J", "Next instrument"),
+    ),
+    PickerBinding(
+        &[Key::Home],
+        PickerAction::First,
+        ("Home", "First instrument"),
+    ),
+    PickerBinding(&[Key::End], PickerAction::Last, ("End", "Last instrument")),
+    PickerBinding(
+        &[Key::Enter],
+        PickerAction::Choose,
+        ("Enter", "Choose instrument"),
+    ),
+    PickerBinding(
+        &[Key::Escape, Key::B],
+        PickerAction::Close,
+        ("Esc / B", "Close instrument picker"),
     ),
 ];
 
@@ -225,6 +265,29 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         })
         .filter(|name| !name.is_empty())
         .chain(patch_panel::COMMANDS.iter().copied())
+        .chain([patch_picker::COMMAND])
+}
+
+pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        if !modifiers.matches_exact(Modifiers::NONE) {
+            return None;
+        }
+        PICKER_KEYS.iter().find_map(|binding| {
+            (binding.0.contains(key) && (!repeat || matches!(binding.1, PickerAction::Move(_))))
+                .then_some(binding.1)
+        })
+    })
 }
 
 pub(crate) fn patch_pressed(ctx: &Context) -> Option<(PatchAction, i8)> {
