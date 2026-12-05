@@ -142,7 +142,7 @@ fn note_edits_fold_repeats_into_the_window_without_growing_it() {
 }
 
 #[test]
-fn loading_defaults_missing_counts_and_checks_spans_and_windows() {
+fn loading_requires_loop_counts_and_checks_spans_and_windows() {
     let mut doc = phrase();
     edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
     edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
@@ -160,9 +160,11 @@ fn loading_defaults_missing_counts_and_checks_spans_and_windows() {
             .expect("write fixture");
     };
     write(&file);
-    assert_eq!(
-        Project::load(&path).unwrap().clip("c1").unwrap().1.loops(),
-        1
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("missing field `loops`")
     );
     for count in [0, -1, 1001] {
         file["tracks"][0]["clips"][0]["loops"] = count.into();
