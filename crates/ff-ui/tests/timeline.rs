@@ -38,7 +38,7 @@ fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
 #[test]
 fn arrangement_fills_the_window_at_startup_without_painting_the_roll() {
     let handle = session();
-    execute(&handle, "note add", &["t1", "C4", "0", "1"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
     let ui = frame(&handle);
     assert_eq!(roll::notes_painted(&ui).count(), 0);
     assert!(outlined_pane(&ui).height() > 500.0);
