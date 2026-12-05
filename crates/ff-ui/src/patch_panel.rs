@@ -227,7 +227,9 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
             } else {
                 (max - min) * if large { 0.1 } else { 0.01 }
             };
-            let next = (current + f64::from(delta) * amount).clamp(min, max);
+            let next = current + f64::from(delta) * amount;
+            // Round to six significant digits before the value reaches the session.
+            let next = format!("{next:.5e}").parse::<f64>().ok()?.clamp(min, max);
             ((next - current).abs() > 0.0).then(|| Value::from(next))
         }
         BlockParamType::Integer { min, max, .. } => {
