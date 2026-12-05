@@ -38,4 +38,4 @@ tasks:
       tests still pass and the whole gate passes.
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
