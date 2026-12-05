@@ -4,6 +4,7 @@
 mod atomic_file;
 mod blocks;
 mod model;
+mod patch;
 mod registry;
 mod values;
 
@@ -13,5 +14,6 @@ pub use blocks::{
     block_catalog,
 };
 pub use model::{CommandError, Document, FileError, LoopRegion, Note, Outcome, Project, Track};
+pub use patch::{Block, Cable, Patch, init_patch};
 pub use registry::{Argument, Command, CommandSpec, Kind, ParamSpec, ParamType, registry};
 pub use values::{Pitch, Ticks, ValueError};

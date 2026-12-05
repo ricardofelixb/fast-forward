@@ -26,10 +26,10 @@ fn defaults_and_names_are_valid() {
             assert!(names.insert(param.name));
             match param.ty {
                 BlockParamType::Float { default, min, max } => {
-                    assert!((min..=max).contains(&default))
+                    assert!((min..=max).contains(&default));
                 }
                 BlockParamType::Integer { default, min, max } => {
-                    assert!((min..=max).contains(&default))
+                    assert!((min..=max).contains(&default));
                 }
                 BlockParamType::Choice { default, values } => assert!(values.contains(&default)),
                 BlockParamType::Modulation => assert!(param.modulation.is_some()),

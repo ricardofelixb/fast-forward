@@ -99,6 +99,8 @@ pub enum ParamType {
     OnOff,
     /// Free text.
     Text,
+    /// A number or a named block setting.
+    BlockValue,
     /// One of the given strings.
     OneOf {
         /// Accepted strings.
@@ -189,9 +191,52 @@ const VELOCITY_TYPE: ParamType = Integer {
     max: *VELOCITY.end() as i64,
 };
 
+const PATCH: ParamSpec = text("patch", "Patch name");
+const PATCH_NAME: ParamSpec = text("name", "Patch name");
+const SOURCE: ParamSpec = text("from", "Source endpoint as block.port");
+const TARGET: ParamSpec = text("to", "Target endpoint as block.port");
+
+const fn text(name: &'static str, help: &'static str) -> ParamSpec {
+    param(name, Text, true, None, Positional, help)
+}
+
 commands! {
-    TrackAdd { name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID") }
-        => "track add", Edit, "Add a track", "ff track add lead";
+    TrackAdd {
+        name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
+        patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch name; defaults to init"),
+    } => "track add", Edit, "Add a track", "ff track add lead";
+    TrackPatch { track: String => TRACK, patch: String => PATCH }
+        => "track patch", Edit, "Assign a patch to a track", "ff track patch t1 init";
+    PatchNew {
+        name: String => PATCH_NAME,
+        from: Option<String> => param("from", Text, false, None, Flag("PATCH"), "Existing patch to copy"),
+    } => "patch new", Edit, "Create an empty patch or copy one", "ff patch new pad --from init";
+    PatchRemove { name: String => PATCH_NAME }
+        => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
+    PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
+        => "patch rename", Edit, "Rename a patch and update its tracks", "ff patch rename pad warm";
+    BlockAdd {
+        patch: String => PATCH,
+        kind: String => text("kind", "Block kind from ff blocks"),
+        id: Option<String> => param("id", Text, false, None, Flag("ID"), "Block ID; defaults to the first free numbered ID"),
+    } => "block add", Edit, "Add a block to a patch", "ff block add pad osc --id osc2";
+    BlockRemove { patch: String => PATCH, block: String => text("block", "Block ID") }
+        => "block remove", Edit, "Remove a block and its cables", "ff block remove pad osc2";
+    BlockSet {
+        patch: String => PATCH,
+        parameter: String => text("parameter", "Parameter as block.param"),
+        value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
+    } => "block set", Edit, "Set a block parameter", "ff block set pad osc2.detune 9";
+    CableAdd {
+        patch: String => PATCH, from: String => SOURCE, to: String => TARGET,
+        amount: Option<f64> => param("amount", Float { min: -f64::MAX, max: None, unit: "" }, false, None, Flag("A"), "Modulation depth; defaults to 1 for modulation ports"),
+    } => "cable add", Edit, "Connect two ports", "ff cable add pad osc2.out filter1.in";
+    CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
+        => "cable remove", Edit, "Disconnect two ports", "ff cable remove pad osc2.out filter1.in";
+    Blocks => "blocks", Query, "List voice blocks and their parameters", "ff blocks --json";
+    PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
+    PatchShow { patch: String => PATCH }
+        => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
@@ -384,6 +429,18 @@ impl Command {
                 check_range(*from, *to)
             }
             Self::TrackAdd { .. }
+            | Self::TrackPatch { .. }
+            | Self::PatchNew { .. }
+            | Self::PatchRemove { .. }
+            | Self::PatchRename { .. }
+            | Self::BlockAdd { .. }
+            | Self::BlockRemove { .. }
+            | Self::BlockSet { .. }
+            | Self::CableAdd { .. }
+            | Self::CableRemove { .. }
+            | Self::Blocks
+            | Self::PatchList
+            | Self::PatchShow { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
@@ -530,6 +587,7 @@ impl ParamSpec {
                 return self.scalar(Value::String(input.to_string()));
             }
             Value::Bool(_) if matches!(self.ty, OnOff) => return Ok(input),
+            Value::Number(_) if matches!(self.ty, ParamType::BlockValue) => return Ok(input),
             Value::Null
             | Value::Bool(_)
             | Value::Number(_)
@@ -592,7 +650,9 @@ impl ParamSpec {
             ParamType::OneOf { values } if !values.contains(&text) => {
                 Err(self.invalid(&format!("expected one of {}", values.join(", "))))
             }
-            ParamType::OneOf { .. } | Text | ParamType::FilePath => Ok(input),
+            ParamType::OneOf { .. } | Text | ParamType::FilePath | ParamType::BlockValue => {
+                Ok(input)
+            }
         }
     }
 

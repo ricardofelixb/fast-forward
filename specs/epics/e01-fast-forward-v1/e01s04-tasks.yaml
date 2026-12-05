@@ -21,7 +21,7 @@ tasks:
       crates/ff-core/tests/patches.rs cover each command, each rule, undo and redo, and file round trip.
     verify: cargo test -p ff-core --test patches
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-dsp blocks: Noise (seeded), Filter (state-variable, three modes, keytrack), Lfo, Amp with cv, and Osc
