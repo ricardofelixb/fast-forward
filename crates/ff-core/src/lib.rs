@@ -2,11 +2,16 @@
 #![forbid(unsafe_code)]
 
 mod atomic_file;
+mod blocks;
 mod model;
 mod registry;
 mod values;
 
 pub use atomic_file::write_atomic;
+pub use blocks::{
+    BlockKind, BlockParam, BlockParamType, BlockSpec, Modulation, NOTE_VELOCITY, VOICE_OUTPUT,
+    block_catalog,
+};
 pub use model::{CommandError, Document, FileError, LoopRegion, Note, Outcome, Project, Track};
 pub use registry::{Argument, Command, CommandSpec, Kind, ParamSpec, ParamType, registry};
 pub use values::{Pitch, Ticks, ValueError};

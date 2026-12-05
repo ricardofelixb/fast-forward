@@ -12,7 +12,7 @@ tasks:
       every default lies in its range and names are unique.
     verify: cargo test -p ff-core --test blocks
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-core patch model and commands: Patch, Block, Cable behind Arc, Track.patch, the embedded read-only factory
