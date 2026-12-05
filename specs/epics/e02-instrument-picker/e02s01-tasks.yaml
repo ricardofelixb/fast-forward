@@ -14,7 +14,7 @@ tasks:
       counting undo steps and using a second handle for the live updates.
     verify: cargo test -p ff-ui --test patch_picker
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Key table rows for B and the picker's keys in keys.rs, in the form the tables have when the story starts
@@ -22,7 +22,7 @@ tasks:
       lists them. crates/ff-ui/tests/shell.rs passes unedited.
     verify: cargo test -p ff-ui --test patch_picker --test shell
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: >
       Check by hand as the spec describes (the look in a dark and a light theme, a choice heard and undone), add

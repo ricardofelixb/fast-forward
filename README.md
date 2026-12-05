@@ -54,6 +54,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | J / Down, K / Up | Select and arm the next or previous track |
 | A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
 | N, T | Start a rename or tempo command |
+| B | Choose an instrument for the armed track |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
@@ -95,6 +96,13 @@ or Esc to cancel. Use the prompt or shell to add or remove blocks and cables.
 In the `:` prompt, type the same command you would after `ff`, such as `note add t1 C4 0 1 --vel 90`.
 Use Up and Down for history. Multi-line results appear in an overlay; Esc closes it. `-p`, `serve`,
 and `batch` are not available at the prompt.
+
+### Choose an instrument
+
+Press B from any panel to browse patches for the armed track. The picker starts on the current patch (`*`)
+and lists factory patches before project patches. Move the highlight with Up / K or Down / J, or jump to
+the first or last patch with Home or End. Press Enter or click a row to assign it. Esc or B closes the
+picker without changing the patch. Ctrl+Z undoes a choice.
 
 ## Edit a live project
 
