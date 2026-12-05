@@ -59,6 +59,11 @@ impl Project {
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
     }
+
+    /// Numeric suffix that the next successful note addition will receive.
+    pub fn next_note_number(&self) -> u64 {
+        self.next_id.note
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

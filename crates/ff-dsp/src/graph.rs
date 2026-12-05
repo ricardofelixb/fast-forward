@@ -245,6 +245,12 @@ impl CompiledPatch {
         }
     }
 
+    pub(crate) fn adopt(&mut self, id: impl Fn(u64) -> Option<u64>) {
+        for voice in &mut self.voices {
+            voice.adopt(&id);
+        }
+    }
+
     pub(crate) fn notes(&mut self, notes: &[Note], frame: usize, end: impl Fn(f64) -> usize) {
         for voice in &mut self.voices {
             voice.update_note(notes, frame, self.release, &end);

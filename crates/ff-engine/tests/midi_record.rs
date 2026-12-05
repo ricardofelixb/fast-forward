@@ -52,13 +52,9 @@ impl Take {
             let block = frames.min(256);
             self.engine.process(&mut out[..block * 2]);
             audible |= out[..block * 2].iter().any(|sample| sample.abs() > 1e-6);
-            if self
-                .input
+            self.input
                 .commit_recording(&mut self.document)
-                .expect("take commits")
-            {
-                self.input.update(self.document.project());
-            }
+                .expect("take commits");
             frames -= block;
         }
         audible
@@ -171,9 +167,52 @@ fn next_pass_downbeat_sounds_before_the_session_can_publish() {
     let allocations = allocation_counter::measure(|| take.engine.process(&mut out));
     assert_eq!(allocations.count_total, 0);
     assert_eq!(allocations.count_current, 0);
+    assert!(out[..256].iter().all(|sample| sample.abs() <= 1e-6));
     assert!(out[256..].iter().any(|sample| sample.abs() > 1e-6));
     assert!(take.input.commit_recording(&mut take.document).unwrap());
     assert_eq!(take.notes().len(), 1);
+}
+
+#[test]
+fn publishing_the_pass_does_not_cut_or_double_play_previews() {
+    fn after_wrap() -> Take {
+        let mut take = Take::new(true);
+        assert!(take.input.record());
+        take.midi.handle(&[0x90, 60, 90]);
+        take.frames(12_032);
+        take.midi.handle(&[0x80, 60, 0]);
+        take.midi.handle(&[0x90, 67, 90]);
+        take.frames(512);
+        take.midi.handle(&[0x80, 67, 0]);
+        take.frames(83_328);
+        take.engine.process(&mut [0.0; 512]);
+        take
+    }
+
+    let (mut published, mut delayed) = (after_wrap(), after_wrap());
+    assert!(
+        published
+            .input
+            .commit_recording(&mut published.document)
+            .unwrap()
+    );
+    assert_eq!(published.notes().len(), 2);
+    assert_eq!(delayed.notes(), []);
+    // The downbeat is still held when the schedule arrives. A second, later
+    // onset must play once whether or not the session published in time.
+    let (mut actual, mut reference) = ([0.0_f32; 512], [0.0_f32; 512]);
+    let mut later_onset = false;
+    for block in 0..56 {
+        let allocations = allocation_counter::measure(|| published.engine.process(&mut actual));
+        assert_eq!(allocations.count_total, 0);
+        assert_eq!(allocations.count_current, 0);
+        delayed.engine.process(&mut reference);
+        assert_eq!(actual.map(f32::to_bits), reference.map(f32::to_bits));
+        if block >= 46 {
+            later_onset |= actual.iter().any(|sample| sample.abs() > 1e-6);
+        }
+    }
+    assert!(later_onset);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use std::{
     collections::VecDeque,
     mem,
+    ops::Range,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -19,7 +20,7 @@ pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
     midi::{MidiRouter, Source},
-    recorder::{Capture, Recorder, Take},
+    recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
 };
 
@@ -29,11 +30,18 @@ enum Message {
     Reset(Box<State>),
     Tempo(f64),
     Loop(Loop),
-    Edit(LiveChange),
+    Edit(LiveChange, Option<Commit>),
+    DiscardPreview(Range<u64>),
     Midi(Box<Source>),
     Arm(Option<Arc<str>>),
     Record(bool, u64),
     Click(bool),
+}
+
+#[derive(Debug)]
+struct Commit {
+    serials: Range<u64>,
+    first_id: u64,
 }
 
 #[derive(Debug)]
@@ -71,6 +79,7 @@ pub struct LiveEngine {
     applied: u64,
     midi: Option<Box<Source>>,
     held: [usize; 128],
+    dropped: Arc<AtomicU64>,
     capture: Capture,
     click: Click,
 }
@@ -98,7 +107,8 @@ impl LiveEngine {
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
-        let (capture, recordings) = RingBuffer::new(4096);
+        let (capture, recorder) = recorder::channel();
+        let dropped = Arc::default();
         (
             Self {
                 receive,
@@ -108,7 +118,8 @@ impl LiveEngine {
                 applied: 0,
                 midi: None,
                 held: [0; 128],
-                capture: Capture::new(capture),
+                dropped: Arc::clone(&dropped),
+                capture,
                 click: Click::new(rate),
             },
             EngineInput {
@@ -120,8 +131,8 @@ impl LiveEngine {
                 playhead,
                 project: project.clone(),
                 armed: first_track(project),
-                dropped: Arc::default(),
-                recorder: Recorder::new(recordings),
+                dropped,
+                recorder,
                 recording: false,
                 click: false,
             },
@@ -130,6 +141,24 @@ impl LiveEngine {
 
     /// Fills interleaved stereo audio without allocating, freeing, locking or doing IO.
     pub fn process(&mut self, out: &mut [f32]) {
+        self.read_controls();
+        let (stereo, remainder) = out.as_chunks_mut::<2>();
+        self.wrap();
+        self.read_midi(stereo.len());
+        for frame in stereo {
+            if self.state.transport.playing {
+                self.schedule();
+            }
+            self.state.mixer.process(frame);
+            self.click.mix(&self.state.transport, frame);
+            self.state.transport.advance();
+            self.wrap();
+        }
+        remainder.fill(0.0);
+        self.playhead.publish(&self.state.transport, self.applied);
+    }
+
+    fn read_controls(&mut self) {
         while !self.retire.is_full() {
             let Some(patch) = self.state.mixer.retired_patch() else {
                 break;
@@ -138,7 +167,7 @@ impl LiveEngine {
         }
         for _ in 0..self.receive.slots() {
             if self.retire.is_full()
-                || matches!(self.receive.peek(), Ok(Message::Edit(change)) if !self.state.mixer.ready(change))
+                || matches!(self.receive.peek(), Ok(Message::Edit(change, _)) if !self.state.mixer.ready(change))
             {
                 break;
             }
@@ -178,6 +207,7 @@ impl LiveEngine {
                 Message::Reset(mut state) => {
                     self.clear_keys();
                     mem::swap(&mut self.state, &mut *state);
+                    self.capture.discard_previews();
                     self.click.silence();
                     self.click.sync(&self.state.transport);
                     self.retire(Returned::Project { _state: state });
@@ -200,31 +230,53 @@ impl LiveEngine {
                     self.state.mixer.retime_live(|beat| clock.frame_at(beat));
                 }
                 Message::Loop(region) => self.state.transport.set_loop(region),
-                Message::Edit(change) => {
-                    let clock = self.state.transport.clock;
-                    if let Some(retired) =
-                        self.state.mixer.change(change, |beat| clock.frame_at(beat))
-                    {
-                        self.retire(Returned::Edit { _state: retired });
-                    }
-                }
+                Message::Edit(change, commit) => self.apply_edit(change, commit),
+                Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
-        let (stereo, remainder) = out.as_chunks_mut::<2>();
-        self.wrap();
-        self.read_midi(stereo.len());
-        for frame in stereo {
-            if self.state.transport.playing {
-                let clock = self.state.transport.clock;
-                self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
-            }
-            self.state.mixer.process(frame);
-            self.click.mix(&self.state.transport, frame);
-            self.state.transport.advance();
-            self.wrap();
+    }
+
+    fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
+        if let Some(commit) = commit {
+            // Replace the preview and the schedule in the same callback step.
+            // An onset already played is behind both cursors; a sounding voice
+            // acquires its project ID without starting a second voice.
+            let track = change.notes_track().expect("recording only changes notes");
+            self.state.mixer.adopt_previews(track, |serial| {
+                commit
+                    .serials
+                    .contains(&serial)
+                    .then(|| commit.first_id + (serial - commit.serials.start))
+            });
+            self.acknowledge(&commit.serials);
         }
-        remainder.fill(0.0);
-        self.playhead.publish(&self.state.transport, self.applied);
+        let clock = self.state.transport.clock;
+        if let Some(retired) = self.state.mixer.change(change, |beat| clock.frame_at(beat)) {
+            self.retire(Returned::Edit { _state: retired });
+        }
+    }
+
+    fn acknowledge(&mut self, serials: &Range<u64>) {
+        self.capture.acknowledge(
+            serials,
+            self.state.transport.clock,
+            self.state.transport.frame,
+        );
+    }
+
+    fn schedule(&mut self) {
+        let clock = self.state.transport.clock;
+        self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
+        while let Some(preview) = self.capture.due(clock, self.state.transport.frame) {
+            self.state.mixer.preview_note(
+                |track| track_number(track) == preview.track,
+                preview.note.pitch,
+                preview.note.velocity,
+                preview.serial,
+                preview.note.end(),
+                |beat| clock.frame_at(beat),
+            );
+        }
     }
 
     fn clear_keys(&mut self) {
@@ -246,7 +298,9 @@ impl LiveEngine {
             let disconnected = source.drain(&mut self.held, |note| {
                 if let Some(track) = armed {
                     mixer.keyboard(track, note.pitch, note.velocity);
-                    capture.note(note, beat);
+                    if !capture.note(note, beat) {
+                        self.dropped.fetch_add(1, Relaxed);
+                    }
                 }
             });
             if disconnected && !self.retire.is_full() {
@@ -270,11 +324,12 @@ impl LiveEngine {
     fn reposition(&mut self) {
         let clock = self.state.transport.clock;
         self.state.mixer.position_live(|beat| clock.frame_at(beat));
+        self.capture.position(clock, self.state.transport.frame);
     }
 
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
-            self.capture.wrap(end);
+            self.capture.wrap(end, self.state.armed.as_deref());
             self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
             self.reposition();
@@ -343,7 +398,26 @@ impl EngineInput {
     /// # Errors
     /// Returns a document error if a recorded batch cannot be applied.
     pub fn commit_recording(&mut self, document: &mut Document) -> Result<bool, CommandError> {
-        self.recorder.commit(document)
+        let mut edited = false;
+        while let Some(mut pass) = self.recorder.next_pass() {
+            let first_id = document.project().next_note_number();
+            if let Err(error) = pass.commit(document) {
+                self.push(Message::DiscardPreview(pass.serials));
+                return Err(error);
+            }
+            self.update_with_commit(
+                document.project(),
+                Some((
+                    &pass.track,
+                    Commit {
+                        serials: pass.serials,
+                        first_id,
+                    },
+                )),
+            );
+            edited = true;
+        }
+        Ok(edited)
     }
 
     pub(crate) fn wait_for_transport(&mut self) -> bool {
@@ -367,6 +441,10 @@ impl EngineInput {
 
     /// Queues changes since the previous project snapshot.
     pub fn update(&mut self, project: &Project) {
+        self.update_with_commit(project, None);
+    }
+
+    fn update_with_commit(&mut self, project: &Project, mut committed: Option<(&str, Commit)>) {
         if self
             .armed()
             .is_some_and(|id| !project.tracks().iter().any(|track| track.id() == id))
@@ -380,7 +458,11 @@ impl EngineInput {
             self.push(Message::Loop(project.loop_region().into()));
         }
         for change in live_changes(&self.project, project, self.rate) {
-            self.push(Message::Edit(change));
+            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(*track));
+            self.push(Message::Edit(change, commit.map(|(_, commit)| commit)));
+        }
+        if let Some((_, commit)) = committed {
+            self.push(Message::DiscardPreview(commit.serials));
         }
         self.project = project.clone();
         if self.armed.is_none() {

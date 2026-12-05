@@ -51,6 +51,16 @@ pub struct Retired {
     _data: Change,
 }
 
+impl LiveChange {
+    /// ID of the track whose note schedule this edit replaces, if any.
+    pub fn notes_track(&self) -> Option<&str> {
+        match &self.0 {
+            Change::Notes(_, track) => Some(track.id()),
+            _ => None,
+        }
+    }
+}
+
 impl Mixer {
     /// Prepares the mixer for an externally clocked live transport.
     pub fn live(project: &Project, rate: u32) -> Self {
@@ -66,7 +76,7 @@ impl Mixer {
         self.release_keyboard(track, Some(pitch));
         let frame = self.frame;
         if velocity > 0
-            && let Some(track) = self.live_track(track)
+            && let Some(track) = self.live_track(|id| id == track)
         {
             track
                 .patch
@@ -77,7 +87,7 @@ impl Mixer {
     /// Releases keyboard voices, including those in a fading patch.
     pub fn release_keyboard(&mut self, track: &str, pitch: Option<u8>) {
         let frame = self.frame;
-        if let Some(track) = self.live_track(track) {
+        if let Some(track) = self.live_track(|id| id == track) {
             track.patch.release_keyboard(pitch, frame);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
                 fade.patch.release_keyboard(pitch, frame);
@@ -85,7 +95,37 @@ impl Mixer {
         }
     }
 
-    fn live_track(&mut self, id: &str) -> Option<&mut TrackMixer> {
+    /// Plays a captured note before its project ID is known.
+    pub fn preview_note(
+        &mut self,
+        track_matches: impl Fn(&str) -> bool,
+        pitch: u8,
+        velocity: u8,
+        serial: u64,
+        end_beat: f64,
+        frame_at: impl Fn(f64) -> f64,
+    ) {
+        let frame = self.frame;
+        if let Some(track) = self.live_track(track_matches) {
+            let end = frame_index(frame_at(end_beat)).max(frame.saturating_add(1));
+            track.patch.trigger(
+                NoteOn::preview(pitch, velocity, serial, frame, end, end_beat),
+                frame,
+            );
+        }
+    }
+
+    /// Gives sounding previews their project IDs without restarting their voices.
+    pub fn adopt_previews(&mut self, track: &str, id: impl Fn(u64) -> Option<u64>) {
+        if let Some(track) = self.live_track(|candidate| candidate == track) {
+            track.patch.adopt(&id);
+            if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
+                fade.patch.adopt(id);
+            }
+        }
+    }
+
+    fn live_track(&mut self, matches: impl Fn(&str) -> bool) -> Option<&mut TrackMixer> {
         self.tracks
             .iter_mut()
             .flatten()
@@ -93,7 +133,7 @@ impl Mixer {
                 track
                     .live
                     .as_ref()
-                    .is_some_and(|live| live.notes.id() == id)
+                    .is_some_and(|live| matches(live.notes.id()))
             })
             .map(Box::as_mut)
     }

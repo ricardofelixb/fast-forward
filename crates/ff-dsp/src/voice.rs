@@ -22,6 +22,7 @@ pub(crate) struct NoteOn {
     velocity: f32,
     seed: u32,
     id: u64,
+    preview: Option<u64>,
     pub(crate) end_beat: Option<f64>,
 }
 
@@ -45,6 +46,7 @@ impl NoteOn {
             velocity: f32::from(note.vel()) / 127.0,
             seed,
             id: note_id(note),
+            preview: None,
             end_beat: None,
         }
     }
@@ -57,7 +59,24 @@ impl NoteOn {
             velocity: f32::from(velocity) / 127.0,
             seed: u32::from(midi),
             id: 0,
+            preview: None,
             end_beat: None,
+        }
+    }
+
+    pub(crate) fn preview(
+        midi: u8,
+        velocity: u8,
+        serial: u64,
+        start: usize,
+        end: usize,
+        end_beat: f64,
+    ) -> Self {
+        Self {
+            end,
+            preview: Some(serial),
+            end_beat: Some(end_beat),
+            ..Self::keyboard(midi, velocity, start)
         }
     }
 }
@@ -121,7 +140,10 @@ impl Voice {
         let Some(active) = &mut self.active else {
             return;
         };
-        if active.note.end_beat.is_none() || frame > active.note.end {
+        if active.note.preview.is_some()
+            || active.note.end_beat.is_none()
+            || frame > active.note.end
+        {
             return;
         }
         if let Some(note) = notes.iter().find(|note| note_id(note) == active.note.id)
@@ -131,6 +153,15 @@ impl Voice {
             self.retime(frame, release, frame_at);
         } else {
             self.release(frame, release);
+        }
+    }
+
+    pub(crate) fn adopt(&mut self, id: impl FnOnce(u64) -> Option<u64>) {
+        if let Some(active) = &mut self.active
+            && let Some(note) = active.note.preview.and_then(id)
+        {
+            active.note.id = note;
+            active.note.preview = None;
         }
     }
 

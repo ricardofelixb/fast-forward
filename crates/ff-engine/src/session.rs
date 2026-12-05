@@ -136,7 +136,6 @@ impl Session {
                         session.capture_error = Some(error.into());
                     }
                     if revision != session.document.revision() {
-                        session.engine.update(session.document.project());
                         session.publish(&published, &callbacks);
                     }
                     let poll = if session.engine.recording() { 1 } else { 10 };
