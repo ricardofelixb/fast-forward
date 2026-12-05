@@ -1,0 +1,305 @@
+//! Timeline navigation against a real, device-free session.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/roll.rs"]
+#[expect(
+    dead_code,
+    reason = "these tests use the window fixture, not the piano roll's notes"
+)]
+mod roll;
+
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, Vec2,
+    pos2, vec2,
+};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_ui::{App, Palette};
+use roll::{execute, frame, session};
+
+type Window = Harness<'static, Option<App>>;
+
+fn press(ui: &mut Window, key: Key) {
+    ui.key_press(key);
+    ui.step();
+}
+
+fn outlines(ui: &Window, color: Color32) -> impl Iterator<Item = Rect> + '_ {
+    ui.output()
+        .shapes
+        .iter()
+        .filter_map(move |clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Color32::TRANSPARENT && rect.stroke.color == color =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+}
+
+fn cursor(ui: &Window) -> Rect {
+    let foreground = Palette::default().visuals().text_color();
+    outlines(ui, foreground).next().expect("bar cursor outline")
+}
+
+fn focused_pane(ui: &Window) -> Rect {
+    outlines(ui, Palette::default().accent())
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("focused pane outline")
+}
+
+#[test]
+fn timeline_arrows_move_whole_bars_and_p_seeks_without_an_edit() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::ArrowRight);
+    press(&mut ui, Key::Tab);
+    ui.get_by_label("bar 1");
+    ui.key_press(Key::ArrowRight);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::P);
+    ui.get_by_label("bar 3");
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+    for _ in 0..3 {
+        press(&mut ui, Key::ArrowLeft);
+    }
+    ui.get_by_label("bar 1");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn the_chosen_clip_covers_repeats_and_follows_the_armed_track_and_live_edits() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "8", "4"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    let outline_count = |ui: &Window| outlines(ui, Palette::default().accent()).count();
+    let empty = outline_count(&ui);
+    ui.key_press(Key::ArrowRight);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 3  c1 ×2");
+    assert_eq!(outline_count(&ui), empty + 1);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 4  c1 ×2");
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("bar 5");
+    assert_eq!(outline_count(&ui), empty);
+
+    press(&mut ui, Key::ArrowLeft);
+    press(&mut ui, Key::ArrowDown);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 4");
+    let row = ui.get_by_label_contains("t2 ").rect();
+    assert!(row.y_range().contains(cursor(&ui).center().y));
+    press(&mut ui, Key::ArrowUp);
+    ui.get_by_label("bar 4  c1 ×2");
+    assert_eq!(handle.status().undo_depth, base);
+
+    execute(&handle.clone(), "clip remove", &["c1"]);
+    ui.step();
+    ui.get_by_label("bar 4");
+    assert_eq!(outline_count(&ui), empty);
+}
+
+#[test]
+fn zoom_anchors_the_cursor_and_long_navigation_keeps_it_visible() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    for _ in 0..8 {
+        ui.key_press(Key::ArrowRight);
+    }
+    ui.step();
+    let before = cursor(&ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Equals);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Equals);
+    ui.step();
+    let zoomed = cursor(&ui);
+    assert!((zoomed.left() - before.left()).abs() < 0.01);
+    assert!((zoomed.width() - before.width() * 4.0).abs() < 0.01);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
+    ui.step();
+    assert!((cursor(&ui).width() - before.width() * 2.0).abs() < 0.01);
+
+    for _ in 0..200 {
+        ui.key_press(Key::ArrowRight);
+    }
+    ui.step();
+    ui.get_by_label("bar 209");
+    assert!(focused_pane(&ui).expand(0.5).contains_rect(cursor(&ui)));
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+fn click(ui: &mut Window, point: Pos2) {
+    ui.hover_at(point);
+    ui.drag_at(point);
+    ui.step();
+    ui.drop_at(point);
+    ui.run_steps(2);
+}
+
+fn wheel(ui: &mut Window, point: Pos2, unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) {
+    ui.hover_at(point);
+    ui.event(Event::MouseWheel {
+        unit,
+        delta,
+        modifiers,
+        source: MouseWheelSource::Unknown,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.run_steps(2);
+}
+
+#[test]
+fn lane_click_points_and_arms_while_ruler_click_only_seeks() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let start = cursor(&ui);
+    let lane = ui.get_by_label_contains("t2 ").rect();
+    let ruler_y = ui.get_by_label("bar 1").rect().center().y;
+    click(
+        &mut ui,
+        pos2(start.center().x + 2.0 * start.width(), lane.center().y),
+    );
+    let timeline = focused_pane(&ui);
+    assert!((timeline.left() - start.left()).abs() < 1.0);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 3");
+    assert!(lane.y_range().contains(cursor(&ui).center().y));
+    assert!(handle.status().transport.position.abs() < f64::EPSILON);
+
+    click(
+        &mut ui,
+        pos2(start.center().x + 4.0 * start.width(), ruler_y),
+    );
+    assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 3");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+fn point_at_bar_four(ui: &mut Window) -> Pos2 {
+    let start = cursor(ui);
+    let point = pos2(start.center().x + 3.0 * start.width(), start.center().y);
+    click(ui, point);
+    ui.get_by_label("bar 4");
+    point
+}
+
+#[test]
+fn wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
+    let handle = session();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let pointer = point_at_bar_four(&mut ui);
+    let before = cursor(&ui);
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -4.0),
+        Modifiers::CTRL,
+    );
+    let zoomed = cursor(&ui);
+    assert!(zoomed.width() > before.width());
+    assert!((zoomed.center().x - before.center().x).abs() < 0.01);
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -1.0),
+        Modifiers::NONE,
+    );
+    let scrolled = cursor(&ui);
+    assert!(scrolled.left() < zoomed.left());
+    assert!((scrolled.width() - zoomed.width()).abs() < 0.01);
+    ui.get_by_label("bar 4");
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
+    let zoom = |delta| {
+        let mut ui = frame(&session());
+        let pointer = point_at_bar_four(&mut ui);
+        let before = cursor(&ui).width();
+        wheel(
+            &mut ui,
+            pointer,
+            MouseWheelUnit::Point,
+            delta,
+            Modifiers::CTRL,
+        );
+        cursor(&ui).width() - before
+    };
+    let vertical = zoom(vec2(0.0, -40.0));
+    assert!(vertical > 0.0);
+    assert!((zoom(vec2(0.5, -40.0)) - vertical).abs() < 0.01);
+}
+
+#[test]
+fn wheel_scrolls_by_the_dominant_axis_despite_jitter() {
+    let mut ui = frame(&session());
+    let pointer = point_at_bar_four(&mut ui);
+    let before = cursor(&ui).left();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Point,
+        vec2(0.5, -40.0),
+        Modifiers::NONE,
+    );
+    assert!((before - cursor(&ui).left() - 40.0).abs() < 0.01);
+
+    let before = cursor(&ui).left();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Point,
+        vec2(-20.0, 0.5),
+        Modifiers::NONE,
+    );
+    assert!((before - cursor(&ui).left() - 20.0).abs() < 0.01);
+}
+
+#[test]
+fn prompt_and_quit_question_block_timeline_input() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::ArrowRight);
+    let before = cursor(&ui);
+    let lane = ui.get_by_label_contains("t2 ").rect();
+    let point = pos2(before.center().x + before.width(), lane.center().y);
+    for modal in [Key::Colon, Key::Q] {
+        press(&mut ui, modal);
+        ui.get_by_label(if modal == Key::Colon {
+            ":"
+        } else {
+            "unsaved changes: s save, d discard, Esc cancel"
+        });
+        press(&mut ui, Key::ArrowRight);
+        click(&mut ui, point);
+        wheel(
+            &mut ui,
+            point,
+            MouseWheelUnit::Line,
+            vec2(0.0, -4.0),
+            Modifiers::CTRL,
+        );
+        ui.get_by_label("bar 2");
+        assert_eq!(cursor(&ui), before);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        press(&mut ui, Key::Escape);
+    }
+    assert_eq!(handle.status().undo_depth, base);
+}

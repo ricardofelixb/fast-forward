@@ -1,9 +1,9 @@
 use egui::{
-    Align, Align2, Color32, Context, Frame, Grid, Label, Layout, Margin, RichText, Separator, Ui,
-    Window, vec2,
+    Align, Align2, Color32, Context, Frame, Grid, Label, Layout, Margin, RichText, Separator,
+    TextStyle, Ui, Window, vec2,
 };
 
-use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TRACK_KEYS};
+use super::{HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_HELP, TRACK_KEYS};
 
 const ROLL_KEYS: &[HelpRow] = &[
     ("Arrows", "Move cell cursor"),
@@ -59,7 +59,7 @@ impl Section {
         Grid::new(self.title)
             .min_col_width(0.0)
             .min_row_height(0.0)
-            .spacing(vec2(CELL_GAP, 2.0))
+            .spacing(vec2(CELL_GAP, 1.0))
             .show(ui, |ui| {
                 for &(key, desc) in &self.rows {
                     cell(ui, key_width, RichText::new(key).color(accent));
@@ -71,7 +71,7 @@ impl Section {
 }
 
 pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
-    let [general, tracks, roll, patch, picker] = [
+    let [general, tracks, timeline, roll, patch, picker] = [
         Section::new(
             "General / transport",
             KEYS.iter()
@@ -80,6 +80,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
             char_width,
         ),
         Section::new("Tracks", TRACK_KEYS.iter().map(|b| b.2), char_width),
+        Section::new("Timeline", TIMELINE_HELP.iter().copied(), char_width),
         Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
         Section::new(
             "Patch panel",
@@ -95,7 +96,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
             char_width,
         ),
     ];
-    let left = general.width.max(tracks.width);
+    let left = general.width.max(tracks.width).max(timeline.width);
     let right = roll.width.max(patch.width).max(picker.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
@@ -122,11 +123,16 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         .min_width(width)
         .max_width(width)
         .show(ctx, |ui| {
+            // Help rows are text, so they do not need the height of a button.
+            let text_height = ui.text_style_height(&TextStyle::Body);
+            let spacing = ui.spacing_mut();
+            spacing.interact_size.y = text_height;
+            spacing.item_spacing.y = 0.0;
             if side_by_side {
                 let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
-                    draw_column(ui, left, [&general, &tracks], accent);
+                    draw_column(ui, left, [&general, &tracks, &timeline], accent);
                     draw_column(ui, right, [&roll, &patch, &picker], accent);
                 });
             } else {
@@ -134,7 +140,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 draw_column(
                     ui,
                     width,
-                    [&general, &tracks, &roll, &patch, &picker],
+                    [&general, &tracks, &timeline, &roll, &patch, &picker],
                     accent,
                 );
             }
@@ -146,7 +152,7 @@ fn draw_column<const N: usize>(ui: &mut Ui, width: f32, sections: [&Section; N],
         ui.set_width(width);
         for (index, section) in sections.into_iter().enumerate() {
             if index > 0 {
-                ui.add_space(10.0);
+                ui.add_space(6.0);
             }
             section.show(ui, accent);
         }

@@ -1,13 +1,69 @@
 //! The track arrangement on a shared beat grid.
 
+mod input;
 mod paint;
 pub mod view;
 
-pub(crate) use paint::draw;
+pub(crate) use input::pressed;
 
 use egui::{Rect, pos2, vec2};
+use ff_core::{Clip, Track};
+use view::{View, clip_at};
 
 pub(crate) const LANES: usize = 8;
+
+#[derive(Debug)]
+pub(crate) struct Timeline {
+    bar: u64,
+    view: View,
+    width: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Selection<'a> {
+    pub(crate) lane: usize,
+    pub(crate) clip: Option<&'a Clip>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Self {
+            bar: 1,
+            view: View::new(1.0),
+            width: 0.0,
+        }
+    }
+}
+
+impl Timeline {
+    pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32) {
+        self.view.set_cell_width(cell_width);
+        self.width = pane.width();
+    }
+
+    pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {
+        Selection {
+            lane,
+            clip: clip_at(track, View::beat_of_bar(self.bar)),
+        }
+    }
+
+    pub(crate) fn header(&self, chosen: Option<&Clip>) -> String {
+        let bar = self.bar;
+        match chosen {
+            Some(clip) => format!("bar {bar}  {}", clip_label(clip)),
+            None => format!("bar {bar}"),
+        }
+    }
+}
+
+fn clip_label(clip: &Clip) -> String {
+    if clip.loops() > 1 {
+        format!("{} ×{}", clip.id(), clip.loops())
+    } else {
+        clip.id().to_owned()
+    }
+}
 
 pub(crate) fn row(pane: Rect, height: f32, index: usize) -> Rect {
     Rect::from_min_size(

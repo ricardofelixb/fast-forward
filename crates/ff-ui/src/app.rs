@@ -3,7 +3,7 @@ use std::{env, path::Path, sync::mpsc};
 use anyhow::Result;
 use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Theme, Ui, ViewportBuilder, ViewportCommand,
+    Sense, Theme, Ui, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project};
 use ff_engine::{Request, SessionHandle, Status};
@@ -16,7 +16,8 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
-    timeline, track_list, transport_bar,
+    timeline::{self, Timeline},
+    track_list, transport_bar,
 };
 
 /// Services supplied by the application hosting the window.
@@ -72,6 +73,7 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
+    timeline: Timeline,
     first_track: usize,
     focus: Focus,
     patch_panel: PatchPanel,
@@ -97,6 +99,7 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
+            timeline: Timeline::default(),
             first_track: 0,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
@@ -277,14 +280,9 @@ impl App {
         }
         self.arrangement(ui, project, status, selected, track_width, char_width);
         let mut roll_focused = self.focus == Focus::Roll;
+        let enabled = self.pane_input_enabled();
         let edit = egui::CentralPanel::default()
             .show(ui, |ui| {
-                let enabled = !(self.prompt.active
-                    || self.confirm_quit
-                    || self.overlay.is_some()
-                    || self.help
-                    || self.patch_panel.pending.is_some()
-                    || self.patch_picker.is_some());
                 self.roll
                     .show(ui, track, status, &self.palette, enabled, &mut roll_focused)
             })
@@ -296,6 +294,15 @@ impl App {
             self.apply_roll(track.map(|track| track.id()), edit);
             ui.ctx().request_repaint();
         }
+    }
+
+    fn pane_input_enabled(&self) -> bool {
+        !(self.prompt.active
+            || self.confirm_quit
+            || self.overlay.is_some()
+            || self.help
+            || self.patch_panel.pending.is_some()
+            || self.patch_picker.is_some())
     }
 
     fn arrangement(
@@ -327,23 +334,44 @@ impl App {
                 let (list, lanes) = ui
                     .max_rect()
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                timeline::draw(
+                self.timeline.layout(lanes, char_width);
+                let selection = selected.map(|index| {
+                    let lane = index - self.first_track;
+                    self.timeline.selection(lane, &tracks[lane])
+                });
+                self.timeline.draw(
                     ui,
                     lanes,
-                    row_height,
                     tracks,
-                    timeline::view::View::new(char_width),
+                    selection,
                     &status.transport,
                     &self.palette,
                 );
-                if let Some(id) =
-                    track_list::draw(ui, list, row_height, tracks, status.armed.as_deref())
-                    && self.patch_panel.pending.is_none()
+                let header = self
+                    .timeline
+                    .header(selection.and_then(|chosen| chosen.clip));
+                if let Some(id) = track_list::draw(
+                    ui,
+                    list,
+                    row_height,
+                    tracks,
+                    status.armed.as_deref(),
+                    &header,
+                ) && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
                     self.focus = Focus::Tracks;
                     self.command("track arm", &[id]);
                     ui.ctx().request_repaint();
+                }
+                if self.pane_input_enabled() && lanes.is_positive() {
+                    let response =
+                        ui.interact(lanes, ui.scope_id().with("timeline"), Sense::click());
+                    let result = self.timeline.pointer(&response, row_height, tracks);
+                    if matches!(result, Ok(Some(Command::TrackArm { .. }))) {
+                        self.focus = Focus::Timeline;
+                    }
+                    self.apply_timeline(result);
                 }
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
@@ -444,19 +472,7 @@ impl App {
             .iter()
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
-        if self.focus == Focus::Roll {
-            while let Some(key) = piano_roll::pressed(ctx) {
-                let fresh = self.handle.snapshot();
-                if let Some(track) = fresh
-                    .tracks()
-                    .iter()
-                    .find(|t| Some(t.id()) == status.armed.as_deref())
-                {
-                    let edit = self.roll.key(key, track);
-                    self.apply_roll(Some(track.id()), edit);
-                }
-            }
-        }
+        self.cursor_keys(ctx, status.armed.as_deref());
         match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
@@ -506,6 +522,27 @@ impl App {
             }
             Some(Action::Quit) => self.quit(false),
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
+        match self.focus {
+            Focus::Timeline => {
+                while let Some(shortcut) = timeline::pressed(ctx) {
+                    let result = self.timeline.key(shortcut);
+                    self.apply_timeline(result);
+                }
+            }
+            Focus::Roll => {
+                while let Some(key) = piano_roll::pressed(ctx) {
+                    let fresh = self.handle.snapshot();
+                    if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
+                        let edit = self.roll.key(key, track);
+                        self.apply_roll(Some(track.id()), edit);
+                    }
+                }
+            }
+            Focus::Tracks | Focus::Patch => {}
         }
     }
 
@@ -621,6 +658,16 @@ impl App {
     fn fail(&mut self, message: String) {
         self.message = message;
         self.error = true;
+    }
+
+    fn apply_timeline(&mut self, result: Result<Option<Command>, ff_core::ValueError>) {
+        match result {
+            Ok(Some(command)) => {
+                self.execute(command.into());
+            }
+            Ok(None) => {}
+            Err(error) => self.fail(error.to_string()),
+        }
     }
 
     fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {

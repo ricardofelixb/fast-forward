@@ -1,7 +1,37 @@
 //! Beat geometry shared by the ruler and clip lanes.
 
-use egui::{Rect, pos2};
-use ff_core::{Clip, Ticks};
+use std::sync::Arc;
+
+use egui::{Pos2, Rect, pos2};
+use ff_core::{Clip, Ticks, Track};
+
+/// The part of the full clip span under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipPart {
+    /// Inside the span, away from the end.
+    Body,
+    /// Within half a cell of the end of the last pass.
+    RightEdge,
+}
+
+/// What the pointer is over in the arrangement.
+#[derive(Clone, Copy, Debug)]
+pub enum Hit<'a> {
+    /// The time ruler above the tracks.
+    Ruler {
+        /// One-based bar number.
+        bar: u64,
+    },
+    /// A visible track lane.
+    Lane {
+        /// Zero-based index in the visible track slice.
+        index: usize,
+        /// Song beat at the pointer.
+        beat: f64,
+        /// Clip occupying this beat and the part under the pointer, if any.
+        clip: Option<(&'a Clip, ClipPart)>,
+    },
+}
 
 /// Horizontal scale and scroll of the arrangement.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +51,10 @@ impl View {
             cells_per_beat: 1.0,
             first_beat: 0.0,
         }
+    }
+
+    pub(super) const fn set_cell_width(&mut self, cell_width: f32) {
+        self.cell_width = cell_width;
     }
 
     fn points_per_beat(self) -> f64 {
@@ -51,6 +85,68 @@ impl View {
         ((beat / Ticks::BAR.beats()) as u64).saturating_add(1)
     }
 
+    /// Return the start beat of a one-based bar.
+    pub fn beat_of_bar(bar: u64) -> f64 {
+        bar.saturating_sub(1) as f64 * Ticks::BAR.beats()
+    }
+
+    /// Zoom around a local x coordinate, without scrolling before the song start.
+    pub fn zoom(&mut self, x: f32, factor: f64) {
+        let anchor = self.beat_at(x);
+        self.cells_per_beat = (self.cells_per_beat * factor).clamp(0.25, 8.0);
+        self.first_beat = (anchor - f64::from(x) / self.points_per_beat()).max(0.0);
+    }
+
+    pub(super) fn scroll(&mut self, points: f64) {
+        self.first_beat = (self.first_beat + points / self.points_per_beat()).max(0.0);
+    }
+
+    /// Scroll just enough to reveal a bar, favoring its start if it cannot fit.
+    pub fn show_bar(&mut self, bar: u64, width: f32) {
+        let start = Self::beat_of_bar(bar);
+        let end = start + Ticks::BAR.beats();
+        let visible = f64::from(width) / self.points_per_beat();
+        self.first_beat = self
+            .first_beat
+            .clamp((end - visible).clamp(0.0, start), start);
+    }
+
+    /// Hit test the ruler and visible tracks in pane coordinates.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "pane containment bounds the nonnegative row coordinate"
+    )]
+    pub fn hit_test(
+        self,
+        pane: Rect,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+        point: Pos2,
+    ) -> Option<Hit<'_>> {
+        if !pane.is_positive() || !pane.contains(point) {
+            return None;
+        }
+        let x = point.x - pane.left();
+        let beat = self.beat_at(x);
+        let row = ((point.y - pane.top()) / row_height) as usize;
+        let Some(index) = row.checked_sub(1) else {
+            return Some(Hit::Ruler {
+                bar: Self::bar_of(beat),
+            });
+        };
+        let track = tracks.get(index)?;
+        let clip = clip_at(track, beat).map(|clip| {
+            let part = if self.x_of(clip.end().beats()) - x <= self.cell_width / 2.0 {
+                ClipPart::RightEdge
+            } else {
+                ClipPart::Body
+            };
+            (clip, part)
+        });
+        Some(Hit::Lane { index, beat, clip })
+    }
+
     /// Yield the visible part of each pass in the given lane and mark the first pass.
     pub fn clip_rects(self, clip: &Clip, lane: Rect) -> impl Iterator<Item = (Rect, bool)> {
         let start = clip.start().beats();
@@ -70,4 +166,10 @@ impl View {
             })
             .filter(|(rect, _)| rect.is_positive())
     }
+}
+
+pub(super) fn clip_at(track: &Track, beat: f64) -> Option<&Clip> {
+    let clips = track.clips();
+    let index = clips.partition_point(|clip| clip.end().beats() <= beat);
+    clips.get(index).filter(|clip| clip.start().beats() <= beat)
 }
