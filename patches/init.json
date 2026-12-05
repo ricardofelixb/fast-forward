@@ -4,7 +4,7 @@
     {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
     {"id": "filter1", "kind": "filter", "params": {"cutoff": 20000}},
     {"id": "env1", "kind": "env", "params": {"attack": 0.005, "decay": 0.1, "sustain": 0.7, "release": 0.15, "velocity": 1}},
-    {"id": "amp1", "kind": "amp"}
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.9}}
   ],
   "cables": [
     {"from": "osc1.out", "to": "filter1.in"},
