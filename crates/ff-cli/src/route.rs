@@ -77,10 +77,13 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
             .as_ref()
             .and_then(|(track, pan)| pan.is_none().then_some(track.as_str()));
         headless(file, command, solo_track)?
-    } else {
-        let stream = ipc::connect()?.context(NOT_RUNNING)?;
+    } else if let Some(stream) = ipc::connect()? {
         let reply = ipc::send(stream, &request(command)?)?;
         (reply.result?, reply.soloed)
+    } else if let Command::AudioInfo { file } = command {
+        (query::audio_info(Path::new(&file))?, None)
+    } else {
+        bail!(NOT_RUNNING);
     };
     if let Some((track, pan)) = strip_edit {
         return match pan {
@@ -209,6 +212,7 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     let file = if let Command::Save { file } | Command::Open { file, .. } = command {
         file.as_mut()
     } else if let Command::Render { file, .. }
+    | Command::AudioInfo { file }
     | Command::PatchImport { file, .. }
     | Command::PatchExport { file, .. } = command
     {

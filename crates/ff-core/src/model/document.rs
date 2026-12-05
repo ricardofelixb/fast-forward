@@ -404,6 +404,7 @@ impl Project {
             }
             Command::TrackList
             | Command::Blocks
+            | Command::AudioInfo { .. }
             | Command::PatchList
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }

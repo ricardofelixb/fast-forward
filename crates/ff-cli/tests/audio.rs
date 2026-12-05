@@ -22,7 +22,7 @@ fn info_reads_relative_paths_without_a_project() {
     let command = || {
         let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
         ff.current_dir(dir.path())
-            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("XDG_RUNTIME_DIR", ".")
             .args(["audio", "info", "recordings/tone-stereo.flac"]);
         ff
     };
@@ -49,7 +49,7 @@ fn unsupported_files_return_a_structured_error() {
     fs::write(dir.path().join("kick.aiff"), b"not supported").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir.path())
-        .env("XDG_RUNTIME_DIR", dir.path())
+        .env("XDG_RUNTIME_DIR", ".")
         .args(["audio", "info", "kick.aiff", "--json"])
         .output()
         .unwrap();

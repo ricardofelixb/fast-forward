@@ -1,0 +1,17 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - audio
+    - info
+    - recordings/tone-stereo.flac
+  env:
+    XDG_RUNTIME_DIR: /tmp/.tmpUiPEcX
+---
+success: true
+exit_code: 0
+----- stdout -----
+tone-stereo.flac  FLAC  stereo  44100 Hz  0.50 s
+
+----- stderr -----
