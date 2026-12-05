@@ -31,6 +31,42 @@ fn tempo_changes_leave_the_playhead_in_beats() {
 }
 
 #[test]
+fn tempo_changes_do_not_replay_or_skip_an_onset_at_the_callback_boundary() {
+    for (initial, changed, start, boundary) in
+        [("120", "300", "0", 1), ("120.012", "60", "1", 23_998)]
+    {
+        let commands: [(&str, &[&str]); 3] = [
+            ("tempo set", &[initial]),
+            ("track add", &["lead"]),
+            ("note add", &["t1", "C4", start, "8"]),
+        ];
+        let project = song(&commands);
+        let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+        let (mut control, mut control_input) = LiveEngine::new(&project, SAMPLE_RATE);
+        let mut before = vec![0.0; boundary * 2];
+        input.transport(TransportCommand::Play);
+        control_input.transport(TransportCommand::Play);
+        engine.process(&mut before);
+        control.process(&mut before);
+
+        let edited = song(&[&commands[..], &[("tempo set", &[changed])]].concat());
+        input.update(&edited);
+        let mut actual = [0.0; 1024];
+        let mut expected = [0.0; 1024];
+        engine.process(&mut actual);
+        control.process(&mut expected);
+        assert!(expected.iter().any(|sample| sample.abs() > 0.01));
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "changing {initial} BPM to {changed} BPM altered the attack"
+        );
+    }
+}
+
+#[test]
 fn loop_restarts_the_note_on_the_same_sample_each_time() {
     let project = song(&[
         ("track add", &["lead"]),
