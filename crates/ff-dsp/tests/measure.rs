@@ -1,0 +1,86 @@
+//! Measurements of generated signals with known levels and frequency content.
+
+use std::f64::consts::TAU;
+
+use ff_dsp::{SAMPLE_RATE, measure};
+
+#[expect(clippy::cast_possible_truncation, reason = "rendered samples are f32")]
+fn sine(hz: f64, amplitude: f64, frames: u32) -> Vec<f32> {
+    (0..frames)
+        .flat_map(|frame| {
+            let phase = f64::from(frame) * TAU * hz / f64::from(SAMPLE_RATE);
+            [(amplitude * phase.sin()) as f32; 2]
+        })
+        .collect()
+}
+
+fn near(value: Option<f64>, expected: f64, tolerance: f64) {
+    let value = value.expect("a level was measured");
+    assert!(
+        (value - expected).abs() <= tolerance,
+        "expected {expected} ± {tolerance}, got {value}"
+    );
+}
+
+#[test]
+fn sine_has_known_peak_rms_and_centroid() {
+    let level = measure(&sine(1_000.0, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+    near(Some(level.duration_s), 1.0, 1e-12);
+    near(level.peak_dbfs, -6.02, 0.05);
+    near(level.rms_dbfs, -9.03, 0.05);
+    near(level.centroid_hz, 1_000.0, 20.0);
+    assert!(!level.silent);
+    assert_eq!(level.clipped_samples, 0);
+}
+
+#[test]
+fn loudness_matches_the_ebu_stereo_reference_and_needs_400_ms() {
+    let amplitude = 10.0_f64.powf(-23.0 / 20.0);
+    let tone = sine(1_000.0, amplitude, SAMPLE_RATE);
+    near(measure(&tone, SAMPLE_RATE).lufs, -23.0, 0.1);
+    let boundary = SAMPLE_RATE as usize * 4 / 10 * 2;
+    near(measure(&tone[..boundary], SAMPLE_RATE).lufs, -23.0, 0.1);
+    assert!(measure(&tone[..boundary - 2], SAMPLE_RATE).lufs.is_none());
+}
+
+#[test]
+fn white_noise_is_brighter_than_a_low_sine() {
+    let mut seed = 41_u32;
+    let noise: Vec<_> = (0..SAMPLE_RATE * 2)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed as f32 / 2_147_483_648.0 - 1.0
+        })
+        .collect();
+    assert!(measure(&noise, SAMPLE_RATE).centroid_hz.unwrap() > 8_000.0);
+    let bass = sine(100.0, 0.5, SAMPLE_RATE);
+    assert!(measure(&bass, SAMPLE_RATE).centroid_hz.unwrap() < 150.0);
+}
+
+#[test]
+fn centroid_ignores_quiet_windows_without_cancelling_opposite_channels() {
+    let mut signal = sine(100.0, 0.5, 4_096);
+    for [left, right] in signal.as_chunks_mut::<2>().0 {
+        *right = -*left;
+    }
+    signal.extend(sine(10_000.0, 0.0005, 4_096));
+    assert!(measure(&signal, SAMPLE_RATE).centroid_hz.unwrap() < 150.0);
+    let quiet = measure(&sine(1_000.0, 0.0005, SAMPLE_RATE), SAMPLE_RATE);
+    assert!(!quiet.silent);
+    assert!(quiet.centroid_hz.is_none());
+}
+
+#[test]
+fn full_scale_counts_and_silence_has_no_levels() {
+    let level = measure(&[-1.0, 1.0, 1.1, 0.999], SAMPLE_RATE);
+    assert_eq!(level.clipped_samples, 3);
+    for samples in [&[][..], &[0.000_01; 2], &vec![0.0; SAMPLE_RATE as usize]] {
+        let silence = measure(samples, SAMPLE_RATE);
+        assert!(silence.silent);
+        assert!(silence.peak_dbfs.is_none());
+        assert!(silence.rms_dbfs.is_none());
+        assert!(silence.lufs.is_none());
+        assert!(silence.centroid_hz.is_none());
+        assert_eq!(silence.clipped_samples, 0);
+    }
+}
