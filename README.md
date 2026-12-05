@@ -34,12 +34,34 @@ Note times are in beats. Pitches can be note names such as `C4` and `Bb2`, or MI
 The built-in saw synth renders 48 kHz stereo float WAV. `render out.wav --tail 1` keeps exactly one second
 after the last note instead of stopping when the envelope finishes.
 
+## Edit a live project
+
+Start `ff serve song.ffp` in one terminal, or use `ff serve` to start with an empty project.
+The server prints `listening` when it is ready. In another terminal, leave off `-p`:
+
+```bash
+ff track add lead
+ff note add t1 C4 0 1
+ff undo
+ff redo
+ff status --json
+ff save song.ffp
+ff quit
+```
+
+`ff save` reuses the current file if there is one. `ff open FILE --discard` and `ff quit --force`
+throw away unsaved changes; without those flags, the commands refuse to do so. Ctrl+C in the serving
+terminal also discards unsaved changes. The last 500 undo steps are kept in memory and lost on exit.
+The session has no window or audio playback yet. `ff measure` and `ff render out.wav` still work.
+
 ## Command cheat sheet
 
 `ff commands` lists the commands and `ff commands --json` adds types, ranges, defaults, and examples.
 Use `ff note --help` for the group or `ff note set --help` for a single command.
 
-Add `-p song.ffp` before the command when working on an existing project:
+Omit `-p` to work live, or add `-p song.ffp` before the command to work on disk. You can read the
+saved copy of the live project with `-p`, but cannot edit it that way. In `ff commands --json`,
+`needs_app` marks commands that only work live.
 
 | Command | What it does |
 | --- | --- |
@@ -51,7 +73,7 @@ Add `-p song.ffp` before the command when working on an existing project:
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 
-`batch` applies a series of edits and writes the project only if every line succeeds:
+`batch` applies all edits or none. It saves once in headless mode:
 
 ```bash
 ff -p song.ffp batch <<'JSONL'
@@ -60,7 +82,7 @@ ff -p song.ffp batch <<'JSONL'
 JSONL
 ```
 
-Each batch is one undo step in memory. Separate headless invocations do not share undo history.
+Use `ff batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
 
 ## Verification
 
