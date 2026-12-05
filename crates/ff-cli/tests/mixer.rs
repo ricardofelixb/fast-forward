@@ -1,8 +1,10 @@
 //! Mixer commands and track listing on a saved project.
 #![forbid(unsafe_code)]
 
-use serde_json::{Value, json};
 use std::process::Command;
+
+use insta_cmd::assert_cmd_snapshot;
+use serde_json::{Value, json};
 
 fn ok(command: &mut Command) -> String {
     let output = command.output().expect("ff starts");
@@ -52,15 +54,11 @@ fn strip_edits_and_track_list() {
     assert_eq!(rows["tracks"][0]["soloed"], json!(true));
     assert_eq!(rows["tracks"][0]["audible"], json!(true));
     assert_eq!(rows["tracks"][1]["audible"], json!(false));
-    insta::assert_snapshot!("track_list", ok(&mut song(&["track", "list"])));
+    assert_cmd_snapshot!("track_list", song(&["track", "list"]));
     assert_eq!(ok(&mut song(&["track", "solo", "t1"])), "Unsoloed t1.\n");
     let reply: Value =
         serde_json::from_str(&ok(&mut song(&["track", "solo", "t1", "on", "--json"]))).unwrap();
     assert_eq!(reply, json!({"command": "track solo"}));
 
-    // Snapshot only the result, not the temp directory or the binary's path.
-    let output = song(&["track", "pan", "t1", "1.5"]).output().unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    insta::assert_snapshot!("invalid_pan", String::from_utf8(output.stderr).unwrap());
+    assert_cmd_snapshot!("invalid_pan", song(&["track", "pan", "t1", "1.5"]));
 }
