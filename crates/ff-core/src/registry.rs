@@ -160,21 +160,78 @@ const fn param(
     }
 }
 
-use Argument::{Flag, Positional};
-use ParamType::{Beats, Float, Integer, Text, TrackId};
+use Argument::{Flag, Positional, Rest};
+use ParamType::{Beats, Float, Integer, NoteId, OnOff, Text, TrackId};
+
+pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
+pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
+pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
+const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const NOTE: ParamSpec = param("note", NoteId, true, None, Positional, "Note ID");
+const FROM: ParamSpec = param(
+    "from",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "Include notes starting at this beat or later",
+);
+const TO: ParamSpec = param(
+    "to",
+    Beats,
+    false,
+    None,
+    Flag("B"),
+    "Exclude notes starting at this beat or later",
+);
+const VELOCITY_TYPE: ParamType = Integer {
+    min: *VELOCITY.start() as i64,
+    max: *VELOCITY.end() as i64,
+};
 
 commands! {
     TrackAdd { name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID") }
         => "track add", Edit, "Add a track", "ff track add lead";
     NoteAdd {
-        track: String => param("track", TrackId, true, None, Positional, "Track ID"),
+        track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
         length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
-        vel: u8 => param("vel", Integer { min: 1, max: 127 }, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
+        vel: u8 => param("vel", VELOCITY_TYPE, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
     } => "note add", Edit, "Add a note", "ff note add t1 C4 0 1 --vel 90";
-    TempoSet { bpm: f64 => param("bpm", Float { min: 20.0, max: Some(400.0), unit: "BPM" }, true, None, Positional, "Beats per minute") }
+    TempoSet { bpm: f64 => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, true, None, Positional, "Beats per minute") }
         => "tempo set", Edit, "Set the tempo", "ff tempo set 100";
+    LoopSet {
+        start: Ticks => param("start", Beats, true, None, Positional, "First beat of the loop"),
+        end: Ticks => param("end", Beats, true, None, Positional, "End beat, after start"),
+    } => "loop set", Edit, "Set the loop range", "ff loop set 0 4";
+    LoopOn => "loop on", Edit, "Enable looping", "ff loop on";
+    LoopOff => "loop off", Edit, "Disable looping", "ff loop off";
+    TrackRemove { track: String => TRACK }
+        => "track remove", Edit, "Remove a track and its notes", "ff track remove t1";
+    TrackRename {
+        track: String => TRACK,
+        name: String => param("name", Text, true, None, Positional, "New track name"),
+    } => "track rename", Edit, "Rename a track", "ff track rename t1 bass";
+    TrackVolume {
+        track: String => TRACK,
+        db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Track gain in decibels"),
+    } => "track volume", Edit, "Set track volume", "ff track volume t1 -6";
+    TrackMute {
+        track: String => TRACK,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "track mute", Edit, "Set or toggle track mute", "ff track mute t1";
+    NoteSet {
+        note: String => NOTE,
+        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
+        start: Option<Ticks> => param("start", Beats, false, None, Flag("B"), "New start in beats"),
+        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "New length in beats"),
+        vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "New MIDI velocity"),
+    } => "note set", Edit, "Change at least one note property", "ff note set n1 --length 0.5";
+    NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
+        => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
+    NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
+        => "note clear", Edit, "Clear notes from a track", "ff note clear t1 --from 0 --to 4";
 }
 
 /// Lists all commands and their documentation.
@@ -218,7 +275,7 @@ impl Command {
     pub fn parse_text(name: &str, args: &[&str]) -> Result<Self, CommandError> {
         let spec = lookup(name)?;
         let mut positionals = spec.params.iter().filter(|p| p.argument == Positional);
-        let rest = spec.params.iter().find(|p| p.argument == Argument::Rest);
+        let rest = spec.params.iter().find(|p| p.argument == Rest);
         let mut remaining = Vec::new();
         let mut tokens = args.iter().copied();
         let mut values = Map::new();
@@ -281,6 +338,110 @@ impl Command {
     }
 }
 
+impl Command {
+    pub(crate) fn validate(&self) -> Result<(), CommandError> {
+        match self {
+            Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
+            Self::TrackVolume { db, .. } if !VOLUME.contains(db) => Err(volume_error()),
+            Self::NoteAdd {
+                start, length, vel, ..
+            } => check_note(Some(*start), Some(*length), Some(*vel)),
+            Self::NoteSet {
+                pitch,
+                start,
+                length,
+                vel,
+                ..
+            } => {
+                if pitch.is_none() && start.is_none() && length.is_none() && vel.is_none() {
+                    return Err(self
+                        .spec()
+                        .arg_error("pass at least one of --pitch, --start, --length or --vel"));
+                }
+                check_note(*start, *length, *vel)
+            }
+            Self::NoteRemove { note } if note.is_empty() => {
+                Err(self.spec().arg_error("pass at least one note ID"))
+            }
+            Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
+                .spec()
+                .arg_error("end must be after start, and start must not be negative")),
+            Self::NoteClear { from, to, .. } => check_range(*from, *to),
+            Self::TrackAdd { .. }
+            | Self::TrackRemove { .. }
+            | Self::TrackRename { .. }
+            | Self::TrackMute { .. }
+            | Self::LoopOn
+            | Self::LoopOff
+            | Self::LoopSet { .. }
+            | Self::TrackVolume { .. }
+            | Self::TempoSet { .. }
+            | Self::NoteRemove { .. } => Ok(()),
+        }
+    }
+}
+
+pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {
+    let start = from.unwrap_or(Ticks::ZERO);
+    if start < Ticks::ZERO || to.is_some_and(|end| end <= start) {
+        return Err(CommandError::new(
+            "invalid_range",
+            "to must be after from, and from must not be negative.",
+            "Pass a nonnegative beat range.",
+        ));
+    }
+    Ok(())
+}
+
+fn check_note(
+    start: Option<Ticks>,
+    length: Option<Ticks>,
+    vel: Option<u8>,
+) -> Result<(), CommandError> {
+    if start.is_some_and(|n| n < Ticks::ZERO) {
+        return Err(CommandError::new(
+            "invalid_start",
+            "start must not be negative.",
+            "Pass a start at beat zero or later.",
+        ));
+    }
+    if length.is_some_and(|n| n <= Ticks::ZERO) {
+        return Err(CommandError::new(
+            "invalid_length",
+            "length must be positive.",
+            "Pass a length of at least one tick.",
+        ));
+    }
+    if vel.is_some_and(|n| !VELOCITY.contains(&n)) {
+        return Err(velocity_error());
+    }
+    Ok(())
+}
+
+fn tempo_error() -> CommandError {
+    CommandError::new(
+        "invalid_tempo",
+        "tempo must be from 20 to 400 BPM.",
+        "Pass a BPM in that range.",
+    )
+}
+
+fn volume_error() -> CommandError {
+    CommandError::new(
+        "invalid_volume",
+        "volume must be between -60 and 6 dB",
+        "Pass a gain in that range.",
+    )
+}
+
+fn velocity_error() -> CommandError {
+    CommandError::new(
+        "invalid_velocity",
+        "velocity must be from 1 to 127.",
+        "Pass --vel with a value in that range.",
+    )
+}
+
 impl<'de> Deserialize<'de> for Command {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::parse_wire(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
@@ -308,7 +469,9 @@ impl CommandSpec {
         if let Some(key) = args.keys().next() {
             return Err(self.arg_error(&format!("unknown argument {key:?}")));
         }
-        build(self, values)
+        let cmd = build(self, values)?;
+        cmd.validate()?;
+        Ok(cmd)
     }
 
     fn arg_error(&self, message: &str) -> CommandError {
@@ -322,7 +485,7 @@ impl CommandSpec {
 
 impl ParamSpec {
     fn parse(&self, input: Value) -> Result<Value, CommandError> {
-        if self.argument == Argument::Rest {
+        if self.argument == Rest {
             if let Value::Array(items) = input
                 && (!items.is_empty() || !self.required)
             {
@@ -344,7 +507,7 @@ impl ParamSpec {
             {
                 return self.scalar(Value::String(input.to_string()));
             }
-            Value::Bool(_) if matches!(self.ty, ParamType::OnOff) => return Ok(input),
+            Value::Bool(_) if matches!(self.ty, OnOff) => return Ok(input),
             Value::Null
             | Value::Bool(_)
             | Value::Number(_)
@@ -354,7 +517,7 @@ impl ParamSpec {
             }
         };
         match self.ty {
-            TrackId | ParamType::NoteId => {
+            TrackId | NoteId => {
                 let prefix = if matches!(self.ty, TrackId) { 't' } else { 'n' };
                 if text.strip_prefix(prefix).is_some_and(|id| {
                     !id.starts_with('0')
@@ -380,11 +543,6 @@ impl ParamSpec {
                 let time = text
                     .parse::<Ticks>()
                     .map_err(|error| self.invalid(&error.to_string()))?;
-                if time < Ticks::ZERO || (self.name == "length" && time == Ticks::ZERO) {
-                    return Err(
-                        self.invalid("expected a nonnegative time or positive length in beats")
-                    );
-                }
                 Ok(Value::from(time.beats()))
             }
             Float { min, max, unit } => text
@@ -404,7 +562,7 @@ impl ParamSpec {
                 .filter(|n| (min..=max).contains(n))
                 .map(Value::from)
                 .ok_or_else(|| self.invalid(&format!("expected an integer from {min} to {max}"))),
-            ParamType::OnOff => match text {
+            OnOff => match text {
                 "on" => Ok(Value::Bool(true)),
                 "off" => Ok(Value::Bool(false)),
                 _ => Err(self.invalid("expected on or off")),
@@ -418,11 +576,8 @@ impl ParamSpec {
 
     fn invalid(&self, detail: &str) -> CommandError {
         let (code, message, hint) = match self.name {
-            "bpm" => (
-                "invalid_tempo",
-                "tempo must be from 20 to 400 BPM.".into(),
-                "Pass a BPM in that range.",
-            ),
+            "db" => return volume_error(),
+            "bpm" => return tempo_error(),
             "start" if matches!(self.ty, Beats) => (
                 "invalid_start",
                 format!("invalid start: {detail}."),
@@ -433,11 +588,7 @@ impl ParamSpec {
                 format!("invalid length: {detail}."),
                 "Pass a length of at least one tick.",
             ),
-            "vel" => (
-                "invalid_velocity",
-                "velocity must be from 1 to 127.".into(),
-                "Pass --vel with a value in that range.",
-            ),
+            "vel" => return velocity_error(),
             _ => (
                 "invalid_argument",
                 format!("invalid {}: {detail}.", self.name),

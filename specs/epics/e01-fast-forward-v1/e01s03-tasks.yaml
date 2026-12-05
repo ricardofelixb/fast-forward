@@ -20,7 +20,7 @@ tasks:
       validation and specs. Tests in crates/ff-core/tests/edits.rs cover each command and each rule.
     verify: cargo test -p ff-core --test edits
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       ff-core undo: snapshot undo and redo with Arc-shared tracks, redo cleared by a new edit, stable ids across

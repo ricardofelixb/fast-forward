@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Pitch, Ticks};
 
-mod command;
+mod document;
 mod file;
-pub use command::{CommandError, Document, Outcome};
+pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
 
 /// A song and its tracks in creation order.
@@ -134,6 +134,10 @@ pub struct Note {
 }
 
 impl Note {
+    fn starts_in(&self, from: Option<Ticks>, to: Option<Ticks>) -> bool {
+        from.is_none_or(|start| self.start >= start) && to.is_none_or(|end| self.start < end)
+    }
+
     fn order(&self, other: &Self) -> std::cmp::Ordering {
         (self.start, self.pitch, &self.id).cmp(&(other.start, other.pitch, &other.id))
     }
