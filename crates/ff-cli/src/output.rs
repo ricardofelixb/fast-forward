@@ -119,6 +119,25 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
     }
 }
 
+pub(crate) fn panned(track: &str, pan: f64) -> Result<()> {
+    writeln!(io::stdout().lock(), "Panned {track} to {}.", pan_label(pan))?;
+    Ok(())
+}
+
+pub(crate) fn soloed(track: &str, on: bool) -> Result<()> {
+    let action = if on { "Soloed" } else { "Unsoloed" };
+    writeln!(io::stdout().lock(), "{action} {track}.")?;
+    Ok(())
+}
+
+fn pan_label(pan: f64) -> String {
+    if pan == 0.0 {
+        return "C".into();
+    }
+    let side = if pan.is_sign_negative() { 'L' } else { 'R' };
+    format!("{:.0}{side}", (pan.abs() * 100.0).round())
+}
+
 fn edited(outcome: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     if let Some(track) = outcome["track"].as_str() {
@@ -263,6 +282,8 @@ fn tracks(data: Value) -> Result<()> {
         name: String,
         volume_db: f64,
         muted: bool,
+        pan: f64,
+        soloed: bool,
         clips: usize,
         notes: usize,
     }
@@ -274,11 +295,13 @@ fn tracks(data: Value) -> Result<()> {
                 track.id,
                 track.name,
                 format!("{:.1} dB", track.volume_db),
+                pan_label(track.pan),
                 format!("{} clips", track.clips),
                 format!(
-                    "{} notes{}",
+                    "{} notes{}{}",
                     track.notes,
-                    if track.muted { " (muted)" } else { "" }
+                    if track.muted { " (muted)" } else { "" },
+                    if track.soloed { " (soloed)" } else { "" },
                 ),
             ]
         }),

@@ -46,7 +46,7 @@ tasks:
       commit the changed command, help and track list snapshots.
     verify: cargo test -p ff-cli --test mixer --test commands --test cli && cargo test -p ff-core --test registry
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       README.md command rows and the sentence on pan law and solo, AGENTS.md pan range; run the spec's

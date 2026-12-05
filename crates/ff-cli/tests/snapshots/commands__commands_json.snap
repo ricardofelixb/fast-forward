@@ -1746,6 +1746,39 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff track pan t1 -0.3",
+      "group": "track",
+      "kind": "edit",
+      "name": "track pan",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Stereo position from -1 to 1",
+          "max": 1.0,
+          "min": -1.0,
+          "name": "pan",
+          "required": true,
+          "type": "float",
+          "unit": "",
+          "values": null
+        }
+      ],
+      "summary": "Set track pan",
+      "undoable": true
+    },
+    {
       "example": "ff track mute t1",
       "group": "track",
       "kind": "edit",
@@ -1779,6 +1812,42 @@ exit_code: 0
         }
       ],
       "summary": "Set or toggle track mute",
+      "undoable": true
+    },
+    {
+      "example": "ff track solo t1",
+      "group": "track",
+      "kind": "edit",
+      "name": "track solo",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle track solo",
       "undoable": true
     },
     {

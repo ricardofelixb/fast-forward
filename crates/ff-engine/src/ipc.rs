@@ -225,13 +225,21 @@ fn connection(stream: UnixStream, session: &SessionHandle, shutdown: &Shutdown) 
                 Reply {
                     result: Err(error),
                     revision: session.status().revision,
+                    soloed: None,
                 },
                 false,
             ),
         };
         let stopping = quitting && reply.result.is_ok();
         let response = match reply.result {
-            Ok(result) => json!({"ok": true, "result": result, "revision": reply.revision}),
+            Ok(result) => {
+                let mut response =
+                    json!({"ok": true, "result": result, "revision": reply.revision});
+                if let Some(soloed) = reply.soloed {
+                    response["soloed"] = json!(soloed);
+                }
+                response
+            }
             Err(error) => json!({"ok": false, "error": error}),
         };
         let sent = write_line(reader.get_mut(), &response);
@@ -325,11 +333,13 @@ pub fn send(mut stream: UnixStream, request: &Request) -> Result<Reply> {
             revision: value["revision"]
                 .as_u64()
                 .context("reply is missing its revision")?,
+            soloed: value["soloed"].as_bool(),
         })
     } else {
         Ok(Reply {
             result: Err(serde_json::from_value(value["error"].clone())?),
             revision: 0,
+            soloed: None,
         })
     }
 }

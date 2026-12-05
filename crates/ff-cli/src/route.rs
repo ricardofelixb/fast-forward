@@ -57,18 +57,37 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if project.is_none() && matches!(command, Command::Open { .. }) {
         return open(command, json);
     }
-    let mut result = if let Some(file) = project {
+    let strip_edit = if json {
+        None
+    } else if let Command::TrackPan { track, pan } = &command {
+        Some((track.clone(), Some(*pan)))
+    } else if let Command::TrackSolo { track, .. } = &command {
+        Some((track.clone(), None))
+    } else {
+        None
+    };
+    let (mut result, soloed) = if let Some(file) = project {
         if spec.needs_app() {
             bail!(
                 "{} only works in a running app. Drop -p to use it live.",
                 spec.name
             );
         }
-        headless(file, command)?
+        let solo_track = strip_edit
+            .as_ref()
+            .and_then(|(track, pan)| pan.is_none().then_some(track.as_str()));
+        headless(file, command, solo_track)?
     } else {
         let stream = ipc::connect()?.context(NOT_RUNNING)?;
-        ipc::send(stream, &request(command)?)?.result?
+        let reply = ipc::send(stream, &request(command)?)?;
+        (reply.result?, reply.soloed)
     };
+    if let Some((track, pan)) = strip_edit {
+        return match pan {
+            Some(pan) => output::panned(&track, pan),
+            None => output::soloed(&track, soloed.context("missing committed solo state")?),
+        };
+    }
     if matches!(spec.name, "render" | "patch export")
         && let Some(file) = original
     {
@@ -152,7 +171,11 @@ fn check_conflict(file: &Path) -> Result<()> {
     Ok(())
 }
 
-fn headless(file: &Path, command: Command) -> Result<Value> {
+fn headless(
+    file: &Path,
+    command: Command,
+    solo_track: Option<&str>,
+) -> Result<(Value, Option<bool>)> {
     let edit = command.spec().kind == Kind::Edit;
     if edit {
         check_conflict(file)?;
@@ -163,7 +186,7 @@ fn headless(file: &Path, command: Command) -> Result<Value> {
     let project =
         Project::load(file).with_context(|| format!("could not load {}", file.display()))?;
     if !edit {
-        return query::execute(&project, Some(file), 0, &command);
+        return Ok((query::execute(&project, Some(file), 0, &command)?, None));
     }
     let mut document = Document::new(project);
     let result = match request(command)? {
@@ -176,7 +199,10 @@ fn headless(file: &Path, command: Command) -> Result<Value> {
             .save(file)
             .with_context(|| format!("could not save {}", file.display()))?;
     }
-    Ok(json!(result))
+    let soloed = solo_track
+        .map(|track| document.project().track(track).map(ff_core::Track::soloed))
+        .transpose()?;
+    Ok((json!(result), soloed))
 }
 
 pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {

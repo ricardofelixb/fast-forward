@@ -23,7 +23,7 @@ fn strip_edits_and_track_list() {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
         command
             .current_dir(root.path())
-            .env("XDG_RUNTIME_DIR", root.path());
+            .env("XDG_RUNTIME_DIR", "run");
         command
     };
     let song = |args: &[&str]| {
