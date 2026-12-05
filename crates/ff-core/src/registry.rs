@@ -629,9 +629,8 @@ impl Command {
                 ..
             } => {
                 if pitch.is_none() && start.is_none() && length.is_none() && vel.is_none() {
-                    return Err(self
-                        .spec()
-                        .arg_error("pass at least one of --pitch, --start, --length or --vel"));
+                    let message = "pass at least one of --pitch, --start, --length or --vel";
+                    return Err(self.spec().arg_error(message));
                 }
                 check_note(*start, *length, *vel)
             }
