@@ -1,0 +1,69 @@
+//! Master edits take effect without restarting the live mixer.
+#![forbid(unsafe_code)]
+
+use ff_core::{Command, Document, Project};
+use ff_engine::live::{LiveEngine, TransportCommand};
+
+const RATE: u32 = 48_000;
+const LATENCY: usize = 48;
+const FADE: u16 = 480;
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) {
+    doc.execute(Command::parse_text(name, args).expect("valid test command"))
+        .expect("valid test edit");
+}
+
+fn steady_note(velocity: &str, volume: &str) -> Document {
+    let mut doc = Document::new(Project::new("steady note"));
+    edit(&mut doc, "patch new", &["direct"]);
+    edit(&mut doc, "cable add", &["direct", "note.vel", "out.in"]);
+    edit(&mut doc, "track add", &["lead", "--patch", "direct"]);
+    edit(&mut doc, "track volume", &["t1", volume]);
+    edit(
+        &mut doc,
+        "note add",
+        &["t1", "C4", "0", "8", "--vel", velocity],
+    );
+    doc
+}
+
+fn run(engine: &mut LiveEngine, frames: usize) -> Vec<f32> {
+    let mut audio = vec![0.0; frames * 2];
+    engine.process(&mut audio);
+    audio
+}
+
+#[test]
+fn master_volume_fades_over_ten_ms_after_the_lookahead() {
+    let mut doc = steady_note("64", "0");
+    let (mut engine, mut input) = LiveEngine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let source = run(&mut engine, 240)[478];
+    assert!(source > 0.1 && source < 0.8);
+    edit(&mut doc, "master volume", &["-12"]);
+    input.update(doc.project());
+    let audio = run(&mut engine, LATENCY + usize::from(FADE) + 2);
+    let target = 10.0_f32.powf(-12.0 / 20.0);
+    for (i, frame) in (1_u16..).zip(audio.as_chunks::<2>().0) {
+        let step = i.saturating_sub(48).min(FADE);
+        let gain = 1.0 + (target - 1.0) * f32::from(step) / f32::from(FADE);
+        assert!((frame[0] - source * gain).abs() < 1e-6, "frame {i}");
+    }
+}
+
+#[test]
+fn bypass_releases_gradually_during_limiting() {
+    let mut doc = steady_note("127", "6");
+    let (mut engine, mut input) = LiveEngine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let limited = f64::from(run(&mut engine, 240)[478]);
+    let raw = 10.0_f64.powf(6.0 / 20.0);
+    assert!((limited - 10.0_f64.powf(-1.0 / 20.0)).abs() < 1e-6);
+    edit(&mut doc, "master limiter", &["off"]);
+    input.update(doc.project());
+    let audio = run(&mut engine, 24_000);
+    for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {
+        let expected = raw - (raw - limited) * (-f64::from(i) / 4_800.0).exp();
+        assert!((f64::from(frame[0]) - expected).abs() < 1e-6, "frame {i}");
+    }
+}
