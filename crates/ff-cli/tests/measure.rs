@@ -7,12 +7,14 @@ use std::{
 };
 
 use hound::WavReader;
+use insta_cmd::assert_cmd_snapshot;
 use serde_json::Value;
 use tempfile::tempdir;
 
 fn ff(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir)
+        .env("XDG_RUNTIME_DIR", dir.join("run"))
         .args(args)
         .output()
         .expect("test binary can run")
@@ -88,6 +90,44 @@ fn empty_project_is_silent_and_measure_is_a_query() {
     assert_eq!(unknown.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&unknown.stderr).unwrap();
     assert_eq!(error["error"]["code"], "unknown_track");
+}
+
+#[test]
+fn loud_mix_is_limited_in_the_measurement_and_wav() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    project(dir, &["patch", "new", "direct"]);
+    project(dir, &["cable", "add", "direct", "note.vel", "out.in"]);
+    project(dir, &["track", "add", "lead", "--patch", "direct"]);
+    project(dir, &["track", "volume", "t1", "6"]);
+    for pitch in ["C4", "E4", "G4"] {
+        project(dir, &["note", "add", "t1", pitch, "0", "1", "--vel", "127"]);
+    }
+    let limited = project(dir, &["measure"]);
+    assert!(limited["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    assert_eq!(limited["clipped_samples"], 0);
+    assert!(limited["limiter_reduction_db"].as_f64().unwrap() < 0.0);
+    let track = project(dir, &["measure", "--track", "t1"]);
+    assert_eq!(track["limiter_reduction_db"], 0.0);
+    assert!(track["peak_dbfs"].as_f64().unwrap() > 0.0);
+    assert_cmd_snapshot!(
+        "limited_measure",
+        Command::new(env!("CARGO_BIN_EXE_ff"))
+            .current_dir(dir)
+            .args(["-p", "song.ffp", "measure"])
+    );
+    project(dir, &["render", "limited.wav", "--bits", "32f"]);
+    let mut wav = WavReader::open(dir.join("limited.wav")).unwrap();
+    let ceiling = 10.0_f64.powf(-1.0 / 20.0);
+    assert!(
+        wav.samples::<f32>()
+            .all(|sample| f64::from(sample.unwrap().abs()) <= ceiling)
+    );
+    project(dir, &["master", "limiter", "off"]);
+    let raw = project(dir, &["measure"]);
+    assert_eq!(raw["limiter_reduction_db"], 0.0);
+    assert_eq!(raw["peak_dbfs"], track["peak_dbfs"]);
 }
 
 #[test]

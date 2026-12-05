@@ -111,6 +111,29 @@ fn solo_confirmation_reports_the_committed_toggle_over_ipc() {
     );
 }
 
+#[test]
+fn master_confirmation_and_undo_use_the_committed_state() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    assert_eq!(
+        ok(run(root, &["master", "volume", "-3"])),
+        b"Master at -3.0 dB.\n"
+    );
+    assert_eq!(ok(run(root, &["master", "limiter"])), b"Limiter off.\n");
+    let master = || json_ok(run(root, &["state", "--json"]))["master"].clone();
+    assert_eq!(
+        master(),
+        serde_json::json!({"volume_db": -3.0, "limiter": false})
+    );
+    ok(run(root, &["undo"]));
+    ok(run(root, &["undo"]));
+    assert_eq!(
+        master(),
+        serde_json::json!({"volume_db": 0.0, "limiter": true})
+    );
+}
+
 fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
     let mut batch = ff(root, "client", &["batch", "--json"])
         .stdin(Stdio::piped())

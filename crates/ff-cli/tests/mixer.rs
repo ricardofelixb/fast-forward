@@ -17,6 +17,42 @@ fn ok(command: &mut Command) -> String {
 }
 
 #[test]
+fn master_edits_apply_to_a_saved_project() {
+    let root = tempfile::tempdir().unwrap();
+    let ff = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+        command
+            .current_dir(root.path())
+            .env("XDG_RUNTIME_DIR", "run");
+        command
+    };
+    ok(ff().args(["project", "new", "song.ffp"]));
+    let song = || {
+        let mut command = ff();
+        command.args(["-p", "song.ffp"]);
+        command
+    };
+    assert_eq!(
+        ok(song().args(["master", "volume", "-3"])),
+        "Master at -3.0 dB.\n"
+    );
+    assert_eq!(
+        ok(song().args(["master", "limiter", "off"])),
+        "Limiter off.\n"
+    );
+    assert_eq!(ok(song().args(["master", "limiter"])), "Limiter on.\n");
+    let invalid = song()
+        .args(["master", "volume", "9", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&invalid.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_volume");
+    let state: Value = serde_json::from_str(&ok(song().args(["state", "--json"]))).unwrap();
+    assert_eq!(state["master"], json!({"volume_db": -3.0, "limiter": true}));
+}
+
+#[test]
 fn strip_edits_and_track_list() {
     let root = tempfile::tempdir().unwrap();
     let ff = || {
