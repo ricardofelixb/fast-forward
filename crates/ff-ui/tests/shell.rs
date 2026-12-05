@@ -102,7 +102,14 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
 
     let first = ui.get_by_label("Play / stop").rect();
     let bottom = ui.get_by_label("Keys").rect().bottom();
-    for label in ["Rename track", "Copy factory patch and edit / cancel"] {
+    for label in [
+        "Rename track",
+        "Timeline",
+        "Move bar cursor",
+        "Seek to bar cursor",
+        "Scroll / zoom time",
+        "Copy factory patch and edit / cancel",
+    ] {
         assert!(ui.get_by_label(label).rect().bottom() < bottom);
     }
     ui.hover_at(first.center());
