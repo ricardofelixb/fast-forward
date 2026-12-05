@@ -1,3 +1,5 @@
+use std::{env, fs, io::Write, path::PathBuf};
+
 use egui::{Context, CursorIcon, PointerButton, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::{Palette, timeline};
@@ -10,6 +12,7 @@ const STEP: f32 = 24.0;
 pub(crate) struct Drawer {
     pub(crate) open: bool,
     preferred: f32,
+    state_path: Option<PathBuf>,
     drag: Option<(f32, f32)>, // Starting height and pointer y.
 }
 
@@ -18,12 +21,33 @@ impl Default for Drawer {
         Self {
             open: false,
             preferred: DEFAULT_HEIGHT,
+            state_path: None,
             drag: None,
         }
     }
 }
 
 impl Drawer {
+    pub(crate) fn desktop_state_path() -> Option<PathBuf> {
+        let absolute_dir = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+        };
+        absolute_dir("XDG_STATE_HOME")
+            .or_else(|| absolute_dir("HOME").map(|home| home.join(".local/state")))
+            .map(|state| state.join("fast-forward/drawer-height"))
+    }
+
+    pub(crate) fn load_height(&mut self, path: PathBuf) {
+        self.preferred = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .filter(|height| height.is_finite() && *height > 0.0)
+            .unwrap_or(DEFAULT_HEIGHT);
+        self.state_path = Some(path);
+    }
+
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.drag.take().is_some()
     }
@@ -86,8 +110,19 @@ impl Drawer {
     }
 
     fn resize(&mut self, current: f32, next: f32) {
-        if (current - next).abs() >= 0.5 {
-            self.preferred = next;
+        if (current - next).abs() < 0.5 {
+            return;
+        }
+        self.preferred = next;
+        if let Some(path) = &self.state_path {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                && fs::create_dir_all(parent).is_err()
+            {
+                return;
+            }
+            let _ = ff_core::write_atomic(path, true, |file| writeln!(file, "{next}"));
         }
     }
 }

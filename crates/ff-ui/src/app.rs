@@ -1,6 +1,6 @@
 use std::{
     env,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
 
@@ -49,6 +49,9 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
         native,
         Box::new(move |cc| {
             let mut app = App::new(&cc.egui_ctx, handle, options);
+            if let Some(path) = Drawer::desktop_state_path() {
+                app = app.with_drawer_state(path);
+            }
             app.follow_desktop(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
@@ -117,6 +120,13 @@ impl App {
         };
         app.style(ctx);
         app
+    }
+
+    /// Load and save the preferred drawer height at `path`, without restoring visibility.
+    #[must_use]
+    pub fn with_drawer_state(mut self, path: PathBuf) -> Self {
+        self.drawer.load_height(path);
+        self
     }
 
     fn follow_desktop(&mut self, ctx: &Context) {
