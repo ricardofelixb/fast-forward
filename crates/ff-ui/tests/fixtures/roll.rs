@@ -30,6 +30,7 @@ pub(super) fn frame(handle: &SessionHandle) -> Harness<'static, Option<App>> {
     let handle = handle.clone();
     Harness::builder()
         .with_size(vec2(940.0, 600.0))
+        .with_step_dt(1.0 / 60.0)
         .build_ui_state(
             move |ui, app: &mut Option<App>| {
                 let options = UiOptions {

@@ -37,7 +37,7 @@ tasks:
       mouse acceptance lines with simulated pointer events.
     verify: cargo test -p ff-ui --test piano_roll_mouse
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       Look at the piano roll by hand as the spec describes (dark and light theme, a recorded phrase, live edits

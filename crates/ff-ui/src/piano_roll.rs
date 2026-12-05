@@ -20,6 +20,7 @@ pub mod view;
 pub(crate) struct Roll {
     pub(crate) focused: bool,
     editors: BTreeMap<String, Editor>,
+    active: Option<String>,
 }
 
 #[derive(Debug)]
@@ -30,6 +31,8 @@ struct Editor {
     selected: BTreeSet<String>,
     snapshot: Weak<Track>,
     size: Vec2,
+    drag: Option<input::Drag>,
+    wheel_rows: f32,
 }
 
 impl Editor {
@@ -79,8 +82,26 @@ impl Roll {
         track: Option<&Arc<Track>>,
         status: &Status,
         palette: &Palette,
-    ) {
-        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        enabled: bool,
+    ) -> EditResult {
+        let sense = if enabled {
+            Sense::CLICK | Sense::DRAG
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
+        let id = track.map(|track| track.id());
+        if self.active.as_deref() != id {
+            if let Some(editor) = self.active.as_ref().and_then(|id| self.editors.get_mut(id)) {
+                editor.drag = None;
+            }
+            self.active = id.map(str::to_owned);
+        }
+        if enabled && (response.clicked() || response.drag_started()) && !self.focused {
+            self.focused = true;
+            ui.ctx().request_repaint();
+        }
+        let mut edit = Ok(None);
         if let Some(track) = track {
             let font = egui::TextStyle::Monospace.resolve(ui.style());
             let grid = Rect::from_min_max(
@@ -102,16 +123,24 @@ impl Roll {
                         selected: BTreeSet::new(),
                         snapshot: Arc::downgrade(track),
                         size: grid.size(),
+                        drag: None,
+                        wheel_rows: 0.0,
                     }
                 });
             editor.sync(track);
             editor.size = grid.size();
             editor.view.row_height = font.size + 6.0;
+            if enabled && grid.is_positive() {
+                edit = editor.pointer(&response, grid, track);
+            } else {
+                editor.drag = None;
+            }
             paint::draw(ui, grid, editor, track.notes(), status, palette);
         }
         if self.focused {
             outline(ui, rect, palette);
         }
+        edit
     }
 }
 

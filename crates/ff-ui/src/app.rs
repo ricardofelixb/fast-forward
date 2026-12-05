@@ -217,9 +217,19 @@ impl App {
             .tracks()
             .iter()
             .find(|track| Some(track.id()) == status.armed.as_deref());
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.roll.show(ui, track, &status, &self.palette);
-        });
+        let edit = egui::CentralPanel::default()
+            .show(ui, |ui| {
+                let enabled = !(self.prompt.active
+                    || self.confirm_quit
+                    || self.overlay.is_some()
+                    || self.help);
+                self.roll.show(ui, track, &status, &self.palette, enabled)
+            })
+            .inner;
+        if !matches!(edit, Ok(None)) {
+            self.apply_roll(track.map(|track| track.id()), edit);
+            ctx.request_repaint();
+        }
         let help = self.help.then(keys::help);
         if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
             egui::Window::new(if self.help { "Keys" } else { "Command output" })

@@ -1,8 +1,8 @@
-use egui::{Align2, FontId, Painter, Rect, Stroke, StrokeKind, Ui, pos2};
+use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, Ui, pos2};
 use ff_core::Note;
 use ff_engine::Status;
 
-use super::{Editor, view::View};
+use super::{Editor, input::Preview, view::View};
 use crate::Palette;
 
 pub(crate) fn outline(ui: &Ui, rect: Rect, palette: &Palette) {
@@ -29,51 +29,16 @@ pub(super) fn draw(
         pos2(grid.right(), grid.top()),
     );
     let rows = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.max);
-    let row_painter = ui.painter().with_clip_rect(rows);
-    let hover = ui
-        .input(|input| input.pointer.hover_pos())
-        .filter(|pos| rows.contains(*pos));
-    for pitch in (0..=view.top_pitch).rev() {
-        let top = grid.top() + view.y_of(pitch);
-        if top >= grid.bottom() {
-            break;
-        }
-        let row = Rect::from_min_max(
-            pos2(rows.left(), top),
-            pos2(rows.right(), top + view.row_height),
-        );
-        let step = pitch % 12;
-        let black = matches!(step, 1 | 3 | 6 | 8 | 10);
-        row_painter.rect_filled(
-            row,
-            0,
-            if black {
-                palette.dark_background
-            } else {
-                palette.background
-            },
-        );
-        row_painter.hline(row.x_range(), top, (1.0, palette.lighter_background));
-        if step == 0 || hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom()) {
-            let name = [
-                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-            ][usize::from(step)];
-            let octave = i16::from(pitch / 12) - 1;
-            row_painter.text(
-                pos2(rows.left() + 4.0, row.center().y),
-                Align2::LEFT_CENTER,
-                format!("{name}{octave}"),
-                font.clone(),
-                palette.foreground,
-            );
-        }
-    }
+    draw_rows(ui, rows, view, &font, palette);
     let painter = ui.painter().with_clip_rect(grid);
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
     let x = |beat| grid.left() + view.x_of(beat);
+    let preview = editor.preview(notes);
     let region = status.transport.loop_region;
-    if region.on {
+    if let Some(Preview::Loop(start, end)) = preview {
+        band(&ruler_painter, ruler, x(start), x(end), palette);
+    } else if region.on {
         band(
             &ruler_painter,
             ruler,
@@ -85,16 +50,24 @@ pub(super) fn draw(
     grid_lines(&painter, &ruler_painter, grid, ruler, view, &font, palette);
     let shift = grid.min.to_vec2();
     for note in notes {
-        let rect = view.note_rect(note).translate(shift);
+        let selected = editor.selected.contains(note.id());
+        let local = match preview {
+            Some(Preview::Notes(change)) if selected => change
+                .rect(view, note)
+                .unwrap_or_else(|| view.note_rect(note)),
+            _ => view.note_rect(note),
+        };
+        let rect = local.translate(shift);
         if rect.intersects(grid) {
             let brightness = 0.4 + f32::from(note.vel() - 1) / 126.0 * 0.6;
+            let [r, g, b, _] = palette.accent.gamma_multiply(brightness).to_array();
             painter.rect(
                 rect,
                 0,
-                palette.accent.gamma_multiply(brightness),
+                Color32::from_rgb(r, g, b),
                 (
                     1.0,
-                    if editor.selected.contains(note.id()) {
+                    if selected {
                         palette.foreground
                     } else {
                         palette.background
@@ -103,6 +76,14 @@ pub(super) fn draw(
                 StrokeKind::Inside,
             );
         }
+    }
+    if let Some(Preview::Box(rect)) = preview {
+        painter.rect_stroke(
+            rect.translate(shift).intersect(grid),
+            0,
+            (1.0, palette.accent),
+            StrokeKind::Inside,
+        );
     }
     let cursor = view
         .rect(editor.cursor.0, view.step(), editor.cursor.1)
@@ -114,6 +95,48 @@ pub(super) fn draw(
     if grid.x_range().contains(head) {
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
+    }
+}
+
+fn draw_rows(ui: &Ui, rows: Rect, view: View, font: &FontId, palette: &Palette) {
+    let painter = ui.painter().with_clip_rect(rows);
+    let hover = ui
+        .input(|input| input.pointer.hover_pos())
+        .filter(|pos| rows.contains(*pos));
+    for pitch in (0..=view.top_pitch).rev() {
+        let top = rows.top() + view.y_of(pitch);
+        if top >= rows.bottom() {
+            break;
+        }
+        let row = Rect::from_min_max(
+            pos2(rows.left(), top),
+            pos2(rows.right(), top + view.row_height),
+        );
+        let step = pitch % 12;
+        let black = matches!(step, 1 | 3 | 6 | 8 | 10);
+        painter.rect_filled(
+            row,
+            0,
+            if black {
+                palette.dark_background
+            } else {
+                palette.background
+            },
+        );
+        painter.hline(row.x_range(), top, (1.0, palette.lighter_background));
+        if step == 0 || hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom()) {
+            let name = [
+                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+            ][usize::from(step)];
+            let octave = i16::from(pitch / 12) - 1;
+            painter.text(
+                pos2(rows.left() + 4.0, row.center().y),
+                Align2::LEFT_CENTER,
+                format!("{name}{octave}"),
+                font.clone(),
+                palette.foreground,
+            );
+        }
     }
 }
 
@@ -129,6 +152,11 @@ fn band(painter: &Painter, ruler: Rect, start: f32, end: f32, palette: &Palette)
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "grid indices are nonnegative rounded integers"
+)]
 fn grid_lines(
     painter: &Painter,
     ruler_painter: &Painter,
@@ -147,13 +175,13 @@ fn grid_lines(
             1
         };
     }
-    let divisions = f64::from(divisions);
-    let mut index = (view.first_beat * divisions).ceil();
-    let end = view.beat_at(grid.width());
-    while index / divisions <= end {
-        let beat = index / divisions;
-        let bar = (beat / 4.0 - (beat / 4.0).round()).abs() < 1e-8;
-        let whole = (beat - beat.round()).abs() < 1e-8;
+    let d = f64::from(divisions);
+    let first = (view.first_beat * d).ceil() as u64;
+    let last = (view.beat_at(grid.width()) * d).floor() as u64;
+    for index in first..=last {
+        let beat = index as f64 / d;
+        let bar = index.is_multiple_of(4 * u64::from(divisions));
+        let whole = index.is_multiple_of(u64::from(divisions));
         let x = grid.left() + view.x_of(beat);
         let stroke = if bar {
             Stroke::new(1.0, palette.dark_foreground)
@@ -172,10 +200,5 @@ fn grid_lines(
                 palette.foreground,
             );
         }
-        let next = index + 1.0;
-        if next <= index {
-            break;
-        }
-        index = next;
     }
 }
