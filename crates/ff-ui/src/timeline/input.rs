@@ -4,7 +4,7 @@ use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Response};
 use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
 
 use super::{
-    Timeline,
+    ClipAnchor, Timeline,
     view::{ClipPart, Hit, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -23,9 +23,15 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
-    FollowBar { bar: u64, clip_start: Option<Ticks> },
+    FollowBar {
+        bar: u64,
+        anchor: Option<ClipAnchor>,
+    },
     ArmTrack(String),
-    FollowClip { start: Ticks, track: String },
+    FollowClip {
+        anchor: ClipAnchor,
+        track: String,
+    },
 }
 
 #[derive(Debug)]
@@ -123,12 +129,15 @@ impl Drag {
         }
         Some(TimelineAction::Run(
             Command::ClipMove {
-                clip: self.clip,
+                clip: self.clip.clone(),
                 start: preview.start,
                 track: (track != self.track).then(|| track.to_owned()),
             },
             AfterCommand::FollowClip {
-                start: preview.start,
+                anchor: ClipAnchor {
+                    id: self.clip,
+                    start: preview.start,
+                },
                 track: track.to_owned(),
             },
         ))
@@ -200,7 +209,10 @@ impl Timeline {
                     },
                     AfterCommand::FollowBar {
                         bar: self.offset_bar(step),
-                        clip_start: self.clip_beat.is_some().then_some(start),
+                        anchor: self.anchored_clip(track).map(|clip| ClipAnchor {
+                            id: clip.id().to_owned(),
+                            start,
+                        }),
                     },
                 )
             }
@@ -229,7 +241,7 @@ impl Timeline {
                 },
                 AfterCommand::FollowBar {
                     bar: first_copy_bar(clip),
-                    clip_start: None,
+                    anchor: None,
                 },
             ),
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
@@ -261,15 +273,15 @@ impl Timeline {
         self.bar.saturating_add_signed(i64::from(step)).max(1)
     }
 
-    pub(crate) fn follow_bar(&mut self, bar: u64, clip_start: Option<Ticks>) {
+    pub(crate) fn follow_bar(&mut self, bar: u64, anchor: Option<ClipAnchor>) {
         self.bar = bar;
-        self.clip_beat = clip_start.map(Ticks::beats);
+        self.clip_anchor = anchor;
         self.view.show_bar(bar, self.width);
     }
 
-    pub(crate) fn follow_clip(&mut self, start: Ticks) {
-        self.bar = View::bar_of(start.beats());
-        self.clip_beat = Some(start.beats());
+    pub(crate) fn follow_clip(&mut self, anchor: ClipAnchor) {
+        self.bar = View::bar_of(anchor.start.beats());
+        self.clip_anchor = Some(anchor);
     }
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
@@ -403,11 +415,14 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                self.clip_beat = None;
+                self.clip_anchor = None;
                 let next = if !response.double_clicked_by(PointerButton::Primary) {
                     PointAction::Stay
                 } else if let Some((clip, _)) = clip {
-                    self.clip_beat = Some(clip.start().beats());
+                    self.clip_anchor = Some(ClipAnchor {
+                        id: clip.id().to_owned(),
+                        start: clip.start(),
+                    });
                     PointAction::FocusRoll
                 } else {
                     PointAction::Add(Ticks::try_from(self.cursor_beat())?)

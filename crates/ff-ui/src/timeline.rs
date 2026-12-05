@@ -7,7 +7,7 @@ pub mod view;
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 
 use egui::{Rect, pos2, vec2};
-use ff_core::{Clip, Track};
+use ff_core::{Clip, Ticks, Track};
 use view::{View, clip_at};
 
 pub(crate) const LANES: usize = 8;
@@ -15,11 +15,17 @@ pub(crate) const LANES: usize = 8;
 #[derive(Debug)]
 pub(crate) struct Timeline {
     bar: u64,
-    clip_beat: Option<f64>,
+    clip_anchor: Option<ClipAnchor>,
     view: View,
     width: f32,
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ClipAnchor {
+    id: String,
+    start: Ticks,
 }
 
 #[derive(Clone, Copy)]
@@ -32,7 +38,7 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             bar: 1,
-            clip_beat: None,
+            clip_anchor: None,
             view: View::new(1.0),
             width: 0.0,
             drag: None,
@@ -52,7 +58,13 @@ impl Timeline {
     }
 
     pub(crate) fn chosen_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
-        clip_at(track, self.clip_beat.unwrap_or_else(|| self.cursor_beat()))
+        self.anchored_clip(track)
+            .or_else(|| clip_at(track, self.cursor_beat()))
+    }
+
+    fn anchored_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
+        let anchor = self.clip_anchor.as_ref()?;
+        clip_at(track, anchor.start.beats()).filter(|clip| clip.id() == anchor.id)
     }
 
     pub(crate) fn selection<'a>(&self, lane: usize, track: &'a Track) -> Selection<'a> {

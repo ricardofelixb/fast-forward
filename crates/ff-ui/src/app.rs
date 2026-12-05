@@ -714,14 +714,14 @@ impl App {
                 if self.execute(command.into()).is_some() {
                     match after {
                         AfterCommand::Stay => {}
-                        AfterCommand::FollowBar { bar, clip_start } => {
-                            self.timeline.follow_bar(bar, clip_start);
+                        AfterCommand::FollowBar { bar, anchor } => {
+                            self.timeline.follow_bar(bar, anchor);
                         }
                         AfterCommand::ArmTrack(track) => {
                             self.arm_timeline_track(&track);
                         }
-                        AfterCommand::FollowClip { start, track } => {
-                            self.timeline.follow_clip(start);
+                        AfterCommand::FollowClip { anchor, track } => {
+                            self.timeline.follow_clip(anchor);
                             self.arm_timeline_track(&track);
                             self.focus = Focus::Timeline;
                         }
