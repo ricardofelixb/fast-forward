@@ -101,9 +101,10 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
 
     let first = ui.get_by_label("Play / stop").rect();
-    let last = ui
-        .get_by_label("Copy factory patch and edit / cancel")
-        .rect();
+    let bottom = ui.get_by_label("Keys").rect().bottom();
+    for label in ["Rename track", "Copy factory patch and edit / cancel"] {
+        assert!(ui.get_by_label(label).rect().bottom() < bottom);
+    }
     ui.hover_at(first.center());
     let down = || Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -115,7 +116,6 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.event(down());
     ui.run_steps(4);
     assert_eq!(ui.get_by_label("Play / stop").rect(), first);
-    assert!(last.bottom() < ui.get_by_label("Keys").rect().bottom());
 
     ui.set_size(vec2(390.0, 280.0));
     ui.run_steps(4);

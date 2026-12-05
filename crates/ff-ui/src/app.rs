@@ -215,9 +215,10 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         self.body(ui, &project, &status, track_width, char_width);
-        let help = self.help.then(keys::help);
-        if let Some(text) = help.as_ref().or(self.overlay.as_ref()) {
-            egui::Window::new(if self.help { "Keys" } else { "Command output" })
+        if self.help {
+            keys::show_help(&ctx, char_width, self.palette.accent());
+        } else if let Some(text) = &self.overlay {
+            egui::Window::new("Command output")
                 .collapsible(false)
                 .resizable(false)
                 .default_width(track_width)
