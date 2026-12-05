@@ -89,6 +89,55 @@ fn double_click_adds_a_bar_then_focuses_the_roll_on_the_clip() {
 }
 
 #[test]
+fn delete_uses_the_cursor_bar_after_arming_another_track() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "0", "8"]);
+    execute(&handle, "clip add", &["t2", "0", "4"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t1"));
+    click(&mut ui, pos, PointerButton::Primary, 2);
+    ui.get_by_label("bar 2  c1");
+    for key in [Key::Tab, Key::Tab, Key::ArrowDown, Key::Delete] {
+        ui.key_press(key);
+        ui.step();
+    }
+
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert!(handle.snapshot().clip("c2").is_ok(), "bar 2 is empty on t2");
+    ui.get_by_label("bar 2");
+}
+
+#[test]
+fn enter_selects_a_new_clip_after_deleting_the_mouse_selection() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "8"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t1"));
+    click(&mut ui, pos, PointerButton::Primary, 2);
+    ui.get_by_label("bar 2  c1");
+    for key in [
+        Key::Tab,
+        Key::Tab,
+        Key::Delete,
+        Key::Enter,
+        Key::Enter,
+        Key::Enter,
+    ] {
+        ui.key_press(key);
+        ui.step();
+    }
+
+    let project = handle.snapshot();
+    let (_, clip) = project.clip("c2").unwrap();
+    assert_eq!(clip.start(), Ticks::BAR);
+    assert_eq!(clip.notes().len(), 1, "Enter should reach the piano roll");
+    ui.get_by_label("bar 2  c2");
+}
+
+#[test]
 fn plain_click_only_arms_and_points_and_right_click_only_removes_clips() {
     let handle = session();
     execute(&handle, "track add", &[]);
