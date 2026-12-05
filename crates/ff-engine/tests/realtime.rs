@@ -82,6 +82,7 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
 fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
     let mut document = Document::new(Project::new("realtime clip loops"));
     edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "track add", &["bass"]);
     edit(&mut document, "clip add", &["t1", "0", "2"]);
     edit(&mut document, "clip loop", &["c1", "3"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "2"]);
@@ -99,6 +100,8 @@ fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
             900 => Some(("clip loop", &["c1", "4"][..])),
             1_600 => Some(("clip move", &["c1", "0.25"][..])),
             2_400 => Some(("note add", &["t1", "E4", "3", "0.5"][..])),
+            3_200 => Some(("track pan", &["t1", "-0.3"][..])),
+            3_400 => Some(("track solo", &["t2"][..])),
             _ => None,
         };
         if let Some((name, args)) = change {

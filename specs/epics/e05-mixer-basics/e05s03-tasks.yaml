@@ -1,0 +1,42 @@
+story_id: e05s03
+title: Return tracks and sends as commands
+spec: e05s03-returns-and-sends-model.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core model: Return, Send, Project.returns, Track.sends, NextId.ret as required fields (new project [],
+      [], 1; track add writes "sends": []) and the normalize() checks; ParamType::ReturnId. Tests in
+      crates/ff-core/tests/returns.rs cover the file cases (bad send target, duplicate send, voice block, each
+      missing field, round trip). Add "returns": [], "sends": [] and next_id "return": 1 to every inline test
+      project in crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs.
+    verify: cargo test -p ff-core --test returns --test file && cargo test -p ff-dsp --test render --test effects --test factory_kit && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      Registry entries, validate and apply arms for return add, remove, volume, pan, mute, effect add, effect
+      remove, effect set, send set and send remove, sharing the block catalog checks in patch.rs; Outcome::Return;
+      the session.rs arms. Tests in crates/ff-core/tests/returns.rs cover every remaining line under that
+      heading, counting undo steps.
+    verify: cargo test -p ff-core --test returns --test registry
+    risk: P1
+    status: failing
+  - id: 3
+    description: >
+      The mixer query in crates/ff-engine/src/query.rs, text rows and the Added return and Sent lines in
+      crates/ff-cli/src/output.rs, the return reply message in crates/ff-ui/src/app.rs. CLI tests in
+      crates/ff-cli/tests/returns.rs and the socket case in crates/ff-cli/tests/live_session.rs; review and
+      commit the changed snapshots.
+    verify: cargo test -p ff-cli --test returns --test live_session --test commands --test cli && cargo test -p ff-ui --test prompt
+    risk: P1
+    status: failing
+  - id: 4
+    description: >
+      README.md rows and the sentence on returns and sends, AGENTS.md return IDs and mixer --json; run the spec's
+      verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

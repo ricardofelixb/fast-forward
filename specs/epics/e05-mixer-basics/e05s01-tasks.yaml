@@ -1,0 +1,56 @@
+story_id: e05s01
+title: Pan and solo per track
+spec: e05s01-pan-and-solo.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core: Track.pan and Track.soloed as required fields (no serde default), set by track add and
+      Project::new, PAN range, normalize() check, Project::any_soloed
+      and Project::audible; registry entries for track pan and track solo with validate arms and the invalid_pan
+      error; apply arms in model/document.rs; the session.rs arm. Tests in crates/ff-core/tests/mixer_strips.rs
+      cover every line under "Checked by tests in crates/ff-core/tests/mixer_strips.rs", counting undo steps,
+      including the missing-field load errors.
+    verify: cargo test -p ff-core --test mixer_strips
+    risk: P1
+    status: passing
+  - id: 2
+    description: >
+      Add "pan": 0.0 and "soloed": false to every track of the inline test projects in crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs (grep
+      crates/*/tests for "volume_db" to catch others), with their expected values unchanged.
+    verify: cargo test -p ff-core --test file && cargo test -p ff-dsp --test render --test effects --test factory_kit && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
+    risk: P1
+    status: passing
+  - id: 3
+    description: >
+      ff-dsp: crates/ff-dsp/src/strip.rs with pan_gains and strip_gains; TrackMixer keeps [f32; 2] gains and
+      sample() multiplies each channel; Render's quiet check uses either channel. Tests in
+      crates/ff-dsp/tests/pan_solo.rs; the existing render expectations stay unchanged for centred, unsoloed tracks.
+    verify: cargo test -p ff-dsp --test pan_solo && cargo test -p ff-dsp --test render --test clips
+    risk: P0
+    status: passing
+  - id: 4
+    description: >
+      Live path: Change::Gain(usize, [f32; 2]), Ramp<2> in LiveSchedule, live_changes recomputing every track's
+      gains when volume, mute, solo or pan differs. Tests in crates/ff-engine/tests/live_mixer.rs; the realtime
+      test gains a pan and a solo change during playback and still counts zero allocations.
+    verify: cargo test -p ff-engine --test live_mixer && cargo test -p ff-engine --test realtime --test live_edits
+    risk: P0
+    status: passing
+  - id: 5
+    description: >
+      track list rows add pan, soloed, audible in crates/ff-engine/src/query.rs; text output and the Panned,
+      Soloed, Unsoloed lines in crates/ff-cli/src/output.rs; tests in crates/ff-cli/tests/mixer.rs; review and
+      commit the changed command, help and track list snapshots.
+    verify: cargo test -p ff-cli --test mixer --test commands --test cli && cargo test -p ff-core --test registry
+    risk: P1
+    status: passing
+  - id: 6
+    description: >
+      README.md command rows and the sentence on pan law and solo, AGENTS.md pan range; run the spec's
+      verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

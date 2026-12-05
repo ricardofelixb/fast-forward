@@ -145,7 +145,7 @@ impl Session {
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
                         }
-                        Ok(Message::Execute(request, reply)) => {
+                        Ok(Message::Execute(request, respond)) => {
                             let revision = session.document.revision();
                             let saved = session.saved_revision;
                             let path = session.project_path.clone();
@@ -165,9 +165,9 @@ impl Session {
                                         | Command::MidiRescan
                                 )
                             );
-                            let result = session.execute(request);
-                            let edited = revision != session.document.revision();
-                            if opening && result.is_ok() {
+                            let reply = session.execute_reply(request);
+                            let edited = revision != reply.revision;
+                            if opening && reply.result.is_ok() {
                                 session.engine.reset(session.document.project());
                             } else if edited {
                                 session.engine.update(session.document.project());
@@ -175,15 +175,12 @@ impl Session {
                             if edited
                                 || saved != session.saved_revision
                                 || path != session.project_path
-                                || ((opening || transport) && result.is_ok())
+                                || ((opening || transport) && reply.result.is_ok())
                                 || session.quit
                             {
                                 session.publish(&published, &callbacks);
                             }
-                            let _sent = reply.send(Reply {
-                                result,
-                                revision: session.document.revision(),
-                            });
+                            let _sent = respond.send(reply);
                             if session.quit {
                                 break;
                             }
@@ -240,6 +237,24 @@ impl Session {
 
     fn dirty(&self) -> bool {
         self.document.revision() != self.saved_revision
+    }
+
+    fn execute_reply(&mut self, request: Request) -> Reply {
+        let solo_track = match &request {
+            Request::Command(Command::TrackSolo { track, .. }) => Some(track.clone()),
+            _ => None,
+        };
+        let result = self.execute(request);
+        // Capture the toggle's result before another client can edit the track.
+        let soloed = solo_track
+            .filter(|_| result.is_ok())
+            .and_then(|id| self.document.project().track(&id).ok())
+            .map(ff_core::Track::soloed);
+        Reply {
+            result,
+            revision: self.document.revision(),
+            soloed,
+        }
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
@@ -463,6 +478,7 @@ impl SessionHandle {
                 let status = self.status();
                 return Reply {
                     revision: status.revision,
+                    soloed: None,
                     result: serde_json::to_value(status)
                         .map_err(|error| RequestError::from(anyhow::Error::from(error))),
                 };
@@ -471,6 +487,7 @@ impl SessionHandle {
                 let view = self.view();
                 return Reply {
                     revision: view.status.revision,
+                    soloed: None,
                     result: query::execute(
                         &view.project,
                         view.status.project_path.as_deref(),
@@ -494,6 +511,7 @@ impl SessionHandle {
                 "Start a session with ff serve.",
             )),
             revision: self.view().status.revision,
+            soloed: None,
         }
     }
 

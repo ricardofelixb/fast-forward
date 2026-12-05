@@ -1,0 +1,56 @@
+story_id: e05s02
+title: Master volume and a limiter on by default
+spec: e05s02-master-and-limiter.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-core: Project.master as a required field (new projects 0 dB, limiter on), the normalize() check, registry entries for
+      master volume and master limiter with validate and apply arms and the session.rs arm. Tests in
+      crates/ff-core/tests/mixer_strips.rs gain the master cases (new-project values, range error, toggle, undo)
+      and crates/ff-core/tests/file.rs the missing-field case. Add "master" to every inline test project in
+      crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs, with "limiter": false only where the expected samples were recorded above -1 dBFS.
+    verify: cargo test -p ff-core --test mixer_strips --test file && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
+    risk: P1
+    status: failing
+  - id: 2
+    description: >
+      ff-dsp: crates/ff-dsp/src/master.rs with the master gain and the lookahead limiter (ceiling -1 dBFS, 1 ms
+      lookahead, 100 ms release, preallocated buffers, latency(), max_reduction_db()); Mixer::next_frame ends in
+      master.process with the audition summed before it; Render compensates latency(). Tests in
+      crates/ff-dsp/tests/master.rs cover every line under that heading.
+    verify: cargo test -p ff-dsp --test master
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      Existing ff-dsp renders still pass: fix only expectations that rendered above -1 dBFS and now limit, each
+      named with its reason in the pull request.
+    verify: cargo test -p ff-dsp
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      Live: Change::Master from live_changes, applied with the gain ramp and the limiter target switch. Tests in
+      crates/ff-engine/tests/live_master.rs; the realtime test gains master volume and limiter changes during
+      playback with zero allocations.
+    verify: cargo test -p ff-engine --test live_master && cargo test -p ff-engine --test realtime
+    risk: P0
+    status: failing
+  - id: 5
+    description: >
+      limiter_reduction_db in Measurement and MeasureReport, the measure text line, the Master and Limiter text
+      lines in crates/ff-cli/src/output.rs; CLI tests in crates/ff-cli/tests/mixer.rs and
+      crates/ff-cli/tests/measure.rs; review and commit the changed snapshots.
+    verify: cargo test -p ff-cli --test mixer --test measure --test commands --test cli
+    risk: P1
+    status: failing
+  - id: 6
+    description: >
+      README.md and AGENTS.md on the master and its limiter; run the spec's verification script. The whole gate
+      passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

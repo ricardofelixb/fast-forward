@@ -22,7 +22,7 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
 - Use track IDs (`t1`) and project-wide clip (`c1`) and note (`n1`) IDs, not names or list positions.
 - Use `ff clip loop c1 4` to play a clip four times. A repeat is heard but is not a stored note. A note added in a repeat lands at the same position in the first pass.
-- Times are in quarter-note beats, tempo in BPM, and track volume in dB. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
+- Times are in quarter-note beats, tempo in BPM, and track volume in dB. Track pan ranges from -1 (left) to 1 (right), with 0 at centre. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
 - For many edits, send JSON lines to `ff batch` live (one undo step) or `ff -p song.ffp batch` on disk (one save). Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Either every edit succeeds or none is applied.
 - Separate `ff -p` invocations don't share undo history.
 - Use `ff midi list` to check keyboard connections and `ff midi rescan` after plugging one in. `ff track arm t1` selects the keyboard's track; the first track is armed by default.

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Clip, Note, Project, clip::INVALID_CLIP};
 use crate::{
     Ticks, factory_patches,
-    registry::{TEMPO, VELOCITY, VOLUME},
+    registry::{PAN, TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
 
@@ -149,6 +149,9 @@ impl Project {
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
             if !VOLUME.contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));
+            }
+            if !PAN.contains(&track.pan) {
+                return Err(FileError::Data("track pan must be from -1 to 1"));
             }
             track.clips.sort_unstable_by_key(Clip::start);
             let mut end = Ticks::ZERO;

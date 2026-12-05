@@ -1,0 +1,45 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - track
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+track commands
+
+Usage: ff track [OPTIONS] <COMMAND>
+
+Commands:
+  add     Add a track
+  patch   Assign a patch to a track
+  remove  Remove a track and its notes
+  rename  Rename a track
+  volume  Set track volume
+  pan     Set track pan
+  mute    Set or toggle track mute
+  solo    Set or toggle track solo
+  list    List tracks
+  arm     Play MIDI on this track
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Examples:
+  ff track add lead
+  ff track patch t1 init
+  ff track remove t1
+  ff track rename t1 bass
+  ff track volume t1 -6
+  ff track pan t1 -0.3
+  ff track mute t1
+  ff track solo t1
+  ff track list
+  ff track arm t2
+
+----- stderr -----

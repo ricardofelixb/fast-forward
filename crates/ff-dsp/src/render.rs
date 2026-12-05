@@ -157,12 +157,10 @@ impl Render {
         let frame = self.mixer.next_frame();
         if self.required_quiet != 0 && self.mixer.frame > self.quiet_start {
             let quiet = frame.iter().all(|sample| sample.abs() < QUIET);
-            let pending = self
-                .mixer
-                .tracks
-                .iter()
-                .flatten()
-                .any(|track| track.gain != 0.0 && track.patch.pending());
+            let pending =
+                self.mixer.tracks.iter().flatten().any(|track| {
+                    track.gain.iter().any(|&gain| gain != 0.0) && track.patch.pending()
+                });
             self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
         }
         Some(frame)

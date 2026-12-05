@@ -40,6 +40,8 @@ pub struct Reply {
     pub result: Result<Value, RequestError>,
     /// Project revision for a successful request.
     pub revision: u64,
+    /// Committed solo state for a successful `track solo`, separate from its JSON result.
+    pub soloed: Option<bool>,
 }
 
 /// A command error that can cross a process boundary.

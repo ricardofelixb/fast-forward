@@ -75,7 +75,8 @@ pub fn execute(
                 .map(|track| {
                     json!({
                         "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
-                        "muted": track.muted(), "clips": track.clips().len(), "notes": track.note_count(),
+                        "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
+                        "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
                     })
                 })
                 .collect();

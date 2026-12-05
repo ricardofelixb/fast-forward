@@ -1,0 +1,19 @@
+---
+source: crates/ff-cli/tests/mixer.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - track
+    - list
+  env:
+    XDG_RUNTIME_DIR: run
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  lead  0.0 dB  30L  0 clips  0 notes (muted) (soloed)
+t2  bass  0.0 dB  C    0 clips  0 notes
+
+----- stderr -----

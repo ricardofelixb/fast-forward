@@ -94,6 +94,23 @@ impl Drop for Live {
     }
 }
 
+#[test]
+fn solo_confirmation_reports_the_committed_toggle_over_ipc() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    ok(run(root, &["track", "mute", "t1"]));
+    assert_eq!(ok(run(root, &["track", "solo", "t1"])), b"Soloed t1.\n");
+    let rows = json_ok(run(root, &["track", "list", "--json"]));
+    assert_eq!(rows["tracks"][0]["audible"], true);
+    assert_eq!(ok(run(root, &["track", "solo", "t1"])), b"Unsoloed t1.\n");
+    assert_eq!(
+        json_ok(run(root, &["track", "solo", "t1", "on", "--json"])),
+        serde_json::json!({"command": "track solo"})
+    );
+}
+
 fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
     let mut batch = ff(root, "client", &["batch", "--json"])
         .stdin(Stdio::piped())
@@ -119,7 +136,7 @@ fn project_load_reports_a_missing_field_once() {
         r#"{
             "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
             "loop":{"enabled":false,"start":0,"end":4},
-            "tracks":[{"id":"t1","name":"lead","volume_db":0,"muted":false,
+            "tracks":[{"id":"t1","name":"lead","volume_db":0,"muted":false,"pan":0.0,"soloed":false,
                        "clips":[{"id":"c1","start":0,"notes":[]}]}],
             "next_id":{"track":2,"note":1,"clip":2}
         }"#,

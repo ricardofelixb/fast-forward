@@ -239,6 +239,8 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks with clip and note counts, or list a track's notes. Note ranges include the start and exclude the end. |
 | `track add lead`, `track rename t1 bass`, `track remove t1` | Create, rename, or remove a track. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
+| `track pan t1 -0.3` | Set stereo position from -1 (hard left) to 1 (hard right), with 0 at centre. |
+| `track solo t2` | Hear only the soloed tracks. Omit `on` or `off` to toggle. |
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty clip, list clips with note counts, or remove clips and their notes. |
 | `clip move c2 32 [--track t2]` | Move a clip and its notes, optionally to another track, keeping their IDs. |
 | `clip copy c1 16 [--track t2]` | Copy a clip and its notes to a new start. The copy gets new clip and note IDs. |
@@ -248,6 +250,9 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
+
+Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
+so a muted track still plays when soloed.
 
 A clip is a block of beats on a track that holds notes; `note add` uses the clip at the note's start,
 extends a nearby earlier unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on`

@@ -165,7 +165,7 @@ fn cli_edits_update_lists_loop_and_render() {
     assert!(!list.contains("n1"));
     assert!(list.contains("n2") && list.contains("0.5"));
     let tracks = String::from_utf8(edit(dir, &["track", "list"])).unwrap();
-    assert_eq!(tracks.trim_end(), "t1  lead  -6.0 dB  1 clips  2 notes");
+    assert_eq!(tracks.trim_end(), "t1  lead  -6.0 dB  C  1 clips  2 notes");
     edit(dir, &["loop", "set", "0", "4"]);
     edit(dir, &["loop", "on"]);
     let state: Value = serde_json::from_slice(&edit(dir, &["state", "--json"])).unwrap();
