@@ -33,4 +33,4 @@ tasks:
     description: The whole gate passes (tools/check.sh, every step).
     verify: bash tools/check.sh
     risk: P3
-    status: failing
+    status: passing
