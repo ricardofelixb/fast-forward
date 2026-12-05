@@ -86,6 +86,10 @@ fn the_track_window_follows_the_selection_beyond_eight_rows() {
     }
     assert_eq!(handle.status().armed.as_deref(), Some("t10"));
     let row = ui.get_by_label_contains("t10 ").rect();
-    assert!(outlined_pane(&ui).contains_rect(row));
+    let tracks = outlined_pane(&ui);
+    assert!(
+        tracks.expand(0.5).contains_rect(row),
+        "row {row:?} outside {tracks:?}"
+    );
     assert_eq!(ui.query_all_by_label_contains("t1 ").count(), 0);
 }

@@ -2,8 +2,8 @@ use std::{env, path::Path, sync::mpsc};
 
 use anyhow::Result;
 use egui::{
-    Align, Context, FontFamily, FontId, Key, Label, Layout, Panel, RichText, ScrollArea, Theme, Ui,
-    ViewportBuilder, ViewportCommand,
+    Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
+    Theme, Ui, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project};
 use ff_engine::{Request, SessionHandle, Status};
@@ -16,7 +16,7 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
-    track_list, transport_bar,
+    timeline, track_list, transport_bar,
 };
 
 /// Services supplied by the application hosting the window.
@@ -53,6 +53,7 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
 enum Focus {
     #[default]
     Tracks,
+    Timeline,
     Roll,
     Patch,
 }
@@ -71,6 +72,7 @@ pub struct App {
     help: bool,
     prompt: Prompt,
     roll: Roll,
+    first_track: usize,
     focus: Focus,
     patch_panel: PatchPanel,
     patch_picker: Option<PatchPicker>,
@@ -95,6 +97,7 @@ impl App {
             help: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
+            first_track: 0,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             patch_picker: None,
@@ -252,21 +255,6 @@ impl App {
         track_width: f32,
         char_width: f32,
     ) {
-        Panel::left("tracks")
-            .resizable(false)
-            .exact_size(track_width)
-            .show(ui, |ui| {
-                if let Some(id) = track_list::draw(ui, project, status.armed.as_deref())
-                    && self.patch_panel.pending.is_none()
-                    && self.patch_picker.is_none()
-                {
-                    self.focus = Focus::Tracks;
-                    self.command("track arm", &[&id]);
-                }
-                if self.focus == Focus::Tracks {
-                    piano_roll::outline(ui, ui.max_rect(), &self.palette);
-                }
-            });
         let track = project
             .tracks()
             .iter()
@@ -285,6 +273,7 @@ impl App {
                     );
                 });
         }
+        self.arrangement(ui, project, status.armed.as_deref(), track_width);
         let mut roll_focused = self.focus == Focus::Roll;
         let edit = egui::CentralPanel::default()
             .show(ui, |ui| {
@@ -305,6 +294,43 @@ impl App {
             self.apply_roll(track.map(|track| track.id()), edit);
             ui.ctx().request_repaint();
         }
+    }
+
+    fn arrangement(&mut self, ui: &mut Ui, project: &Project, armed: Option<&str>, width: f32) {
+        let tracks = project.tracks();
+        self.first_track = self
+            .first_track
+            .min(tracks.len().saturating_sub(timeline::LANES));
+        if let Some(index) = tracks.iter().position(|track| Some(track.id()) == armed) {
+            self.first_track = self
+                .first_track
+                .clamp((index + 1).saturating_sub(timeline::LANES), index);
+        }
+        let end = (self.first_track + timeline::LANES).min(tracks.len());
+        let tracks = &tracks[self.first_track..end];
+        let row_height = ui.spacing().interact_size.y;
+        Panel::top("arrangement")
+            .exact_size(row_height * (timeline::LANES + 1) as f32)
+            .show_separator_line(false)
+            .frame(Frame::NONE.fill(self.palette.background))
+            .show(ui, |ui| {
+                let (list, lanes) = ui
+                    .max_rect()
+                    .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
+                if let Some(id) = track_list::draw(ui, list, row_height, tracks, armed)
+                    && self.patch_panel.pending.is_none()
+                    && self.patch_picker.is_none()
+                {
+                    self.focus = Focus::Tracks;
+                    self.command("track arm", &[id]);
+                    ui.ctx().request_repaint();
+                }
+                match self.focus {
+                    Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
+                    Focus::Timeline => piano_roll::outline(ui, lanes, &self.palette),
+                    Focus::Roll | Focus::Patch => {}
+                }
+            });
     }
 
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
@@ -381,7 +407,8 @@ impl App {
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
             self.focus = match self.focus {
-                Focus::Tracks => Focus::Roll,
+                Focus::Tracks => Focus::Timeline,
+                Focus::Timeline => Focus::Roll,
                 Focus::Roll if self.patch_panel.visible => Focus::Patch,
                 Focus::Roll | Focus::Patch => Focus::Tracks,
             };

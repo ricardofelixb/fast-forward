@@ -22,7 +22,7 @@ tasks:
       under timeline focus, the track row click and the ten-track case; shell and the piano roll tests pass.
     verify: cargo test -p ff-ui
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       crates/ff-ui/src/timeline/paint.rs: ruler, lanes, clips with repeats and labels, loop band, playhead,

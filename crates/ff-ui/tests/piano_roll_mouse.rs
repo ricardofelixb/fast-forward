@@ -10,7 +10,7 @@ use egui::{
 };
 use egui_kittest::Harness;
 use ff_ui::{App, Palette};
-use roll::{execute, frame, notes_painted, session};
+use roll::{execute, focus_roll, frame, notes_painted, session};
 
 type RollFrame = Harness<'static, Option<App>>;
 
@@ -146,24 +146,25 @@ fn ruler_drags_set_and_enable_the_loop_in_one_undo_step() {
     let handle = session();
     execute(&handle, "note add", &["t1", "C4", "1", "1", "--vel", "127"]);
     let mut ui = frame(&handle);
+    focus_roll(&mut ui);
     let base = handle.status();
     let note = notes_painted(&ui).next().unwrap();
-    let top = ui
+    let roll = ui
         .output()
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            Shape::LineSegment { points, stroke }
-                if stroke.color == Palette::default().accent()
-                    && points[0].distance(points[1]) > 300.0
-                    && (points[0].x - points[1].x).abs() < f32::EPSILON =>
+            Shape::Rect(rect)
+                if rect.fill == egui::Color32::TRANSPARENT
+                    && rect.stroke.color == Palette::default().accent()
+                    && rect.rect.contains_rect(note) =>
             {
-                Some(points[0].y)
+                Some(rect.rect)
             }
             _ => None,
         })
         .unwrap();
-    let from = pos2(note.left() + 3.0 * note.width(), top + 8.0);
+    let from = pos2(note.left() + 3.0 * note.width(), roll.top() + 8.0);
     let to = from + vec2(4.0 * note.width(), 0.0);
     drag(&mut ui, from, to);
     assert_eq!(handle.status().revision, base.revision);

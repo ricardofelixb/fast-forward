@@ -4,9 +4,8 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::Key;
 use ff_ui::Palette;
-use roll::{execute, frame, notes_painted, session};
+use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
 fn paints_visible_snapshot_notes_and_not_offscreen_notes() {
@@ -25,8 +24,7 @@ fn paints_visible_snapshot_notes_and_not_offscreen_notes() {
     harness.step();
     assert_eq!(notes_painted(&harness).count(), 2);
 
-    harness.key_press(Key::Tab);
-    harness.step();
+    focus_roll(&mut harness);
     assert!(harness.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, egui::Shape::Rect(rect)
             if rect.rect.width() > 400.0 && rect.stroke.color == Palette::default().accent())

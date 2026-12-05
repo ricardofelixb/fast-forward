@@ -1,28 +1,42 @@
-use egui::{Button, ScrollArea, Ui, vec2};
-use ff_core::Project;
+use std::sync::Arc;
 
-pub(crate) fn draw(ui: &mut Ui, project: &Project, armed: Option<&str>) -> Option<String> {
+use egui::{Button, Label, Rect, Ui};
+use ff_core::Track;
+
+use crate::timeline;
+
+pub(crate) fn draw<'a>(
+    ui: &mut Ui,
+    pane: Rect,
+    row_height: f32,
+    tracks: &'a [Arc<Track>],
+    armed: Option<&str>,
+) -> Option<&'a str> {
+    ui.put(timeline::row(pane, row_height, 0), Label::new("tracks"));
     let mut clicked = None;
-    ScrollArea::vertical().show(ui, |ui| {
-        for track in project.tracks() {
-            let selected = armed == Some(track.id());
-            let mark = if selected { ">" } else { " " };
-            let mute = if track.muted() { "M" } else { " " };
-            let row = format!(
-                "{mark} {} {}  [{}]  {:+.1} dB {mute}",
-                track.id(),
-                track.name(),
-                track.patch(),
-                track.volume_db()
-            );
-            let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-            if ui
-                .add(Button::selectable(selected, row).min_size(size).truncate())
-                .clicked()
-            {
-                clicked = Some(track.id().into());
-            }
+    for (index, track) in tracks.iter().enumerate() {
+        let selected = armed == Some(track.id());
+        let mark = if selected { ">" } else { " " };
+        let mute = if track.muted() { "M" } else { " " };
+        let text = format!(
+            "{mark} {} {}  [{}]  {:+.1} dB {mute}",
+            track.id(),
+            track.name(),
+            track.patch(),
+            track.volume_db()
+        );
+        let row = timeline::row(pane, row_height, index + 1);
+        if ui
+            .put(
+                row,
+                Button::selectable(selected, text)
+                    .min_size(row.size())
+                    .truncate(),
+            )
+            .clicked()
+        {
+            clicked = Some(track.id());
         }
-    });
+    }
     clicked
 }

@@ -16,7 +16,7 @@ use patch::{execute, frame, press, session};
 use serde_json::{Value, json};
 
 fn focus_patch(ui: &mut Harness<'_>) {
-    for key in [Key::I, Key::Tab, Key::Tab] {
+    for key in [Key::I, Key::Tab, Key::Tab, Key::Tab] {
         press(ui, key);
     }
 }
