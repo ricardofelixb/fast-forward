@@ -12,7 +12,7 @@ exit_code: 0
 {
   "commands": [
     {
-      "example": "ff blocks --json",
+      "example": "ff blocks",
       "group": "",
       "kind": "query",
       "name": "blocks",

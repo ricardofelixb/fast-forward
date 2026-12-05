@@ -233,7 +233,7 @@ commands! {
     } => "cable add", Edit, "Connect two ports", "ff cable add pad osc2.out filter1.in";
     CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
         => "cable remove", Edit, "Disconnect two ports", "ff cable remove pad osc2.out filter1.in";
-    Blocks => "blocks", Query, "List voice blocks and their parameters", "ff blocks --json";
+    Blocks => "blocks", Query, "List voice blocks and their parameters", "ff blocks";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
