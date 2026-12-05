@@ -157,6 +157,26 @@ fn loop_pass_plays_back_and_held_note_ends_at_the_wrap() {
 }
 
 #[test]
+fn next_pass_downbeat_sounds_before_the_session_can_publish() {
+    let mut take = Take::new(true);
+    assert!(take.input.record());
+    take.midi.handle(&[0x90, 60, 90]);
+    take.frames(512);
+    take.midi.handle(&[0x80, 60, 0]);
+    // At 120 BPM and 48 kHz, the wrap at frame 96,000 falls 128 frames
+    // into the next 256-frame callback. Nothing has committed yet.
+    take.frames(95_360);
+    assert_eq!(take.notes(), []);
+    let mut out = [0.0; 512];
+    let allocations = allocation_counter::measure(|| take.engine.process(&mut out));
+    assert_eq!(allocations.count_total, 0);
+    assert_eq!(allocations.count_current, 0);
+    assert!(out[256..].iter().any(|sample| sample.abs() > 1e-6));
+    assert!(take.input.commit_recording(&mut take.document).unwrap());
+    assert_eq!(take.notes().len(), 1);
+}
+
+#[test]
 fn changing_arm_finishes_the_take_on_the_original_track() {
     let mut take = Take::new(false);
     assert!(take.input.record());
