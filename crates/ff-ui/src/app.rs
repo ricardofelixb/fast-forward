@@ -714,7 +714,9 @@ impl App {
                 if self.execute(command.into()).is_some() {
                     match after {
                         AfterCommand::Stay => {}
-                        AfterCommand::FollowBar(bar) => self.timeline.follow_bar(bar),
+                        AfterCommand::FollowBar { bar, clip_start } => {
+                            self.timeline.follow_bar(bar, clip_start);
+                        }
                         AfterCommand::ArmTrack(track) => {
                             self.arm_timeline_track(&track);
                         }

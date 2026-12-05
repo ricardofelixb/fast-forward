@@ -23,7 +23,7 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
-    FollowBar(u64),
+    FollowBar { bar: u64, clip_start: Option<Ticks> },
     ArmTrack(String),
     FollowClip { start: Ticks, track: String },
 }
@@ -150,7 +150,7 @@ impl Timeline {
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) => {
-                self.follow_bar(self.offset_bar(step));
+                self.follow_bar(self.offset_bar(step), None);
                 Ok(None)
             }
             Shortcut::Zoom(factor) => {
@@ -191,13 +191,17 @@ impl Timeline {
                 clip: vec![clip.id().to_owned()],
             }),
             Shortcut::MoveClip(step) if step > 0 || clip.start() != Ticks::ZERO => {
+                let start = offset_by_bars(clip.start(), step)?;
                 TimelineAction::Run(
                     Command::ClipMove {
                         clip: clip.id().to_owned(),
-                        start: offset_by_bars(clip.start(), step)?,
+                        start,
                         track: None,
                     },
-                    AfterCommand::FollowBar(self.offset_bar(step)),
+                    AfterCommand::FollowBar {
+                        bar: self.offset_bar(step),
+                        clip_start: self.clip_beat.is_some().then_some(start),
+                    },
                 )
             }
             Shortcut::MoveClipTrack(step) => {
@@ -223,7 +227,10 @@ impl Timeline {
                     start: clip.end(),
                     track: None,
                 },
-                AfterCommand::FollowBar(first_copy_bar(clip)),
+                AfterCommand::FollowBar {
+                    bar: first_copy_bar(clip),
+                    clip_start: None,
+                },
             ),
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
                 TimelineAction::run(Command::ClipLength {
@@ -254,9 +261,9 @@ impl Timeline {
         self.bar.saturating_add_signed(i64::from(step)).max(1)
     }
 
-    pub(crate) fn follow_bar(&mut self, bar: u64) {
+    pub(crate) fn follow_bar(&mut self, bar: u64, clip_start: Option<Ticks>) {
         self.bar = bar;
-        self.clip_beat = None;
+        self.clip_beat = clip_start.map(Ticks::beats);
         self.view.show_bar(bar, self.width);
     }
 
