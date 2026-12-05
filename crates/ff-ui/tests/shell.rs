@@ -5,7 +5,12 @@ use egui::{Key, ViewportCommand, ViewportId};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, registry};
 use ff_engine::{Session, audio::AudioOptions};
-use ff_ui::{App, UiOptions, shortcut_commands};
+use ff_ui::{APP_ID, App, UiOptions, shortcut_commands};
+
+#[test]
+fn wayland_app_id_matches_the_launcher_entry() {
+    assert_eq!(APP_ID, "fast-forward");
+}
 
 fn options() -> UiOptions {
     UiOptions {
