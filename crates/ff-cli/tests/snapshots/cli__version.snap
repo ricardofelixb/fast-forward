@@ -1,0 +1,13 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - "--version"
+---
+success: true
+exit_code: 0
+----- stdout -----
+ff 0.1.0
+
+----- stderr -----
