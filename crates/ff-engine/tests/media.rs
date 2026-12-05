@@ -6,7 +6,7 @@ use std::{
 };
 
 use ff_core::CommandError;
-use ff_engine::media::probe;
+use ff_engine::media::{decode, probe, resample};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use tempfile::tempdir;
 
@@ -105,4 +105,104 @@ fn an_overlong_wave_is_refused_before_decoding_samples() {
         error.message(),
         "long.wav is 21 minutes long; the limit is 20 minutes."
     );
+    assert_eq!(
+        CommandError::from(decode(&path).unwrap_err()).code(),
+        "audio_too_long"
+    );
+}
+
+fn rms_db(frames: &[[f32; 2]], channel: usize) -> f64 {
+    let energy = frames
+        .iter()
+        .map(|frame| f64::from(frame[channel]).powi(2))
+        .sum::<f64>();
+    10.0 * (energy / frames.len() as f64).log10()
+}
+
+#[test]
+fn decoded_fixtures_have_the_expected_stereo_level() {
+    for (name, _, channels) in FORMATS {
+        let path = fixture(name);
+        let pcm = decode(&path).unwrap();
+        assert_eq!(pcm.rate, 44_100, "{name}");
+        assert_eq!(
+            pcm.frames.len() as u64,
+            probe(&path).unwrap().frames,
+            "{name}"
+        );
+        assert!((pcm.seconds() - 0.5).abs() < 0.03, "{name}");
+        for channel in 0..2 {
+            let db = rms_db(&pcm.frames, channel);
+            assert!(
+                (db + 6.0 + 10.0 * 2_f64.log10()).abs() < 1.0,
+                "{name}: {db} dBFS RMS"
+            );
+        }
+        if channels == 1 {
+            assert!(
+                pcm.frames
+                    .iter()
+                    .all(|[left, right]| left.to_bits() == right.to_bits())
+            );
+        }
+    }
+}
+
+#[test]
+fn integer_wave_scaling_uses_the_valid_sample_bits() {
+    let directory = tempdir().unwrap();
+    let write = |bits| {
+        let path = directory.path().join(format!("tone-{bits}.wav"));
+        let mut writer = WavWriter::create(
+            &path,
+            WavSpec {
+                channels: 2,
+                sample_rate: 44_100,
+                bits_per_sample: bits,
+                sample_format: SampleFormat::Int,
+            },
+        )
+        .expect("test WAV can be created");
+        for value in [-32_768, 32_767, -16_384, 8192] {
+            writer
+                .write_sample(value << (bits - 16))
+                .expect("test sample fits the declared bit depth");
+        }
+        writer.finalize().expect("test header can be finalized");
+        decode(&path).expect("integer WAV can be decoded")
+    };
+    let pcm16 = write(16);
+    let pcm24 = write(24);
+    for (actual, expected) in
+        pcm24
+            .frames
+            .iter()
+            .flatten()
+            .zip([-1.0, 32767.0 / 32768.0, -0.5, 0.25])
+    {
+        assert!((actual - expected).abs() < 1e-4);
+    }
+    for (left, right) in pcm16
+        .frames
+        .iter()
+        .flatten()
+        .zip(pcm24.frames.iter().flatten())
+    {
+        assert!((left - right).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn resampling_preserves_duration_and_level() {
+    let pcm = decode(&fixture("tone-stereo.flac")).unwrap();
+    let converted = resample(&pcm, 48_000);
+    assert_eq!(converted.rate, 48_000);
+    assert_eq!(converted.frames.len(), 24_000);
+    for channel in 0..2 {
+        assert!((rms_db(&pcm.frames, channel) - rms_db(&converted.frames, channel)).abs() < 0.5);
+    }
+    let native = resample(&pcm, 44_100);
+    assert_eq!(native.frames, pcm.frames);
+    assert_eq!(native.rate, pcm.rate);
+    assert_eq!(resample(&pcm, 48_001).frames.len(), 24_001);
 }
