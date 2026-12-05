@@ -406,8 +406,8 @@ impl Timeline {
                 self.clip_beat = None;
                 let next = if !response.double_clicked_by(PointerButton::Primary) {
                     PointAction::Stay
-                } else if clip.is_some() {
-                    self.clip_beat = Some(beat);
+                } else if let Some((clip, _)) = clip {
+                    self.clip_beat = Some(clip.start().beats());
                     PointAction::FocusRoll
                 } else {
                     PointAction::Add(Ticks::try_from(self.cursor_beat())?)
