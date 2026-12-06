@@ -147,6 +147,47 @@ fn imports_from_another_working_directory_and_adds_to_existing_audio_tracks() {
 }
 
 #[test]
+fn audio_list_groups_references_and_probes_each_file() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    ok(ff(root, &["project", "new", "song.ffp"]));
+    for file in ["tone-stereo.flac", "tone-stereo.flac", "tone-mono.wav"] {
+        let source = Path::new(FIXTURES).join(file);
+        ok(ff(
+            root,
+            &[
+                "-p",
+                "song.ffp",
+                "audio",
+                "import",
+                source.to_str().unwrap(),
+            ],
+        ));
+    }
+    let command = || ff(root, &["-p", "song.ffp", "audio", "list"]);
+    let rows = || {
+        let mut command = command();
+        command.arg("--json");
+        serde_json::from_slice::<Value>(&ok(command)).unwrap()
+    };
+    let expected = json!({"files": [
+        {"file": "audio/tone-mono.wav", "status": "ok", "seconds": 0.5, "used_by": ["c3"]},
+        {"file": "audio/tone-stereo.flac", "status": "ok", "seconds": 0.5, "used_by": ["c1", "c2"]}
+    ]});
+    assert_eq!(rows(), expected);
+    assert_cmd_snapshot!("audio_list", command());
+
+    fs::remove_file(root.join("audio/tone-stereo.flac")).unwrap();
+    fs::write(root.join("audio/tone-mono.wav"), "not audio").unwrap();
+    let mut expected = expected;
+    for (i, status) in ["unreadable", "missing"].into_iter().enumerate() {
+        expected["files"][i]["status"] = json!(status);
+        expected["files"][i]["seconds"] = Value::Null;
+    }
+    assert_eq!(rows(), expected);
+}
+
+#[test]
 fn names_tracks_after_the_source_even_when_the_copy_needs_a_suffix() {
     let dir = tempdir().unwrap();
     let source = tempdir().unwrap();

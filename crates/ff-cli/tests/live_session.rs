@@ -234,6 +234,83 @@ fn live_import_resolves_client_paths_and_undo_keeps_the_media() {
 }
 
 #[test]
+fn save_as_bundles_referenced_audio_without_overwriting_conflicts() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let fixtures = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ff-engine/tests/fixtures"
+    ));
+    let files = ["tone-mono.wav", "tone-stereo.flac"];
+    ok(ff(root, "server", &["project", "new", "song.ffp"])
+        .output()
+        .unwrap());
+    let _live = Live::start_with_project(root, Some("song.ffp"));
+    for file in files {
+        let source = fixtures.join(file);
+        ok(run(root, &["audio", "import", source.to_str().unwrap()]));
+    }
+    let status = || json_ok(run(root, &["status", "--json"]));
+    let before = status();
+    assert_eq!(before["dirty"], true);
+    let target_audio = root.join("client/other/audio");
+    fs::create_dir_all(&target_audio).unwrap();
+    let conflict = target_audio.join(files[1]);
+    fs::write(&conflict, b"keep me").unwrap();
+    let save = || run(root, &["save", "other/song.ffp", "--json"]);
+    let failure = save();
+    assert_eq!(failure.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&failure.stderr).unwrap();
+    assert_eq!(
+        error["error"],
+        serde_json::json!({
+            "code": "audio_conflict",
+            "message": "audio/tone-stereo.flac already exists in the new folder with different contents.",
+            "hint": "Move it away or save into an empty folder."
+        })
+    );
+    assert_eq!(fs::read(&conflict).unwrap(), b"keep me");
+    assert!(!target_audio.join(files[0]).exists());
+    assert!(!root.join("client/other/song.ffp").exists());
+    assert_eq!(status(), before);
+
+    fs::remove_file(conflict).unwrap();
+    assert_eq!(json_ok(save())["copied"], 2);
+    assert_eq!(status()["dirty"], false);
+    assert_eq!(
+        status()["project_path"],
+        root.join("client/other/song.ffp").to_str().unwrap()
+    );
+    assert_eq!(json_ok(run(root, &["save", "--json"]))["copied"], 0);
+    fs::remove_dir_all(root.join("server")).unwrap();
+    for file in files {
+        assert_eq!(
+            fs::read(target_audio.join(file)).unwrap(),
+            fs::read(fixtures.join(file)).unwrap()
+        );
+    }
+    let rows = json_ok(run(root, &["audio", "list", "--json"]));
+    assert_eq!(rows["files"][0]["status"], "ok");
+    assert_eq!(rows["files"][1]["status"], "ok");
+    ok(run(root, &["-p", "other/song.ffp", "render", "out.wav"]));
+
+    let next_audio = root.join("client/next/audio");
+    fs::create_dir_all(&next_audio).unwrap();
+    fs::copy(target_audio.join(files[0]), next_audio.join(files[0])).unwrap();
+    assert_eq!(
+        ok(run(root, &["save", "next/song.ffp"])),
+        b"Saved song.ffp (copied 1 audio file).\n"
+    );
+    fs::remove_file(next_audio.join(files[1])).unwrap();
+    assert_eq!(
+        json_ok(run(root, &["save", "partial/song.ffp", "--json"]))["copied"],
+        1
+    );
+    let rows = json_ok(run(root, &["audio", "list", "--json"]));
+    assert_eq!(rows["files"][1]["status"], "missing");
+}
+
+#[test]
 fn live_import_requires_a_saved_project() {
     let tmp = dirs();
     let root = tmp.path();
