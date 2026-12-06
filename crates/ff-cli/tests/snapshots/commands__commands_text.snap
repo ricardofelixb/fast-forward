@@ -63,7 +63,7 @@ patch list   List available patches and their tracks
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
 tempo set <bpm>   Set the tempo
-track add [name] [--patch PATCH]   Add a track
+track add [name] [--patch PATCH] [--audio]   Add a track
 track patch <track> <patch>   Assign a patch to a track
 track remove <track>   Remove a track and its notes
 track rename <track> <name>   Rename a track

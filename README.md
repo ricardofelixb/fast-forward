@@ -204,8 +204,8 @@ After plugging in a keyboard, run `ff midi rescan`, or use `ff midi connect UR28
 of the port name. To run without MIDI input, use `ff serve --no-midi`. Opening a project with
 `ff open FILE --no-midi` disables MIDI for the rest of that session.
 
-The first track is armed by default. Use `ff track arm t2` for a different track. The armed track
-plays keys even when the transport is stopped, unless the track is muted.
+The first note track is armed by default. Use `ff track arm t2` to arm a different note track.
+The armed track plays keys even when the transport is stopped, unless it is muted.
 
 ```bash
 ff click on
@@ -235,15 +235,16 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 
 | Command | What it does |
 | --- | --- |
-| `state --json` | Read the whole project, with notes grouped into clips. |
-| `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks with clip and note counts, or list a track's notes. Note ranges include the start and exclude the end. |
-| `track add lead`, `track rename t1 bass`, `track remove t1` | Create, rename, or remove a track. |
+| `state --json` | Read the whole project, including track kinds and clips. |
+| `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks with their kind and clip and note counts, or list a note track's notes. Note ranges include the start and exclude the end. |
+| `track add lead`, `track add drums --audio` | Create a note track or an audio track. |
+| `track rename t1 bass`, `track remove t1` | Rename or remove a track. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `track pan t1 -0.3` | Set stereo position from -1 (hard left) to 1 (hard right), with 0 at centre. |
 | `track solo t2` | Hear only the soloed tracks. Omit `on` or `off` to toggle. |
-| `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty clip, list clips with note counts, or remove clips and their notes. |
-| `clip move c2 32 [--track t2]` | Move a clip and its notes, optionally to another track, keeping their IDs. |
-| `clip copy c1 16 [--track t2]` | Copy a clip and its notes to a new start. The copy gets new clip and note IDs. |
+| `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty note clip, list clips with note counts or audio file names, or remove clips. |
+| `clip move c2 32 [--track t2]` | Move a clip, optionally to another track of the same kind, keeping its clip and note IDs. |
+| `clip copy c1 16 [--track t2]` | Copy a clip to a new start, optionally on another track of the same kind. The copy gets new clip and note IDs. |
 | `clip length c1 8` | Change the length of one pass. Move or remove notes that start at or after the new pass end first. |
 | `clip loop c1 4` | Play a clip four times. The count is 1–1000 and applies to live playback and renders. |
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
@@ -255,10 +256,15 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed.
 
-A clip is a block of beats on a track that holds notes; `note add` uses the clip at the note's start,
-extends a nearby earlier unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on`
-repeats a range of the song during live playback. In `ff state --json`, the project uses
-`format_version` 2 and each track has a `clips` array. For example, `tracks[0].clips[0]` after adding a note at beat zero:
+A track holds either note clips or audio clips. Its kind is fixed when you add it. Note commands,
+`clip add`, `track patch`, and `track arm` refuse audio tracks. You can arrange audio clips already
+in a project, but audio import and playback are not yet available.
+
+A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
+unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song
+during live playback. In `ff state --json`, the project uses `format_version` 2, each track has a
+`kind` (`notes` or `audio`) and a `clips` array, and each clip has an `audio` field (`null` for note
+clips). For example, `tracks[0].clips[0]` after adding a note at beat zero:
 
 ```json
 {
@@ -266,6 +272,7 @@ repeats a range of the song during live playback. In `ff state --json`, the proj
   "start": 0.0,
   "length": 4.0,
   "loops": 1,
+  "audio": null,
   "notes": [{"id": "n1", "pitch": 60, "start": 0.0, "length": 1.0, "vel": 100}]
 }
 ```

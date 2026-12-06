@@ -27,3 +27,8 @@ fn track_help() {
 fn clip_help() {
     assert_cmd_snapshot!(ff().args(["clip", "--help"]));
 }
+
+#[test]
+fn track_add_help() {
+    assert_cmd_snapshot!(ff().args(["track", "add", "--help"]));
+}

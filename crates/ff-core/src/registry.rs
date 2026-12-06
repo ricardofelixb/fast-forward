@@ -197,6 +197,8 @@ pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 pub(crate) const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
+/// Accepted audio clip gain in decibels.
+pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
@@ -302,7 +304,8 @@ commands! {
     TrackAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
         patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch name; defaults to init"),
-    } => "track add", Edit, "Add a track", "ff track add lead";
+        audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
+    } => "track add", Edit, "Add a track", "ff track add drums --audio";
     TrackPatch { track: String => TRACK, patch: String => PATCH }
         => "track patch", Edit, "Assign a patch to a track", "ff track patch t1 init";
     PatchNew {
@@ -650,8 +653,8 @@ impl Command {
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. } => check_range(*from, *to),
-            Self::TrackAdd { .. }
-            | Self::TrackPatch { .. }
+            Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
+            Self::TrackPatch { .. }
             | Self::PatchNew { .. }
             | Self::PatchImport { .. }
             | Self::PatchExport { .. }
@@ -706,6 +709,17 @@ impl Command {
             | Self::ProjectNew { .. } => Ok(()),
         }
     }
+}
+
+fn check_track_add(audio: bool, has_patch: bool) -> Result<(), CommandError> {
+    if audio && has_patch {
+        return Err(CommandError::new(
+            "invalid_command",
+            "an audio track has no patch.",
+            "Leave out --patch when adding an audio track.",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {

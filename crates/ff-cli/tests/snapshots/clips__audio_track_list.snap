@@ -1,0 +1,17 @@
+---
+source: crates/ff-cli/tests/clips.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - track
+    - list
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  lead         0.0 dB  C  1 clips  0 notes
+t2  drums audio  0.0 dB  C  0 clips  0 notes
+
+----- stderr -----

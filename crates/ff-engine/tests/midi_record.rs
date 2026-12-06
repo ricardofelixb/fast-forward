@@ -22,6 +22,7 @@ impl Take {
                 .execute(Command::TrackAdd {
                     name: Some(name.into()),
                     patch: None,
+                    audio: false,
                 })
                 .expect("track added");
         }

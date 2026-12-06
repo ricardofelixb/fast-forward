@@ -14,11 +14,11 @@ pub use blocks::{
     block_catalog,
 };
 pub use model::{
-    Clip, CommandError, Cursor, Document, FileError, LoopRegion, Note, Outcome, Project, Sounding,
-    Track,
+    AudioClip, Clip, CommandError, Cursor, Document, FileError, LoopRegion, Note, Outcome, Project,
+    Sounding, Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
 pub use registry::{
-    Argument, CLIP_LOOPS, Command, CommandSpec, Kind, ParamSpec, ParamType, registry,
+    Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, ParamSpec, ParamType, registry,
 };
 pub use values::{Pitch, Ticks, ValueError};

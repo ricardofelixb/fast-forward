@@ -8,6 +8,7 @@ fn song() -> Document {
     doc.execute(Command::TrackAdd {
         name: None,
         patch: None,
+        audio: false,
     })
     .expect("a fresh project can add a track");
     doc

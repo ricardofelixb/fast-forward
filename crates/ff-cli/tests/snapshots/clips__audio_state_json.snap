@@ -1,0 +1,80 @@
+---
+source: crates/ff-cli/tests/clips.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - state
+    - "--json"
+---
+success: true
+exit_code: 0
+----- stdout -----
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "song",
+  "tempo": 120.0,
+  "loop": {
+    "on": false,
+    "start": 0.0,
+    "end": 16.0
+  },
+  "tracks": [
+    {
+      "id": "t1",
+      "name": "lead",
+      "kind": "notes",
+      "volume_db": 0.0,
+      "muted": false,
+      "pan": 0.0,
+      "soloed": false,
+      "patch": "init",
+      "clips": [
+        {
+          "id": "c1",
+          "start": 0.0,
+          "length": 4.0,
+          "loops": 1,
+          "audio": null,
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "name": "drums",
+      "kind": "audio",
+      "volume_db": 0.0,
+      "muted": false,
+      "pan": 0.0,
+      "soloed": false,
+      "patch": "init",
+      "clips": [
+        {
+          "id": "c2",
+          "start": 0.0,
+          "length": 4.0,
+          "loops": 2,
+          "audio": {
+            "file": "audio/kick.wav",
+            "seconds": 1.5,
+            "offset": 0.25,
+            "gain_db": -3.0
+          },
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "patches": [],
+  "next_id": {
+    "track": 3,
+    "note": 1,
+    "clip": 3
+  },
+  "revision": 0
+}
+
+----- stderr -----

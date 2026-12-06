@@ -9,7 +9,7 @@ mod document;
 mod file;
 mod patches;
 mod walk;
-pub use clip::Clip;
+pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
 pub use walk::{Cursor, Sounding};
@@ -117,11 +117,22 @@ impl LoopRegion {
     }
 }
 
+/// The kind of clips a track can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackKind {
+    /// A track that plays stored notes through a patch.
+    Notes,
+    /// A track that plays audio files.
+    Audio,
+}
+
 /// A named sequence of clips with mixer controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     id: String,
     name: String,
+    kind: TrackKind,
     volume_db: f64,
     muted: bool,
     pan: f64,
@@ -140,6 +151,11 @@ impl Track {
     /// Returns the track name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Returns the kind of clips this track holds.
+    pub fn kind(&self) -> TrackKind {
+        self.kind
     }
 
     /// Returns the track gain in decibels.

@@ -8,7 +8,7 @@ use serde_json::json;
 
 fn clip(start: f64, length: f64, loops: u32) -> Clip {
     serde_json::from_value(json!({
-        "id": "c1", "start": start, "length": length, "loops": loops, "notes": []
+        "id": "c1", "start": start, "length": length, "loops": loops, "audio": null, "notes": []
     }))
     .expect("valid clip geometry")
 }
@@ -59,7 +59,7 @@ fn passes_are_cut_to_the_visible_beats_and_edge_touches_are_hidden() {
 #[test]
 fn hit_test_distinguishes_the_ruler_empty_lane_and_loop_span() {
     let track: Track = serde_json::from_value(json!({
-        "id": "t1", "name": "Lead", "patch": "Default", "volume_db": 0.0,
+        "id": "t1", "name": "Lead", "kind": "notes", "patch": "Default", "volume_db": 0.0,
         "muted": false, "pan": 0.0, "soloed": false, "clips": [clip(4.0, 4.0, 2)]
     }))
     .expect("valid track");

@@ -7,10 +7,14 @@ use ff_ui::piano_roll::view::{Hit, View, cursor_range, playhead};
 
 #[test]
 fn clip_cursor_range_stops_before_a_neighbor_and_loop_repeats() {
-    let plain: Clip =
-        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":1,"notes":[]}"#).unwrap();
-    let looped: Clip =
-        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":2,"notes":[]}"#).unwrap();
+    let plain: Clip = serde_json::from_str(
+        r#"{"id":"c1","start":0,"length":4,"loops":1,"audio":null,"notes":[]}"#,
+    )
+    .unwrap();
+    let looped: Clip = serde_json::from_str(
+        r#"{"id":"c1","start":0,"length":4,"loops":2,"audio":null,"notes":[]}"#,
+    )
+    .unwrap();
     assert_eq!(cursor_range(Some(&plain), 0.0, None), 0.0..8.0);
     assert_eq!(cursor_range(Some(&plain), 0.0, Some(8.0)), 0.0..8.0);
     assert_eq!(cursor_range(Some(&plain), 0.0, Some(6.0)), 0.0..6.0);
@@ -21,8 +25,10 @@ fn clip_cursor_range_stops_before_a_neighbor_and_loop_repeats() {
 
 #[test]
 fn playhead_in_a_repeat_is_drawn_in_the_first_pass() {
-    let clip: Clip =
-        serde_json::from_str(r#"{"id":"c1","start":0,"length":4,"loops":2,"notes":[]}"#).unwrap();
+    let clip: Clip = serde_json::from_str(
+        r#"{"id":"c1","start":0,"length":4,"loops":2,"audio":null,"notes":[]}"#,
+    )
+    .unwrap();
     assert_eq!(
         [-1.0, 1.0, 4.0, 5.0, 8.0, 9.0].map(|beat| playhead(&clip, beat)),
         [-1.0, 1.0, 0.0, 1.0, 8.0, 9.0]

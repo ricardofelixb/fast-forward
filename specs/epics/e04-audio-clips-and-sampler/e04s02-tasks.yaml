@@ -13,7 +13,7 @@ tasks:
       crates/ff-core/tests/file.rs and clip_loops.rs updated in place.
     verify: 'cargo nextest run -p ff-core --locked -E ''binary(audio_clips) | binary(file) | binary(model) | binary(clip_loops)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Update in place every other inline test project and clip (crates/ff-dsp/tests render.rs, effects.rs,
@@ -22,14 +22,14 @@ tasks:
       crates/*/tests finds no project or clip without them.
     verify: 'cargo nextest run -p ff-dsp --locked -E ''binary(render) | binary(effects) | binary(factory_kit)'' && cargo nextest run -p ff-cli --locked -E ''binary(live_session)'' && cargo nextest run -p ff-ui --locked -E ''binary(timeline_view) | binary(piano_roll_view)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       track add --audio; audio_track and note_track guards in Project::apply for every command listed in the spec;
       clip copy carries audio; first_track skips audio tracks; tests in audio_clips.rs and midi_input.rs.
     verify: 'cargo nextest run -p ff-core --locked -E ''binary(audio_clips) | binary(clip_arrange) | binary(clip_commands) | binary(edits) | binary(undo)'' && cargo nextest run -p ff-engine --locked -E ''binary(midi_input) | binary(record_clips)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       track list kind and clip list audio fields in crates/ff-engine/src/query.rs and crates/ff-cli/src/output.rs;
@@ -37,7 +37,7 @@ tasks:
       and help snapshots reviewed and committed.
     verify: 'cargo nextest run -p ff-cli --locked -E ''binary(clips) | binary(commands) | binary(cli)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       README and AGENTS.md on track kinds; run the spec's verification script. The whole gate passes.

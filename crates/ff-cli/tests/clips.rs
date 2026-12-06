@@ -1,7 +1,7 @@
 //! Clip commands against a saved project.
 #![forbid(unsafe_code)]
 
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
@@ -79,6 +79,33 @@ fn lists_clips_by_track_then_start_and_shows_only_the_requested_track() {
     let clips = json_run(&mut saved(dir, &["clip", "list", "t1"]));
     assert_eq!(clips["clips"][0]["id"], "c3");
     assert_eq!(clips["clips"][1]["id"], "c1");
+}
+
+#[test]
+fn lists_audio_track_kinds_and_clip_files() {
+    let dir = project(&["lead"]);
+    let dir = dir.path();
+    run(&mut saved(dir, &["clip", "add", "t1", "0", "4"]));
+    run(&mut saved(dir, &["track", "add", "drums", "--audio"]));
+    let tracks = json_run(&mut saved(dir, &["track", "list"]));
+    assert_eq!(tracks["tracks"][0]["kind"], "notes");
+    assert_eq!(tracks["tracks"][1]["kind"], "audio");
+    assert_cmd_snapshot!("audio_track_list", saved(dir, &["track", "list"]));
+
+    let path = dir.join("song.ffp");
+    let mut project: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    project["tracks"][1]["clips"] = json!([{
+        "id":"c2", "start":0, "length":4, "loops":2, "notes":[],
+        "audio":{"file":"audio/kick.wav", "seconds":1.5, "offset":0.25, "gain_db":-3.0},
+    }]);
+    project["next_id"]["clip"] = json!(3);
+    fs::write(&path, project.to_string()).unwrap();
+    assert_cmd_snapshot!("audio_clip_list", saved(dir, &["clip", "list"]));
+    assert_cmd_snapshot!(
+        "audio_clip_list_json",
+        saved(dir, &["clip", "list", "--json"])
+    );
+    assert_cmd_snapshot!("audio_state_json", saved(dir, &["state", "--json"]));
 }
 
 #[test]

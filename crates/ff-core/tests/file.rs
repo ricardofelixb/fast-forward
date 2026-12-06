@@ -14,6 +14,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     doc.execute(Command::TrackAdd {
         name: Some("lead".into()),
         patch: None,
+        audio: false,
     })
     .unwrap();
     for (pitch, start) in [
@@ -51,6 +52,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     doc.execute(Command::TrackAdd {
         name: None,
         patch: None,
+        audio: false,
     })
     .unwrap();
     assert_eq!(doc.project().tracks()[1].id(), "t2");
@@ -70,13 +72,13 @@ fn v2() -> Value {
         "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
         "tracks": [
-            {"id":"t1", "name":"lead", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[
-                {"id":"c1", "start":4, "length":16, "loops":1, "notes":[
+            {"id":"t1", "name":"lead", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[
+                {"id":"c1", "start":4, "length":16, "loops":1, "audio":null, "notes":[
                     {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
                     {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
                 ]}
             ]},
-            {"id":"t2", "name":"empty", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[]}
+            {"id":"t2", "name":"empty", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "clips":[]}
         ],
         "next_id": {"track":3,"note":3,"clip":3}
     })
@@ -114,11 +116,11 @@ fn v2_rejects_bad_windows_and_checks_clip_ids_across_tracks() {
         .unwrap()
         .insert(
             0,
-            json!({"id":"c2", "start":8, "length":4, "loops":1, "notes":[]}),
+            json!({"id":"c2", "start":8, "length":4, "loops":1, "audio":null, "notes":[]}),
         );
     let mut duplicate = base;
     duplicate["tracks"][1]["clips"] =
-        json!([{"id":"c1", "start":0, "length":4, "loops":1, "notes":[]}]);
+        json!([{"id":"c1", "start":0, "length":4, "loops":1, "audio":null, "notes":[]}]);
     for (input, error) in [
         (outside, "note starts outside its clip"),
         (overlap, "clips overlap on a track"),
