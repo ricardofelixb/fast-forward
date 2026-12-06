@@ -836,13 +836,17 @@ pub fn live_changes(
     changes
 }
 
-/// Finds surviving tracks whose lane changes on project replacement.
+/// Finds audible tracks in the opened project whose lane changed.
+///
+/// An old gain could otherwise bypass the new project's mute or solo.
 pub fn open_lane_fades(before: &Project, after: &Project) -> Vec<(usize, usize)> {
     previous_tracks(before, after)
         .enumerate()
         .filter_map(|(index, old)| {
             let old = old?;
-            lane_changed(&before.tracks()[old], &after.tracks()[index]).then_some((index, old))
+            let track = &after.tracks()[index];
+            (lane_changed(&before.tracks()[old], track) && after.audible(track))
+                .then_some((index, old))
         })
         .collect()
 }
