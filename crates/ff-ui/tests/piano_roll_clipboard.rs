@@ -9,7 +9,7 @@ use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
 };
-use ff_core::Ticks;
+use ff_core::{Note, Ticks};
 use ff_engine::{SessionHandle, Status};
 use ff_ui::App;
 use roll::{execute, focus_roll, frame, notes_painted};
@@ -123,11 +123,11 @@ fn each_paste_copies_the_same_sources_and_selects_only_the_new_notes() {
     let snapshot = handle.snapshot();
     let notes = snapshot.tracks()[0].clips()[0].notes();
     assert_eq!(
-        notes.iter().map(|note| note.id()).collect::<Vec<_>>(),
+        notes.iter().map(Note::id).collect::<Vec<_>>(),
         ["n1", "n2", "n3", "n4", "n5", "n6"]
     );
     assert_eq!(
-        notes.iter().map(|note| note.start()).collect::<Vec<_>>(),
+        notes.iter().map(Note::start).collect::<Vec<_>>(),
         [0.0, 0.5, 1.0, 1.5, 2.0, 2.5].map(|beat| Ticks::try_from(beat).unwrap())
     );
     assert_eq!(
@@ -196,10 +196,7 @@ fn paste_into_another_tracks_clip_uses_the_roll_clipboard() {
     let dest = &snapshot.tracks()[1].clips()[0];
     assert_eq!(dest.id(), "c2");
     assert_eq!(
-        dest.notes()
-            .iter()
-            .map(|note| note.id())
-            .collect::<Vec<_>>(),
+        dest.notes().iter().map(Note::id).collect::<Vec<_>>(),
         ["n3", "n4"]
     );
 }
