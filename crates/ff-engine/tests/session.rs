@@ -162,9 +162,13 @@ fn guarded_note_copy_rejects_an_edit_prepared_before_reload() {
     run("save", &[file]);
     run("open", &[]);
     let (before, generation) = session.snapshot_with_generation();
-    let status = session.status();
+    let mut status = session.status();
     run("open", &[]);
-    assert_eq!(session.status(), status);
+    let reloaded = session.status();
+    // Reopening the same file resets capture continuity without editing the project.
+    assert!(reloaded.input.generation > status.input.generation);
+    status.input.generation = reloaded.input.generation;
+    assert_eq!(reloaded, status);
 
     let copy = || request("note copy", &["n1", "--to", "1", "--clip", "c1"]);
     let reply = session.execute_in_generation(copy(), generation);

@@ -6,12 +6,13 @@ info:
     - input
     - status
   env:
-    XDG_RUNTIME_DIR: /tmp/.tmpqoQalo/run
+    XDG_RUNTIME_DIR: "../run"
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 Input: active, test:mic:b, 2 channels, 48000 Hz, f32.
+  Capture: generation 1, dropped frames: 0, xruns: 0
   Channel 1: -6.0 dBFS
   Channel 2: -
 
