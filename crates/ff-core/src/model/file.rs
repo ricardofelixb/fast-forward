@@ -3,8 +3,9 @@ use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Clip, Note, Project, TrackKind,
+    Clip, Note, Project, Sound, SoundOrigin, TrackKind,
     clip::{INVALID_CLIP, valid_audio_path},
+    sounds::check_unique_names,
 };
 use crate::{
     Ticks,
@@ -147,24 +148,7 @@ impl Project {
         {
             return Err(FileError::Data("next ID counters must be positive"));
         }
-        let mut names = BTreeSet::new();
-        for patch in &self.patches {
-            if !names.insert(patch.name()) {
-                return Err(FileError::Patch(format!(
-                    "duplicate patch name {:?}",
-                    patch.name()
-                )));
-            }
-        }
-        for track in &self.tracks {
-            if self.find_sound(track.patch()).is_none() {
-                return Err(FileError::Patch(format!(
-                    "{} references missing patch {:?}",
-                    track.id(),
-                    track.patch()
-                )));
-            }
-        }
+        self.validate_sounds()?;
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
@@ -200,6 +184,43 @@ impl Project {
             }
         }
         self.normalize_returns()
+    }
+
+    fn validate_sounds(&self) -> Result<(), FileError> {
+        let names = self
+            .patches
+            .iter()
+            .map(|p| p.name())
+            .chain(self.kits.iter().map(|k| k.name()));
+        check_unique_names(names).map_err(|err| FileError::Patch(err.to_string()))?;
+        for track in &self.tracks {
+            let Some(item) = self.find_sound(track.patch()) else {
+                return Err(FileError::Patch(format!(
+                    "{} references missing patch {:?}",
+                    track.id(),
+                    track.patch()
+                )));
+            };
+            if track.kind() == TrackKind::Audio && matches!(item.sound, Sound::Kit(_)) {
+                return Err(FileError::Patch(format!(
+                    "audio track {} cannot use kit {:?}",
+                    track.id(),
+                    track.patch()
+                )));
+            }
+        }
+        for kit in &self.kits {
+            for pad in kit.pads() {
+                self.pad_patch(SoundOrigin::Project, pad).map_err(|err| {
+                    FileError::Patch(format!(
+                        "kit {:?}, pad {}: {err}",
+                        kit.name(),
+                        pad.note.midi()
+                    ))
+                })?;
+            }
+        }
+        Ok(())
     }
 }
 

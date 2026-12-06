@@ -124,8 +124,15 @@ impl Project {
     pub(super) fn rename_patch(&mut self, name: &str, new: String) -> Result<(), CommandError> {
         let index = self.editable_patch(name)?;
         self.vacant_patch(&new)?;
-        for track in self.tracks.iter_mut().filter(|track| track.patch == name) {
-            Arc::make_mut(track).patch.clone_from(&new);
+        self.rename_project_track_refs(name, &new);
+        for kit in &mut self.kits {
+            if kit.pads.iter().any(|pad| pad.patch == name) {
+                for pad in &mut Arc::make_mut(kit).pads {
+                    if pad.patch == name {
+                        pad.patch.clone_from(&new);
+                    }
+                }
+            }
         }
         Arc::make_mut(&mut self.patches[index]).name = new;
         Ok(())
@@ -133,18 +140,13 @@ impl Project {
 
     pub(super) fn remove_patch(&mut self, name: &str) -> Result<(), CommandError> {
         let index = self.editable_patch(name)?;
-        let tracks = self
-            .tracks
-            .iter()
-            .filter(|track| track.patch == name)
-            .map(|track| format!("{} ({})", track.id, track.name))
-            .collect::<Vec<_>>();
-        if !tracks.is_empty() {
-            return Err(invalid(format!(
-                "patch {name:?} is used by {}",
-                tracks.join(", ")
-            )));
-        }
+        let pads = self.kits.iter().flat_map(|kit| {
+            kit.pads()
+                .iter()
+                .filter(move |pad| pad.patch == name)
+                .map(|pad| format!("kit {:?} pad {}", kit.name(), pad.note.midi()))
+        });
+        self.check_project_sound_unused("patch", name, pads)?;
         self.patches.remove(index);
         Ok(())
     }

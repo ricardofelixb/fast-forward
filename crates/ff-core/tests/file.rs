@@ -37,6 +37,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     let json: Value = serde_json::from_slice(&saved).unwrap();
     assert_eq!(json["format"], "fast-forward");
     assert_eq!(json["format_version"], 2);
+    assert!(json.get("kits").is_none());
     let order = json["tracks"][0]["clips"][0]["notes"]
         .as_array()
         .unwrap()
@@ -119,9 +120,9 @@ fn invalid_kit_files_fail_even_without_assigned_tracks() {
     let base = v2();
     let pad = json!({ "note": 36, "label": "Kick", "patch": "init", "pitch": 60 });
     for (field, value, expected) in [
-        ("note", json!(-1), "MIDI"),
-        ("pitch", json!(128), "MIDI"),
         ("label", json!(""), "1 to 32 characters"),
+        ("note", json!(-1), "PitchInput"),
+        ("pitch", json!(128), "MIDI"),
         ("label", json!("é".repeat(33)), "1 to 32 characters"),
         ("patch", json!("gone"), "unknown patch"),
         ("patch", json!("factory:drums"), "unknown patch"),
