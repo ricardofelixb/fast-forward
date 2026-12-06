@@ -16,7 +16,7 @@ const BAR_BEAT: usize = 6;
 const TOTAL: usize = 15; // Space, eight digits/punctuation, " beats"
 const TEMPO: usize = 10; // Space, five digits/punctuation, " BPM"
 const WARNING: usize = 24;
-const LIMITER: usize = 11; // Separator and "LIM -0.0"
+const LIMITER: usize = SEPARATOR + 9; // "LIM -23.7"
 const METER_WIDTH: f32 = 48.0;
 const METER_HEIGHT: f32 = 10.0;
 
