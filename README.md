@@ -419,8 +419,9 @@ After plugging in a keyboard, run `ff midi rescan`, or use `ff midi connect UR28
 of the port name. To run without MIDI input, use `ff serve --no-midi`. Opening a project with
 `ff open FILE --no-midi` disables MIDI for the rest of that session.
 
-The first note track is armed by default. Use `ff track arm t2` to arm a different note track.
-The armed track plays keys even when the transport is stopped, unless it is muted.
+The first note track is armed by default. To play a different instrument, add another note track
+with `ff track add keys`, then pass the returned track ID to `ff track arm`. The armed track plays
+keys even when the transport is stopped, unless it is muted.
 
 ```bash
 ff click on
@@ -618,9 +619,10 @@ ff cable add choir sampler1.out out.in
 ff track add choir --patch choir
 ```
 
-Add `-p song.ffp` after `ff` to run these commands without a live session. `sample set`
-copies files outside the project folder into `audio/`. The sampler plays the recording once
-per note, sums stereo to mono, and plays faster and shorter above the root note. Use `ff audio
+With a live session, pass the ID returned by `ff track add` to `ff track arm` to play the sampler
+on your keyboard. Add `-p song.ffp` after `ff` to run the setup commands without a live session.
+`sample set` copies files outside the project folder into `audio/`. The sampler plays the recording
+once per note, sums stereo to mono, and plays faster and shorter above the root note. Use `ff audio
 list --json` to find its file under `choir.sampler1`, or `ff patch audition choir` to hear it live.
 
 ## Verification
