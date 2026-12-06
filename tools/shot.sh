@@ -83,6 +83,26 @@ fail() {
     return 1
 }
 
+window_alive() {
+    kill -0 "$ff_pid" 2>/dev/null
+}
+
+fail_step() {
+    if window_alive; then fail "$@"; else fail 'original ff window exited'; fi
+}
+
+run_in_window() {
+    window_alive || return 1
+    "$@" < /dev/null &
+    local pid=$!
+    # Poll both PIDs: wait -n can miss a step that has already finished.
+    while kill -0 "$pid" 2>/dev/null; do
+        window_alive || return 1
+        run sleep 0.05 || return 1
+    done
+    wait "$pid"
+}
+
 press_key() {
     local key=$1 mod
     local -a press=() release=()
@@ -97,35 +117,38 @@ press_key() {
         key=${key#*+}
     done
     [[ $key =~ ^[a-zA-Z0-9_]+$ ]] || return 1
-    run env "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
+    run_in_window env "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
 }
 
 play_scene() {
-    local action args text
-    while IFS= read -r line || [[ -n $line ]]; do
+    local step action args text
+    while IFS= read -r step || [[ -n $step ]]; do
         ((line_no+=1))
+        line=$step
+        window_alive || { fail 'original ff window exited'; return 1; }
         read -r action args <<< "$line"
         case $action in
             ''|'#'*) ;;
             ff)
-                run "${session[@]}" --scene "$ff" "${line#*ff}" > /dev/null \
-                    || { fail 'ff command failed'; return 1; }
+                run_in_window "${session[@]}" --scene "$ff" "${line#*ff}" > /dev/null \
+                    || { fail_step 'ff command failed'; return 1; }
                 ;;
             key)
-                press_key "$args" || { fail 'key press failed'; return 1; }
+                press_key "$args" || { fail_step 'key press failed'; return 1; }
                 ;;
             type)
                 text=${line#*type?}
-                [[ $text != "$line" && -n $text ]] && run env "${isolated[@]}" wtype -s 400 -- "$text" \
-                    || { fail 'typing failed'; return 1; }
+                [[ $text != "$line" && -n $text ]] && run_in_window env "${isolated[@]}" wtype -s 400 -- "$text" \
+                    || { fail_step 'typing failed'; return 1; }
                 ;;
             wait)
-                [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] && run sleep "$args" \
-                    || { fail 'wait requires a number of seconds'; return 1; }
+                [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] && run_in_window sleep "$args" \
+                    || { fail_step 'wait requires a number of seconds'; return 1; }
                 ;;
             expect) expectations[line_no]=$line ;;
             *) fail 'unknown step'; return 1 ;;
         esac
+        window_alive || { fail 'original ff window exited'; return 1; }
     done < "$scene_file" || { fail 'could not read scene'; return 1; }
 }
 
@@ -207,8 +230,9 @@ wait_for_ff() {
 
 capture_scene() {
     play_scene || return 1
+    run_in_window sleep 0.4 || { fail_step 'settle delay failed'; return 1; }
+    window_alive || { fail 'original ff window exited'; return 1; }
     line_no=0
-    run sleep 0.4 || { fail 'settle delay failed'; return 1; }
     run env "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
     check_picture "$image"
 }
@@ -261,7 +285,12 @@ run_shot() {
     run "${session[@]}" "$ff" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
     capture_scene || shot_status=1
     line_no=0
-    quit_window || return 1
+    if window_alive; then
+        quit_window || return 1
+    elif (( shot_status == 0 )); then
+        fail 'original ff window exited'
+        return 1
+    fi
     (( shot_status == 0 )) || return 1
     printf '%s\n' "$image"
 }
