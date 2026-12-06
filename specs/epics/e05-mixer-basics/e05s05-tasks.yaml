@@ -12,7 +12,7 @@ tasks:
       that heading.
     verify: cargo test -p ff-dsp --test meters
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       One Arc<MeterBank> per session passed to LiveEngine::new and published once per buffer in

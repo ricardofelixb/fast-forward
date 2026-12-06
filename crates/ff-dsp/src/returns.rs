@@ -5,6 +5,7 @@ use ff_core::Return;
 use crate::{
     effects::{Effect, Stereo},
     master::volume_gain,
+    meter::Peak,
     ramp::Ramp,
     strip::pan_gains,
 };
@@ -14,6 +15,7 @@ pub(crate) struct ReturnMixer {
     input: Stereo,
     effects: Vec<Effect>,
     gain: Ramp<2>,
+    pub(crate) peak: Peak,
 }
 
 pub(crate) fn return_gains(ret: &Return) -> Stereo {
@@ -35,6 +37,7 @@ impl ReturnMixer {
                 .map(|block| Effect::new(block, rate))
                 .collect(),
             gain: Ramp::new(return_gains(ret).map(f64::from)),
+            peak: Peak::new(ret.id(), 'r'),
         }
     }
 

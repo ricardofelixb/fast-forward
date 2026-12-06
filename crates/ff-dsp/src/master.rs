@@ -44,6 +44,11 @@ impl Master {
         20.0 * self.min_gain.log10()
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "meter readings use f32")]
+    pub(crate) fn reduction_db(&self) -> f32 {
+        (20.0 * self.gain.log10()) as f32
+    }
+
     pub(crate) fn limiter_gain(&self) -> f64 {
         self.gain
     }

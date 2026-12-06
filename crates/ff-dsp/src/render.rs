@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
 
-use ff_core::{CommandError, Project, Ticks, Track};
+use ff_core::{CommandError, Project, Ticks};
 
 use crate::{
-    Master, Mixer, SAMPLE_RATE,
+    Master, Mixer, SAMPLE_RATE, Scope,
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
@@ -43,7 +43,7 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Self {
-        Self::build(project, None, from, to, tail, rate)
+        Self::build(project, Scope::Mix, from, to, tail, rate)
     }
 
     /// Renders one track with its patch and gain, even when muted.
@@ -64,7 +64,33 @@ impl Render {
     ) -> Result<Self, CommandError> {
         Ok(Self::build(
             project,
-            Some(project.track(track)?),
+            Scope::Track(project.track(track)?),
+            from,
+            to,
+            tail,
+            rate,
+        ))
+    }
+
+    /// Renders one return with its audible sends, without the master bus.
+    /// Range and tail use the same rules as [`Self::range`].
+    ///
+    /// # Errors
+    /// Returns an error if `ret` is not a project return ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn return_range(
+        project: &Project,
+        ret: &str,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
+        Ok(Self::build(
+            project,
+            Scope::Return(project.return_bus(ret)?),
             from,
             to,
             tail,
@@ -74,7 +100,7 @@ impl Render {
 
     fn build(
         project: &Project,
-        solo: Option<&Track>,
+        scope: Scope<'_>,
         from: Ticks,
         to: Option<Ticks>,
         tail: Option<f64>,
@@ -86,7 +112,7 @@ impl Render {
         );
         let seconds_per_beat = 60.0 / project.tempo();
         let cutoff = to.map(|beat| beat.beats() * seconds_per_beat);
-        let mixer = Mixer::at_rate(project, rate, cutoff, solo);
+        let mixer = Mixer::at_rate(project, rate, cutoff, scope);
         let end = cutoff.or(mixer.last_end);
         let first_beat = from.beats();
         let last_beat = to.map_or_else(

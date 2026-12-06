@@ -8,6 +8,7 @@ use crate::{
     effects::{Effect, QUIET, Stereo},
     frames, graph,
     master::volume_gain,
+    meter::Peak,
     ramp::Ramp,
     returns::{ReturnMixer, return_gains},
     strip::{Sends, send_gains, strip_gains},
@@ -222,7 +223,8 @@ impl Mixer {
 
     /// Prepares the mixer for an externally clocked live transport.
     pub fn live(project: &Project, rate: u32) -> Self {
-        let mut mixer = Self::at_rate(project, rate, Some(0.0), None);
+        let mut mixer = Self::at_rate(project, rate, Some(0.0), crate::Scope::Mix);
+        mixer.master_peak = Some(Peak::default());
         for (voice, track) in mixer.tracks.iter_mut().flatten().zip(project.tracks()) {
             voice.init_live(track);
         }
@@ -402,10 +404,12 @@ impl Mixer {
 
     fn change_return_layout(&mut self, mut layout: ReturnLayout) -> Retired {
         for (slot, &previous) in layout.slots.iter_mut().zip(&layout.previous) {
-            if slot.is_none()
-                && let Some(previous) = previous
-            {
-                *slot = self.returns[previous].take();
+            if let Some(previous) = previous {
+                let old = &mut self.returns[previous];
+                match (slot.as_mut(), old.as_mut()) {
+                    (Some(next), Some(old)) => mem::swap(&mut next.peak, &mut old.peak),
+                    _ => *slot = old.take(),
+                }
             }
         }
         for (track, sends) in self.tracks.iter_mut().zip(&mut layout.sends) {
