@@ -330,6 +330,20 @@ impl Timeline {
                     )
                 }));
             }
+            Shortcut::StepAudioGain(step) => {
+                let Some(audio) = clip.audio() else {
+                    return Ok(None);
+                };
+                let db =
+                    (audio.gain_db() + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
+                if (audio.gain_db() - db).abs() < f64::EPSILON {
+                    return Ok(None);
+                }
+                TimelineAction::run(Command::AudioGain {
+                    clip: clip.id().to_owned(),
+                    db,
+                })
+            }
             Shortcut::TrimStart(step) if clip.audio().is_some() => {
                 let start = offset_by_bars(clip.start(), step)?;
                 return Ok(Trim::at(clip, start, Ticks::BAR, tempo)?
@@ -476,24 +490,16 @@ impl Timeline {
     }
 
     // Apply time gestures here and return any vertical scroll in track rows.
-    pub(crate) fn wheel(
-        &mut self,
-        ui: &Ui,
-        pane: Rect,
-        row_height: f32,
-        tracks: &[Arc<Track>],
-    ) -> (f64, Vec<Command>) {
+    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, row_height: f32) -> f64 {
         ui.input(|input| {
             let Some(point) = input.pointer.hover_pos() else {
-                return (0.0, Vec::new());
+                return 0.0;
             };
             if self.drag.is_some() || input.pointer.primary_down() {
-                return (0.0, Vec::new());
+                return 0.0;
             }
             let x = (point.x - pane.left()).max(0.0);
             let mut rows = 0.0;
-            let mut gains = Vec::new();
-            let mut last_gain = None;
             for event in &input.events {
                 let Event::MouseWheel {
                     unit,
@@ -504,23 +510,6 @@ impl Timeline {
                 else {
                     continue;
                 };
-                if !self.in_automation_mode()
-                    && modifiers.matches_exact(egui::Modifiers::CTRL)
-                    && let Some(Hit::Lane {
-                        clip: Some((clip, _)),
-                        ..
-                    }) = self.view.hit_test(pane, row_height, tracks, point)
-                    && let Some(audio) = clip.audio()
-                {
-                    let db = last_gain
-                        .filter(|(id, _)| *id == clip.id())
-                        .map_or_else(|| audio.gain_db(), |(_, db)| db);
-                    last_gain = Some((
-                        clip.id(),
-                        gain_notches(clip.id(), db, *unit, delta.y, &mut gains),
-                    ));
-                    continue;
-                }
                 let row_height = f64::from(row_height);
                 let vertical = delta.y.abs() >= delta.x.abs();
                 if vertical && !modifiers.ctrl && !modifiers.shift {
@@ -549,7 +538,7 @@ impl Timeline {
                     self.view.scroll(-points);
                 }
             }
-            (rows, gains)
+            rows
         })
     }
 
@@ -623,42 +612,6 @@ fn first_copy_bar(clip: &Clip) -> u64 {
 
 fn audio_roll_refused(clip: &Clip) -> TimelineAction {
     TimelineAction::Refused(format!("{} is an audio clip.", clip.id()))
-}
-
-fn gain_notches(
-    clip: &str,
-    mut db: f64,
-    unit: MouseWheelUnit,
-    delta: f32,
-    commands: &mut Vec<Command>,
-) -> f64 {
-    if !delta.is_finite() || delta == 0.0 {
-        return db;
-    }
-    let step = f64::from(delta.signum());
-    // Line events carry a notch count; point and page events have no such count.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the absolute rounded line count becomes a saturating unsigned count"
-    )]
-    let notches = if unit == MouseWheelUnit::Line {
-        delta.abs().round().max(1.0) as u32
-    } else {
-        1
-    };
-    for _ in 0..notches {
-        let next = (db + step).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
-        if (db - next).abs() < f64::EPSILON {
-            break;
-        }
-        db = next;
-        commands.push(Command::AudioGain {
-            clip: clip.to_owned(),
-            db,
-        });
-    }
-    db
 }
 
 fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {

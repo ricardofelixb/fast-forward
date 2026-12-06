@@ -115,6 +115,7 @@ then **Show all** for the full list. In the timeline:
 | P | Seek to the bar cursor |
 | O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
 | G | Edit the selected audio clip's gain in dB |
+| Ctrl+Up / Down | Raise or lower the selected audio clip's gain by 1 dB |
 | Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |
 | Shift+Left / Right | Move the clip by one bar |
 | Shift+Up / Down | Move the clip to the adjacent track of the same kind and select it |
@@ -135,7 +136,7 @@ then **Show all** for the full list. In the timeline:
 | Click the ruler | Seek to the start of the clicked bar |
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
-| Ctrl+wheel | Change gain by 1 dB per notch over an audio clip; otherwise zoom time around the pointer |
+| Ctrl+wheel | Zoom time around the pointer; wheel up zooms in |
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio.

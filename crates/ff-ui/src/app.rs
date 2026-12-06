@@ -571,17 +571,10 @@ impl App {
                     && row_height > 0.0
                     && ui.rect_contains_pointer(list.union(lanes))
                 {
-                    let (scroll, gains) =
-                        self.timeline
-                            .wheel(ui, lanes, row_height, &tracks[visible.clone()]);
+                    let scroll = self.timeline.wheel(ui, lanes, row_height);
                     if scroll != 0.0 {
                         visible =
                             self.track_window(size, selected_id, selected, tracks.len(), scroll);
-                    }
-                    for command in gains {
-                        if self.execute(command.into()).is_none() {
-                            break;
-                        }
                     }
                 }
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
