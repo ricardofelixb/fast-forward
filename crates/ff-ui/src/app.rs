@@ -455,16 +455,9 @@ impl App {
                         ui.scope_id().with("timeline"),
                         Sense::click_and_drag(),
                     );
-                    let dropped =
+                    let result =
                         self.timeline
-                            .drop_files(ui, lanes, row_height, tracks, project.tempo());
-                    let result = if dropped.is_some() {
-                        self.timeline.cancel_drag();
-                        Ok(dropped)
-                    } else {
-                        self.timeline
-                            .pointer(&response, row_height, tracks, project.tempo())
-                    };
+                            .pointer(&response, row_height, tracks, project.tempo());
                     if !matches!(result, Ok(None)) {
                         self.apply_timeline(result);
                         ui.ctx().request_repaint();

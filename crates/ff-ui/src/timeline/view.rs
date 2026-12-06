@@ -113,25 +113,12 @@ impl View {
             .clamp((end - visible).clamp(0.0, start), start);
     }
 
+    /// Hit test the ruler and visible tracks in pane coordinates.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "pane containment bounds the nonnegative row coordinate"
     )]
-    pub(super) fn row_and_beat(
-        self,
-        pane: Rect,
-        row_height: f32,
-        point: Pos2,
-    ) -> Option<(usize, f64)> {
-        if row_height <= 0.0 || !pane.is_positive() || !pane.contains(point) {
-            return None;
-        }
-        let row = ((point.y - pane.top()) / row_height) as usize;
-        Some((row, self.beat_at(point.x - pane.left())))
-    }
-
-    /// Hit test the ruler and visible tracks in pane coordinates.
     pub fn hit_test(
         self,
         pane: Rect,
@@ -139,8 +126,12 @@ impl View {
         tracks: &[Arc<Track>],
         point: Pos2,
     ) -> Option<Hit<'_>> {
-        let (row, beat) = self.row_and_beat(pane, row_height, point)?;
+        if row_height <= 0.0 || !pane.is_positive() || !pane.contains(point) {
+            return None;
+        }
         let x = point.x - pane.left();
+        let beat = self.beat_at(x);
+        let row = ((point.y - pane.top()) / row_height) as usize;
         let Some(index) = row.checked_sub(1) else {
             return Some(Hit::Ruler {
                 bar: Self::bar_of(beat),

@@ -8,15 +8,11 @@
 )]
 mod roll;
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fs, path::PathBuf};
 
 use egui::{
-    DroppedFile, DroppedFileHandle, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit,
-    PointerButton, Rect, Role, Shape, pos2, vec2,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Rect, Role, Shape,
+    pos2, vec2,
 };
 use egui_kittest::{
     Harness,
@@ -29,19 +25,6 @@ use roll::{execute, frame, session};
 use tempfile::TempDir;
 
 type Window = Harness<'static, Option<App>>;
-
-#[derive(Debug)]
-struct FileDrop(PathBuf);
-
-impl DroppedFile for FileDrop {
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        fs::read(&self.0).map_err(|error| error.to_string())
-    }
-}
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-stereo.flac")
@@ -191,54 +174,6 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
     assert_eq!(handle.status().undo_depth, depth + 1);
     press(&mut ui, Modifiers::CTRL, Key::Z);
     assert_audio_span(&handle, 0.0, 8.0, 0.0);
-}
-
-#[test]
-fn files_drop_end_to_end_on_an_audio_lane_or_on_new_tracks() {
-    for on_audio in [false, true] {
-        let (dir, handle) = saved_session();
-        if on_audio {
-            execute(&handle, "track add", &["--audio"]);
-        }
-        let depth = handle.status().undo_depth;
-        let mut ui = frame(&handle);
-        let row = ui.get_by_label_contains("t1 t1").rect();
-        let cursor = ui
-            .output()
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                Shape::Rect(shape)
-                    if shape.stroke.color == Palette::default().visuals().text_color() =>
-                {
-                    Some(shape.rect)
-                }
-                _ => None,
-            })
-            .expect("bar cursor");
-        let first = fixture();
-        let second = long_fixture(&dir);
-        ui.input_mut().events.push(Event::PointerMoved(pos2(
-            cursor.center().x + 2.0 * cursor.width(),
-            row.center().y + row.height(),
-        )));
-        ui.input_mut()
-            .dropped_files
-            .extend([first, second].map(|path| -> DroppedFileHandle { Arc::new(FileDrop(path)) }));
-        ui.step();
-
-        let project = handle.snapshot();
-        let (first_track, first) = project.clip("c1").unwrap();
-        let (second_track, second) = project.clip("c2").unwrap();
-        assert_eq!(first_track.id(), "t2");
-        assert_eq!(second_track.id(), if on_audio { "t2" } else { "t3" });
-        assert_eq!(first.start(), Ticks::try_from(8.0).unwrap());
-        assert_eq!(second.start(), first.end());
-        assert_eq!(handle.status().undo_depth, depth + 1);
-        execute(&handle, "undo", &[]);
-        assert!(handle.snapshot().clip("c1").is_err());
-        assert!(handle.snapshot().clip("c2").is_err());
-    }
 }
 
 #[test]

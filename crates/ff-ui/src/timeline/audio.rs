@@ -1,78 +1,12 @@
-//! Map audio-specific timeline gestures to registry edits.
+//! Map audio clip trims to atomic registry edits.
 
-use std::sync::Arc;
-
-use egui::{DroppedFileHandle, Rect, Ui};
-use ff_core::{Clip, Command, Ticks, Track, TrackKind, ValueError};
-use ff_engine::{Request, media};
+use ff_core::{Clip, Command, Ticks, ValueError};
+use ff_engine::Request;
 
 use super::{
-    ClipAnchor, Timeline, View,
+    ClipAnchor,
     input::{AfterCommand, TimelineAction},
 };
-
-impl Timeline {
-    pub(crate) fn drop_files(
-        &self,
-        ui: &Ui,
-        pane: Rect,
-        row_height: f32,
-        tracks: &[Arc<Track>],
-        tempo: f64,
-    ) -> Option<TimelineAction> {
-        let (index, beat, files) = ui.input_mut(|input| {
-            let point = input.pointer.hover_pos()?;
-            let (row, beat) = self.view.row_and_beat(pane, row_height, point)?;
-            let index = row.checked_sub(1)?;
-            if index >= self.lane_count || input.raw.dropped_files.is_empty() {
-                return None;
-            }
-            Some((index, beat, std::mem::take(&mut input.raw.dropped_files)))
-        })?;
-        let track = tracks
-            .get(index)
-            .filter(|track| track.kind() == TrackKind::Audio);
-        let start = View::beat_of_bar(View::bar_of(beat));
-        Some(
-            match imports(&files, track.map(|track| track.id()), start, tempo) {
-                Ok(request) => TimelineAction::Run(request, AfterCommand::Stay),
-                Err(error) => TimelineAction::Refused(error),
-            },
-        )
-    }
-}
-
-fn imports(
-    files: &[DroppedFileHandle],
-    track: Option<&str>,
-    mut start: f64,
-    tempo: f64,
-) -> Result<Request, String> {
-    let mut commands = Vec::with_capacity(files.len());
-    for (index, file) in files.iter().enumerate() {
-        let path = file.path();
-        let file = path
-            .to_str()
-            .ok_or("The dropped file path is not valid UTF-8.")?;
-        let info = media::probe(path).map_err(|error| error.to_string())?;
-        let length =
-            Ticks::ceil_beats(info.seconds * tempo / 60.0).map_err(|error| error.to_string())?;
-        let beat = Ticks::try_from(start).map_err(|error| error.to_string())?;
-        commands.push((
-            index + 1,
-            Command::AudioImport {
-                file: file.to_owned(),
-                track: track.map(str::to_owned),
-                start: Some(beat),
-                length: Some(length),
-                seconds: None,
-                source_stem: None,
-            },
-        ));
-        start = beat.beats() + length.beats();
-    }
-    Ok(Request::Batch(commands))
-}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Trim {
