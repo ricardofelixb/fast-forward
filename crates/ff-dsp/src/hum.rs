@@ -8,9 +8,10 @@ mod tests;
 const ATTACK_DBFS: f64 = -42.0;
 const ATTACK_CLARITY: f64 = 0.85;
 const HOLD_SEMITONES: f64 = 0.65;
-// A legato step can slide the windowed estimate through an intermediate note.
-// Require the unrounded estimates to agree as well as the rounded pitches.
-const AGREEMENT_SEMITONES: f64 = 0.35;
+const ATTACK_AGREEMENT_SEMITONES: f64 = 0.35;
+// Overlapping windows can agree on an intermediate semitone during a legato step.
+// Require less drift between the unrounded estimates when replacing a held note.
+const SWITCH_AGREEMENT_SEMITONES: f64 = 0.25;
 
 /// Consecutive mono input frames from one capture route.
 #[derive(Debug, Clone, Copy)]
@@ -218,8 +219,13 @@ impl Notes {
             return;
         }
         let pitch = pitch as u8;
+        let agreement = if self.held.is_some() {
+            SWITCH_AGREEMENT_SEMITONES
+        } else {
+            ATTACK_AGREEMENT_SEMITONES
+        };
         if matches!(previous, Run::Attack { pitch: candidate, midi: earlier }
-            if candidate == pitch && (midi - earlier).abs() <= AGREEMENT_SEMITONES)
+            if candidate == pitch && (midi - earlier).abs() <= agreement)
         {
             self.held = Some(pitch);
         } else {
