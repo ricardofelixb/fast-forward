@@ -6,6 +6,7 @@ use egui::{
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
+use ff_engine::{HumMode, HumStatus};
 
 use crate::{
     Palette,
@@ -17,12 +18,14 @@ use crate::{
 pub(crate) enum Click<'a> {
     Select(&'a str),
     Edit(Command),
+    ToggleHum(&'a Track),
 }
 
 pub(crate) struct Paint<'a> {
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
     pub(crate) recording: Option<&'a str>,
+    pub(crate) hum: &'a HumStatus,
     pub(crate) meter_frame: &'a MeterFrame,
     pub(crate) peak_marks: &'a LiveMeters,
 }
@@ -160,9 +163,40 @@ impl Paint<'_> {
             Align2::RIGHT_CENTER,
         );
         paint_text(&text, columns.pan, &font, &pan, fg, Align2::RIGHT_CENTER);
+        let hum =
+            track.kind() == TrackKind::Notes && self.hum_cell(ui, &response, columns.hum, id, dim);
         self.flag_click(ui, &response, &columns, track, dim)
             .map(Click::Edit)
+            .or_else(|| hum.then_some(Click::ToggleHum(track)))
             .or_else(|| response.clicked().then_some(Click::Select(id)))
+    }
+
+    fn hum_cell(&self, ui: &Ui, row: &Response, rect: Rect, id: &str, dim: f32) -> bool {
+        if !rect.is_positive() {
+            return false;
+        }
+        let mode = if self.hum.track.as_deref() == Some(id) {
+            self.hum.mode
+        } else {
+            HumMode::Off
+        };
+        let (state, letter, fill, action) = match mode {
+            HumMode::Off => ("Off", "H", None, "Enable"),
+            HumMode::Active => ("Listening", "H", Some(self.palette.green), "Disable"),
+            HumMode::Lost => ("Lost", "H!", Some(self.palette.red), "Retry"),
+        };
+        let response = ui
+            .interact(rect, row.id.with("hum"), Sense::click())
+            .on_hover_text(format!("Hum to MIDI: {state}. {action}"));
+        flag_cell(
+            ui,
+            &response,
+            letter,
+            &format!("Hum {id}: {state}"),
+            fill,
+            self.palette,
+            dim,
+        )
     }
 
     fn flag_click(
@@ -247,6 +281,7 @@ struct Columns {
     instrument: Rect,
     volume: Rect,
     pan: Rect,
+    hum: Rect,
     mute: Rect,
     solo: Rect,
 }
@@ -265,15 +300,17 @@ impl Columns {
         let start = left + cell;
         let name = start + 4.0 * cell;
         let mute = right - 6.0 * cell;
+        let hum = mute - 3.0 * cell;
         let volume = right - 13.0 * cell;
         let pan = right - 5.0 * cell;
         Self {
             mark: top(left, start),
             id: top(start, name),
-            name: top(name, mute - cell),
+            name: top(name, hum - cell),
             instrument: bottom(start, volume - cell),
             volume: bottom(volume, pan),
             pan: bottom(pan, right),
+            hum: top(hum, hum + 2.0 * cell),
             mute: top(mute, mute + 2.0 * cell),
             solo: top(right - 3.0 * cell, right - cell),
         }

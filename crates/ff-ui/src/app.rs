@@ -12,7 +12,10 @@ use egui::{
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
-use ff_engine::{Request, SessionHandle, Status};
+use ff_engine::{
+    HumMode, Request, SessionHandle, Status,
+    input::{InputState, TrackInputState},
+};
 use serde_json::Value;
 
 use crate::{
@@ -275,9 +278,7 @@ impl App {
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
         }
-        // Capture the generation before reading any live track status. A route
-        // edit then cannot apply to a replacement project with the same IDs.
-        let (project, generation) = self.handle.snapshot_with_generation();
+        let project = self.handle.snapshot();
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
@@ -285,12 +286,14 @@ impl App {
         // A focused roll already consumed note-copy shortcuts. Let widgets
         // handle the remaining copy and cut shortcuts, including in overlays.
         keys::forward_text_copy_or_cut(&ctx);
-        let before_status = self.motion.as_ref().map(|_| self.handle.snapshot());
+        // Capture the generation before reading live track status so a route
+        // edit cannot apply to a replacement project with the same IDs.
+        let (before_status, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
         let project = self.handle.snapshot();
         // If a publication raced the status read, let its wakeup deliver a matched pair.
         if let Some(motion) = &mut self.motion
-            && before_status.is_some_and(|before| Arc::ptr_eq(&before, &project))
+            && Arc::ptr_eq(&before_status, &project)
         {
             motion.observe(Arc::clone(&project), &status);
         }
@@ -334,7 +337,7 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
-        self.body(ui, &project, &status, track_width, char_width);
+        self.body(ui, &project, &status, generation, track_width, char_width);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) = picker.draw(
                 &ctx,
@@ -382,7 +385,7 @@ impl App {
             char_width,
             |command| {
                 match command {
-                    Command::TrackInput { .. } | Command::HumEnable => self
+                    Command::TrackInput { .. } => self
                         .handle
                         .execute_in_generation(command.into(), generation),
                     _ => self.handle.execute(command.into()),
@@ -400,6 +403,7 @@ impl App {
         ui: &mut Ui,
         project: &Project,
         status: &Status,
+        generation: u64,
         track_width: f32,
         char_width: f32,
     ) {
@@ -468,7 +472,7 @@ impl App {
                 }
             }
         }
-        self.arrangement(ui, project, status, selected, track_width, char_width);
+        self.arrangement(ui, project, status, generation, track_width, char_width);
     }
 
     fn draw_roll(&mut self, ui: &mut Ui, status: &Status, target: Option<piano_roll::Target<'_>>) {
@@ -502,7 +506,13 @@ impl App {
             || self.patch_picker.is_some())
     }
 
-    fn apply_header_click(&mut self, ui: &Ui, click: Option<track_list::Click<'_>>) {
+    fn apply_header_click(
+        &mut self,
+        ui: &Ui,
+        click: Option<track_list::Click<'_>>,
+        status: &Status,
+        generation: u64,
+    ) {
         match click {
             Some(track_list::Click::Select(id))
                 if self.info_panel.is_none()
@@ -515,6 +525,9 @@ impl App {
             Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
                 self.execute(command.into());
             }
+            Some(track_list::Click::ToggleHum(track)) if self.pane_input_enabled() => {
+                self.toggle_hum(track, status, generation);
+            }
             _ => return,
         }
         ui.ctx().request_repaint();
@@ -525,10 +538,11 @@ impl App {
         ui: &mut Ui,
         project: &Project,
         status: &Status,
-        selected: Option<usize>,
+        generation: u64,
         width: f32,
         char_width: f32,
     ) {
+        let selected = self.selected_index(project, status.armed.as_deref());
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
@@ -590,11 +604,12 @@ impl App {
                         palette: &self.palette,
                         char_width,
                         recording: status.armed.as_deref().filter(|_| status.recording),
+                        hum: &status.hum,
                         meter_frame: &self.meter_frame,
                         peak_marks: &self.peak_marks,
                     },
                 );
-                self.apply_header_click(ui, header_click);
+                self.apply_header_click(ui, header_click, status, generation);
                 let hover = self.timeline_pointer(ui, lanes, row_height, tracks, project);
                 self.timeline.draw(
                     ui,
@@ -772,6 +787,11 @@ impl App {
             Some(Action::Track(name)) => {
                 if let Some(track) = track {
                     self.command(name, &[track.id()]);
+                }
+            }
+            Some(Action::Hum) => {
+                if matches!(self.focus, Focus::Tracks | Focus::Timeline) {
+                    self.toggle_selected_hum();
                 }
             }
             Some(Action::Solo) => {
@@ -1183,6 +1203,71 @@ impl App {
             true
         } else {
             false
+        }
+    }
+
+    fn toggle_selected_hum(&mut self) {
+        let (project, generation) = self.handle.snapshot_with_generation();
+        let status = self.handle.status();
+        if let Some(index) = self.selected_index(&project, status.armed.as_deref()) {
+            self.toggle_hum(&project.tracks()[index], &status, generation);
+        }
+    }
+
+    fn toggle_hum(&mut self, track: &Track, status: &Status, generation: u64) {
+        if track.kind() != TrackKind::Notes {
+            return;
+        }
+        let id = track.id();
+        if status.hum.mode == HumMode::Active && status.hum.track.as_deref() == Some(id) {
+            self.execute_with_message(
+                Command::HumDisable.into(),
+                Some(format!("Hum to MIDI off on {id}.")),
+                Some(generation),
+            );
+            return;
+        }
+        // Check the target before arming: changing arm ends a take or loses the old hum route.
+        let blocker = if status.input.selected.is_none() {
+            Some("Choose a microphone in Settings (Ctrl+,).")
+        } else if status.recording {
+            Some("Stop recording before enabling Hum to MIDI.")
+        } else if status.input.state != InputState::Active {
+            Some("Choose a working microphone in Settings (Ctrl+,).")
+        } else if !status
+            .input
+            .tracks
+            .iter()
+            .any(|route| route.track == id && route.state == TrackInputState::Active)
+        {
+            Some("Assign an available input channel in Settings (Ctrl+,).")
+        } else {
+            None
+        };
+        if let Some(message) = blocker {
+            self.fail(message.into());
+            return;
+        }
+        if status.armed.as_deref() != Some(id)
+            && self
+                .execute_with_message(
+                    Command::TrackArm { track: id.into() }.into(),
+                    None,
+                    Some(generation),
+                )
+                .is_none()
+        {
+            return;
+        }
+        if self
+            .execute_with_message(
+                Command::HumEnable.into(),
+                Some(format!("Hum to MIDI listening on {id}.")),
+                Some(generation),
+            )
+            .is_some()
+        {
+            self.audio_track = None;
         }
     }
 

@@ -23,7 +23,6 @@ use track::TrackRoute;
 pub(crate) struct Settings {
     devices: Option<Vec<InputDevice>>,
     device_error: Option<String>,
-    hum_error: Option<String>,
     track: TrackRoute,
     dropdown: Dropdown,
 }
@@ -57,7 +56,7 @@ impl Settings {
             // Input samples don't publish a session event. Terminal failures do.
             ctx.request_repaint_after(Duration::from_millis(50));
         }
-        let (action, channel_edit, hum_toggle) = modal(ctx, palette, char_width, |ui| {
+        let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
             ui.label(RichText::new("Settings").strong());
             ui.separator();
             let action = self.show_input(ui, &status.input, palette, &mut execute);
@@ -65,14 +64,11 @@ impl Settings {
             ui.label(RichText::new("Track input").color(palette.accent()));
             let channel_edit = self.track.show(ui, &status.input, &mut self.dropdown);
             ui.separator();
-            let hum_toggle = hum::show(ui, status, palette);
-            if let Some(error) = &self.hum_error {
-                ui.label(error);
-            }
+            hum::show(ui, status, palette);
             ui.separator();
             show_diagnostics(ui, status, char_width);
             ui.label("Esc close");
-            (action, channel_edit, hum_toggle)
+            (action, channel_edit)
         });
         if escape {
             ctx.request_repaint();
@@ -87,9 +83,6 @@ impl Settings {
             ctx.request_repaint();
         } else if let Some(command) = channel_edit {
             self.track.finish_edit(execute(command).map(|_| ()));
-            ctx.request_repaint();
-        } else if let Some(command) = hum_toggle {
-            self.hum_error = execute(command).err().map(|error| error.message);
             ctx.request_repaint();
         }
         false
@@ -419,11 +412,10 @@ mod tests {
     }
 
     #[test]
-    fn hum_settings_dispatches_only_user_toggles_and_follows_the_next_poll() {
+    fn hum_settings_reads_back_off_listening_and_lost() {
         use std::num::NonZeroU16;
 
         use egui::Key;
-        use egui_kittest::kittest::NodeT;
         use ff_engine::{
             HumMode, HumReason,
             input::{InputConfig, InputFailure, InputFormat, TrackInputState, TrackInputStatus},
@@ -461,17 +453,8 @@ mod tests {
         );
         ui.run();
         ui.get_by_label("Hum to MIDI: Off");
-        assert!(matches!(&ui.state().2[..], []));
-        for _ in 0..4 {
-            ui.key_press(Key::Tab);
-            ui.step();
-        }
-        assert!(ui.get_by_label("Enable Hum to MIDI").is_focused());
-        assert!(matches!(&ui.state().2[..], []));
-        ui.key_press(Key::Enter);
-        ui.run();
-        assert!(matches!(&ui.state().2[..], [Command::HumEnable]));
-        ui.get_by_label("Hum to MIDI: Off");
+        ui.get_by_label("Armed track: t1, channel 2");
+        assert!(ui.query_by_label("Enable Hum to MIDI").is_none());
 
         let status = &mut ui.state_mut().1;
         status.recording = true;
@@ -484,14 +467,7 @@ mod tests {
         ui.get_by_label("Hum to MIDI: Listening");
         ui.get_by_label("Detected note: A4");
         ui.get_by_label("MIDI keyboard paused.");
-        assert_eq!(ui.state().2.len(), 1);
-        ui.get_by_label("Disable Hum to MIDI").click();
-        ui.run();
-        assert!(matches!(
-            &ui.state().2[..],
-            [Command::HumEnable, Command::HumDisable]
-        ));
-        ui.get_by_label("Hum to MIDI: Listening");
+        assert!(ui.query_by_label("Disable Hum to MIDI").is_none());
 
         let status = &mut ui.state_mut().1;
         status.input.state = InputState::Lost;
@@ -503,18 +479,13 @@ mod tests {
         ui.step();
         ui.get_by_label("Hum to MIDI: Lost");
         ui.get_by_label("The input device disconnected.");
-        ui.get_by_label("Select a working microphone.");
         assert!(ui.query_by_label("Detected note: Silence").is_none());
-        assert!(ui.query_by_label("Disable Hum to MIDI").is_none());
-        let enable = ui.get_by_label("Enable Hum to MIDI");
-        assert!(enable.accesskit_node().is_disabled());
-        enable.click();
-        ui.step();
+        assert!(ui.query_by_label("Enable Hum to MIDI").is_none());
         ui.key_press(Key::Escape);
         ui.run();
         assert!(ui.state().3);
         assert!(ui.query_by_label("Settings").is_none());
-        assert_eq!(ui.state().2.len(), 2);
+        assert_eq!(ui.state().2, []);
     }
 
     #[test]

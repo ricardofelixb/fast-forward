@@ -4,7 +4,7 @@ use egui::{
 };
 
 use super::{
-    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS,
+    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HUM_KEY, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS,
     PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS, TRACK_KEYS,
 };
 
@@ -114,6 +114,7 @@ fn sections(char_width: f32) -> [Section; 8] {
             TIMELINE_KEYS
                 .iter()
                 .map(|row| row.2)
+                .chain([HUM_KEY.2])
                 .chain(TIMELINE_POINTER.iter().copied()),
             char_width,
         ),
@@ -125,6 +126,7 @@ fn sections(char_width: f32) -> [Section; 8] {
                 .map(|row| row.2)
                 .chain([
                     ("J / K", "Next / previous track"),
+                    HUM_KEY.2,
                     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo edit"),
                     ("Esc", "Leave automation mode"),
                 ])

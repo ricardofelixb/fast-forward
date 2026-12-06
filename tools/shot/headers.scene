@@ -1,4 +1,4 @@
-# Compare a soloed blue track and a muted magenta track.
+# Compare soloed and muted note tracks with an audio track, which has no hum control.
 ff track add Lead
 ff track add Bass
 ff track add Keys
@@ -10,6 +10,8 @@ ff track pan t1 -0.3
 ff track solo t1
 ff track volume t4 -12.5
 ff track mute t4
+ff track add Kick --audio
+key h
 expect has blue 75
 expect has green 100
 expect has yellow 100
