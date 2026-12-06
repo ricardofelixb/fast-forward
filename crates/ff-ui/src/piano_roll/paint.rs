@@ -149,15 +149,19 @@ fn draw_rows(ui: &Ui, grid: Rect, gutter: Rect, view: View, font: &FontId, palet
 
         let key = row.with_min_x(gutter.left()).with_max_x(gutter.right());
         keys.rect_filled(key, 0, palette.lighter_background);
-        if black {
-            keys.rect_filled(
-                key.with_max_x(key.right() - cell),
-                0,
-                palette.dark_background,
-            );
-        }
+        let key = if black {
+            let black_key = key.with_max_x(key.right() - cell);
+            keys.rect_filled(black_key, 0, palette.dark_background);
+            black_key
+        } else {
+            key
+        };
         keys.hline(gutter.x_range(), top, (1.0, palette.muted));
-        if step == 0 || hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom()) {
+        let hovered = hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom());
+        if hovered {
+            keys.rect_stroke(key, 0, (1.0, palette.accent), StrokeKind::Inside);
+        }
+        if step == 0 || hovered {
             keys.text(
                 pos2(key.left() + 4.0, row.center().y),
                 Align2::LEFT_CENTER,
