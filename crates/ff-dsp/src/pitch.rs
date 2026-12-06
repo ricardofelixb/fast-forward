@@ -25,8 +25,6 @@ pub struct PitchDetector {
     rate: f64,
     window: usize,
     hop: usize,
-    min_period: f64,
-    max_period: f64,
     first_lag: usize,
     last_lag: usize,
 }
@@ -48,8 +46,6 @@ impl PitchDetector {
             rate: f64::from(rate),
             window: ((rate * 64 + 500) / 1_000) as usize,
             hop: ((rate * 10 + 500) / 1_000) as usize,
-            min_period,
-            max_period,
             first_lag: min_period.floor() as usize,
             last_lag: max_period.ceil() as usize,
         })
@@ -79,7 +75,8 @@ impl PitchDetector {
         }
         let (period, clarity) = self.period(pcm)?;
         Some(PitchEstimate {
-            hz: self.rate / period,
+            // Clamp in hertz so even rounding at the inclusive endpoints stays in range.
+            hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
             clarity,
             rms_dbfs,
         })
@@ -113,8 +110,7 @@ impl PitchDetector {
                 let rise = center - left;
                 let fall = center - right;
                 let offset = 0.5 * (rise - fall) / (rise + fall);
-                let period = (candidate as f64 + offset).clamp(self.min_period, self.max_period);
-                return Some((period, center));
+                return Some((candidate as f64 + offset, center));
             }
             (left, center) = (center, right);
         }
