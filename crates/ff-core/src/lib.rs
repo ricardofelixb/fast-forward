@@ -19,8 +19,8 @@ pub use catalog::{
     PreviewPolicy, factory_patches, init_patch,
 };
 pub use model::{
-    AudioClip, Clip, CommandError, Cursor, Document, FileError, LoopRegion, Master, Note, Outcome,
-    Project, Return, Send, Sounding, Track, TrackKind,
+    AudioClip, Clip, CommandError, Cursor, Document, FileError, Lane, LoopRegion, Master, Note,
+    Outcome, Point, Project, Return, Send, Sounding, Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

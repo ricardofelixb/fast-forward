@@ -1,0 +1,80 @@
+epic: e08
+slug: midi-note-editing
+title: "MIDI note editing: quantize, swing, copy and paste, and a velocity lane"
+updated: 2026-12-06
+core_value: >
+  Someone who played or clicked in a part can tighten its timing, give it swing, repeat a phrase somewhere else and
+  shape its dynamics, from the piano roll or from the command line, with the same rules and one undo step each.
+summary: >
+  Three new typed note commands (note quantize, note swing, note copy) and a velocity lane in the piano roll. The
+  roll's existing note selection (click, Shift+click, box, Ctrl+A) is what every window gesture acts on. The window
+  only ever sends the same commands the CLI sends. Ableton Live's manual is the reference for what each gesture
+  does and sounds like; each item below says whether it matches Live or is a simpler choice.
+in_scope:
+  - item: "note quantize <note...> --grid B [--amount P]: move note starts to the nearest grid line, fully or part of the way, keeping lengths"
+    story: e08s01
+  - item: "note swing <note...> --grid B --amount P: straighten to the grid, then delay every second grid step; applying it again replaces the swing instead of adding to it"
+    story: e08s02
+  - item: "note copy <note...> --to B [--clip C]: copies with fresh IDs, earliest copy at beat B, relative timing, pitch, length and velocity kept"
+    story: e08s03
+  - item: "Roll keys: Ctrl+U quantizes the selection to the roll grid; G and Shift+G raise and lower swing on the selection"
+    story: e08s04
+  - item: "Roll keys: Ctrl+C remembers the selected notes, Ctrl+V pastes them at the cursor beat in the open clip and selects the copies"
+    story: e08s05
+  - item: "A velocity lane under the roll grid: one stem per note, selected notes marked, V shows or hides it"
+    story: e08s06
+  - item: "Dragging a stem in the lane changes the velocity of the selected notes by the same amount, as one undo step"
+    story: e08s07
+out_of_scope:
+  - item: "Quantizing note ends (Live's Quantize tool can adjust start, end or both)"
+    why: "Starts carry the timing; stretching ends changes lengths, which this epic promises to keep."
+  - item: "Groove files, a groove pool, per-clip non-destructive grooves, Random and groove Velocity"
+    why: "Live's grooves are a clip setting that plays back live until committed. Here swing is one destructive command, like a committed swing groove with Quantize at 100%."
+  - item: "Quantizing while recording"
+    why: "Recording keeps played timing (README); quantize afterwards."
+  - item: "Cut, duplicate (Ctrl+D), Ctrl+drag copy, time selection and the Duplicate/Delete/Insert Time commands"
+    why: "Copy and paste cover the need; Delete already removes. Each is a later, separate gesture."
+  - item: "Overwriting or shortening notes a paste lands on"
+    why: "Live trims overlapped notes; here a paste behaves like note add and leaves existing notes alone."
+  - item: "Drawing velocities, ramps, randomize, velocity deviation, chance and release velocity"
+    why: "One drag gesture and the existing , and . keys are the first version."
+  - item: "A dialog for quantize strength in the window"
+    why: "Ctrl+U always uses 100% at the roll grid; partial strength is typed as a command."
+  - item: "Arrangement clip multi-selection, audio clips, automation"
+    why: "Notes only. Automation is e07 and nothing here depends on it."
+constraints:
+  - "Notes only: every new command refuses notes that do not exist and clips that hold audio."
+  - "A note stays in the clip that owns it and inside the part of the clip the roll shows: the first pass of a repeated clip, or from the clip start up to the next clip for an unrepeated one (which grows as note set grows it)."
+  - "Each command is one undo step and changes nothing when any note fails. A window gesture is one command or one batch."
+  - "The window builds typed Command values; the : prompt and the CLI parse the same registry. No window-only edit path."
+  - "Grid lines count from song beat 0, the same lines the roll draws. Results are whole ticks (960 per beat) and depend only on the arguments."
+  - "New note IDs come from the project's note counter in start, pitch, ID order of the sources, and the counter only advances when the command succeeds."
+  - "No new packages. About 400 changed lines per story. One pull request per story."
+  - "Window changes that alter the look get a scene and bash tools/shot.sh; the 5 000-note roll speed bound holds with the lane shown."
+success_criteria:
+  - "ff note quantize, ff note swing and ff note copy work live, with -p on disk, in ff batch and in the : prompt, with help generated from the registry and listed by ff commands --json."
+  - "Quantize at 100% puts every selected start on a grid line inside its clip; swing applied twice with the same arguments changes nothing the second time."
+  - "A paste never reuses an ID, never lands outside the destination clip's editable range, and undoes in one step."
+  - "In the roll, Ctrl+U, G, Shift+G, Ctrl+C, Ctrl+V and a lane drag each take one Ctrl+Z to undo and are listed under ?."
+  - "Each story's spec has a table of what Live does, what Fast Forward does, and whether that matches, simplifies or defers."
+decisions:
+  - decision: "Quantize and swing are separate commands; swing includes a full quantize to its grid."
+    why: "Live keeps them apart too (Quantize tool versus grooves), and a groove quantizes to its Base before applying Timing. Starting from the straight grid is what stops repeated swing from drifting."
+  - decision: "Swing amount is 0 to 100, where 100 delays every second grid step by a third of a step (triplet feel)."
+    why: "One number with an obvious musical end point; Live's groove library covers the same range with files. More than triplet swing is left out."
+  - decision: "A note whose nearest grid line is outside its clip's editable range goes to the nearest line inside it, and stays put if there is none."
+    why: "Keeps clip ownership and the repeat boundary with no wrap-around. A slightly early downbeat at the end of a repeated clip moves back one step instead of wrapping to the start."
+  - decision: "Exact ties go to the later grid line; partial amounts round to the nearest tick, halves away from zero."
+    why: "Any fixed rule works; this one is easy to state and test."
+  - decision: "Paste is note copy by ID, not a clipboard of values."
+    why: "One typed command serves the CLI and the window. The cost: copied notes that were deleted before the paste are skipped."
+  - decision: "A paste into a repeated clip must fit in its first pass; it is refused rather than folded."
+    why: "note add folds a single note into the first pass, but folding a phrase would scramble its timing."
+  - decision: "Velocity lane edits are a batch of note set --vel; no new velocity command."
+    why: "note set and ff batch already give the CLI the same atomic edit."
+references:
+  - "Ableton Live 12 Reference Manual, Editing MIDI: https://www.ableton.com/en/live-manual/12/editing-midi/ (Selecting Notes and Timespan, Moving Notes, Quantizing Notes, Editing Velocities, Drawing Velocities, Grid Snapping)"
+  - "Ableton Live 12 Reference Manual, MIDI Tools, Quantize: https://www.ableton.com/en/live-manual/12/midi-tools/#quantize"
+  - "Ableton Live 12 Reference Manual, Using Grooves: https://www.ableton.com/en/live-manual/12/using-grooves/ (Adjusting Groove Parameters, Committing Grooves, Non-Destructive Quantization)"
+  - "Ableton Live 12 Reference Manual, Live Keyboard Shortcuts: https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/ (Clip View MIDI Note Editor)"
+  - "Explore fast-forward-459408: ~/.local/state/orchestrate/jobs/fast-forward-459408/explore.md"

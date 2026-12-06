@@ -3,8 +3,9 @@
 
 use std::{path::Path, sync::mpsc};
 
-use ff_core::{Command, Project};
-use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions};
+use allocation_counter::measure;
+use ff_core::{Command, Document, Outcome, Project, Ticks};
+use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
 use serde_json::json;
 
 fn silent_session() -> SessionHandle {
@@ -51,6 +52,34 @@ fn one_document_orders_edits_undo_and_redo() {
     assert_eq!(session.snapshot().tracks()[0].notes()[0].id(), "n1");
     assert_eq!(session.status().revision, 4);
     assert_eq!(session.status().undo_depth, 2);
+}
+
+#[test]
+fn automation_batch_does_not_copy_the_growing_lane_for_each_edit() {
+    let mut doc = Document::new(Project::new("song"));
+    doc.execute(Command::parse_text("track add", &["lead"]).unwrap())
+        .unwrap();
+    let commands: Vec<_> = (0..10_000)
+        .map(|beat| Command::AutomationSet {
+            track: "t1".into(),
+            target: "volume".into(),
+            beat: Ticks::try_from(f64::from(beat)).unwrap(),
+            value: -12.0,
+        })
+        .enumerate()
+        .map(|(index, cmd)| (index + 1, cmd))
+        .collect();
+    let bytes = measure(|| {
+        let outcome = execute_batch(&mut doc, commands, None).unwrap();
+        assert!(matches!(outcome, Outcome::Batch { applied: 10_000 }));
+    })
+    .bytes_total;
+    assert_eq!(
+        doc.project().tracks()[0].automation()[0].points().len(),
+        10_000
+    );
+    // Allow for vector growth and staging, but not a full lane copy at each step.
+    assert!(bytes < 1_600_000, "batch allocated {bytes} bytes");
 }
 
 #[test]
@@ -113,6 +142,48 @@ fn dirty_guards_save_reopen_and_notify_only_after_changes() {
     assert_eq!(session.status().undo_depth, 0);
     session.execute(request("open", &[file])).result.unwrap();
     assert!(!session.status().dirty);
+}
+
+#[test]
+fn quantize_cannot_edit_or_end_a_recording_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let session = silent_session();
+    for edit in [
+        request("track add", &["lead"]),
+        request("note add", &["t1", "C4", "0.1", "1"]),
+        request("save", &[path.to_str().unwrap()]),
+        request("record", &[]),
+    ] {
+        session.execute(edit).result.unwrap();
+    }
+    let before = session.status();
+    let project = session.snapshot();
+    assert!(before.recording);
+    assert!(!before.dirty);
+
+    let quantize = || Command::parse_text("note quantize", &["n1", "--grid", "0.25"]).unwrap();
+    let error = session.execute(quantize().into()).result.unwrap_err();
+    assert_eq!(error.code, "recording_active");
+    let error = session
+        .execute(Request::Batch(vec![
+            (1, Command::TrackRemove { track: "t1".into() }),
+            (2, quantize()),
+        ]))
+        .result
+        .unwrap_err();
+    assert_eq!(error.code, "recording_active");
+    assert!(error.message.starts_with("line 2 (note quantize): "));
+
+    let status = session.status();
+    assert!(status.recording);
+    assert!(!status.dirty);
+    assert_eq!(status.revision, before.revision);
+    assert_eq!(status.undo_depth, before.undo_depth);
+    assert_eq!(session.snapshot(), project);
+    session.execute(request("stop", &[])).result.unwrap();
+    session.execute(quantize().into()).result.unwrap();
+    assert!(session.status().dirty);
 }
 
 #[test]

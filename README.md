@@ -377,6 +377,14 @@ JSONL
 
 Use `ff batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
 
+### Timing
+
+`ff note quantize n1 n2 --grid 0.25 --amount 50` moves the selected note starts halfway to the
+nearest sixteenth-note grid line without changing their lengths. Omit `--amount` to move all the
+way, and end the take before quantizing. The grid counts from song beat zero and uses only lines
+inside the first pass of a repeated clip, or from the start of an unrepeated clip to just before
+the next clip on the same track, if there is one.
+
 ### Play a recording across the keyboard
 
 On a saved project, make a sampler patch and set its root note:

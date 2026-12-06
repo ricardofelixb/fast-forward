@@ -64,6 +64,9 @@ pub enum FileError {
     /// Return or send settings are inconsistent.
     #[error("invalid project: {0}")]
     Mixer(String),
+    /// A track's automation lanes or breakpoints are inconsistent.
+    #[error("invalid project: {0}")]
+    Automation(String),
 }
 
 impl From<serde_json::Error> for FileError {
@@ -174,6 +177,7 @@ impl Project {
             if !PAN.contains(&track.pan) {
                 return Err(FileError::Data("track pan must be from -1 to 1"));
             }
+            track.validate_automation()?;
             track.clips.sort_unstable_by_key(Clip::start);
             let mut end = Ticks::ZERO;
             for clip in &mut track.clips {

@@ -101,6 +101,32 @@ impl Drop for Live {
 }
 
 #[test]
+fn automation_edits_and_queries_use_live_history() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    for (beat, value) in [("0", "0"), ("32", "-60")] {
+        ok(run(
+            root,
+            &["automation", "set", "t1", "volume", beat, value],
+        ));
+    }
+    let at = || {
+        json_ok(run(
+            root,
+            &["automation", "list", "t1", "--at", "16", "--json"],
+        ))
+    };
+    let with_fade = at();
+    assert_eq!(with_fade["tracks"][0]["lanes"][0]["value"], -30.0);
+    ok(run(root, &["undo"]));
+    assert_eq!(at()["tracks"][0]["lanes"][0]["value"], 0.0);
+    ok(run(root, &["redo"]));
+    assert_eq!(at(), with_fade);
+}
+
+#[test]
 fn solo_confirmation_reports_the_committed_toggle_over_ipc() {
     let root = dirs();
     let root = root.path();
@@ -386,7 +412,7 @@ fn project_load_reports_a_missing_field_once() {
             "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
             "loop":{"enabled":false,"start":0,"end":4},
             "master":{"volume_db":0.0,"limiter":true},
-            "tracks":[{"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],
+            "tracks":[{"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],"automation":[],
                        "clips":[{"id":"c1","start":0,"loops":1,"audio":null,"notes":[]}]}],
             "returns":[], "next_id":{"track":2,"note":1,"clip":2,"return":1}
         }"#,

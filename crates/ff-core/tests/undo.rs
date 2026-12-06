@@ -58,11 +58,21 @@ fn every_edit_round_trips_through_history() {
                 .unwrap();
         }
         match spec.name {
+            "automation remove" | "automation clear" => {
+                for beat in ["16", "32"] {
+                    doc.execute(edit("automation set", &["t1", "volume", beat, "-12"]))
+                        .unwrap();
+                }
+            }
             "send remove" => {
                 doc.execute(edit("send set", &["t1", "r1", "-12"])).unwrap();
             }
             "loop off" => {
                 doc.execute(edit("loop on", &[])).unwrap();
+            }
+            "note quantize" => {
+                doc.execute(edit("note set", &["n1", "--start", "0.1"]))
+                    .unwrap();
             }
             "track patch" => {
                 doc.execute(edit("track patch", &["t1", "pad"])).unwrap();

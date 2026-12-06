@@ -1,0 +1,180 @@
+epic: e07
+slug: arrangement-automation
+title: "Arrangement automation: fades and filter sweeps on the track timeline"
+updated: 2026-12-06
+core_value: >
+  A track can change over the length of the song without touching its clips or its patch: a volume fade or a
+  filter sweep is drawn once on the track's timeline, in song beats, and plays across every repeat of the clips
+  under it. People and agents make the same edits with the same commands, and what is heard live is what is
+  rendered.
+summary: >
+  Today every mixer and patch value is one number for the whole song. A clip repeats its notes, so a fade over
+  eight repeats is impossible, and a filter sweep means editing a patch that other tracks may share. This epic
+  adds automation lanes to tracks. A lane belongs to one track and one target (the track's volume, or the cutoff
+  of a filter block in the track's patch) and holds breakpoints at absolute song beats. Between breakpoints the
+  value moves in a straight line in the target's own scale; the lane's value replaces the base value on that
+  track only. Lanes are edited with `ff automation ...` commands live and on disk, listed as JSON, saved in the
+  project, undone like any edit, heard in `render` and `measure` exactly as in playback, and drawn and edited in
+  the arrangement in an automation mode modelled on Ableton Live's (see `ableton-reference.md`).
+in_scope:
+  - item: >
+      Lanes on a track: breakpoints `{beat, value}` at song beats for the target `volume`, stored in the project
+      file, edited with `ff automation set`, `remove` and `clear`, listed with `ff automation list --json`, live
+      and with `-p`, one undo step per command or batch.
+    story: e07s01
+  - item: >
+      `ff render` and `ff measure` apply a volume lane: a fade spans the repeats of a clip, sends follow it, and
+      mute and solo still apply.
+    story: e07s02
+  - item: >
+      Live playback applies a volume lane with the same samples as the render: from any play position, after a
+      seek, across the song loop, when stopped with the keyboard, and when a lane is edited or undone while
+      playing, with no allocation or lock on the audio thread.
+    story: e07s03
+  - item: >
+      Override and re-enable: `ff automation enable` switches a lane off and on without losing its breakpoints;
+      `ff automation move` moves one breakpoint in time, value or both.
+    story: e07s04
+  - item: >
+      Patch targets: `ff automation targets` lists what a track can automate; a lane can target
+      `<block>.cutoff` of a filter block in the track's patch; a lane whose target is missing after a patch
+      change is kept, reported as unresolved and has no effect.
+    story: e07s05
+  - item: >
+      A cutoff lane is heard offline and live on its own track only: the shared patch and every other track that
+      uses it are unchanged.
+    story: e07s06
+  - item: >
+      Automation mode in the arrangement: `E` shows each visible track's envelope over its dimmed clips, `V`
+      chooses the target, a readout in the armed track's row shows the value at the cursor, and the track header
+      marks an automated volume. Checked in dark and light screenshots.
+    story: e07s07
+  - item: >
+      Keyboard editing in automation mode: move between breakpoints, add, raise and lower, move in time, type an
+      exact value, remove, clear the lane and switch it off or on.
+    story: e07s08
+  - item: >
+      Mouse editing in automation mode: click the line or double-click to add a breakpoint, drag to move it with
+      a preview, right-click to remove it.
+    story: e07s09
+out_of_scope:
+  - item: Envelopes inside clips, and Live's modulation envelopes.
+    why: >
+      The user chose track lanes at song beats. A clip envelope repeats with the clip, which is the problem this
+      epic removes.
+  - item: Curved segments, Draw Mode, shapes, stretch and skew, simplify, copy and paste of envelope ranges.
+    why: Straight segments between typed or dragged breakpoints cover fades and sweeps; see ableton-reference.md rows 12–14.
+  - item: Recording control moves as automation (Automation Arm).
+    why: Needs a capture path from the mixer and patch panel into lanes; nothing in this epic depends on it.
+  - item: >
+      Other targets: pan, send levels, return and master controls, other block parameters (resonance, effect
+      mix, oscillator level), switches, tempo.
+    why: >
+      Volume and filter cutoff are the two the user asked for. The target name, catalog and per-frame value path
+      built here take more targets without a format change. Tempo automation needs a tempo map, which the
+      project does not have.
+  - item: Automation lanes as extra rows under a track.
+    why: >
+      Headers, hit tests and paint share one row height and one visible slice of tracks
+      (`crates/ff-ui/src/app.rs:457`). Drawing the envelope in the track's row keeps that model.
+  - item: Moving breakpoints with a clip.
+    why: Lanes are tied to song position (Live's Lock Envelopes on). Moving them with clips needs range edits.
+  - item: A fader or patch panel that moves with the lane during playback.
+    why: The mixer and patch panel show base values; automation mode shows the lane's value at the cursor.
+  - item: Plugin hosting, audio clip playback changes, and MIDI note editing.
+    why: Not part of this request. MIDI editing is e08, planned separately.
+constraints:
+  - >
+    One evaluation: the value of a lane at a project frame is a pure function of the lane, the tempo and the
+    frame. The render, `measure` and the live engine call the same function, so a seek or a loop wrap needs no
+    extra state and live output equals the render.
+  - >
+    A lane changes its own track only. It never edits a `Patch`; it overrides a value on the track's own compiled
+    patch (`crates/ff-dsp/src/graph.rs`), which each track already owns.
+  - >
+    The audio thread does not allocate, free or lock. Lane data reaches it as an `Arc` in a `LiveChange`, and the
+    replaced data is returned for dropping on the session thread, like `Change::Notes`.
+  - >
+    Every edit is a registry command (`crates/ff-core/src/registry.rs`). The window issues the same commands as
+    the CLI; no edit exists only in the window.
+  - >
+    No migration and no reader for old data, as in e05: the format stays version 2 and `automation` is a
+    required field on every track, written on every save. No `.ffp` file exists outside test directories on
+    this machine (checked 2026-12-06), so no saved project is lost.
+  - No new external packages.
+  - The window keeps its look: 1 px lines, square points, theme colours only, the monospace font, no new panes.
+  - Each story is one pull request and changes about 400 lines.
+success_criteria:
+  - >
+    With a one-bar clip repeated eight times, `ff automation set t1 volume 0 0` and `ff automation set t1 volume
+    32 -60` make `ff measure --track t1 --from 28 --to 32` at least 40 dB quieter in `rms_dbfs` than `--from 0
+    --to 4`.
+  - >
+    With two tracks on the same patch, a cutoff lane on t1 from 200 to 8000 Hz raises t1's `centroid_hz` from the
+    first bar to the last and leaves t2's measurement and `ff patch show` byte-identical.
+  - >
+    A live session played from beat 0, and from a seek into the middle of a lane, produces the samples of
+    `ff render` for the same range within 1e-6.
+  - "`ff undo` after any automation command restores the previous sound while playing."
+  - >
+    A project with lanes saves, loads and lists the same lanes; a file with a malformed lane is refused with a
+    message naming the track and target.
+  - >
+    `bash tools/shot.sh automation` shows envelopes over dimmed clips in the dark and the light theme, and the
+    keys and mouse gestures of `ableton-reference.md` rows 3–11 work as its second table says.
+decisions:
+  - decision: Lanes live on the track at absolute song beats, not in clips.
+    why: >
+      The user's decision. It is also where Live keeps Arrangement automation (ableton-reference.md row 2), and
+      it is the only place a fade can span the repeats of a clip, since repeats store no data
+      (`crates/ff-core/src/model/clip.rs:161`).
+  - decision: A lane is `{target, enabled, points}`; a point is `{beat, value}`; a lane exists while it has points.
+    why: >
+      Points are addressed by track, target and beat, so they need no IDs and no `next_id` counter. One point per
+      tick keeps the value a function of the beat. Removing the last point removes the lane, which is Live's
+      Delete Automation.
+  - decision: Before the first point the lane holds the first value; after the last it holds the last.
+    why: >
+      The manual does not say; holding is the only choice that makes a single point mean "this value for the
+      whole song" and makes a fade end where it was drawn.
+  - decision: >
+      Volume interpolates linearly in dB; cutoff interpolates linearly in pitch (a constant ratio per beat). The
+      catalog names each target's scale as `linear` or `exponential`.
+    why: >
+      A fade that is linear in dB sounds even. A sweep that is linear in Hz spends nearly all its time in the top
+      octaves; a constant ratio per beat is what a filter knob does. The value at a breakpoint is always exact.
+  - decision: An enabled lane with a resolved target replaces the base value at all times, also when stopped.
+    why: >
+      Live shows and plays the automated value at the playhead. Using the playhead position when stopped keeps
+      the keyboard and auditions consistent with what playback will do from there.
+  - decision: Override is an explicit `enabled` flag saved in the project and undone like any edit.
+    why: >
+      Live switches automation off when the control is touched and lights Re-Enable Automation. A patch value is
+      shared by several tracks here, so touching it cannot mean "override this track's lane". An explicit flag
+      gives the same two states with one rule for both targets.
+  - decision: >
+      A patch target is the text `<block id>.<parameter>` resolved against the track's current patch. Changing the
+      patch, or removing or replacing the block, never fails because of a lane; the lane becomes unresolved and
+      silent, and works again when a matching block is back.
+    why: >
+      Block IDs are local to a patch and tracks hold a patch name (`crates/ff-core/src/model/document.rs:480`,
+      `crates/ff-core/src/model/patches.rs:57`). Refusing a patch edit because some track has a lane would make
+      shared patches hard to edit; deleting the lane would lose work on an undo-free path such as trying another
+      patch.
+  - decision: A volume lane cannot go below −60 dB, the existing volume range, and −60 dB is not silence.
+    why: >
+      One range for the fader and the lane. −60 dB is a gain of 0.001; a true fade to silence needs a "−inf"
+      value for every volume in the project, which is a mixer change, not an automation one.
+  - decision: The window draws the envelope inside the track row and has one visible target per track.
+    why: Live's main automation lane does the same (ableton-reference.md row 4); extra rows are out of scope.
+  - decision: Keys follow the existing vocabulary, not Live's.
+    why: >
+      `A` adds a track and `B` opens the instrument picker. `E` (envelopes) and `V` (value target) are free in the
+      timeline; Shift+arrows move things, Alt is the finer snap, `G` types a value, Delete removes, as for clips.
+      Ctrl+Backspace is Live's own Delete Automation key and is free.
+references:
+  - specs/epics/e07-arrangement-automation/ableton-reference.md
+  - https://www.ableton.com/en/live-manual/12/automation-and-editing-envelopes/
+  - https://www.ableton.com/en/live-manual/12/clip-envelopes/
+  - specs/epics/archive/e05-mixer-basics/scope.yaml
+  - specs/epics/e06-ui-detail-pass/scope.yaml

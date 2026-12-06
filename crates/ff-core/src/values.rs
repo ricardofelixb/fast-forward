@@ -31,6 +31,15 @@ impl Ticks {
         Self(self.0 * i64::from(count))
     }
 
+    /// Scales by a ratio from zero to one, rounding half ticks away from zero.
+    /// The product of the tick magnitude and numerator plus half the denominator must fit `i128`.
+    pub(crate) fn scale(self, numerator: i128, denominator: i128) -> Self {
+        let magnitude = i128::from(self.0.unsigned_abs());
+        let rounded = (magnitude * numerator + denominator / 2) / denominator;
+        let signed = rounded * i128::from(self.0.signum());
+        Self(i64::try_from(signed).expect("scaling by a fraction keeps the tick count in range"))
+    }
+
     pub(crate) fn remainder(self, length: Self) -> Self {
         Self(self.0 % length.0)
     }
