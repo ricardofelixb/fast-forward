@@ -975,7 +975,7 @@ impl Project {
         grid: Ticks,
         amount: f64,
     ) -> Result<(), CommandError> {
-        let mut moves = BTreeMap::<_, Vec<_>>::new();
+        let mut starts_by_clip = BTreeMap::<_, Vec<_>>::new();
         let (numerator, denominator) = percent_ratio(amount);
         // Resolve every start before editing any clip, so an error cannot leave partial changes.
         for (id, (track, clip, index)) in self.unique_note_indices(ids)? {
@@ -991,15 +991,14 @@ impl Project {
                         "Choose a smaller grid or amount.",
                     ));
                 }
-                if new_start != start {
-                    moves
-                        .entry((track, clip))
-                        .or_default()
-                        .push((index, new_start));
-                }
+                // An aligned note can still need room after a neighbouring clip is removed.
+                starts_by_clip
+                    .entry((track, clip))
+                    .or_default()
+                    .push((index, new_start));
             }
         }
-        for ((track, clip), starts) in moves {
+        for ((track, clip), starts) in starts_by_clip {
             let clips = &mut Arc::make_mut(&mut self.tracks[track]).clips;
             let next_start = clips.get(clip + 1).map(Clip::start);
             let clip = &mut clips[clip];
