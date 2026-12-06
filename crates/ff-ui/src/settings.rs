@@ -295,7 +295,7 @@ mod tests {
 
     use super::*;
 
-    fn reported_output() -> (Settings, Status) {
+    fn reported_output() -> (Settings, Status, Vec<Command>) {
         let handle = Session::start_with_options(
             None,
             AudioOptions {
@@ -314,19 +314,31 @@ mod tests {
             buffer: Some(256),
             errors: 3,
         });
-        (Settings::default(), status)
+        (Settings::default(), status, Vec::new())
     }
 
-    fn unexpected_command(command: Command) -> Result<Value, RequestError> {
-        panic!("read-only Settings emitted {command:?}");
+    fn capture_command(
+        commands: &mut Vec<Command>,
+    ) -> impl FnMut(Command) -> Result<Value, RequestError> + '_ {
+        |command| {
+            commands.push(command);
+            Ok(Value::Null)
+        }
     }
 
     #[test]
     fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
         let mut ui = Harness::builder().build_ui_state(
-            move |ui, (settings, status)| {
-                settings.show(ui.ctx(), status, 0, &palette, 8.0, unexpected_command);
+            move |ui, (settings, status, commands)| {
+                settings.show(
+                    ui.ctx(),
+                    status,
+                    0,
+                    &palette,
+                    8.0,
+                    capture_command(commands),
+                );
             },
             reported_output(),
         );
@@ -342,7 +354,7 @@ mod tests {
             ui.get_by_label(value);
         }
 
-        let (_, status) = ui.state_mut();
+        let (_, status, _) = ui.state_mut();
         let output = status.audio.as_mut().unwrap();
         output.buffer = None;
         output.errors = 4;
@@ -350,6 +362,11 @@ mod tests {
         ui.get_by_label("Unknown");
         ui.get_by_label("4");
         assert!(ui.query_by_label("256 frames").is_none());
+        let commands = &ui.state().2;
+        assert!(
+            commands.is_empty(),
+            "read-only Settings emitted {commands:?}"
+        );
     }
 
     #[test]
@@ -363,7 +380,7 @@ mod tests {
             input::{InputConfig, InputFailure, InputFormat, TrackInputState, TrackInputStatus},
         };
 
-        let (settings, mut status) = reported_output();
+        let (settings, mut status, commands) = reported_output();
         status.armed = Some("t1".into());
         status.input.state = InputState::Active;
         status.input.config = Some(InputConfig {
@@ -381,13 +398,17 @@ mod tests {
         let mut ui = Harness::builder().build_ui_state(
             move |ui, (settings, status, commands, closed)| {
                 if !*closed {
-                    *closed = settings.show(ui.ctx(), status, 0, &palette, 8.0, |command| {
-                        commands.push(command);
-                        Ok(Value::Null)
-                    });
+                    *closed = settings.show(
+                        ui.ctx(),
+                        status,
+                        0,
+                        &palette,
+                        8.0,
+                        capture_command(commands),
+                    );
                 }
             },
-            (settings, status, Vec::<Command>::new(), false),
+            (settings, status, commands, false),
         );
         ui.run();
         ui.get_by_label("Hum to MIDI: Off");
@@ -453,7 +474,7 @@ mod tests {
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let palette = Palette::default();
         let mut ui = Harness::builder().with_size(size).build_ui_state(
-            move |ui, (settings, status)| {
+            move |ui, (settings, status, commands)| {
                 let font = FontId::monospace(32.0);
                 ui.ctx().all_styles_mut(|style| {
                     for id in style.text_styles.values_mut() {
@@ -468,7 +489,7 @@ mod tests {
                     0,
                     &palette,
                     char_width,
-                    unexpected_command,
+                    capture_command(commands),
                 );
             },
             reported_output(),
@@ -497,5 +518,10 @@ mod tests {
                 "scrolling left {label} outside the viewport: {bounds:?}"
             );
         }
+        let commands = &ui.state().2;
+        assert!(
+            commands.is_empty(),
+            "read-only Settings emitted {commands:?}"
+        );
     }
 }
