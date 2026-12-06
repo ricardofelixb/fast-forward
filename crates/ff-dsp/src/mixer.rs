@@ -1,6 +1,6 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Block, Cursor, Patch, Project, Sounding, Track, TrackKind};
+use ff_core::{Block, CatalogEntry, Cursor, Patch, Project, Sounding, Track, TrackKind};
 
 use crate::{
     AudioPool, CompiledPatch, Mixer, TrackMixer,
@@ -683,11 +683,13 @@ pub fn live_changes(
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
         }
-        let a = before.patch(old.patch()).ok();
-        let b = after.patch(track.patch()).ok();
+        let old_sound = before.resolve_sound(old.patch()).ok();
+        let sound = after.resolve_sound(track.patch()).ok();
+        let a = old_sound.and_then(CatalogEntry::patch);
+        let b = sound.and_then(CatalogEntry::patch);
         match (a, b) {
             (Some(a), Some(b))
-                if track.patch() == old.patch()
+                if old_sound.map(|entry| entry.id) == sound.map(|entry| entry.id)
                     && (a == b
                         || (a.cables() == b.cables() && same_blocks(a.blocks(), b.blocks())))
                     && a.blocks().iter().zip(b.blocks()).all(|(a, b)| {
