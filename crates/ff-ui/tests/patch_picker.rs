@@ -65,8 +65,8 @@ fn picker_and_panel_keep_shadowed_factory_patch_separate() {
     }
     let project = handle.snapshot();
     assert_eq!(project.tracks()[0].patch(), "init-1");
-    assert!(!project.patch("init-1").unwrap().blocks().is_empty());
-    assert!(project.patch("init").unwrap().blocks().is_empty());
+    assert_ne!(project.patch("init-1").unwrap().blocks(), []);
+    assert_eq!(project.patch("init").unwrap().blocks(), []);
 }
 
 #[test]

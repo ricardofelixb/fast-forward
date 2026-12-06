@@ -1,0 +1,8 @@
+# A kit uses both the local and factory versions of init. The panel names
+# the kit while the graph picker distinguishes the two patches.
+ff open fixture.ffp
+wait track t1
+key i
+key b
+expect has foreground
+expect has selection 17000

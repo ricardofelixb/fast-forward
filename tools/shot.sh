@@ -332,6 +332,9 @@ run_shot() {
     ff_pid=$!
     wait_for_ff || { run tail -n 20 "$scratch/ff.log" >&2; return 1; }
     run "${session[@]}" "$ff" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
+    if [[ -f tools/shot/$scene.ffp ]]; then
+        run cp -- "tools/shot/$scene.ffp" "$scratch/fixture.ffp" || { fail 'could not copy scene project'; return 1; }
+    fi
     capture_scene || shot_status=1
     line_no=0
     if window_alive; then

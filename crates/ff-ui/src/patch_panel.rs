@@ -1,6 +1,6 @@
 use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
 use ff_core::{
-    Block, BlockParam, BlockParamType, Cable, Command, Patch, Project, Track, factory_patches,
+    Block, BlockParam, BlockParamType, Cable, Command, Patch, Project, Sound, SoundOrigin, Track,
 };
 use ff_engine::Request;
 use serde_json::Value;
@@ -87,7 +87,10 @@ impl PatchPanel {
         project: &Project,
         track: &Track,
     ) -> Option<Edit> {
-        let patch = project.patch(track.patch()).ok()?;
+        let item = project.resolve_sound(track.patch()).ok()?;
+        let Sound::Patch(patch) = item.sound else {
+            return None;
+        };
         self.sync(Some(track), Some(patch));
         self.reveal_cursor();
         if matches!(action, PatchAction::Row) {
@@ -102,24 +105,16 @@ impl PatchPanel {
         let PatchAction::Step(large) = action else {
             return Some(Edit::Prompt(format!(
                 "{BLOCK_SET} {} {parameter}",
-                patch.name()
+                project.sound_reference(item)
             )));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
-        if is_factory(patch) {
-            let patches = project.patches();
-            let kit = factory_patches();
-            let copy = (1..=patches.len() + kit.len() + 1)
+        if item.origin == SoundOrigin::Factory {
+            let copy = (1..=project.sounds().count() + 1)
                 .map(|n| format!("{}-{n}", patch.name()))
-                .find(|name| {
-                    !patches
-                        .iter()
-                        .map(AsRef::as_ref)
-                        .chain(kit)
-                        .any(|p| p.name() == name)
-                })?;
+                .find(|name| !project.sounds().any(|item| item.sound.name() == name))?;
             self.pending = Some(FactoryEdit {
-                source: patch.name().into(),
+                source: project.sound_reference(item).into_owned(),
                 copy,
                 track: track.id().into(),
                 parameter,
@@ -143,21 +138,29 @@ impl PatchPanel {
         palette: &Palette,
         focused: bool,
     ) {
-        let patch = track.and_then(|track| project.patch(track.patch()).ok());
-        self.sync(track, patch);
+        let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
+        self.sync(
+            track,
+            sound.and_then(|item| match item.sound {
+                Sound::Patch(patch) => Some(patch),
+                Sound::Kit(_) => None,
+            }),
+        );
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let Some(patch) = patch else {
+            let Some(item) = sound else {
                 ui.label("No track selected");
                 return;
             };
-            heading(
-                ui,
-                format!(
-                    "{}{}",
-                    patch.name(),
-                    if is_factory(patch) { " (factory)" } else { "" },
-                ),
-            );
+            let origin = if item.origin == SoundOrigin::Factory {
+                " (factory)"
+            } else {
+                ""
+            };
+            let Sound::Patch(patch) = item.sound else {
+                heading(ui, format!("{} (kit){origin}", item.sound.name()));
+                return;
+            };
+            heading(ui, format!("{}{origin}", patch.name()));
             let mut index = 0;
             for block in patch.blocks() {
                 let spec = block.kind().spec();
@@ -251,10 +254,6 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
         }
         BlockParamType::Modulation | BlockParamType::Sample { .. } => None,
     }
-}
-
-fn is_factory(patch: &Patch) -> bool {
-    factory_patches().iter().any(|p| p.name() == patch.name())
 }
 
 fn heading(ui: &mut Ui, text: impl Into<RichText>) {

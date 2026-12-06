@@ -4,8 +4,8 @@ use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
-    factory_patches, registry,
+    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Sound, SoundOrigin,
+    Ticks, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -361,23 +361,25 @@ pub fn create_project(file: &Path) -> Result<()> {
 }
 
 fn patch_list(project: &Project) -> Value {
-    let patches: Vec<_> = factory_patches()
+    let assignments: Vec<_> = project
+        .tracks()
         .iter()
-        .map(|patch| (patch, true))
-        .chain(
-            project
-                .patches()
-                .iter()
-                .map(|patch| (patch.as_ref(), false)),
+        .filter_map(
+            |track| match project.resolve_sound(track.patch()).ok()?.sound {
+                Sound::Patch(patch) => Some((track.id(), patch)),
+                Sound::Kit(_) => None,
+            },
         )
-        .map(|(patch, factory)| {
-            let tracks: Vec<_> = project
-                .tracks()
+        .collect();
+    let patches: Vec<_> = project.sounds()
+        .filter_map(|item| {
+            let Sound::Patch(patch) = item.sound else { return None };
+            let tracks: Vec<_> = assignments
                 .iter()
-                .filter(|t| t.patch() == patch.name())
-                .map(|t| t.id())
+                .filter(|(_, assigned)| std::ptr::eq(*assigned, patch))
+                .map(|(id, _)| id)
                 .collect();
-            json!({"name": patch.name(), "factory": factory, "tracks": tracks})
+            Some(json!({"name": patch.name(), "factory": item.origin == SoundOrigin::Factory, "tracks": tracks}))
         })
         .collect();
     json!({"patches": patches})

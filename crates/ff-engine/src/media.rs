@@ -22,7 +22,7 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{CommandError, Project, TrackKind, factory_patches};
+use ff_core::{CommandError, Project, Sound, SoundOrigin, TrackKind};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -74,11 +74,15 @@ fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&st
             .iter()
             .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
     });
-    let factory = factory_patches().iter().filter(|patch| {
-        project
-            .tracks()
-            .iter()
-            .any(|track| track.kind() == TrackKind::Notes && track.patch() == patch.name())
+    let factory = project.tracks().iter().filter_map(|track| {
+        if track.kind() != TrackKind::Notes {
+            return None;
+        }
+        let item = project.resolve_sound(track.patch()).ok()?;
+        match item.sound {
+            Sound::Patch(patch) if item.origin == SoundOrigin::Factory => Some(patch),
+            _ => None,
+        }
     });
     let samplers = project
         .patches()
