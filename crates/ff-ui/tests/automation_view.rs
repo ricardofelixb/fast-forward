@@ -41,12 +41,24 @@ fn automation_mode_consumes_clip_edits_until_escape() {
 }
 
 #[test]
-fn help_lists_automation_keys() {
+fn help_lists_automation_keys_and_pointer_gestures() {
     let handle = session();
     let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::E);
     press(&mut ui, Key::Questionmark);
-    assert!(ui.query_by_label("Automation mode").is_some());
-    assert!(ui.query_by_label("Next automation target").is_some());
+    for label in [
+        "Automation mode",
+        "Next automation target",
+        "Envelope click",
+        "Add point",
+        "Point drag",
+        "Move point",
+        "Point right-click",
+        "Remove point",
+    ] {
+        ui.get_by_label(label);
+    }
 }
 
 const RED: Color32 = Color32::from_rgb(255, 95, 87);

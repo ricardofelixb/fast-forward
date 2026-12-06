@@ -1,7 +1,7 @@
 id: e12
 slug: live-hum-midi
 title: Live hum to MIDI
-scope: specs/epics/e12-live-hum-midi/scope.yaml
+scope: specs/epics/archive/e12-live-hum-midi/scope.yaml
 status: planned
 bcps: 32
 stories:
