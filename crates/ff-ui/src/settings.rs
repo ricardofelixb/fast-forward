@@ -64,13 +64,13 @@ fn show_output(ui: &mut Ui, output: &AudioStatus, char_width: f32) {
 
 #[cfg(test)]
 mod tests {
+    use egui::{Event, FontId, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect};
     use egui_kittest::{Harness, kittest::Queryable};
     use ff_engine::{Session, audio::AudioOptions};
 
     use super::*;
 
-    #[test]
-    fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
+    fn reported_output() -> Status {
         let mut status = Session::start_with_options(
             None,
             AudioOptions {
@@ -89,10 +89,15 @@ mod tests {
             buffer: Some(256),
             errors: 3,
         });
+        status
+    }
+
+    #[test]
+    fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
         let mut ui = Harness::builder().build_ui_state(
             move |ui, status| show(ui.ctx(), status, &palette, 8.0),
-            status,
+            reported_output(),
         );
         ui.run();
         for (label, value) in [
@@ -113,5 +118,50 @@ mod tests {
         ui.get_by_label("Unknown");
         ui.get_by_label("4");
         assert!(ui.query_by_label("256 frames").is_none());
+    }
+
+    #[test]
+    fn scroll_reveals_the_callback_error_count_in_a_short_window() {
+        let size = vec2(390.0, 280.0);
+        let viewport = Rect::from_min_size(Pos2::ZERO, size);
+        let palette = Palette::default();
+        let mut ui = Harness::builder().with_size(size).build_ui_state(
+            move |ui, status| {
+                let font = FontId::monospace(32.0);
+                ui.ctx().all_styles_mut(|style| {
+                    for id in style.text_styles.values_mut() {
+                        *id = font.clone();
+                    }
+                    style.spacing.scroll.floating = false;
+                });
+                let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
+                show(ui.ctx(), status, &palette, char_width);
+            },
+            reported_output(),
+        );
+        ui.run();
+        assert!(
+            ui.query_by_label("3")
+                .is_none_or(|node| !viewport.contains_rect(node.rect())),
+            "the test needs the error count to start below the viewport"
+        );
+
+        ui.event(Event::PointerMoved(viewport.center()));
+        ui.step();
+        ui.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, -600.0),
+            modifiers: Modifiers::NONE,
+            source: MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+        });
+        ui.run();
+        for label in ["Callback errors", "3"] {
+            let bounds = ui.get_by_label(label).rect();
+            assert!(
+                viewport.contains_rect(bounds),
+                "scrolling left {label} outside the viewport: {bounds:?}"
+            );
+        }
     }
 }
