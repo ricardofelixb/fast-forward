@@ -12,7 +12,7 @@ use crate::{
     meter::Peak,
     ramp::Ramp,
     returns::{ReturnMixer, return_gains},
-    strip::{Sends, apply_volume, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
+    strip::{Sends, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
     voice::{NoteOn, end_beat},
 };
 
@@ -21,11 +21,16 @@ pub(crate) struct LiveSchedule {
     track: Arc<Track>,
     next: Cursor,
     pan: Ramp<2>,
-    base: Ramp<1>,
     static_gain: Ramp<2>,
     lane: Option<Arc<Lane>>,
-    lane_fade: Option<Fading<f64>>,
+    lane_fade: Option<Fading<LaneSource>>,
     fading: Option<Fading<Box<CompiledPatch>>>,
+}
+
+#[derive(Debug)]
+struct LaneSource {
+    gains: [f64; 2],
+    pan: [f64; 2],
 }
 
 #[derive(Debug)]
@@ -189,7 +194,6 @@ enum Change {
 #[derive(Debug)]
 struct StripChange {
     pan: Option<Stereo>,
-    base: Option<f32>,
     static_gain: Option<Stereo>,
 }
 
@@ -399,8 +403,8 @@ impl Mixer {
                 .and_then(Option::as_mut)
                 .and_then(|track| track.live.as_mut());
             if let (Some(from), Some(to)) = (from, to) {
-                let gain = from.volume_at(old_frame, old.frames_per_beat, old.frame);
-                to.fade_volume(gain, self.frame, self.fade_frames);
+                let gains = from.gains_at(old_frame, old.frames_per_beat, old.frame);
+                to.fade_lane(gains, self.frame, self.fade_frames);
             }
         }
     }
@@ -536,9 +540,9 @@ impl Mixer {
         match change {
             Change::Strip(_, strip) => live.change_strip(&strip, self.fade_frames),
             Change::Lane(_, lane) => {
-                let from = live.volume_at(project_frame, self.frames_per_beat, self.frame);
+                let from = live.gains_at(project_frame, self.frames_per_beat, self.frame);
                 let old = mem::replace(&mut live.lane, lane);
-                live.fade_volume(from, self.frame, self.fade_frames);
+                live.fade_lane(from, self.frame, self.fade_frames);
                 return old.map(|lane| Retired {
                     _data: Change::Lane(index, Some(lane)),
                 });
@@ -619,31 +623,44 @@ impl LiveSchedule {
         if let Some(pan) = strip.pan {
             self.pan.set(pan.map(f64::from), fade_frames);
         }
-        if let Some(base) = strip.base {
-            self.base.set([f64::from(base)], fade_frames);
-        }
         if let Some(gain) = strip.static_gain {
             self.static_gain.set(gain.map(f64::from), fade_frames);
         }
     }
 
-    fn volume_at(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> f64 {
-        let target = self.lane.as_deref().map_or(self.base.value[0], |lane| {
-            automated_gain(lane, project_frame, frames_per_beat)
-        });
-        self.lane_fade
-            .as_ref()
-            .filter(|fade| frame < fade.end)
-            .map_or(target, |fade| {
-                // Fade toward the new lane as it moves rather than freezing it for 10 ms.
-                let left = f64::from(fade.gain(frame));
-                target + (fade.source - target) * left
-            })
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "preserve the static mixer's f32 gain rounding before applying it"
+    )]
+    fn gains_at(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> [f64; 2] {
+        let target = if let Some(lane) = &self.lane {
+            let volume = automated_gain(lane, project_frame, frames_per_beat);
+            self.pan.value.map(|pan| pan * volume)
+        } else {
+            self.static_gain.value.map(|gain| f64::from(gain as f32))
+        };
+        let Some(fade) = self.lane_fade.as_ref().filter(|fade| frame < fade.end) else {
+            return target;
+        };
+        let left = f64::from(fade.gain(frame));
+        std::array::from_fn(|channel| {
+            let pan = self.pan.value[channel];
+            let start_pan = fade.source.pan[channel];
+            let mut source = fade.source.gains[channel];
+            // Keep attenuating the old gain so an in-flight mute still ends on time.
+            if pan < start_pan {
+                source *= pan / start_pan;
+            }
+            target[channel] + (source - target[channel]) * left
+        })
     }
 
-    fn fade_volume(&mut self, from: f64, frame: usize, fade_frames: usize) {
+    fn fade_lane(&mut self, gains: [f64; 2], frame: usize, fade_frames: usize) {
         self.lane_fade = Some(Fading {
-            source: from,
+            source: LaneSource {
+                gains,
+                pan: self.pan.value,
+            },
             start: frame,
             end: frame + fade_frames,
         });
@@ -664,7 +681,6 @@ impl TrackMixer {
             track: Arc::clone(track),
             next: track.seek(|_| false),
             pan: Ramp::new(pan.map(f64::from)),
-            base: Ramp::new([f64::from(base)]),
             static_gain: Ramp::new(pan.map(|gain| f64::from(gain * base))),
             lane: prepared_lane(track),
             lane_fade: None,
@@ -685,7 +701,6 @@ impl TrackMixer {
     ) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
         live.pan.step();
-        live.base.step();
         live.static_gain.step();
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(project_frame),
@@ -704,17 +719,8 @@ impl TrackMixer {
         if live.lane_fade.as_ref().is_some_and(|fade| next >= fade.end) {
             live.lane_fade = None;
         }
-        if live.lane.is_some() || live.lane_fade.is_some() {
-            apply_volume(
-                out,
-                live.pan.value.map(|value| value as f32),
-                live.volume_at(project_frame, frames_per_beat, next),
-            )
-        } else {
-            // Ramping the product avoids a spike when mute and volume change together.
-            let [left, right] = live.static_gain.value.map(|value| value as f32);
-            [out[0] * left, out[1] * right]
-        }
+        let gains = live.gains_at(project_frame, frames_per_beat, next);
+        std::array::from_fn(|channel| (f64::from(out[channel]) * gains[channel]) as f32)
     }
 
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
@@ -940,12 +946,10 @@ fn strip_change(
     let old_static = old_pan.map(|gain| gain * old_base);
     let change = StripChange {
         pan: (pan.map(f32::to_bits) != old_pan.map(f32::to_bits)).then_some(pan),
-        base: (base.to_bits() != old_base.to_bits()).then_some(base),
         static_gain: (static_gain.map(f32::to_bits) != old_static.map(f32::to_bits))
             .then_some(static_gain),
     };
-    (change.pan.is_some() || change.base.is_some() || change.static_gain.is_some())
-        .then_some(change)
+    (change.pan.is_some() || change.static_gain.is_some()).then_some(change)
 }
 
 fn audible_pan(project: &Project, track: &Track) -> Stereo {
