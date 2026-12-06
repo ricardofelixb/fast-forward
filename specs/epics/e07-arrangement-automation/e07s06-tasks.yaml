@@ -2,7 +2,7 @@ story_id: e07s06
 title: A cutoff lane sweeps one track's filter
 spec: e07s06-cutoff-sound.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
@@ -19,4 +19,4 @@ tasks:
     description: Add the CLI sweep measurement with the shared-patch and patch-show comparisons and the AGENTS.md example.
     verify: cargo test -p ff-cli --locked --test automation_sweep
     risk: P1
-    status: failing
+    status: passing
