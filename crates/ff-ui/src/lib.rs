@@ -13,7 +13,7 @@ mod prompt;
 mod theme;
 pub mod timeline;
 mod track_list;
-mod transport_bar;
+pub mod transport_bar;
 mod watch;
 
 pub use app::{App, UiOptions, run};

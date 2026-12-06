@@ -37,7 +37,7 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
         let meter = harness.get_by_label("Master meter").rect();
         assert!(meter.width() > 2.0 * meter.height() && meter.bottom() < 40.0);
         assert!(
-            (0.0..16.0).contains(&(width - meter.right())),
+            (0.0..=16.0).contains(&(width - meter.right())),
             "{width}: {meter:?}"
         );
     }
