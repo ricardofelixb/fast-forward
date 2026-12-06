@@ -34,6 +34,87 @@ fn colors_accept_omarchy_spellings_and_fall_back_per_key() {
 }
 
 #[test]
+fn track_colours_cycle_by_id_and_exclude_red() {
+    for (palette, colours) in [
+        (
+            Palette::default(),
+            [0x5fafff, 0x5fd787, 0xffd60a, 0xd787d7, 0x5fd7d7, 0xff9f43],
+        ),
+        (
+            Palette::parse(include_str!("fixtures/colors.toml")),
+            [0x7daea3, 0xa9b665, 0xd8a657, 0xd3869b, 0x89b482, 0xe1875c],
+        ),
+    ] {
+        for (index, hex) in colours.into_iter().enumerate() {
+            let [_, r, g, b] = u32::to_be_bytes(hex);
+            let colour = palette.track_colour(&format!("t{}", index + 1));
+            assert_eq!(colour, Color32::from_rgb(r, g, b));
+            assert_ne!(colour, palette.visuals().error_fg_color);
+        }
+        for id in ["t7", "t13", "track7"] {
+            assert_eq!(palette.track_colour(id), palette.track_colour("t1"));
+        }
+        assert_eq!(
+            palette.track_colour("t18446744073709551615"),
+            palette.track_colour("t3")
+        );
+        for id in ["t", "t0", "t1x", "t18446744073709551616"] {
+            assert_eq!(palette.track_colour(id), palette.accent());
+        }
+    }
+}
+
+#[test]
+fn missing_and_invalid_track_keys_fall_back_independently() {
+    let fallback = Palette::default();
+    for (id, theme) in [
+        ("t4", "magenta = #123\ncyan = '#badhex'"),
+        ("t5", "cyan = #123\norange = '#badhex'"),
+        ("t6", "orange = #123\nmagenta = '#badhex'"),
+    ] {
+        let palette = Palette::parse(theme);
+        for other in ["t4", "t5", "t6"] {
+            let expected = if other == id {
+                Color32::from_rgb(0x11, 0x22, 0x33)
+            } else {
+                fallback.track_colour(other)
+            };
+            assert_eq!(palette.track_colour(other), expected);
+        }
+    }
+}
+
+#[test]
+fn track_fills_use_themed_contrast_and_opaque_channel_mixes() {
+    let dark = Palette::parse(include_str!("fixtures/colors.toml"));
+    let light = Palette::parse("mode = 'light'\nforeground = '#242424'\nbackground = '#fafafa'");
+    for (palette, is_dark) in [(dark, true), (light, false)] {
+        let foreground = palette.visuals().text_color();
+        let background = palette.visuals().panel_fill;
+        let (lighter, darker) = if is_dark {
+            (foreground, background)
+        } else {
+            (background, foreground)
+        };
+        assert_eq!(palette.on(Color32::from_gray(20)), lighter);
+        assert_eq!(palette.on(Color32::from_gray(240)), darker);
+        // Contrast uses relative luminance, not the distance between sRGB values.
+        assert_eq!(palette.on(Color32::from_gray(130)), darker);
+        let colour = Color32::from_rgb(200, 120, 40);
+        assert_eq!(palette.mix(colour, 1.0), colour);
+        assert_eq!(palette.mix(colour, 0.0), background);
+        let mixed = if is_dark {
+            Color32::from_rgb(120, 80, 40)
+        } else {
+            Color32::from_rgb(225, 185, 145)
+        };
+        assert_eq!(palette.mix(colour, 0.5), mixed);
+        let translucent = Color32::from_rgba_unmultiplied(200, 120, 40, 128);
+        assert_eq!(palette.mix(translucent, 0.5), mixed);
+    }
+}
+
+#[test]
 fn light_mode_and_contrast_do_not_round_the_window() {
     assert_eq!(Palette::default().on_accent(), Color32::BLACK);
     let palette = Palette::parse("mode = \"light\"\naccent = '#1e3a8a'");
