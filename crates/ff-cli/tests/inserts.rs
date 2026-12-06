@@ -1,7 +1,14 @@
 //! The ordered insert chain is shared by MIDI and audio tracks on disk and live.
 #![forbid(unsafe_code)]
 
-use std::{path::Path, process::Command};
+use std::{
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+#[path = "support/live.rs"]
+mod support;
 
 use serde_json::{Value, json};
 
@@ -17,7 +24,10 @@ fn ff(dir: &Path, mode: &[&str], args: &[&str]) -> Command {
 }
 
 fn run(dir: &Path, mode: &[&str], args: &[&str]) -> Value {
-    let output = ff(dir, mode, args).output().expect("ff starts");
+    ok(args, ff(dir, mode, args).output().expect("ff starts"))
+}
+
+fn ok(args: &[&str], output: Output) -> Value {
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -57,4 +67,93 @@ fn legacy_project_adds_and_reopens_ordered_inserts_on_both_track_kinds() {
     disk(&["track", "insert", "remove", "t1", "i1"]);
     assert_eq!(list("t1")["inserts"], json!([reopened["inserts"][0]]));
     assert_eq!(add("t1", "eq")["insert"], "i4");
+}
+
+fn error(output: Output) -> Value {
+    assert!(!output.status.success());
+    serde_json::from_slice::<Value>(&output.stderr).expect("ff writes an error")["error"].clone()
+}
+
+#[test]
+fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
+    let root = support::dirs();
+    let root = root.path();
+    let dir = root.join("server");
+    let mut server = support::Live::start(root);
+    let client = |args: &[&str]| support::run(root, &[args, &["--json"]].concat());
+    let live = |args: &[&str]| ok(args, client(args));
+    let batch = |commands: &[Value]| {
+        let mut child = support::ff(root, "client", &["batch", "--json"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        for command in commands {
+            writeln!(input, "{command}").unwrap();
+        }
+        drop(input);
+        child.wait_with_output().unwrap()
+    };
+    let list = |track| live(&["track", "insert", "list", track]);
+    let eq = json!({"cmd": "track insert eq", "args": {"track": "t1", "insert": "i1", "band": 2,
+        "frequency-hz": 950, "gain-db": -5, "q": 2}});
+    let compressor = |detector| {
+        json!({"cmd": "track insert compressor", "args": {
+        "track": "t2", "insert": "i2", "threshold-db": -22, "ratio": 3,
+        "attack-ms": 8, "release-ms": 160, "makeup-db": 2, "detector": detector}})
+    };
+    live(&["track", "add", "MIDI"]);
+    live(&["track", "add", "Audio", "--audio"]);
+    live(&["track", "insert", "add", "t1", "eq"]);
+    live(&["track", "insert", "add", "t2", "compressor"]);
+    let defaults = (list("t1"), list("t2"));
+    assert_eq!(defaults.0["inserts"][0]["bands"][0]["kind"], "low_shelf");
+    assert_eq!(defaults.1["inserts"][0]["detector"], "internal");
+    for invalid in ["t2", "t9"] {
+        let failure = error(batch(&[eq.clone(), compressor(invalid)]));
+        assert_eq!(failure["code"], "invalid_detector");
+        assert!(failure["message"].as_str().unwrap().contains("line 2"));
+        assert_eq!((list("t1"), list("t2")), defaults);
+    }
+    assert_eq!(ok(&["batch"], batch(&[eq, compressor("t1")]))["applied"], 2);
+    let edited = (list("t1"), list("t2"));
+    assert_eq!(
+        edited.0["inserts"][0]["bands"][1],
+        json!({
+            "kind": "peak", "frequency_hz": 950.0, "gain_db": -5.0, "q": 2.0
+        })
+    );
+    assert_eq!(
+        edited.1["inserts"][0],
+        json!({"id": "i2", "kind": "compressor", "bypassed": false,
+        "threshold_db": -22.0, "ratio": 3.0, "attack_ms": 8.0, "release_ms": 160.0,
+        "makeup_db": 2.0, "detector": "t1"})
+    );
+    live(&["undo"]);
+    assert_eq!((list("t1"), list("t2")), defaults);
+    live(&["redo"]);
+    assert_eq!((list("t1"), list("t2")), edited);
+
+    live(&["track", "remove", "t1"]);
+    let mut cleared = edited.1.clone();
+    cleared["inserts"][0]["detector"] = json!("internal");
+    assert_eq!(list("t2"), cleared);
+    live(&["undo"]);
+    assert_eq!((list("t1"), list("t2")), edited);
+    live(&["redo"]);
+    assert_eq!(list("t2"), cleared);
+    live(&["undo"]);
+    live(&["save"]);
+    live(&["quit"]);
+    assert!(server.0.wait().unwrap().success());
+    let disk = |track| {
+        run(
+            &dir,
+            &["-p", "Untitled.ffp"],
+            &["track", "insert", "list", track],
+        )
+    };
+    assert_eq!((disk("t1"), disk("t2")), edited);
 }
