@@ -333,12 +333,11 @@ fn project_patches_follow_the_factory_in_creation_order() {
     }
     let project = document.project();
     let mut entries = project.catalog();
-    assert!(
-        entries
-            .by_ref()
-            .take(factory_patches().len())
-            .all(|entry| entry.id.origin == CatalogOrigin::Factory)
-    );
+    let factory = Project::new("factory only");
+    for entry in factory.catalog() {
+        assert_eq!(entry.id.origin, CatalogOrigin::Factory);
+        assert_eq!(entries.next().unwrap().id, entry.id);
+    }
     let project_entries = entries.collect::<Vec<_>>();
     assert_eq!(
         project_entries

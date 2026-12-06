@@ -208,10 +208,14 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
     assert_eq!(original["tracks"], json!(["t1"]));
     assert_eq!(copy["tracks"], json!(["t2"]));
     assert_eq!(original["pads"], copy["pads"]);
-    assert_eq!(
-        data(&apply("kit list --json"))["kits"],
-        json!([original, copy])
-    );
+    let listed = data(&apply("kit list --json"));
+    let project_kits: Vec<_> = listed["kits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|kit| kit["origin"] == "project")
+        .collect();
+    assert_eq!(project_kits, [&original, &copy]);
     let text = apply("kit show beats");
     assert!(text.contains("beats (project): t1"));
     assert!(text.contains("36  \"Kick\" → pluck at MIDI 48"));

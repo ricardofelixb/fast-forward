@@ -1,0 +1,7 @@
+# Search the factory hit graphs by category and select a closed hat near the end.
+ff track add Drums --patch factory:hit-studio-kick
+key b
+key slash
+type drum
+key Down
+key End
