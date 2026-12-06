@@ -152,6 +152,7 @@ fn original_pads_are_still_audible_late_in_the_hold() {
 fn original_drums_have_distinct_hits_and_repeat_from_reset() {
     let project = Project::new("Audition reset");
     let gate = Ticks::try_from(0.25).unwrap();
+    let gate_frames = SAMPLE_RATE as usize / 8; // 0.25 beats at 120 BPM.
     let hit_samples = SAMPLE_RATE as usize; // 500 ms of stereo audio, including onset.
     let mut hits = Vec::<(&str, Vec<f32>)>::new();
     for &(name, _, pitch) in DRUMS {
@@ -187,8 +188,7 @@ fn original_drums_have_distinct_hits_and_repeat_from_reset() {
                 SAMPLE_RATE,
                 note.pitch.midi(),
                 note.velocity,
-                // 120 BPM is half a second per beat.
-                (note.length.beats() * f64::from(SAMPLE_RATE) / 2.0) as usize,
+                gate_frames,
                 1.0,
             ));
             let mut samples = vec![0.0; hit_samples];

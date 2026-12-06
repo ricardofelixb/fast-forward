@@ -79,6 +79,11 @@ pub struct CatalogFilter<'a> {
 pub enum PreviewPolicy {
     /// Use a melodic pitch from context, or fall back to the default note.
     Melodic,
+    /// Preview a drum at its reference pitch, ignoring the track melody.
+    FixedHit {
+        /// The reference pitch of the hit.
+        pitch: Pitch,
+    },
 }
 
 /// The fallback note for an audition without explicit note parameters.
@@ -95,12 +100,14 @@ pub struct PreviewNote {
 impl PreviewPolicy {
     /// Returns the default note in the absence of an override or track context.
     pub fn default_note(self) -> PreviewNote {
-        match self {
-            Self::Melodic => PreviewNote {
-                pitch: Pitch::MIDDLE_C,
-                velocity: 100,
-                length: Ticks::BEAT,
-            },
+        let (pitch, length) = match self {
+            Self::Melodic => (Pitch::MIDDLE_C, Ticks::BEAT),
+            Self::FixedHit { pitch } => (pitch, Ticks::QUARTER_BEAT),
+        };
+        PreviewNote {
+            pitch,
+            velocity: 100,
+            length,
         }
     }
 
@@ -204,6 +211,17 @@ macro_rules! embedded_patch {
             $tags,
             include_str!(concat!("../../../patches/", $name, ".json")),
         )
+    };
+}
+
+macro_rules! embedded_drum {
+    ($name:literal, $pitch:literal, $tags:expr) => {
+        FactoryPatch {
+            preview: PreviewPolicy::FixedHit {
+                pitch: Pitch::from_midi($pitch),
+            },
+            ..embedded_patch!($name, "drum", $tags)
+        }
     };
 }
 
@@ -379,6 +397,21 @@ const FACTORY: &[FactoryPatch] = &[
     embedded_patch!("slow-orbit", "pad", &["tremolo", "lfo", "reverb"]),
     embedded_patch!("shifting-mist", "pad", &["filter motion", "noise"]),
     embedded_patch!("trailing-glow", "pad", &["delay", "reverb", "swell"]),
+    embedded_drum!("sinking-hide", 36, &["kick", "sine", "pitch fall"]),
+    embedded_drum!("blunt-foot", 36, &["kick", "drive", "thump"]),
+    embedded_drum!("ticking-root", 36, &["kick", "click", "sub"]),
+    embedded_drum!("grain-snap", 38, &["snare", "noise", "crack"]),
+    embedded_drum!("taut-shell", 38, &["snare", "ring", "body"]),
+    embedded_drum!("brushed-rim", 38, &["snare", "brush", "soft"]),
+    embedded_drum!("tight-fizz", 42, &["hat", "closed", "highpass"]),
+    embedded_drum!("tilted-spray", 42, &["hat", "bandpass", "filter motion"]),
+    embedded_drum!("hanging-silk", 42, &["hat", "open", "release"]),
+    embedded_drum!("deep-clay", 45, &["tom", "low", "pitch fall"]),
+    embedded_drum!("twin-skin", 45, &["tom", "dual", "resonant"]),
+    embedded_drum!("dry-cup", 45, &["tom", "short", "hollow"]),
+    embedded_drum!("wood-fleck", 60, &["percussion", "wood", "knock"]),
+    embedded_drum!("sand-stitch", 60, &["percussion", "shaker", "noise"]),
+    embedded_drum!("bright-rivet", 60, &["percussion", "metal", "ping"]),
 ];
 
 /// The embedded read-only patch graphs in catalog order.

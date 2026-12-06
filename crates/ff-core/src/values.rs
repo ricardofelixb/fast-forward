@@ -13,6 +13,7 @@ impl Ticks {
     /// One tick, the shortest note duration.
     pub const ONE: Self = Self(1);
     pub(crate) const BEAT: Self = Self(960);
+    pub(crate) const QUARTER_BEAT: Self = Self(Self::BEAT.0 / 4);
     /// One bar of four quarter-note beats.
     pub const BAR: Self = Self(4 * Self::BEAT.0);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
@@ -154,6 +155,11 @@ impl TryFrom<PitchInput> for Pitch {
 
 impl Pitch {
     pub(crate) const MIDDLE_C: Self = Self(60);
+
+    pub(crate) const fn from_midi(midi: u8) -> Self {
+        assert!(midi <= 127, "factory pitch must be a MIDI note");
+        Self(midi)
+    }
 
     /// Returns the MIDI note number.
     pub fn midi(self) -> u8 {
