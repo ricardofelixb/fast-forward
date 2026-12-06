@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ff_core::Command;
 use ff_dsp::HumSpan;
 
@@ -17,7 +19,7 @@ fn hum_handoff_recorder_refusal_drops_without_monitoring_and_resyncs() {
         doc.execute(Command::parse_text(name, args).unwrap())
             .unwrap();
     }
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Default::default());
+    let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
     let mut worker = input.enable_hum().unwrap();
     let clock = worker.clock();
     assert!(input.record());
