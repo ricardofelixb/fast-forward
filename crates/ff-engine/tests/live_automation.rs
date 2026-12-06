@@ -157,8 +157,21 @@ fn stopped_keyboard_uses_the_lane_at_the_playhead() {
     );
 
     input.transport(TransportCommand::Seek(Ticks::ZERO));
-    check_level(&run(&mut engine, frames), &run(&mut dry, frames), 0.0, 0.1);
+    let actual = run(&mut engine, frames);
+    let held = run(&mut dry, frames);
+    assert!(peak(&held[LOOKAHEAD * 2..]) > 0.01);
+    assert!(
+        actual[LOOKAHEAD * 2..]
+            .iter()
+            .zip(&held[LOOKAHEAD * 2..])
+            .all(|(actual, held)| actual.to_bits() == held.to_bits()),
+        "seeking while stopped changed the held key after the gain settled"
+    );
     assert!(!input.status().playing);
+
+    keys.handle(&[0x80, 60, 0]);
+    drop(run(&mut engine, 2 * SAMPLE_RATE as usize));
+    assert!(peak(&run(&mut engine, frames)) < 1e-8);
 }
 
 #[test]
