@@ -325,10 +325,8 @@ fn draw_ruler(
                 // Even if shaping exceeds the width estimate, keep the next label clear.
                 let next_bar = View::beat_of_bar(bar.saturating_add(grid.label_stride));
                 let right = (ruler.left() + view.x_of(next_bar)).min(ruler.right());
-                let cell = Rect::from_min_max(
-                    pos2(x + 4.0, ruler.top() + 10.0),
-                    pos2(right, ruler.bottom() - 10.0),
-                );
+                let cell =
+                    Rect::from_min_max(pos2(x + 4.0, ruler.top()), pos2(right, ruler.bottom()));
                 text_if_fits(&painter, cell, bar.to_string(), font, palette.foreground);
             }
         }
