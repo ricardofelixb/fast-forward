@@ -6,6 +6,7 @@ mod engine;
 
 use ff_core::{Command, Document, Project};
 use ff_dsp::HumSpan;
+use ff_engine::live::{EngineInput, HumClock, HumStamp, HumWorker, LiveEngine};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("test command"))
@@ -26,6 +27,70 @@ fn tone(midi: u8) -> Vec<f32> {
     (0..4096_u16)
         .map(|i| 0.3 * (std::f32::consts::TAU * hz * f32::from(i) / 44_100.0).sin())
         .collect()
+}
+
+struct Singer {
+    worker: HumWorker,
+    clock: HumClock,
+    frame: u64,
+}
+
+impl Singer {
+    fn enable(input: &mut EngineInput) -> Self {
+        let worker = input.enable_hum().expect("hum enabled");
+        let clock = worker.clock();
+        Self {
+            worker,
+            clock,
+            frame: 0,
+        }
+    }
+
+    fn push(&mut self, stamp: HumStamp, samples: &[f32]) {
+        self.worker.push(
+            stamp,
+            HumSpan {
+                generation: 1,
+                first_frame: self.frame,
+                rate: 44_100,
+                discontinuity: false,
+                samples,
+            },
+        );
+        self.frame += samples.len() as u64;
+    }
+
+    fn sing(&mut self, samples: &[f32]) {
+        self.push(
+            self.clock.stamp().expect("output acknowledged the reset"),
+            samples,
+        );
+    }
+}
+
+fn level(output: &mut LiveEngine) -> f32 {
+    let mut samples = [0.0; 4096];
+    output.process(&mut samples);
+    samples[4095]
+}
+
+#[test]
+fn hum_handoff_rejects_queued_samples_from_a_disconnected_attachment() {
+    let doc = direct();
+    let (mut output, mut input) = engine::new(doc.project(), 48_000);
+    let mut previous = Singer::enable(&mut input);
+    let _ = level(&mut output);
+    previous.sing(&tone(69));
+    assert!(level(&mut output).abs() > 0.1);
+    let old_stamp = previous.clock.stamp().unwrap();
+    previous.sing(&[0.0; 4096]); // Leave an equal-pitch off queued at disconnect.
+    drop(previous);
+    let mut next = Singer::enable(&mut input);
+    assert!(level(&mut output).abs() < f32::EPSILON);
+    next.push(old_stamp, &tone(69));
+    assert!(level(&mut output).abs() < f32::EPSILON);
+    next.sing(&tone(69));
+    assert!(level(&mut output).abs() > 0.1);
 }
 
 #[test]
