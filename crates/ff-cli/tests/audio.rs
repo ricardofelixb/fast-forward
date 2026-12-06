@@ -199,11 +199,9 @@ fn batch_checks_the_target_added_on_an_earlier_line_before_copying() {
             .starts_with("line 2 (audio import):")
     );
     assert!(!project.join("audio").exists());
-    assert!(
-        Project::load(&project.join("song.ffp"))
-            .unwrap()
-            .tracks()
-            .is_empty()
+    assert_eq!(
+        Project::load(&project.join("song.ffp")).unwrap().tracks(),
+        []
     );
 }
 
