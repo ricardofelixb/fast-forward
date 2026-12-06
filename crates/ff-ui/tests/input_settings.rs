@@ -6,14 +6,14 @@ mod patch;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use egui::{Key, Modifiers};
+use egui::{Event, Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Command;
 use ff_engine::{
     Session, SessionHandle,
     input::{InputBackend, InputConfig, InputDevice, InputFailure, InputFormat, OpenedInput},
 };
-use patch::{execute, frame};
+use patch::{execute, frame, press, session};
 use serde_json::Value;
 
 const A: &str = "fake:a";
@@ -142,4 +142,81 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     assert_eq!(handle.status().revision, before.revision);
     patch::press(&mut ui, Key::Escape);
     assert!(ui.query_by_label("Settings").is_none());
+}
+
+#[test]
+fn keyboard_focus_does_not_open_an_input_until_activation() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![B, A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    let mut ui = frame(&handle);
+    open_settings(&mut ui);
+    press(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("Choose input").is_focused());
+    press(&mut ui, Key::Enter);
+    ui.run();
+    ui.get_by_label("Microphone [fake:b]").focus();
+    ui.run();
+    assert!(ui.get_by_label("Microphone [fake:b]").is_focused());
+    assert!(backend.inventory().opens.is_empty());
+    press(&mut ui, Key::Space);
+    ui.run();
+    assert_eq!(backend.inventory().opens, [B]);
+    assert!(!handle.status().transport.playing);
+}
+
+#[test]
+fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
+    let handle = session();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "track input", &["t2", "2"]);
+    let mut ui = frame(&handle);
+    open_settings(&mut ui);
+    ui.get_by_label("Audio input is disabled.");
+    click(&mut ui, "Choose track");
+    click(&mut ui, "t2");
+    ui.get_by_label("Track: t2");
+    ui.get_by_label("Channel 2: unavailable");
+    edit_channel(&mut ui, "0");
+    ui.get_by_label("input channel must be between 1 and 65535 or off");
+    assert_eq!(input_status(&handle)["tracks"][1]["channel"], 2);
+    edit_channel(&mut ui, "65535");
+    let status = input_status(&handle);
+    assert_eq!(status["tracks"][1]["channel"], 65_535);
+    assert_eq!(status["tracks"][1]["state"], "unavailable");
+    ui.get_by_label("Channel 65535: unavailable");
+    edit_channel(&mut ui, "off");
+    assert!(input_status(&handle)["tracks"][1]["channel"].is_null());
+    execute(&handle, "undo", &[]);
+    ui.run();
+    ui.get_by_label("Channel 65535: unavailable");
+    execute(&handle, "undo", &[]);
+    ui.run();
+    ui.get_by_label("Channel 2: unavailable");
+
+    click(&mut ui, "Choose track");
+    ui.get_by_label("t2").focus();
+    ui.run();
+    execute(&handle, "track remove", &["t2"]);
+    press(&mut ui, Key::Enter);
+    ui.run();
+    assert!(ui.query_by_label("t2").is_none());
+    assert!(ui.query_by_label("Track: t3").is_none());
+    assert!(ui.query_by_label("Apply channel").is_none());
+    click(&mut ui, "t3");
+    edit_channel(&mut ui, "1");
+    let status = input_status(&handle);
+    assert!(status["tracks"][0]["channel"].is_null());
+    assert_eq!(status["tracks"][1]["track"], "t3");
+    assert_eq!(status["tracks"][1]["channel"], 1);
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+}
+
+fn edit_channel(ui: &mut Harness<'_>, text: &str) {
+    click(ui, "Input channel");
+    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    ui.event(Event::Text(text.into()));
+    ui.run();
+    click(ui, "Apply channel");
 }
