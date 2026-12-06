@@ -223,7 +223,12 @@ impl Mixer {
 
     /// Prepares the mixer for an externally clocked live transport.
     pub fn live(project: &Project, rate: u32) -> Self {
-        let mut mixer = Self::at_rate(project, rate, Some(0.0), crate::Scope::Mix);
+        Self::live_with(project, rate, &crate::AudioPool::default())
+    }
+
+    /// Prepares a live mixer with PCM already resampled to the device rate.
+    pub fn live_with(project: &Project, rate: u32, pool: &crate::AudioPool) -> Self {
+        let mut mixer = Self::at_rate(project, rate, None, crate::Scope::Mix, pool, true);
         mixer.master_peak = Some(Peak::default());
         for (voice, track) in mixer.tracks.iter_mut().flatten().zip(project.tracks()) {
             voice.init_live(track);
@@ -526,10 +531,14 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    pub(crate) fn sample_live(&mut self, frame: usize) -> Stereo {
+    pub(crate) fn sample_live(&mut self, frame: usize, project_frame: Option<usize>) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
         if let Some(gain) = live.gain.step() {
             self.gain = gain.map(|value| value as f32);
+        }
+        if let Some(audio) = self.audio.as_mut() {
+            let [l, r] = project_frame.map_or([0.0; 2], |frame| audio.sample(frame));
+            return [l * self.gain[0], r * self.gain[1]];
         }
         let [mut l, mut r] = self.patch.sample(frame);
         if let Some(fade) = &mut live.fading

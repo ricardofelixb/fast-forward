@@ -12,7 +12,7 @@ tasks:
       ff-dsp test passes unchanged.
     verify: cargo nextest run -p ff-dsp --locked
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Live: Change::Audio through live_changes with the pool, retired lanes, seek by binary search; AudioCache in

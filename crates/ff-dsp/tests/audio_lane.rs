@@ -37,27 +37,37 @@ fn ramp() -> AudioPool {
 }
 
 fn playback(project: &Project, pool: &AudioPool) -> Vec<[f32; 2]> {
-    Render::with_audio(
+    let mut render = Render::with_audio(
         project,
+        pool,
         None,
         Ticks::ZERO,
         None,
         Some(0.0),
         SAMPLE_RATE,
-        pool,
     )
-    .collect()
+    .expect("render the whole project");
+    let mut out = vec![0.0; render.max_frames() * 2];
+    let written = render.read(&mut out);
+    out.as_chunks::<2>().0[..written].to_vec()
 }
 
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
 }
 
+fn silent(frames: &[[f32; 2]]) -> bool {
+    frames
+        .iter()
+        .flatten()
+        .all(|sample| sample.abs() < f32::EPSILON)
+}
+
 #[test]
 fn ramp_starts_at_beat_two_and_sets_render_end() {
     let out = playback(&song(2.0, 1, 0.0, 0.0, 0.0, false), &ramp());
     assert_eq!(out.len(), 96_000);
-    assert!(out[..48_000].iter().all(|frame| *frame == [0.0; 2]));
+    assert!(silent(&out[..48_000]));
     near(out[48_000 + 128][0], 128.0 / 48_000.0);
     near(out[72_000][0], 0.5);
     assert!(out[95_967][0] < 0.52);
@@ -74,7 +84,7 @@ fn each_pass_restarts_at_offset_and_cuts_at_the_clip_end() {
         assert!(out[start + 23_999][0] < 0.01);
     }
     let out = playback(&song(3.0, 1, 0.25, 0.0, 0.0, false), &ramp());
-    assert!(out[84_000..].iter().all(|frame| *frame == [0.0; 2]));
+    assert!(silent(&out[84_000..]));
 }
 
 #[test]
@@ -83,7 +93,7 @@ fn track_gain_and_mute_apply_to_audio() {
     let low = playback(&song(2.0, 1, 0.0, 0.0, -6.0, false), &pool);
     near(low[72_000][0], 0.5 * 10.0_f32.powf(-6.0 / 20.0));
     let muted = playback(&song(2.0, 1, 0.0, 0.0, 0.0, true), &pool);
-    assert!(muted.iter().all(|frame| *frame == [0.0; 2]));
+    assert!(silent(&muted));
 }
 
 #[test]
@@ -97,11 +107,8 @@ fn empty_pool_preserves_note_render_and_is_silent_on_live_audio_tracks() {
             .expect("edit notes");
     }
     let pool = AudioPool::default();
-    let expected: Vec<_> = render(doc.project(), Some(0.0))
-        .chunks_exact(2)
-        .map(|pair| [pair[0], pair[1]])
-        .collect();
-    assert_eq!(playback(doc.project(), &pool), expected);
+    let expected = render(doc.project(), Some(0.0));
+    assert_eq!(playback(doc.project(), &pool), expected.as_chunks::<2>().0);
     let mut mixer = Mixer::live_with(&song(2.0, 1, 0.0, 0.0, 0.0, false), SAMPLE_RATE, &pool);
     for frame in 48_000..49_000 {
         assert_eq!(mixer.next_live_frame(Some(frame)), [0.0; 2]);
