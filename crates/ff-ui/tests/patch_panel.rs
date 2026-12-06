@@ -177,7 +177,10 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     press(&mut ui, Key::Tab);
     ui.key_press_modifiers(Modifiers::ALT, Key::R);
     ui.run();
-    assert!(ui.query_by_label_contains("osc1.out → filter1.in").is_none());
+    assert!(
+        ui.query_by_label_contains("osc1.out → filter1.in")
+            .is_none()
+    );
     ui.key_press_modifiers(Modifiers::ALT, Key::R);
     ui.run();
     ui.get_by_label_contains("osc1.out → filter1.in");

@@ -430,7 +430,7 @@ impl App {
                         track.map(AsRef::as_ref),
                         &self.palette,
                         self.focus == Focus::Patch,
-                        patch_panel::Frame {
+                        &patch_panel::Frame {
                             status,
                             generation,
                             peak,
@@ -446,6 +446,8 @@ impl App {
             if let Some(edit) = edit {
                 self.apply_patch_edit(edit);
             }
+        } else {
+            self.patch_panel.cancel_drag();
         }
         if self.drawer.open {
             match self.drawer.content {
@@ -838,11 +840,8 @@ impl App {
             Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
-                if !self.patch_panel.visible {
-                    self.patch_panel.cancel_drag();
-                    if self.focus == Focus::Patch {
-                        self.focus = Focus::Tracks;
-                    }
+                if !self.patch_panel.visible && self.focus == Focus::Patch {
+                    self.focus = Focus::Tracks;
                 }
             }
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
@@ -1058,10 +1057,9 @@ impl App {
         if let Some(copy) = keys::patch_answer(ctx)
             && let Some(edit) = self.patch_panel.pending.take()
             && copy
+            && let Some(edit) = edit.confirm(&self.handle.snapshot())
         {
-            if let Some(edit) = edit.confirm(&self.handle.snapshot()) {
-                self.apply_patch_edit(edit);
-            }
+            self.apply_patch_edit(edit);
         }
     }
 

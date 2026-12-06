@@ -67,7 +67,7 @@ impl Interaction {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(super) struct Activity {
     pub(super) label: &'static str,
     pub(super) strength: f32,
@@ -169,36 +169,30 @@ fn filter(ui: &mut Ui, block: &Block, palette: &Palette, drag: &mut Option<Drag>
     // The state-variable filter's base response, before sample-rate warping,
     // key tracking and cable modulation. Plot -36 through +24 dB.
     let damping = std::f64::consts::SQRT_2 - 1.31 * res;
-    let points = (0_u8..=96)
-        .map(|i| {
-            let x = f32::from(i) / 96.0;
-            let ratio = cutoff.at(f64::from(x), true) / cutoff_hz;
-            let numerator = match mode.as_ref().and_then(Value::as_str) {
-                Some("highpass") => ratio * ratio,
-                Some("bandpass") => ratio,
-                _ => 1.0,
-            };
-            let gain = numerator / (1.0 - ratio * ratio).hypot(damping * ratio);
-            let y = fraction((24.0 - 20.0 * gain.log10()) / 60.0);
-            plot.lerp_inside(vec2(x, y))
-        })
-        .collect();
-    let x = plot
-        .lerp_inside(vec2(fraction(cutoff.position(cutoff_hz, true)), 0.0))
-        .x;
-    let y = plot
-        .lerp_inside(vec2(0.0, 1.0 - fraction(resonance.position(res, false))))
-        .y;
+    let point = |x: f32| {
+        let ratio = cutoff.at(f64::from(x), true) / cutoff_hz;
+        let numerator = match mode.as_ref().and_then(Value::as_str) {
+            Some("highpass") => ratio * ratio,
+            Some("bandpass") => ratio,
+            _ => 1.0,
+        };
+        let gain = numerator / (1.0 - ratio * ratio).hypot(damping * ratio);
+        let y = fraction((24.0 - 20.0 * gain.log10()) / 60.0);
+        plot.lerp_inside(vec2(x, y))
+    };
+    let points = (0_u8..=96).map(|i| point(f32::from(i) / 96.0)).collect();
+    let cutoff = point(fraction(cutoff.position(cutoff_hz, true)));
     ui.painter().hline(
         plot.x_range(),
         plot.lerp_inside(vec2(0.0, 0.4)).y,
         (1.0, palette.muted),
     );
-    ui.painter().vline(x, plot.y_range(), (1.0, palette.muted));
+    ui.painter()
+        .vline(cutoff.x, plot.y_range(), (1.0, palette.muted));
     curve(ui, points, palette.accent());
     handle(
         ui,
-        pos2(x, y),
+        cutoff,
         palette,
         response.hovered() || response.dragged(),
     );
