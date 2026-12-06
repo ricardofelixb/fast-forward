@@ -107,33 +107,36 @@ fn oscillator(ui: &mut Ui, block: &Block, palette: &Palette) -> Interaction {
     else {
         return Interaction::default();
     };
-    let mut interaction = Interaction::default();
+    let wave = wave.as_str();
+    let mut selected = None;
     ui.horizontal_wrapped(|ui| {
         for &choice in choices {
-            if ui
-                .selectable_label(wave.as_str() == Some(choice), choice)
-                .clicked()
-            {
-                interaction = Interaction {
-                    select: Some("wave"),
-                    values: vec![("wave", Value::from(choice))],
-                    commit: true,
-                };
+            if ui.selectable_label(wave == Some(choice), choice).clicked() {
+                selected = Some(choice);
             }
         }
     });
-    let response = canvas(ui, 46.0, Sense::hover(), "Oscillator waveform", palette);
+    let response = canvas(ui, 46.0, Sense::click(), "Oscillator waveform", palette)
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Click to cycle waveforms");
+    if response.clicked() {
+        selected = choices
+            .iter()
+            .position(|&choice| Some(choice) == wave)
+            .and_then(|index| choices.get(index + 1))
+            .or_else(|| choices.first())
+            .copied();
+    }
     let plot = response.rect.shrink(8.0);
     ui.painter()
         .hline(plot.x_range(), plot.center().y, (1.0, palette.muted));
-    let wave = interaction.values.first().map_or(&wave, |(_, value)| value);
     let at = |x, y| {
         pos2(
             plot.lerp_inside(vec2(x, 0.0)).x,
             plot.center().y - plot.height() * y / 2.0,
         )
     };
-    let points = match wave.as_str() {
+    let points = match selected.or(wave) {
         Some("saw") => vec![at(0.0, -1.0), at(1.0, 1.0), at(1.0, -1.0)],
         Some("square") => vec![at(0.0, 1.0), at(0.5, 1.0), at(0.5, -1.0), at(1.0, -1.0)],
         Some("triangle") => vec![at(0.0, -1.0), at(0.5, 1.0), at(1.0, -1.0)],
@@ -145,7 +148,11 @@ fn oscillator(ui: &mut Ui, block: &Block, palette: &Palette) -> Interaction {
             .collect(),
     };
     curve(ui, points, palette.accent());
-    interaction
+    selected.map_or_else(Interaction::default, |choice| Interaction {
+        select: Some("wave"),
+        values: vec![("wave", Value::from(choice))],
+        commit: true,
+    })
 }
 
 fn filter(ui: &mut Ui, block: &Block, palette: &Palette, drag: &mut Option<Drag>) -> Interaction {
@@ -297,7 +304,11 @@ fn envelope(
 
 fn canvas(ui: &mut Ui, height: f32, sense: Sense, label: &str, palette: &Palette) -> Response {
     let (_, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
-    label_graph(&response, label);
+    if sense.senses_click() {
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, response.enabled(), label));
+    } else {
+        label_graph(&response, label);
+    }
     ui.painter().rect(
         response.rect,
         0,

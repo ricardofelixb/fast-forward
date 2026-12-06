@@ -5,8 +5,8 @@
 mod patch;
 
 use egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape, TouchPhase,
-    vec2,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
+    TouchPhase, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
