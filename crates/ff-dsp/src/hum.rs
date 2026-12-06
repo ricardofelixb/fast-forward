@@ -1,5 +1,9 @@
 //! Stable note edges from successive mono capture windows.
 
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
 use crate::pitch::{MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, PitchEstimate};
 
 #[cfg(test)]
@@ -45,6 +49,43 @@ pub struct HumNoteEdge {
     pub velocity: u8,
 }
 
+/// What the latest analysis window can tell us, independently of the held MIDI key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", tag = "state", content = "pitch")]
+pub enum HumSignal {
+    /// Input is below the relevant attack or hold threshold.
+    TooQuiet,
+    /// Input is loud enough but no stable pitch meets the clarity requirement.
+    UnclearPitch,
+    /// One pitch estimate needs a second agreeing hop.
+    ConfirmingPitch,
+    /// A confirmed MIDI pitch.
+    Detected(u8),
+}
+
+impl fmt::Display for HumSignal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooQuiet => f.write_str("Too quiet"),
+            Self::UnclearPitch => f.write_str("Unclear pitch"),
+            Self::ConfirmingPitch => f.write_str("Confirming pitch"),
+            Self::Detected(pitch) => write!(f, "Detected MIDI {pitch}"),
+        }
+    }
+}
+
+/// Latest analyzed input and the level needed to start or change a note.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct HumAnalysis {
+    /// Window RMS, with digital silence represented as -120 dBFS.
+    pub input_dbfs: f64,
+    /// Adaptive attack threshold in dBFS.
+    pub threshold_dbfs: f64,
+    /// Current pitch or the reason one was not confirmed.
+    #[serde(flatten)]
+    pub signal: HumSignal,
+}
+
 /// Analyzes a stream at its capture rate and emits at most one held note at a time.
 ///
 /// Owns one fixed-capacity window and the note state independently of the input
@@ -79,6 +120,11 @@ impl Default for HumNoteStream {
 }
 
 impl HumNoteStream {
+    /// Latest window on this route, or `None` until enough fresh input arrives.
+    pub fn analysis(&self) -> Option<HumAnalysis> {
+        self.notes.analysis
+    }
+
     /// Feeds samples and emits transitions in order, with off before on at a switch.
     /// A generation change, nonconsecutive frame, rate change or explicit
     /// discontinuity resets the stream before any new samples are analyzed.
@@ -186,6 +232,7 @@ struct Notes {
     held: Option<u8>,
     run: Run,
     noise_dbfs: f64,
+    analysis: Option<HumAnalysis>,
 }
 
 impl Default for Notes {
@@ -194,6 +241,7 @@ impl Default for Notes {
             held: None,
             run: Run::None,
             noise_dbfs: -58.0,
+            analysis: None,
         }
     }
 }
@@ -210,50 +258,68 @@ enum Run {
 }
 
 impl Notes {
+    fn observe(&mut self, analysis: Option<(f64, Option<PitchEstimate>)>) {
+        let Some((input_dbfs, estimate)) = analysis else {
+            self.miss();
+            self.analysis = None;
+            return;
+        };
+        let estimate = estimate.filter(|estimate| estimate.clarity >= MIN_CLARITY);
+        if estimate.is_none() {
+            // Unvoiced windows refine the floor without teaching it the level of a hum.
+            self.noise_dbfs += 0.1 * (input_dbfs.clamp(-80.0, MAX_ATTACK_DBFS) - self.noise_dbfs);
+        }
+        let threshold_dbfs =
+            (self.noise_dbfs + NOISE_MARGIN_DB).clamp(MIN_RMS_DBFS, MAX_ATTACK_DBFS);
+        let signal = self.decide(input_dbfs, threshold_dbfs, estimate);
+        if matches!(signal, HumSignal::TooQuiet | HumSignal::UnclearPitch) {
+            self.miss();
+        }
+        self.analysis = Some(HumAnalysis {
+            input_dbfs,
+            threshold_dbfs,
+            signal,
+        });
+    }
+
+    fn miss(&mut self) {
+        let count = match self.run {
+            Run::Unvoiced(count) => count + 1,
+            _ => 1,
+        };
+        self.run = Run::None;
+        if count == RELEASE_HOPS {
+            self.held = None;
+        } else if self.held.is_some() {
+            self.run = Run::Unvoiced(count);
+        }
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "a pitch is rounded and checked against the MIDI bounds before conversion"
     )]
-    fn observe(&mut self, analysis: Option<(f64, Option<PitchEstimate>)>) {
-        let previous = std::mem::take(&mut self.run);
-        let estimate = analysis.and_then(|(level, estimate)| {
-            let estimate = estimate.filter(|estimate| estimate.clarity >= MIN_CLARITY);
-            if estimate.is_none() {
-                // Unvoiced windows refine the floor without teaching it the level of a hum.
-                self.noise_dbfs += 0.1 * (level.clamp(-80.0, MAX_ATTACK_DBFS) - self.noise_dbfs);
-            }
-            estimate
-        });
-        let threshold = (self.noise_dbfs + NOISE_MARGIN_DB).clamp(MIN_RMS_DBFS, MAX_ATTACK_DBFS);
-        let voiced = estimate.and_then(|estimate| {
-            let midi = 69.0 + 12.0 * (estimate.hz / 440.0).log2();
-            let pitch = midi.round();
-            let hold_threshold = (threshold - HOLD_MARGIN_DB).max(MIN_RMS_DBFS);
-            ((36.0..=84.0).contains(&pitch) && estimate.rms_dbfs >= hold_threshold)
-                .then_some((estimate, midi, pitch))
-        });
-        let Some((estimate, midi, pitch)) = voiced else {
-            if self.held.is_some() {
-                let count = match previous {
-                    Run::Unvoiced(count) => count + 1,
-                    _ => 1,
-                };
-                if count == RELEASE_HOPS {
-                    self.held = None;
-                } else {
-                    self.run = Run::Unvoiced(count);
-                }
-            }
-            return;
+    fn decide(&mut self, level: f64, threshold: f64, estimate: Option<PitchEstimate>) -> HumSignal {
+        let pitch = estimate.map(|estimate| 69.0 + 12.0 * (estimate.hz / 440.0).log2());
+        if let (Some(held), Some(midi)) = (self.held, pitch)
+            && (midi - f64::from(held)).abs() <= HOLD_SEMITONES
+            && level >= (threshold - HOLD_MARGIN_DB).max(MIN_RMS_DBFS)
+        {
+            self.run = Run::None;
+            return HumSignal::Detected(held);
+        }
+        if level < threshold {
+            return HumSignal::TooQuiet;
+        }
+        let Some((estimate, midi)) = estimate.zip(pitch) else {
+            return HumSignal::UnclearPitch;
         };
-        if self.held.is_some_and(|held| {
-            let held = f64::from(held);
-            (held - HOLD_SEMITONES..=held + HOLD_SEMITONES).contains(&midi)
-        }) || estimate.rms_dbfs < threshold
+        let pitch = midi.round();
+        if !(36.0..=84.0).contains(&pitch)
             || (self.held.is_some() && estimate.clarity < SWITCH_CLARITY)
         {
-            return;
+            return HumSignal::UnclearPitch;
         }
         let pitch = pitch as u8;
         let agreement = if self.held.is_some() {
@@ -261,12 +327,15 @@ impl Notes {
         } else {
             ATTACK_AGREEMENT_SEMITONES
         };
-        if matches!(previous, Run::Attack { pitch: candidate, midi: earlier }
+        if matches!(self.run, Run::Attack { pitch: candidate, midi: earlier }
             if candidate == pitch && (midi - earlier).abs() <= agreement)
         {
             self.held = Some(pitch);
+            self.run = Run::None;
+            HumSignal::Detected(pitch)
         } else {
             self.run = Run::Attack { pitch, midi };
+            HumSignal::ConfirmingPitch
         }
     }
 }

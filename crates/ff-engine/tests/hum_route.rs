@@ -45,6 +45,7 @@ fn sing(fake: &FakeInput, stream: usize, channel: usize, rate: usize) {
 
 #[test]
 fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
+    static DC: [f32; 4410] = [0.3; 4410];
     let (fake, session) = FakeInput::session();
     assert_eq!(status(&session)["mode"], "off");
     command(&session, "track add", &["voice"]);
@@ -68,7 +69,7 @@ fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
     assert_eq!(analysis["input_dbfs"], -120.0);
     assert!((-60.0..=-48.0).contains(&analysis["threshold_dbfs"].as_f64().unwrap()));
 
-    fake.samples(0, |input| input.f32(&[0.3; 4410]));
+    fake.samples(0, |input| input.f32(&DC));
     wait(&session, |s| s["analysis"]["state"] == "unclear_pitch");
     sing(&fake, 0, 1, 44_100);
     let voiced = wait(&session, |s| s["held_pitch"] == 69);

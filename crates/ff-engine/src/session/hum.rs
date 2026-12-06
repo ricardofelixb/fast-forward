@@ -3,7 +3,7 @@
 use std::{fmt, num::NonZeroU16};
 
 use ff_core::Project;
-use ff_dsp::{HumSpan, PitchDetector};
+use ff_dsp::{HumAnalysis, HumSpan, PitchDetector};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -77,7 +77,7 @@ impl fmt::Display for HumReason {
 }
 
 /// Live diagnostics only; never stored in the project or its edit history.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct HumStatus {
     /// Off, active, or lost pending explicit re-enable.
     pub mode: HumMode,
@@ -95,6 +95,9 @@ pub struct HumStatus {
     pub generation: Option<u64>,
     /// MIDI pitch currently held by the monitor and recorder.
     pub held_pitch: Option<u8>,
+    /// Latest analysis on the active capture route, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<HumAnalysis>,
     /// Known frames discarded since enabling this binding.
     pub dropped_frames: u64,
     /// Edge-ring overflows and attacks refused by the recorder.
@@ -191,6 +194,7 @@ impl HumInput {
         let mut status = self.status.clone();
         if let Some(active) = &self.active {
             status.held_pitch = active.worker.held_pitch();
+            status.analysis = active.worker.analysis();
             status.dropped_edges = active.worker.dropped();
         }
         status
