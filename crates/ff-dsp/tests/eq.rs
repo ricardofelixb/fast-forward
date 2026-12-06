@@ -316,6 +316,52 @@ fn small_bass_retune_preserves_the_sustained_note() {
 }
 
 #[test]
+fn near_unity_shelf_edits_preserve_a_downstream_bass_peak() {
+    for (before, after) in [(0.0, 0.001), (0.001, 0.0)] {
+        let mut bands = FLAT_BANDS;
+        bands[0].gain_db = before;
+        bands[1] = EqBand {
+            kind: EqBandKind::Peak { q: 12.0 },
+            frequency_hz: 50.0,
+            gain_db: 24.0,
+        };
+        let mut target = bands;
+        target[0].gain_db = after;
+        assert_sustained_bass_edit(
+            EqSettings::new(48_000, bands).unwrap(),
+            EqSettings::new(48_000, target).unwrap(),
+            0.001,
+        );
+    }
+}
+
+fn assert_sustained_bass_edit(before: EqSettings, after: EqSettings, limit: f32) {
+    const RATE: u32 = 48_000;
+    const WARMUP: u32 = RATE * 2;
+    let mut eq = Equalizer::new(before);
+    let mut unchanged = Equalizer::new(before);
+    for i in 0..WARMUP {
+        let input = [0.4 * sine(i, RATE, 50.0), 0.0];
+        eq.process(input);
+        unchanged.process(input);
+    }
+    eq.set_settings(after);
+    let mut worst = (0.0_f32, 0.0_f32, 0.0_f32, 0);
+    for i in 0..RATE / 20 {
+        let input = [0.4 * sine(WARMUP + i, RATE, 50.0), 0.0];
+        let [expected, _] = unchanged.process(input);
+        let [actual, _] = eq.process(input);
+        assert!(actual.is_finite());
+        let error = (expected - actual).abs();
+        if error > worst.0 {
+            worst = (error, expected, actual, i);
+        }
+    }
+    let (error, expected, actual, frame) = worst;
+    assert!(error < limit, "got {actual} vs {expected} at frame {frame}");
+}
+
+#[test]
 fn flat_eq_passes_stereo_samples_bit_for_bit() {
     for rate in RATES {
         for settings in [
