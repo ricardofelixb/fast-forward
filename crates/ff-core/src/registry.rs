@@ -492,7 +492,7 @@ commands! {
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
-    Mixer => "mixer", Query, "Show track and return mixer settings", "ff mixer";
+    Mixer => "mixer", Query, "Show master, track and return mixer settings", "ff mixer";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";

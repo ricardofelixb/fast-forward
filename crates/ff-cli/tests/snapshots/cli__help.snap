@@ -15,7 +15,7 @@ Usage: ff [OPTIONS] <COMMAND>
 Commands:
   blocks    List voice and track blocks and their parameters
   state     Show the project
-  mixer     Show track and return mixer settings
+  mixer     Show master, track and return mixer settings
   commands  List commands and their parameters
   batch     Apply edits from JSON lines on stdin as one step
   undo      Undo the last edit

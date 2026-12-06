@@ -43,7 +43,7 @@ fn mixer(project: &Project) -> Value {
             })
         })
         .collect();
-    json!({"tracks": tracks, "returns": project.returns()})
+    json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
 }
 
 pub(crate) fn handles(command: &Command) -> bool {

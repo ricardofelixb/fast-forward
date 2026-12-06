@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Note, ParamSpec, ParamType, Project, Return, Send, TrackKind};
+use ff_core::{Argument, Master, Note, ParamSpec, ParamType, Project, Return, Send, TrackKind};
 use ff_engine::{
     RequestError, Status,
     media::AudioInfo,
@@ -363,10 +363,28 @@ fn mixer(data: Value) -> Result<()> {
     }
     #[derive(Deserialize)]
     struct Mixer {
+        master: Master,
         tracks: Vec<TrackStrip>,
         returns: Vec<Return>,
     }
-    let Mixer { tracks, returns } = serde_json::from_value(data)?;
+    let Mixer {
+        master,
+        tracks,
+        returns,
+    } = serde_json::from_value(data)?;
+    let master_row = [
+        "master".into(),
+        String::new(),
+        format!("{:.1} dB", master.volume_db),
+        String::new(),
+        String::new(),
+        if master.limiter {
+            "limiter on"
+        } else {
+            "limiter off"
+        }
+        .into(),
+    ];
     let tracks = tracks.into_iter().map(|track| {
         let flags = match (track.muted, track.soloed) {
             (true, true) => "M S",
@@ -405,7 +423,10 @@ fn mixer(data: Value) -> Result<()> {
             effects,
         ]
     });
-    rows(io::stdout().lock(), tracks.chain(returns))
+    rows(
+        io::stdout().lock(),
+        std::iter::once(master_row).chain(tracks).chain(returns),
+    )
 }
 
 fn list_notes(notes: &[Note]) -> Result<()> {

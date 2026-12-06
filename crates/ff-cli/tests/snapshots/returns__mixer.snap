@@ -12,8 +12,9 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-t1  lead  -6.0 dB  30L  M S  r1 -12.0
-t2  keys  0.0 dB   C         r1 -9.0
-r1  verb  0.0 dB   C         reverb1, delay1
+master        -3.0 dB            limiter off
+t1      lead  -6.0 dB  30L  M S  r1 -12.0
+t2      keys  0.0 dB   C         r1 -9.0
+r1      verb  0.0 dB   C         reverb1, delay1
 
 ----- stderr -----

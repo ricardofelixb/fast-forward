@@ -38,7 +38,7 @@ exit_code: 0
       "name": "mixer",
       "needs_app": false,
       "params": [],
-      "summary": "Show track and return mixer settings",
+      "summary": "Show master, track and return mixer settings",
       "undoable": false
     },
     {
