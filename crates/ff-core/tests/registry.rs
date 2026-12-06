@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use ff_core::{Command, registry};
+use ff_core::{Command, Kind, registry};
 use serde_json::json;
 
 #[test]
@@ -20,6 +20,36 @@ fn examples_parse_and_map_to_unique_specs() {
         let wire = serde_json::to_value(&cmd).unwrap();
         assert_eq!(Command::parse_wire(wire).unwrap(), cmd);
     }
+}
+
+#[test]
+fn kit_pad_uses_pitch_in_text_and_wire() {
+    let text = Command::parse_text(
+        "kit pad set",
+        &[
+            "beats",
+            "C2",
+            "init",
+            "--pitch",
+            "D4",
+            "--label",
+            "Deep kick",
+        ],
+    )
+    .unwrap();
+    let wire = Command::parse_wire(json!({
+        "cmd":"kit pad set",
+        "args":{"kit":"beats","note":36,"patch":"init","pitch":62,"label":"Deep kick"}
+    }))
+    .unwrap();
+    assert_eq!(text, wire);
+    assert_eq!(text.spec().kind, Kind::Edit);
+    assert!(
+        Command::parse_wire(json!({
+            "cmd":"kit pad remove", "args":{"kit":"beats","note":128}
+        }))
+        .is_err()
+    );
 }
 
 #[test]
