@@ -158,6 +158,8 @@ When the piano roll is focused, these keys edit notes:
 | `,` / `.` | Lower or raise velocity by 10 |
 | Delete, Backspace | Remove selected notes |
 | Ctrl+A | Select all notes in the clip |
+| Ctrl+C | Copy selected notes |
+| Ctrl+V | Paste at the cursor |
 | Ctrl+U | Quantize selection to grid |
 | G / Shift+G | More / less swing on selection |
 | Esc | Cancel a drag or close the drawer |
@@ -166,6 +168,7 @@ When the piano roll is focused, these keys edit notes:
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the cursor |
 | P, Shift+L | Seek to the cursor, set the loop range from selected notes |
 
+A paste is refused if any copied note would start past the first pass of a repeated clip.
 Swing snaps selected notes to the grid before delaying every other grid line.
 
 Click a note to select it or Shift+click to add to the selection. Double-click an empty cell to add a note.
@@ -292,6 +295,15 @@ it in and select it again; Fast Forward never switches to another input or recon
 Input peaks work while playback is stopped. These commands don't record audio, change the OS default,
 or edit the project. The choice lasts for the session and isn't saved or undoable. They don't accept
 `-p` or work in `ff batch`. `--no-audio` disables capture as well as playback output.
+
+Use `ff track input t1 2` to assign a track to channel 2, or `ff track input t1 off` to clear it.
+Either kind of track can use any channel from 1 to 65535, and tracks can share a channel. This is
+an undoable project edit and also works with `-p`. The project saves only the channel number, not
+the selected device. See assignments in `ff track list` or `ff state`.
+
+`ff input status` lists each track by ID with its assignment, availability and peak. Unassigned
+tracks are `off`; an assigned channel that the current input can't provide stays assigned and is
+`unavailable`. Track input peaks are measured before mute, solo, pan and volume.
 
 ### Play and record from a MIDI keyboard
 

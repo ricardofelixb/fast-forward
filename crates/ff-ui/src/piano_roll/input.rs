@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
-use ff_core::{Command, Note, Pitch, Ticks, ValueError};
+use ff_core::{Clip, Command, Note, Pitch, Project, Ticks, ValueError};
 use ff_engine::Request;
 
 use super::{
-    Editor,
+    Editor, Target,
     view::{View, midi},
 };
 use crate::keys;
@@ -14,7 +16,7 @@ pub(crate) enum Edit {
         length: Option<Ticks>,
         message: Option<String>,
     },
-    Message(&'static str),
+    Message(String),
 }
 
 pub(crate) type EditResult = Result<Option<Edit>, ValueError>;
@@ -46,6 +48,8 @@ pub(crate) enum KeyAction {
     Remove,
     Enter,
     All,
+    Copy,
+    Paste,
     Quantize,
     Swing(i8),
     Grid(isize),
@@ -56,6 +60,12 @@ pub(crate) enum KeyAction {
 
 pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     keys::take_shortcut(ctx, |event| {
+        match event {
+            Event::Copy => return Some(KeyAction::Copy),
+            Event::Paste(_) => return Some(KeyAction::Paste),
+            _ if keys::paste_key(event) => return Some(KeyAction::Paste),
+            _ => {}
+        }
         let Event::Key {
             key,
             modifiers,
@@ -66,6 +76,12 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         else {
             return None;
         };
+        let clipboard = modifiers.command_only() || modifiers.matches_exact(Modifiers::CTRL);
+        match key {
+            Key::Copy => return Some(KeyAction::Copy),
+            Key::C if clipboard => return Some(KeyAction::Copy),
+            _ => {}
+        }
         let direction = match key {
             Key::ArrowLeft => Some((-1, 0)),
             Key::ArrowRight => Some((1, 0)),
@@ -113,17 +129,28 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     })
 }
 
+fn select_first() -> Edit {
+    Edit::Message("Select notes first (Ctrl+A selects the clip).".into())
+}
+
+fn note_count(verb: &str, count: usize) -> String {
+    let noun = if count == 1 { "note" } else { "notes" };
+    format!("{verb} {count} {noun}.")
+}
+
 impl Editor {
     pub(super) fn keyboard(
         &mut self,
         action: KeyAction,
-        track: &str,
-        notes: &[Note],
+        target: Target<'_>,
+        copied: &mut BTreeSet<String>,
+        project: &Project,
     ) -> EditResult {
         if self.drag.is_some() {
             return Ok(None);
         }
         let step = self.view.step();
+        let notes = target.notes();
         match action {
             KeyAction::Cursor(x, y) => {
                 let last_cell = self.view.cell_start(self.last_start(), true);
@@ -142,10 +169,18 @@ impl Editor {
                     self.selected.clear();
                     self.selected.insert(note.id().into());
                 } else {
-                    return Ok(Some(self.add(track)?));
+                    return Ok(Some(self.add(target.track.id())?));
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
+            KeyAction::Copy => {
+                if self.selected.is_empty() {
+                    return Ok(Some(select_first()));
+                }
+                copied.clone_from(&self.selected);
+                return Ok(Some(Edit::Message(note_count("Copied", copied.len()))));
+            }
+            KeyAction::Paste => return self.paste(copied, project),
             KeyAction::Quantize => return self.timing(notes, None),
             KeyAction::Swing(delta) => return self.timing(notes, Some(delta)),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
@@ -186,12 +221,40 @@ impl Editor {
         Ok(None)
     }
 
+    fn paste(&self, copied: &mut BTreeSet<String>, project: &Project) -> EditResult {
+        let Some(clip) = &self.clip else {
+            return Ok(None);
+        };
+        if !copied.is_empty() {
+            *copied = project
+                .tracks()
+                .iter()
+                .flat_map(|track| track.clips())
+                .flat_map(Clip::notes)
+                .map(Note::id)
+                .filter(|id| copied.contains(*id))
+                .map(str::to_owned)
+                .collect();
+        }
+        if copied.is_empty() {
+            return Ok(Some(Edit::Message("Nothing to paste.".into())));
+        }
+        let command = Command::NoteCopy {
+            note: copied.iter().cloned().collect(),
+            to: Ticks::try_from(self.cursor.0)?,
+            clip: Some(clip.clone()),
+        };
+        Ok(Some(Edit::Request {
+            request: command.into(),
+            length: None,
+            message: Some(note_count("Pasted", copied.len())),
+        }))
+    }
+
     fn timing(&mut self, notes: &[Note], swing_delta: Option<i8>) -> EditResult {
         let note: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
         if note.is_empty() {
-            return Ok(Some(Edit::Message(
-                "Select notes first (Ctrl+A selects the clip).",
-            )));
+            return Ok(Some(select_first()));
         }
         let grid = Ticks::try_from(self.view.step())?;
         let grid_name = match self.view.divisions() {

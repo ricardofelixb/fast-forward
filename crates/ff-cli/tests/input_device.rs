@@ -117,13 +117,33 @@ fn lists_and_selects_exact_ids_and_prints_levels() {
     let off: Value = serde_json::from_slice(&success(root, &["input", "off", "--json"])).unwrap();
     assert_eq!(
         off,
-        json!({"selected":null,"state":"off","reason":null,"config":null,"peaks_dbfs":[]})
+        json!({"selected":null,"state":"off","reason":null,"config":null,"peaks_dbfs":[],"tracks":[]})
     );
     error(
         &live::run(root, &["input", "select", "Microphone", "--json"]),
         "input_not_found",
     );
-    success(root, &["quit"]);
+    success(root, &["input", "select", MIC]);
+    success(root, &["track", "add", "voice", "--audio"]);
+    success(root, &["track", "add", "keys"]);
+    success(root, &["track", "add", "spare"]);
+    success(root, &["track", "input", "t1", "1"]);
+    success(root, &["track", "input", "t2", "3"]);
+    let status: Value =
+        serde_json::from_slice(&success(root, &["input", "status", "--json"])).unwrap();
+    assert_eq!(
+        status["tracks"],
+        json!([
+            {"track":"t1", "channel":1, "state":"active", "peak_dbfs":status["peaks_dbfs"][0]},
+            {"track":"t2", "channel":3, "state":"unavailable", "peak_dbfs":null},
+            {"track":"t3", "channel":null, "state":"off", "peak_dbfs":null},
+        ])
+    );
+    let text = String::from_utf8(success(root, &["input", "status"])).unwrap();
+    assert!(text.ends_with(
+        "  t1: channel 1, active, -6.0 dBFS\n  t2: channel 3, unavailable\n  t3: off\n"
+    ));
+    success(root, &["quit", "--force"]);
     server.join().unwrap().unwrap();
 }
 
@@ -141,7 +161,7 @@ fn input_is_live_only_and_no_audio_cannot_select() {
         serde_json::from_slice(&success(root, &["input", "status", "--json"])).unwrap();
     assert_eq!(
         status,
-        json!({"selected":MIC,"state":"error","reason":"disabled","config":null,"peaks_dbfs":[]})
+        json!({"selected":MIC,"state":"error","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[]})
     );
     assert_eq!(
         success(root, &["input", "status"]),
@@ -150,7 +170,7 @@ fn input_is_live_only_and_no_audio_cannot_select() {
     let off: Value = serde_json::from_slice(&success(root, &["input", "off", "--json"])).unwrap();
     assert_eq!(
         off,
-        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[]})
+        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[]})
     );
     for args in [&["list"][..], &["select", MIC], &["off"], &["status"]] {
         let command = [&["-p", "absent.ffp", "input"][..], args, &["--json"]].concat();

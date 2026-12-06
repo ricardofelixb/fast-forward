@@ -73,11 +73,15 @@ fn track_list(project: &Project) -> Value {
         .tracks()
         .iter()
         .map(|track| {
-            json!({
+            let mut row = json!({
                 "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
                 "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
                 "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
-            })
+            });
+            if let Some(channel) = track.input_channel() {
+                row["input_channel"] = json!(channel);
+            }
+            row
         })
         .collect();
     json!({"tracks": tracks})

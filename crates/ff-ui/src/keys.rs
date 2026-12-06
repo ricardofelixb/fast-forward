@@ -80,6 +80,7 @@ const PATCH_KEYS: &[PatchBinding] = &[
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum PickerAction {
+    Category(i8),
     Move(i8),
     First,
     Last,
@@ -88,39 +89,50 @@ pub(crate) enum PickerAction {
     Close,
 }
 
-struct PickerBinding(&'static [Key], PickerAction, HelpRow);
+struct PickerBinding(&'static [Key], PickerAction, Option<HelpRow>);
 
 const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
+        &[Key::ArrowLeft],
+        PickerAction::Category(-1),
+        Some(("Left / Right", "Browse categories or click one")),
+    ),
+    // Both directions share the same help row.
+    PickerBinding(&[Key::ArrowRight], PickerAction::Category(1), None),
+    PickerBinding(
         &[Key::ArrowUp, Key::K],
         PickerAction::Move(-1),
-        ("Up / K", "Previous instrument"),
+        Some(("Up / K", "Previous instrument")),
     ),
     PickerBinding(
         &[Key::ArrowDown, Key::J],
         PickerAction::Move(1),
-        ("Down / J", "Next instrument"),
+        Some(("Down / J", "Next instrument")),
     ),
     PickerBinding(
         &[Key::Home],
         PickerAction::First,
-        ("Home", "First instrument"),
+        Some(("Home", "First instrument")),
     ),
-    PickerBinding(&[Key::End], PickerAction::Last, ("End", "Last instrument")),
+    PickerBinding(
+        &[Key::End],
+        PickerAction::Last,
+        Some(("End", "Last instrument")),
+    ),
     PickerBinding(
         &[Key::Enter],
         PickerAction::Choose,
-        ("Enter", "Assign highlighted instrument"),
+        Some(("Enter", "Assign highlighted instrument")),
     ),
     PickerBinding(
         &[Key::Space],
         PickerAction::Hear,
-        ("Space", "Hear the highlighted patch"),
+        Some(("Space", "Hear the highlighted patch")),
     ),
     PickerBinding(
         &[Key::Escape, Key::B],
         PickerAction::Close,
-        ("Esc / B", "Close instrument picker"),
+        Some(("Esc / B", "Close instrument picker")),
     ),
 ];
 
@@ -637,7 +649,10 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
         PICKER_KEYS.iter().find_map(|binding| {
             let navigation = matches!(
                 binding.1,
-                PickerAction::Move(_) | PickerAction::First | PickerAction::Last
+                PickerAction::Category(_)
+                    | PickerAction::Move(_)
+                    | PickerAction::First
+                    | PickerAction::Last
             );
             (binding.0.contains(key) && (!repeat || navigation)).then_some(binding.1)
         })
@@ -742,6 +757,46 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
         .then_some(())
     })
     .is_some()
+}
+
+pub(crate) fn forward_text_copy_or_cut(ctx: &Context) {
+    ctx.input_mut(|input| {
+        for event in &mut input.events {
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            *event = match key {
+                Key::Copy => Event::Copy,
+                Key::Cut => Event::Cut,
+                Key::C if modifiers.command_only() => Event::Copy,
+                Key::X if modifiers.command_only() => Event::Cut,
+                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
+                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
+                _ => continue,
+            };
+        }
+    });
+}
+
+pub(crate) fn paste_key(event: &Event) -> bool {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = *event
+    else {
+        return false;
+    };
+    key == Key::Paste
+        || (key == Key::V && (modifiers.command_only() || modifiers.matches_exact(Modifiers::CTRL)))
+        || (cfg!(windows) && key == Key::Insert && modifiers.shift)
 }
 
 pub(crate) fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {

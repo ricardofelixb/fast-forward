@@ -26,6 +26,8 @@ const ROLL_KEYS: &[HelpRow] = &[
     (", / .", "Lower / raise velocity by 10"),
     ("Delete / Backspace", "Remove selected notes"),
     ("Ctrl+A", "Select all notes in clip"),
+    ("Ctrl+C", "Copy selected notes"),
+    ("Ctrl+V", "Paste at the cursor"),
     ("Ctrl+U", "Quantize selection to grid"),
     ("G / Shift+G", "More / less swing on selection"),
     ("[ / ]", "Finer / coarser grid"),
@@ -127,16 +129,12 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         ),
         Section::new(
             "Instrument picker",
-            PICKER_KEYS.iter().map(|b| b.2),
+            PICKER_KEYS.iter().filter_map(|b| b.2),
             char_width,
         ),
     ];
     let left = general.width.max(tracks.width).max(picker.width);
-    let right = roll
-        .width
-        .max(timeline.width)
-        .max(patch.width)
-        .max(mixer.width);
+    let right = roll.width.max(timeline.width).max(mixer.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
     let bounds = ctx.content_rect().shrink(12.0);
@@ -148,7 +146,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
     let width = if side_by_side {
         wide
     } else {
-        (left.max(right) + margin).min(bounds.width())
+        (left.max(right).max(patch.width) + margin).min(bounds.width())
     };
 
     Window::new("Keys")
@@ -171,8 +169,8 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
-                    draw_column(ui, left, [&general, &tracks, &picker], accent);
-                    draw_column(ui, right, [&roll, &timeline, &mixer, &patch], accent);
+                    draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
+                    draw_column(ui, right, [&roll, &timeline, &mixer], accent);
                 });
             } else {
                 let width = ui.available_width();

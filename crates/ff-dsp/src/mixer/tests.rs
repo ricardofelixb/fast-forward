@@ -3,7 +3,7 @@ use std::sync::Arc;
 use ff_core::{Command, Document, Project, init_patch};
 use serde_json::{Value, json};
 
-use super::{AudioPool, Change, live_changes};
+use super::{AudioPool, Change, LiveChange, live_changes};
 use crate::{Pcm, SAMPLE_RATE};
 
 const SAMPLE: &str = "audio/kick.wav";
@@ -35,16 +35,17 @@ fn reloads(before: &Project, after: &Project, pools: (&AudioPool, &AudioPool)) -
 }
 
 #[test]
-fn volume_lane_edit_does_not_reload_a_kit() {
+fn volume_lane_edit_only_updates_the_lane_on_a_kit_track() {
     let mut doc = kit_track();
     let before = doc.project().clone();
-    edit(&mut doc, "automation set", &["t1", "volume", "4", "-12"]);
+    edit(&mut doc, "automation set", &["t1", "volume", "0", "-20"]);
 
     let pool = AudioPool::default();
-    assert!(
-        !reloads(&before, doc.project(), (&pool, &pool)),
-        "volume lane edit emitted Change::Patch for the kit"
-    );
+    let changes = live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool));
+    assert!(matches!(
+        changes.as_slice(),
+        [LiveChange(Change::Lane(0, Some(_)))]
+    ));
 }
 
 #[test]

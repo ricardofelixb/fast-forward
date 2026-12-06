@@ -1,10 +1,12 @@
 use anyhow::{Result, bail};
 use egui::{
-    Id, Key, Modifiers, TextEdit, Ui,
+    Context, Event, Id, Key, Modifiers, OutputCommand, TextEdit, Ui,
     text::{CCursor, CCursorRange},
 };
 use ff_core::Command;
 use ff_engine::Request;
+
+use crate::keys;
 
 #[derive(Debug, Default)]
 pub(crate) struct Prompt {
@@ -15,6 +17,9 @@ pub(crate) struct Prompt {
     draft: String,
     move_cursor: bool,
     select_from: Option<usize>,
+    // The shipped egui-winit has no OS clipboard backend. Cache the text it
+    // would keep in-process so paste need not round-trip through the viewport.
+    clipboard: String,
 }
 
 impl Prompt {
@@ -35,6 +40,7 @@ impl Prompt {
     }
 
     pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32) -> Option<&str> {
+        self.paste_input(ui.ctx());
         let id = Id::unique("command-line");
         let enter = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowUp)) {
@@ -80,6 +86,25 @@ impl Prompt {
         }
         self.position = None;
         Some(command)
+    }
+
+    pub(crate) fn capture_copy(&mut self, commands: &[OutputCommand]) {
+        if let Some(text) = commands.iter().rev().find_map(|command| match command {
+            OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        }) {
+            self.clipboard = text.replace("\r\n", "\n");
+        }
+    }
+
+    fn paste_input(&self, ctx: &Context) {
+        ctx.input_mut(|input| {
+            for event in &mut input.events {
+                if keys::paste_key(event) {
+                    *event = Event::Paste(self.clipboard.clone());
+                }
+            }
+        });
     }
 }
 

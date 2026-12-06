@@ -14,7 +14,9 @@ use std::{
 };
 
 use ff_core::{CommandError, Document, Pitch, PreviewNote, Project, Ticks, TrackKind};
-use ff_dsp::{AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes};
+use ff_dsp::{
+    AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
+};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
@@ -29,7 +31,7 @@ use crate::{
 #[derive(Debug)]
 enum Message {
     Transport(TransportCommand, u64),
-    Reset(Box<State>),
+    Reset(Box<State>, Vec<(usize, usize)>),
     Tempo(f64),
     Loop(Loop),
     Edit(LiveChange, Option<Commit>),
@@ -66,12 +68,23 @@ impl State {
 
 #[derive(Debug)]
 enum Returned {
-    Edit { _state: Retired },
-    Audition { _state: Audition },
+    Edit {
+        _state: Retired,
+    },
+    Audition {
+        _state: Audition,
+    },
     AuditionStarted,
-    Project { _state: Box<State> },
-    Midi { _source: Box<Source> },
-    Arm { _track: Arc<str> },
+    Project {
+        _state: Box<State>,
+        _lane_fades: Vec<(usize, usize)>,
+    },
+    Midi {
+        _source: Box<Source>,
+    },
+    Arm {
+        _track: Arc<str>,
+    },
 }
 
 /// Owns the mixer and the playback clock on the audio thread.
@@ -175,13 +188,14 @@ impl LiveEngine {
         self.wrap();
         self.read_midi(frames);
         for frame in stereo {
-            let project_frame = if self.state.transport.playing {
+            let playing = self.state.transport.playing;
+            if playing {
                 self.schedule();
-                Some(self.state.transport.project_frame())
-            } else {
-                None
-            };
-            *frame = self.state.mixer.next_live_frame(project_frame);
+            }
+            *frame = self
+                .state
+                .mixer
+                .next_live_frame(self.state.transport.project_frame(), playing);
             self.click.mix(&self.state.transport, frame);
             self.state.transport.advance();
             self.wrap();
@@ -223,6 +237,9 @@ impl LiveEngine {
                     let jumped = self.state.transport.command(command);
                     if jumped {
                         self.state.mixer.release_live();
+                        if !was_playing || matches!(command, TransportCommand::Seek(_)) {
+                            self.state.mixer.snap_lanes();
+                        }
                         self.click.silence();
                     }
                     if jumped || !was_playing {
@@ -252,14 +269,7 @@ impl LiveEngine {
                     }
                     self.applied = sequence;
                 }
-                Message::Reset(mut state) => {
-                    self.clear_keys();
-                    mem::swap(&mut self.state, &mut *state);
-                    self.capture.discard_previews();
-                    self.click.silence();
-                    self.click.sync(&self.state.transport);
-                    self.retire(Returned::Project { _state: state });
-                }
+                Message::Reset(state, lane_fades) => self.reset(state, lane_fades),
                 Message::Midi(mut source) => {
                     source.next = self.midi.take();
                     self.midi = Some(source);
@@ -273,6 +283,7 @@ impl LiveEngine {
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
+                    self.state.mixer.set_live_tempo(bpm);
                     self.click.sync(&self.state.transport);
                     let clock = self.state.transport.clock;
                     self.state.mixer.retime_live(|beat| clock.frame_at(beat));
@@ -286,6 +297,23 @@ impl LiveEngine {
                 Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
+    }
+
+    fn reset(&mut self, mut state: Box<State>, lane_fades: Vec<(usize, usize)>) {
+        self.clear_keys();
+        state.mixer.fade_open_lanes(
+            &self.state.mixer,
+            self.state.transport.project_frame(),
+            &lane_fades,
+        );
+        mem::swap(&mut self.state, &mut *state);
+        self.capture.discard_previews();
+        self.click.silence();
+        self.click.sync(&self.state.transport);
+        self.retire(Returned::Project {
+            _state: state,
+            _lane_fades: lane_fades,
+        });
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
@@ -304,7 +332,12 @@ impl LiveEngine {
             );
             self.acknowledge(&commit.serials);
         }
-        if let Some(retired) = self.state.mixer.change(change, |beat| clock.frame_at(beat)) {
+        let project_frame = self.state.transport.project_frame();
+        if let Some(retired) = self
+            .state
+            .mixer
+            .change(change, project_frame, |beat| clock.frame_at(beat))
+        {
             self.retire(Returned::Edit { _state: retired });
         }
     }
@@ -391,6 +424,7 @@ impl LiveEngine {
             self.capture.wrap(end, self.state.armed.as_deref());
             self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
+            self.state.mixer.snap_lanes();
             self.reposition();
             self.restart_audio();
         }
@@ -501,7 +535,7 @@ impl EngineInput {
     pub fn commit_recording(&mut self, document: &mut Document) -> Result<bool, CommandError> {
         let mut edited = false;
         while let Some(mut pass) = self.recorder.next_pass() {
-            let first_id = document.project().next_note_number();
+            let first_id = document.next_note_number();
             if let Err(error) = pass.commit(document) {
                 self.push(Message::DiscardPreview(pass.serials));
                 return Err(error);
@@ -538,9 +572,10 @@ impl EngineInput {
         self.audition_waiting = None;
         self.finish_recording();
         self.pool = self.audio_cache.sync(project, self.rate);
-        self.push(Message::Reset(Box::new(State::new(
-            project, self.rate, &self.pool,
-        ))));
+        self.push(Message::Reset(
+            Box::new(State::new(project, self.rate, &self.pool)),
+            open_lane_fades(&self.project, project),
+        ));
         self.project = project.clone();
         self.armed = first_track(project);
     }

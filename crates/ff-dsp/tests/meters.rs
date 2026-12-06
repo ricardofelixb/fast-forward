@@ -85,7 +85,7 @@ fn a_silent_strip_falls_twenty_db_per_second_then_reaches_zero() {
     edit(&mut doc, "track mute", &["t1", "on"]);
     let pool = AudioPool::default();
     for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
-        let _retired = mixer.change(change, |_| 0.0);
+        let _retired = mixer.change(change, 0, |_| 0.0);
     }
     mixer.process(&mut audio);
     mixer.publish_meters(&bank, audio.len() / 2);
@@ -140,7 +140,7 @@ fn moving_strips_keep_their_own_levels_and_vacated_slots_disappear() {
     edit(&mut doc, "track remove", &["t1"]);
     let pool = AudioPool::default();
     for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
-        let _retired = mixer.change(change, |_| 0.0);
+        let _retired = mixer.change(change, 0, |_| 0.0);
     }
     mixer.publish_meters(&bank, 0);
     compare_paths(&bank, &mut frame);

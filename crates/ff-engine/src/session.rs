@@ -66,6 +66,7 @@ pub struct Status {
 #[derive(Debug)]
 pub struct Session {
     document: Document,
+    load_generation: u64,
     project_path: Option<PathBuf>,
     saved_revision: u64,
     quit: bool,
@@ -79,6 +80,7 @@ pub struct Session {
 #[derive(Clone, Debug)]
 pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
+    load_generation: u64,
     pub(crate) status: Status,
     waveforms: Arc<BTreeMap<String, Arc<media::Peaks>>>,
     quitting: bool,
@@ -86,7 +88,7 @@ pub(crate) struct Snapshot {
 
 type Callback = Box<dyn Fn(&Status) + Send>;
 enum Message {
-    Execute(Request, mpsc::SyncSender<Reply>),
+    Execute(Request, Option<u64>, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
 }
@@ -185,6 +187,7 @@ impl Session {
             (!audio.no_audio).then(|| -> Box<dyn InputBackend> { Box::new(backend) });
         let mut session = Self {
             document: Document::new(project),
+            load_generation: 0,
             project_path,
             saved_revision: 0,
             quit: false,
@@ -226,18 +229,15 @@ impl Session {
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
                         }
-                        Ok(Message::Execute(request, respond)) => {
+                        Ok(Message::Execute(request, generation, respond)) => {
                             let revision = session.document.revision();
                             let saved = session.saved_revision;
                             let path = session.project_path.clone();
                             let opening =
                                 matches!(&request, Request::Command(Command::Open { .. }));
                             let transport = changes_live_status(&request);
-                            let input_change = matches!(
-                                &request,
-                                Request::Command(Command::InputSelect { .. } | Command::InputOff)
-                            );
-                            let reply = session.execute_reply(request);
+                            let input_change = changes_input_status(&request);
+                            let reply = session.execute_reply(request, generation);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
                             session.sync_engine(
@@ -312,14 +312,19 @@ impl Session {
             }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
-            input: self.input.status(),
+            input: self.input_status(),
             missing_audio: self.engine.missing_audio(),
         }
+    }
+
+    fn input_status(&self) -> InputStatus {
+        self.input.status(self.document.project())
     }
 
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             project: Arc::new(self.document.project().clone()),
+            load_generation: self.load_generation,
             status: self.status(),
             waveforms: Arc::new(self.engine.waveforms()),
             quitting: self.quit,
@@ -341,7 +346,19 @@ impl Session {
         self.document.revision() != self.saved_revision
     }
 
-    fn execute_reply(&mut self, request: Request) -> Reply {
+    fn execute_reply(&mut self, request: Request, generation: Option<u64>) -> Reply {
+        if generation.is_some_and(|expected| expected != self.load_generation) {
+            return Reply {
+                result: Err(RequestError::new(
+                    "project_changed",
+                    "the project changed before the edit could be applied.",
+                    "Read the current project and retry.",
+                )),
+                revision: self.document.revision(),
+                soloed: None,
+                limiter: None,
+            };
+        }
         let solo_track = match &request {
             Request::Command(Command::TrackSolo { track, .. }) => Some(track.clone()),
             _ => None,
@@ -367,14 +384,14 @@ impl Session {
         // Capture controls do not consume MIDI recording errors or prepare project edits.
         let request = match request {
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
-            Request::Command(Command::InputStatus) => return Ok(json!(self.input.status())),
+            Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
                 self.input.select(device_id)?;
-                return Ok(json!(self.input.status()));
+                return Ok(json!(self.input_status()));
             }
             Request::Command(Command::InputOff) => {
                 self.input.off();
-                return Ok(json!(self.input.status()));
+                return Ok(json!(self.input_status()));
             }
             request => request,
         };
@@ -521,6 +538,7 @@ impl Session {
         self.guard(discard, "--discard")?;
         let file = self.path(file)?;
         self.document = Document::new(load(&file)?);
+        self.load_generation += 1;
         if no_midi {
             self.midi = None;
         }
@@ -605,6 +623,13 @@ impl Session {
         }
         Ok(())
     }
+}
+
+fn changes_input_status(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Command(Command::InputSelect { .. } | Command::InputOff)
+    )
 }
 
 fn changes_live_status(request: &Request) -> bool {
@@ -705,8 +730,20 @@ impl SessionHandle {
                 };
             }
         }
+        self.execute_on_owner(request, None)
+    }
+
+    /// Applies an edit only if the project observed by the caller is still loaded.
+    pub fn execute_in_generation(&self, request: Request, generation: u64) -> Reply {
+        self.execute_on_owner(request, Some(generation))
+    }
+
+    fn execute_on_owner(&self, request: Request, generation: Option<u64>) -> Reply {
         let (send, receive) = mpsc::sync_channel(1);
-        if self.send.send(Message::Execute(request, send)).is_ok()
+        if self
+            .send
+            .send(Message::Execute(request, generation, send))
+            .is_ok()
             && let Ok(reply) = receive.recv()
         {
             return reply;
@@ -726,6 +763,13 @@ impl SessionHandle {
     /// Returns a stable view of the current project.
     pub fn snapshot(&self) -> Arc<Project> {
         self.view().project
+    }
+
+    /// Returns a project snapshot and its load generation from the same publication.
+    /// The generation changes on every successful `open`, including reloading the same file.
+    pub fn snapshot_with_generation(&self) -> (Arc<Project>, u64) {
+        let view = self.view();
+        (view.project, view.load_generation)
     }
 
     /// Reads the published waveform for a project-relative file without asking the owner thread.

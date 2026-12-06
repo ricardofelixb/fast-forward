@@ -9,14 +9,14 @@ tasks:
     description: Write crates/ff-ui/tests/piano_roll_clipboard.rs, then read copy and paste in the roll's key pass (egui's Copy and Paste events as well as the key form), store the copied IDs on Roll and show the copy message. Prove Ctrl+C makes no edit and does not toggle the click.
     verify: cargo test -p ff-ui --locked --test piano_roll_clipboard --test piano_roll_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Paste by sending note copy with the surviving IDs, the cursor beat and the open clip, select reply notes in Roll::committed, and cover deleted sources, repeated clips, another track's clip and the open prompt.
     verify: cargo test -p ff-ui --locked --test piano_roll_clipboard --test piano_roll_timing --test prompt
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add the two rows to ROLL_KEYS and the README key table.
     verify: cargo test -p ff-ui --locked --test shell --test piano_roll_clipboard
     risk: P3
-    status: failing
+    status: passing
