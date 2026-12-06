@@ -786,7 +786,8 @@ impl App {
                 self.drawer.open = false;
                 self.focus = Focus::Tracks;
             }
-            Some(Action::Escape) | None => {}
+            Some(Action::Escape) => self.timeline.leave_automation_mode(),
+            None => {}
         }
     }
 
@@ -882,7 +883,9 @@ impl App {
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
                         .map(|index| fresh.tracks()[index].id());
-                    let result = self.timeline.key(shortcut, &fresh, selected);
+                    let result = self
+                        .timeline
+                        .key(shortcut, &fresh, selected, armed.as_deref());
                     self.apply_timeline(result);
                     if self.prompt.active {
                         break;

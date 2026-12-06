@@ -9,7 +9,7 @@ tasks:
     description: Add the mode toggle and per-track shown target to the timeline, the E and V keys with help rows, and make clip keys inert in the mode.
     verify: cargo test -p ff-ui --locked --test automation_view --test timeline_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Add the envelope geometry and paint lines, point squares, dimmed clips and the readout, and mark an automated volume in the track header, without changing rows or mode-off frames.
     verify: cargo test -p ff-ui --locked --test automation_view --test timeline --test timeline_clips --test track_header && cargo test -p ff-ui --locked --release --test timeline_speed

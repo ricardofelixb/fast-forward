@@ -330,6 +330,8 @@ pub(crate) enum TimelineShortcut {
     Move(i8),
     Zoom(f64),
     Seek,
+    AutomationMode,
+    NextAutomationTarget,
     Enter,
     ImportAudio,
     AudioGain,
@@ -374,6 +376,18 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::P, S::Seek)],
             ("P", "Seek to bar cursor"),
             &["seek"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::E, S::AutomationMode)],
+            ("E", "Automation mode"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::V, S::NextAutomationTarget)],
+            ("V", "Next automation target"),
+            &[],
         ),
         TimelineBinding(
             Modifiers::NONE,
