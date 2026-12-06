@@ -3064,6 +3064,41 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff track input t1 2",
+      "group": "track",
+      "kind": "edit",
+      "name": "track input",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Input channel from 1 to 65535, or off",
+          "max": 65535,
+          "min": 1,
+          "name": "channel",
+          "required": true,
+          "type": "input_channel",
+          "unit": null,
+          "values": [
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set a track's input channel",
+      "undoable": true
+    },
+    {
       "example": "ff track mute t1",
       "group": "track",
       "kind": "edit",

@@ -1,11 +1,12 @@
 use std::{
     io::{self, Write},
+    num::NonZeroU16,
     path::Path,
     process::ExitCode,
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Master, Note, ParamSpec, ParamType, Project, Return, Send, TrackKind};
+use ff_core::{Argument, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
 use ff_engine::{
     RequestError, Status,
     input::{InputDevice, InputStatus},
@@ -430,6 +431,7 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
                 track.name().to_owned(),
                 format!("{} clips", track.clips().len()),
                 format!("{} notes", track.note_count()),
+                input_channel_label(track.input_channel()),
             ]
         }),
     )
@@ -452,11 +454,7 @@ pub(crate) fn commands(json: bool) -> Result<()> {
 }
 
 fn usage(param: &ParamSpec) -> String {
-    let label = if matches!(param.ty, ParamType::OnOff) {
-        "on|off"
-    } else {
-        param.name
-    };
+    let label = cli::value_label(param);
     let text = match param.argument {
         Argument::Flag(value) => format!("--{} {value}", param.name),
         Argument::Switch => format!("--{}", param.name),
@@ -493,6 +491,7 @@ fn tracks(data: Value) -> Result<()> {
         id: String,
         name: String,
         kind: TrackKind,
+        input_channel: Option<NonZeroU16>,
         volume_db: f64,
         muted: bool,
         pan: f64,
@@ -519,9 +518,14 @@ fn tracks(data: Value) -> Result<()> {
                     if track.muted { " (muted)" } else { "" },
                     if track.soloed { " (soloed)" } else { "" },
                 ),
+                input_channel_label(track.input_channel),
             ]
         }),
     )
+}
+
+fn input_channel_label(channel: Option<NonZeroU16>) -> String {
+    channel.map_or_else(String::new, |channel| format!("input {channel}"))
 }
 
 fn mixer(data: Value) -> Result<()> {

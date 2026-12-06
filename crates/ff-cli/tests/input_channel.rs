@@ -30,13 +30,18 @@ fn live_history_and_disk_edits_agree_and_failed_batch_is_atomic() {
     success(root, &["-p", "portable.ffp", "track", "add", "keys"]);
     success(root, &["-p", "portable.ffp", "track", "input", "t1", "2"]);
     let disk = read(root, &["-p", "portable.ffp", "track", "list", "--json"]);
-    assert_eq!(disk[0]["input_channel"], 2);
+    assert_eq!(disk["tracks"][0]["input_channel"], 2);
+    assert_eq!(
+        read(root, &["-p", "portable.ffp", "state", "--json"])["tracks"][0]["input_channel"],
+        2
+    );
     fs::copy(
         root.join("client/portable.ffp"),
         root.join("server/live.ffp"),
     )
     .unwrap();
-    let _session = live::Live::start_with_project(root, Some("live.ffp"));
+    let _session = live::Live::start(root);
+    success(root, &["open", "../server/live.ffp"]);
     assert_eq!(read(root, &["track", "list", "--json"]), disk);
     let before = read(root, &["status", "--json"]);
     assert_eq!(before["dirty"], false);
@@ -62,7 +67,7 @@ fn live_history_and_disk_edits_agree_and_failed_batch_is_atomic() {
     success(root, &["track", "input", "t1", "off"]);
     assert_eq!(read(root, &["status", "--json"])["dirty"], true);
     assert!(
-        read(root, &["track", "list", "--json"])[0]
+        read(root, &["track", "list", "--json"])["tracks"][0]
             .get("input_channel")
             .is_none()
     );

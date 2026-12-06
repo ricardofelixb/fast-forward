@@ -10,7 +10,7 @@ tasks:
 - id: 1
   description: Implement portable edit, validation, legacy/save/undo and command tests.
   verify: cargo nextest run --locked -p ff-core --test input_channel && cargo nextest run --locked -p ff-cli --test input_channel
-  status: failing
+  status: passing
   risk: P0
   allure:
     severity: critical

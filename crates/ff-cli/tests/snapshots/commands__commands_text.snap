@@ -106,6 +106,7 @@ track remove <track>   Remove a track and its notes
 track rename <track> <name>   Rename a track
 track volume <track> <db>   Set track volume
 track pan <track> <pan>   Set track pan
+track input <track> <channel|off>   Set a track's input channel
 track mute <track> [on|off]   Set or toggle track mute
 track solo <track> [on|off]   Set or toggle track solo
 track list   List tracks
