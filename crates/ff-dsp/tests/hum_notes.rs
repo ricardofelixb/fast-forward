@@ -275,8 +275,62 @@ fn singing_holds_a_vowel_during_a_brief_dip_but_follows_a_semitone_step() {
         })
         .collect();
     let edges = replay(&pcm, rate, &[64]);
-    assert_eq!(pitches(&edges), [(47, 100), (47, 0), (46, 100)], "{edges:?}");
+    assert_eq!(
+        pitches(&edges),
+        [(47, 100), (47, 0), (46, 100)],
+        "{edges:?}"
+    );
     assert_delay(edges[2].frame, u64::from(rate) / 2, rate);
+}
+
+#[test]
+fn a_low_sung_note_does_not_wait_for_old_samples_to_leave_the_window() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    let mut pcm = harmonic_tone(rate, frames(200), 51.4, -14.0, 0.5, 0.25);
+    let step = pcm.len() as u64;
+    pcm.extend(harmonic_tone(rate, frames(180), 48.3, -18.0, 0.5, 0.25));
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(
+        pitches(&edges),
+        [(51, 100), (51, 0), (48, 100)],
+        "{edges:?}"
+    );
+    assert!(
+        (step..=step + frames(45) as u64).contains(&edges[2].frame),
+        "{edges:?}"
+    );
+}
+
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn a_quick_sung_rearticulation_restarts_the_same_key() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    let mut pcm = harmonic_tone(rate, frames(460), 54.1, -15.0, 0.45, 0.3);
+    for (onset, amplitude) in [(200, 2.7_f32), (320, 2.8_f32)] {
+        let dip = &mut pcm[frames(onset - 40)..frames(onset)];
+        let len = dip.len() as f32;
+        for (i, x) in dip.iter_mut().enumerate() {
+            *x *= 1.0 - 0.65 * i as f32 / len;
+        }
+        for x in &mut pcm[frames(onset)..frames(onset + 28)] {
+            *x *= amplitude;
+        }
+    }
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(
+        pitches(&edges),
+        [(54, 100), (54, 0), (54, 100), (54, 0), (54, 100)],
+        "{edges:?}"
+    );
+    for (off, on, onset) in [(1, 2, 200), (3, 4, 320)] {
+        assert_eq!(edges[off].frame, edges[on].frame);
+        assert!(
+            (frames(onset) as u64..=frames(onset + 65) as u64).contains(&edges[on].frame),
+            "{edges:?}"
+        );
+    }
 }
 
 fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
