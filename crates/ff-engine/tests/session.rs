@@ -6,7 +6,7 @@ use std::{path::Path, sync::mpsc};
 use allocation_counter::measure;
 use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
 use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn silent_session() -> SessionHandle {
     Session::start_with_options(
@@ -24,6 +24,10 @@ fn request(name: &str, args: &[&str]) -> Request {
     Command::parse_text(name, args)
         .expect("test command is valid")
         .into()
+}
+
+fn patch_usage(row: &Value) -> Value {
+    json!({"id": row["id"], "name": row["name"], "factory": row["factory"], "tracks": row["tracks"]})
 }
 
 #[test]
@@ -81,9 +85,16 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
             run(command, args);
         }
         let list = run("patch list", &[]);
-        let rows = list["patches"].as_array().unwrap();
-        assert!(rows.contains(&json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]})));
-        assert!(rows.contains(&json!({"name": project_name, "factory": false, "tracks": ["t1"]})));
+        let rows: Vec<_> = list["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(patch_usage)
+            .collect();
+        assert!(rows.contains(&json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true, "tracks": ["t2"]})));
+        assert!(rows.contains(
+            &json!({"id": project_name, "name": project_name, "factory": false, "tracks": ["t1"]})
+        ));
         assert_eq!(measure("t1"), local);
         assert_eq!(measure("t2"), factory);
     }
@@ -111,14 +122,14 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
         .unwrap()
         .iter()
         .filter(|row| row["name"] == "init" || row["name"] == "warm-pad")
-        .cloned()
+        .map(patch_usage)
         .collect();
     assert_eq!(
         rows,
         [
-            json!({"name": "init", "factory": true, "tracks": []}),
-            json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]}),
-            json!({"name": "warm-pad", "factory": false, "tracks": ["t1", "t4"]}),
+            json!({"id": "factory:init", "name": "init", "factory": true, "tracks": []}),
+            json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true, "tracks": ["t2"]}),
+            json!({"id": "warm-pad", "name": "warm-pad", "factory": false, "tracks": ["t1", "t4"]}),
         ]
     );
 }

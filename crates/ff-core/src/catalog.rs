@@ -1,5 +1,7 @@
 use std::{borrow::Cow, sync::LazyLock};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     CommandError, Kit, Patch, Pitch, Project, Ticks,
     model::factory_kits,
@@ -9,7 +11,8 @@ use crate::{
 const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogOrigin {
     /// An embedded, read-only sound.
     Factory,
@@ -36,8 +39,19 @@ pub struct CatalogId<'a> {
     pub name: &'a str,
 }
 
+impl<'a> CatalogId<'a> {
+    /// A CLI reference that selects this row, even if a project sound shadows a factory name.
+    pub fn reference(self) -> Cow<'a, str> {
+        match self.origin {
+            CatalogOrigin::Factory => format!("{FACTORY_PREFIX}{}", self.name).into(),
+            CatalogOrigin::Project => self.name.into(),
+        }
+    }
+}
+
 /// The type of sound an entry plays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogKind {
     /// A pitched or percussive patch graph.
     Patch,
@@ -59,7 +73,8 @@ pub struct CatalogFilter<'a> {
 }
 
 /// How an entry should be previewed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PreviewPolicy {
     /// Use a melodic pitch from context, or fall back to the default note.
@@ -392,7 +407,7 @@ impl Project {
                 })
                 .is_some()
         {
-            format!("{FACTORY_PREFIX}{}", id.name).into()
+            id.reference()
         } else {
             id.name.into()
         }

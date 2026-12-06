@@ -23,6 +23,28 @@ fn examples_parse_and_map_to_unique_specs() {
 }
 
 #[test]
+fn filter_preview_options_stay_omitted_in_both_parsers() {
+    let expected = Command::PatchAudition {
+        patch: "factory:init".into(),
+        pitch: None,
+        vel: Some(100),
+        length: None,
+        track: None,
+    };
+    assert_eq!(
+        Command::parse_text("patch audition", &["factory:init", "--vel", "100"]).unwrap(),
+        expected
+    );
+    assert_eq!(
+        Command::parse_wire(
+            json!({"cmd":"patch audition","args":{"patch":"factory:init","vel":100}})
+        )
+        .unwrap(),
+        expected
+    );
+}
+
+#[test]
 fn text_and_wire_share_values_and_errors() {
     let text_missing = Command::parse_text("note remove", &[]).unwrap_err();
     let wire_missing = Command::parse_wire(json!({"cmd": "note remove"})).unwrap_err();

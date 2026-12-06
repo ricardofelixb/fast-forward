@@ -74,7 +74,7 @@ patch export <patch> <file>   Export one patch to a JSON file
 patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Play one note on a patch without changing the project
 patch remove <name>   Remove an unused patch
 patch rename <name> <new>   Rename a patch and update its tracks
-patch list   List available patches and their tracks
+patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter sounds and their tracks
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
 return add [name] [--effect KIND]   Add a shared effect return
@@ -90,7 +90,7 @@ send set <track> <return> <db>   Add a post-fader send or change its gain
 send remove <track> <return>   Remove a track's send to a return
 tempo set <bpm>   Set the tempo
 track add [name] [--patch PATCH] [--audio]   Add a track
-track patch <track> <patch>   Assign a patch to a track
+track patch <track> <patch>   Assign a sound to a track
 track remove <track>   Remove a track and its notes
 track rename <track> <name>   Rename a track
 track volume <track> <db>   Set track volume

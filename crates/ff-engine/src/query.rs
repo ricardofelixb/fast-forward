@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogKind, CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType,
+    CatalogFilter, CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType,
     Project, Ticks, Track, TrackKind, VOLUME, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
@@ -148,7 +148,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::TrackList
             | Command::ClipList { .. }
             | Command::NoteList { .. }
-            | Command::PatchList
+            | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }
             | Command::Measure { .. }
@@ -196,15 +196,22 @@ pub fn execute(
         Command::NoteList { track, from, to } => {
             json!({"notes": project.notes_in(track, *from, *to)?.collect::<Vec<_>>()})
         }
-        Command::PatchList => patch_list(project),
+        Command::PatchList {
+            category,
+            kind,
+            origin,
+            search,
+        } => patch_list(
+            project,
+            CatalogFilter {
+                category: category.as_deref(),
+                kind: *kind,
+                origin: *origin,
+                search: search.as_deref(),
+            },
+        ),
         Command::PatchShow { patch } => json!(project.patch(patch)?),
-        Command::PatchExport { patch, file } => {
-            project
-                .patch(patch)?
-                .export(Path::new(file))
-                .with_context(|| format!("could not export patch to {file}"))?;
-            json!({"file": file})
-        }
+        Command::PatchExport { patch, file } => export_patch(project, patch, file)?,
         Command::Measure {
             track,
             ret,
@@ -395,7 +402,15 @@ pub fn create_project(file: &Path) -> Result<()> {
     }
 }
 
-fn patch_list(project: &Project) -> Value {
+fn export_patch(project: &Project, patch: &str, file: &str) -> Result<Value> {
+    project
+        .patch(patch)?
+        .export(Path::new(file))
+        .with_context(|| format!("could not export patch to {file}"))?;
+    Ok(json!({"file": file}))
+}
+
+fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Value {
     let mut usage = BTreeMap::<_, Vec<_>>::new();
     for track in project.tracks() {
         if track.kind() == TrackKind::Notes
@@ -405,13 +420,15 @@ fn patch_list(project: &Project) -> Value {
         }
     }
     let patches: Vec<_> = project
-        .catalog()
-        .filter(|entry| entry.kind() == CatalogKind::Patch)
+        .filter_catalog(filter)
         .map(|entry| {
-            let name = entry.id.name;
-            let factory = entry.id.origin == CatalogOrigin::Factory;
             let tracks = usage.remove(&entry.id).unwrap_or_default();
-            json!({"name": name, "factory": factory, "tracks": tracks})
+            json!({
+                "name": entry.id.name, "factory": entry.id.origin == CatalogOrigin::Factory,
+                "tracks": tracks, "id": entry.id.reference(), "origin": entry.id.origin,
+                "kind": entry.kind(), "category": entry.category, "tags": entry.tags,
+                "preview": entry.preview,
+            })
         })
         .collect();
     json!({"patches": patches})

@@ -1945,7 +1945,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch audition warm-pad --pitch C3",
+      "example": "ff patch audition factory:warm-pad --pitch C3",
       "group": "patch",
       "kind": "session",
       "name": "patch audition",
@@ -1953,7 +1953,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Patch ID from ff patch list, or a bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -1963,8 +1963,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "C4",
-          "help": "Note name or MIDI pitch",
+          "default": null,
+          "help": "Note name or MIDI pitch; melodic default: C4",
           "max": null,
           "min": null,
           "name": "pitch",
@@ -1974,8 +1974,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "100",
-          "help": "MIDI velocity from 1 to 127",
+          "default": null,
+          "help": "MIDI velocity from 1 to 127; melodic default: 100",
           "max": 127,
           "min": 1,
           "name": "vel",
@@ -1985,8 +1985,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "1",
-          "help": "Length in beats",
+          "default": null,
+          "help": "Length in beats; melodic default: 1",
           "max": null,
           "min": null,
           "name": "length",
@@ -2066,13 +2066,64 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch list",
+      "example": "ff patch list --category pad --search reverb",
       "group": "patch",
       "kind": "query",
       "name": "patch list",
       "needs_app": false,
-      "params": [],
-      "summary": "List available patches and their tracks",
+      "params": [
+        {
+          "default": null,
+          "help": "Match a catalog category",
+          "max": null,
+          "min": null,
+          "name": "category",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Match a sound kind",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "patch",
+            "kit"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Match a sound origin",
+          "max": null,
+          "min": null,
+          "name": "origin",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "factory",
+            "project"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Match all words across name, category and tags, ignoring case",
+          "max": null,
+          "min": null,
+          "name": "search",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List and filter sounds and their tracks",
       "undoable": false
     },
     {
@@ -2588,7 +2639,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track patch t1 init",
+      "example": "ff track patch t1 factory:init",
       "group": "track",
       "kind": "edit",
       "name": "track patch",
@@ -2607,7 +2658,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Sound ID from ff patch list, or a bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -2617,7 +2668,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Assign a patch to a track",
+      "summary": "Assign a sound to a track",
       "undoable": true
     },
     {

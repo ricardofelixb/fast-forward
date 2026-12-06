@@ -4,12 +4,9 @@
 #[path = "support/engine.rs"]
 mod engine;
 
-use std::{
-    str::FromStr,
-    sync::{Arc, mpsc},
-};
+use std::sync::{Arc, mpsc};
 
-use ff_core::{Command, CommandError, Document, Pitch, Project, Ticks};
+use ff_core::{Command, CommandError, Document, Project, Ticks};
 use ff_dsp::{AudioPool, SAMPLE_RATE, live_changes};
 use ff_engine::{
     Request, Session,
@@ -28,15 +25,13 @@ fn preview(
     length: f64,
     track: Option<&str>,
 ) -> Result<(), CommandError> {
-    let (pitch, length) = note(length);
-    input.audition(patch, pitch, 100, length, track)
+    input
+        .audition(patch, None, None, Some(ticks(length)), track)
+        .map(|_| ())
 }
 
-fn note(length: f64) -> (Pitch, Ticks) {
-    (
-        Pitch::from_str("C4").expect("valid pitch"),
-        Ticks::try_from(length).expect("valid length"),
-    )
+fn ticks(beats: f64) -> Ticks {
+    Ticks::try_from(beats).expect("valid test length")
 }
 
 fn samples(engine: &mut LiveEngine, frames: usize) -> Vec<f32> {
@@ -76,7 +71,7 @@ fn a_session_audition_neither_edits_nor_publishes() {
     let audition = command("patch audition", &["lead"]);
     assert_eq!(
         session.execute(audition.into()).result.unwrap(),
-        json!({"command":"patch audition","patch":"lead"})
+        json!({"command":"patch audition","patch":"lead","pitch":60,"vel":100,"length":1.0})
     );
     assert_eq!(session.status(), before);
     assert!(Arc::ptr_eq(&snapshot, &session.snapshot()));

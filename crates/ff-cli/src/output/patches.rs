@@ -72,17 +72,24 @@ fn parameter(param: &BlockParam) -> Value {
 pub(crate) fn list(data: Value) -> Result<()> {
     #[derive(Deserialize)]
     struct PatchRow {
-        name: String,
-        factory: bool,
+        id: String,
+        origin: String,
+        kind: String,
         tracks: Vec<String>,
     }
     let patches: Vec<PatchRow> = serde_json::from_value(data)?;
+    let mut out = io::stdout().lock();
+    if patches.is_empty() {
+        writeln!(out, "No matching sounds.")?;
+        return Ok(());
+    }
     rows(
-        io::stdout().lock(),
+        out,
         patches.into_iter().map(|patch| {
             [
-                patch.name,
-                if patch.factory { "factory" } else { "project" }.into(),
+                patch.id,
+                patch.origin,
+                patch.kind,
                 if patch.tracks.is_empty() {
                     "unused".into()
                 } else {

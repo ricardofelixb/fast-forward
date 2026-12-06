@@ -628,7 +628,7 @@ impl Project {
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioList
-            | Command::PatchList
+            | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }
             | Command::PatchAudition { .. }

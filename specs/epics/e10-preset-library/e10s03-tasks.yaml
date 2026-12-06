@@ -14,4 +14,4 @@ tasks:
   description: Wire registry, text/JSON, assignment and audition; verify help and examples.
   verify: cargo nextest run -p ff-core --locked -E 'test(filter)' && cargo nextest run -p ff-cli --locked -E 'binary(library) | binary(commands) | binary(audition) | binary(patches)'
   risk: P1
-  status: failing
+  status: passing

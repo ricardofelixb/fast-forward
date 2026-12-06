@@ -113,22 +113,20 @@ fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
         }),
         ["init"]
     );
-    assert!(
-        matching(CatalogFilter {
+    for filter in [
+        CatalogFilter {
             category: Some("pad"),
             origin: Some(CatalogOrigin::Project),
             search: Some("tri pad"),
             ..CatalogFilter::default()
-        })
-        .is_empty()
-    );
-    assert!(
-        matching(CatalogFilter {
+        },
+        CatalogFilter {
             kind: Some(CatalogKind::Kit),
             ..CatalogFilter::default()
-        })
-        .is_empty()
-    );
+        },
+    ] {
+        assert_eq!(matching(filter), Vec::<&str>::new(), "{filter:?}");
+    }
     assert_eq!(
         matching(CatalogFilter {
             search: Some(" \t\n "),

@@ -35,7 +35,13 @@ fn data(output: Output) -> Value {
 fn search_intersects_filters_and_preserves_the_list_envelope() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let list = |args: &[&str]| ff(dir, &[&["patch", "list"][..], args].concat());
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let list = |args: &[&str]| {
+        ff(
+            dir,
+            &[&["-p", "song.ffp", "patch", "list"][..], args].concat(),
+        )
+    };
     let filters = [
         "--category",
         "pad",
