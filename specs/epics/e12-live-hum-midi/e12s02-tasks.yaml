@@ -1,14 +1,14 @@
 story_id: e12s02
 title: "Detect stable note edges from a synthetic phrase"
 spec: e12s02-synthetic-notes.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_note_edges)' && cargo nextest run --locked -p ff-dsp -E 'test(hum_note_stream)'"
 tasks:
   - id: 1
     description: "Implement the confidence, level, hysteresis and transition rules."
     verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_note_edges)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Verify frame timing, chunk independence, release and reacquisition after a gap."
     verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_note_stream)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
