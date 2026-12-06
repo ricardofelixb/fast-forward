@@ -4,7 +4,7 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Modifiers};
+use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::Queryable;
 use patch::{execute, frame, press, session};
 
@@ -42,7 +42,7 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     assert_eq!(handle.status().undo_depth, history + 1);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
-    assert!(handle.snapshot().kits().is_empty());
+    assert_eq!(handle.snapshot().kits(), []);
     ui.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "home-kit");
@@ -75,9 +75,18 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
         ui.query_by_label_contains("rack-studio (factory)")
             .is_none()
     );
-    press(&mut ui, Key::End);
-    ui.get_by_label_contains("sampled (project)");
-    press(&mut ui, Key::Enter);
+    ui.get_by_label("> * hit-studio-kick (factory)").hover();
+    ui.step();
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, -100.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    ui.run_steps(8);
+    ui.get_by_label_contains("sampled (project)").click();
+    ui.run();
     let after = handle.snapshot();
     let (kit, _) = after.resolve_kit("my-studio").unwrap();
     assert_eq!(kit.pads()[0].patch, "sampled");
