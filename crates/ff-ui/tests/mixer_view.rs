@@ -4,7 +4,7 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Key, Shape};
+use egui::{Color32, Key, Rect, Shape};
 use egui_kittest::kittest::Queryable;
 use ff_ui::Palette;
 use roll::{execute, frame, session};
@@ -55,30 +55,60 @@ fn strips_show_mute_solo_and_sends_from_the_live_snapshot() {
     ui.get_by_label("–");
     assert_eq!(ui.query_all_by_label("-inf").count(), 4);
 
-    let text_style = |ui: &egui_kittest::Harness<'_, Option<ff_ui::App>>, label| {
-        ui.output().shapes.iter().find_map(|clipped| {
-            let Shape::Text(text) = &clipped.shape else {
-                return None;
-            };
-            (text.galley.job.text == label && text.pos.x < bass.left()).then(|| {
-                (
-                    text.fallback_color.a(),
-                    text.galley.job.sections[0].format.color,
-                )
+    let text_style = |ui: &egui_kittest::Harness<'_, Option<ff_ui::App>>, label, bounds: Rect| {
+        ui.output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Text(text)
+                    if text.galley.text() == label
+                        && bounds.contains(text.visual_bounding_rect().center()) =>
+                {
+                    Some((
+                        text.fallback_color.a(),
+                        text.galley.job.sections[0].format.color,
+                    ))
+                }
+                _ => None,
             })
-        })
+            .unwrap()
     };
-    let accent = Palette::default().accent();
-    assert!(text_style(&ui, "Lead").unwrap().0 < u8::MAX);
-    assert_eq!(text_style(&ui, "M").unwrap().1, accent);
-    assert_ne!(text_style(&ui, "S").unwrap().1, accent);
+    let lead_opacity = |ui: &egui_kittest::Harness<'_, Option<ff_ui::App>>| {
+        text_style(ui, "Lead", ui.get_by_label("Lead").rect()).0
+    };
+    let palette = Palette::default();
+    let assert_flag = |ui: &egui_kittest::Harness<'_, Option<ff_ui::App>>, label, fill| {
+        let cell = ui
+            .query_all_by_label(label)
+            .find(|node| node.rect().right() < bass.left())
+            .unwrap()
+            .rect();
+        let actual_fill = ui
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Rect(rect) if cell.contains_rect(rect.rect) => Some(rect.fill),
+                _ => None,
+            });
+        assert_eq!(actual_fill, fill, "{label} fill");
+        let color = fill.map_or(Color32::from_rgb(74, 74, 74), |fill| palette.on(fill));
+        assert_eq!(
+            text_style(ui, label, cell),
+            (u8::MAX, color),
+            "{label} text style"
+        );
+    };
+    assert!(lead_opacity(&ui) < u8::MAX);
+    assert_flag(&ui, "M", Some(Color32::from_rgb(255, 214, 10)));
+    assert_flag(&ui, "S", None);
     assert!(ui.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, Shape::Text(text) if text.galley.job.text == "LIM"
-            && text.galley.job.sections[0].format.color == accent)
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "LIM"
+            && text.galley.job.sections[0].format.color == palette.accent())
     }));
 
     execute(&handle, "track solo", &["t1"]);
     ui.step();
-    assert_eq!(text_style(&ui, "S").unwrap().1, accent);
-    assert_eq!(text_style(&ui, "Lead").unwrap().0, u8::MAX);
+    assert_flag(&ui, "S", Some(Color32::from_rgb(95, 215, 135)));
+    assert_eq!(lead_opacity(&ui), u8::MAX);
 }
