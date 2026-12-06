@@ -657,6 +657,7 @@ impl SessionHandle {
 mod tests {
     use std::{
         path::PathBuf,
+        sync::mpsc,
         thread,
         time::{Duration, Instant},
     };
@@ -681,6 +682,42 @@ mod tests {
             },
         )
         .expect("start session on the silent clock with live meters enabled")
+    }
+
+    #[test]
+    fn stopped_audition_wakes_meter_observers() {
+        let session = metered_session(None);
+        for (name, args) in [
+            ("patch new", &["direct"][..]),
+            ("cable add", &["direct", "note.vel", "out.in"]),
+        ] {
+            session
+                .execute(Command::parse_text(name, args).unwrap().into())
+                .result
+                .unwrap();
+        }
+        let (wake, wakes) = mpsc::channel();
+        session.subscribe(move |status| {
+            let _sent = wake.send(status.transport.playing);
+        });
+        assert_eq!(
+            wakes.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+
+        session
+            .execute(
+                Command::parse_text("patch audition", &["direct"])
+                    .unwrap()
+                    .into(),
+            )
+            .result
+            .unwrap();
+        assert_eq!(wakes.recv_timeout(Duration::from_secs(1)), Ok(false));
+        assert_eq!(
+            wakes.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
     }
 
     #[test]
