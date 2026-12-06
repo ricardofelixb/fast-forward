@@ -42,7 +42,8 @@ after the last note instead of stopping when the envelope finishes.
 Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
 live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
 track list, with a bar ruler, the song loop, and the playhead. Each track has a colour from the theme,
-shown on its clips, its header stripe, and its mixer strip. Clip repeats are dimmer than the first pass.
+shown on its clips, its header stripe, and its mixer strip. A clip shows its title in a padded strip,
+with its notes or waveform below. Repeats keep the same preview in dimmer colours, without the title.
 
 As you zoom out, bar numbers and grid lines thin out in steps of four. Strong grid lines mark bars
 1, 5, 9 and so on when visible. The space below the last track has no grid. The playhead uses the
