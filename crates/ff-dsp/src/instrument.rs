@@ -73,10 +73,12 @@ impl Instrument {
         self.each_graph(|graph| graph.release_keyboard(pitch, frame));
     }
 
-    pub(crate) fn release_live(&mut self, frame: usize) {
+    pub(crate) fn release_live(&mut self, frame: usize, include_keyboard: bool) {
         self.each_graph(|graph| {
             graph.release(frame);
-            graph.release_keyboard(None, frame);
+            if include_keyboard {
+                graph.release_keyboard(None, frame);
+            }
         });
     }
 

@@ -365,7 +365,7 @@ impl LiveEngine {
         if jumped {
             self.invalidate_hum(self.state.transport.beat());
             self.clear_keys();
-            self.state.mixer.release_live();
+            self.state.mixer.release_live(true);
             if !was_playing || matches!(command, TransportCommand::Seek(_)) {
                 self.state.mixer.snap_lanes();
             }
@@ -567,9 +567,8 @@ impl LiveEngine {
         if let Some(end) = self.state.transport.wrap() {
             self.invalidate_hum(end);
             self.capture.wrap(end, self.state.armed.as_deref());
-            self.clear_keys();
             self.click.sync(&self.state.transport);
-            self.state.mixer.release_live();
+            self.state.mixer.release_live(false);
             self.state.mixer.snap_lanes();
             self.reposition();
             self.restart_audio();

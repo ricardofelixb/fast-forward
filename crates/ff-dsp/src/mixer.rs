@@ -405,13 +405,14 @@ impl Mixer {
             .map(Box::as_mut)
     }
 
-    /// Releases live notes, including any fading instrument, before a transport jump.
-    pub fn release_live(&mut self) {
+    /// Releases scheduled and preview notes on current and fading instruments.
+    /// Stop and seek also release held keyboard notes; loop wraps preserve them.
+    pub fn release_live(&mut self, include_keyboard: bool) {
         for track in self.tracks.iter_mut().flatten() {
             if let Some(live) = &mut track.live {
-                track.instrument.release_live(self.frame);
+                track.instrument.release_live(self.frame, include_keyboard);
                 if let Some(fade) = &mut live.fading {
-                    fade.source.release_live(self.frame);
+                    fade.source.release_live(self.frame, include_keyboard);
                 }
             }
         }
