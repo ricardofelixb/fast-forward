@@ -524,14 +524,17 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                self.clip_anchor = None;
-                let next = if !response.double_clicked_by(PointerButton::Primary) {
+                let double = response.double_clicked_by(PointerButton::Primary);
+                let clip = clip.map(|(clip, _)| clip);
+                self.clip_anchor =
+                    clip.filter(|clip| double || clip.audio().is_some())
+                        .map(|clip| ClipAnchor {
+                            id: clip.id().to_owned(),
+                            start: clip.start(),
+                        });
+                let next = if !double {
                     PointAction::Stay
-                } else if let Some((clip, _)) = clip {
-                    self.clip_anchor = Some(ClipAnchor {
-                        id: clip.id().to_owned(),
-                        start: clip.start(),
-                    });
+                } else if let Some(clip) = clip {
                     if clip.audio().is_some() {
                         PointAction::AudioClip(clip.id().to_owned())
                     } else {
