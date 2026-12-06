@@ -1,9 +1,10 @@
 use egui::{Align, Label, Layout, Rect, Response, RichText, ScrollArea, TextStyle, Ui, vec2};
-use ff_core::{Command, Master, Project, Return, Track};
+use ff_core::{Master, Project, Return, Track};
 use ff_dsp::MeterReading;
 
-use crate::{Palette, keys::MixerKey, piano_roll::outline};
+use crate::{Palette, piano_roll::outline};
 
+mod controls;
 mod meter;
 pub(crate) use meter::{StereoMeter, reduction};
 
@@ -78,58 +79,6 @@ impl Mixer {
             .unwrap_or(0)
     }
 
-    pub(crate) fn key(&mut self, project: &Project, key: MixerKey) -> Option<Command> {
-        let selected = self.selected(project);
-        let strip = strips(project).nth(selected)?;
-        self.row = self.row.min(strip.last_row(project));
-        match key {
-            MixerKey::Strip(delta) => {
-                let next = selected.checked_add_signed(isize::from(delta))?;
-                let strip = strips(project).nth(next)?;
-                self.selected = Some(strip.id().to_owned());
-                self.row = self.row.min(strip.last_row(project));
-                if let Strip::Track(track) = strip {
-                    return Some(Command::TrackArm {
-                        track: track.id().to_owned(),
-                    });
-                }
-                None
-            }
-            MixerKey::Row(delta) => {
-                self.row = self
-                    .row
-                    .saturating_add_signed(isize::from(delta))
-                    .min(strip.last_row(project));
-                None
-            }
-            MixerKey::Step(delta) => adjust(project, strip, self.row, Some(delta)),
-            MixerKey::Reset => adjust(project, strip, self.row, None),
-            MixerKey::Mute => match strip {
-                Strip::Track(track) => Some(Command::TrackMute {
-                    track: track.id().to_owned(),
-                    on: None,
-                }),
-                Strip::Return(ret) => Some(Command::ReturnMute {
-                    ret: ret.id().to_owned(),
-                    on: None,
-                }),
-                Strip::Master(_) => None,
-            },
-            MixerKey::Solo if let Strip::Track(track) = strip => Some(Command::TrackSolo {
-                track: track.id().to_owned(),
-                on: None,
-            }),
-            MixerKey::Limiter if matches!(strip, Strip::Master(_)) => {
-                Some(Command::MasterLimiter { on: None })
-            }
-            MixerKey::AddReturn => Some(Command::ReturnAdd {
-                name: None,
-                effect: Some("reverb".into()),
-            }),
-            MixerKey::Solo | MixerKey::Limiter => None,
-        }
-    }
-
     pub(crate) fn draw(
         &mut self,
         ui: &mut Ui,
@@ -166,55 +115,6 @@ impl Mixer {
             });
         });
     }
-}
-
-fn adjust(project: &Project, strip: Strip<'_>, row: usize, step: Option<f64>) -> Option<Command> {
-    let id = || strip.id().to_owned();
-    Some(match row {
-        0 => {
-            let db = step.map_or(0.0, |delta| strip.volume() + delta);
-            match strip {
-                Strip::Track(_) => Command::TrackVolume { track: id(), db },
-                Strip::Return(_) => Command::ReturnVolume { ret: id(), db },
-                Strip::Master(_) => Command::MasterVolume { db },
-            }
-        }
-        1 => {
-            let current = strip.pan()?;
-            let pan = step.map_or(0.0, |delta| delta.mul_add(0.1, current));
-            match strip {
-                Strip::Track(_) => Command::TrackPan { track: id(), pan },
-                Strip::Return(_) => Command::ReturnPan { ret: id(), pan },
-                Strip::Master(_) => return None,
-            }
-        }
-        _ => {
-            let Strip::Track(track) = strip else {
-                return None;
-            };
-            let ret = project.returns().get(row - 2)?;
-            let level = send_level(track, ret);
-            if let Some(delta) = step {
-                let db = match level {
-                    Some(level) => level + delta,
-                    None if delta > 0.0 => -12.0,
-                    None => return None,
-                };
-                Command::SendSet {
-                    track: id(),
-                    ret: ret.id().to_owned(),
-                    db,
-                }
-            } else if level.is_some() {
-                Command::SendRemove {
-                    track: id(),
-                    ret: ret.id().to_owned(),
-                }
-            } else {
-                return None;
-            }
-        }
-    })
 }
 
 struct StripPaint<'a> {
