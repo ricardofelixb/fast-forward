@@ -11,7 +11,7 @@ anything plays it.
 - Type: feature (model, commands, storage). Risk: P0. BCPs: 5.
 - Depends on: nothing in this epic. Builds on e05's rule that the format changes in place
   (`specs/epics/archive/e05-mixer-basics/scope.yaml:118`).
-- Shared reference: `specs/epics/e07-arrangement-automation/scope.yaml` (decisions on lanes, points, holding
+- Shared reference: `specs/epics/archive/e07-arrangement-automation/scope.yaml` (decisions on lanes, points, holding
   and the volume range) and `ableton-reference.md` rows 1, 2, 14, 17, 19.
 
 Accepted limits: the only target is `volume`; a lane changes no sound until e07s02; lanes cannot be switched
