@@ -39,7 +39,12 @@ impl Prompt {
         self.active = true;
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32, field_label: Option<Id>) -> Option<&str> {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        width: f32,
+        field_label: Option<Id>,
+    ) -> Option<&str> {
         let command_history = field_label.is_none();
         self.paste_input(ui.ctx());
         let id = Id::unique("command-line");

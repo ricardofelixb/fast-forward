@@ -97,6 +97,7 @@ pub(crate) struct PatchPicker {
     query: String,
     search_focused: bool,
     row: usize,
+    reveal: bool,
     selected: Option<(CatalogOrigin, String)>,
 }
 
@@ -117,6 +118,7 @@ impl PatchPicker {
             query: String::new(),
             search_focused: false,
             row: 0,
+            reveal: true,
             selected,
         }
     }
@@ -131,8 +133,9 @@ impl PatchPicker {
     }
 
     fn select(&mut self, entries: &[CatalogEntry<'_>], row: usize) {
-        self.row = row;
         let id = entries.get(row).map(|entry| entry.id);
+        self.reveal |= row != self.row || id != self.selected();
+        self.row = row;
         if id != self.selected() {
             self.selected = id.map(|id| (id.origin, id.name.into()));
         }
@@ -370,6 +373,22 @@ impl PatchPicker {
         false
     }
 
+    fn draw_categories(&self, ui: &mut Ui, project: &Project) -> Category {
+        ui.horizontal_wrapped(|ui| {
+            let mut category = self.category;
+            for item in categories(project) {
+                if ui
+                    .selectable_label(item == self.category, item.label())
+                    .clicked_by(PointerButton::Primary)
+                {
+                    category = item;
+                }
+            }
+            category
+        })
+        .inner
+    }
+
     pub(crate) fn draw(
         &mut self,
         ctx: &Context,
@@ -412,19 +431,7 @@ impl PatchPicker {
                 let category = if simple {
                     self.category
                 } else {
-                    ui.horizontal_wrapped(|ui| {
-                        let mut category = self.category;
-                        for item in categories(project) {
-                            if ui
-                                .selectable_label(item == self.category, item.label())
-                                .clicked_by(PointerButton::Primary)
-                            {
-                                category = item;
-                            }
-                        }
-                        category
-                    })
-                    .inner
+                    self.draw_categories(ui, project)
                 };
                 if !simple && self.draw_search(ui, clipboard) {
                     return Some(Decision::Close);
@@ -464,7 +471,7 @@ impl PatchPicker {
                     draw_rows(
                         ui,
                         &entries,
-                        self.row,
+                        (self.row, !simple || std::mem::take(&mut self.reveal)),
                         assigned,
                         char_width,
                         body_height - chrome,
@@ -490,7 +497,7 @@ impl PatchPicker {
 fn draw_rows(
     ui: &mut Ui,
     entries: &[CatalogEntry<'_>],
-    row: usize,
+    (row, reveal): (usize, bool),
     assigned: Option<CatalogId<'_>>,
     char_width: f32,
     max_height: f32,
@@ -519,7 +526,11 @@ fn draw_rows(
         .max_height(max_height.max(row_height))
         .min_scrolled_height(0.0)
         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
-        .scroll_source(ScrollSource::NONE)
+        .scroll_source(if simple {
+            ScrollSource::MOUSE_WHEEL
+        } else {
+            ScrollSource::NONE
+        })
         .show(ui, |ui| {
             let mut clicked = None;
             for (index, entry) in entries.iter().enumerate() {
@@ -551,7 +562,7 @@ fn draw_rows(
                 if name.len() > name_width {
                     response = response.on_hover_text(name);
                 }
-                if selected {
+                if selected && reveal {
                     response.scroll_to_me_animation(None, ScrollAnimation::none());
                 }
                 if response.clicked_by(PointerButton::Primary) {

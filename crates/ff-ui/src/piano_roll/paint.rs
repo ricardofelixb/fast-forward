@@ -3,7 +3,7 @@ use ff_core::Clip;
 use ff_engine::Status;
 
 use super::{
-    Editor, Layout,
+    Editor, Layout, Target,
     input::{Change, Preview, StemHit},
     view::{self, View},
 };
@@ -18,14 +18,15 @@ pub(super) fn draw(
     ui: &Ui,
     Layout { outer, grid, lane }: Layout,
     editor: &Editor,
-    clip: Option<&Clip>,
+    target: Target<'_>,
     status: &Status,
     palette: &Palette,
-    track_colour: Color32,
 ) {
     if !grid.is_positive() {
         return;
     }
+    let clip = target.clip;
+    let track_colour = palette.track_colour(target.track.id());
     let view = editor.view;
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let ruler = Rect::from_min_max(
@@ -115,13 +116,16 @@ pub(super) fn draw(
         gutter,
         view,
         palette,
-        track_colour,
+        target,
         sounding,
     );
-    let head = x(first_pass);
+    draw_playhead(ui, ruler, grid, x(first_pass), palette.accent);
+}
+
+fn draw_playhead(ui: &Ui, ruler: Rect, grid: Rect, head: f32, colour: Color32) {
     if grid.x_range().contains(head) {
         ui.painter()
-            .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
+            .vline(head, ruler.top()..=grid.bottom(), (1.0, colour));
     }
 }
 
@@ -305,9 +309,10 @@ fn draw_keys(
     gutter: Rect,
     view: View,
     palette: &Palette,
-    track_colour: Color32,
+    target: Target<'_>,
     sounding: u128,
 ) {
+    let track_colour = palette.track_colour(target.track.id());
     let keys = ui.painter().with_clip_rect(gutter);
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
@@ -328,17 +333,32 @@ fn draw_keys(
         if hovered {
             keys.rect_stroke(key, 0, (1.0, palette.accent), StrokeKind::Inside);
         }
-        if pitch.is_multiple_of(12) || hovered {
+        let pad = target
+            .kit
+            .and_then(|kit| kit.pads().iter().find(|pad| pad.note.midi() == pitch));
+        let colour = if lit {
+            palette.on(track_colour)
+        } else {
+            palette.foreground
+        };
+        let at = pos2(key.left() + 4.0, row.center().y);
+        if let Some(pad) = pad {
+            let label = format!("{} {}", pitch_name(pitch), pad.label);
+            let mut job = egui::text::LayoutJob::simple_singleline(label, font.clone(), colour);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((key.width() - 8.0).max(0.0));
+            let galley = keys.layout_job(job);
+            keys.galley(
+                Align2::LEFT_CENTER.anchor_size(at, galley.size()).min,
+                galley,
+                colour,
+            );
+        } else if pitch.is_multiple_of(12) || hovered {
             keys.text(
-                pos2(key.left() + 4.0, row.center().y),
+                at,
                 Align2::LEFT_CENTER,
                 pitch_name(pitch),
                 font.clone(),
-                if lit {
-                    palette.on(track_colour)
-                } else {
-                    palette.foreground
-                },
+                colour,
             );
         }
     }

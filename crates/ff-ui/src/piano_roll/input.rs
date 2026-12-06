@@ -208,7 +208,7 @@ impl Editor {
                     self.selected.clear();
                     self.selected.insert(note.id().into());
                 } else {
-                    return Ok(Some(self.add(target.track.id())?));
+                    return Ok(Some(self.add(target)?));
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
@@ -330,15 +330,28 @@ impl Editor {
         }))
     }
 
-    fn add(&self, track: &str) -> Result<Edit, ValueError> {
-        Ok(Command::NoteAdd {
-            track: track.into(),
-            pitch: pitch(self.cursor.1)?,
-            start: Ticks::try_from(self.cursor.0)?,
-            length: self.length,
-            vel: 100,
-        }
-        .into())
+    fn add(&self, target: Target<'_>) -> Result<Edit, ValueError> {
+        let pitch = pitch(self.cursor.1)?;
+        let message = target.kit.and_then(|kit| {
+            (!kit.pads().iter().any(|pad| pad.note == pitch)).then(|| {
+                format!(
+                    "No pad at {}. Note added; map this key in the kit inspector to hear it.",
+                    super::pitch_name(pitch.midi())
+                )
+            })
+        });
+        Ok(Edit::Request {
+            request: Command::NoteAdd {
+                track: target.track.id().into(),
+                pitch,
+                start: Ticks::try_from(self.cursor.0)?,
+                length: self.length,
+                vel: 100,
+            }
+            .into(),
+            length: None,
+            message,
+        })
     }
 
     fn selection<'a>(&self, notes: &'a [Note]) -> impl Iterator<Item = &'a Note> {
@@ -555,9 +568,9 @@ impl Editor {
         response: &Response,
         lane_hover: Option<Pos2>,
         grid: Rect,
-        track: &str,
-        notes: &[Note],
+        target: Target<'_>,
     ) -> EditResult {
+        let notes = target.notes();
         if self.velocity_drag().is_some() {
             return self.velocity_pointer(&response.ctx, notes);
         }
@@ -638,7 +651,7 @@ impl Editor {
                 self.selected.clear();
                 if self.range.contains(&beat) && response.double_clicked_by(PointerButton::Primary)
                 {
-                    return Ok(Some(self.add(track)?));
+                    return Ok(Some(self.add(target)?));
                 }
             }
         } else if response.secondary_clicked()

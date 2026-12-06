@@ -134,6 +134,7 @@ fn double_click_still_draws_on_an_unmapped_kit_key() {
         button(&mut ui, pos, PointerButton::Primary, true);
         button(&mut ui, pos, PointerButton::Primary, false);
     }
+    ui.step();
     ui.get_by_label_contains("No pad at B3");
     let snapshot = handle.snapshot();
     let note = &snapshot.tracks()[0].notes()[1];

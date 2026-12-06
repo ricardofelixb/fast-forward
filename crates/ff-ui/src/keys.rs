@@ -815,28 +815,42 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
 }
 
 pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
-    ctx.input_mut(|input| {
-        for (key, action) in [(Key::N, kit::Action::New), (Key::K, kit::Action::Assign)] {
-            if input.consume_key(Modifiers::SHIFT, key) {
-                return Some(action);
-            }
+    const PADS: &[(Key, kit::Action)] = &[
+        (Key::C, kit::Action::Copy),
+        (Key::ArrowUp, kit::Action::Move(-1)),
+        (Key::ArrowDown, kit::Action::Move(1)),
+        (Key::P, kit::Action::Preview),
+        (Key::Insert, kit::Action::Add),
+        (Key::Enter, kit::Action::Replace),
+        (Key::R, kit::Action::Pitch),
+        (Key::L, kit::Action::Label),
+        (Key::Delete, kit::Action::Clear),
+    ];
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            modifiers,
+            repeat,
+            pressed: true,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        if !repeat && modifiers.matches_exact(Modifiers::SHIFT) {
+            return match key {
+                Key::N => Some(kit::Action::New),
+                Key::K => Some(kit::Action::Assign),
+                _ => None,
+            };
         }
-        if !is_kit {
+        if !is_kit || !modifiers.matches_exact(Modifiers::NONE) {
             return None;
         }
-        const PADS: &[(Key, kit::Action)] = &[
-            (Key::C, kit::Action::Copy),
-            (Key::ArrowUp, kit::Action::Move(-1)),
-            (Key::ArrowDown, kit::Action::Move(1)),
-            (Key::P, kit::Action::Preview),
-            (Key::Insert, kit::Action::Add),
-            (Key::Enter, kit::Action::Replace),
-            (Key::R, kit::Action::Pitch),
-            (Key::L, kit::Action::Label),
-            (Key::Delete, kit::Action::Clear),
-        ];
-        PADS.iter()
-            .find_map(|&(key, action)| input.consume_key(Modifiers::NONE, key).then_some(action))
+        PADS.iter().find_map(|&(binding, action)| {
+            (binding == *key && (!repeat || matches!(action, kit::Action::Move(_))))
+                .then_some(action)
+        })
     })
 }
 

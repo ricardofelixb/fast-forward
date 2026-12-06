@@ -159,7 +159,7 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     assert_eq!(after.kits()[0].pads()[0].pitch.midi(), 41);
     assert_eq!(after.kits()[0].pads()[0].label, "My snare");
     press(&mut ui, Key::Delete);
-    assert!(handle.snapshot().kits()[0].pads().is_empty());
+    assert_eq!(handle.snapshot().kits()[0].pads(), []);
 }
 
 #[test]

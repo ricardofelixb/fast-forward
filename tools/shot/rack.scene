@@ -1,0 +1,21 @@
+# Inspect a factory drum kit alongside the unchanged chromatic piano roll.
+ff track add Drums
+ff track patch t1 factory:rack-studio
+ff clip add t1 0 4
+ff note add t1 36 0 0.25
+ff note add t1 42 0.5 0.25 --vel 72
+ff note add t1 38 1 0.25
+ff note add t1 42 1.5 0.25 --vel 65
+ff note add t1 36 2 0.25
+ff note add t1 42 2.5 0.25 --vel 72
+ff note add t1 38 3 0.25
+ff note add t1 46 3.5 0.25
+key i
+key Tab
+key Return
+key v
+key Tab
+key Down
+key Down
+expect has selection
+expect has accent

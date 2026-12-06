@@ -111,13 +111,10 @@ fn assigned_kit<'a>(
     kit: &str,
 ) -> Result<(&'a Kit, CatalogId<'a>), String> {
     let track = project.track(track).map_err(|error| error.to_string())?;
-    let (map, id) = project
-        .resolve_kit(track.patch())
-        .map_err(|_| "The track no longer uses this kit. Reopen the kit inspector.")?;
-    if id.reference() != kit {
-        return Err("The track no longer uses this kit. Reopen the kit inspector.".into());
+    match project.resolve_kit(track.patch()) {
+        Ok((map, id)) if id.reference() == kit => Ok((map, id)),
+        _ => Err("The track no longer uses this kit. Reopen the kit inspector.".into()),
     }
-    Ok((map, id))
 }
 
 #[derive(Debug)]
@@ -242,9 +239,13 @@ pub(super) fn toolbar(ui: &mut Ui, is_kit: bool) -> Option<Action> {
         let new = button(ui, "New kit", "Shift+N");
         let assign = button(ui, "Assign kit", "Shift+K");
         let copy = is_kit && button(ui, "Copy kit", "C");
-        new.then_some(Action::New)
-            .or(assign.then_some(Action::Assign))
-            .or(copy.then_some(Action::Copy))
+        [
+            (new, Action::New),
+            (assign, Action::Assign),
+            (copy, Action::Copy),
+        ]
+        .into_iter()
+        .find_map(|(clicked, action)| clicked.then_some(action))
     })
     .inner
 }

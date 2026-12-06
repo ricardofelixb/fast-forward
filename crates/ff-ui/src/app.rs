@@ -438,11 +438,10 @@ impl App {
         if self.drawer.open {
             match self.drawer.content {
                 DrawerContent::Roll => {
-                    self.draw_roll(
-                        ui,
-                        status,
-                        track.filter(|track| track.kind() == TrackKind::Notes),
-                    );
+                    let target = track
+                        .filter(|track| track.kind() == TrackKind::Notes)
+                        .map(|track| self.roll_target(track, project));
+                    self.draw_roll(ui, status, target);
                 }
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
@@ -475,10 +474,9 @@ impl App {
         self.arrangement(ui, project, status, selected, track_width, char_width);
     }
 
-    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
+    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, target: Option<piano_roll::Target<'_>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
-        let target = track.map(|track| self.roll_target(track));
         let edit = self.drawer.show(ui, &self.palette, enabled, |ui| {
             self.roll.show(
                 ui,
@@ -493,7 +491,7 @@ impl App {
             self.focus = Focus::Roll;
         }
         if !matches!(edit, Ok(None)) {
-            self.apply_roll(track.map(|track| track.id()), edit, None);
+            self.apply_roll(target.map(|target| target.track.id()), edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -966,7 +964,7 @@ impl App {
         while let Some(key) = piano_roll::pressed(ctx) {
             let (fresh, generation) = self.handle.snapshot_with_generation();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
-                let target = self.roll_target(track);
+                let target = self.roll_target(track, &fresh);
                 let edit = self.roll.key(key, target, &fresh, generation);
                 let expected = matches!(key, piano_roll::KeyAction::Paste).then_some(generation);
                 self.apply_roll(Some(track.id()), edit, expected);
@@ -1256,10 +1254,15 @@ impl App {
         self.focus = Focus::Roll;
     }
 
-    fn roll_target<'a>(&self, track: &'a Arc<Track>) -> piano_roll::Target<'a> {
+    fn roll_target<'a>(
+        &self,
+        track: &'a Arc<Track>,
+        project: &'a Project,
+    ) -> piano_roll::Target<'a> {
         piano_roll::Target {
             track,
             clip: self.timeline.chosen_clip(track),
+            kit: project.resolve_kit(track.patch()).ok().map(|(kit, _)| kit),
             bar: self.timeline.cursor_beat(),
         }
     }
@@ -1359,21 +1362,8 @@ impl App {
                     && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
                 {
                     self.message = format!("Tempo set to {tempo} BPM.");
-                } else if name == "kit audition"
-                    && let Some(kit) = value["kit"].as_str()
-                {
-                    self.message = if let Some(note) = value["pad"].as_u64() {
-                        format!("Playing {kit}, pad {note}.")
-                    } else {
-                        format!("Playing {kit}.")
-                    };
-                } else if name == "patch audition"
-                    && let Some(pitch) = value["pitch"]
-                        .as_u64()
-                        .and_then(|pitch| u8::try_from(pitch).ok())
-                    && let Some(patch) = value["patch"].as_str()
-                {
-                    self.message = format!("Playing {patch} at {}.", piano_roll::pitch_name(pitch));
+                } else if let Some(message) = audition_message(name, &value) {
+                    self.message = message;
                 } else if name == "save"
                     && let Some(copied @ 1..) = value["copied"].as_u64()
                 {
@@ -1405,6 +1395,28 @@ impl App {
                 None
             }
         }
+    }
+}
+
+fn audition_message(name: &str, value: &Value) -> Option<String> {
+    match name {
+        "kit audition" => {
+            let kit = value["kit"].as_str()?;
+            Some(if let Some(note) = value["pad"].as_u64() {
+                format!("Playing {kit}, pad {note}.")
+            } else {
+                format!("Playing {kit}.")
+            })
+        }
+        "patch audition" => {
+            let pitch = u8::try_from(value["pitch"].as_u64()?).ok()?;
+            let patch = value["patch"].as_str()?;
+            Some(format!(
+                "Playing {patch} at {}.",
+                piano_roll::pitch_name(pitch)
+            ))
+        }
+        _ => None,
     }
 }
 
