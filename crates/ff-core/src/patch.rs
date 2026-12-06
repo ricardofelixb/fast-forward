@@ -115,9 +115,10 @@ impl Block {
         Ok(())
     }
 
-    pub(crate) fn validate_params(&self) -> Result<(), CommandError> {
-        for (name, input) in &self.params {
-            self.parse_param(name, input)?;
+    pub(crate) fn normalize_params(&mut self) -> Result<(), CommandError> {
+        for (name, input) in std::mem::take(&mut self.params) {
+            let value = self.parse_param(&name, &input)?;
+            self.params.insert(name, value);
         }
         Ok(())
     }

@@ -88,7 +88,7 @@ impl Return {
             })
     }
 
-    fn validate(&self) -> Result<(), FileError> {
+    fn normalize(&mut self) -> Result<(), FileError> {
         let invalid = |detail| FileError::Mixer(format!("return {}: {detail}", self.id));
         if !VOLUME.contains(&self.volume_db) {
             return Err(invalid("volume must be from -60 to 6 dB".into()));
@@ -97,17 +97,18 @@ impl Return {
             return Err(invalid("pan must be from -1 to 1".into()));
         }
         let mut ids = BTreeSet::new();
-        for block in &self.effects {
+        for block in &mut self.effects {
             let id = block.id();
             if block.kind().spec().scope != "track" {
                 return Err(invalid(format!("effect {id} must be a track effect")));
             }
+            Block::check_id(id)
+                .and_then(|()| block.normalize_params())
+                .map_err(|error| invalid(format!("effect {}: {error}", block.id())))?;
+            let id = block.id();
             if !ids.insert(id) {
                 return Err(invalid(format!("duplicate effect {id}")));
             }
-            Block::check_id(id)
-                .and_then(|()| block.validate_params())
-                .map_err(|error| invalid(format!("effect {id}: {error}")))?;
         }
         Ok(())
     }
@@ -238,14 +239,15 @@ impl Project {
 
     pub(super) fn normalize_returns(&mut self) -> Result<(), FileError> {
         let mut order = BTreeMap::new();
-        for (index, ret) in self.returns.iter().enumerate() {
+        for (index, ret) in self.returns.iter_mut().enumerate() {
             if id_number(&ret.id, 'r').is_none_or(|id| id >= self.next_id.ret) {
                 return Err(FileError::Mixer(format!("invalid return ID {}", ret.id)));
             }
+            let ret = Arc::make_mut(ret);
+            ret.normalize()?;
             if order.insert(ret.id.as_str(), index).is_some() {
                 return Err(FileError::Mixer(format!("duplicate return {}", ret.id)));
             }
-            ret.validate()?;
         }
         for track in &mut self.tracks {
             let track = Arc::make_mut(track);
