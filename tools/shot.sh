@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Capture the real window under both fixture themes without using the desktop session.
-set -uo pipefail
+# Give each background job its own process group, including Cargo and its compilers.
+set -muo pipefail
 cd "$(dirname -- "$0")/.." || exit 1
 
 scenes=("$@")
@@ -21,7 +22,7 @@ for scene in "${scenes[@]}"; do
         exit 1
     fi
 done
-for tool in sway grim wtype magick; do
+for tool in sway grim wtype magick setpriv; do
     if ! command -v "$tool" >/dev/null; then
         printf 'shot: missing tool: %s\n' "$tool" >&2
         exit 1
@@ -29,24 +30,26 @@ for tool in sway grim wtype magick; do
 done
 
 ff="$PWD/target/debug/ff"
-CARGO_TARGET_DIR="$PWD/target" cargo build --locked -p ff-cli || exit 1
-mkdir -p target/shots || exit 1
-
+write_rights=write-file,truncate,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
 scratch=
 cleanup() {
-    # Only jobs started by this shell, even if interrupted just after a launch.
+    # Snapshot all our job groups, even if interrupted just after a launch.
     local pid i
-    local -a pids=() running=()
+    local -a pids=() groups=() running=()
     mapfile -t pids < <(jobs -p)
-    if (( ${#pids[@]} )); then
-        kill -TERM "${pids[@]}" 2>/dev/null || :
+    for pid in "${pids[@]}"; do groups+=("-$pid"); done
+    if (( ${#groups[@]} )); then
+        kill -TERM -- "${groups[@]}" 2>/dev/null || :
         for ((i=0; i<10; i++)); do
-            mapfile -t running < <(jobs -p)
+            running=()
+            for pid in "${groups[@]}"; do
+                if kill -0 -- "$pid" 2>/dev/null; then running+=("$pid"); fi
+            done
             (( ${#running[@]} )) || break
             sleep 0.1
         done
         if (( ${#running[@]} )); then
-            kill -KILL "${running[@]}" 2>/dev/null || :
+            kill -KILL -- "${running[@]}" 2>/dev/null || :
         fi
         for pid in "${pids[@]}"; do
             wait "$pid" 2>/dev/null || :
@@ -57,16 +60,23 @@ cleanup() {
         scratch=
     fi
 }
-trap cleanup EXIT
+trap 'trap "" HUP INT TERM; cleanup' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Wait in Bash so its signal traps run even during a long scene step.
 run() {
-    "$@" &
+    "$@" < /dev/null &
     wait "$!"
 }
+
+run setpriv --nnp --landlock-access "fs:$write_rights" true || {
+    echo 'shot: setpriv with Linux Landlock write restrictions is required' >&2
+    exit 1
+}
+CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli || exit 1
+mkdir -p target/shots || exit 1
 
 fail() {
     printf 'shot: %s [%s]' "$scene" "$theme" >&2
@@ -91,7 +101,7 @@ press_key() {
         key=${key#*+}
     done
     [[ $key =~ ^[a-zA-Z0-9_]+$ ]] || return 1
-    run "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
+    run env "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
 }
 
 play_scene() {
@@ -104,7 +114,7 @@ play_scene() {
             ''|'#'*) ;;
             ff)
                 read -ra words <<< "$args"
-                [[ ${#words[@]} -gt 0 ]] && run "${isolated[@]}" "$ff" "${words[@]}" > /dev/null \
+                [[ ${#words[@]} -gt 0 ]] && run "${session[@]}" "${words[@]}" > /dev/null \
                     || { fail 'ff command failed'; return 1; }
                 ;;
             key)
@@ -112,7 +122,7 @@ play_scene() {
                 ;;
             type)
                 text=${line#*type?}
-                [[ $text != "$line" && -n $text ]] && run "${isolated[@]}" wtype -s 400 -- "$text" \
+                [[ $text != "$line" && -n $text ]] && run env "${isolated[@]}" wtype -s 400 -- "$text" \
                     || { fail 'typing failed'; return 1; }
                 ;;
             wait)
@@ -193,7 +203,7 @@ wait_for_display() {
 wait_for_ff() {
     local deadline=$((SECONDS + 10)) remaining
     while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && kill -0 "$ff_pid" 2>/dev/null; do
-        if run timeout --foreground "${remaining}s" "${isolated[@]}" "$ff" status --json > /dev/null 2>&1; then
+        if run timeout --foreground "${remaining}s" "${session[@]}" status --json > /dev/null 2>&1; then
             return 0
         fi
         sleep 0.1
@@ -205,13 +215,13 @@ capture_scene() {
     play_scene || return 1
     line_no=0
     sleep 0.4
-    run "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
+    run env "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
     check_picture "$image"
 }
 
 quit_window() {
     local i
-    run timeout --foreground 2s "${isolated[@]}" "$ff" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
+    run timeout --foreground 2s "${session[@]}" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
     for ((i=0; i<20; i++)); do
         kill -0 "$ff_pid" 2>/dev/null || break
         sleep 0.1
@@ -226,7 +236,7 @@ run_shot() {
     local scene_file="tools/shot/$scene.scene" palette="tools/shot/$theme.toml"
     local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0
     local image="target/shots/$scene-$theme.png"
-    local -a isolated expectations=()
+    local -a isolated session expectations=()
 
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/ff-shot.XXXXXXXX") || { fail 'could not make private directory'; return 1; }
     [[ $scratch == /* ]] || scratch=$PWD/$scratch
@@ -234,21 +244,24 @@ run_shot() {
     theme_dir="$home_dir/.local/state/omarchy/current/theme"
     mkdir -m 700 "$scratch/run" && mkdir -p "$theme_dir" "$home_dir/.config" \
         && cp -- "$palette" "$theme_dir/colors.toml" || { fail 'could not install fixture theme'; return 1; }
-    isolated=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
+    isolated=(-u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
         -u FONTCONFIG_FILE -u FONTCONFIG_PATH "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
         "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
 
     printf '%s\n' 'xwayland disable' 'output HEADLESS-1 resolution 1280x720' 'default_border none' > "$scratch/sway.conf" \
         || { fail 'could not write sway config'; return 1; }
-    "${isolated[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
+    env "${isolated[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
         sway --unsupported-gpu -c "$scratch/sway.conf" > "$scratch/sway.log" 2>&1 &
     sway_pid=$!
     wait_for_display || { tail -n 20 "$scratch/sway.log" >&2; return 1; }
 
-    "${isolated[@]}" "$ff" open --no-audio --no-midi > "$scratch/ff.log" 2>&1 &
+    # Apply the same write boundary to CLI steps and commands typed into the window.
+    session=(env -C "$scratch" "${isolated[@]}"
+        setpriv --nnp --landlock-access "fs:$write_rights" --landlock-rule "path-beneath:$write_rights:$scratch" "$ff")
+    "${session[@]}" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
     ff_pid=$!
     wait_for_ff || { tail -n 20 "$scratch/ff.log" >&2; return 1; }
-    run "${isolated[@]}" "$ff" save "$scratch/song.ffp" > /dev/null || { fail 'could not save fresh project'; return 1; }
+    run "${session[@]}" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
     capture_scene || shot_status=1
     line_no=0
     quit_window || return 1

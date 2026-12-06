@@ -372,7 +372,9 @@ To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash t
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
-all scenes in `tools/shot/`. The script needs `sway`, `grim`, `wtype` and ImageMagick's `magick`. It checks exact
-theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and `<scene>-light.png`.
+all scenes in `tools/shot/`. The script needs `sway`, `grim`, `wtype` and ImageMagick's `magick`. It uses
+util-linux `setpriv` with Linux Landlock so scene commands can only write inside their temporary directory.
+It checks exact theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and
+`<scene>-light.png`.
 
 This repository has no licence yet.
