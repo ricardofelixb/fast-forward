@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import shlex
 import shutil
 import signal
@@ -68,6 +69,27 @@ ff track add "$(touch bad) $HOME * `pwd`"
     result = subprocess.run(shot, cwd=repo, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 1, result.stderr
     assert result.stderr.count('tools/shot/arguments.scene:1: ff track add "Unclosed') == 2, result.stderr
+    assert not list(repo.parent.glob('ff-shot.*'))
+
+
+def check_window_exit(repo, env):
+    (repo / 'tools/shot/window-exit.scene').write_text(
+        'ff quit --force\nwait 1\nff open --no-audio --no-midi\n')
+    shot = subprocess.Popen(['bash', 'tools/shot.sh', 'window-exit', 'base'], cwd=repo, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, err = shot.communicate(timeout=12)
+    finally:
+        if shot.poll() is None:
+            shot.terminate()
+            shot.communicate(timeout=5)
+    assert shot.returncode == 1, err
+    for theme in ('dark', 'light'):
+        assert re.search(rf'window-exit \[{theme}\] tools/shot/window-exit.scene:'
+                         r'(1: ff quit --force|2: wait 1): original ff window exited', err), err
+        assert f'target/shots/base-{theme}.png' in out, out
+    assert not list(repo.glob('target/shots/window-exit-*.png'))
     assert not list(repo.parent.glob('ff-shot.*'))
 
 
@@ -190,6 +212,8 @@ mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
             check_paths(repo, env, ff)
         elif mode == 'arguments':
             check_arguments(repo, env, ff)
+        elif mode == 'window-exit':
+            check_window_exit(repo, env)
         elif mode == 'interrupt':
             check_interrupt(repo, env, cargo)
         elif mode in ('startup', 'settle'):
