@@ -1,4 +1,4 @@
-//! Patch files and sample-accurate WAV ranges exercised through the CLI.
+//! Patch files, sample-accurate WAV ranges and factory racks exercised through the CLI.
 use std::{
     fs,
     path::Path,
@@ -11,7 +11,11 @@ use serde_json::{Value, json};
 use tempfile::tempdir;
 
 fn ff(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ff"))
+    invoke(Path::new(env!("CARGO_BIN_EXE_ff")), dir, args)
+}
+
+fn invoke(bin: &Path, dir: &Path, args: &[&str]) -> Output {
+    Command::new(bin)
         .current_dir(dir)
         .args(args)
         .output()
@@ -19,7 +23,11 @@ fn ff(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Value {
-    let output = ff(dir, &[args, &["--json"]].concat());
+    run_at(Path::new(env!("CARGO_BIN_EXE_ff")), dir, args)
+}
+
+fn run_at(bin: &Path, dir: &Path, args: &[&str]) -> Value {
+    let output = invoke(bin, dir, &[args, &["--json"]].concat());
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -201,4 +209,85 @@ fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
         (219..=221).contains(&crossings),
         "{crossings} crossings in half a second"
     );
+}
+
+#[test]
+fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let source = Path::new(env!("CARGO_BIN_EXE_ff"));
+    let bin = dir.join(source.file_name().unwrap());
+    fs::copy(source, &bin).unwrap();
+    run_at(&bin, dir, &["project", "new", "song.ffp"]);
+    let edit = |args: &[&str]| run_at(&bin, dir, &[&["-p", "song.ffp"], args].concat());
+    let racks = ["rack-studio", "rack-boom", "rack-chip", "rack-velvet"];
+    let listed = edit(&["kit", "list"]);
+    for rack in racks {
+        assert!(
+            listed["kits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| { row["name"] == rack && row["origin"] == "factory" }),
+            "missing {rack}"
+        );
+    }
+    let voices = edit(&[
+        "patch",
+        "list",
+        "--origin",
+        "factory",
+        "--search",
+        "hit-studio-tom",
+    ]);
+    assert_eq!(voices["patches"][0]["id"], "factory:hit-studio-tom");
+    for rack in racks {
+        for note in [45, 50] {
+            assert!(
+                voices["patches"][0]["kits"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"kit":rack,"note":note}))
+            );
+        }
+    }
+
+    edit(&["tempo", "set", "120"]);
+    edit(&["track", "add", "Drums"]);
+    edit(&["master", "limiter", "off"]);
+    // Match the two-second audition recipe at 120 BPM: 250 ms steps, 120 ms holds.
+    for (step, beat) in ["0", "0.5", "1", "1.5", "2", "2.5", "3", "3.5"]
+        .into_iter()
+        .enumerate()
+    {
+        if step % 2 == 0 {
+            let drum = if step % 4 == 0 { "36" } else { "38" };
+            edit(&["note", "add", "t1", drum, beat, "0.24", "--vel", "100"]);
+        }
+        edit(&["note", "add", "t1", "42", beat, "0.24", "--vel", "80"]);
+    }
+    for rack in racks {
+        let id = format!("factory:{rack}");
+        edit(&["track", "patch", "t1", &id]);
+        let state = edit(&["state"]);
+        assert_eq!(state["tracks"][0]["patch"], id);
+        assert_eq!(state["patches"], json!([]));
+        assert!(state.get("kits").is_none());
+        let measure = || edit(&["measure", "--to", "4", "--tail", "0"]);
+        let report = measure();
+        assert_eq!(report, measure(), "{rack}");
+        assert_eq!(report["duration_s"], 2.0);
+        assert_eq!(report["silent"], false);
+        assert_eq!(report["clipped_samples"], 0);
+        assert_eq!(report["limiter_reduction_db"], 0.0);
+        for file in ["first.wav", "second.wav"] {
+            let render = edit(&["render", file, "--to", "4", "--tail", "0"]);
+            assert_eq!(render["clipped_samples"], 0);
+        }
+        assert_eq!(
+            fs::read(dir.join("first.wav")).unwrap(),
+            fs::read(dir.join("second.wav")).unwrap(),
+            "{rack}"
+        );
+    }
 }

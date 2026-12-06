@@ -14,4 +14,4 @@ tasks:
   description: Verify preview contrasts and installed-binary renders in effects_and_kit; document design provenance and listening comparison for these four.
   verify: cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
   risk: P1
-  status: failing
+  status: passing

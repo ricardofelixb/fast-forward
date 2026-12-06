@@ -64,10 +64,16 @@ fn assert_order(
         })
         .collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        rows.into_iter().map(|(_, id)| id).collect::<Vec<_>>(),
-        cli_ids
-    );
+    assert_eq!(rows.len(), cli_ids.len());
+    for ((_, shown), id) in rows.iter().zip(cli_ids) {
+        assert!(
+            shown == id
+                || shown
+                    .strip_suffix('…')
+                    .is_some_and(|prefix| id.starts_with(prefix)),
+            "row {shown:?} does not match {id:?}"
+        );
+    }
 }
 
 #[test]
@@ -104,6 +110,17 @@ fn category_buttons_and_arrows_show_the_cli_order() {
         &["--category", "pad"],
     );
     ui.get_by_label_contains("> * warm-pad");
+    ui.get_by_label("drum").click();
+    ui.run();
+    assert_order(
+        &ui,
+        &handle,
+        CatalogFilter {
+            category: Some("drum"),
+            ..CatalogFilter::default()
+        },
+        &["--category", "drum"],
+    );
     ui.get_by_label("Project").click();
     ui.run();
     assert_order(

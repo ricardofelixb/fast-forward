@@ -12,11 +12,20 @@ use serde_json::json;
 
 const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
 
-// The widest name in the current view determines the padding, not the row's identity.
+// The picker can pad or shorten a name to fit the name column.
 fn row(label: &str) -> By<'_> {
     By::new().predicate(move |node| {
-        node.label()
-            .is_some_and(|text| text.split_whitespace().eq(label.split_whitespace()))
+        node.label().is_some_and(|text| {
+            let mut expected = label.split_whitespace();
+            text.split_whitespace().all(|shown| {
+                expected.next().is_some_and(|full| {
+                    shown == full
+                        || shown
+                            .strip_suffix('…')
+                            .is_some_and(|prefix| full.starts_with(prefix))
+                })
+            }) && expected.next().is_none()
+        })
     })
 }
 
@@ -100,6 +109,7 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     {
         if index != 0 {
             press(&mut ui, Key::ArrowDown);
+            ui.get_by_label(&format!("Playing {} at C4.", entry.id.reference()));
         }
         let current = if entry.id.name == "warm-pad" {
             "* "
