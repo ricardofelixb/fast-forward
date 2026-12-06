@@ -81,6 +81,29 @@ fn info_reads_relative_paths_without_a_project() {
 }
 
 #[test]
+fn missing_audio_names_the_file_and_suggests_checking_the_path() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    for args in [
+        &["audio", "info", "samples/missing.wav"][..],
+        &["-p", "song.ffp", "audio", "import", "samples/missing.wav"],
+    ] {
+        let output = ff(path, args).arg("--json").output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(
+            error["error"],
+            json!({
+                "code": "audio_not_found",
+                "message": "audio file missing.wav was not found.",
+                "hint": "Check the path to the audio file.",
+            })
+        );
+    }
+}
+
+#[test]
 fn imports_from_another_working_directory_and_adds_to_existing_audio_tracks() {
     let tmp = tempdir().unwrap();
     let client = tmp.path().join("client");
@@ -226,7 +249,7 @@ fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
     );
     assert_eq!(failed.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
-    assert_eq!(error["error"]["code"], "patch_file");
+    assert_eq!(error["error"]["code"], "audio_not_found");
     assert!(
         error["error"]["message"]
             .as_str()

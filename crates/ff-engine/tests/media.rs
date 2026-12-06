@@ -202,8 +202,9 @@ fn probe_reports_file_errors_without_leaking_paths() {
 
     let path = directory.path().join("missing.wav");
     let error = CommandError::from(probe(&path).unwrap_err());
-    assert_eq!(error.code(), "patch_file");
-    assert!(error.message().starts_with("cannot import missing.wav: "));
+    assert_eq!(error.code(), "audio_not_found");
+    assert_eq!(error.message(), "audio file missing.wav was not found.");
+    assert_eq!(error.hint(), "Check the path to the audio file.");
 }
 
 #[test]
