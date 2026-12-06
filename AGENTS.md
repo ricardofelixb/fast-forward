@@ -21,11 +21,12 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
 - Use track IDs (`t1`) and project-wide clip (`c1`) and note (`n1`) IDs, not names or list positions.
-- Use `ff clip loop c1 4` to play a clip four times. A repeat is heard but is not a stored note. A note added in a repeat lands at the same position in the first pass.
+- A track holds either note clips or audio clips. Use `ff track add drums --audio` for an audio track. Note commands and `clip add`, `track patch`, and `track arm` refuse audio tracks. Move or copy clips only between tracks of the same kind. Audio import and playback are not yet available.
+- Use `ff clip loop c1 4` to repeat a clip four times. Repeating a note clip does not add stored notes. A note added in a repeat lands at the same position in the first pass.
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Track pan ranges from -1 (left) to 1 (right), with 0 at centre. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
 - For many edits, send JSON lines to `ff batch` live (one undo step) or `ff -p song.ffp batch` on disk (one save). Each line has a `cmd` and an `args` object, e.g. `{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}`. Blank lines and `#` comments are skipped. Either every edit succeeds or none is applied.
 - Separate `ff -p` invocations don't share undo history.
-- Use `ff midi list` to check keyboard connections and `ff midi rescan` after plugging one in. `ff track arm t1` selects the keyboard's track; the first track is armed by default.
+- Use `ff midi list` to check keyboard connections and `ff midi rescan` after plugging one in. `ff track arm t1` selects the keyboard's note track; the first note track is armed by default.
 - Use `ff click on` for the metronome, `ff record` to start a take, and `ff stop` to commit and stop. `ff record` again commits and keeps playing. Each nonempty take or loop pass is one undo step. The click is live only.
 - Use `ff patch audition <patch>` in a live session to hear a patch without assigning it. It is not an edit.
 - Use `ff serve --no-audio --no-midi` for sessions that must not open devices.
