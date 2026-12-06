@@ -27,13 +27,33 @@ use serde::{Deserialize, Serialize};
 
 const LIMIT_MINUTES: u64 = 20;
 
-pub(crate) fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip)> {
+fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip)> {
     project.tracks().iter().flat_map(|track| {
         track
             .clips()
             .iter()
             .filter_map(|clip| Some((clip.id(), clip.audio()?)))
     })
+}
+
+pub(crate) fn missing_audio(
+    project: &Project,
+    mut available: impl FnMut(&str) -> bool,
+) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut files = BTreeMap::<_, BTreeSet<_>>::new();
+    for (id, audio) in audio_references(project) {
+        files.entry(audio.file()).or_default().insert(id);
+    }
+    files.retain(|file, _| !available(file));
+    files
+}
+
+fn file_metadata(path: &Path) -> Option<fs::Metadata> {
+    fs::metadata(path).ok().filter(fs::Metadata::is_file)
+}
+
+pub(crate) fn decodable(path: &Path) -> bool {
+    file_metadata(path).is_some() && decode(path).is_ok()
 }
 
 #[derive(Debug, Default)]
@@ -69,7 +89,7 @@ impl AudioCache {
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
             let path = folder.join(file);
-            let Some(metadata) = fs::metadata(&path).ok().filter(fs::Metadata::is_file) else {
+            let Some(metadata) = file_metadata(&path) else {
                 self.entries.remove(file);
                 continue;
             };

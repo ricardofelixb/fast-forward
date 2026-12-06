@@ -27,7 +27,7 @@ tasks:
       crates/ff-cli/tests/audio.rs.
     verify: 'cargo nextest run -p ff-engine --locked -E ''binary(audio_playback)'' && cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(measure) | binary(notes_to_wav)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Run the spec's verification script. The whole gate passes.

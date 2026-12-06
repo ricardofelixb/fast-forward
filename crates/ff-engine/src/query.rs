@@ -7,7 +7,7 @@ use ff_core::{
     Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
     factory_patches, registry,
 };
-use ff_dsp::{Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
+use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -128,7 +128,13 @@ pub fn execute(
                 .collect();
             json!({"tracks": tracks})
         }
-        Command::ClipList { track } => clip_list(project, track.as_deref())?,
+        Command::ClipList { track } => {
+            let folder = path.and_then(Path::parent);
+            let missing = media::missing_audio(project, |file| {
+                folder.is_some_and(|dir| media::decodable(&dir.join(file)))
+            });
+            clip_list(project, track.as_deref(), |file| missing.contains_key(file))?
+        }
         Command::NoteList { track, from, to } => {
             json!({"notes": project.notes_in(track, *from, *to)?.collect::<Vec<_>>()})
         }
@@ -149,25 +155,15 @@ pub fn execute(
             tail,
         } => {
             command.validate()?;
-            let from = from.unwrap_or(Ticks::ZERO);
-            let (scope, render) = match (track, ret) {
-                (Some(track), _) => (
-                    track.as_str(),
-                    Render::track_range(project, track, from, *to, *tail, SAMPLE_RATE)?,
-                ),
-                (_, Some(ret)) => (
-                    ret.as_str(),
-                    Render::return_range(project, ret, from, *to, *tail, SAMPLE_RATE)?,
-                ),
-                _ => ("mix", Render::range(project, from, *to, *tail, SAMPLE_RATE)),
-            };
-            let (from, to) = render.beat_range();
-            json!(MeasureReport {
-                scope: scope.into(),
-                from,
-                to,
-                measurement: render.measure()
-            })
+            json!(measure(
+                project,
+                path,
+                track.as_deref(),
+                ret.as_deref(),
+                from.unwrap_or(Ticks::ZERO),
+                *to,
+                *tail
+            )?)
         }
         Command::Render {
             file,
@@ -184,14 +180,17 @@ pub fn execute(
             {
                 bail!("the WAV path must not be the project file.");
             }
+            let rate = rate.parse()?;
+            let pool = render_pool(project, path, rate)?;
             let report = query_wav::render(
                 project,
+                &pool,
                 output,
                 Options {
                     from: from.unwrap_or(Ticks::ZERO),
                     to: *to,
                     tail: *tail,
-                    rate: rate.parse()?,
+                    rate,
                     bits: bits.clone(),
                 },
             )
@@ -210,7 +209,61 @@ pub fn audio_info(file: &Path) -> Result<Value> {
     Ok(json!(media::probe(file).map_err(CommandError::from)?))
 }
 
-fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
+fn measure(
+    project: &Project,
+    path: Option<&Path>,
+    track: Option<&str>,
+    ret: Option<&str>,
+    from: Ticks,
+    to: Option<Ticks>,
+    tail: Option<f64>,
+) -> Result<MeasureReport> {
+    let pool = render_pool(project, path, SAMPLE_RATE)?;
+    let render = if let Some(ret) = ret {
+        Render::return_with_audio(project, &pool, ret, from, to, tail, SAMPLE_RATE)?
+    } else {
+        Render::with_audio(project, &pool, track, from, to, tail, SAMPLE_RATE)?
+    };
+    let (from, to) = render.beat_range();
+    Ok(MeasureReport {
+        scope: track.or(ret).unwrap_or("mix").into(),
+        from,
+        to,
+        measurement: render.measure(),
+    })
+}
+
+fn render_pool(project: &Project, path: Option<&Path>, rate: u32) -> Result<AudioPool> {
+    let mut cache = media::AudioCache::default();
+    cache.set_project_path(path);
+    let pool = cache.sync(project, rate);
+    let missing = media::missing_audio(project, |file| pool.get(file).is_some());
+    if missing.is_empty() {
+        return Ok(pool);
+    }
+    let files = missing
+        .into_iter()
+        .map(|(file, ids)| {
+            format!(
+                "{file} ({})",
+                ids.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(CommandError::new(
+        "missing_audio",
+        format!("missing audio: {files}."),
+        "Put the files back or import them again; ff audio list shows every file.",
+    )
+    .into())
+}
+
+pub(crate) fn clip_list(
+    project: &Project,
+    track: Option<&str>,
+    missing: impl Fn(&str) -> bool,
+) -> Result<Value> {
     if let Some(id) = track {
         project.track(id)?;
     }
@@ -219,7 +272,8 @@ fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
         .iter()
         .filter(|item| track.is_none_or(|id| id == item.id()))
         .flat_map(|track| {
-            track.clips().iter().map(|clip| {
+            let missing = &missing;
+            track.clips().iter().map(move |clip| {
                 let mut row = json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
                     "length": clip.length().beats(), "loops": clip.loops(),
@@ -229,6 +283,7 @@ fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
                     row["file"] = json!(audio.file());
                     row["offset"] = json!(audio.offset());
                     row["gain_db"] = json!(audio.gain_db());
+                    row["missing"] = json!(missing(audio.file()));
                 }
                 row
             })

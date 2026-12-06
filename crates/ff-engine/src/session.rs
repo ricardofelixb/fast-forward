@@ -52,6 +52,9 @@ pub struct Status {
     /// Why no device is open, when running silently.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_reason: Option<String>,
+    /// Sorted project-relative paths that could not be loaded for playback.
+    #[serde(default)]
+    pub missing_audio: Vec<String>,
 }
 
 /// Starts the thread that owns the live project.
@@ -246,6 +249,7 @@ impl Session {
             }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
+            missing_audio: self.engine.missing_audio(),
         }
     }
 
@@ -559,17 +563,26 @@ impl SessionHandle {
             }
             if query::handles(command) {
                 let view = self.view();
-                return Reply {
-                    revision: view.status.revision,
-                    soloed: None,
-                    limiter: None,
-                    result: query::execute(
+                let result = if let Command::ClipList { track } = command {
+                    query::clip_list(&view.project, track.as_deref(), |file| {
+                        view.status
+                            .missing_audio
+                            .binary_search_by(|item| item.as_str().cmp(file))
+                            .is_ok()
+                    })
+                } else {
+                    query::execute(
                         &view.project,
                         view.status.project_path.as_deref(),
                         view.status.revision,
                         command,
                     )
-                    .map_err(RequestError::from),
+                };
+                return Reply {
+                    revision: view.status.revision,
+                    soloed: None,
+                    limiter: None,
+                    result: result.map_err(RequestError::from),
                 };
             }
         }

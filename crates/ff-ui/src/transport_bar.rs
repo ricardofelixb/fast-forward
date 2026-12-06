@@ -30,5 +30,10 @@ pub(crate) fn draw(ui: &mut Ui, status: &Status, palette: &Palette) {
         let click = if status.click { "on" } else { "off" };
         let armed = status.armed.as_deref().unwrap_or("–");
         ui.label(format!("click {click}  arm {armed}"));
+        let missing = status.missing_audio.len();
+        if missing > 0 {
+            let files = if missing == 1 { "file" } else { "files" };
+            ui.label(RichText::new(format!("missing audio: {missing} {files}")).color(palette.red));
+        }
     });
 }

@@ -1,7 +1,7 @@
 //! The live and offline paths play the same imported audio.
 #![forbid(unsafe_code)]
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Arc};
 
 use ff_core::{Command, CommandError, Document, Project};
 use ff_dsp::SAMPLE_RATE;
@@ -96,7 +96,7 @@ fn live_plays_and_seeks_a_repeated_flac_in_phase_with_the_render() {
     );
 
     let (mut engine, mut input) =
-        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Some(&path));
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
     input.transport(TransportCommand::Play);
     let live = play(&mut engine, expected.frames.len() + LOOKAHEAD);
     assert_same_audio(&live[LOOKAHEAD..], &expected.frames);
@@ -148,7 +148,7 @@ fn live_move_and_import_match_fresh_renders_from_the_playhead() {
     let path = dir.path().join("song.ffp");
     let mut doc = song(&path);
     let (mut engine, mut input) =
-        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Some(&path));
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
     input.transport(TransportCommand::Play);
     let mut cursor = 4 * BEAT + BEAT / 4;
     drop(play(&mut engine, cursor));

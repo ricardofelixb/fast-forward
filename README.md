@@ -276,7 +276,9 @@ A track holds either note clips or audio clips. Its kind is fixed when you add i
 `clip add`, `track patch`, and `track arm` refuse audio tracks. Save a new session before importing.
 Fast Forward copies imported files to `audio/` beside the project unless they're already inside the
 project folder, and stores their relative paths. Undo removes the clip but keeps the copied file.
-You can arrange imported clips, but audio clip playback is not yet available.
+Imported clips play in live sessions and are included in `ff render` and `ff measure`. They play at their
+original speed regardless of project tempo. `ff status` lists missing files, and renders and measurements fail
+until the files are restored or the clips are removed.
 
 A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
 unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song

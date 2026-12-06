@@ -260,6 +260,9 @@ fn status(status: &Status, json: bool) -> Result<()> {
     } else if let Some(reason) = &status.audio_reason {
         writeln!(out, "Audio: silent ({reason}).")?;
     }
+    for file in &status.missing_audio {
+        writeln!(out, "missing audio: {file}")?;
+    }
     Ok(())
 }
 

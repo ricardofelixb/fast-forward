@@ -97,6 +97,25 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Result<Self, CommandError> {
+        Self::return_with_audio(project, &AudioPool::default(), ret, from, to, tail, rate)
+    }
+
+    /// Renders the wet signal of one return, including sends from audio clips.
+    ///
+    /// # Errors
+    /// Returns an error if `ret` is not a project return ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn return_with_audio(
+        project: &Project,
+        pool: &AudioPool,
+        ret: &str,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
         Ok(Self::build(
             project,
             Scope::Return(project.return_bus(ret)?),
@@ -104,7 +123,7 @@ impl Render {
             to,
             tail,
             rate,
-            &AudioPool::default(),
+            pool,
         ))
     }
 

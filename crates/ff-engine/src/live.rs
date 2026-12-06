@@ -20,7 +20,7 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
-    media::AudioCache,
+    media::{self, AudioCache},
     midi::{MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
@@ -611,6 +611,13 @@ impl EngineInput {
 
     pub(crate) fn dropped_midi(&self) -> u64 {
         self.dropped.load(Relaxed)
+    }
+
+    pub(crate) fn missing_audio(&self) -> Vec<String> {
+        media::missing_audio(&self.project, |file| self.pool.get(file).is_some())
+            .into_keys()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Reads the position most recently published by the audio thread.

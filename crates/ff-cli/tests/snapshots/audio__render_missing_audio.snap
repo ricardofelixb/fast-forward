@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - render
+    - missing.wav
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: missing audio: loop.flac (c1).

@@ -2,7 +2,7 @@ use std::{fs::File, io::BufWriter, path::Path};
 
 use anyhow::{Result, bail, ensure};
 use ff_core::{Project, Ticks, write_atomic};
-use ff_dsp::Render;
+use ff_dsp::{AudioPool, Render};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +33,12 @@ pub struct WavReport {
     pub clipped_samples: usize,
 }
 
-pub(crate) fn render(project: &Project, path: &Path, opts: Options) -> Result<WavReport> {
+pub(crate) fn render(
+    project: &Project,
+    pool: &AudioPool,
+    path: &Path,
+    opts: Options,
+) -> Result<WavReport> {
     let (sample_format, bits_per_sample) = match opts.bits.as_str() {
         "16" => (SampleFormat::Int, 16),
         "24" => (SampleFormat::Int, 24),
@@ -46,7 +51,9 @@ pub(crate) fn render(project: &Project, path: &Path, opts: Options) -> Result<Wa
         bits_per_sample,
         sample_format,
     };
-    let mut render = Render::range(project, opts.from, opts.to, opts.tail, opts.rate);
+    let mut render = Render::with_audio(
+        project, pool, None, opts.from, opts.to, opts.tail, opts.rate,
+    )?;
     // RIFF stores its byte count in 32 bits. Reserve space for its headers.
     let max_frames = (u32::MAX as usize - 256) / (CHANNELS * usize::from(bits_per_sample / 8));
     ensure!(
