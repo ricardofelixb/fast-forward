@@ -10,13 +10,17 @@ mod roll;
 
 use std::time::Duration;
 
-use egui::{Color32, Key, Modifiers, Shape, StrokeKind, ViewportId, epaint::RectShape};
+use egui::{
+    Color32, Key, Modifiers, Shape, StrokeKind, ViewportId,
+    epaint::{RectShape, TextShape},
+};
 use egui_kittest::Harness;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
 
 type Window = Harness<'static, Option<App>>;
 const CYAN: Color32 = Color32::from_rgb(0x5f, 0xd7, 0xd7);
+const RED: Color32 = Color32::from_rgb(0xff, 0x5f, 0x57);
 
 fn enabled(ui: &mut Window, value: bool) {
     ui.state_mut()
@@ -50,6 +54,67 @@ fn cue(ui: &Window, color: Color32) -> Option<(usize, &RectShape)> {
 
 fn repaint(ui: &Window) -> Duration {
     ui.output().viewport_output[&ViewportId::ROOT].repaint_delay
+}
+
+fn rec(ui: &Window) -> Option<&TextShape> {
+    ui.output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.text() == "REC" => Some(text),
+            _ => None,
+        })
+}
+
+#[test]
+fn rec_pulses_in_place_only_while_recording_with_motion_enabled() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    let palette = Palette::default();
+    let ink = |ui: &Window| {
+        rec(ui).expect("recording label").galley.job.sections[0]
+            .format
+            .color
+    };
+    execute(&handle, "record", &[]);
+    at(&mut ui, 0.5);
+    assert_eq!(ink(&ui), RED);
+    at(&mut ui, 1.125);
+    assert_eq!(ink(&ui), RED, "motion is off in a bare App");
+    execute(&handle, "stop", &[]);
+    at(&mut ui, 1.25);
+
+    enabled(&mut ui, true);
+    execute(&handle, "record", &[]);
+    at(&mut ui, 2.0);
+    let slot = rec(&ui).unwrap().pos;
+    for (time, share) in [
+        (2.0, 1.0),
+        (2.25, 1.0),
+        (2.4, 0.8125),
+        (2.5, 0.75),
+        (2.75, 0.75),
+        (2.9, 0.9375),
+        (3.0, 1.0),
+        (3.5, 0.75),
+    ] {
+        at(&mut ui, time);
+        assert_eq!(ink(&ui), palette.mix(RED, share), "at {time}");
+        assert_eq!(rec(&ui).unwrap().pos, slot);
+    }
+    enabled(&mut ui, false);
+    at(&mut ui, 3.625);
+    assert_eq!(ink(&ui), RED);
+    enabled(&mut ui, true);
+    at(&mut ui, 3.75);
+    assert_eq!(ink(&ui), RED, "enabling motion starts at full red");
+
+    execute(&handle, "stop", &[]);
+    at(&mut ui, 4.0);
+    at(&mut ui, 4.125);
+    at(&mut ui, 4.25);
+    assert!(rec(&ui).is_none());
+    assert_eq!(repaint(&ui), Duration::MAX);
 }
 
 #[test]
