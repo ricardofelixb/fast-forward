@@ -136,6 +136,7 @@ fn malformed_lanes_name_the_track_and_target() {
     for (path, replacement) in [
         ("/points", json!([])),
         ("/points/0/beat", json!(-1.0)),
+        ("/points/0/beat", json!(-0.0001)),
         ("/points/0/beat", json!(33.0)),
         ("/points/1/beat", json!(0.0001)),
         ("/points/0/value", json!(6.1)),
