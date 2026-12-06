@@ -6,7 +6,7 @@ use std::{
 };
 
 use ff_core::{Command, CommandError, Document, Project, Ticks};
-use ff_engine::media::{decode, prepare_for_project, probe, resample};
+use ff_engine::media::{decode, peaks, prepare_for_project, probe, resample};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use tempfile::tempdir;
 
@@ -143,6 +143,17 @@ fn import_checks_for_a_saved_project_and_decodable_samples_before_copying() {
         "unreadable_audio"
     );
     assert!(!project.path().join("audio").exists());
+}
+
+#[test]
+fn stereo_waveform_keeps_the_final_partial_bucket() {
+    let pcm = decode(&fixture("tone-stereo.flac")).unwrap();
+    let waveform = peaks(&pcm);
+    assert_eq!(waveform.per, 256);
+    assert_eq!(waveform.rate, pcm.rate);
+    assert_eq!(waveform.min_max.len(), pcm.frames.len().div_ceil(256));
+    let maximum = waveform.min_max.iter().map(|pair| pair[1]).max().unwrap();
+    assert!((62..=65).contains(&maximum), "peak was {maximum}");
 }
 
 #[test]
