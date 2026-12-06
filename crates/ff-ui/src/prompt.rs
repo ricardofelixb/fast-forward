@@ -77,19 +77,6 @@ impl Prompt {
                 .id(id)
                 .desired_width(width),
         );
-        ui.ctx().output(|output| {
-            if let Some(text) = output
-                .commands
-                .iter()
-                .rev()
-                .find_map(|command| match command {
-                    OutputCommand::CopyText(text) => Some(text),
-                    _ => None,
-                })
-            {
-                self.clipboard = text.replace("\r\n", "\n");
-            }
-        });
         let command = self.line.trim();
         if !enter || command.is_empty() {
             return None;
@@ -99,6 +86,15 @@ impl Prompt {
         }
         self.position = None;
         Some(command)
+    }
+
+    pub(crate) fn capture_copy(&mut self, commands: &[OutputCommand]) {
+        if let Some(text) = commands.iter().rev().find_map(|command| match command {
+            OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        }) {
+            self.clipboard = text.replace("\r\n", "\n");
+        }
     }
 
     fn clipboard_input(&self, ctx: &Context) {
@@ -114,11 +110,8 @@ impl Prompt {
                 } = *event
                 {
                     *event = match key {
-                        Key::Copy => Event::Copy,
                         Key::Cut => Event::Cut,
-                        Key::C if modifiers.command_only() => Event::Copy,
                         Key::X if modifiers.command_only() => Event::Cut,
-                        Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
                         Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
                         _ => continue,
                     };

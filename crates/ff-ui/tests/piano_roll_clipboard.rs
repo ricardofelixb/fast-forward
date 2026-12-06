@@ -4,7 +4,7 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Role, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, RawInput, Role, vec2};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -68,6 +68,7 @@ fn raw_key(key: Key, modifiers: Modifiers) -> Event {
 }
 
 fn native_input(ui: &mut Harness<'_, Option<App>>, events: Vec<Event>) {
+    let ctx = ui.ctx.clone();
     let mut input = RawInput {
         events,
         ..Default::default()
@@ -76,7 +77,7 @@ fn native_input(ui: &mut Harness<'_, Option<App>>, events: Vec<Event>) {
         .state_mut()
         .as_mut()
         .expect("the first frame built the app");
-    eframe::App::raw_input_hook(app, &Context::default(), &mut input);
+    eframe::App::raw_input_hook(app, &ctx, &mut input);
     ui.input_mut().events = input.events;
     ui.step();
     let mut output = ui.output().clone();
@@ -84,7 +85,7 @@ fn native_input(ui: &mut Harness<'_, Option<App>>, events: Vec<Event>) {
         .state_mut()
         .as_mut()
         .expect("the first frame built the app");
-    eframe::App::output_hook(app, &Context::default(), &mut output);
+    eframe::App::output_hook(app, &ctx, &mut output);
 }
 
 fn selected_phrase(handle: &SessionHandle) -> Harness<'static, Option<App>> {

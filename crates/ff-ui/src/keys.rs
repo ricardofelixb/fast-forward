@@ -744,6 +744,28 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
     .is_some()
 }
 
+pub(crate) fn forward_text_copy(ctx: &Context) {
+    ctx.input_mut(|input| {
+        for event in &mut input.events {
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            if key == Key::Copy
+                || (key == Key::C && modifiers.command_only())
+                || (cfg!(windows) && key == Key::Insert && modifiers.ctrl)
+            {
+                *event = Event::Copy;
+            }
+        }
+    });
+}
+
 pub(crate) fn paste_key(event: &Event) -> bool {
     let Event::Key {
         key,
