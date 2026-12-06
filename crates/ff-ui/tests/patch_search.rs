@@ -4,7 +4,7 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Modifiers, Role};
+use egui::{Event, Key, Modifiers, PointerButton, Role};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -62,4 +62,124 @@ fn typing_keeps_shortcuts_in_the_field_until_enter_moves_to_results() {
     assert!(ui.query_by_label_contains("Instrument  t1").is_none());
     assert_eq!(handle.snapshot().tracks()[0].patch(), "bjk-pad");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+}
+
+fn search_field<'h>(ui: &'h Harness<'_>, value: &'h str) -> egui_kittest::Node<'h> {
+    ui.get(By::new().role(Role::TextInput).value(value))
+}
+
+fn focus_search(ui: &mut Harness<'_>) {
+    ui.key_press_modifiers(Modifiers::CTRL, Key::F);
+    ui.step();
+}
+
+fn paste(ui: &mut Harness<'_>, text: &str) {
+    ui.event(Event::Paste(text.into()));
+    ui.step();
+}
+
+#[test]
+fn search_intersects_words_in_the_current_category_and_keeps_a_matching_id() {
+    let handle = session();
+    for name in ["glow-pad", "glow-lead", "dust-pad", "glow-pad-2"] {
+        execute(&handle, "patch new", &[name]);
+    }
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    assert!(!search_field(&ui, "").is_focused());
+    ui.get_by_label("Project").click();
+    ui.run();
+    press(&mut ui, Key::End);
+    ui.get_by_label_contains(">   glow-pad-2");
+    let preview = "Playing glow-pad-2 at C4.";
+    ui.get_by_label(preview);
+
+    focus_search(&mut ui);
+    assert!(search_field(&ui, "").is_focused());
+    paste(&mut ui, "  \t ");
+    ui.get_by_label_contains(">   glow-pad-2");
+    ui.get_by_label_contains("    glow-lead");
+    ui.get_by_label_contains("    dust-pad");
+    paste(&mut ui, "gLoW PaD");
+    assert!(search_field(&ui, "  \t gLoW PaD").is_focused());
+    ui.get_by_label_contains(">   glow-pad-2");
+    ui.get_by_label_contains("    glow-pad ");
+    assert!(ui.query_by_label_contains("glow-lead").is_none());
+    assert!(ui.query_by_label_contains("dust-pad").is_none());
+    assert!(ui.query_by_label_contains("warm-pad").is_none());
+
+    press(&mut ui, Key::ArrowDown);
+    assert!(!search_field(&ui, "  \t gLoW PaD").is_focused());
+    ui.get_by_label_contains(">   glow-pad-2");
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+    press(&mut ui, Key::Escape);
+    assert!(!search_field(&ui, "").is_focused());
+    let mut y = f32::NEG_INFINITY;
+    for label in [
+        "    glow-pad ",
+        "    glow-lead ",
+        "    dust-pad ",
+        ">   glow-pad-2",
+    ] {
+        let next = ui.get_by_label_contains(label).rect().top();
+        assert!(next > y, "{label} is out of scoped order");
+        y = next;
+    }
+    ui.get_by_label(preview);
+    press(&mut ui, Key::Escape);
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+    assert_eq!(handle.status().revision, before.revision);
+}
+
+#[test]
+fn a_filtered_out_row_cannot_be_previewed_or_chosen_and_escape_recovers() {
+    let handle = session();
+    for name in ["first", "second", "former"] {
+        execute(&handle, "patch new", &[name]);
+    }
+    execute(&handle, "track patch", &["t1", "former"]);
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Project").click();
+    ui.run();
+    let previous_row = ui.get_by_label_contains("> * former").rect().center();
+    focus_search(&mut ui);
+    paste(&mut ui, "s");
+    ui.get_by_label_contains(">   first ");
+    ui.get_by_label_contains("    second");
+    assert!(ui.query_by_label_contains("* former").is_none());
+    paste(&mut ui, "x");
+    ui.get_by_label("No matching sounds");
+    press(&mut ui, Key::Enter);
+    assert!(!search_field(&ui, "sx").is_focused());
+    for key in [Key::Enter, Key::Space] {
+        press(&mut ui, key);
+        ui.get_by_label("No matching sounds");
+    }
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos: previous_row,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    ui.run();
+    ui.get_by_label("No matching sounds");
+    assert!(ui.query_by_label_contains("Playing ").is_none());
+    assert!(!handle.status().transport.playing);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "former");
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+
+    focus_search(&mut ui);
+    press(&mut ui, Key::Escape);
+    assert!(!search_field(&ui, "").is_focused());
+    ui.get_by_label_contains(">   first ");
+    ui.get_by_label_contains("  * former");
+    focus_search(&mut ui);
+    press(&mut ui, Key::Escape);
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
 }
