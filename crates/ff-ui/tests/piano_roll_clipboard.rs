@@ -318,6 +318,15 @@ fn the_open_prompt_receives_text_paste_instead_of_pasting_notes() {
 
 #[test]
 fn copy_from_settings_pastes_into_the_prompt_even_when_the_roll_is_open() {
+    settings_text_pastes_into_the_prompt(Key::C);
+}
+
+#[test]
+fn cut_from_settings_pastes_into_the_prompt_even_when_the_roll_is_open() {
+    settings_text_pastes_into_the_prompt(Key::X);
+}
+
+fn settings_text_pastes_into_the_prompt(shortcut: Key) {
     let handle = roll::session();
     phrase(&handle);
     let mut ui = selected_phrase(&handle);
@@ -338,7 +347,7 @@ fn copy_from_settings_pastes_into_the_prompt_even_when_the_roll_is_open() {
     );
     native_input(&mut ui, vec![Event::PointerMoved(end)]);
     native_input(&mut ui, vec![button(end, false)]);
-    native_input(&mut ui, vec![raw_key(Key::C, Modifiers::COMMAND)]);
+    native_input(&mut ui, vec![raw_key(shortcut, Modifiers::COMMAND)]);
     native_input(&mut ui, vec![raw_key(Key::Escape, Modifiers::NONE)]);
     native_input(&mut ui, vec![raw_key(Key::Colon, Modifiers::NONE)]);
     native_input(
