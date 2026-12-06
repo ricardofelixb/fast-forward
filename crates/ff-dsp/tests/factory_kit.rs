@@ -178,7 +178,7 @@ fn assert_held_bounds(audio: &[f32], pad: &str) {
 }
 
 #[test]
-fn factory_rack_catalog_contains_exactly_the_eight_kits_and_their_used_hits() {
+fn kit_catalog_contains_exactly_the_eight_kits_and_their_used_hits() {
     let project = Project::new("Reachability");
     let mut names = BTreeSet::new();
     let mut used = BTreeSet::new();
@@ -312,7 +312,7 @@ fn hit_features(samples: &[f32]) -> HitFeatures {
 }
 
 #[test]
-fn factory_previews_leave_headroom_and_signature_hits_contrast() {
+fn kit_catalog_factory_previews_leave_headroom_and_signature_hits_contrast() {
     let mut data = serde_json::to_value(Project::new("Audition")).unwrap();
     data["master"]["limiter"] = json!(false);
     let project = serde_json::from_value(data).unwrap();
