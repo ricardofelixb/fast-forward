@@ -71,7 +71,7 @@ fn quantize_saves_note_starts_and_reports_edits_and_errors() {
         &["note", "quantize", "n1", "n9", "--grid", "1", "--json"],
     );
     assert_eq!(error.status.code(), Some(1));
-    assert!(error.stdout.is_empty());
+    assert_eq!(error.stdout, b"");
     assert_eq!(
         serde_json::from_slice::<Value>(&error.stderr).unwrap(),
         json!({"error": {
