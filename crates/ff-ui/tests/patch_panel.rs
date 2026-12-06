@@ -294,6 +294,26 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
 }
 
 #[test]
+fn audio_track_graphs_do_not_offer_to_edit_a_factory_patch() {
+    let handle = session();
+    execute(&handle, "track add", &["Audio", "--audio"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::I);
+    ui.run();
+    ui.get_by_label("init (factory)");
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let sine = ui.get_by_label("sine").rect().center();
+    pointer_button(&mut ui, sine, true);
+    pointer_button(&mut ui, sine, false);
+    ui.run();
+    assert!(ui.query_by_label_contains("copies it").is_none());
+    assert_eq!(handle.snapshot(), before);
+    assert_eq!(handle.status().undo_depth, depth);
+}
+
+#[test]
 fn factory_filter_drag_can_be_cancelled_or_copied_in_one_step() {
     let handle = session();
     execute(&handle, "track add", &[]);
