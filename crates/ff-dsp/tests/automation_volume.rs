@@ -1,7 +1,7 @@
 //! Offline strip automation in song time, across repeated clips and render ranges.
 #![forbid(unsafe_code)]
 
-use ff_core::{Command, Document, Project, Ticks};
+use ff_core::{AutomationScale, Command, Document, Project, Ticks};
 use ff_dsp::{Render, SAMPLE_RATE, render};
 
 const FRAMES_PER_BEAT: usize = SAMPLE_RATE as usize / 2;
@@ -71,7 +71,7 @@ fn the_fade_tracks_project_frames_and_holds_through_release() {
             release_samples += 1;
             1000.0
         } else {
-            10.0_f64.powf(-lane.value_at(beat) / 20.0)
+            10.0_f64.powf(-lane.value_at(beat, AutomationScale::Linear) / 20.0)
         };
         let actual = f64::from(flat) / f64::from(faded);
         assert!(

@@ -4,9 +4,9 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
-    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog,
-    registry,
+    AutomationScale, CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command,
+    CommandError, FileError, Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind,
+    VOLUME, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -102,7 +102,7 @@ fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) ->
                     "base": volume.then(|| track.volume_db()), "points": lane.points(),
                 });
                 if let Some(beat) = at {
-                    data["value"] = json!(lane.value_at(beat.beats()));
+                    data["value"] = json!(lane.value_at(beat.beats(), AutomationScale::Linear));
                 }
                 data
             })

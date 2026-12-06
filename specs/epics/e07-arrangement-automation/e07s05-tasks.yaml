@@ -9,7 +9,7 @@ tasks:
     description: Add the one target-resolution function, exponential interpolation, cutoff ranges in set and move, and the resolved-lane file check. Leave every patch command unchanged.
     verify: cargo test -p ff-core --locked --test automation_targets --test patches --test file
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: Add the automation targets query and the unresolved status in automation list, with JSON and text output, accepted help snapshots and the AGENTS.md lines.
     verify: cargo test -p ff-cli --locked --test automation_targets --test commands --test cli

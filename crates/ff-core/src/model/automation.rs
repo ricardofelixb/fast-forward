@@ -3,8 +3,123 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::value::RawValue;
 
-use super::{FileError, Track};
-use crate::{CommandError, Ticks, registry::VOLUME};
+use super::{FileError, Project, Track, TrackKind};
+use crate::{
+    BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks, registry::VOLUME,
+};
+
+/// Interpolation between automation breakpoints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationScale {
+    /// Equal differences over equal times.
+    Linear,
+    /// Equal ratios over equal times.
+    Exponential,
+}
+
+/// A control resolved against the track's current sound and mixer settings.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct AutomationTarget {
+    /// Display unit.
+    pub unit: &'static str,
+    /// Inclusive lower bound.
+    pub min: f64,
+    /// Inclusive upper bound.
+    pub max: f64,
+    /// Interpolation between points.
+    pub scale: AutomationScale,
+    /// Effective control value without automation.
+    pub base: f64,
+}
+
+impl AutomationTarget {
+    fn contains(self, value: f64) -> bool {
+        (self.min..=self.max).contains(&value)
+    }
+
+    fn range_description(self) -> String {
+        format!("takes {} to {} {}", self.min, self.max, self.unit)
+    }
+
+    pub(super) fn check_value(self, target: &str, value: f64) -> Result<(), CommandError> {
+        if self.contains(value) {
+            Ok(())
+        } else {
+            Err(CommandError::new(
+                "invalid_value",
+                format!("{target} automation {}", self.range_description()),
+                "Pass a value in that range.",
+            ))
+        }
+    }
+}
+
+impl Project {
+    /// Resolves a target against a track's current patch or mixer settings.
+    pub fn resolve_automation_target(
+        &self,
+        track: &Track,
+        target: &str,
+    ) -> Option<AutomationTarget> {
+        if target == "volume" {
+            return Some(AutomationTarget {
+                unit: "dB",
+                min: *VOLUME.start(),
+                max: *VOLUME.end(),
+                scale: AutomationScale::Linear,
+                base: track.volume_db(),
+            });
+        }
+        let id = target.strip_suffix(".cutoff")?;
+        let block = self
+            .automation_patch(track)?
+            .blocks()
+            .iter()
+            .find(|block| block.id() == id && block.kind() == BlockKind::Filter)?;
+        let param = block
+            .kind()
+            .spec()
+            .params
+            .iter()
+            .find(|param| param.name == "cutoff")?;
+        let BlockParamType::Float { min, max, .. } = param.ty else {
+            return None;
+        };
+        Some(AutomationTarget {
+            unit: param.unit,
+            min,
+            max,
+            scale: AutomationScale::Exponential,
+            base: block.value("cutoff")?.as_f64()?,
+        })
+    }
+
+    fn automation_patch(&self, track: &Track) -> Option<&Patch> {
+        if track.kind() != TrackKind::Notes {
+            return None;
+        }
+        match self.find_sound(track.patch())?.payload {
+            CatalogPayload::Patch(patch) => Some(patch),
+            CatalogPayload::Kit(_) => None,
+        }
+    }
+
+    pub(super) fn require_automation_target(
+        &self,
+        track: &str,
+        target: &str,
+    ) -> Result<AutomationTarget, CommandError> {
+        self.resolve_automation_target(self.track(track)?, target)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "unknown_target",
+                    format!("unknown automation target {target:?} on {track}"),
+                    format!("Use ff automation targets {track} to see available controls."),
+                )
+            })
+    }
+}
 
 /// The value of a track control over song time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,16 +180,23 @@ impl Lane {
     ///
     /// # Panics
     /// A lane deserialized outside project loading can be invalid and have no points.
-    pub fn value_at(&self, beat: f64) -> f64 {
+    pub fn value_at(&self, beat: f64, scale: AutomationScale) -> f64 {
         let next = self
             .points
             .partition_point(|point| point.beat.beats() <= beat);
         let left = self.points[next.saturating_sub(1)];
         match self.points.get(next) {
-            Some(right) if next > 0 => {
+            Some(right) if next > 0 && beat > left.beat.beats() => {
                 let start = left.beat.beats();
                 let fraction = (beat - start) / (right.beat.beats() - start);
-                (1.0 - fraction) * left.value + fraction * right.value
+                match scale {
+                    AutomationScale::Linear => {
+                        (1.0 - fraction) * left.value + fraction * right.value
+                    }
+                    AutomationScale::Exponential => {
+                        left.value * (right.value / left.value).powf(fraction)
+                    }
+                }
             }
             _ => left.value,
         }
@@ -156,6 +278,7 @@ impl Track {
         beat: Ticks,
         to: Option<Ticks>,
         value: Option<f64>,
+        resolved: AutomationTarget,
     ) -> Result<&Lane, CommandError> {
         let index = self
             .find_lane(target)
@@ -166,6 +289,7 @@ impl Track {
             .binary_search_by_key(&beat, Point::beat)
             .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
         let value = value.unwrap_or(points[source].value);
+        resolved.check_value(target, value)?;
         if let Some(to) = to.filter(|&to| to != beat) {
             let Err(destination) = points.binary_search_by_key(&to, Point::beat) else {
                 return Err(CommandError::new(
@@ -222,13 +346,20 @@ impl Track {
             Some(&self.automation[index])
         }
     }
+}
 
-    pub(super) fn validate_automation(&self) -> Result<(), FileError> {
+impl Project {
+    pub(super) fn validate_automation(&self, track: &Track) -> Result<(), FileError> {
         let mut targets = BTreeSet::new();
-        for lane in &self.automation {
-            let invalid = |reason| {
-                FileError::Automation(format!("{} {} automation {reason}", self.id, lane.target))
+        for lane in track.automation() {
+            let invalid = |reason: &str| {
+                FileError::Automation(format!(
+                    "{} {} automation {reason}",
+                    track.id(),
+                    lane.target
+                ))
             };
+            let resolved = self.resolve_automation_target(track, lane.target());
             if !targets.insert(&lane.target) {
                 return Err(invalid("has duplicate lanes"));
             }
@@ -247,8 +378,8 @@ impl Track {
                 if !point.value.is_finite() {
                     return Err(invalid("has a nonfinite value"));
                 }
-                if lane.target == "volume" && !VOLUME.contains(&point.value) {
-                    return Err(invalid("takes -60 to 6 dB"));
+                if let Some(target) = resolved.filter(|target| !target.contains(point.value)) {
+                    return Err(invalid(&target.range_description()));
                 }
             }
         }

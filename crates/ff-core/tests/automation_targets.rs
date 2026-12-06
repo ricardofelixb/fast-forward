@@ -1,6 +1,6 @@
 //! Patch cutoff lanes belong to tracks, not to their shared patch.
 
-use ff_core::{Command, CommandError, Document, Project};
+use ff_core::{AutomationScale, Command, CommandError, Document, Project};
 
 fn command(line: &str) -> Result<Command, CommandError> {
     let words: Vec<_> = line.split_whitespace().collect();
@@ -32,7 +32,17 @@ fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
     );
     let track = project.track("t1").unwrap();
     assert_eq!(track.patch(), "warm-pad");
-    assert_eq!(track.automation()[0].points().len(), 2);
+    let lane = &track.automation()[0];
+    let scale = project
+        .resolve_automation_target(track, lane.target())
+        .unwrap()
+        .scale;
+    assert_eq!(scale, AutomationScale::Exponential);
+    let midpoint = (200.0_f64 * 8000.0).sqrt();
+    assert!((lane.value_at(16.0, scale) / midpoint - 1.0).abs() < 1e-9);
+    for (beat, expected) in [(-1.0, 200.0), (0.0, 200.0), (32.0, 8000.0), (33.0, 8000.0)] {
+        assert_eq!(lane.value_at(beat, scale), expected);
+    }
 }
 
 #[test]
@@ -134,14 +144,25 @@ fn shared_patch_edits_leave_each_tracks_cutoff_lane_intact() {
         before.tracks()[0].automation(),
         before.tracks()[1].automation()
     );
-    for line in [
-        "block remove shared filter1",
-        "block add shared osc --id filter1",
-        "block remove shared filter1",
-        "block add shared filter --id filter1",
+    for (line, resolved) in [
+        ("block remove shared filter1", false),
+        ("block add shared osc --id filter1", false),
+        ("block remove shared filter1", false),
+        ("block add shared filter --id filter1", true),
     ] {
         edit(&mut doc, line);
         for (track, original) in doc.project().tracks().iter().zip(before.tracks()) {
+            assert!(
+                before
+                    .resolve_automation_target(original, "filter1.cutoff")
+                    .is_some()
+            );
+            assert_eq!(
+                doc.project()
+                    .resolve_automation_target(track, "filter1.cutoff")
+                    .is_some(),
+                resolved
+            );
             assert_eq!(track.automation(), original.automation());
         }
     }

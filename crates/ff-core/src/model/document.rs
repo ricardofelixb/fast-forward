@@ -352,6 +352,8 @@ impl Project {
                 beat,
                 value,
             } => {
+                self.require_automation_target(&track, &target)?
+                    .check_value(&target, value)?;
                 let lane = self.track_mut(&track)?.set_point(target, beat, value);
                 automation_outcome(track, Some(lane))
             }
@@ -379,9 +381,10 @@ impl Project {
                 to,
                 value,
             } => {
+                let resolved = self.require_automation_target(&track, &target)?;
                 let lane = self
                     .track_mut(&track)?
-                    .move_point(&target, beat, to, value)?;
+                    .move_point(&target, beat, to, value, resolved)?;
                 automation_outcome(track, Some(lane))
             }
             Command::AutomationEnable { track, target, on } => {

@@ -152,6 +152,9 @@ impl Project {
             return Err(FileError::Data("next ID counters must be positive"));
         }
         self.validate_sounds()?;
+        for track in &self.tracks {
+            self.validate_automation(track)?;
+        }
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
@@ -163,7 +166,6 @@ impl Project {
             if !PAN.contains(&track.pan) {
                 return Err(FileError::Data("track pan must be from -1 to 1"));
             }
-            track.validate_automation()?;
             track.clips.sort_unstable_by_key(Clip::start);
             let mut end = Ticks::ZERO;
             for clip in &mut track.clips {
