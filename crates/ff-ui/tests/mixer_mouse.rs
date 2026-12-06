@@ -154,7 +154,7 @@ fn resets_controls_and_wheel_steps_once_per_notch() {
 
     let send = control(&ui, "r1 6.0", 0);
     click(&mut ui, send, 2);
-    assert!(handle.snapshot().tracks()[0].sends().is_empty());
+    assert_eq!(handle.snapshot().tracks()[0].sends(), []);
     let fader = control(&ui, "-9.5 dB", 0);
     click(&mut ui, fader, 2);
     assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);

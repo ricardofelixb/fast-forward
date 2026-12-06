@@ -187,18 +187,7 @@ impl StripPaint<'_> {
                 });
                 ui.horizontal(|ui| {
                     ui.set_opacity(opacity);
-                    match strip {
-                        Strip::Track(track) => {
-                            self.flag(ui, strip, "M", track.muted(), MixerKey::Mute);
-                            self.flag(ui, strip, "S", track.soloed(), MixerKey::Solo);
-                        }
-                        Strip::Return(ret) => {
-                            self.flag(ui, strip, "M", ret.muted(), MixerKey::Mute)
-                        }
-                        Strip::Master(master) => {
-                            self.flag(ui, strip, "LIM", master.limiter, MixerKey::Limiter)
-                        }
-                    }
+                    self.flags(ui, strip);
                 });
                 let mut row = if selected_row == 1 {
                     pan.unwrap_or(volume)
@@ -248,6 +237,17 @@ impl StripPaint<'_> {
             );
             outline(ui, row, self.palette);
             ui.scroll_to_rect(row, None);
+        }
+    }
+
+    fn flags(&mut self, ui: &mut Ui, strip: Strip<'_>) {
+        match strip {
+            Strip::Track(track) => {
+                self.flag(ui, strip, "M", track.muted(), MixerKey::Mute);
+                self.flag(ui, strip, "S", track.soloed(), MixerKey::Solo);
+            }
+            Strip::Return(ret) => self.flag(ui, strip, "M", ret.muted(), MixerKey::Mute),
+            Strip::Master(master) => self.flag(ui, strip, "LIM", master.limiter, MixerKey::Limiter),
         }
     }
 

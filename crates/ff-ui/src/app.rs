@@ -565,30 +565,7 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if ctx.input(|input| input.key_pressed(Key::Escape)) && self.timeline.cancel_drag() {
-            return;
-        }
-        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
-            self.overlay_input(ctx, status);
-            return;
-        }
-        if self.patch_panel.pending.is_some() {
-            self.answer_factory_edit(ctx);
-            return;
-        }
-        if self.patch_picker.is_some() {
-            while let Some(decision) = self
-                .patch_picker
-                .as_mut()
-                .and_then(|picker| picker.input(ctx, project))
-            {
-                self.picker_decision(decision);
-            }
-            return;
-        }
-        if ctx.input(|input| input.key_pressed(Key::Escape))
-            && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
-        {
+        if self.modal_or_drag_input(ctx, project, status) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -687,6 +664,32 @@ impl App {
             }
             Some(Action::Escape) | None => {}
         }
+    }
+
+    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {
+        let escape = ctx.input(|input| input.key_pressed(Key::Escape));
+        if escape && self.timeline.cancel_drag() {
+            return true;
+        }
+        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
+            self.overlay_input(ctx, status);
+            return true;
+        }
+        if self.patch_panel.pending.is_some() {
+            self.answer_factory_edit(ctx);
+            return true;
+        }
+        if self.patch_picker.is_some() {
+            while let Some(decision) = self
+                .patch_picker
+                .as_mut()
+                .and_then(|picker| picker.input(ctx, project))
+            {
+                self.picker_decision(decision);
+            }
+            return true;
+        }
+        escape && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
     }
 
     fn toggle_mixer(&mut self, armed: Option<&str>) {

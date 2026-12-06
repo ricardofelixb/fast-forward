@@ -180,20 +180,7 @@ impl Session {
                             let path = session.project_path.clone();
                             let opening =
                                 matches!(&request, Request::Command(Command::Open { .. }));
-                            let transport = matches!(
-                                &request,
-                                Request::Command(
-                                    Command::Play
-                                        | Command::Stop
-                                        | Command::Seek { .. }
-                                        | Command::TrackArm { .. }
-                                        | Command::Record
-                                        | Command::ClickOn
-                                        | Command::ClickOff
-                                        | Command::MidiConnect { .. }
-                                        | Command::MidiRescan
-                                )
-                            );
+                            let transport = changes_live_status(&request);
                             let reply = session.execute_reply(request);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
@@ -525,6 +512,23 @@ impl Session {
         }
         Ok(())
     }
+}
+
+fn changes_live_status(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Command(
+            Command::Play
+                | Command::Stop
+                | Command::Seek { .. }
+                | Command::TrackArm { .. }
+                | Command::Record
+                | Command::ClickOn
+                | Command::ClickOff
+                | Command::MidiConnect { .. }
+                | Command::MidiRescan
+        )
+    )
 }
 
 fn audio_timeout() -> RequestError {
