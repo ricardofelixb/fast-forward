@@ -229,6 +229,47 @@ fn batch_checks_the_target_added_on_an_earlier_line_before_copying() {
 }
 
 #[test]
+fn overlapping_imports_do_not_copy_in_single_commands_or_batches() {
+    let root = tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    for (name, destination) in [
+        ("tone-mono.wav", project.as_path()),
+        ("tone-stereo.ogg", root.path()),
+        ("tone-stereo.flac", root.path()),
+    ] {
+        fs::copy(Path::new(FIXTURES).join(name), destination.join(name)).unwrap();
+    }
+    ok(ff(&project, &["project", "new", "song.ffp"]));
+    let import = |file| ff(&project, &["-p", "song.ffp", "audio", "import", file]);
+    let mut initial = import("tone-mono.wav");
+    initial.args(["--start", "0.5"]);
+    ok(initial);
+    let song = project.join("song.ffp");
+    let before = fs::read(&song).unwrap();
+    let single = import("../tone-stereo.ogg")
+        .args(["--track", "t1", "--json"])
+        .output()
+        .unwrap();
+    let staged = batch(
+        &project,
+        r#"{"cmd":"clip move","args":{"clip":"c1","start":4}}
+{"cmd":"audio import","args":{"track":"t1","file":"../tone-stereo.flac","start":3.5}}
+"#,
+    );
+    for (output, message_prefix) in [(single, "clip c2"), (staged, "line 2 (audio import):")] {
+        assert_eq!(output.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "clip_overlap");
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with(message_prefix), "{message}");
+    }
+    assert_eq!(fs::read(song).unwrap(), before);
+    let copies = ["audio/tone-stereo.ogg", "audio/tone-stereo.flac"];
+    assert_eq!(copies.map(|file| project.join(file).exists()), [false; 2]);
+}
+
+#[test]
 fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
     let root = tempdir().unwrap();
     let project = root.path().join("project");
