@@ -103,6 +103,7 @@ fn automation_round_trips_and_is_required() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let mut input = project_with_lanes();
+    input["tracks"][0]["automation"][1]["enabled"] = json!(false);
     fs::write(&path, input.to_string()).unwrap();
     let project = Project::load(&path).unwrap();
     project.save(&path).unwrap();
@@ -134,6 +135,7 @@ fn malformed_lanes_name_the_track_and_target() {
     duplicate["tracks"][0]["automation"][1]["target"] = json!("volume");
     let mut invalid = vec![duplicate.to_string()];
     for (path, replacement) in [
+        ("/enabled", json!(false)),
         ("/points", json!([])),
         ("/points/0/beat", json!(-1.0)),
         ("/points/0/beat", json!(-0.0001)),
