@@ -9,7 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_engine::{SessionHandle, input::InputFailure};
+use ff_dsp::{HumNoteStream, HumSpan};
+use ff_engine::{
+    SessionHandle,
+    input::{InputFailure, InputFormat},
+};
 use serde_json::Value;
 
 use fake::{FakeInput, command, select};
@@ -41,6 +45,78 @@ fn sing(fake: &FakeInput, stream: usize, channel: usize, rate: usize) {
         fake.samples(stream, |input| input.f32(&pcm));
         thread::sleep(Duration::from_millis(8));
     }
+}
+
+#[test]
+fn fake_capture_records_the_same_sung_edges_as_direct_dsp() {
+    let rate = 44_100;
+    let hop = rate as usize / 100;
+    let pcm: Vec<_> = (0..55 * hop)
+        .map(|frame| {
+            let ms = frame as f32 * 1_000.0 / rate as f32;
+            let (hz, gain) = if ms < 360.0 {
+                let gain = if (160.0..200.0).contains(&ms) {
+                    0.13 * (1.0 - 0.68 * (ms - 160.0) / 40.0)
+                } else if (200.0..228.0).contains(&ms) {
+                    0.36
+                } else {
+                    0.13
+                };
+                (185.0, gain)
+            } else {
+                (132.0, 0.18)
+            };
+            let phase = std::f32::consts::TAU * hz * ms / 1_000.0;
+            gain * (phase.sin() + 0.4 * (2.0 * phase).sin())
+        })
+        .chain(std::iter::repeat_n(0.0, 20 * hop))
+        .collect();
+    let mut dsp = HumNoteStream::default();
+    let mut edges = Vec::new();
+    for (block, samples) in pcm.chunks(64).enumerate() {
+        dsp.push(
+            HumSpan {
+                generation: 1,
+                first_frame: (block * 64) as u64,
+                rate,
+                discontinuity: false,
+                samples,
+            },
+            |edge| edges.push((edge.pitch, edge.velocity)),
+        );
+    }
+    assert_eq!(
+        edges,
+        [(54, 100), (54, 0), (54, 100), (54, 0), (48, 100), (48, 0)]
+    );
+
+    let (fake, session) = FakeInput::session_with_format(InputFormat::F32);
+    command(&session, "track add", &["voice"]);
+    command(&session, "track input", &["t1", "2"]);
+    select(&session);
+    command(&session, "hum enable", &[]);
+    command(&session, "record", &[]);
+    // The null output and worker run independently. Pace capture below the
+    // backlog limit; these wall-clock sleeps are not a latency measurement.
+    let mut stereo = vec![0.0; 2 * hop];
+    for block in pcm.chunks(hop) {
+        for (pair, &sample) in stereo.chunks_exact_mut(2).zip(block) {
+            pair[1] = sample;
+        }
+        fake.samples(0, |input| input.f32(&stereo));
+        thread::sleep(Duration::from_millis(9));
+    }
+    let end = wait(&session, |s| s["held_pitch"].is_null());
+    assert_eq!(end["dropped_frames"], 0);
+    command(&session, "stop", &[]);
+    let notes = command(&session, "note list", &["t1"]);
+    let pitches: Vec<_> = notes["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["pitch"].as_u64().unwrap())
+        .collect();
+    assert_eq!(pitches, [54, 54, 48], "{notes}");
 }
 
 #[test]
