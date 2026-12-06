@@ -10,7 +10,10 @@ use std::{
 };
 
 use egui::{Event, Key, Modifiers, ViewportId};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use ff_core::Command;
 use ff_engine::{
     Session, SessionHandle,
@@ -107,7 +110,7 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     let before = handle.status();
     let mut ui = frame(&handle);
     open_settings(&mut ui);
-    click(&mut ui, "Choose input");
+    click(&mut ui, "Input device");
     ui.get_by_label("Microphone [fake:a]");
     ui.get_by_label("Microphone [fake:b]");
     assert_eq!(backend.inventory().opens, Vec::<String>::new());
@@ -120,16 +123,18 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     let status = input_status(&handle);
     assert_eq!(status["selected"], B);
     assert_eq!(status["config"]["sample_rate_hz"], 48_000);
+    click(&mut ui, "Details");
     ui.get_by_label("48000 Hz");
     ui.get_by_label("2 channels");
 
-    click(&mut ui, "Choose input");
+    click(&mut ui, "Input device");
     backend.inventory().ids = vec![B];
     click(&mut ui, "Microphone [fake:a]");
     ui.get_by_label("Pinned input device not found.");
     assert_eq!(input_status(&handle)["selected"], A);
     assert_eq!(input_status(&handle)["state"], "error");
     backend.inventory().ids = vec![A, B];
+    click(&mut ui, "Input device");
     click(&mut ui, "Refresh inputs");
     assert_eq!(backend.inventory().opens, [B, A]);
     click(&mut ui, "Microphone [fake:a]");
@@ -137,13 +142,14 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     assert_eq!(backend.inventory().opens, [B, A, A]);
     ui.get_by_label("44100 Hz");
 
-    click(&mut ui, "Choose input");
+    click(&mut ui, "Input device");
     press(&mut ui, Key::Escape);
     ui.run();
     ui.get_by_label("Settings");
     assert!(ui.query_by_label("Refresh inputs").is_none());
     assert_eq!(input_status(&handle)["selected"], A);
-    click(&mut ui, "Choose input");
+    assert!(ui.get_by_label("Input device").is_focused());
+    click(&mut ui, "Input device");
     click(&mut ui, "Off");
     assert_eq!(input_status(&handle)["state"], "off");
     assert_eq!(handle.status().undo_depth, before.undo_depth);
@@ -160,17 +166,56 @@ fn keyboard_focus_does_not_open_an_input_until_activation() {
     let mut ui = frame(&handle);
     open_settings(&mut ui);
     press(&mut ui, Key::Tab);
-    assert!(ui.get_by_label("Choose input").is_focused());
+    assert!(ui.get_by_label("Input device").is_focused());
     press(&mut ui, Key::Enter);
     ui.run();
-    ui.get_by_label("Microphone [fake:b]").focus();
-    ui.run();
-    assert!(ui.get_by_label("Microphone [fake:b]").is_focused());
+    assert!(ui.get_by_label("Off").is_focused());
+    for label in ["Microphone [fake:a]", "Microphone [fake:b]"] {
+        press(&mut ui, Key::ArrowDown);
+        ui.run();
+        assert!(
+            ui.get_by_label(label).is_focused(),
+            "{label} should be focused"
+        );
+    }
     assert_eq!(backend.inventory().opens, Vec::<String>::new());
     press(&mut ui, Key::Space);
     ui.run();
     assert_eq!(backend.inventory().opens, [B]);
+    assert!(ui.get_by_label("Input device").is_focused());
     assert!(!handle.status().transport.playing);
+}
+
+#[test]
+fn channel_dropdown_routes_only_after_keyboard_selection() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "input select", &[A]);
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    open_settings(&mut ui);
+    for _ in 0..3 {
+        press(&mut ui, Key::Tab);
+        ui.run();
+    }
+    assert!(ui.get_by_label("Input channel").is_focused());
+    press(&mut ui, Key::Enter);
+    ui.run();
+    for label in ["Channel 1", "Channel 2"] {
+        press(&mut ui, Key::ArrowDown);
+        ui.run();
+        assert!(ui.get_by_label(label).is_focused());
+    }
+    assert_eq!(handle.status().revision, before.revision);
+    assert!(input_status(&handle)["tracks"][0]["channel"].is_null());
+    press(&mut ui, Key::Enter);
+    ui.run();
+    assert_eq!(input_status(&handle)["tracks"][0]["channel"], 2);
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    assert_eq!(backend.inventory().opens, [A]);
+    assert!(ui.get_by_label("Input channel").is_focused());
 }
 
 #[test]
@@ -182,10 +227,11 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     let mut ui = frame(&handle);
     open_settings(&mut ui);
     ui.get_by_label("Audio input is disabled.");
-    click(&mut ui, "Choose track");
+    click(&mut ui, "Track");
     click(&mut ui, "t2");
-    ui.get_by_label("Track: t2");
-    ui.get_by_label("Channel 2: unavailable");
+    assert_eq!(value(&ui, "Track"), "Track: t2");
+    assert_eq!(value(&ui, "Input channel"), "Channel 2: unavailable");
+    other_channel(&mut ui);
     edit_channel(&mut ui, "0");
     ui.get_by_label("invalid channel: expected an integer from 1 to 65535 or off.");
     assert_eq!(input_status(&handle)["tracks"][1]["channel"], 2);
@@ -193,26 +239,29 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     let status = input_status(&handle);
     assert_eq!(status["tracks"][1]["channel"], 65_535);
     assert_eq!(status["tracks"][1]["state"], "unavailable");
-    ui.get_by_label("Channel 65535: unavailable");
-    edit_channel(&mut ui, "off");
+    assert_eq!(value(&ui, "Input channel"), "Channel 65535: unavailable");
+    click(&mut ui, "Input channel");
+    click(&mut ui, "Off");
     assert!(input_status(&handle)["tracks"][1]["channel"].is_null());
     execute(&handle, "undo", &[]);
     ui.run();
-    ui.get_by_label("Channel 65535: unavailable");
+    assert_eq!(value(&ui, "Input channel"), "Channel 65535: unavailable");
     execute(&handle, "undo", &[]);
     ui.run();
-    ui.get_by_label("Channel 2: unavailable");
+    assert_eq!(value(&ui, "Input channel"), "Channel 2: unavailable");
 
-    click(&mut ui, "Choose track");
-    ui.get_by_label("t2").focus();
+    click(&mut ui, "Track");
+    press(&mut ui, Key::Tab);
     ui.run();
+    assert!(ui.get_by_label("t2").is_focused());
     execute(&handle, "track remove", &["t2"]);
     press(&mut ui, Key::Enter);
     ui.run();
     assert!(ui.query_by_label("t2").is_none());
-    assert!(ui.query_by_label("Track: t3").is_none());
-    assert!(ui.query_by_label("Apply channel").is_none());
+    assert_eq!(value(&ui, "Track"), "Choose track");
+    assert!(ui.query_by_label("Input channel").is_none());
     click(&mut ui, "t3");
+    other_channel(&mut ui);
     edit_channel(&mut ui, "1");
     let status = input_status(&handle);
     assert!(status["tracks"][0]["channel"].is_null());
@@ -258,9 +307,8 @@ fn stopped_settings_repaints_input_peaks_and_clears_them_on_loss() {
     errors.report(InputFailure::Disconnected);
     notice.recv_timeout(Duration::from_secs(2)).unwrap();
     ui.run();
-    ui.get_by_label("Input: lost");
     ui.get_by_label("The input device disconnected.");
-    ui.get_by_label("Channel 2: unavailable");
+    assert_eq!(value(&ui, "Input channel"), "Channel 2: unavailable");
     ui.get_by_label("Input peak: unavailable");
     assert!(ui.query_by_label("Input peak: -6.0 dBFS").is_none());
     assert!(!handle.status().transport.playing);
@@ -323,8 +371,21 @@ fn opening_settings_keeps_diagnostics_collapsed() {
     assert_eq!(handle.status().undo_depth, before.undo_depth);
 }
 
+fn value(ui: &Harness<'_>, label: &str) -> String {
+    ui.get_by_label(label)
+        .accesskit_node()
+        .value()
+        .expect("dropdown value")
+}
+
+fn other_channel(ui: &mut Harness<'_>) {
+    click(ui, "Input channel");
+    click(ui, "Other channel…");
+    assert!(ui.get_by_label("Channel number").is_focused());
+}
+
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {
-    click(ui, "Input channel (or off)");
+    click(ui, "Channel number");
     ui.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::A);
     ui.event(Event::Text(text.into()));
     ui.run();

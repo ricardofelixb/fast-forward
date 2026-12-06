@@ -45,7 +45,7 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
         .extend(chord(Key::Comma, Modifiers::CTRL).chain(chord(Key::Comma, Modifiers::NONE)));
     ui.run();
     ui.get_by_label("Settings");
-    ui.get_by_label("Audio output");
+    ui.get_by_label("Details");
     ui.get_by_label("Silent: disabled by --no-audio");
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);

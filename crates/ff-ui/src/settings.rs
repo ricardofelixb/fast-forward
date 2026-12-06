@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use egui::{
-    Align, Context, Frame, Id, Label, Layout, Modal, RichText, ScrollArea, Stroke, Ui, vec2,
+    Align, ComboBox, Context, Frame, Id, Label, Layout, Modal, Popup, PopupCloseBehavior, RichText,
+    ScrollArea, Stroke, TextWrapMode, Ui, vec2,
 };
 use ff_core::Command;
 use ff_engine::{
@@ -11,7 +12,7 @@ use ff_engine::{
 };
 use serde_json::Value;
 
-use crate::Palette;
+use crate::{Palette, theme::show_focus};
 
 mod hum;
 mod track;
@@ -24,12 +25,12 @@ pub(crate) struct Settings {
     device_error: Option<String>,
     hum_error: Option<String>,
     track: TrackRoute,
+    dropdown: Dropdown,
 }
 
 #[derive(Debug)]
 enum DeviceAction {
     Refresh,
-    Close,
     Select(String),
     Off,
 }
@@ -47,53 +48,42 @@ impl Settings {
     ) -> bool {
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if escape && !self.dropdown.dismiss(ctx) {
+            ctx.memory_mut(egui::Memory::stop_text_input);
+            return true;
+        }
         self.track.update(generation, &status.input.tracks);
-        if !escape && status.input.state == InputState::Active {
+        if status.input.state == InputState::Active {
             // Input samples don't publish a session event. Terminal failures do.
             ctx.request_repaint_after(Duration::from_millis(50));
         }
         let (action, channel_edit, hum_toggle) = modal(ctx, palette, char_width, |ui| {
-            if escape {
-                ui.disable();
-            }
             ui.label(RichText::new("Settings").strong());
             ui.separator();
-            let action = self.show_input(ui, &status.input, palette);
-            let channel_edit = ui
-                .add_enabled_ui(self.devices.is_none(), |ui| {
-                    self.track.show(ui, &status.input.tracks)
-                })
-                .inner;
+            let action = self.show_input(ui, &status.input, palette, &mut execute);
+            ui.separator();
+            ui.label(RichText::new("Track input").color(palette.accent()));
+            let channel_edit = self.track.show(ui, &status.input, &mut self.dropdown);
             ui.separator();
             let hum_toggle = hum::show(ui, status, palette);
             if let Some(error) = &self.hum_error {
                 ui.label(error);
             }
             ui.separator();
-            show_output_section(ui, status, palette, char_width);
-            ui.add_space(6.0);
-            let escape = if self.devices.is_some() {
-                "Esc cancel input picker"
-            } else if self.track.picking() {
-                "Esc cancel track picker"
-            } else {
-                "Esc close"
-            };
-            ui.label(RichText::new(escape).color(palette.dark_foreground));
+            show_diagnostics(ui, status, char_width);
+            ui.label("Esc close");
             (action, channel_edit, hum_toggle)
         });
         if escape {
-            self.hum_error = None;
-            ctx.memory_mut(egui::Memory::stop_text_input);
             ctx.request_repaint();
-            if self.devices.is_some() {
-                self.device_action(&mut execute, DeviceAction::Close);
-            } else {
-                return !self.track.cancel_picker();
-            }
         } else if let Some(action) = action {
-            self.track.cancel_picker();
-            self.device_action(&mut execute, action);
+            self.device_error = match action {
+                DeviceAction::Refresh => refresh_inputs(&mut self.devices, &mut execute).err(),
+                DeviceAction::Select(device_id) => execute(Command::InputSelect { device_id })
+                    .err()
+                    .map(|error| error.message),
+                DeviceAction::Off => execute(Command::InputOff).err().map(|error| error.message),
+            };
             ctx.request_repaint();
         } else if let Some(command) = channel_edit {
             self.track.finish_edit(execute(command).map(|_| ()));
@@ -106,116 +96,154 @@ impl Settings {
     }
 
     fn show_input(
-        &self,
+        &mut self,
         ui: &mut Ui,
         input: &InputStatus,
         palette: &Palette,
+        execute: &mut impl FnMut(Command) -> Result<Value, RequestError>,
     ) -> Option<DeviceAction> {
-        ui.label(RichText::new("Audio input").color(palette.accent()));
-        ui.label(format!("Input: {}", input.state));
-        if let Some(reason) = input.reason {
-            ui.label(reason.to_string());
-        }
-        if let Some(id) = &input.selected {
-            ui.label(format!("Selected: {id}"));
-        }
-        if let Some(config) = input.config {
-            ui.horizontal_wrapped(|ui| {
-                if input.state != InputState::Active {
-                    ui.label("Last opened:");
+        ui.label(RichText::new("Microphone").color(palette.accent()));
+        let value = input.selected.as_deref().map_or_else(
+            || "No microphone".into(),
+            |id| {
+                self.devices
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|device| device.id == id)
+                    .map_or_else(|| id.to_owned(), device_label)
+            },
+        );
+        let action = self
+            .dropdown
+            .show(ui, "Input device", value, |ui, opening| {
+                if self.devices.is_none() {
+                    self.device_error = refresh_inputs(&mut self.devices, execute).err();
                 }
-                ui.label(format!("{} Hz", config.sample_rate_hz));
-                ui.label(format!("{} channels", config.channels));
+                let devices = self.devices.as_deref().unwrap_or_default();
+                let mut action = choice(ui, input.selected.is_none(), "Off", opening)
+                    .then_some(DeviceAction::Off);
+                for device in devices {
+                    if choice(
+                        ui,
+                        input.selected.as_ref() == Some(&device.id),
+                        device_label(device),
+                        false,
+                    ) {
+                        action = Some(DeviceAction::Select(device.id.clone()));
+                    }
+                }
+                if matches!(input.state, InputState::Lost | InputState::Error)
+                    && let Some(id) = &input.selected
+                    && !devices.iter().any(|device| device.id == *id)
+                    && choice(ui, false, format!("Retry {id}"), false)
+                {
+                    action = Some(DeviceAction::Select(id.clone()));
+                }
+                if devices.is_empty() && self.device_error.is_none() {
+                    ui.label("No input devices found.");
+                }
+                if ui.button("Refresh inputs").clicked() {
+                    action = Some(DeviceAction::Refresh);
+                }
+                action
             });
-        }
-        let Some(devices) = &self.devices else {
-            return ui
-                .button("Choose input")
-                .clicked()
-                .then_some(DeviceAction::Refresh);
-        };
-
-        let mut action = None;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Refresh inputs").clicked() {
-                action = Some(DeviceAction::Refresh);
-            }
-            if ui.button("Off").clicked() {
-                action = Some(DeviceAction::Off);
-            }
-            if ui.button("Cancel").clicked() {
-                action = Some(DeviceAction::Close);
-            }
-        });
-        if devices.is_empty() {
-            ui.label("No input devices listed.");
-        }
-        for device in devices {
-            let clicked = ui
-                .push_id(&device.id, |ui| {
-                    ui.button(format!("{} [{}]", device.name, device.id))
-                })
-                .inner
-                .clicked();
-            if clicked {
-                action = Some(DeviceAction::Select(device.id.clone()));
-            }
-        }
-        if matches!(input.state, InputState::Lost | InputState::Error)
-            && let Some(id) = &input.selected
-            && !devices.iter().any(|device| device.id == *id)
-            && ui
-                .push_id(("retry input", id), |ui| ui.button(format!("Retry {id}")))
-                .inner
-                .clicked()
-        {
-            action = Some(DeviceAction::Select(id.clone()));
+        let reason = input.reason.map(|reason| reason.to_string());
+        if let Some(reason) = &reason {
+            ui.label(reason);
         }
         if let Some(error) = &self.device_error
-            && input
-                .reason
-                .is_none_or(|reason| reason.to_string() != *error)
+            && Some(error) != reason.as_ref()
         {
             ui.label(error);
         }
         action
     }
+}
 
-    fn device_action(
-        &mut self,
-        execute: &mut impl FnMut(Command) -> Result<Value, RequestError>,
-        action: DeviceAction,
-    ) {
-        self.device_error = None;
-        let reply = match action {
-            DeviceAction::Close => {
-                self.devices = None;
-                return;
-            }
-            DeviceAction::Refresh => {
-                self.devices.get_or_insert_with(Vec::new);
-                match execute(Command::InputList) {
-                    Ok(list) => match serde_json::from_value(list) {
-                        Ok(list) => self.devices = Some(list),
-                        Err(error) => {
-                            self.device_error = Some(format!("Invalid input list: {error}"));
-                        }
-                    },
-                    Err(error) => {
-                        self.devices = Some(Vec::new());
-                        self.device_error = Some(error.message);
-                    }
-                }
-                return;
-            }
-            DeviceAction::Select(device_id) => execute(Command::InputSelect { device_id }),
-            DeviceAction::Off => execute(Command::InputOff),
-        };
-        match reply {
-            Ok(_) => self.devices = None,
-            Err(error) => self.device_error = Some(error.message),
+fn device_label(device: &InputDevice) -> String {
+    format!("{} [{}]", device.name, device.id)
+}
+
+fn refresh_inputs(
+    devices: &mut Option<Vec<InputDevice>>,
+    execute: &mut impl FnMut(Command) -> Result<Value, RequestError>,
+) -> Result<(), String> {
+    let listed = devices.get_or_insert_with(Vec::new);
+    let reply = execute(Command::InputList).map_err(|error| error.message)?;
+    *listed =
+        serde_json::from_value(reply).map_err(|error| format!("Invalid input list: {error}"))?;
+    Ok(())
+}
+
+// Keep keyboard focus in the dropdown when it opens and return it on close.
+#[derive(Debug, Default)]
+struct Dropdown {
+    trigger: Option<Id>,
+}
+
+impl Dropdown {
+    fn dismiss(&mut self, ctx: &Context) -> bool {
+        if let Some(id) = self.trigger.take()
+            && ComboBox::is_open(ctx, id)
+        {
+            Popup::close_all(ctx);
+            ctx.memory_mut(|memory| memory.request_focus(id));
+            true
+        } else {
+            false
         }
     }
+
+    fn show<T>(
+        &mut self,
+        ui: &mut Ui,
+        label: &'static str,
+        value: impl Into<egui::WidgetText>,
+        choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
+    ) -> Option<T> {
+        // ComboBox hashes its salt before passing it to make_persistent_id.
+        let trigger = ui.make_persistent_id(egui::IdSalt::new(label));
+        let opening = self.trigger != Some(trigger);
+        let menu = ComboBox::from_id_salt(label)
+            .selected_text(value.into())
+            .truncate()
+            .width(ui.available_width())
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
+                choices(ui, opening)
+            });
+        let response = menu.response.accessible_name(label);
+        show_focus(ui, &response);
+        let trigger = response.id;
+        if menu.inner.is_some() && ComboBox::is_open(ui.ctx(), trigger) {
+            self.trigger = Some(trigger);
+        } else if menu.inner.is_some() {
+            self.trigger = None;
+            response.request_focus();
+        } else if self.trigger == Some(trigger) {
+            self.trigger = None;
+        }
+        menu.inner.flatten()
+    }
+}
+
+fn choice(ui: &mut Ui, selected: bool, label: impl Into<egui::WidgetText>, focus: bool) -> bool {
+    let label = label.into();
+    let salt = egui::IdSalt::new(label.text());
+    let item = ui
+        .push_id(salt, |ui| ui.selectable_label(selected, label))
+        .inner;
+    if focus {
+        item.request_focus();
+    }
+    show_focus(ui, &item);
+    if item.clicked() {
+        ui.close();
+        return true;
+    }
+    false
 }
 
 fn modal<R>(
@@ -248,17 +276,36 @@ fn modal<R>(
         .inner
 }
 
-fn show_output_section(ui: &mut Ui, status: &Status, palette: &Palette, char_width: f32) {
-    ui.label(RichText::new("Audio output").color(palette.accent()));
-    if let Some(output) = &status.audio {
-        show_output(ui, output, char_width);
-        // A callback error doesn't publish a session change to wake the window.
-        ui.ctx().request_repaint_after(Duration::from_secs(1));
-    } else if let Some(reason) = &status.audio_reason {
-        ui.label(format!("Silent: {reason}"));
-    } else {
-        ui.label("Silent");
+fn show_diagnostics(ui: &mut Ui, status: &Status, char_width: f32) {
+    if status.audio.is_none() {
+        ui.label(
+            status
+                .audio_reason
+                .as_ref()
+                .map_or_else(|| "Silent".into(), |reason| format!("Silent: {reason}")),
+        );
     }
+    ui.collapsing("Details", |ui| {
+        if let Some(config) = status.input.config {
+            ui.label(if status.input.state == InputState::Active {
+                "Microphone"
+            } else {
+                "Last opened microphone"
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{} Hz", config.sample_rate_hz));
+                ui.label(format!("{} channels", config.channels));
+            });
+        }
+        if let Some(output) = &status.audio {
+            ui.label("Audio output");
+            show_output(ui, output, char_width);
+            // Callback errors do not publish a session change to wake the window.
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        } else if status.input.config.is_none() {
+            ui.label("No active audio streams.");
+        }
+    });
 }
 
 fn show_output(ui: &mut Ui, output: &AudioStatus, char_width: f32) {
@@ -343,6 +390,8 @@ mod tests {
             reported_output(),
         );
         ui.run();
+        ui.get_by_label("Details").click();
+        ui.run();
         for (label, value) in [
             ("Host", "ALSA"),
             ("Device", "Studio interface"),
@@ -413,7 +462,7 @@ mod tests {
         ui.run();
         ui.get_by_label("Hum to MIDI: Off");
         assert!(matches!(&ui.state().2[..], []));
-        for _ in 0..5 {
+        for _ in 0..4 {
             ui.key_press(Key::Tab);
             ui.step();
         }
@@ -431,10 +480,10 @@ mod tests {
         status.hum.channel = status.input.tracks[0].channel;
         status.hum.held_pitch = Some(69);
         status.hum.exclusive_midi = true;
-        ui.step();
+        ui.run();
         ui.get_by_label("Hum to MIDI: Listening");
         ui.get_by_label("Detected note: A4");
-        ui.get_by_label("Live keyboard input pauses while listening.");
+        ui.get_by_label("MIDI keyboard paused.");
         assert_eq!(ui.state().2.len(), 1);
         ui.get_by_label("Disable Hum to MIDI").click();
         ui.run();
@@ -454,8 +503,8 @@ mod tests {
         ui.step();
         ui.get_by_label("Hum to MIDI: Lost");
         ui.get_by_label("The input device disconnected.");
-        ui.get_by_label("Use Choose input to select a working input device.");
-        ui.get_by_label("Detected note: Silence");
+        ui.get_by_label("Select a working microphone.");
+        assert!(ui.query_by_label("Detected note: Silence").is_none());
         assert!(ui.query_by_label("Disable Hum to MIDI").is_none());
         let enable = ui.get_by_label("Enable Hum to MIDI");
         assert!(enable.accesskit_node().is_disabled());
@@ -494,6 +543,13 @@ mod tests {
             },
             reported_output(),
         );
+        ui.run();
+        // At this size Details may start below the fold; reach it by keyboard.
+        ui.key_press(egui::Key::Tab);
+        ui.run();
+        ui.key_press(egui::Key::Tab);
+        ui.run();
+        ui.key_press(egui::Key::Enter);
         ui.run();
         assert!(
             ui.query_by_label("3")

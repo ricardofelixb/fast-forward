@@ -165,6 +165,18 @@ impl Palette {
     }
 }
 
+pub(crate) fn show_focus(ui: &egui::Ui, response: &egui::Response) {
+    // Keep the remembered menu position visible even when the window loses focus.
+    if ui.memory(|memory| memory.has_focus(response.id)) {
+        ui.painter().rect_stroke(
+            response.rect,
+            0.0,
+            ui.visuals().selection.stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 fn luminance(colour: Color32) -> f32 {
     let [r, g, b, _] = colour.to_srgba_unmultiplied();
     let linear = |value: u8| {

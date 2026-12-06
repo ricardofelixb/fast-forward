@@ -42,14 +42,10 @@ pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) -> Option<Co
     } else {
         ui.label("Armed track: none");
     }
-    let pitch = hum.held_pitch.filter(|_| listening);
-    ui.label(format!(
-        "Detected note: {}",
-        pitch.map_or_else(|| "Silence".into(), pitch_name)
-    ));
-    ui.label("Live keyboard input pauses while listening.");
-
     if listening {
+        let note = hum.held_pitch.map_or_else(|| "Silence".into(), pitch_name);
+        ui.label(format!("Detected note: {note}"));
+        ui.label("MIDI keyboard paused.");
         return ui
             .button("Disable Hum to MIDI")
             .clicked()
@@ -69,7 +65,7 @@ fn enable_blocker(status: &Status, route: Option<&TrackInputStatus>) -> Option<&
     } else if status.armed.is_none() {
         Some("Add and arm a note track.")
     } else if status.input.state != InputState::Active {
-        Some("Use Choose input to select a working input device.")
+        Some("Select a working microphone.")
     } else if !route.is_some_and(|route| route.state == TrackInputState::Active) {
         Some("Assign an available input channel to the armed track.")
     } else if !status
