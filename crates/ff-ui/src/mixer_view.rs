@@ -11,6 +11,7 @@ mod controls;
 mod meter;
 mod pointer;
 use controls::Control;
+pub(crate) use controls::step_pan;
 pub(crate) use meter::{StereoMeter, reduction};
 use pointer::{Drag, MixerInput};
 
@@ -276,7 +277,7 @@ fn text(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
     ui.add(Label::new(text).truncate().selectable(false))
 }
 
-fn pan_label(pan: f64) -> String {
+pub(crate) fn pan_label(pan: f64) -> String {
     let percent = (pan.abs() * 100.0).round();
     if percent == 0.0 {
         return "C".into();

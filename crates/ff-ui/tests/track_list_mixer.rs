@@ -10,7 +10,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, shortcut_commands};
 use roll::{execute, frame, session};
 
-fn row_opacity(ui: &Harness<'_, Option<App>>, track: &str) -> f32 {
+fn row_alpha(ui: &Harness<'_, Option<App>>, track: &str) -> u8 {
     ui.output()
         .shapes
         .iter()
@@ -23,7 +23,7 @@ fn row_opacity(ui: &Harness<'_, Option<App>>, track: &str) -> f32 {
                 .text
                 .trim_start()
                 .starts_with(track)
-                .then_some(text.opacity_factor)
+                .then_some(text.override_text_color.unwrap_or(text.fallback_color).a())
         })
         .expect("painted track row")
 }
@@ -33,12 +33,12 @@ fn shows_pan_and_solo_and_dims_an_inaudible_track() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    let audible = row_opacity(&ui, "t2 ");
+    let audible = row_alpha(&ui, "t2 ");
     execute(&handle, "track pan", &["t1", "-0.3"]);
     execute(&handle, "track solo", &["t1"]);
     ui.step();
     ui.get_by_label_contains("30L S");
-    assert!(row_opacity(&ui, "t2 ") < audible);
+    assert!(row_alpha(&ui, "t2 ") < audible);
 }
 
 #[test]

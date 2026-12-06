@@ -21,7 +21,7 @@ use crate::{
     drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
-    mixer_view::Mixer,
+    mixer_view::{Mixer, step_pan},
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -440,6 +440,7 @@ impl App {
                     list,
                     row_height,
                     tracks,
+                    project,
                     status.armed.as_deref(),
                     &header,
                 ) && self.patch_panel.pending.is_none()
@@ -619,6 +620,28 @@ impl App {
             Some(Action::Track(name)) => {
                 if let Some(track) = track {
                     self.command(name, &[track.id()]);
+                }
+            }
+            Some(Action::Solo) => {
+                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                    self.execute(
+                        Command::TrackSolo {
+                            track: track.id().to_owned(),
+                            on: None,
+                        }
+                        .into(),
+                    );
+                }
+            }
+            Some(Action::Pan(delta)) => {
+                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                    self.execute(
+                        Command::TrackPan {
+                            track: track.id().to_owned(),
+                            pan: step_pan(track.pan(), delta),
+                        }
+                        .into(),
+                    );
                 }
             }
             Some(Action::Volume(delta)) => {
