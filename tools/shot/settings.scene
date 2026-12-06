@@ -3,3 +3,6 @@ ff track add Lead
 ff clip add t1 0 4
 key Tab
 key ctrl+comma
+# Capture the panel after closing and reopening it.
+key Escape
+key ctrl+comma

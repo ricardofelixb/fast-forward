@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use egui::{Align, Context, Frame, Id, Label, Layout, Modal, RichText, Stroke, Ui, vec2};
+use egui::{
+    Align, Context, Frame, Id, Label, Layout, Modal, RichText, ScrollArea, Stroke, Ui, vec2,
+};
 use ff_engine::{Status, audio::AudioStatus};
 
 use crate::Palette;
@@ -11,29 +13,37 @@ pub(crate) fn show(ctx: &Context, status: &Status, palette: &Palette, char_width
         .stroke(Stroke::new(1.0, palette.muted))
         .inner_margin(12);
     let id = Id::unique("settings");
-    let width = (44.0 * char_width).min(ctx.content_rect().width());
-    let inner_width = (width - frame.total_margin().sum().x).max(0.0);
+    let viewport = ctx.content_rect();
+    let width = (44.0 * char_width).min(viewport.width());
+    let margin = frame.total_margin().sum();
     Modal::new(id)
         .area(Modal::default_area(id).default_width(width).fade_in(false))
         .frame(frame)
         .backdrop_color(egui::Color32::TRANSPARENT)
         .show(ctx, |ui| {
-            ui.set_width(inner_width);
-            ui.label(RichText::new("Settings").strong());
-            ui.separator();
-            ui.label(RichText::new("Audio output").color(palette.accent()));
-            if let Some(output) = &status.audio {
-                show_output(ui, output, char_width);
-                // A callback error doesn't publish a session change to wake the window.
-                ctx.request_repaint_after(Duration::from_secs(1));
-            } else if let Some(reason) = &status.audio_reason {
-                ui.label(format!("Silent: {reason}"));
-            } else {
-                ui.label("Silent");
-            }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Esc close").color(palette.dark_foreground));
+            ui.set_width((width - margin.x).max(0.0));
+            ScrollArea::vertical()
+                .max_height((viewport.height() - margin.y).max(0.0))
+                .min_scrolled_height(0.0)
+                .show(ui, |ui| show_contents(ui, status, palette, char_width));
         });
+}
+
+fn show_contents(ui: &mut Ui, status: &Status, palette: &Palette, char_width: f32) {
+    ui.label(RichText::new("Settings").strong());
+    ui.separator();
+    ui.label(RichText::new("Audio output").color(palette.accent()));
+    if let Some(output) = &status.audio {
+        show_output(ui, output, char_width);
+        // A callback error doesn't publish a session change to wake the window.
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+    } else if let Some(reason) = &status.audio_reason {
+        ui.label(format!("Silent: {reason}"));
+    } else {
+        ui.label("Silent");
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new("Esc close").color(palette.dark_foreground));
 }
 
 fn show_output(ui: &mut Ui, output: &AudioStatus, char_width: f32) {
