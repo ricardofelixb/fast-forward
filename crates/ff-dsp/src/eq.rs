@@ -193,9 +193,10 @@ impl Equalizer {
 
     /// Submits prepared settings without allocating or computing coefficients.
     /// The old and new paths crossfade over 10 ms at the new settings' rate.
-    /// Unchanged bands keep their history. Bands after the last edit run on
-    /// the blended signal. Nearby retunes keep history only where the input
-    /// path is still compatible. During a fade, only the latest edit is queued.
+    /// Unchanged bands keep their history. Between edits, history is scaled by
+    /// the upstream gain change at the band's frequency. Bands after the last
+    /// edit run on the blended signal. Nearby retunes keep history only where
+    /// the input path is compatible. During a fade, only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
@@ -257,22 +258,7 @@ impl Fade {
             .zip(target.coefficients)
             .rposition(|(section, coefficients)| !section.matches(coefficients))?;
         let prefix_len = last_changed + 1;
-        // An upstream change does not reset unchanged bands between edits.
-        // Retuned bands only inherit state while their upstream path is compatible.
-        let mut compatible = true;
-        let next = std::array::from_fn(|i| {
-            if i >= prefix_len {
-                return Section::new(None);
-            }
-            let coefficients = target.coefficients[i];
-            if (compatible || active[i].matches(coefficients))
-                && let Some(section) = active[i].retune(coefficients)
-            {
-                return section;
-            }
-            compatible = false;
-            Section::new(coefficients)
-        });
+        let next = Self::seed_prefix(active, &target, prefix_len);
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Some(Self {
@@ -281,6 +267,27 @@ impl Fade {
             prefix_len,
             blend,
         })
+    }
+
+    fn seed_prefix(
+        active: &[Section; BAND_COUNT],
+        target: &EqSettings,
+        prefix_len: usize,
+    ) -> [Section; BAND_COUNT] {
+        let mut compatible = true;
+        let mut next = [Section::new(None); BAND_COUNT];
+        for i in 0..prefix_len {
+            let coefficients = target.coefficients[i];
+            next[i] = if active[i].matches(coefficients) {
+                active[i].remap_history(&active[..i], &next[..i])
+            } else if compatible && let Some(section) = active[i].retune(coefficients) {
+                section
+            } else {
+                compatible = false;
+                Section::new(coefficients)
+            };
+        }
+        next
     }
 
     fn process(

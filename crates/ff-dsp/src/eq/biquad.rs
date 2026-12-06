@@ -1,5 +1,7 @@
 use std::f64::consts::TAU;
 
+use realfft::num_complex::Complex64;
+
 use super::{EqBand, EqBandKind};
 use crate::master::volume_gain_f64;
 
@@ -12,7 +14,7 @@ pub(super) struct Coefficients {
     shape: Shape,
 }
 
-// These values only classify nearby edits. The filter itself still uses f64.
+// The edit metadata is f32. Filtering and response calculations use f64.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
     LowShelf,
@@ -25,7 +27,7 @@ impl Coefficients {
     // low frequencies at high rates without rounding the poles onto the unit circle.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "only warm-start comparisons use f32"
+        reason = "the f32 metadata is only used to warm-start live edits"
     )]
     pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
         let cutoff = band.frequency_hz / rate;
@@ -51,6 +53,12 @@ impl Coefficients {
                 EqBandKind::HighShelf => Shape::HighShelf,
             },
         }
+    }
+
+    fn response(self, delay: Complex64) -> Complex64 {
+        let [b0, b1, b2] = self.b;
+        let [a1, a2] = self.a;
+        (b0 + delay * (b1 + delay * b2)) / (1.0 + delay * (a1 + delay * a2))
     }
 
     fn is_near(self, other: Self) -> bool {
@@ -125,10 +133,31 @@ impl Section {
         self.coefficients == coefficients
     }
 
+    pub(super) fn remap_history(mut self, old: &[Self], new: &[Self]) -> Self {
+        let Some(coefficients) = self.coefficients else {
+            return self;
+        };
+        // Weight the stored response by the input gain at this band's frequency.
+        // An unchanged filter can still have a much quieter or louder input.
+        let delay = Complex64::cis(-TAU * f64::from(coefficients.cutoff));
+        let gain: f64 = old
+            .iter()
+            .zip(new)
+            .filter(|(old, new)| !old.matches(new.coefficients))
+            .map(|(old, new)| new.magnitude(delay) / old.magnitude(delay))
+            .product();
+        self.state = self.state.map(|channel| channel.map(|value| value * gain));
+        self
+    }
+
+    fn magnitude(&self, delay: Complex64) -> f64 {
+        self.coefficients
+            .map_or(1.0, |band| band.response(delay).norm())
+    }
+
     pub(super) fn retune(&self, coefficients: Option<Coefficients>) -> Option<Self> {
         match (self.coefficients, coefficients) {
-            (None, None) => Some(Self::new(None)),
-            (Some(old), Some(new)) if old == new || old.is_near(new) => Some(Self {
+            (Some(old), Some(new)) if old.is_near(new) => Some(Self {
                 coefficients,
                 state: self.state,
             }),
