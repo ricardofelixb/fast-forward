@@ -9,6 +9,7 @@ mod document;
 mod file;
 mod patches;
 mod returns;
+mod timing;
 mod walk;
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};

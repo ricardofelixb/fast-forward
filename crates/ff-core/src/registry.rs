@@ -205,6 +205,7 @@ pub const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 /// Valid pan from hard left to hard right.
 pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
+const QUANTIZE_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
 /// Accepted audio clip gain in decibels.
 pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
@@ -509,6 +510,11 @@ commands! {
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "New length in beats"),
         vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "New MIDI velocity"),
     } => "note set", Edit, "Change at least one note property", "ff note set n1 --length 0.5";
+    NoteQuantize {
+        note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
+        grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
+        amount: f64 => param("amount", Float { min: *QUANTIZE_AMOUNT.start(), max: Some(*QUANTIZE_AMOUNT.end()), unit: "percent" }, false, Some("100"), Flag("PERCENT"), "Percent of the way to the grid"),
+    } => "note quantize", Edit, "Move note starts to the nearest grid line", "ff note quantize n1 n2 --grid 0.25";
     NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
         => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
@@ -738,9 +744,15 @@ impl Command {
             Self::ClipRemove { clip } if clip.is_empty() => {
                 Err(self.spec().arg_error("pass at least one clip ID"))
             }
-            Self::NoteRemove { note } if note.is_empty() => {
+            Self::NoteRemove { note } | Self::NoteQuantize { note, .. } if note.is_empty() => {
                 Err(self.spec().arg_error("pass at least one note ID"))
             }
+            Self::NoteQuantize { grid, .. } if *grid < Ticks::ONE => Err(self
+                .spec()
+                .arg_error("grid must round to at least one tick")),
+            Self::NoteQuantize { amount, .. } if !QUANTIZE_AMOUNT.contains(amount) => Err(self
+                .spec()
+                .arg_error("amount must be from 0 to 100 percent")),
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
@@ -798,6 +810,7 @@ impl Command {
             | Self::SendRemove { .. }
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
+            | Self::NoteQuantize { .. }
             | Self::ClipRemove { .. }
             | Self::ClipList { .. }
             | Self::ClipLoop { .. }
