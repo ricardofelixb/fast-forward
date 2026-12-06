@@ -160,3 +160,74 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
     };
     assert_eq!((disk("t1"), disk("t2")), edited);
 }
+
+#[test]
+fn invalid_saved_inserts_are_rejected_on_open() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let mode = ["-p", "song.ffp"];
+    run(dir, &[], &["project", "new", "song.ffp"]);
+    run(dir, &mode, &["track", "insert", "add", "t1", "eq"]);
+    run(dir, &mode, &["track", "insert", "add", "t2", "compressor"]);
+    let path = dir.join("song.ffp");
+    let original: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for (field, invalid, message) in [
+        (
+            "/tracks/1/inserts/0/id",
+            json!("i1"),
+            "duplicate or invalid ID",
+        ),
+        (
+            "/tracks/1/inserts/0/detector",
+            json!("t2"),
+            "different existing track",
+        ),
+        (
+            "/tracks/1/inserts/0/detector",
+            json!("t9"),
+            "different existing track",
+        ),
+        (
+            "/tracks/1/inserts/0/attack_ms",
+            json!(0),
+            "compressor attack",
+        ),
+        ("/tracks/0/inserts/0/bands/0/gain_db", json!(25), "EQ gain"),
+    ] {
+        let mut invalid_file = original.clone();
+        *invalid_file.pointer_mut(field).unwrap() = invalid;
+        std::fs::write(&path, serde_json::to_vec(&invalid_file).unwrap()).unwrap();
+        let output = ff(dir, &mode, &["track", "insert", "list", "t2"])
+            .output()
+            .unwrap();
+        let failure = error(&output);
+        assert!(
+            failure["message"].as_str().unwrap().contains(message),
+            "{failure}"
+        );
+    }
+}
+
+#[test]
+fn undone_insert_ids_are_not_reused_after_save() {
+    let root = support::dirs();
+    let root = root.path();
+    let mut server = support::Live::start(root);
+    let client = |args: &[&str]| support::run(root, &[args, &["--json"]].concat());
+    let live = |args: &[&str]| ok(args, &client(args));
+    let add = ["track", "insert", "add", "t1", "eq"];
+    live(&["track", "add", "MIDI"]);
+    assert_eq!(live(&add)["insert"], "i1");
+    live(&["undo"]);
+    assert_eq!(
+        live(&["track", "insert", "list", "t1"])["inserts"],
+        json!([])
+    );
+    live(&["save"]);
+    live(&["quit"]);
+    assert!(server.0.wait().unwrap().success());
+    assert_eq!(
+        run(&root.join("server"), &["-p", "Untitled.ffp"], &add)["insert"],
+        "i2"
+    );
+}

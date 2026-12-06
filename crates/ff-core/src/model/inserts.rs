@@ -1,22 +1,16 @@
-use std::{ops::RangeInclusive, sync::Arc};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use super::{CommandError, FileError, Project, Track, document::next_id};
-use crate::registry::id_number;
 
-// Match the control ranges and starting values of ff-dsp's EQ and compressor.
-// The EQ processor also checks the frequency ceiling for the actual sample rate.
-/// Number of independently adjustable bands in a track EQ.
-pub const EQ_BAND_COUNT: u8 = 4;
-pub(crate) const EQ_FREQUENCY_HZ: RangeInclusive<f64> = 20.0..=20_000.0;
-pub(crate) const EQ_GAIN_DB: RangeInclusive<f64> = -24.0..=24.0;
-pub(crate) const EQ_Q: RangeInclusive<f64> = 0.1..=12.0;
-pub(crate) const THRESHOLD_DB: RangeInclusive<f64> = -60.0..=0.0;
-pub(crate) const RATIO: RangeInclusive<f64> = 1.0..=20.0;
-pub(crate) const ATTACK_MS: RangeInclusive<f64> = 0.1..=200.0;
-pub(crate) const RELEASE_MS: RangeInclusive<f64> = 5.0..=2000.0;
-pub(crate) const MAKEUP_DB: RangeInclusive<f64> = 0.0..=24.0;
+mod compressor;
+mod eq;
+pub(crate) use compressor::{ATTACK_MS, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB};
+pub use compressor::{CompressorSettings, DetectorSource};
+use eq::FLAT_BANDS;
+pub use eq::{EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
+pub(crate) use eq::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q};
 
 /// The effect types supported by the track insert chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,190 +20,6 @@ pub enum InsertKind {
     Eq,
     /// A stereo compressor with a selectable detector source.
     Compressor,
-}
-
-/// A selectable filter shape for a track EQ band.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EqShape {
-    /// Boosts or cuts below the band's frequency.
-    LowShelf,
-    /// Boosts or cuts around the band's frequency.
-    Peak,
-    /// Boosts or cuts above the band's frequency.
-    HighShelf,
-}
-
-/// The filter shape and, for a peak, the bandwidth control.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EqBandKind {
-    /// Low shelf with a fixed slope.
-    LowShelf,
-    /// Parametric band with adjustable width.
-    Peak {
-        /// Quality factor; higher values give a narrower band.
-        q: f64,
-    },
-    /// High shelf with a fixed slope.
-    HighShelf,
-}
-
-/// The sample-rate-independent settings for one EQ band.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct EqBand {
-    /// Filter shape and bandwidth.
-    #[serde(flatten)]
-    pub kind: EqBandKind,
-    /// Peak centre or shelf midpoint, in Hz.
-    pub frequency_hz: f64,
-    /// Boost or cut, in dB.
-    pub gain_db: f64,
-}
-
-const DEFAULT_Q: f64 = 1.0;
-const FLAT_BANDS: [EqBand; EQ_BAND_COUNT as usize] = [
-    EqBand {
-        kind: EqBandKind::LowShelf,
-        frequency_hz: 100.0,
-        gain_db: 0.0,
-    },
-    EqBand {
-        kind: EqBandKind::Peak { q: DEFAULT_Q },
-        frequency_hz: 400.0,
-        gain_db: 0.0,
-    },
-    EqBand {
-        kind: EqBandKind::Peak { q: DEFAULT_Q },
-        frequency_hz: 1500.0,
-        gain_db: 0.0,
-    },
-    EqBand {
-        kind: EqBandKind::HighShelf,
-        frequency_hz: 3000.0,
-        gain_db: 0.0,
-    },
-];
-
-impl EqBandKind {
-    const fn shape(self) -> EqShape {
-        match self {
-            Self::LowShelf => EqShape::LowShelf,
-            Self::Peak { .. } => EqShape::Peak,
-            Self::HighShelf => EqShape::HighShelf,
-        }
-    }
-
-    const fn q(self) -> Option<f64> {
-        match self {
-            Self::Peak { q } => Some(q),
-            Self::LowShelf | Self::HighShelf => None,
-        }
-    }
-}
-
-impl EqBand {
-    fn invalid(self) -> Option<&'static str> {
-        if !EQ_FREQUENCY_HZ.contains(&self.frequency_hz) {
-            Some("EQ frequency must be from 20 to 20000 Hz")
-        } else if !EQ_GAIN_DB.contains(&self.gain_db) {
-            Some("EQ gain must be from -24 to 24 dB")
-        } else if self.kind.q().is_some_and(|q| !EQ_Q.contains(&q)) {
-            Some("EQ Q must be from 0.1 to 12")
-        } else {
-            None
-        }
-    }
-}
-
-/// Controls for the stereo track compressor, independent of its detector source.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CompressorSettings {
-    /// Threshold in dBFS.
-    pub threshold_db: f64,
-    /// Ratio of input dB to output dB above the threshold.
-    pub ratio: f64,
-    /// Attack time in milliseconds.
-    pub attack_ms: f64,
-    /// Release time in milliseconds.
-    pub release_ms: f64,
-    /// Gain applied after compression, in dB.
-    pub makeup_db: f64,
-}
-
-impl Default for CompressorSettings {
-    fn default() -> Self {
-        Self {
-            threshold_db: -18.0,
-            ratio: 4.0,
-            attack_ms: 10.0,
-            release_ms: 100.0,
-            makeup_db: 0.0,
-        }
-    }
-}
-
-impl CompressorSettings {
-    fn invalid(self) -> Option<&'static str> {
-        [
-            (
-                THRESHOLD_DB,
-                self.threshold_db,
-                "compressor threshold must be from -60 to 0 dBFS",
-            ),
-            (RATIO, self.ratio, "compressor ratio must be from 1 to 20"),
-            (
-                ATTACK_MS,
-                self.attack_ms,
-                "compressor attack must be from 0.1 to 200 ms",
-            ),
-            (
-                RELEASE_MS,
-                self.release_ms,
-                "compressor release must be from 5 to 2000 ms",
-            ),
-            (
-                MAKEUP_DB,
-                self.makeup_db,
-                "compressor makeup gain must be from 0 to 24 dB",
-            ),
-        ]
-        .into_iter()
-        .find_map(|(range, value, message)| (!range.contains(&value)).then_some(message))
-    }
-}
-
-/// The signal used to drive a compressor's gain reduction.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum DetectorSource {
-    /// Detect the same signal that the compressor processes.
-    Internal,
-    /// Detect the signal from another track, identified by stable ID.
-    Track(String),
-}
-
-impl TryFrom<String> for DetectorSource {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value == "internal" {
-            Ok(Self::Internal)
-        } else if id_number(&value, 't').is_some() {
-            Ok(Self::Track(value))
-        } else {
-            Err("expected internal or a track ID such as t1")
-        }
-    }
-}
-
-impl From<DetectorSource> for String {
-    fn from(value: DetectorSource) -> Self {
-        match value {
-            DetectorSource::Internal => "internal".into(),
-            DetectorSource::Track(track) => track,
-        }
-    }
 }
 
 /// The settings belonging to an insert, including its effect type.
@@ -243,7 +53,7 @@ impl InsertEffect {
 /// One effect in a track's ordered insert chain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Insert {
-    pub(super) id: String,
+    id: String,
     bypassed: bool,
     #[serde(flatten)]
     effect: InsertEffect,
@@ -315,28 +125,8 @@ impl Track {
         let InsertEffect::Eq { bands } = &mut self.inserts[index].effect else {
             return Err(wrong_kind(id, "EQ"));
         };
-        let band = &mut bands[usize::from(band - 1)]; // Command::validate checks the 1-based range.
-        let shape = shape.unwrap_or_else(|| band.kind.shape());
-        if q.is_some() && shape != EqShape::Peak {
-            return Err(invalid_setting("Q is only available for a peak band"));
-        }
-        let kind = match shape {
-            EqShape::LowShelf => EqBandKind::LowShelf,
-            EqShape::Peak => EqBandKind::Peak {
-                q: q.or_else(|| band.kind.q()).unwrap_or(DEFAULT_Q),
-            },
-            EqShape::HighShelf => EqBandKind::HighShelf,
-        };
-        let updated = EqBand {
-            kind,
-            frequency_hz: frequency_hz.unwrap_or(band.frequency_hz),
-            gain_db: gain_db.unwrap_or(band.gain_db),
-        };
-        if let Some(message) = updated.invalid() {
-            return Err(invalid_setting(message));
-        }
-        *band = updated;
-        Ok(())
+        // Command::validate checks the 1-based range.
+        bands[usize::from(band - 1)].edit(shape, frequency_hz, gain_db, q)
     }
 
     fn insert_index(&self, id: &str) -> Result<usize, CommandError> {
@@ -359,9 +149,9 @@ impl Project {
         track: &str,
         kind: InsertKind,
     ) -> Result<String, CommandError> {
-        self.track_index(track)?;
+        let index = self.track_index(track)?;
         let id = next_id(&mut self.next_id.insert, 'i')?;
-        self.track_mut(track)?.inserts.push(Insert {
+        Arc::make_mut(&mut self.tracks[index]).inserts.push(Insert {
             id: id.clone(),
             bypassed: false,
             effect: match kind {
