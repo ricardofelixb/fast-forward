@@ -115,8 +115,8 @@ pub struct Peaks { per: usize, min_max: Box<[[i8; 2]]> }         // mono min/max
 ```
 
 - Mono is copied to both channels; stereo stays; more than two channels: `unsupported_audio`. Integer samples
-  are scaled to -1..1. Decode errors: `unreadable_audio` with the decoder's message. Files longer than 20
-  minutes at their own rate: `audio_too_long`.
+  are scaled to -1..1. Missing source files: `audio_not_found`. Decode errors: `unreadable_audio` with the
+  decoder's message. Files longer than 20 minutes at their own rate: `audio_too_long`.
 - `AudioCache` (engine-owned, not on the audio thread): `BTreeMap<String, Entry>` keyed by the stored reference,
   holding the native `Pcm`, the peaks, the file's modification time and length, and resampled copies per rate.
   A reference is reloaded when its file's time or length changes. Decode happens on the session thread (import,

@@ -66,7 +66,8 @@ Run the `deny` step after adding them.
   `kick.aiff is not a WAV, FLAC, MP3 or Ogg Vorbis file.`, hint `Convert it to WAV or FLAC first.`; also for
   more than two channels: `kick.wav has 6 channels; Fast Forward reads mono and stereo.`), `unreadable_audio`
   (message `cannot read kick.flac: <decoder message>`), `audio_too_long` (`take.wav is 25 minutes long; the
-  limit is 20 minutes.`), and the existing file-not-found error used by `patch import` for a missing path.
+  limit is 20 minutes.`), and `audio_not_found` for a missing path (message `audio file missing.wav was not
+  found.`, hint `Check the path to the audio file.`).
   Messages name the file by its file name only, never an absolute path.
 
 #### ADDED: `audio info <file>` (query)
@@ -103,7 +104,7 @@ Checked by tests in `crates/ff-engine/tests/media.rs` (new):
   within 0.5 dB; to 44100 Hz it returns the same frames.
 - A text file named `x.wav` fails with `unreadable_audio`; a file named `x.aiff` with random bytes fails with
   `unsupported_audio`; a 6-channel WAV fails with `unsupported_audio` naming 6 channels; a missing path fails
-  with the file-not-found error.
+  with `audio_not_found`.
 - A WAV header declaring 21 minutes at 8 kHz fails with `audio_too_long` without decoding the body.
 
 Checked by tests in `crates/ff-cli/tests/audio.rs` (new):

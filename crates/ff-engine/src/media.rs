@@ -100,7 +100,12 @@ impl Source {
         let source = Self(name.to_string_lossy().into_owned());
         let file = File::open(path).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
-                CommandError::patch_file(Path::new(name), &error.to_string()).into()
+                CommandError::new(
+                    "audio_not_found",
+                    format!("audio file {} was not found.", source.0),
+                    "Check the path to the audio file.",
+                )
+                .into()
             } else {
                 source.unreadable(error)
             }
