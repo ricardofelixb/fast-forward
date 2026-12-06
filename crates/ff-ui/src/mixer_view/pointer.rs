@@ -19,7 +19,30 @@ pub(super) struct Drag {
     value: Option<f64>,
 }
 
+#[derive(Debug)]
+pub(super) struct PrimaryClick {
+    id: Id,
+    time: f64,
+    pos: Pos2,
+}
+
 impl Mixer {
+    fn double_click(&mut self, ui: &Ui, id: Id, pos: Pos2) -> bool {
+        // egui's click count includes other mouse buttons.
+        let time = ui.ctx().time();
+        let double = self.last_click.take().is_some_and(|last| {
+            ui.ctx().options(|options| {
+                last.id == id
+                    && time - last.time < options.input_options.max_double_click_delay
+                    && pos.distance(last.pos) < options.input_options.max_click_dist
+            })
+        });
+        if !double {
+            self.last_click = Some(PrimaryClick { id, time, pos });
+        }
+        double
+    }
+
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.drag.take().is_some()
     }
@@ -72,15 +95,10 @@ impl Mixer {
             }
         } else if response.clicked_by(PointerButton::Primary) {
             self.choose(strip, row, input);
-            // egui counts clicks globally; two clicks here may be the tail of a triple-click.
-            if self.last_click == Some(id)
-                && (response.double_clicked_by(PointerButton::Primary)
-                    || response.triple_clicked_by(PointerButton::Primary))
+            if let Some(pos) = response.interact_pointer_pos()
+                && self.double_click(ui, id, pos)
             {
-                self.last_click = None;
                 input.commands.extend(control.command(strip, None));
-            } else {
-                self.last_click = Some(id);
             }
         } else if response.hovered() && self.drag.is_none() {
             for (direction, notches) in wheel(ui) {

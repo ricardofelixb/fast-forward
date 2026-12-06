@@ -13,7 +13,7 @@ mod pointer;
 use controls::Control;
 pub(crate) use controls::step_pan;
 pub(crate) use meter::StereoMeter;
-use pointer::{Drag, MixerInput};
+use pointer::{Drag, MixerInput, PrimaryClick};
 
 const STRIP_CHARS: f32 = 12.0;
 
@@ -23,7 +23,7 @@ pub(crate) struct Mixer {
     row: usize,
     first: usize,
     drag: Option<Drag>,
-    last_click: Option<egui::Id>,
+    last_click: Option<PrimaryClick>,
 }
 
 #[derive(Clone, Copy)]
