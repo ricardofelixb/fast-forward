@@ -242,13 +242,13 @@ fn save_as_bundles_pad_only_samples_and_keeps_the_render_identical() {
     fs::create_dir(&bundle).unwrap();
     let copied = bundle.join("song.ffp");
     let session = open(path);
-    assert!(session.status().missing_audio.is_empty());
+    assert_eq!(session.status().missing_audio, Vec::<String>::new());
     let saved = session.execute(command("save", &[copied.to_str().unwrap()]).into());
     assert_eq!(saved.result.unwrap()["copied"], 1);
     drop(session);
     fs::remove_dir_all(source).unwrap();
     let reopened = open(copied.clone());
-    assert!(reopened.status().missing_audio.is_empty());
+    assert_eq!(reopened.status().missing_audio, Vec::<String>::new());
     let saved = Document::new(reopened.snapshot().as_ref().clone());
     assert_same_audio(&offline(&saved, &copied, "48000").frames, &expected.frames);
 

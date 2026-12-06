@@ -14,4 +14,4 @@ tasks:
   description: Walk resolved kit media for cache, missing-file checks and bundle. Exercise pad-only files, identical Save As render and scoped CLI measurement.
   verify: cargo nextest run --locked -p ff-engine -E 'binary(media) | binary(audio_playback)' && cargo nextest run --locked -p ff-cli -E 'binary(audio) | binary(measure)'
   risk: P0
-  status: failing
+  status: passing
