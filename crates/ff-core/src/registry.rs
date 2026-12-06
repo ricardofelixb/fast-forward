@@ -616,9 +616,7 @@ impl Command {
     pub(crate) fn validate(&self) -> Result<(), CommandError> {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
-            Self::TrackVolume { db, .. } | Self::MasterVolume { db } if !VOLUME.contains(db) => {
-                Err(volume_error())
-            }
+            Self::TrackVolume { db, .. } | Self::MasterVolume { db } => check_volume(*db),
             Self::TrackPan { pan, .. } if !PAN.contains(pan) => Err(pan_error()),
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
@@ -681,12 +679,10 @@ impl Command {
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
             | Self::TrackSolo { .. }
-            | Self::MasterVolume { .. }
             | Self::MasterLimiter { .. }
             | Self::LoopOn
             | Self::LoopOff
             | Self::LoopSet { .. }
-            | Self::TrackVolume { .. }
             | Self::TrackPan { .. }
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
@@ -788,6 +784,14 @@ fn tempo_error() -> CommandError {
         "tempo must be from 20 to 400 BPM.",
         "Pass a BPM in that range.",
     )
+}
+
+fn check_volume(db: f64) -> Result<(), CommandError> {
+    if VOLUME.contains(&db) {
+        Ok(())
+    } else {
+        Err(volume_error())
+    }
 }
 
 fn volume_error() -> CommandError {

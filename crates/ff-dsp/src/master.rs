@@ -87,10 +87,11 @@ impl Master {
         // minimum until it has left, including the frame being output now.
         self.gain = target.min(1.0 - (1.0 - self.gain) * self.release);
         self.min_gain = self.min_gain.min(self.gain);
-        if self.gain == 1.0 {
-            return delayed;
+        if self.gain < 1.0 {
+            delayed.map(|sample| scale_sample(sample, self.gain))
+        } else {
+            delayed
         }
-        delayed.map(|sample| scale_sample(sample, self.gain))
     }
 }
 
