@@ -100,6 +100,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "audio list" => audio_list(&data),
+        "automation set" | "automation remove" | "automation clear" => automation_edit(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
@@ -221,6 +222,17 @@ fn audio_list(data: &Value) -> Result<()> {
         let used_by = row["used_by"].as_array().context("missing audio users")?;
         let ids: Vec<_> = used_by.iter().filter_map(Value::as_str).collect();
         writeln!(out, "{file}  {status}  {duration}  {}", ids.join(", "))?;
+    }
+    Ok(())
+}
+
+fn automation_edit(data: &Value) -> Result<()> {
+    let track = data["track"].as_str().context("missing automation track")?;
+    let mut out = io::stdout().lock();
+    if let Some(target) = data["lane"]["target"].as_str() {
+        writeln!(out, "Updated {track} {target} automation.")?;
+    } else {
+        writeln!(out, "Cleared automation on {track}.")?;
     }
     Ok(())
 }

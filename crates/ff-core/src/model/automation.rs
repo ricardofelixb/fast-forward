@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::value::RawValue;
 
 use super::{FileError, Track};
-use crate::{Ticks, registry::VOLUME};
+use crate::{CommandError, Ticks, registry::VOLUME};
 
 /// The value of a track control over song time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +82,93 @@ impl Point {
 }
 
 impl Track {
+    pub(super) fn set_point(&mut self, target: String, beat: Ticks, value: f64) -> Lane {
+        let point = Point { beat, value };
+        if let Some(lane) = self
+            .automation
+            .iter_mut()
+            .find(|lane| lane.target == target)
+        {
+            match lane.points.binary_search_by_key(&beat, Point::beat) {
+                Ok(i) => lane.points[i] = point,
+                Err(i) => lane.points.insert(i, point),
+            }
+            lane.clone()
+        } else {
+            let lane = Lane {
+                target,
+                enabled: true,
+                points: vec![point],
+            };
+            self.automation.push(lane.clone());
+            lane
+        }
+    }
+
+    pub(super) fn remove_point(
+        &mut self,
+        target: &str,
+        beat: Ticks,
+    ) -> Result<Option<Lane>, CommandError> {
+        let index = self.lane_index(target)?;
+        let points = &mut self.automation[index].points;
+        let point = points
+            .binary_search_by_key(&beat, Point::beat)
+            .map_err(|_| {
+                no_point(format!(
+                    "{} {target} has no point at beat {}",
+                    self.id,
+                    beat.beats()
+                ))
+            })?;
+        points.remove(point);
+        Ok(self.remaining_lane(index))
+    }
+
+    pub(super) fn clear_points(
+        &mut self,
+        target: &str,
+        from: Option<Ticks>,
+        to: Option<Ticks>,
+    ) -> Result<Option<Lane>, CommandError> {
+        let index = self.lane_index(target)?;
+        let points = &mut self.automation[index].points;
+        let start = from.map_or(0, |beat| points.partition_point(|point| point.beat < beat));
+        let end = to.map_or(points.len(), |beat| {
+            points.partition_point(|point| point.beat < beat)
+        });
+        if start >= end {
+            return Err(no_point(format!(
+                "{} {target} has no point in that range",
+                self.id
+            )));
+        }
+        points.drain(start..end);
+        Ok(self.remaining_lane(index))
+    }
+
+    fn lane_index(&self, target: &str) -> Result<usize, CommandError> {
+        self.automation
+            .iter()
+            .position(|lane| lane.target == target)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "no_lane",
+                    format!("{} has no {target} automation", self.id),
+                    "Use ff automation set to add a breakpoint.",
+                )
+            })
+    }
+
+    fn remaining_lane(&mut self, index: usize) -> Option<Lane> {
+        if self.automation[index].points.is_empty() {
+            self.automation.remove(index);
+            None
+        } else {
+            Some(self.automation[index].clone())
+        }
+    }
+
     pub(super) fn validate_automation(&self) -> Result<(), FileError> {
         let mut targets = BTreeSet::new();
         for lane in &self.automation {
@@ -113,4 +200,12 @@ impl Track {
         }
         Ok(())
     }
+}
+
+fn no_point(message: String) -> CommandError {
+    CommandError::new(
+        "no_point",
+        message,
+        "Use ff automation list to see the breakpoints.",
+    )
 }

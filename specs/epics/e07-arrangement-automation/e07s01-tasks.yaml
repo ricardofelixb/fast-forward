@@ -14,7 +14,7 @@ tasks:
     description: Add automation set, remove and clear to the registry and Project::apply with their refusal codes, one undo step each and atomic batches.
     verify: cargo test -p ff-core --locked --test automation --test undo --test registry && cargo test -p ff-engine --locked --test session
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: Add the automation list query with --at, its JSON and text output, the CLI tests for -p and batch, the accepted help snapshots and the AGENTS.md paragraph.
     verify: cargo test -p ff-cli --locked --test automation --test commands --test cli

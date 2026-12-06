@@ -10,7 +10,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{AudioClip, Clip, Note, Project, Track, TrackKind, clip::bar_end};
+use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::patches::default_patch;
@@ -23,6 +23,13 @@ pub enum Outcome {
     Track {
         /// The new track's ID.
         track: String,
+    },
+    /// A track's automation was edited.
+    Automation {
+        /// The edited track's ID.
+        track: String,
+        /// The lane after the edit, or none if it was removed.
+        lane: Option<Lane>,
     },
     /// A return was created.
     Return {
@@ -296,6 +303,35 @@ impl Project {
                 self.tracks
                     .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
                 Outcome::Track { track }
+            }
+            Command::AutomationSet {
+                track,
+                target,
+                beat,
+                value,
+            } => {
+                let lane = self.track_mut(&track)?.set_point(target, beat, value);
+                Outcome::Automation {
+                    track,
+                    lane: Some(lane),
+                }
+            }
+            Command::AutomationRemove {
+                track,
+                target,
+                beat,
+            } => {
+                let lane = self.track_mut(&track)?.remove_point(&target, beat)?;
+                Outcome::Automation { track, lane }
+            }
+            Command::AutomationClear {
+                track,
+                target,
+                from,
+                to,
+            } => {
+                let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
+                Outcome::Automation { track, lane }
             }
             Command::ClipAdd {
                 track,

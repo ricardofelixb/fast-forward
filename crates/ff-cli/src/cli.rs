@@ -94,6 +94,7 @@ fn arg(param: &ParamSpec) -> Arg {
         .allow_negative_numbers(matches!(
             param.ty,
             ParamType::Beats
+                | ParamType::SongBeat
                 | ParamType::Float { .. }
                 | ParamType::Integer { .. }
                 | ParamType::Pitch

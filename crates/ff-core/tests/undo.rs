@@ -58,6 +58,12 @@ fn every_edit_round_trips_through_history() {
                 .unwrap();
         }
         match spec.name {
+            "automation remove" | "automation clear" => {
+                for beat in ["16", "32"] {
+                    doc.execute(edit("automation set", &["t1", "volume", beat, "-12"]))
+                        .unwrap();
+                }
+            }
             "send remove" => {
                 doc.execute(edit("send set", &["t1", "r1", "-12"])).unwrap();
             }
