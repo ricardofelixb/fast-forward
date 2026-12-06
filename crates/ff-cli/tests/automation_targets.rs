@@ -27,10 +27,9 @@ fn query(dir: &Path, args: &str) -> Value {
 fn setup(dir: &Path) {
     for args in [
         "project new song.ffp",
-        "track add lead --patch warm-pad",
+        "track patch t1 warm-pad",
         "track volume t1 -6",
         "automation set t1 volume 0 -12",
-        "track add drums --audio",
     ] {
         run(dir, args);
     }

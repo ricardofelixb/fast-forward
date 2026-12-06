@@ -22,6 +22,9 @@ fn ff(dir: &Path, args: &[&str]) -> Command {
     command
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 struct Server(Child);
 
 impl Drop for Server {
@@ -35,8 +38,9 @@ impl Drop for Server {
 fn live_meters_list_silent_strips_in_json_and_text() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
+    fixture::save_empty(&dir.join("empty.ffp"));
     let mut server = Server(
-        ff(dir, &["serve", "--no-audio", "--no-midi"])
+        ff(dir, &["serve", "empty.ffp", "--no-audio", "--no-midi"])
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),

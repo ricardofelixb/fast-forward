@@ -6,6 +6,9 @@ use std::process::Command;
 use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn ok(command: &mut Command) -> String {
     let output = command.output().expect("ff starts");
     assert!(
@@ -67,7 +70,7 @@ fn strip_edits_and_track_list() {
         command.args(["-p", "song.ffp"]).args(args);
         command
     };
-    ok(ff().args(["project", "new", "song.ffp"]));
+    fixture::save_empty(&root.path().join("song.ffp"));
     ok(&mut song(&["track", "add", "lead"]));
     ok(&mut song(&["track", "add", "bass"]));
     assert_eq!(

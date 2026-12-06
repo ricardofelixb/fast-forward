@@ -23,12 +23,15 @@ fn successful(dir: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 #[test]
 fn a_project_round_trips_through_the_cli_and_renders_a_wav() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
-    successful(dir, &["project", "new", "song.ffp"]);
     let path = dir.join("song.ffp");
+    fixture::save_empty(&path);
     let project: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(project["format_version"], 2);
 
@@ -115,7 +118,6 @@ fn editing_errors_leave_the_project_unchanged() {
     no_project.env("XDG_RUNTIME_DIR", ".");
     assert_cmd_snapshot!("no_project", no_project);
     successful(dir, &["project", "new", "song.ffp"]);
-    successful(dir, &["-p", "song.ffp", "track", "add", "lead"]);
     let path = dir.join("song.ffp");
     let before = fs::read(&path).unwrap();
     assert_cmd_snapshot!(
@@ -206,7 +208,6 @@ fn an_a4_wav_keeps_the_440_hz_period() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     successful(dir, &["project", "new", "song.ffp"]);
-    successful(dir, &["-p", "song.ffp", "track", "add"]);
     successful(
         dir,
         &["-p", "song.ffp", "note", "add", "t1", "A4", "0", "1"],

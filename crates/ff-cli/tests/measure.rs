@@ -40,7 +40,6 @@ fn cutoff_volume_and_mute_change_the_right_measurements() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     run(dir, &["project", "new", "song.ffp"]);
-    project(dir, &["track", "add", "lead"]);
     project(dir, &["patch", "new", "tone", "--from", "init"]);
     project(dir, &["track", "patch", "t1", "tone"]);
     project(dir, &["note", "add", "t1", "C3", "0", "4"]);
@@ -85,7 +84,7 @@ fn empty_project_is_silent_and_measure_is_a_query() {
     assert_eq!(run(dir, &["-p", "song.ffp", "measure"]), b"silent\n");
     let unknown = ff(
         dir,
-        &["-p", "song.ffp", "measure", "--track", "t1", "--json"],
+        &["-p", "song.ffp", "measure", "--track", "t9", "--json"],
     );
     assert_eq!(unknown.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&unknown.stderr).unwrap();
@@ -98,8 +97,7 @@ fn measure_return_uses_audible_sends_and_rejects_a_second_scope() {
     let dir = tmp.path();
     run(dir, &["project", "new", "song.ffp"]);
     for args in [
-        &["track", "add", "lead"][..],
-        &["note", "add", "t1", "C4", "0", "2"],
+        &["note", "add", "t1", "C4", "0", "2"][..],
         &["return", "add", "room", "--effect", "reverb"],
         &["send", "set", "t1", "r1", "-6"],
     ] {
@@ -144,7 +142,7 @@ fn loud_mix_is_limited_in_the_measurement_and_wav() {
     run(dir, &["project", "new", "song.ffp"]);
     project(dir, &["patch", "new", "direct"]);
     project(dir, &["cable", "add", "direct", "note.vel", "out.in"]);
-    project(dir, &["track", "add", "lead", "--patch", "direct"]);
+    project(dir, &["track", "patch", "t1", "direct"]);
     project(dir, &["track", "volume", "t1", "6"]);
     for pitch in ["C4", "E4", "G4"] {
         project(dir, &["note", "add", "t1", pitch, "0", "1", "--vel", "127"]);
@@ -180,7 +178,6 @@ fn ranged_mix_matches_the_wav_including_tail() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     run(dir, &["project", "new", "song.ffp"]);
-    project(dir, &["track", "add", "lead"]);
     project(dir, &["note", "add", "t1", "C3", "0", "4"]);
     let range = ["--from", "1", "--to", "2", "--tail", "0.25"];
     project(dir, &[&["render", "range.wav"], &range[..]].concat());

@@ -104,7 +104,7 @@ fn ranged_24_bit_render_keeps_voice_and_effect_history() {
     run(dir, &["project", "new", "song.ffp"]);
     let edit = |args: &[&str]| run(dir, &[&["-p", "song.ffp"], args].concat());
     edit(&["patch", "new", "pad", "--from", "warm-pad"]);
-    edit(&["track", "add", "Pad", "--patch", "pad"]);
+    edit(&["track", "patch", "t1", "pad"]);
     edit(&["note", "add", "t1", "C4", "0", "6"]);
     edit(&["note", "add", "t1", "E4", "3", "6"]);
     let invalid = ff(
@@ -175,7 +175,7 @@ fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
     edit(&["block", "add", "sine", "osc"]);
     edit(&["block", "set", "sine", "osc1.wave", "sine"]);
     edit(&["cable", "add", "sine", "osc1.out", "out.in"]);
-    edit(&["track", "add", "Solo", "--patch", "sine"]);
+    edit(&["track", "patch", "t1", "sine"]);
     edit(&["track", "volume", "t1", "6"]);
     for _ in 0..4 {
         edit(&["note", "add", "t1", "A4", "0", "1"]);
@@ -268,7 +268,6 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
     }
 
     edit(&["tempo", "set", "120"]);
-    edit(&["track", "add", "Drums"]);
     edit(&["master", "limiter", "off"]);
     // Match the two-second audition recipe at 120 BPM: 250 ms steps, 120 ms holds.
     for (step, beat) in ["0", "0.5", "1", "1.5", "2", "2.5", "3", "3.5"]
@@ -324,7 +323,7 @@ fn replacing_a_factory_snare_with_a_project_sample_changes_only_that_pad_until_u
     );
     for args in [
         &["kit", "new", "custom", "--from", "factory:rack-dust"][..],
-        &["track", "add", "Drums", "--patch", "custom"],
+        &["track", "patch", "t1", "custom"],
         &["tempo", "set", "120"],
         &["master", "limiter", "off"],
         &["patch", "new", "sampled-snare"],

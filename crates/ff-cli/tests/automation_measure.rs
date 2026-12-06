@@ -29,7 +29,6 @@ fn an_offline_fade_spans_the_repeats_in_measure_and_wav() {
     for args in [
         &["project", "new", "song.ffp"][..],
         &["tempo", "set", "120"],
-        &["track", "add", "lead"],
         &["clip", "add", "t1", "0", "4"],
         &["clip", "loop", "c1", "8"],
         &["note", "add", "t1", "C4", "0", "3"],

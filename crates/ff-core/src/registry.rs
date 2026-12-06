@@ -632,7 +632,7 @@ commands! {
     Save { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path") }
         => "save", Session, "Save the running project", "ff save song.ffp";
     Open {
-        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if no session is running"),
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts a new song with MIDI and audio tracks if omitted and no session is running"),
         discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
         buffer: Option<u32> => BUFFER,
         #[serde(rename = "no-audio")]
@@ -663,7 +663,7 @@ commands! {
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
     Serve {
-        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted"),
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts a new song with MIDI and audio tracks if omitted"),
         buffer: Option<u32> => BUFFER,
         #[serde(rename = "no-audio")]
         no_audio: bool => NO_AUDIO,

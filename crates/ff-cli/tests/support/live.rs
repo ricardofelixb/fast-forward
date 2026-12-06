@@ -30,11 +30,16 @@ pub(super) fn dirs() -> tempfile::TempDir {
     root
 }
 
+#[path = "project.rs"]
+pub(super) mod project;
+
 pub(super) struct Live(pub(super) Child);
 
 impl Live {
+    /// Start from a deliberately empty saved project for tests that build their own layout.
     pub(super) fn start(root: &Path) -> Self {
-        Self::start_with_project(root, None)
+        project::save_empty(&root.join("server/Untitled.ffp"));
+        Self::start_with_project(root, Some("Untitled.ffp"))
     }
 
     pub(super) fn start_with_project(root: &Path, project: Option<&str>) -> Self {

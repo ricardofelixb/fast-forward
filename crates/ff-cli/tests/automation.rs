@@ -27,8 +27,11 @@ fn run_json(dir: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).expect("ff writes JSON")
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn project(dir: &Path) {
-    run_json(dir, &["project", "new", "song.ffp"]);
+    fixture::save_empty(&dir.join("song.ffp"));
     run_json(dir, &["track", "add", "lead"]);
     run_json(dir, &["track", "volume", "t1", "-12"]);
     run_json(dir, &["track", "add", "drums", "--audio"]);

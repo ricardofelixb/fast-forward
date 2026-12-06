@@ -102,10 +102,9 @@ fn kit_key_off_leaves_other_sources_at_the_same_play_pitch() {
 }
 
 #[test]
-fn keys_sound_while_stopped_and_both_off_messages_release_them() {
-    let mut project = Document::new(Project::new("live"));
-    edit(&mut project, "track add", &["lead"]);
-    let (mut engine, mut input) = engine::new(project.project(), 48_000);
+fn starter_keys_sound_while_stopped_and_both_off_messages_release_them() {
+    let project = Project::with_starter_tracks("live");
+    let (mut engine, mut input) = engine::new(&project, 48_000);
     let mut midi = input.midi_router();
     let mut block = [0.0; 512];
     for message in [&[0xb0, 64, 127][..], &[0xe0, 0, 64], &[0x90, 60], &[]] {

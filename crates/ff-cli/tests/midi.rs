@@ -10,6 +10,9 @@ use std::{
 
 use serde_json::Value;
 
+#[path = "support/project.rs"]
+mod fixture;
+
 struct Server(Child);
 
 impl Drop for Server {
@@ -56,11 +59,21 @@ fn midi_commands_and_recording_work_without_any_devices() {
             "missing {name}"
         );
     }
+    let project = root.join("empty.ffp");
+    fixture::save_empty(&project);
     let mut server = Server(
-        ff(root, &["serve", "--no-audio", "--no-midi"])
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap(),
+        ff(
+            root,
+            &[
+                "serve",
+                project.to_str().unwrap(),
+                "--no-audio",
+                "--no-midi",
+            ],
+        )
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

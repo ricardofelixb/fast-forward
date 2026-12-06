@@ -93,7 +93,6 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
     project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
     fs::write(file, project.to_string()).unwrap();
     let _server = serve(dir);
-    ok(run(dir, &["track", "add", "lead"]));
     ok(run(dir, &["kit", "new", "beats"]));
     assert!(error(run(dir, &["kit", "audition", "beats"])).contains("has no pads"));
     ok(run(
@@ -198,7 +197,6 @@ fn drum_audition_repeats_its_default_hit_and_respects_explicit_options() {
     let dir = temp.path();
     ok(run(dir, &["project", "new", "song.ffp"]));
     let _server = serve(dir);
-    ok(run(dir, &["track", "add", "melody"]));
     ok(run(dir, &["note", "add", "t1", "C8", "0", "1"]));
     let before = json_output(dir, &["status", "--json"]);
     let project = json_output(dir, &["state", "--json"]);

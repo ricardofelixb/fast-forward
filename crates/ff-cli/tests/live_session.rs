@@ -13,7 +13,7 @@ use std::{
     thread,
 };
 
-use live::{Live, dirs, ff, run};
+use live::{Live, dirs, ff, project, run};
 use serde_json::Value;
 
 fn ok(output: Output) -> Vec<u8> {
@@ -36,6 +36,60 @@ fn fails(output: Output, message: &str) {
         stderr.contains(message),
         "expected {message:?}, got {stderr:?}"
     );
+}
+
+#[test]
+fn untitled_and_explicit_new_projects_share_clean_starter_tracks() {
+    let root = dirs();
+    let root = root.path();
+    let mut live = Live::start_with_project(root, None);
+    let state = || json_ok(run(root, &["state", "--json"]));
+    let status = || json_ok(run(root, &["status", "--json"]));
+    let initial = state();
+    let tracks = initial["tracks"].as_array().unwrap();
+    assert_eq!(tracks.len(), 2);
+    for (track, id, kind) in [(&tracks[0], "t1", "notes"), (&tracks[1], "t2", "audio")] {
+        assert_eq!(track["id"], id);
+        assert_eq!(track["kind"], kind);
+        assert_eq!(track["clips"], serde_json::json!([]));
+    }
+    assert_eq!(tracks[0]["patch"], "init");
+    let before = status();
+    assert_eq!(before["project_path"], Value::Null);
+    assert_eq!(before["armed"], "t1");
+    assert_eq!(before["recording"], false);
+    assert_eq!(before["input"]["selected"], Value::Null);
+    assert_eq!(before["hum"]["mode"], "off");
+    assert_eq!(before["dirty"], false);
+    assert_eq!(before["undo_depth"], 0);
+    assert_eq!(before["redo_depth"], 0);
+    assert_eq!(fs::read_dir(root.join("server")).unwrap().count(), 0);
+    fails(run(root, &["undo"]), "nothing to undo");
+
+    ok(run(root, &["project", "new", "new.ffp"]));
+    let saved = json_ok(run(root, &["-p", "new.ffp", "state", "--json"]));
+    assert_eq!(saved["tracks"], initial["tracks"]);
+    ok(run(root, &["quit"]));
+    assert!(live.0.wait().unwrap().success());
+
+    let _live = Live::start_with_project(root, Some("../client/new.ffp"));
+    assert_eq!(state()["tracks"], initial["tracks"]);
+    assert_eq!(status()["armed"], "t1");
+
+    let empty = root.join("client/empty.ffp");
+    project::save_empty(&empty);
+    let empty_bytes = fs::read(&empty).unwrap();
+    ok(run(root, &["open", "empty.ffp"]));
+    assert_eq!(state()["tracks"], serde_json::json!([]));
+    assert_eq!(status()["armed"], Value::Null);
+    assert_eq!(fs::read(&empty).unwrap(), empty_bytes);
+    ok(run(root, &["open", "new.ffp"]));
+    assert_eq!(
+        json_ok(run(root, &["track", "add", "extra", "--json"]))["track"],
+        "t3"
+    );
+    ok(run(root, &["undo"]));
+    assert_eq!(state()["tracks"], initial["tracks"]);
 }
 
 #[test]
@@ -223,9 +277,7 @@ fn live_import_resolves_client_paths_and_undo_keeps_the_media() {
         &client_path,
     )
     .unwrap();
-    ok(ff(root, "server", &["project", "new", "song.ffp"])
-        .output()
-        .unwrap());
+    project::save_empty(&root.join("server/song.ffp"));
     let _live = Live::start_with_project(root, Some("song.ffp"));
     let imported = json_ok(run(root, &["audio", "import", "loop.wav", "--json"]));
     assert_eq!(
@@ -365,7 +417,7 @@ fn failed_save_as_removes_only_audio_directories_it_created() {
 fn live_import_requires_a_saved_project() {
     let tmp = dirs();
     let root = tmp.path();
-    let _live = Live::start(root);
+    let _live = Live::start_with_project(root, None);
     let failed = run(root, &["audio", "import", "missing.wav", "--json"]);
     assert_eq!(failed.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
@@ -448,9 +500,9 @@ fn history_and_caller_paths_work_while_serving() {
             .iter()
             .any(|spec| spec["name"] == "undo" && spec["needs_app"] == true)
     );
-    let mut live = Live::start(root);
+    let mut live = Live::start_with_project(root, None);
     fails(run(root, &["save"]), "Pass a path");
-    ok(run(root, &["track", "add", "lead"]));
+    ok(run(root, &["track", "rename", "t1", "lead"]));
     let note = json_ok(run(root, &["note", "add", "t1", "C4", "0", "1", "--json"]));
     let state = || json_ok(run(root, &["state", "--json"]));
     let status = || json_ok(run(root, &["status", "--json"]));
@@ -496,12 +548,12 @@ fn history_and_caller_paths_work_while_serving() {
         run(root, &["-p", "song.ffp", "track", "add", "x"]),
         "song.ffp is open in the running app. Drop -p to edit it live.",
     );
-    ok(run(root, &["project", "new", "other.ffp"]));
+    project::save_empty(&root.join("client/other.ffp"));
     ok(run(root, &["-p", "other.ffp", "track", "add", "x"]));
     let state_text = ok(run(root, &["state"]));
     assert_eq!(
         state_text,
-        b"Untitled at 120 BPM\nt1  lead        1 clips  1 notes\nt2  percussion  0 clips  0 notes\n"
+        b"Untitled at 120 BPM\nt1  lead        1 clips  1 notes\nt2  Audio       0 clips  0 notes\nt3  percussion  0 clips  0 notes\n"
     );
     assert_eq!(ok(run(root, &["-p", "song.ffp", "state"])), state_text);
     for args in [

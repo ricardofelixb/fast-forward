@@ -10,6 +10,9 @@ use hound::WavReader;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn ff(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir)
@@ -72,8 +75,8 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
 fn patch_list_counts_qualified_note_tracks_and_pads_separately() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
-    run(dir, &["project", "new", "song.ffp"]);
     let file = dir.join("song.ffp");
+    fixture::save_empty(&file);
     let mut project = data(&fs::read_to_string(&file).unwrap());
     project["patches"] = serde_json::json!([{ "name": "init", "blocks": [], "cables": [] }]);
     fs::write(&file, project.to_string()).unwrap();
@@ -154,7 +157,7 @@ fn patch_list_uses_catalog_order_and_preserves_origin_labels() {
 fn kit_edits_on_disk_preserve_the_arrangement() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
-    run(dir, &["project", "new", "song.ffp"]);
+    fixture::save_empty(&dir.join("song.ffp"));
     let apply = |line: &str| edit(dir, &line.split_whitespace().collect::<Vec<_>>());
     for line in [
         "track add drums",

@@ -1,0 +1,13 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "Untitled",
+  "tempo": 120,
+  "loop": {"on": false, "start": 0, "end": 16},
+  "master": {"volume_db": 0, "limiter": true},
+  "patches": [],
+  "kits": [],
+  "tracks": [],
+  "returns": [],
+  "next_id": {"track": 1, "note": 1, "clip": 1, "return": 1}
+}

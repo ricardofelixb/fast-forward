@@ -125,7 +125,7 @@ impl Session {
         )
     }
 
-    /// Starts the session with explicit audio and MIDI options.
+    /// Starts the session with explicit audio and MIDI options, using an empty project if no file is given.
     ///
     /// # Errors
     /// Returns an error if the project, audio clock or session cannot start.
@@ -138,6 +138,27 @@ impl Session {
             project_path,
             audio,
             no_midi,
+            || Project::new("Untitled"),
+            cpal_input(),
+            false,
+            AudioOutput::open_with_audio,
+        )
+    }
+
+    /// Loads a project file or starts an untitled project with the user-facing starter tracks.
+    ///
+    /// # Errors
+    /// Returns an error if the project, audio clock or session cannot start.
+    pub fn open_with_options(
+        project_path: Option<PathBuf>,
+        audio: AudioOptions,
+        no_midi: bool,
+    ) -> Result<SessionHandle> {
+        Self::start_with_audio(
+            project_path,
+            audio,
+            no_midi,
+            || Project::with_starter_tracks("Untitled"),
             cpal_input(),
             false,
             AudioOutput::open_with_audio,
@@ -160,6 +181,7 @@ impl Session {
                 ..AudioOptions::default()
             },
             true,
+            || Project::new("Untitled"),
             backend,
             true,
             |project, options, meters, path| {
@@ -180,6 +202,7 @@ impl Session {
         project_path: Option<PathBuf>,
         audio: AudioOptions,
         no_midi: bool,
+        untitled: impl FnOnce() -> Project,
         backend: impl InputBackend + 'static,
         simulated_output: bool,
         open: impl FnOnce(
@@ -192,7 +215,7 @@ impl Session {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
-            .map_or_else(|| Ok(Project::new("Untitled")), load)?;
+            .map_or_else(|| Ok(untitled()), load)?;
         let meters = Arc::new(MeterBank::default());
         let (output, mut engine) = open(
             &project,

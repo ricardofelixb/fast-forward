@@ -23,9 +23,12 @@ fn run(command: &mut Command) -> Vec<u8> {
     output.stdout
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn project(args: &[&str]) -> TempDir {
     let dir = tempfile::tempdir().expect("test directory");
-    run(&mut ff(dir.path(), &["project", "new", "song.ffp"]));
+    fixture::save_empty(&dir.path().join("song.ffp"));
     for name in args {
         run(&mut saved(dir.path(), &["track", "add", name]));
     }

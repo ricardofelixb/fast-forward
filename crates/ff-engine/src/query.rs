@@ -428,7 +428,7 @@ pub fn create_project(file: &Path) -> Result<()> {
         .file_stem()
         .context("pass a project filename.")?
         .to_string_lossy();
-    match Project::new(stem).save_new(file) {
+    match Project::with_starter_tracks(stem).save_new(file) {
         Err(FileError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
             bail!("project already exists: {}.", file.display());
         }

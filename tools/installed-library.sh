@@ -105,7 +105,6 @@ if len(expected) != 66 or len({row["name"] for row in expected}) != 66:
     sys.exit("expected manifest must contain 66 distinct factory voices")
 
 run("project", "new", "blank.ffp")
-run("-p", "blank.ffp", "track", "add", "Voice")
 run("-p", "blank.ffp", "tempo", "set", "120")
 rows = run("-p", "blank.ffp", "patch", "list", "--json", read_json=True)["patches"]
 for voice in expected:

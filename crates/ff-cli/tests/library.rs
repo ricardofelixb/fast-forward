@@ -9,6 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn ff(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir)
@@ -184,8 +187,8 @@ fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
 fn colliding_ids_assign_exact_sounds_and_report_exclusive_track_usage() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    text(ff(dir, &["project", "new", "song.ffp"]));
     let file = dir.join("song.ffp");
+    fixture::save_empty(&file);
     let mut project: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
     fs::write(&file, project.to_string()).unwrap();
