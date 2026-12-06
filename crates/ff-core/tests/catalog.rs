@@ -4,8 +4,8 @@
 use std::{collections::BTreeSet, ptr};
 
 use ff_core::{
-    CatalogId, CatalogKind, CatalogOrigin, Command, Document, PreviewPolicy, Project, Ticks,
-    factory_patches, init_patch,
+    CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Document, PreviewNote,
+    PreviewPolicy, Project, Ticks, factory_patches, init_patch,
 };
 
 #[test]
@@ -72,6 +72,100 @@ fn factory_metadata_and_graphs_agree_in_legacy_order() {
             .unwrap(),
         init_patch()
     ));
+}
+
+#[test]
+fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
+    let mut document = Document::new(Project::new("catalog"));
+    document
+        .execute(Command::PatchNew {
+            name: "triangle-pad".into(),
+            from: None,
+        })
+        .unwrap();
+    let project = document.project();
+    let matching = |filter| {
+        project
+            .filter_catalog(filter)
+            .map(|entry| entry.id.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        matching(CatalogFilter {
+            search: Some("  TrI  "),
+            ..CatalogFilter::default()
+        }),
+        ["warm-pad", "pluck", "keys", "triangle-pad"]
+    );
+    assert_eq!(
+        matching(CatalogFilter {
+            category: Some("pad"),
+            kind: Some(CatalogKind::Patch),
+            origin: Some(CatalogOrigin::Factory),
+            search: Some(" WaRm\tPAD  Verb "),
+        }),
+        ["warm-pad"]
+    );
+    assert_eq!(
+        matching(CatalogFilter {
+            search: Some("basic saw"),
+            ..CatalogFilter::default()
+        }),
+        ["init"]
+    );
+    assert!(
+        matching(CatalogFilter {
+            category: Some("pad"),
+            origin: Some(CatalogOrigin::Project),
+            search: Some("tri pad"),
+            ..CatalogFilter::default()
+        })
+        .is_empty()
+    );
+    assert!(
+        matching(CatalogFilter {
+            kind: Some(CatalogKind::Kit),
+            ..CatalogFilter::default()
+        })
+        .is_empty()
+    );
+    assert_eq!(
+        matching(CatalogFilter {
+            search: Some(" \t\n "),
+            ..CatalogFilter::default()
+        }),
+        project
+            .catalog()
+            .map(|entry| entry.id.name)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn filter_preview_fills_only_omitted_note_options() {
+    let policy = PreviewPolicy::Melodic;
+    let defaults = PreviewNote {
+        pitch: "C4".parse().unwrap(),
+        velocity: 100,
+        length: Ticks::try_from(1.0).unwrap(),
+    };
+    assert_eq!(policy.note(None, None, None), defaults);
+    let pitch = "0".parse().unwrap();
+    assert_eq!(
+        policy.note(Some(pitch), None, Some(Ticks::ONE)),
+        PreviewNote {
+            pitch,
+            length: Ticks::ONE,
+            ..defaults
+        }
+    );
+    assert_eq!(
+        policy.note(None, Some(1), None),
+        PreviewNote {
+            velocity: 1,
+            ..defaults
+        }
+    );
 }
 
 #[test]
