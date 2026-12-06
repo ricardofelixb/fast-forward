@@ -1,6 +1,5 @@
 //! Audio and note clips share the project file format.
 #![forbid(unsafe_code)]
-#![forbid(unsafe_code)]
 
 use std::{fs, path::Path};
 
