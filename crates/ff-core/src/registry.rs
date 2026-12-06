@@ -55,6 +55,10 @@ impl CommandSpec {
                 | "midi list"
                 | "midi connect"
                 | "midi rescan"
+                | "input list"
+                | "input select"
+                | "input off"
+                | "input status"
         )
     }
 
@@ -610,6 +614,11 @@ commands! {
     MidiConnect { port: String => param("port", Text, true, None, Positional, "Case-insensitive part of the port name") }
         => "midi connect", Session, "Connect one MIDI input", "ff midi connect UR28M";
     MidiRescan => "midi rescan", Session, "Find and connect new MIDI inputs", "ff midi rescan";
+    InputList => "input list", Query, "List concrete audio inputs", "ff input list --json";
+    InputSelect { device_id: String => param("device_id", Text, true, None, Positional, "Host-qualified input device ID") }
+        => "input select", Session, "Capture from one pinned audio input", "ff input select pipewire:alsa_input.usb-Mic";
+    InputOff => "input off", Session, "Stop capturing audio input", "ff input off";
+    InputStatus => "input status", Query, "Show audio input state and channel peaks", "ff input status --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -960,6 +969,10 @@ impl Command {
             | Self::MidiList
             | Self::MidiConnect { .. }
             | Self::MidiRescan
+            | Self::InputList
+            | Self::InputSelect { .. }
+            | Self::InputOff
+            | Self::InputStatus
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }

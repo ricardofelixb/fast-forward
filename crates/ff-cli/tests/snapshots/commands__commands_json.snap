@@ -1310,6 +1310,58 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff input list --json",
+      "group": "input",
+      "kind": "query",
+      "name": "input list",
+      "needs_app": true,
+      "params": [],
+      "summary": "List concrete audio inputs",
+      "undoable": false
+    },
+    {
+      "example": "ff input select pipewire:alsa_input.usb-Mic",
+      "group": "input",
+      "kind": "session",
+      "name": "input select",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Host-qualified input device ID",
+          "max": null,
+          "min": null,
+          "name": "device_id",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Capture from one pinned audio input",
+      "undoable": false
+    },
+    {
+      "example": "ff input off",
+      "group": "input",
+      "kind": "session",
+      "name": "input off",
+      "needs_app": true,
+      "params": [],
+      "summary": "Stop capturing audio input",
+      "undoable": false
+    },
+    {
+      "example": "ff input status --json",
+      "group": "input",
+      "kind": "query",
+      "name": "input status",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show audio input state and channel peaks",
+      "undoable": false
+    },
+    {
       "example": "ff kit new beats",
       "group": "kit",
       "kind": "edit",

@@ -683,6 +683,10 @@ impl Project {
             | Command::MidiList
             | Command::MidiConnect { .. }
             | Command::MidiRescan
+            | Command::InputList
+            | Command::InputSelect { .. }
+            | Command::InputOff
+            | Command::InputStatus
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }
