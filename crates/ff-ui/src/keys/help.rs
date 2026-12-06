@@ -237,7 +237,7 @@ impl Help {
             current.width.max(30.0 * char_width)
         })
         .min(bounds.width() - margin.x);
-        let id = Id::new("shortcut help");
+        let id = Id::unique("shortcut help");
         Modal::new(id)
             .area(
                 Modal::default_area(id)
@@ -260,6 +260,7 @@ impl Help {
                     if self.focus_button {
                         button.request_focus();
                         self.focus_button = false;
+                        ui.ctx().request_repaint();
                     }
                     if button.clicked() {
                         self.all = !self.all;
@@ -308,8 +309,30 @@ impl Help {
                                 accent,
                             );
                         }
+                        scroll_with_keys(ui, text_height);
                     });
             });
+    }
+}
+
+fn scroll_with_keys(ui: &Ui, row_height: f32) {
+    use egui::{Key, Modifiers, style::ScrollAnimation};
+
+    let page = ui.clip_rect().height();
+    let scroll = ui.input_mut(|input| {
+        [
+            (Key::ArrowUp, row_height),
+            (Key::ArrowDown, -row_height),
+            (Key::PageUp, page),
+            (Key::PageDown, -page),
+            (Key::Home, ui.min_rect().height()),
+            (Key::End, -ui.min_rect().height()),
+        ]
+        .into_iter()
+        .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
+    });
+    if let Some((_, delta)) = scroll {
+        ui.scroll_with_delta_animation(vec2(0.0, delta), ScrollAnimation::none());
     }
 }
 
