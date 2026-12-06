@@ -389,6 +389,7 @@ pub(crate) enum MixerKey {
     Solo,
     Limiter,
     AddReturn,
+    RemoveStrip,
 }
 
 type MixerBinding = (
@@ -465,6 +466,15 @@ const MIXER_KEYS: &[MixerBinding] = {
             &[(Key::R, M::AddReturn)],
             ("Shift+R", "Add a reverb return"),
             &["return add"],
+        ),
+        (
+            Modifiers::NONE,
+            &[
+                (Key::Delete, M::RemoveStrip),
+                (Key::Backspace, M::RemoveStrip),
+            ],
+            ("Delete / Backspace", "Remove selected track or return"),
+            &["track remove", "return remove"],
         ),
     ]
 };

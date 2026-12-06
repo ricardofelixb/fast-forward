@@ -118,6 +118,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Toggle master limiter",
         "Shift+R",
         "Add a reverb return",
+        "Remove selected track or return",
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();

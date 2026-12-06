@@ -149,6 +149,7 @@ master meter in the transport bar update during playback.
 | M / S | Toggle mute on a track or return, or solo on a track |
 | Shift+L | Toggle the limiter on the master strip; plain L still toggles the loop |
 | Shift+R | Add a return with reverb; plain R still records |
+| Delete / Backspace | Remove the selected track or return; does nothing on master |
 | Esc | Close the mixer and focus the track list |
 
 Use `return effect` commands in the `:` prompt to edit return effects.

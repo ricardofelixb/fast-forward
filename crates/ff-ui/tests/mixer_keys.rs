@@ -200,7 +200,7 @@ fn delete_and_backspace_remove_the_selected_strip_except_master() {
         press(&mut ui, Key::ArrowLeft);
         assert_eq!(handle.snapshot().returns()[0].id(), "r1");
         press(&mut ui, key);
-        assert!(handle.snapshot().returns().is_empty());
+        assert_eq!(handle.snapshot().returns(), []);
         assert_eq!(handle.snapshot().tracks().len(), 2);
 
         press(&mut ui, Key::ArrowRight);
@@ -229,6 +229,7 @@ fn mixer_shortcuts_are_covered_by_the_registry_contract() {
         "track solo",
         "master limiter",
         "return add",
+        "return remove",
     ] {
         assert!(commands.contains(&name), "{name}");
     }
