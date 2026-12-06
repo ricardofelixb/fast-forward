@@ -1,0 +1,63 @@
+id: e12
+slug: live-hum-midi
+title: Live hum to MIDI
+scope: specs/epics/e12-live-hum-midi/scope.yaml
+status: planned
+bcps: 32
+stories:
+  - id: e12s01
+    title: "Estimate the fundamental at the capture rate"
+    spec: e12s01-synthetic-pitch.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_matrix)' && cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_limits)' && bash tools/check.sh deny"
+  - id: e12s02
+    title: "Detect stable note edges from a synthetic phrase"
+    spec: e12s02-synthetic-notes.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e12s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_note_edges)' && cargo nextest run --locked -p ff-dsp -E 'test(hum_note_stream)'"
+  - id: e12s03
+    title: "Monitor and record a synthetic live take"
+    spec: e12s03-live-take.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e12s02]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_handoff)' && cargo nextest run --locked -p ff-engine -E 'test(hum_take)' && cargo nextest run --locked -p ff-engine -E 'binary(realtime) | binary(midi_input) | binary(midi_record) | binary(record_clips) | binary(transport)'"
+  - id: e12s04
+    title: "Attach the selected input and control it from the CLI"
+    spec: e12s04-routed-cli.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e12s03]
+    external_gate: e11s04 merged, including route and loss notifications
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_route)' && cargo nextest run --locked -p ff-cli -E 'test(hum_cli)' && cargo nextest run --locked -p ff-cli -E 'binary(commands)'"
+  - id: e12s05
+    title: "Enable and inspect hum input in Settings"
+    spec: e12s05-window.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e12s04]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-ui -E 'test(hum_settings)' && bash tools/shot.sh hum && test -s target/shots/hum-dark.png && test -s target/shots/hum-light.png"
+  - id: e12s06
+    title: "Hear kit pads and keep receive pitches"
+    spec: e12s06-rack.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e12s03]
+    external_gate: e09s04 merged, including live receive-pitch dispatch and adoption
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_kit_render)' && cargo nextest run --locked -p ff-engine -E 'test(hum_kit_take)'"
