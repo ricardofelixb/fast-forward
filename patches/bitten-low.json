@@ -1,0 +1,17 @@
+{
+  "name": "bitten-low",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
+    {"id": "filter1", "kind": "filter", "params": {"cutoff": 410, "resonance": 0.33}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.005, "decay": 0.145, "sustain": 0.04, "release": 0.06}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.67}},
+    {"id": "drive1", "kind": "drive", "params": {"amount": 0.96, "mix": 0.94}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "drive1.in"},
+    {"from": "drive1.out", "to": "out.in"}
+  ]
+}

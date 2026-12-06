@@ -1,0 +1,15 @@
+{
+  "name": "felt-sub",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine"}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "octave": 1, "level": 0.12}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.11, "decay": 0.2, "sustain": 0.9, "release": 0.32, "velocity": 0.4}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.76}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "osc2.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

@@ -233,6 +233,60 @@ const FACTORY: &[FactoryPatch] = &[
         &["sine", "triangle", "delay"],
         include_str!("../../../patches/keys.json"),
     ),
+    patch(
+        "reed-bass",
+        "bass",
+        &["hollow", "square", "bandpass"],
+        include_str!("../../../patches/reed-bass.json"),
+    ),
+    patch(
+        "sinking-root",
+        "bass",
+        &["motion", "pitch fall"],
+        include_str!("../../../patches/sinking-root.json"),
+    ),
+    patch(
+        "felt-sub",
+        "bass",
+        &["sine", "soft"],
+        include_str!("../../../patches/felt-sub.json"),
+    ),
+    patch(
+        "bitten-low",
+        "bass",
+        &["driven", "short"],
+        include_str!("../../../patches/bitten-low.json"),
+    ),
+    patch(
+        "twin-grain",
+        "bass",
+        &["detuned", "saw"],
+        include_str!("../../../patches/twin-grain.json"),
+    ),
+    patch(
+        "hollow-step",
+        "bass",
+        &["hollow", "square", "gated"],
+        include_str!("../../../patches/hollow-step.json"),
+    ),
+    patch(
+        "round-knock",
+        "bass",
+        &["percussive", "triangle"],
+        include_str!("../../../patches/round-knock.json"),
+    ),
+    patch(
+        "slow-throat",
+        "bass",
+        &["motion", "filter swell"],
+        include_str!("../../../patches/slow-throat.json"),
+    ),
+    patch(
+        "restless-floor",
+        "bass",
+        &["motion", "lfo", "square"],
+        include_str!("../../../patches/restless-floor.json"),
+    ),
 ];
 
 /// The embedded read-only patch graphs in catalog order.
