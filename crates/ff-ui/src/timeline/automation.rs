@@ -87,16 +87,6 @@ pub(super) struct PointPreview {
     value: f64,
 }
 
-impl PointPreview {
-    fn substitute(self, point: Point) -> (Ticks, f64) {
-        if point.beat() == self.from {
-            (self.beat, self.value)
-        } else {
-            (point.beat(), point.value())
-        }
-    }
-}
-
 #[derive(Debug)]
 pub(super) struct BreakpointDrag {
     track: String,
@@ -125,21 +115,21 @@ impl Envelope {
     ) -> Self {
         let axis = ValueAxis::new(row, target);
         let points = lane.map_or(&[][..], AutomationLane::points);
-        let position = |&point: &Point| {
-            let (beat, value) = preview.map_or_else(
-                || (point.beat(), point.value()),
-                |preview| preview.substitute(point),
-            );
+        // A preview stays between its neighbors, so it can stand in for the original
+        // point without copying or sorting the lane, including at the viewport edges.
+        let replacement = |point: &Point| preview.filter(|preview| preview.from == point.beat());
+        let beat = |point: &Point| replacement(point).map_or_else(|| point.beat(), |p| p.beat);
+        let position = |point: &Point| {
+            let beat = beat(point);
+            let value = replacement(point).map_or_else(|| point.value(), |p| p.value);
             (
                 beat,
                 pos2(row.left() + view.x_of(beat.beats()), axis.y(value)),
             )
         };
-        // A preview stays between its neighbors, so it can stand in for the original
-        // point without copying or sorting the lane, including at the viewport edges.
-        let first = points.partition_point(|point| position(point).0.beats() < view.first_beat);
+        let first = points.partition_point(|point| beat(point).beats() < view.first_beat);
         let last_beat = view.beat_at(row.width());
-        let end = points.partition_point(|point| position(point).0.beats() <= last_beat);
+        let end = points.partition_point(|point| beat(point).beats() <= last_beat);
         let edge = |x, split: usize| {
             let before = split.checked_sub(1).map(|index| position(&points[index]).1);
             let after = points.get(split).map(|point| position(point).1);
@@ -302,8 +292,8 @@ impl Timeline {
         let beat = if delta.x.abs() < f32::EPSILON {
             from
         } else {
-            let x = self.view.x_of(from.beats()) + delta.x;
-            envelope.moved_beat(from, snap_beat(self.view.beat_at(x), mods.alt))?
+            let beat = self.view.beat_at(pointer.x - lane.left());
+            envelope.moved_beat(from, snap_beat(beat, mods.alt))?
         };
         let original_value = drag.original.value();
         let value = if delta.y.abs() < f32::EPSILON {
