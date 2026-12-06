@@ -1,6 +1,8 @@
 //! Run the screenshot window or CLI with writes confined to its private working directory.
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
@@ -28,14 +30,29 @@ fn confine_writes() -> Option<()> {
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
+    let scene = args.next_if(|arg| arg == "--scene").is_some();
     let Some(program) = args.next() else {
         return ExitCode::FAILURE;
     };
+    let mut command = Command::new(program);
+    if scene {
+        // Lex the line into argv. Never let a shell expand it.
+        let Some(words) = args
+            .next()
+            .and_then(|line| shlex::bytes::split(line.as_bytes()))
+            .filter(|words| !words.is_empty() && args.next().is_none())
+        else {
+            return ExitCode::FAILURE;
+        };
+        command.args(words.into_iter().map(OsString::from_vec));
+    } else {
+        command.args(args);
+    }
     if confine_writes().is_none() {
         return ExitCode::FAILURE;
     }
     // Exec keeps the same PID, so the screenshot runner can reap the window.
-    let _error = Command::new(program).args(args).exec();
+    let _error = command.exec();
     ExitCode::FAILURE
 }

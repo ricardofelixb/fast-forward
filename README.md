@@ -375,6 +375,7 @@ For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. 
 all scenes in `tools/shot/`. The script needs `sway`, `grim`, `wtype` and ImageMagick's `magick`. It builds a
 launcher that requires Linux Landlock ABI 3 or later and confines Fast Forward writes to the temporary directory.
 It checks exact theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and
-`<scene>-light.png`.
+`<scene>-light.png`. In a scene, use quotes or backslash escapes for `ff` arguments that contain spaces.
+The script does not expand variables or run shell code from scenes.
 
 This repository has no licence yet.

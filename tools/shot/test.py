@@ -54,15 +54,15 @@ exec {shlex.quote(shutil.which('grim'))} "$@"
     scene = repo / 'tools/shot/arguments.scene'
     scene.write_text(r'''ff track add "Lead Synth"
 ff track add 'Single words'
-ff track add Pad\\ One
+ff track add Pad\ One
 ff track add "$(touch bad) $HOME * `pwd`"
-''')
+''' + r'ff track add End\ ' + '\n')
     shot = ['bash', 'tools/shot.sh', 'arguments']
     result = subprocess.run(shot, cwd=repo, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
-    names = ['Lead Synth', 'Single words', 'Pad One', '$(touch bad) $HOME * `pwd`']
-    tracks = (repo / 'tracks.jsonl').read_text().splitlines()
-    assert [[track['name'] for track in json.loads(line)] for line in tracks] == [names, names]
+    names = ['Lead Synth', 'Single words', 'Pad One', '$(touch bad) $HOME * `pwd`', 'End ']
+    states = (repo / 'tracks.jsonl').read_text().splitlines()
+    assert [[track['name'] for track in json.loads(line)['tracks']] for line in states] == [names, names]
 
     scene.write_text('ff track add "Unclosed\n')
     result = subprocess.run(shot, cwd=repo, env=env, capture_output=True, text=True, timeout=30)

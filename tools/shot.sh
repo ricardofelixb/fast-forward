@@ -102,15 +102,13 @@ press_key() {
 
 play_scene() {
     local action args text
-    local -a words
     while IFS= read -r line || [[ -n $line ]]; do
         ((line_no+=1))
         read -r action args <<< "$line"
         case $action in
             ''|'#'*) ;;
             ff)
-                read -ra words <<< "$args"
-                [[ ${#words[@]} -gt 0 ]] && run "${session[@]}" "${words[@]}" > /dev/null \
+                run "${session[@]}" --scene "$ff" "${line#*ff}" > /dev/null \
                     || { fail 'ff command failed'; return 1; }
                 ;;
             key)
@@ -199,7 +197,7 @@ wait_for_display() {
 wait_for_ff() {
     local deadline=$((SECONDS + 10)) remaining
     while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && kill -0 "$ff_pid" 2>/dev/null; do
-        if run timeout --foreground "${remaining}s" "${session[@]}" status --json > /dev/null 2>&1; then
+        if run timeout --foreground "${remaining}s" "${session[@]}" "$ff" status --json > /dev/null 2>&1; then
             return 0
         fi
         sleep 0.1
@@ -217,7 +215,7 @@ capture_scene() {
 
 quit_window() {
     local i
-    run timeout --foreground 2s "${session[@]}" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
+    run timeout --foreground 2s "${session[@]}" "$ff" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
     for ((i=0; i<20; i++)); do
         kill -0 "$ff_pid" 2>/dev/null || break
         sleep 0.1
@@ -256,11 +254,11 @@ run_shot() {
     sway_pid=$!
     wait_for_display || { tail -n 20 "$scratch/sway.log" >&2; return 1; }
 
-    session=(env -C "$scratch" "${isolated[@]}" "$sandbox" "$ff")
-    "${session[@]}" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
+    session=(env -C "$scratch" "${isolated[@]}" "$sandbox")
+    "${session[@]}" "$ff" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
     ff_pid=$!
     wait_for_ff || { tail -n 20 "$scratch/ff.log" >&2; return 1; }
-    run "${session[@]}" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
+    run "${session[@]}" "$ff" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
     capture_scene || shot_status=1
     line_no=0
     quit_window || return 1

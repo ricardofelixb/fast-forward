@@ -1396,6 +1396,7 @@ name = "ff-shot-sandbox"
 version = "0.1.0"
 dependencies = [
  "landlock",
+ "shlex 2.0.1",
 ]
 
 [[package]]
