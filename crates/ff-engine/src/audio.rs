@@ -273,10 +273,13 @@ impl DeviceOutput {
     fn reopen(&mut self, buffer: u32, save: impl FnOnce() -> Result<()>) -> Result<()> {
         // On a live change the old stream is the fallback. Do not replace it with Default.
         let next = RunningStream::open(&*self.open, &self.engine, cpal::BufferSize::Fixed(buffer))?;
-        next.wait_for_callback()?;
+        next.wait_until_ready()?;
         save()?;
         drop(std::mem::replace(&mut self.running, next));
         self.running.state.active.store(true, Ordering::Release);
+        // While both streams were open, PipeWire could still be using the old quantum.
+        // The change is committed; without a fresh callback the size remains unknown.
+        wait_for_callback(|| self.running.state.buffer().is_some());
         Ok(())
     }
 
@@ -297,6 +300,7 @@ struct RunningStream {
 #[derive(Default)]
 struct CallbackState {
     active: AtomicBool,
+    ready: AtomicBool,
     frames: AtomicU32,
     errors: AtomicU64,
 }
@@ -325,22 +329,25 @@ impl RunningStream {
         })
     }
 
-    fn wait_for_callback(&self) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            ensure!(
-                self.state.errors.load(Ordering::Relaxed) == 0,
-                "the device reported an error starting the new output stream"
-            );
-            if self.state.buffer().is_some() {
-                return Ok(());
-            }
-            ensure!(
-                Instant::now() < deadline,
-                "the new output stream did not start"
-            );
-            thread::sleep(Duration::from_millis(2));
-        }
+    fn wait_until_ready(&self) -> Result<()> {
+        let failed = || self.state.errors.load(Ordering::Relaxed) > 0;
+        wait_for_callback(|| failed() || self.state.ready.load(Ordering::Relaxed));
+        ensure!(
+            !failed(),
+            "the device reported an error starting the new output stream"
+        );
+        ensure!(
+            self.state.ready.load(Ordering::Relaxed),
+            "the new output stream did not start"
+        );
+        Ok(())
+    }
+}
+
+fn wait_for_callback(ready: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !ready() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -352,11 +359,6 @@ struct OutputCallback {
 
 impl OutputCallback {
     fn process(&mut self, out: &mut [f32]) {
-        // PipeWire treats Fixed as node.latency, not a guarantee. Its reported size is
-        // seeded with the request until processing begins, so use actual callback frames.
-        if let Ok(frames @ 1..) = u32::try_from(out.len() / 2) {
-            self.state.frames.store(frames, Ordering::Relaxed);
-        }
         if self.engine.is_none()
             && self.state.active.load(Ordering::Acquire)
             && let Ok(mut slot) = self.slot.try_lock()
@@ -365,8 +367,16 @@ impl OutputCallback {
         }
         if let Some(engine) = &mut self.engine {
             engine.process(out);
+            // PipeWire treats Fixed as node.latency, not a guarantee. Measure only
+            // callbacks carrying the engine, not those from the staged stream.
+            if let Ok(frames @ 1..) = u32::try_from(out.len() / 2) {
+                self.state.frames.store(frames, Ordering::Relaxed);
+            }
         } else {
             out.fill(0.0);
+            if out.len() >= 2 {
+                self.state.ready.store(true, Ordering::Relaxed);
+            }
         }
     }
 }
