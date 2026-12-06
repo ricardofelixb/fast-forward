@@ -47,6 +47,7 @@ pub(crate) enum KeyAction {
     Enter,
     All,
     Quantize,
+    Swing(i8),
     Grid(isize),
     Zoom(f64),
     Seek,
@@ -73,10 +74,10 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             _ => None,
         };
         if modifiers.matches_exact(Modifiers::SHIFT) {
-            return if *key == Key::L {
-                Some(KeyAction::Loop)
-            } else {
-                direction.map(|(x, y)| KeyAction::Move(x, y))
+            return match key {
+                Key::L => Some(KeyAction::Loop),
+                Key::G => Some(KeyAction::Swing(-10)),
+                _ => direction.map(|(x, y)| KeyAction::Move(x, y)),
             };
         }
         if modifiers.matches_exact(Modifiers::ALT) {
@@ -106,6 +107,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             Key::OpenBracket => Some(KeyAction::Grid(-1)),
             Key::CloseBracket => Some(KeyAction::Grid(1)),
             Key::P => Some(KeyAction::Seek),
+            Key::G => Some(KeyAction::Swing(10)),
             _ => direction.map(|(x, y)| KeyAction::Cursor(x, y)),
         }
     })
@@ -144,7 +146,8 @@ impl Editor {
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
-            KeyAction::Quantize => return self.quantize(notes),
+            KeyAction::Quantize => return self.timing(notes, None),
+            KeyAction::Swing(delta) => return self.timing(notes, Some(delta)),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
             KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
             KeyAction::Seek => {
@@ -183,7 +186,7 @@ impl Editor {
         Ok(None)
     }
 
-    fn quantize(&self, notes: &[Note]) -> EditResult {
+    fn timing(&mut self, notes: &[Note], swing_delta: Option<i8>) -> EditResult {
         let note: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
         if note.is_empty() {
             return Ok(Some(Edit::Message(
@@ -195,17 +198,32 @@ impl Editor {
             1 => "1 beat".into(),
             divisions => format!("1/{divisions} beat"),
         };
-        let count = note.len();
-        let noun = if count == 1 { "note" } else { "notes" };
-        let command = Command::NoteQuantize {
-            note,
-            grid,
-            amount: 100.0,
+        let (command, message) = if let Some(delta) = swing_delta {
+            self.swing = self.swing.saturating_add_signed(delta).min(100);
+            (
+                Command::NoteSwing {
+                    note,
+                    grid,
+                    amount: f64::from(self.swing),
+                },
+                format!("Swing {}% on {grid_name}.", self.swing),
+            )
+        } else {
+            let count = note.len();
+            let noun = if count == 1 { "note" } else { "notes" };
+            (
+                Command::NoteQuantize {
+                    note,
+                    grid,
+                    amount: 100.0,
+                },
+                format!("Quantized {count} {noun} to {grid_name}."),
+            )
         };
         Ok(Some(Edit::Request {
             request: command.into(),
             length: None,
-            message: Some(format!("Quantized {count} {noun} to {grid_name}.")),
+            message: Some(message),
         }))
     }
 

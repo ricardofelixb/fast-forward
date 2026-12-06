@@ -14,7 +14,7 @@ tasks:
     description: Add the per-editor swing amount and the G and Shift+G actions that step it by 10 and send note swing. Test stepping up and down, limits, undo steps and no action during a drag.
     verify: cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys --test piano_roll_mouse
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add the two rows to ROLL_KEYS and the README key table.
     verify: cargo test -p ff-ui --locked --test shell --test piano_roll_timing
