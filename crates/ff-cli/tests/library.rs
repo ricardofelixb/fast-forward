@@ -89,6 +89,30 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
 }
 
 #[test]
+fn list_excludes_kits_even_when_the_project_contains_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/shot/sound-shadow.ffp"
+    );
+    let list = |filters: &[&str]| {
+        data(ff(
+            temp.path(),
+            &[&["-p", fixture, "patch", "list", "--json"][..], filters].concat(),
+        ))
+    };
+    assert_eq!(list(&["--kind", "kit"]), json!({"patches":[]}));
+    let rows = list(&["--origin", "project"]);
+    let ids = rows["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["init"]);
+}
+
+#[test]
 fn colliding_ids_assign_exact_sounds_and_report_exclusive_track_usage() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
