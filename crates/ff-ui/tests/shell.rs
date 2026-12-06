@@ -40,6 +40,8 @@ fn keyboard_and_other_clients_change_the_same_project() {
         app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
             .show(ui);
     });
+    let meter = harness.get_by_label("Master meter").rect();
+    assert!(meter.width() > 2.0 * meter.height() && meter.bottom() < 40.0);
     harness.get_by_label_contains("t1 ");
     harness.get_by_label_contains("t2 ");
     harness.key_press(Key::ArrowDown);
