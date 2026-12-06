@@ -67,6 +67,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | L, C, I, X | Toggle loop, click, patch panel, or mixer |
 | J / Down, K / Up | Select and arm the next or previous track |
 | A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
+| S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
@@ -150,7 +151,12 @@ master meter in the transport bar update during playback.
 | Shift+L | Toggle the limiter on the master strip; plain L still toggles the loop |
 | Shift+R | Add a return with reverb; plain R still records |
 | Delete / Backspace | Remove the selected track or return; does nothing on master |
-| Esc | Close the mixer and focus the track list |
+| Esc | Cancel a drag, or close the mixer and focus the track list |
+
+Click a strip to select it and focus the mixer. Clicking a note track also arms it. Click M, S, or LIM
+on the strip to toggle mute, solo, or the limiter. Drag volume and send values vertically (1 dB per
+4 px), or pan horizontally (0.01 per px). A drag previews the value until you release to commit one
+undo step; Esc cancels it. Double-click a value to reset it, or scroll over it to step it like `-` / `=`.
 
 Use `return effect` commands in the `:` prompt to edit return effects.
 

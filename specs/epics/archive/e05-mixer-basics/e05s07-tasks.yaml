@@ -12,7 +12,7 @@ tasks:
       crates/ff-ui/tests/mixer_mouse.rs cover every line under that heading.
     verify: cargo test -p ff-ui --test mixer_mouse --test timeline_mouse
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: >
       Track list row with pan, S and dimming in crates/ff-ui/src/track_list.rs; S, [ and ] in TRACK_KEYS with
@@ -20,10 +20,10 @@ tasks:
       crates/ff-ui/tests/shell.rs.
     verify: cargo test -p ff-ui --test track_list_mixer --test shell --test timeline
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: >
       README.md mouse gestures and track list keys; run the spec's verification script. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

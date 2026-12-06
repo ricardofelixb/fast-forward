@@ -106,6 +106,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let bottom = ui.get_by_label("Keys").rect().bottom();
     for label in [
         "Rename track",
+        "Solo / unsolo",
+        "Pan left 0.1",
+        "Pan right 0.1",
         "Timeline",
         "Move bar cursor",
         "Seek to bar cursor",

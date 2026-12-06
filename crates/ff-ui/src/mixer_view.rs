@@ -1,12 +1,19 @@
-use egui::{Align, Label, Layout, Rect, Response, RichText, ScrollArea, TextStyle, Ui, vec2};
+use egui::{
+    Align, Label, Layout, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextStyle,
+    Ui, vec2,
+};
 use ff_core::{Master, Project, Return, Track};
 use ff_dsp::MeterReading;
 
-use crate::{Palette, piano_roll::outline};
+use crate::{Palette, keys::MixerKey, piano_roll::outline};
 
 mod controls;
 mod meter;
-pub(crate) use meter::{StereoMeter, reduction};
+mod pointer;
+use controls::Control;
+pub(crate) use controls::step_pan;
+pub(crate) use meter::StereoMeter;
+use pointer::{Drag, MixerInput, PrimaryClick};
 
 const STRIP_CHARS: f32 = 12.0;
 
@@ -15,6 +22,8 @@ pub(crate) struct Mixer {
     selected: Option<String>,
     row: usize,
     first: usize,
+    drag: Option<Drag>,
+    last_click: Option<PrimaryClick>,
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +78,8 @@ fn strips(project: &Project) -> impl Iterator<Item = Strip<'_>> + Clone {
 
 impl Mixer {
     pub(crate) fn select_armed(&mut self, armed: Option<&str>) {
+        self.cancel_drag();
+        self.last_click = None;
         self.selected = armed.map(str::to_owned);
         self.row = 0;
     }
@@ -87,7 +98,11 @@ impl Mixer {
         palette: &Palette,
         char_width: f32,
         focused: bool,
-    ) {
+    ) -> MixerInput {
+        if !ui.is_enabled() {
+            self.cancel_drag();
+        }
+        let mut input = MixerInput::default();
         ui.label("Mixer");
         let width = STRIP_CHARS * char_width;
         let selected = self.selected(project);
@@ -106,14 +121,22 @@ impl Mixer {
                 if selected < master && visible > 0 {
                     self.first = self.first.clamp((selected + 1).saturating_sub(visible), selected);
                 }
-                let paint = StripPaint { project, meters, palette, row: self.row };
-                for (offset, strip) in strips(project).skip(self.first).take(visible).enumerate() {
-                    paint.draw(ui, strip, width, focused && self.first + offset == selected);
+                let first = self.first;
+                let mut paint = StripPaint { project, meters, palette, mixer: self, input: &mut input };
+                for (offset, strip) in strips(project).skip(first).take(visible).enumerate() {
+                    paint.draw(ui, strip, width, focused && first + offset == selected);
                 }
                 ui.add_space((ui.available_width() - master_width).max(0.0));
                 paint.draw(ui, Strip::Master(project.master()), master_width, focused && selected == master);
             });
         });
+        if !input.control_clicked && ui.input(|i| i.pointer.primary_clicked()) {
+            self.last_click = None;
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.cancel_drag();
+        }
+        input
     }
 }
 
@@ -121,11 +144,13 @@ struct StripPaint<'a> {
     project: &'a Project,
     meters: &'a MeterReading,
     palette: &'a Palette,
-    row: usize,
+    mixer: &'a mut Mixer,
+    input: &'a mut MixerInput,
 }
 
 impl StripPaint<'_> {
-    fn draw(&self, ui: &mut Ui, strip: Strip<'_>, width: f32, focused: bool) {
+    fn draw(&mut self, ui: &mut Ui, strip: Strip<'_>, width: f32, focused: bool) {
+        let selected_row = self.mixer.row;
         let pane =
             ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Center), |ui| {
                 ui.set_width(width);
@@ -156,41 +181,54 @@ impl StripPaint<'_> {
                 meter.draw(ui, vec2(width * 0.32, height), true, self.palette);
                 text(ui, meter.peak_label());
 
-                let volume = text(ui, format!("{:.1} dB", strip.volume())).rect;
-                let pan = strip.pan().map(|pan| text(ui, pan_label(pan)).rect);
+                let volume = self
+                    .mixer
+                    .control_row(ui, strip, 0, Control::Volume, self.input);
+                let pan = strip.pan().map(|_| {
+                    self.mixer
+                        .control_row(ui, strip, 1, Control::Pan, self.input)
+                });
                 ui.horizontal(|ui| {
                     ui.set_opacity(opacity);
-                    match strip {
-                        Strip::Track(track) => {
-                            self.flag(ui, "M", track.muted());
-                            self.flag(ui, "S", track.soloed());
-                        }
-                        Strip::Return(ret) => self.flag(ui, "M", ret.muted()),
-                        Strip::Master(master) => self.flag(ui, "LIM", master.limiter),
-                    }
+                    self.flags(ui, strip);
                 });
-                let mut row = if self.row == 1 {
+                let mut row = if selected_row == 1 {
                     pan.unwrap_or(volume)
                 } else {
                     volume
                 };
-                if let Strip::Track(track) = strip {
+                if matches!(strip, Strip::Track(_)) {
                     for (index, ret) in self.project.returns().iter().enumerate() {
-                        let label = send_level(track, ret)
-                            .map_or_else(|| "–".into(), |db| format!("{} {db:.1}", ret.id()));
-                        let response = text(ui, label);
-                        if self.row == index + 2 {
-                            row = response.rect;
+                        let send = self.mixer.control_row(
+                            ui,
+                            strip,
+                            index + 2,
+                            Control::Send(ret),
+                            self.input,
+                        );
+                        if selected_row == index + 2 {
+                            row = send;
                         }
                     }
                 } else if matches!(strip, Strip::Master(_))
-                    && let Some(db) = reduction(self.meters)
+                    && let Some(db) = self.meters.visible_reduction()
                 {
                     text(ui, format!("{db:.1} dB"));
                 }
                 row
             });
         let rect = pane.response.rect;
+        if !self.input.focused
+            && ui.is_enabled()
+            && pane.response.contains_pointer()
+            && ui.input(|i| i.pointer.primary_clicked())
+        {
+            self.mixer.choose(
+                strip,
+                selected_row.min(strip.last_row(self.project)),
+                self.input,
+            );
+        }
         ui.painter()
             .vline(rect.right(), rect.y_range(), (1.0, self.palette.selection));
         if focused {
@@ -204,13 +242,35 @@ impl StripPaint<'_> {
         }
     }
 
-    fn flag(&self, ui: &mut Ui, label: &str, on: bool) {
+    fn flags(&mut self, ui: &mut Ui, strip: Strip<'_>) {
+        match strip {
+            Strip::Track(track) => {
+                self.flag(ui, strip, "M", track.muted(), MixerKey::Mute);
+                self.flag(ui, strip, "S", track.soloed(), MixerKey::Solo);
+            }
+            Strip::Return(ret) => self.flag(ui, strip, "M", ret.muted(), MixerKey::Mute),
+            Strip::Master(master) => self.flag(ui, strip, "LIM", master.limiter, MixerKey::Limiter),
+        }
+    }
+
+    fn flag(&mut self, ui: &mut Ui, strip: Strip<'_>, label: &str, on: bool, key: MixerKey) {
         let color = if on {
             self.palette.accent()
         } else {
             self.palette.dark_foreground
         };
-        text(ui, RichText::new(label).color(color));
+        let label = Label::new(RichText::new(label).color(color))
+            .truncate()
+            .selectable(false)
+            .sense(Sense::click());
+        if ui.add(label).clicked_by(PointerButton::Primary) {
+            self.mixer.choose(
+                strip,
+                self.mixer.row.min(strip.last_row(self.project)),
+                self.input,
+            );
+            self.input.commands.extend(strip.toggle(key));
+        }
     }
 }
 
@@ -218,15 +278,7 @@ fn text(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
     ui.add(Label::new(text).truncate().selectable(false))
 }
 
-fn send_level(track: &Track, ret: &Return) -> Option<f64> {
-    track
-        .sends()
-        .iter()
-        .find(|send| send.return_id() == ret.id())
-        .map(ff_core::Send::level_db)
-}
-
-fn pan_label(pan: f64) -> String {
+pub(crate) fn pan_label(pan: f64) -> String {
     let percent = (pan.abs() * 100.0).round();
     if percent == 0.0 {
         return "C".into();

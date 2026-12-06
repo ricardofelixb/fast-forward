@@ -128,6 +128,35 @@ fn steps_pan_exactly_to_both_ends_of_its_range() {
 }
 
 #[test]
+fn steps_off_grid_values_to_the_nearest_end_stop() {
+    let (handle, mut ui) = mixer(940.0);
+    for (name, args) in [
+        ("track volume", &["t1", "5.5"][..]),
+        ("track pan", &["t1", "0.95"]),
+        ("send set", &["t1", "r1", "5.5"]),
+    ] {
+        let command = Command::parse_text(name, args).unwrap();
+        handle.execute(command.into()).result.unwrap();
+    }
+    let base = handle.status().undo_depth;
+    for key in [
+        Key::Equals,
+        Key::ArrowDown,
+        Key::Equals,
+        Key::ArrowDown,
+        Key::Equals,
+    ] {
+        press(&mut ui, key);
+    }
+    let snapshot = handle.snapshot();
+    let track = &snapshot.tracks()[0];
+    assert_eq!(track.volume_db().to_bits(), 6.0_f64.to_bits());
+    assert_eq!(track.pan().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(track.sends()[0].level_db().to_bits(), 6.0_f64.to_bits());
+    assert_eq!(handle.status().undo_depth, base + 3);
+}
+
+#[test]
 fn toggles_mute_solo_and_limiter() {
     let (handle, mut ui) = mixer(330.0);
     let master = ui.get_by_label("master").rect();

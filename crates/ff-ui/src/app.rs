@@ -21,7 +21,7 @@ use crate::{
     drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
-    mixer_view::Mixer,
+    mixer_view::{Mixer, step_pan},
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -240,13 +240,12 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        let meters = self.handle.meters();
         if status.transport.playing {
             ctx.request_repaint();
-        } else if status.audio.is_some() {
-            // Live MIDI and auditions can move the meters with the transport stopped.
+        } else if meters.active() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
-        let meters = self.handle.meters();
 
         Panel::top("transport")
             .exact_size(bar_height)
@@ -320,7 +319,10 @@ impl App {
                 DrawerContent::Roll => self.draw_roll(ui, status, track),
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
-                    self.drawer.show(ui, &self.palette, enabled, |ui| {
+                    let input = self.drawer.show(ui, &self.palette, enabled, |ui| {
+                        if !enabled {
+                            ui.disable();
+                        }
                         self.mixer.draw(
                             ui,
                             project,
@@ -328,8 +330,18 @@ impl App {
                             &self.palette,
                             char_width,
                             self.focus == Focus::Mixer,
-                        );
+                        )
                     });
+                    if input.focused {
+                        self.focus = Focus::Mixer;
+                        for command in input.commands {
+                            if !matches!(&command, Command::TrackArm { track } if Some(track.as_str()) == armed)
+                            {
+                                self.execute(command.into());
+                            }
+                        }
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
         }
@@ -427,6 +439,7 @@ impl App {
                     list,
                     row_height,
                     tracks,
+                    project,
                     status.armed.as_deref(),
                     &header,
                 ) && self.patch_panel.pending.is_none()
@@ -552,30 +565,7 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if ctx.input(|input| input.key_pressed(Key::Escape)) && self.timeline.cancel_drag() {
-            return;
-        }
-        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
-            self.overlay_input(ctx, status);
-            return;
-        }
-        if self.patch_panel.pending.is_some() {
-            self.answer_factory_edit(ctx);
-            return;
-        }
-        if self.patch_picker.is_some() {
-            while let Some(decision) = self
-                .patch_picker
-                .as_mut()
-                .and_then(|picker| picker.input(ctx, project))
-            {
-                self.picker_decision(decision);
-            }
-            return;
-        }
-        if ctx.input(|input| input.key_pressed(Key::Escape))
-            && (self.drawer.cancel_drag() || self.roll.cancel_drag())
-        {
+        if self.modal_or_drag_input(ctx, project, status) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -606,6 +596,28 @@ impl App {
             Some(Action::Track(name)) => {
                 if let Some(track) = track {
                     self.command(name, &[track.id()]);
+                }
+            }
+            Some(Action::Solo) => {
+                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                    self.execute(
+                        Command::TrackSolo {
+                            track: track.id().to_owned(),
+                            on: None,
+                        }
+                        .into(),
+                    );
+                }
+            }
+            Some(Action::Pan(delta)) => {
+                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                    self.execute(
+                        Command::TrackPan {
+                            track: track.id().to_owned(),
+                            pan: step_pan(track.pan(), delta),
+                        }
+                        .into(),
+                    );
                 }
             }
             Some(Action::Volume(delta)) => {
@@ -654,9 +666,36 @@ impl App {
         }
     }
 
+    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {
+        let escape = ctx.input(|input| input.key_pressed(Key::Escape));
+        if escape && self.timeline.cancel_drag() {
+            return true;
+        }
+        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
+            self.overlay_input(ctx, status);
+            return true;
+        }
+        if self.patch_panel.pending.is_some() {
+            self.answer_factory_edit(ctx);
+            return true;
+        }
+        if self.patch_picker.is_some() {
+            while let Some(decision) = self
+                .patch_picker
+                .as_mut()
+                .and_then(|picker| picker.input(ctx, project))
+            {
+                self.picker_decision(decision);
+            }
+            return true;
+        }
+        escape && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
+    }
+
     fn toggle_mixer(&mut self, armed: Option<&str>) {
         if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
             self.drawer.open = false;
+            self.mixer.cancel_drag();
             if self.focus == Focus::Mixer {
                 self.focus = Focus::Tracks;
             }

@@ -149,10 +149,12 @@ impl Session {
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
         let (send, receive) = mpsc::channel();
+        let published_meters = Arc::clone(&meters);
         thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
                 let mut callbacks: Vec<Callback> = Vec::new();
+                let mut meters_active = false;
                 loop {
                     session.engine.reclaim();
                     if let Some(midi) = &mut session.midi {
@@ -165,6 +167,7 @@ impl Session {
                     if revision != session.document.revision() {
                         session.publish(&published, &callbacks);
                     }
+                    session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
                     let poll = if session.engine.recording() { 1 } else { 10 };
                     match receive.recv_timeout(Duration::from_millis(poll)) {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
@@ -177,20 +180,7 @@ impl Session {
                             let path = session.project_path.clone();
                             let opening =
                                 matches!(&request, Request::Command(Command::Open { .. }));
-                            let transport = matches!(
-                                &request,
-                                Request::Command(
-                                    Command::Play
-                                        | Command::Stop
-                                        | Command::Seek { .. }
-                                        | Command::TrackArm { .. }
-                                        | Command::Record
-                                        | Command::ClickOn
-                                        | Command::ClickOff
-                                        | Command::MidiConnect { .. }
-                                        | Command::MidiRescan
-                                )
-                            );
+                            let transport = changes_live_status(&request);
                             let reply = session.execute_reply(request);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
@@ -222,6 +212,16 @@ impl Session {
             snapshot,
             meters: (!audio.no_audio).then_some(meters),
         })
+    }
+
+    fn notify_meter_onset(&self, bank: &MeterBank, active: &mut bool, callbacks: &[Callback]) {
+        let was_active = std::mem::replace(active, bank.active());
+        if *active && !was_active && !callbacks.is_empty() && !self.engine.status().playing {
+            let status = self.status();
+            for callback in callbacks {
+                callback(&status);
+            }
+        }
     }
 
     fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
@@ -514,6 +514,23 @@ impl Session {
     }
 }
 
+fn changes_live_status(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Command(
+            Command::Play
+                | Command::Stop
+                | Command::Seek { .. }
+                | Command::TrackArm { .. }
+                | Command::Record
+                | Command::ClickOn
+                | Command::ClickOff
+                | Command::MidiConnect { .. }
+                | Command::MidiRescan
+        )
+    )
+}
+
 fn audio_timeout() -> RequestError {
     RequestError::new(
         "audio_timeout",
@@ -639,7 +656,7 @@ impl SessionHandle {
         self.view().quitting
     }
 
-    /// Registers a callback after any project revision or status change.
+    /// Registers a callback for project revisions, status changes, and when stopped meters wake.
     /// The callback runs on the owner thread and must not execute commands, read `status`, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
@@ -657,6 +674,7 @@ impl SessionHandle {
 mod tests {
     use std::{
         path::PathBuf,
+        sync::mpsc,
         thread,
         time::{Duration, Instant},
     };
@@ -681,6 +699,42 @@ mod tests {
             },
         )
         .expect("start session on the silent clock with live meters enabled")
+    }
+
+    #[test]
+    fn stopped_audition_wakes_meter_observers() {
+        let session = metered_session(None);
+        for (name, args) in [
+            ("patch new", &["direct"][..]),
+            ("cable add", &["direct", "note.vel", "out.in"]),
+        ] {
+            session
+                .execute(Command::parse_text(name, args).unwrap().into())
+                .result
+                .unwrap();
+        }
+        let (wake, wakes) = mpsc::channel();
+        session.subscribe(move |status| {
+            let _sent = wake.send(status.transport.playing);
+        });
+        assert_eq!(
+            wakes.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+
+        session
+            .execute(
+                Command::parse_text("patch audition", &["direct"])
+                    .unwrap()
+                    .into(),
+            )
+            .result
+            .unwrap();
+        assert_eq!(wakes.recv_timeout(Duration::from_secs(1)), Ok(false));
+        assert_eq!(
+            wakes.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
     }
 
     #[test]
