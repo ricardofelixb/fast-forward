@@ -72,6 +72,34 @@ ff track add "$(touch bad) $HOME * `pwd`"
     assert not list(repo.parent.glob('ff-shot.*'))
 
 
+def check_focus(repo, env):
+    # Delay the compositor's first positive focus response. The keyboard must
+    # not be used until a later query succeeds against the real compositor.
+    swaymsg = repo / 'bin/swaymsg'
+    swaymsg.write_text(f'''#!/usr/bin/env bash
+if [[ ! -e $XDG_RUNTIME_DIR/focus-polled ]]; then
+    touch "$XDG_RUNTIME_DIR/focus-polled"
+    exit 2
+fi
+{shlex.quote(shutil.which('swaymsg'))} "$@" && touch "$XDG_RUNTIME_DIR/focus-ready"
+''')
+    wtype = repo / 'bin/wtype'
+    wtype.write_text(f'''#!/usr/bin/env bash
+if [[ ! -e $XDG_RUNTIME_DIR/focus-ready ]]; then
+    echo 'wtype started before the compositor confirmed focus' >&2
+    exit 1
+fi
+exec {shlex.quote(shutil.which('wtype'))} "$@"
+''')
+    for tool in (swaymsg, wtype):
+        tool.chmod(0o700)
+    result = subprocess.run(['bash', 'tools/shot.sh', 'keys'], cwd=repo, env=env,
+                            capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stderr
+    assert all((repo / f'target/shots/keys-{theme}.png').is_file() for theme in ('dark', 'light'))
+    assert not list(repo.parent.glob('ff-shot.*'))
+
+
 def check_window_exit(repo, env):
     (repo / 'tools/shot/window-exit.scene').write_text(
         'ff quit --force\nwait 1\nff open --no-audio --no-midi\n')
@@ -212,6 +240,8 @@ mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
             check_paths(repo, env, ff)
         elif mode == 'arguments':
             check_arguments(repo, env, ff)
+        elif mode == 'focus':
+            check_focus(repo, env)
         elif mode == 'window-exit':
             check_window_exit(repo, env)
         elif mode == 'interrupt':
