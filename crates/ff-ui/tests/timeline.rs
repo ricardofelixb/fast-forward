@@ -227,6 +227,7 @@ fn the_track_window_follows_the_selection_past_the_visible_rows() {
 }
 
 fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
+    // Clip fills sit below the top of their paint area, unlike the playhead cap.
     let colours: Vec<_> = ids.iter().map(|id| track_colour(id)).collect();
     ui.output()
         .shapes
@@ -235,7 +236,8 @@ fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
             Shape::Rect(rect)
                 if colours.contains(&rect.fill)
                     && rect.stroke.is_empty()
-                    && rect.rect.width() > 3.0 =>
+                    && rect.rect.width() > 3.0
+                    && rect.rect.top() > clipped.clip_rect.top() =>
             {
                 assert_eq!(rect.corner_radius, CornerRadius::ZERO);
                 assert!(clipped.clip_rect.expand(0.5).contains_rect(rect.rect));

@@ -51,7 +51,10 @@ fn dense_arrangement_frame_takes_under_four_milliseconds() {
     let colours = ["t1", "t2", "t3", "t4", "t5", "t6"].map(track_colour);
     let visible = ui.output().shapes.iter().filter(|clipped| {
         matches!(&clipped.shape, Shape::Rect(rect)
-            if colours.contains(&rect.fill) && rect.stroke.is_empty() && rect.rect.width() > 3.0)
+            if colours.contains(&rect.fill)
+                && rect.stroke.is_empty()
+                && rect.rect.width() > 3.0
+                && rect.rect.top() > clipped.clip_rect.top())
     });
     assert!(
         visible.count() > 100,
