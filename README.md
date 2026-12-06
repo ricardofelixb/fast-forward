@@ -43,6 +43,11 @@ Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarch
 live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
 track list, with a bar ruler, the song loop, and the playhead. Each track has a colour from the theme,
 shown on its clips, its header stripe, and its mixer strip. Clip repeats are dimmer than the first pass.
+
+As you zoom out, bar numbers and grid lines thin out in steps of four. Strong grid lines mark bars
+1, 5, 9 and so on when visible. The space below the last track has no grid. The playhead uses the
+accent colour when stopped, green when playing, and red when recording.
+
 The list and timeline show as many tracks as fit. Scroll them together to see more tracks without
 changing which one is armed. The arrangement brings the armed track into view when you arm a
 different track or resize the window.

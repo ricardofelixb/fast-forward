@@ -19,4 +19,4 @@ tasks:
     description: Document spacing and state colours. Add the grid scene and inspect label spacing, phrase lines, empty rows and the playhead in both themes.
     verify: bash tools/shot.sh grid
     risk: P3
-    status: failing
+    status: passing
