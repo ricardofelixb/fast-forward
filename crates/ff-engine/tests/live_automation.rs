@@ -307,6 +307,42 @@ fn opening_a_project_fades_the_changed_lane_from_the_old_playhead() {
 }
 
 #[test]
+fn editing_a_future_breakpoint_does_not_delay_unmute() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    for at in ["0", "16", "32"] {
+        edit(&mut doc, "automation set", &["t1", "volume", at, "0"]);
+    }
+    edit(&mut doc, "track mute", &["t1", "on"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(doc.project(), SAMPLE_RATE);
+    for input in [&mut input, &mut control_input] {
+        input.transport(TransportCommand::Play);
+    }
+    for engine in [&mut engine, &mut control] {
+        assert_eq!(peak(&run(engine, 12_000)).to_bits(), 0.0_f32.to_bits());
+    }
+
+    edit(&mut doc, "track mute", &["t1", "off"]);
+    input.update(doc.project());
+    control_input.update(doc.project());
+    assert_eq!(run(&mut engine, FADE / 2), run(&mut control, FADE / 2));
+    edit(&mut doc, "automation set", &["t1", "volume", "32", "-20"]);
+    input.update(doc.project());
+
+    let actual = run(&mut engine, FADE + LOOKAHEAD);
+    let expected = run(&mut control, FADE + LOOKAHEAD);
+    let deadline = (FADE / 2 + LOOKAHEAD - 1) * 2;
+    assert!(peak(&expected[deadline..]) > 0.01);
+    let error = actual
+        .iter()
+        .zip(expected)
+        .map(|(actual, expected)| (actual - expected).abs())
+        .fold(0.0, f32::max);
+    assert!(error < 1e-6, "future edit changed the unmute by {error}");
+}
+
+#[test]
 fn mute_and_solo_gate_an_automated_track() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
