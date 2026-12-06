@@ -344,6 +344,99 @@ mod tests {
     }
 
     #[test]
+    fn hum_settings_dispatches_only_user_toggles_and_follows_the_next_poll() {
+        use egui::Key;
+        use egui_kittest::kittest::NodeT;
+        use ff_engine::{
+            HumMode, HumReason,
+            input::{InputConfig, InputFailure, InputFormat, TrackInputState, TrackInputStatus},
+        };
+
+        let (settings, mut status) = reported_output();
+        status.armed = Some("t1".into());
+        status.input.state = InputState::Active;
+        status.input.config = Some(InputConfig {
+            channels: 2,
+            sample_rate_hz: 48_000,
+            format: InputFormat::F32,
+        });
+        status.input.tracks.push(TrackInputStatus {
+            track: "t1".into(),
+            channel: 2.try_into().ok(),
+            state: TrackInputState::Active,
+            peak_dbfs: None,
+        });
+        let palette = Palette::default();
+        let mut ui = Harness::builder().build_ui_state(
+            move |ui, (settings, status, commands, closed)| {
+                if !*closed {
+                    *closed = settings.show(ui.ctx(), status, 0, &palette, 8.0, |command| {
+                        commands.push(command);
+                        Ok(Value::Null)
+                    });
+                }
+            },
+            (settings, status, Vec::<Command>::new(), false),
+        );
+        ui.run();
+        ui.get_by_label("Hum to MIDI: Off");
+        assert!(ui.state().2.is_empty());
+        for _ in 0..5 {
+            ui.key_press(Key::Tab);
+            ui.step();
+        }
+        assert!(ui.get_by_label("Enable Hum to MIDI").is_focused());
+        assert!(ui.state().2.is_empty());
+        ui.key_press(Key::Enter);
+        ui.run();
+        assert!(matches!(&ui.state().2[..], [Command::HumEnable]));
+        ui.get_by_label("Hum to MIDI: Off");
+
+        let status = &mut ui.state_mut().1;
+        status.recording = true;
+        status.hum.mode = HumMode::Active;
+        status.hum.track = status.armed.clone();
+        status.hum.channel = status.input.tracks[0].channel;
+        status.hum.held_pitch = Some(69);
+        status.hum.exclusive_midi = true;
+        ui.step();
+        ui.get_by_label("Hum to MIDI: Listening");
+        ui.get_by_label("Detected note: A4");
+        ui.get_by_label("Live keyboard input pauses while listening.");
+        assert_eq!(ui.state().2.len(), 1);
+        ui.get_by_label("Disable Hum to MIDI").click();
+        ui.run();
+        assert!(matches!(
+            &ui.state().2[..],
+            [Command::HumEnable, Command::HumDisable]
+        ));
+        ui.get_by_label("Hum to MIDI: Listening");
+
+        let status = &mut ui.state_mut().1;
+        status.input.state = InputState::Lost;
+        status.input.tracks[0].state = TrackInputState::Unavailable;
+        status.hum.mode = HumMode::Lost;
+        status.hum.reason = Some(HumReason::Input(InputFailure::Disconnected));
+        status.hum.held_pitch = None;
+        status.hum.exclusive_midi = false;
+        ui.step();
+        ui.get_by_label("Hum to MIDI: Lost");
+        ui.get_by_label("The input device disconnected.");
+        ui.get_by_label("Use Choose input to select a working input device.");
+        ui.get_by_label("Detected note: Silence");
+        assert!(ui.query_by_label("Disable Hum to MIDI").is_none());
+        let enable = ui.get_by_label("Enable Hum to MIDI");
+        assert!(enable.accesskit_node().is_disabled());
+        enable.click();
+        ui.step();
+        ui.key_press(Key::Escape);
+        ui.run();
+        assert!(ui.state().3);
+        assert!(ui.query_by_label("Settings").is_none());
+        assert_eq!(ui.state().2.len(), 2);
+    }
+
+    #[test]
     fn scroll_reveals_the_callback_error_count_in_a_short_window() {
         let size = vec2(390.0, 280.0);
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
