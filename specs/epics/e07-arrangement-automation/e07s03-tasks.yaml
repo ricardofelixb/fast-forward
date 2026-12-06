@@ -19,4 +19,4 @@ tasks:
     description: Add the live CLI test for dirty, list and measure parity with -p, undo, redo, save and reopen.
     verify: cargo test -p ff-cli --locked --test automation_live
     risk: P1
-    status: failing
+    status: passing
