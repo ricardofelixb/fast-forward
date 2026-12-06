@@ -107,5 +107,9 @@ fn scale_sample(sample: f32, gain: f64) -> f32 {
 
 #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
 pub(crate) fn volume_gain(db: f64) -> f32 {
-    10.0_f64.powf(db / 20.0) as f32
+    volume_gain_f64(db) as f32
+}
+
+pub(crate) fn volume_gain_f64(db: f64) -> f64 {
+    10.0_f64.powf(db / 20.0)
 }

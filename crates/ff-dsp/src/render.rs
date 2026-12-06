@@ -262,12 +262,15 @@ impl Render {
 
     fn advance(&mut self) -> (Stereo, bool) {
         let frame = self.mixer.next_frame();
-        let pending =
-            self.required_quiet != 0
-                && self.mixer.frame > self.quiet_start
-                && (self.mixer.tracks.iter().flatten().any(|track| {
-                    track.gain.iter().any(|&gain| gain != 0.0) && track.patch.pending()
-                }) || self
+        let pending = self.required_quiet != 0
+            && self.mixer.frame > self.quiet_start
+            && (self
+                .mixer
+                .tracks
+                .iter()
+                .flatten()
+                .any(|track| track.pending())
+                || self
                     .mixer
                     .returns
                     .iter()

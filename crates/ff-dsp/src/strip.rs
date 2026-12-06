@@ -3,9 +3,13 @@ use std::{
     sync::Arc,
 };
 
-use ff_core::{Project, Return, Track};
+use ff_core::{Lane, Project, Return, Track};
 
-use crate::master::volume_gain;
+use crate::{
+    automation::value_at_frame,
+    effects::Stereo,
+    master::{volume_gain, volume_gain_f64},
+};
 
 #[expect(
     clippy::cast_possible_truncation,
@@ -32,6 +36,37 @@ pub(crate) fn strip_gains(project: &Project, track: &Track, ignore_mute: bool) -
     }
     let volume = 10.0_f32.powf(track.volume_db() as f32 / 20.0);
     pan_gains(track.pan()).map(|gain| volume * gain)
+}
+
+#[derive(Debug)]
+pub(crate) struct VolumeLane {
+    lane: Lane,
+    frames_per_beat: f64,
+}
+
+impl VolumeLane {
+    pub(crate) fn for_track(track: &Track, frames_per_beat: f64) -> Option<Self> {
+        let lane = track
+            .automation()
+            .iter()
+            .find(|lane| lane.enabled() && lane.target() == "volume")?;
+        Some(Self {
+            lane: lane.clone(),
+            frames_per_beat,
+        })
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "round once at the output sample to preserve gain near the fade floor"
+    )]
+    pub(crate) fn apply(&self, out: Stereo, pan: Stereo, frame: usize) -> Stereo {
+        let volume = volume_gain_f64(value_at_frame(&self.lane, frame, self.frames_per_beat));
+        [
+            (f64::from(out[0]) * f64::from(pan[0]) * volume) as f32,
+            (f64::from(out[1]) * f64::from(pan[1]) * volume) as f32,
+        ]
+    }
 }
 
 pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
