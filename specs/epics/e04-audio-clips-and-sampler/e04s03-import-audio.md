@@ -57,8 +57,9 @@ No new external packages.
   (`clip_overlap`).
 - `--start` defaults to 0. Reply `{"track", "clip", "file", "seconds"}`; text
   `Added clip c4 (audio/loop.wav, 2.00 s) to t3.`
-- Fails with `project_unsaved` (architecture.md §2) when there is no project file, and with the e04s01 media
-  errors; an unprepared `audio import` (no `seconds`) reaching core fails with `invalid_command`.
+- Fails with `project_unsaved` (architecture.md §2) when there is no project file, `audio_copy_failed` when
+  the project cannot store the audio file reference or copy, and with the e04s01 media errors for source files.
+  An unprepared `audio import` (no `seconds`) reaching core fails with `invalid_command`.
 - Example: `ff audio import ~/samples/loop.wav --track t2 --start 8`.
 
 #### MODIFIED: `route::headless` and `Session::execute`

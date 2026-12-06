@@ -197,7 +197,7 @@ fn same_bytes(input: &Path, target: &Path) -> io::Result<bool> {
 
 fn copy_error(source: &Source, error: impl std::fmt::Display) -> CommandError {
     CommandError::new(
-        "patch_file",
+        "audio_copy_failed",
         format!("cannot store {}: {error}", source.0),
         "Check that the project folder and its audio folder are writable.",
     )
