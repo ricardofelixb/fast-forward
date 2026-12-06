@@ -123,7 +123,7 @@ impl Track {
         let points = &mut self.automation[index].points;
         let point = points
             .binary_search_by_key(&beat, Point::beat)
-            .map_err(|_| no_point_at(&self.id, target, beat))?;
+            .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
         points.remove(point);
         Ok(self.remaining_lane(index))
     }
@@ -164,7 +164,7 @@ impl Track {
         let points = &mut lane.points;
         let source = points
             .binary_search_by_key(&beat, Point::beat)
-            .map_err(|_| no_point_at(&self.id, target, beat))?;
+            .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
         let value = value.unwrap_or(points[source].value);
         if let Some(to) = to.filter(|&to| to != beat) {
             let Err(destination) = points.binary_search_by_key(&to, Point::beat) else {
