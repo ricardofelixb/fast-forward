@@ -12,9 +12,10 @@ use super::{import::same_bytes, references};
 pub(crate) fn save_with_audio(project: &Project, old: Option<&Path>, file: &Path) -> Result<usize> {
     let pending = plan_copies(project, old, file)?;
     let mut copied = Vec::new();
+    let mut created_dirs = Vec::new();
     let result = (|| {
         for copy in pending {
-            if copy.write()? {
+            if copy.write(&mut created_dirs)? {
                 copied.push(copy.target);
             }
         }
@@ -27,8 +28,23 @@ pub(crate) fn save_with_audio(project: &Project, old: Option<&Path>, file: &Path
         for target in copied {
             drop(fs::remove_file(target));
         }
+        for dir in created_dirs.into_iter().rev() {
+            drop(fs::remove_dir(dir));
+        }
     }
     result
+}
+
+fn create_copy_dirs(dir: &Path, created: &mut Vec<PathBuf>) -> io::Result<()> {
+    let missing: Vec<_> = dir.ancestors().take_while(|path| !path.is_dir()).collect();
+    for path in missing.into_iter().rev() {
+        match fs::create_dir(path) {
+            Ok(()) => created.push(path.to_owned()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => (),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 struct AudioCopy<'a> {
@@ -38,9 +54,9 @@ struct AudioCopy<'a> {
 }
 
 impl AudioCopy<'_> {
-    fn write(&self) -> Result<bool, CommandError> {
+    fn write(&self, created_dirs: &mut Vec<PathBuf>) -> Result<bool, CommandError> {
         let error = |error| copy_error(self.reference, &error);
-        fs::create_dir_all(parent(&self.target)).map_err(error)?;
+        create_copy_dirs(parent(&self.target), created_dirs).map_err(error)?;
         let copy = write_atomic(&self.target, false, |output| {
             io::copy(&mut File::open(&self.source)?, output)
         });
