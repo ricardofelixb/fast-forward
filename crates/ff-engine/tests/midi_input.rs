@@ -3,8 +3,9 @@
 
 use ff_core::{Command, Document, Project};
 use ff_engine::{
-    LiveEngine, Session,
+    Session,
     audio::AudioOptions,
+    live::LiveEngine,
     midi::{MidiNote, MidiRouter, parse},
 };
 
