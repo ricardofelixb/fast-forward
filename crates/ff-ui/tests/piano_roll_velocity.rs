@@ -350,6 +350,42 @@ fn escape_and_return_to_origin_leave_no_edit_and_roll_keys_wait() {
 }
 
 #[test]
+fn drag_previews_stem_note_and_gutter_until_escape() {
+    let handle = session();
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1", "0.5", "--vel", "64"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let stem = stems(&ui).next().unwrap();
+    let height = stem.rect.height();
+    let from = stem.rect.left_center();
+    let base = handle.status();
+    assert_eq!(notes_painted(&ui).count(), 0);
+
+    press(&mut ui, from);
+    let to = from - vec2(0.0, 63.0);
+    point(&mut ui, to);
+    assert_eq!(velocities(&handle), [64]);
+    assert_eq!(handle.status().revision, base.revision);
+    let stem = stems(&ui).next().unwrap();
+    assert!((stem.rect.height() - height * 127.0 / 64.0).abs() < 0.01);
+    let loud_note = notes_painted(&ui).next().unwrap();
+    assert!((loud_note.left() - from.x).abs() < 0.01);
+    assert!(has_label(&ui, "vel 127"));
+
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!((stems(&ui).next().unwrap().rect.height() - height).abs() < 0.01);
+    assert_eq!(notes_painted(&ui).count(), 0);
+    assert!(!has_label(&ui, "vel 127"));
+    release(&mut ui, to);
+    assert_eq!(handle.status().revision, base.revision);
+}
+
+#[test]
 fn drag_keeps_press_velocities_and_commits_only_surviving_notes() {
     let handle = session();
     execute(
