@@ -100,11 +100,16 @@ fn hum_note_stream_uses_the_fundamental_when_the_second_harmonic_dominates() {
     }
 }
 
+fn first_analysis(detector: &PitchDetector) -> usize {
+    // The ~24 ms short window is four hops shorter than the ~64 ms window.
+    detector.window_frames() - 4 * detector.hop_frames()
+}
+
 #[test]
-fn hum_note_edges_attack_on_second_full_hop() {
+fn hum_note_edges_attack_on_second_voiced_hop() {
     let rate = 48_000;
     let detector = PitchDetector::new(rate).unwrap();
-    let decision = detector.window_frames() + detector.hop_frames();
+    let decision = first_analysis(&detector) + detector.hop_frames();
     let pcm = tone(rate, decision + 4 * detector.hop_frames(), 57.49, -41.0);
     let mut stream = HumNoteStream::default();
     let mut edges = Vec::new();
@@ -303,7 +308,6 @@ fn a_low_sung_note_does_not_wait_for_old_samples_to_leave_the_window() {
 }
 
 #[test]
-#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn a_quick_sung_rearticulation_restarts_the_same_key() {
     let rate = 48_000;
     let frames = |ms| rate as usize * ms / 1_000;
@@ -419,7 +423,7 @@ fn hum_note_stream_phrase_edges_and_timing() {
                 "{rate} Hz, {vibrato_ms} ms of vibrato: {edges:?}"
             );
             let detector = PitchDetector::new(rate).unwrap();
-            let window = detector.window_frames() as u64;
+            let window = first_analysis(&detector) as u64;
             let hop = detector.hop_frames() as u64;
             assert_eq!(edges[0].frame, window + hop);
             assert_eq!(edges[1].frame, edges[2].frame);
@@ -469,7 +473,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
         edges.clear();
 
         let detector = PitchDetector::new(rate).unwrap();
-        let decision = detector.window_frames() + detector.hop_frames();
+        let decision = first_analysis(&detector) + detector.hop_frames();
         let pcm = tone(rate, decision, 59.0, -20.0);
         stream.push(
             HumSpan {
@@ -510,7 +514,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
 fn hum_note_stream_explicit_reset_clears_pending_attack_and_held_note() {
     let rate = 32_000;
     let detector = PitchDetector::new(rate).unwrap();
-    let window = detector.window_frames();
+    let window = first_analysis(&detector);
     let decision = window + detector.hop_frames();
     let pcm = tone(rate, decision, 57.0, -20.0);
     let mut stream = HumNoteStream::default();

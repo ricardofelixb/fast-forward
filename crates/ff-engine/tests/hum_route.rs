@@ -100,7 +100,7 @@ fn fake_capture_records_the_same_sung_edges_as_direct_dsp() {
     // backlog limit; these wall-clock sleeps are not a latency measurement.
     let mut stereo = vec![0.0; 2 * hop];
     for block in pcm.chunks(hop) {
-        for (pair, &sample) in stereo.chunks_exact_mut(2).zip(block) {
+        for (pair, &sample) in stereo.as_chunks_mut::<2>().0.iter_mut().zip(block) {
             pair[1] = sample;
         }
         fake.samples(0, |input| input.f32(&stereo));

@@ -1,7 +1,11 @@
 //! Single-window pitch estimation at the capture rate.
 
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
-const SHORT_MIN_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
+const SHORT_MIN_HZ: f64 = 130.812_782_650_299_3; // MIDI 48
+const MID_MIN_HZ: f64 = 110.0; // MIDI 45
+const C4_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
+// Demand a cleaner match when the short window spans fewer periods.
+const SHORT_LOW_CLARITY: f64 = 0.88;
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
 const STRONG_CLARITY: f64 = 0.85;
@@ -39,6 +43,7 @@ pub struct PitchDetector {
     hop: usize,
     first_lag: usize,
     last_short_lag: usize,
+    last_mid_lag: usize,
     last_lag: usize,
 }
 
@@ -68,6 +73,7 @@ impl PitchDetector {
             hop: frames_at(rate, 10),
             first_lag: min_period.floor() as usize,
             last_short_lag: (f64::from(rate) / SHORT_MIN_HZ).ceil() as usize,
+            last_mid_lag: (f64::from(rate) / MID_MIN_HZ).ceil() as usize,
             last_lag: max_period.ceil() as usize,
         })
     }
@@ -88,7 +94,7 @@ impl PitchDetector {
     }
 
     /// Estimates pitch from exactly one full trailing window of mono samples.
-    /// C4 and above can use just the newest ~24 ms.
+    /// Clear higher pitches can use just the newest ~24 or ~34 ms.
     /// Returns `None` for a wrong window size, nonfinite samples, or when no
     /// pitch meets the RMS and clarity floors of -60 dBFS and 0.75.
     pub fn estimate(&self, pcm: &[f32]) -> Option<PitchEstimate> {
@@ -101,9 +107,22 @@ impl PitchDetector {
     pub(super) fn analyze(&self, pcm: &[f32]) -> Option<(f64, Option<PitchEstimate>)> {
         let short = &pcm[pcm.len() - self.short_frames()..];
         let short_level = level(short)?;
-        let short_pitch = self.in_window(short, short_level, self.last_short_lag);
-        if short_pitch.is_some() || pcm.len() < self.window {
+        let short_pitch = self
+            .in_window(short, short_level, self.last_short_lag)
+            .filter(|pitch| pitch.hz >= C4_HZ || pitch.clarity >= SHORT_LOW_CLARITY);
+        if short_pitch.is_some() {
             return Some((short_level, short_pitch));
+        }
+        let mid_frames = self.short_frames() + self.hop;
+        if pcm.len() >= mid_frames {
+            let mid = &pcm[pcm.len() - mid_frames..];
+            let mid_level = level(mid)?;
+            if let Some(pitch) = self.in_window(mid, mid_level, self.last_mid_lag) {
+                return Some((mid_level, Some(pitch)));
+            }
+        }
+        if pcm.len() < self.window {
+            return Some((short_level, None));
         }
         let long_level = level(pcm)?;
         let long_pitch = self.in_window(pcm, long_level, self.last_lag);
@@ -192,7 +211,7 @@ impl PitchDetector {
     }
 }
 
-fn level(pcm: &[f32]) -> Option<f64> {
+pub(super) fn level(pcm: &[f32]) -> Option<f64> {
     let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
     // Keep digital silence finite for the noise tracker and status readout.
     energy

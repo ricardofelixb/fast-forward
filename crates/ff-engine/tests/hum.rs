@@ -100,7 +100,7 @@ fn hum_ignores_the_live_metronome_alone_and_over_a_sustained_voice() {
         for (block, output) in click.chunks(128).enumerate() {
             let start = block * 64;
             let mut pcm = [0.0; 64];
-            for (i, (x, stereo)) in pcm.iter_mut().zip(output.chunks_exact(2)).enumerate() {
+            for (i, (x, stereo)) in pcm.iter_mut().zip(output.as_chunks::<2>().0).enumerate() {
                 let frame = start + i;
                 let phase = TAU * 185.0 * frame as f32 / rate as f32;
                 *x = stereo[0];
@@ -170,7 +170,12 @@ fn capture_decision_and_output_buffer_wait_are_separate() {
                 captured += CAPTURE_BLOCK;
             }
             let out = render(&mut output, buffer);
-            if let Some(offset) = out.chunks_exact(2).position(|f| f[0].abs() > 1e-6) {
+            if let Some(offset) = out
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .position(|f| f[0].abs() > 1e-6)
+            {
                 heard = Some((boundary, offset));
                 break;
             }

@@ -1,14 +1,17 @@
 use super::{Notes, PitchEstimate};
 
 fn hop(notes: &mut Notes, midi: f64, rms_dbfs: f64, clarity: f64) {
-    notes.observe(Some((
-        rms_dbfs,
-        Some(PitchEstimate {
-            hz: 440.0 * 2.0_f64.powf((midi - 69.0) / 12.0),
-            clarity,
+    notes.observe(
+        Some((
             rms_dbfs,
-        }),
-    )));
+            Some(PitchEstimate {
+                hz: 440.0 * 2.0_f64.powf((midi - 69.0) / 12.0),
+                clarity,
+                rms_dbfs,
+            }),
+        )),
+        Some(rms_dbfs),
+    );
 }
 
 #[test]
@@ -25,14 +28,14 @@ fn hum_note_edges_level_clarity_and_consecutive_runs() {
     assert_eq!(notes.held, Some(57));
 
     // A good hop interrupts even two consecutive bad ones.
-    notes.observe(None);
+    notes.observe(None, None);
     hop(&mut notes, 57.0, -48.0, 0.75);
     assert_eq!(notes.held, Some(57));
     hop(&mut notes, 57.0, -61.0, 0.75);
     hop(&mut notes, 57.0, -48.0, 0.749);
     assert_eq!(notes.held, Some(57));
     hop(&mut notes, 57.0, -48.0, 0.75);
-    notes.observe(None);
+    notes.observe(None, None);
     assert_eq!(notes.held, Some(57));
     hop(&mut notes, 57.0, -61.0, 0.75);
     assert_eq!(notes.held, Some(57));
