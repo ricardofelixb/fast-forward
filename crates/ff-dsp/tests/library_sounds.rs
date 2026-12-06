@@ -58,7 +58,13 @@ fn distinct(left: &[f32], right: &[f32]) -> bool {
 
 #[test]
 fn original_voices_have_usable_levels_and_distinct_renders() {
-    for (category, pitch) in [("bass", 36), ("lead", 60), ("keys", 60), ("pluck", 60)] {
+    for (category, pitch) in [
+        ("bass", 36),
+        ("lead", 60),
+        ("keys", 60),
+        ("pluck", 60),
+        ("pad", 60),
+    ] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
         for &(name, _, _) in EXPECTED
             .iter()
@@ -118,6 +124,20 @@ fn original_plucks_decay_while_the_note_is_held() {
         let late = rms_during_hold(&audio, 700, 1000);
         assert!(early > 0.02, "{name} has no clear attack: {early:.3} RMS");
         assert!(late < early * 0.18, "{name} lingers at {:.3}", late / early);
+    }
+}
+
+#[test]
+fn original_pads_are_still_audible_late_in_the_hold() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "pad" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60]);
+        let early = rms_during_hold(&audio, 0, 300);
+        let late = rms_during_hold(&audio, 700, 1000);
+        assert!(late > 0.03, "{name} fades to {late:.3} RMS");
+        assert!(late > early * 0.55, "{name} decays like a pluck");
     }
 }
 

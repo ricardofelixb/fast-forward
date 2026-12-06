@@ -42,4 +42,13 @@ pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
     ("skipping-thread", "pluck", Some("echo")),
     ("drifting-pick", "pluck", Some("pitch fall")),
     ("fading-spark", "pluck", Some("reverb")),
+    ("veiled-sine", "pad", Some("sine")),
+    ("muted-bank", "pad", Some("filtered")),
+    ("quiet-reed", "pad", Some("reed")),
+    ("split-horizon", "pad", Some("layered")),
+    ("velvet-stack", "pad", Some("detuned")),
+    ("hollow-cloud", "pad", Some("bandpass")),
+    ("slow-orbit", "pad", Some("tremolo")),
+    ("shifting-mist", "pad", Some("filter motion")),
+    ("trailing-glow", "pad", Some("delay")),
 ];
