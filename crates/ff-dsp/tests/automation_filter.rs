@@ -60,6 +60,14 @@ fn centroid(audio: &[f32]) -> f64 {
         .expect("audible test note")
 }
 
+fn assert_identical(a: &[f32], b: &[f32]) {
+    assert!(
+        a.iter()
+            .map(|v| v.to_bits())
+            .eq(b.iter().map(|v| v.to_bits()))
+    );
+}
+
 fn sweep(doc: &mut Document) {
     edit(
         doc,
@@ -79,17 +87,18 @@ fn each_repeat_of_the_sweep_is_brighter_on_the_automated_track_only() {
     sweep(&mut doc);
     let swept = track(&doc, "t1");
     assert_eq!(doc.project().patches(), patches);
-    assert!(
-        track(&doc, "t2")
-            .iter()
-            .map(|v| v.to_bits())
-            .eq(other.iter().map(|v| v.to_bits()))
-    );
+    assert_identical(&track(&doc, "t2"), &other);
     assert_eq!(swept.len(), dry.len());
     assert!(swept.len() > 8 * BAR);
-    assert!(swept[8 * BAR..].iter().any(|sample| sample.abs() > 1e-3));
-    assert_eq!(swept[8 * BAR..].len(), dry[8 * BAR..].len());
-    let bars: Vec<_> = swept.chunks_exact(BAR).map(centroid).collect();
+    for audio in [&dry, &swept] {
+        assert!(audio[8 * BAR..].iter().any(|sample| sample.abs() > 1e-3));
+    }
+    let bars: Vec<_> = swept
+        .as_chunks::<BAR>()
+        .0
+        .iter()
+        .map(|bar| centroid(bar))
+        .collect();
     assert_eq!(bars.len(), 8);
     assert!(
         bars.windows(2).all(|pair| pair[0] < pair[1]),
@@ -156,7 +165,7 @@ fn disabled_and_unresolved_lanes_match_no_lane() {
     let dry = track(&doc, "t1");
     sweep(&mut doc);
     edit(&mut doc, &["automation enable t1 filter1.cutoff off"]);
-    assert_eq!(track(&doc, "t1"), dry);
+    assert_identical(&track(&doc, "t1"), &dry);
     edit(
         &mut doc,
         &[
@@ -171,5 +180,5 @@ fn disabled_and_unresolved_lanes_match_no_lane() {
             .is_none()
     );
     edit(&mut doc, &["automation clear t1 filter1.cutoff"]);
-    assert_eq!(track(&doc, "t1"), unresolved);
+    assert_identical(&track(&doc, "t1"), &unresolved);
 }

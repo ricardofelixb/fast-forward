@@ -68,6 +68,7 @@ impl Cutoff {
     ) {
         let target = self.target(time, base);
         let from = self.fade.as_ref().map_or(target, |fade| fade.value(target));
+        // Give the caller the displaced lane to retire off the callback thread.
         mem::swap(lane, &mut self.lane);
         self.fade = Some(CutoffFade {
             from,

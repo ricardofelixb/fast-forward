@@ -117,6 +117,33 @@ fn wrapping_the_transport_replays_the_same_sweep() {
     assert_eq!(passes[..cycle * 2], passes[cycle * 4..]);
 }
 
+#[test]
+fn stopped_keyboard_uses_the_cutoff_at_the_playhead_after_a_tempo_edit() {
+    let mut automated = song();
+    let mut manual = Document::new(automated.project().clone());
+    sweep(&mut automated);
+    let midpoint = 200.0 * 40.0_f64.sqrt();
+    edit(
+        &mut manual,
+        &[&format!("block set shared filter1.cutoff {midpoint}")],
+    );
+    let (mut live, mut input) = engine::new(automated.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(manual.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Seek(beat(16)));
+    drop(run(&mut live, 257));
+    drop(run(&mut control, 257));
+    edit(&mut automated, &["tempo set 60"]);
+    input.update(automated.project());
+    let mut keys = input.midi_router();
+    let mut control_keys = control_input.midi_router();
+    keys.handle(&[0x90, 48, 100]);
+    control_keys.handle(&[0x90, 48, 100]);
+    let actual = run(&mut live, 2_400);
+    assert!(actual.iter().any(|sample| sample.abs() > 0.01));
+    assert_samples(&run(&mut control, 2_400), &actual);
+    assert!(!input.status().playing);
+}
+
 fn centroid(audio: &[f32]) -> f64 {
     measure(audio, SAMPLE_RATE)
         .centroid_hz
