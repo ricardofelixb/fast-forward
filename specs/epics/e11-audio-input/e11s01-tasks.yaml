@@ -19,7 +19,7 @@ tasks:
 - id: 2
   description: Expose session commands and verify registry, CLI replies and help.
   verify: cargo nextest run --locked -p ff-cli --test input_device && cargo nextest run --locked -p ff-cli --test commands
-  status: failing
+  status: passing
   risk: P0
   allure:
     severity: critical

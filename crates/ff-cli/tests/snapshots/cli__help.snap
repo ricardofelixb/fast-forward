@@ -38,6 +38,7 @@ Commands:
   cable       cable commands
   click       click commands
   clip        clip commands
+  input       input commands
   launcher    launcher commands
   loop        loop commands
   master      master commands

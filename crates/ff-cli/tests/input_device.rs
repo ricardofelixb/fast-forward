@@ -57,7 +57,7 @@ fn success(root: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
-fn error(output: Output, code: &str) -> Value {
+fn error(output: &Output, code: &str) -> Value {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
     let data: Value = serde_json::from_slice(&output.stderr).expect("error reply is JSON");
@@ -85,22 +85,30 @@ fn lists_and_selects_exact_ids_and_prints_levels() {
             {"id":"test:mic:a","name":"Microphone"}, {"id":MIC,"name":"Microphone"}
         ])
     );
-    let expected: Value = json!({
-        "selected": MIC, "state": "active", "reason": null,
-        "config": {"channels": 2, "sample_rate_hz": 48_000, "format": "f32"},
-        "peaks_dbfs": [20.0 * 0.5_f32.log10(), null],
-    });
+    let test_active = |input: &Value| {
+        assert_eq!(input["selected"], MIC);
+        assert_eq!(input["state"], "active");
+        assert_eq!(input["reason"], Value::Null);
+        assert_eq!(
+            input["config"],
+            json!({"channels": 2, "sample_rate_hz": 48_000, "format": "f32"})
+        );
+        let peaks = input["peaks_dbfs"].as_array().expect("array of peaks");
+        assert_eq!(peaks.len(), 2);
+        assert!((peaks[0].as_f64().expect("channel 1 has signal") + 6.0206).abs() < 0.0001);
+        assert_eq!(peaks[1], Value::Null);
+    };
     let selected: Value =
         serde_json::from_slice(&success(root, &["input", "select", MIC, "--json"])).unwrap();
-    assert_eq!(selected, expected);
+    test_active(&selected);
     let status: Value = serde_json::from_slice(&success(root, &["status", "--json"])).unwrap();
-    assert_eq!(status["input"], expected);
+    test_active(&status["input"]);
     assert_eq!(status["audio"], Value::Null);
     assert_eq!(status["dirty"], false);
     assert_eq!(status["undo_depth"], 0);
     assert_cmd_snapshot!(
         "input_status",
-        live::ff(root, "client", &["input", "status"])
+        live::ff(root, "client", &["input", "status"]).env("XDG_RUNTIME_DIR", "../run")
     );
     let status = String::from_utf8(success(root, &["status"])).unwrap();
     assert!(status.contains("Audio: silent (disabled by --no-audio)."));
@@ -112,7 +120,7 @@ fn lists_and_selects_exact_ids_and_prints_levels() {
         json!({"selected":null,"state":"off","reason":null,"config":null,"peaks_dbfs":[]})
     );
     error(
-        live::run(root, &["input", "select", "Microphone", "--json"]),
+        &live::run(root, &["input", "select", "Microphone", "--json"]),
         "input_not_found",
     );
     success(root, &["quit"]);
@@ -125,7 +133,7 @@ fn input_is_live_only_and_no_audio_cannot_select() {
     let root = temp.path();
     let _live = live::Live::start(root);
     let data = error(
-        live::run(root, &["input", "select", MIC, "--json"]),
+        &live::run(root, &["input", "select", MIC, "--json"]),
         "input_disabled",
     );
     assert_eq!(data["error"]["hint"], "Start ff serve without --no-audio.");
@@ -141,7 +149,7 @@ fn input_is_live_only_and_no_audio_cannot_select() {
     );
     for args in [&["list"][..], &["select", MIC], &["off"], &["status"]] {
         let command = [&["-p", "absent.ffp", "input"][..], args, &["--json"]].concat();
-        let data = error(live::run(root, &command), "input_live_only");
+        let data = error(&live::run(root, &command), "input_live_only");
         assert_eq!(data["error"]["hint"], "Drop -p to use it live.");
     }
 }

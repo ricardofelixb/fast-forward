@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
-use ff_engine::{Request, Session, Status, audio::AudioOptions, ipc, media, query};
+use ff_engine::{Request, RequestError, Session, Status, audio::AudioOptions, ipc, media, query};
 use serde_json::{Value, json};
 
 use crate::output;
@@ -83,18 +83,14 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         None
     };
     let (mut result, toggle) = if let Some(file) = project {
-        if spec.needs_app() {
-            bail!(
-                "{} only works in a running app. Drop -p to use it live.",
-                spec.name
-            );
-        }
         headless(file, command, confirmation.as_ref())?
     } else if let Some(stream) = ipc::connect()? {
         let reply = ipc::send(stream, &request(command)?)?;
         (reply.result?, reply.soloed.or(reply.limiter))
     } else if let Command::AudioInfo { file } = command {
         (query::audio_info(Path::new(&file))?, None)
+    } else if spec.parts().0 == "input" {
+        return Err(input_live_only(spec.name, "Start a session with ff serve.").into());
     } else {
         bail!(NOT_RUNNING);
     };
@@ -119,6 +115,14 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         result["file"] = Value::String(file);
     }
     output::result(spec.name, result, json)
+}
+
+fn input_live_only(command: &str, hint: &str) -> RequestError {
+    RequestError {
+        code: "input_live_only".into(),
+        message: format!("{command} only works in a running app. {hint}"),
+        hint: hint.into(),
+    }
 }
 
 fn open(command: Command, json: bool) -> Result<()> {
@@ -201,7 +205,17 @@ fn headless(
     command: Command,
     confirmation: Option<&Confirmation>,
 ) -> Result<(Value, Option<bool>)> {
-    let edit = command.spec().kind == Kind::Edit;
+    let spec = command.spec();
+    if spec.needs_app() {
+        if spec.parts().0 == "input" {
+            return Err(input_live_only(spec.name, "Drop -p to use it live.").into());
+        }
+        bail!(
+            "{} only works in a running app. Drop -p to use it live.",
+            spec.name
+        );
+    }
+    let edit = spec.kind == Kind::Edit;
     if edit {
         check_conflict(file)?;
     }

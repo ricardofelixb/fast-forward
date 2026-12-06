@@ -267,6 +267,27 @@ count stayed at zero for 60 seconds. `ps -Lo comm,cls,rtprio -p PID` showed the 
 but the feature is off in the checked-in build: it pulls in `audio_thread_priority` (MPL-2.0),
 which the repository's dependency policy rejects.
 
+### Check an audio input
+
+Every session starts with input off. Copy the exact host-qualified ID from the list, not the display
+name. For example, if the list shows `pipewire:alsa_input.usb-Mic`:
+
+```bash
+ff input list --json
+ff input select 'pipewire:alsa_input.usb-Mic'
+ff input status --json
+ff input off
+```
+
+All four commands support text and `--json`. `ff status` also includes the input summary. In JSON,
+`peaks_dbfs[0]` is channel 1, and `null` means no level. Check `state`: an `active` input can be silent,
+while `lost` or `error` means capture is unavailable. If the device disconnects, plug it in and select
+it again; Fast Forward never switches to another input or reconnects on its own.
+
+Input peaks work while playback is stopped. These commands don't record audio, change the OS default,
+or edit the project. The choice lasts for the session and isn't saved or undoable. They don't accept
+`-p` or work in `ff batch`. `--no-audio` disables capture as well as playback output.
+
 ### Play and record from a MIDI keyboard
 
 Start the session with the keyboard connected. `ff midi list` shows which inputs are connected.

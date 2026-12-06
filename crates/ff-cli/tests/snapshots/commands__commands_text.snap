@@ -50,6 +50,10 @@ clip move <clip> <start> [--track T]   Move a clip and its notes
 clip copy <clip> <start> [--track T]   Copy a clip and its notes with new IDs
 clip length <clip> <length>   Set a clip's length
 clip loop <clip> <count>   Set how many times a clip plays
+input list   List concrete audio inputs
+input select <device_id>   Capture from one pinned audio input
+input off   Stop capturing audio input
+input status   Show audio input state and channel peaks
 launcher install   Add Fast Forward to the app launcher
 launcher remove   Remove Fast Forward from the app launcher
 loop set <start> <end>   Set the loop range
