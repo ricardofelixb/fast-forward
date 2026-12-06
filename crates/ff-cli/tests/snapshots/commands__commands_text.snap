@@ -53,6 +53,9 @@ clip move <clip> <start> [--track T]   Move a clip and its notes
 clip copy <clip> <start> [--track T]   Copy a clip and its notes with new IDs
 clip length <clip> <length>   Set a clip's length
 clip loop <clip> <count>   Set how many times a clip plays
+hum enable   Monitor hummed notes from the armed track's assigned input
+hum disable   Stop listening for hummed notes without closing the input
+hum status   Show the live hum route and dropped evidence
 input list   List concrete audio inputs
 input select <device_id>   Capture from one pinned audio input
 input off   Stop capturing audio input

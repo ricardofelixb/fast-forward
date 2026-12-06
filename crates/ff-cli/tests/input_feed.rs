@@ -14,6 +14,7 @@ use ff_engine::{
     },
     ipc,
 };
+use insta_cmd::assert_cmd_snapshot;
 use serde_json::Value;
 
 const MIC: &str = "test:routed";
@@ -103,4 +104,82 @@ fn input_status_reports_zero_diagnostics_before_any_capture() {
     let _live = live::Live::start(root);
     let text = String::from_utf8(success(root, &["input", "status"])).unwrap();
     assert!(text.contains("  Capture: generation 0, dropped frames: 0, xruns: 0\n"));
+}
+
+fn error(root: &Path, args: &[&str]) -> Value {
+    let output = live::run(root, args);
+    assert_eq!(output.status.code(), Some(1), "{args:?}");
+    assert_eq!(output.stdout.as_slice(), b"");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("typed error JSON");
+    assert_ne!(
+        value["error"]["hint"].as_str().expect("actionable hint"),
+        ""
+    );
+    value["error"]["code"].clone()
+}
+
+fn hum_snapshot(root: &Path, args: &[&str]) -> std::process::Command {
+    let mut cmd = live::ff(root, "client", args);
+    cmd.env("XDG_RUNTIME_DIR", "../run");
+    cmd
+}
+
+#[test]
+fn hum_cli_refuses_disk_mode_and_no_audio_without_opening_capture() {
+    let temp = live::dirs();
+    let root = temp.path();
+    for verb in ["enable", "disable", "status"] {
+        assert_eq!(
+            error(root, &["-p", "absent.ffp", "hum", verb, "--json"]),
+            "hum_live_only"
+        );
+        assert_eq!(error(root, &["hum", verb, "--json"]), "hum_live_only");
+    }
+    let _live = live::Live::start(root);
+    assert_eq!(error(root, &["hum", "enable", "--json"]), "hum_no_audio");
+    assert_cmd_snapshot!("hum_off", hum_snapshot(root, &["hum", "status"]));
+}
+
+#[test]
+fn hum_cli_reports_the_live_binding_and_requires_an_explicit_ready_route() {
+    let temp = live::dirs();
+    let root = temp.path();
+    let server = ipc::Server::bind(&root.join("run/fast-forward/ff.sock")).unwrap();
+    let (send, receive) = mpsc::sync_channel(1);
+    let session = Session::start_with_input(None, false, Input(send)).unwrap();
+    let client = session.clone();
+    let server = thread::spawn(move || server.run(&session));
+    assert_eq!(
+        error(root, &["hum", "enable", "--json"]),
+        "hum_no_note_track"
+    );
+    success(root, &["track", "add", "voice"]);
+    success(root, &["track", "input", "t1", "1"]);
+    for _ in 0..3 {
+        success(root, &["hum", "status", "--json"]);
+        assert_eq!(
+            error(root, &["hum", "enable", "--json"]),
+            "hum_input_unavailable"
+        );
+    }
+    assert!(matches!(receive.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    success(root, &["input", "select", MIC]);
+    let (_, errors) = receive.try_recv().unwrap();
+    let reader = client.attach_input("t1").unwrap();
+    assert_eq!(error(root, &["hum", "enable", "--json"]), "input_busy");
+    drop(reader);
+    assert_cmd_snapshot!("hum_enable", hum_snapshot(root, &["hum", "enable"]));
+    assert_cmd_snapshot!(
+        "hum_active_json",
+        hum_snapshot(root, &["hum", "status", "--json"])
+    );
+    errors.report(InputFailure::Disconnected);
+    assert_cmd_snapshot!("hum_lost", hum_snapshot(root, &["hum", "status"]));
+    assert_eq!(
+        error(root, &["hum", "enable", "--json"]),
+        "hum_input_unavailable"
+    );
+    assert!(matches!(receive.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    success(root, &["quit", "--force"]);
+    server.join().unwrap().unwrap();
 }

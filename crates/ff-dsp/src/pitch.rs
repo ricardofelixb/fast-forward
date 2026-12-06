@@ -37,6 +37,11 @@ pub struct PitchDetector {
 }
 
 impl PitchDetector {
+    /// Whether the detector can analyse this input rate without resampling.
+    pub fn supports_rate(rate: u32) -> bool {
+        (32_000..=MAX_RATE).contains(&rate)
+    }
+
     /// Sets the actual input rate in Hz. Rates outside 32 to 96 kHz are unsupported.
     #[expect(
         clippy::cast_possible_truncation,
@@ -44,7 +49,7 @@ impl PitchDetector {
         reason = "the validated rate bounds the periods to small positive lags"
     )]
     pub fn new(rate: u32) -> Option<Self> {
-        if !(32_000..=MAX_RATE).contains(&rate) {
+        if !Self::supports_rate(rate) {
             return None;
         }
         let min_period = f64::from(rate) / MAX_HZ;

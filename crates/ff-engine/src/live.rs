@@ -487,7 +487,10 @@ impl LiveEngine {
     }
 
     fn end_hum_key(&mut self, beat: f64) {
-        if let Some(pitch) = self.hum.as_mut().and_then(|hum| hum.held.take())
+        let Some(hum) = self.hum.as_mut() else { return };
+        let held = hum.held;
+        hum.set_held(None);
+        if let Some((pitch, _)) = held
             && let Some(track) = self.state.armed.as_deref()
         {
             dispatch(
@@ -520,19 +523,27 @@ impl LiveEngine {
             }
             return;
         }
-        if let Some(route) = hum.pending_route() {
+        let route = hum.pending_route();
+        if route.is_some()
+            || hum
+                .held
+                .is_some_and(|(_, generation)| !hum.current(generation))
+        {
             self.end_hum_key(self.state.transport.beat());
-            if let Some(hum) = &self.hum {
+            if let (Some(hum), Some(route)) = (&self.hum, route) {
                 hum.acknowledge(route);
             }
         }
         let Some(hum) = &mut self.hum else { return };
         let beat = self.state.transport.heard_beat(buffer);
         for _ in 0..hum.queued() {
-            let (Some(note), Some(track)) = (hum.pop(), self.state.armed.as_deref()) else {
+            let (Some(edge), Some(track)) = (hum.pop(), self.state.armed.as_deref()) else {
                 continue;
             };
-            if note.velocity == 0 && hum.held != Some(note.pitch) {
+            let note = edge.note;
+            if (note.velocity == 0 && hum.held != Some((note.pitch, edge.generation)))
+                || !hum.current(edge.generation)
+            {
                 continue;
             }
             if !dispatch(
@@ -546,7 +557,7 @@ impl LiveEngine {
                 hum.refuse();
                 break;
             }
-            hum.held = (note.velocity > 0).then_some(note.pitch);
+            hum.set_held((note.velocity > 0).then_some((note.pitch, edge.generation)));
         }
     }
 
@@ -859,13 +870,20 @@ impl EngineInput {
     /// Enables session-only hum input. Returns `None` during a take, without an
     /// armed track, or while a hum worker is already attached.
     pub fn enable_hum(&mut self) -> Option<HumWorker> {
+        self.attach_hum(None)
+    }
+
+    pub(crate) fn attach_hum(
+        &mut self,
+        validity: Option<crate::input::InputValidity>,
+    ) -> Option<HumWorker> {
         if self.recording
             || self.armed.is_none()
             || self.hum.as_ref().is_some_and(|fence| !fence.closed())
         {
             return None;
         }
-        let (output, worker) = HumOutput::channel();
+        let (output, worker) = HumOutput::channel(validity);
         self.hum = Some(Arc::clone(&output.fence));
         self.push(Message::Hum(output));
         Some(worker)

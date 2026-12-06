@@ -89,8 +89,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         (reply.result?, reply.soloed.or(reply.limiter))
     } else if let Command::AudioInfo { file } = command {
         (query::audio_info(Path::new(&file))?, None)
-    } else if spec.parts().0 == "input" {
-        return Err(input_live_only(spec.name, "Start a session with ff serve.").into());
+    } else if let Some(error) = routed_live_only(spec.name, "Start a session with ff serve.") {
+        return Err(error.into());
     } else {
         bail!(NOT_RUNNING);
     };
@@ -117,12 +117,19 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     output::result(spec.name, result, json)
 }
 
-fn input_live_only(command: &str, hint: &str) -> RequestError {
-    RequestError {
-        code: "input_live_only".into(),
+fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
+    let code = if command.starts_with("input ") {
+        "input_live_only"
+    } else if command.starts_with("hum ") {
+        "hum_live_only"
+    } else {
+        return None;
+    };
+    Some(RequestError {
+        code: code.into(),
         message: format!("{command} only works in a running app. {hint}"),
         hint: hint.into(),
-    }
+    })
 }
 
 fn open(command: Command, json: bool) -> Result<()> {
@@ -207,8 +214,8 @@ fn headless(
 ) -> Result<(Value, Option<bool>)> {
     let spec = command.spec();
     if spec.needs_app() {
-        if spec.parts().0 == "input" {
-            return Err(input_live_only(spec.name, "Drop -p to use it live.").into());
+        if let Some(error) = routed_live_only(spec.name, "Drop -p to use it live.") {
+            return Err(error.into());
         }
         bail!(
             "{} only works in a running app. Drop -p to use it live.",

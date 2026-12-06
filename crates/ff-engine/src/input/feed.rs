@@ -76,6 +76,25 @@ pub struct InputReader {
     feed: Feed,
     released: bool,
     next: Option<(u64, u64)>,
+    not_before: u64,
+    skipped: u64,
+}
+
+pub(crate) enum RecentInput {
+    Span(InputSpan),
+    Discarded(usize),
+}
+
+/// A handle to one stream's atomic validity signal. It never locks the feed.
+#[derive(Debug)]
+pub(crate) struct InputValidity(InputErrors);
+
+impl InputValidity {
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        self.0
+            .active()
+            .is_some_and(|(current, _)| current == generation)
+    }
 }
 
 impl InputReader {
@@ -100,24 +119,63 @@ impl InputReader {
     /// Copies one span without waiting or allocating. `None` leaves no valid output.
     /// Control contention, empty buffers and unavailable routes all return `None`.
     pub fn try_read(&mut self, out: &mut [f32]) -> Option<InputSpan> {
+        match self.try_read_recent(out, u64::MAX)? {
+            RecentInput::Span(span) => Some(span),
+            RecentInput::Discarded(_) => None,
+        }
+    }
+
+    pub(crate) fn try_read_recent(&mut self, out: &mut [f32], max_age: u64) -> Option<RecentInput> {
         if self.released || out.is_empty() {
             return None;
         }
         let mut shared = self.feed.0.try_lock().ok()?;
         let stream = shared.stream.as_mut()?;
         let generation = stream.errors.active()?.0;
-        let (first_frame, frames) = stream.copy(generation, out)?;
+        let (first_frame, frames) =
+            match stream.copy(generation, self.not_before, max_age, out, &mut self.skipped)? {
+                Copied::Span(first, frames) => (first, frames),
+                Copied::Backlog(frames) => {
+                    self.next = None;
+                    return Some(RecentInput::Discarded(frames));
+                }
+            };
         let span = InputSpan {
             generation,
             first_frame,
             frames,
             discontinuity: self.next != Some((generation, first_frame)),
         };
-        if stream.errors.active()?.0 != generation {
+        if stream
+            .errors
+            .active()
+            .is_none_or(|(current, _)| current != generation)
+        {
+            self.skipped += frames as u64;
             return None;
         }
         self.next = Some((generation, span.first_frame + span.frames as u64));
-        Some(span)
+        Some(RecentInput::Span(span))
+    }
+
+    pub(crate) fn discard_pending(&mut self) -> usize {
+        let mut shared = self.feed.lock();
+        let Some(stream) = shared.stream.as_mut() else {
+            return 0;
+        };
+        // Fence an in-flight callback as well as the frames already in the ring.
+        self.not_before = stream.errors.0.position.load(Acquire);
+        self.next = None;
+        stream.discard()
+    }
+
+    pub(crate) fn skipped_frames(&self) -> u64 {
+        self.skipped
+    }
+
+    pub(crate) fn validity(&self) -> Option<InputValidity> {
+        let shared = self.feed.lock();
+        Some(InputValidity(shared.stream.as_ref()?.errors.clone()))
     }
 
     /// Rechecks evidence before dispatch. Returns false on control contention or route loss.
@@ -179,6 +237,8 @@ impl Feed {
             feed: self.clone(),
             released: false,
             next: None,
+            not_before: 0,
+            skipped: 0,
         }
     }
 }
@@ -240,26 +300,48 @@ pub(super) struct Receiver {
     errors: InputErrors,
 }
 
+enum Copied {
+    Span(u64, usize),
+    Backlog(usize),
+}
+
 impl Receiver {
-    fn copy(&mut self, generation: u64, out: &mut [f32]) -> Option<(u64, usize)> {
+    fn copy(
+        &mut self,
+        generation: u64,
+        not_before: u64,
+        max_age: u64,
+        out: &mut [f32],
+        skipped: &mut u64,
+    ) -> Option<Copied> {
         let chunk = self.read.read_chunk(self.read.slots()).ok()?;
         let (head, tail) = chunk.as_slices();
         let mut queued = head.iter().chain(tail).peekable();
         let mut stale = 0;
         while queued
-            .next_if(|frame| frame.generation < generation)
+            .next_if(|frame| frame.generation < generation || frame.position < not_before)
             .is_some()
         {
             stale += 1;
         }
-        let Some(first) = queued
-            .peek()
-            .filter(|frame| frame.generation == generation)
-            .map(|frame| frame.index)
-        else {
+        *skipped += stale as u64;
+        let Some(first) = queued.peek().filter(|frame| frame.generation == generation) else {
             chunk.commit(stale);
             return None;
         };
+        if self
+            .errors
+            .0
+            .position
+            .load(Acquire)
+            .saturating_sub(first.position)
+            > max_age
+        {
+            let discarded = head.len() + tail.len() - stale;
+            chunk.commit_all();
+            return Some(Copied::Backlog(discarded));
+        }
+        let first = first.index;
         let mut frames = 0;
         for (output, frame) in out.iter_mut().zip(queued) {
             if frame.generation != generation || frame.index != first + frames as u64 {
@@ -270,15 +352,23 @@ impl Receiver {
         }
         // Do not consume the first frame of the next span, even if it is from an xrun.
         chunk.commit(stale + frames);
-        Some((first, frames))
+        Some(Copied::Span(first, frames))
+    }
+
+    fn discard(&mut self) -> usize {
+        let slots = self.read.slots();
+        if let Ok(chunk) = self.read.read_chunk(slots) {
+            chunk.commit_all();
+            slots
+        } else {
+            0
+        }
     }
 
     fn set_channel(&mut self, channel: Option<NonZeroU16>) {
         // Discard queued old data before enabling the new route. An in-flight callback
         // may still publish old frames; the reader compares their generation as well.
-        if let Ok(chunk) = self.read.read_chunk(self.read.slots()) {
-            chunk.commit_all();
-        }
+        self.discard();
         let channel = channel.map_or(0, NonZeroU16::get);
         self.errors.0.route.update(AcqRel, Acquire, |word| {
             (word & !(EPOCH - 1)) + EPOCH + u64::from(channel)
@@ -290,6 +380,7 @@ impl Receiver {
 struct Frame {
     generation: u64,
     index: u64,
+    position: u64,
     value: f32,
 }
 
@@ -336,6 +427,7 @@ impl Writer {
         let frames = samples.len() / channels;
         let prefix = frames.min(self.send.slots());
         let first = self.index;
+        let position = self.errors.0.position.fetch_add(frames as u64, Release);
         let written = self.send.write_chunk_uninit(prefix).map_or(0, |chunk| {
             chunk.fill_from_iter(samples.chunks_exact(channels).take(prefix).enumerate().map(
                 |(i, frame)| {
@@ -343,6 +435,7 @@ impl Writer {
                     Frame {
                         generation,
                         index: first + i as u64,
+                        position: position + i as u64,
                         value: if value.is_finite() { value } else { 0.0 },
                     }
                 },
@@ -370,6 +463,8 @@ struct Signals {
     failure: AtomicU8,
     dropped: AtomicU64,
     xruns: AtomicU64,
+    // Whole-stream cursor including dropped tails, published before the ring commit.
+    position: AtomicU64,
 }
 
 impl InputErrors {
@@ -407,6 +502,9 @@ impl InputErrors {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 pub(super) fn device_state(state: InputState, reason: Option<InputFailure>) -> InputRouteState {
     match (state, reason) {

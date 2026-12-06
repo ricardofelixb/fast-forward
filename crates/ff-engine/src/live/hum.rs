@@ -3,7 +3,7 @@
 use std::sync::{
     Arc,
     atomic::{
-        AtomicBool, AtomicU64,
+        AtomicBool, AtomicU8, AtomicU64,
         Ordering::{AcqRel, Acquire, Relaxed, Release},
     },
 };
@@ -11,7 +11,7 @@ use std::sync::{
 use ff_dsp::{HumNoteStream, HumSpan};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::midi::MidiNote;
+use crate::{input::InputValidity, midi::MidiNote};
 
 const EDGES: usize = 32;
 static NEXT_ATTACHMENT: AtomicU64 = AtomicU64::new(0);
@@ -24,6 +24,7 @@ pub(super) struct Fence {
     acknowledged: AtomicU64,
     transport: AtomicU64,
     dropped: AtomicU64,
+    held: AtomicU8,
 }
 
 impl Fence {
@@ -71,7 +72,7 @@ impl HumClock {
 #[derive(Debug)]
 pub struct HumWorker {
     fence: Arc<Fence>,
-    send: Producer<(HumStamp, MidiNote)>,
+    send: Producer<Edge>,
     detector: HumNoteStream,
     previous: Option<(HumStamp, u64, u32, u64)>,
 }
@@ -116,7 +117,14 @@ impl HumWorker {
                     pitch: edge.pitch,
                     velocity: edge.velocity,
                 };
-                overflow = self.send.push((stamp, note)).is_err();
+                overflow = self
+                    .send
+                    .push(Edge {
+                        stamp,
+                        generation: span.generation,
+                        note,
+                    })
+                    .is_err();
                 if overflow {
                     self.fence.dropped.fetch_add(1, Relaxed);
                     // Do not wait for this span to finish analysis to signal the release.
@@ -124,6 +132,10 @@ impl HumWorker {
                 }
             }
         });
+    }
+
+    pub(crate) fn held_pitch(&self) -> Option<u8> {
+        self.fence.held.load(Acquire).checked_sub(1)
     }
 
     /// Counts edge-ring overflow and attacks refused by the recorder.
@@ -139,14 +151,22 @@ impl Drop for HumWorker {
 }
 
 #[derive(Debug)]
+pub(super) struct Edge {
+    stamp: HumStamp,
+    pub(super) generation: u64,
+    pub(super) note: MidiNote,
+}
+
+#[derive(Debug)]
 pub(super) struct HumOutput {
     pub(super) fence: Arc<Fence>,
-    receive: Consumer<(HumStamp, MidiNote)>,
-    pub(super) held: Option<u8>,
+    receive: Consumer<Edge>,
+    validity: Option<InputValidity>,
+    pub(super) held: Option<(u8, u64)>,
 }
 
 impl HumOutput {
-    pub(super) fn channel() -> (Box<Self>, HumWorker) {
+    pub(super) fn channel(validity: Option<InputValidity>) -> (Box<Self>, HumWorker) {
         let fence = Arc::new(Fence {
             attachment: NEXT_ATTACHMENT.fetch_add(1, Relaxed),
             ..Fence::default()
@@ -156,6 +176,7 @@ impl HumOutput {
             Box::new(Self {
                 fence: Arc::clone(&fence),
                 receive,
+                validity,
                 held: None,
             }),
             HumWorker {
@@ -189,8 +210,21 @@ impl HumOutput {
         self.receive.slots().min(EDGES)
     }
 
-    pub(super) fn pop(&mut self) -> Option<MidiNote> {
-        let (stamp, note) = self.receive.pop().ok()?;
-        (self.fence.stamp() == Some(stamp)).then_some(note)
+    pub(super) fn current(&self, generation: u64) -> bool {
+        self.validity
+            .as_ref()
+            .is_none_or(|validity| validity.is_current(generation))
+    }
+
+    pub(super) fn set_held(&mut self, held: Option<(u8, u64)>) {
+        self.held = held;
+        self.fence
+            .held
+            .store(held.map_or(0, |(pitch, _)| pitch + 1), Release);
+    }
+
+    pub(super) fn pop(&mut self) -> Option<Edge> {
+        let edge = self.receive.pop().ok()?;
+        (self.fence.stamp() == Some(edge.stamp)).then_some(edge)
     }
 }
