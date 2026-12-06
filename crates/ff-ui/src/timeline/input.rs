@@ -194,11 +194,6 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::Seek => seek(self.bar).map(|command| Some(TimelineAction::run(command))),
-            Shortcut::AddAudioTrack => Ok(Some(TimelineAction::run(Command::TrackAdd {
-                name: None,
-                patch: None,
-                audio: true,
-            }))),
             Shortcut::ImportAudio => {
                 let track = selected
                     .and_then(|id| project.track(id).ok())

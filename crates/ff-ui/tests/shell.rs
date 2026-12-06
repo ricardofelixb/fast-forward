@@ -42,7 +42,7 @@ fn adds_midi_and_audio_tracks_from_tracks_timeline_and_mixer() {
             ui.key_press(key);
             ui.step();
         }
-        assert!(handle.snapshot().tracks().is_empty());
+        assert_eq!(handle.snapshot().tracks(), []);
 
         ui.key_press(Key::A);
         ui.step();
@@ -143,6 +143,10 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let first = ui.get_by_label("Play / stop").rect();
     let bottom = ui.get_by_label("Keys").rect().bottom();
     for label in [
+        "A",
+        "Add MIDI track",
+        "Shift+A",
+        "Add audio track",
         "Rename track",
         "Solo / unsolo",
         "Pan left 0.1",
@@ -151,7 +155,6 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Move bar cursor",
         "Seek to bar cursor",
         "Open note roll (add clip if empty)",
-        "Add audio track",
         "Import audio at bar cursor",
         "Set audio clip gain",
         "Trim audio clip start by one bar",

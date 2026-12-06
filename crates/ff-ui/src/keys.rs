@@ -199,8 +199,14 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::A],
         Modifiers::NONE,
-        ("A", "Add track"),
+        ("A", "Add MIDI track"),
         Action::Run("track add", &[]),
+    ),
+    Binding(
+        &[Key::A],
+        Modifiers::SHIFT,
+        ("Shift+A", "Add audio track"),
+        Action::Run("track add", &["--audio"]),
     ),
     Binding(
         &[Key::ArrowUp],
@@ -298,7 +304,6 @@ pub(crate) enum TimelineShortcut {
     Zoom(f64),
     Seek,
     Enter,
-    AddAudioTrack,
     ImportAudio,
     AudioGain,
     TrimStart(i8),
@@ -348,12 +353,6 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::Enter, S::Enter)],
             ("Enter", "Open note roll (add clip if empty)"),
             &["clip add"],
-        ),
-        TimelineBinding(
-            Modifiers::SHIFT,
-            &[(Key::A, S::AddAudioTrack)],
-            ("Shift+A", "Add audio track"),
-            &["track add"],
         ),
         TimelineBinding(
             Modifiers::NONE,
