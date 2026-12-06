@@ -147,7 +147,7 @@ impl Document {
     /// use ff_core::{Command, Document, Project};
     ///
     /// let mut doc = Document::new(Project::new("song"));
-    /// doc.execute(Command::TrackAdd { name: Some("lead".into()), patch: None })?;
+    /// doc.execute(Command::TrackAdd { name: Some("lead".into()), patch: None, audio: false })?;
     /// assert_eq!(doc.project().tracks()[0].id(), "t1");
     /// assert_eq!(doc.revision(), 1);
     /// # Ok::<(), ff_core::CommandError>(())
@@ -245,14 +245,19 @@ impl Project {
             command: cmd.spec().name,
         };
         let outcome = match cmd {
-            Command::TrackAdd { name, patch } => {
+            Command::TrackAdd { name, patch, audio } => {
                 let patch = patch.unwrap_or_else(default_patch);
                 self.patch(&patch)?;
+                let kind = if audio {
+                    TrackKind::Audio
+                } else {
+                    TrackKind::Notes
+                };
                 let track = next_id(&mut self.next_id.track, 't')?;
                 self.tracks.push(Arc::new(Track {
                     id: track.clone(),
                     name: name.unwrap_or_else(|| track.clone()),
-                    kind: TrackKind::Notes,
+                    kind,
                     volume_db: 0.0,
                     muted: false,
                     pan: 0.0,
@@ -348,14 +353,16 @@ impl Project {
                 changed
             }
             Command::NoteClear { track, from, to } => {
-                for clip in &mut self.track_mut(&track)?.clips {
+                let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
+                for clip in &mut Arc::make_mut(&mut self.tracks[index]).clips {
                     clip.notes.retain(|note| !note.starts_in(from, to));
                 }
                 changed
             }
             Command::TrackPatch { track, patch } => {
+                let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
                 self.patch(&patch)?;
-                self.track_mut(&track)?.patch = patch;
+                Arc::make_mut(&mut self.tracks[index]).patch = patch;
                 changed
             }
             Command::PatchNew { name, from } => {
@@ -448,7 +455,7 @@ impl Project {
     }
 
     fn add_clip(&mut self, id: &str, start: Ticks, length: Ticks) -> Result<Outcome, CommandError> {
-        let index = self.track_index(id)?;
+        let index = self.track_index_of_kind(id, TrackKind::Notes)?;
         let track = &mut self.tracks[index];
         let mut next_clip = self.next_id.clip;
         let clip = next_id(&mut next_clip, 'c')?;
@@ -475,7 +482,7 @@ impl Project {
         track: Option<&str>,
     ) -> Result<(), CommandError> {
         let (source, index) = self.clip_index(id)?;
-        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let target = self.clip_target(source, track)?;
         let clip = &self.tracks[source].clips[index];
         let delta = clip.move_delta(start)?;
         let skip = (source == target).then_some(index);
@@ -500,7 +507,7 @@ impl Project {
         track: Option<&str>,
     ) -> Result<Outcome, CommandError> {
         let (source, index) = self.clip_index(id)?;
-        let target = track.map_or(Ok(source), |track| self.track_index(track))?;
+        let target = self.clip_target(source, track)?;
         let source = &self.tracks[source].clips[index];
         let delta = source.move_delta(start)?;
         let slot = self.tracks[target].clip_slot(
@@ -524,6 +531,12 @@ impl Project {
             .insert(slot, copy);
         self.next_id = ids;
         Ok(Outcome::Clip { clip: id })
+    }
+
+    fn clip_target(&self, source: usize, track: Option<&str>) -> Result<usize, CommandError> {
+        track.map_or(Ok(source), |id| {
+            self.track_index_of_kind(id, self.tracks[source].kind)
+        })
     }
 
     fn resize_clip(&mut self, id: &str, length: Ticks) -> Result<(), CommandError> {
@@ -600,7 +613,7 @@ impl Project {
         length: Ticks,
         vel: u8,
     ) -> Result<Outcome, CommandError> {
-        let index = self.track_index(id)?;
+        let index = self.track_index_of_kind(id, TrackKind::Notes)?;
         let mut next_note = self.next_id.note;
         let note = next_id(&mut next_note, 'n')?;
         let mut event = Note {
@@ -747,7 +760,7 @@ impl Project {
     /// Lists notes whose starts fall in the half-open range `[from, to)`.
     ///
     /// # Errors
-    /// Returns an error if the track does not exist or the beat range is invalid.
+    /// Returns an error if the track is not a note track or the beat range is invalid.
     pub fn notes_in(
         &self,
         track: &str,
@@ -756,7 +769,7 @@ impl Project {
     ) -> Result<impl Iterator<Item = &Note>, CommandError> {
         check_range(from, to)?;
         Ok(self
-            .track(track)?
+            .note_track(track)?
             .stored_notes()
             .filter(move |note| note.starts_in(from, to)))
     }
@@ -767,6 +780,33 @@ impl Project {
     /// Returns an error if the track does not exist.
     pub fn track(&self, id: &str) -> Result<&Track, CommandError> {
         Ok(&self.tracks[self.track_index(id)?])
+    }
+
+    /// Finds a note track by its stable identifier.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist or holds audio.
+    pub fn note_track(&self, id: &str) -> Result<&Track, CommandError> {
+        Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Notes)?])
+    }
+
+    fn track_index_of_kind(&self, id: &str, kind: TrackKind) -> Result<usize, CommandError> {
+        let index = self.track_index(id)?;
+        match (self.tracks[index].kind, kind) {
+            (TrackKind::Notes, TrackKind::Notes) | (TrackKind::Audio, TrackKind::Audio) => {
+                Ok(index)
+            }
+            (TrackKind::Audio, TrackKind::Notes) => Err(CommandError::new(
+                "audio_track",
+                format!("{id} is an audio track; it holds audio clips."),
+                "Use a note track, or ff track add NAME for a new one.",
+            )),
+            (TrackKind::Notes, TrackKind::Audio) => Err(CommandError::new(
+                "note_track",
+                format!("{id} is a note track; it holds note clips."),
+                "Use an audio track, or leave out --track to make one.",
+            )),
+        }
     }
 
     fn track_index(&self, id: &str) -> Result<usize, CommandError> {

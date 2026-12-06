@@ -303,7 +303,7 @@ impl Session {
                 Ok(json!({"command":"midi connect"}))
             }
             Command::TrackArm { track } => {
-                self.document.project().track(&track)?;
+                self.document.project().note_track(&track)?;
                 if self.engine.armed() != Some(&track) {
                     self.finish_recording()?;
                     self.engine.arm(&track);

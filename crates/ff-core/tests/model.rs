@@ -38,6 +38,7 @@ fn ids_are_allocated_in_separate_project_wide_sequences() {
         doc.execute(Command::TrackAdd {
             name: None,
             patch: None,
+            audio: false,
         })
         .unwrap();
         doc.execute(Command::NoteAdd {

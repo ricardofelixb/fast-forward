@@ -304,7 +304,8 @@ commands! {
     TrackAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
         patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch name; defaults to init"),
-    } => "track add", Edit, "Add a track", "ff track add lead";
+        audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
+    } => "track add", Edit, "Add a track", "ff track add drums --audio";
     TrackPatch { track: String => TRACK, patch: String => PATCH }
         => "track patch", Edit, "Assign a patch to a track", "ff track patch t1 init";
     PatchNew {
@@ -652,6 +653,15 @@ impl Command {
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. } => check_range(*from, *to),
+            Self::TrackAdd {
+                audio: true,
+                patch: Some(_),
+                ..
+            } => Err(CommandError::new(
+                "invalid_command",
+                "an audio track has no patch.",
+                "Leave out --patch when adding an audio track.",
+            )),
             Self::TrackAdd { .. }
             | Self::TrackPatch { .. }
             | Self::PatchNew { .. }

@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CommandError, Document, Pitch, Project, Ticks};
+use ff_core::{CommandError, Document, Pitch, Project, Ticks, TrackKind};
 use ff_dsp::{Audition, LiveChange, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -509,7 +509,7 @@ impl EngineInput {
     fn update_with_commit(&mut self, project: &Project, mut committed: Option<(&str, Commit)>) {
         if self
             .armed()
-            .is_some_and(|id| !project.tracks().iter().any(|track| track.id() == id))
+            .is_some_and(|id| project.note_track(id).is_err())
         {
             self.set_armed(None);
         }
@@ -537,14 +537,9 @@ impl EngineInput {
         self.armed.as_deref()
     }
 
-    /// Routes the keyboard to an existing track, returning false for an unknown ID.
+    /// Routes the keyboard to a note track, returning false for other IDs.
     pub fn arm(&mut self, track: &str) -> bool {
-        if !self
-            .project
-            .tracks()
-            .iter()
-            .any(|current| current.id() == track)
-        {
+        if self.project.note_track(track).is_err() {
             return false;
         }
         self.set_armed(Some(Arc::from(track)));
@@ -617,5 +612,9 @@ impl EngineInput {
 }
 
 fn first_track(project: &Project) -> Option<Arc<str>> {
-    project.tracks().first().map(|track| Arc::from(track.id()))
+    project
+        .tracks()
+        .iter()
+        .find(|track| track.kind() == TrackKind::Notes)
+        .map(|track| Arc::from(track.id()))
 }

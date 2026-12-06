@@ -37,6 +37,7 @@ fn invalid_edits_leave_the_document_unchanged() {
     doc.execute(Command::TrackAdd {
         name: Some("lead".into()),
         patch: None,
+        audio: false,
     })
     .unwrap();
     let before = serde_json::to_value(doc.project()).unwrap();

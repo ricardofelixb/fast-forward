@@ -14,6 +14,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     doc.execute(Command::TrackAdd {
         name: Some("lead".into()),
         patch: None,
+        audio: false,
     })
     .unwrap();
     for (pitch, start) in [
@@ -51,6 +52,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
     doc.execute(Command::TrackAdd {
         name: None,
         patch: None,
+        audio: false,
     })
     .unwrap();
     assert_eq!(doc.project().tracks()[1].id(), "t2");

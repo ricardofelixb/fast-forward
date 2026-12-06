@@ -29,7 +29,7 @@ tasks:
       clip copy carries audio; first_track skips audio tracks; tests in audio_clips.rs and midi_input.rs.
     verify: 'cargo nextest run -p ff-core --locked -E ''binary(audio_clips) | binary(clip_arrange) | binary(clip_commands) | binary(edits) | binary(undo)'' && cargo nextest run -p ff-engine --locked -E ''binary(midi_input) | binary(record_clips)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       track list kind and clip list audio fields in crates/ff-engine/src/query.rs and crates/ff-cli/src/output.rs;
