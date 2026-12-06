@@ -7,40 +7,61 @@ use crate::master::volume_gain_f64;
 pub(super) struct Coefficients {
     b: [f64; 3],
     a: [f64; 2],
-    gain_db: f64,
+    gain_db: f32,
+    cutoff: f32,
+    shape: Shape,
+}
+
+// These values only classify nearby edits. The filter itself still uses f64.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shape {
+    LowShelf,
+    Peak(f32),
+    HighShelf,
 }
 
 impl Coefficients {
-    fn normalized(b: [f64; 3], [a0, a1, a2]: [f64; 3], gain_db: f64) -> Self {
+    // Audio EQ Cookbook biquads. Use f64 coefficients and state to resolve
+    // low frequencies at high rates without rounding the poles onto the unit circle.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "only warm-start comparisons use f32"
+    )]
+    pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
+        let cutoff = band.frequency_hz / rate;
+        let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
+        let gain = volume_gain_f64(band.gain_db / 2.0);
+        let (b, [a0, a1, a2]) = if let EqBandKind::Peak { q } = band.kind {
+            let alpha = sin / (2.0 * q);
+            (
+                [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
+                [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+            )
+        } else {
+            Self::shelf(gain, sin, cos, matches!(band.kind, EqBandKind::HighShelf))
+        };
         Self {
             b: b.map(|b| b / a0),
             a: [a1 / a0, a2 / a0],
-            gain_db,
+            gain_db: band.gain_db as f32,
+            cutoff: cutoff as f32,
+            shape: match band.kind {
+                EqBandKind::LowShelf => Shape::LowShelf,
+                EqBandKind::Peak { q } => Shape::Peak(q as f32),
+                EqBandKind::HighShelf => Shape::HighShelf,
+            },
         }
-    }
-
-    // Audio EQ Cookbook biquads. Use f64 coefficients and state to resolve
-    // low frequencies at high rates without rounding the poles onto the unit circle.
-    pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
-        let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
-        if let EqBandKind::Peak { q } = band.kind {
-            let gain = volume_gain_f64(band.gain_db / 2.0);
-            let alpha = sin / (2.0 * q);
-            return Self::normalized(
-                [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
-                [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
-                band.gain_db,
-            );
-        }
-        Self::shelf(
-            band.gain_db,
-            sin,
-            cos,
-            matches!(band.kind, EqBandKind::HighShelf),
-        )
     }
 
     fn is_near(self, other: Self) -> bool {
+        // A small gain trim can change the Cookbook damping terms by more
+        // than 2% without moving the band's centre or changing its Q.
+        if self.shape == other.shape
+            && self.cutoff.to_bits() == other.cutoff.to_bits()
+            && (self.gain_db - other.gain_db).abs() <= 1.0
+        {
+            return true;
+        }
         // Keep warm starts local so a large retune cannot excite a new pole
         // with the old response's history.
         self.bilinear_terms()
@@ -65,8 +86,7 @@ impl Coefficients {
         ]
     }
 
-    fn shelf(gain_db: f64, sin: f64, cos: f64, high: bool) -> Self {
-        let gain = volume_gain_f64(gain_db / 2.0);
+    fn shelf(gain: f64, sin: f64, cos: f64, high: bool) -> ([f64; 3], [f64; 3]) {
         // Reflect a low shelf around half Nyquist to get the high shelf.
         // The cookbook's S = 1 gives the steepest monotone slope.
         let sign = if high { -1.0 } else { 1.0 };
@@ -76,14 +96,13 @@ impl Coefficients {
         let beta = (2.0 * gain).sqrt() * sin;
         let b = plus - minus * cos;
         let a = plus + minus * cos;
-        Self::normalized(
+        (
             [
                 gain * (b + beta),
                 sign * 2.0 * gain * (minus - plus * cos),
                 gain * (b - beta),
             ],
             [a + beta, sign * -2.0 * (minus + plus * cos), a - beta],
-            gain_db,
         )
     }
 }
