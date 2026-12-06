@@ -44,10 +44,13 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
             .message()
             .contains("t3")
     );
-    let error = project.remove_kit("factory:stub-rack").unwrap_err();
+    let mut copy = Document::new(project.clone());
+    let error = copy
+        .execute(Command::parse_text("kit remove", &["factory:stub-rack"]).unwrap())
+        .unwrap_err();
     assert!(error.message().contains("ff kit new"));
     assert!(error.message().contains("--from factory:stub-rack"));
-    let mut copy = Document::new(project.clone());
+    assert_eq!(copy.project(), &project);
     copy.execute(Command::parse_text("kit new", &["copy", "--from", "factory:stub-rack"]).unwrap())
         .unwrap();
     let pad = &copy.project().kits()[1].pads()[0];

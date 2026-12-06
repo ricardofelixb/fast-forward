@@ -69,6 +69,15 @@ fn undo_restores_a_pad_shared_by_two_tracks_without_changing_clips() {
     assert_eq!(doc.project(), &after);
 }
 
+fn prepare_kit_edit(doc: &mut Document, command: &str) {
+    doc.execute(edit("kit new", &["beats"]))
+        .expect("fresh fixture has no kit named beats");
+    if command == "kit pad remove" {
+        doc.execute(edit("kit pad set", &["beats", "C2", "init"]))
+            .expect("the fixture kit has an empty pad map");
+    }
+}
+
 #[test]
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
@@ -121,11 +130,7 @@ fn every_edit_round_trips_through_history() {
                 doc.execute(edit("block add", &["pad", "sampler"])).unwrap();
             }
             "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
-                doc.execute(edit("kit new", &["beats"])).unwrap();
-                if spec.name == "kit pad remove" {
-                    doc.execute(edit("kit pad set", &["beats", "C2", "init"]))
-                        .unwrap();
-                }
+                prepare_kit_edit(&mut doc, spec.name);
             }
             "patch import" => {
                 doc.project()

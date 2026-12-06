@@ -196,7 +196,7 @@ impl Project {
         let mut pads = Vec::new();
         if let Some(source) = from {
             let (kit, id) = self.resolve_kit(source)?;
-            pads = kit.pads.clone();
+            pads.clone_from(&kit.pads);
             if id.origin == CatalogOrigin::Factory {
                 for pad in &mut pads {
                     // A factory-local reference can be shadowed in a project copy.
@@ -251,7 +251,7 @@ impl Project {
         let pad = kit
             .pads
             .binary_search_by_key(&note, |pad| pad.note)
-            .map_err(|_| {
+            .map_err(|_insertion_point| {
                 CommandError::new(
                     "missing_pad",
                     format!("Kit {name:?} has no pad at MIDI note {}.", note.midi()),
