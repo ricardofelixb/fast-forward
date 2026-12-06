@@ -7,29 +7,37 @@ use crate::master::volume_gain_f64;
 pub(super) struct Coefficients {
     b: [f64; 3],
     a: [f64; 2],
+    gain_db: f64,
 }
 
 impl Coefficients {
-    fn normalized(b: [f64; 3], [a0, a1, a2]: [f64; 3]) -> Self {
+    fn normalized(b: [f64; 3], [a0, a1, a2]: [f64; 3], gain_db: f64) -> Self {
         Self {
             b: b.map(|b| b / a0),
             a: [a1 / a0, a2 / a0],
+            gain_db,
         }
     }
 
     // Audio EQ Cookbook biquads. Use f64 coefficients and state to resolve
     // low frequencies at high rates without rounding the poles onto the unit circle.
     pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
-        let gain = volume_gain_f64(band.gain_db / 2.0);
         let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
         if let EqBandKind::Peak { q } = band.kind {
+            let gain = volume_gain_f64(band.gain_db / 2.0);
             let alpha = sin / (2.0 * q);
             return Self::normalized(
                 [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
                 [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+                band.gain_db,
             );
         }
-        Self::shelf(gain, sin, cos, matches!(band.kind, EqBandKind::HighShelf))
+        Self::shelf(
+            band.gain_db,
+            sin,
+            cos,
+            matches!(band.kind, EqBandKind::HighShelf),
+        )
     }
 
     fn is_near(self, other: Self) -> bool {
@@ -57,7 +65,8 @@ impl Coefficients {
         ]
     }
 
-    fn shelf(gain: f64, sin: f64, cos: f64, high: bool) -> Self {
+    fn shelf(gain_db: f64, sin: f64, cos: f64, high: bool) -> Self {
+        let gain = volume_gain_f64(gain_db / 2.0);
         // Reflect a low shelf around half Nyquist to get the high shelf.
         // The cookbook's S = 1 gives the steepest monotone slope.
         let sign = if high { -1.0 } else { 1.0 };
@@ -74,6 +83,7 @@ impl Coefficients {
                 gain * (b - beta),
             ],
             [a + beta, sign * -2.0 * (minus + plus * cos), a - beta],
+            gain_db,
         )
     }
 }
@@ -97,16 +107,23 @@ impl Section {
     }
 
     pub(super) fn retune(&self, coefficients: Option<Coefficients>) -> Option<Self> {
-        let compatible = self.matches(coefficients)
-            || matches!((self.coefficients, coefficients), (Some(old), Some(new)) if old.is_near(new));
-        compatible.then_some(Self {
-            coefficients,
-            state: self.state,
-        })
+        match (self.coefficients, coefficients) {
+            (None, None) => Some(Self::new(None)),
+            (Some(old), Some(new)) if old == new || old.is_near(new) => Some(Self {
+                coefficients,
+                state: self.state,
+            }),
+            // The section itself starts fresh, but near unity it will not
+            // materially change the signal driving later sections.
+            (Some(band), None) | (None, Some(band)) if band.gain_db.abs() <= 0.01 => {
+                Some(Self::new(coefficients))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
-        let Some(Coefficients { b, a }) = self.coefficients else {
+        let Some(Coefficients { b, a, .. }) = self.coefficients else {
             return input;
         };
         std::array::from_fn(|ch| {
