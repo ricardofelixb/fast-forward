@@ -145,6 +145,80 @@ fn moving_a_sounding_note_ahead_releases_it_before_the_new_start() {
 }
 
 #[test]
+fn editing_a_held_pad_does_not_retrigger_it_or_move_the_schedule() {
+    let mut document = Document::new(Project::new("held pad"));
+    edit(&mut document, "patch new", &["direct"]);
+    edit(
+        &mut document,
+        "cable add",
+        &["direct", "note.vel", "out.in"],
+    );
+    edit(&mut document, "kit new", &["beats"]);
+    for key in ["36", "38"] {
+        edit(&mut document, "kit pad set", &["beats", key, "direct"]);
+    }
+    edit(&mut document, "track add", &["kit", "--patch", "beats"]);
+    edit(&mut document, "note add", &["t1", "38", "0.125", "1"]);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
+    let mut midi = input.midi_router();
+    input.transport(TransportCommand::Play);
+    midi.handle(&[0x90, 36, 100]);
+    assert!(run(&mut engine, 512)[100] > 0.05);
+    edit(&mut document, "kit pad remove", &["beats", "36"]);
+    input.update(document.project());
+    let replacement = run(&mut engine, 512 + LOOKAHEAD_FRAMES);
+    assert!(replacement[LOOKAHEAD_SAMPLES] > 0.05);
+    assert!(
+        replacement[LOOKAHEAD_SAMPLES + 960..]
+            .iter()
+            .all(|sample| *sample == 0.0)
+    );
+    document.undo().unwrap();
+    input.update(document.project());
+    midi.handle(&[0x80, 36, 0]);
+    let before_onset = 3_000 - 512 - 512;
+    let next = run(&mut engine, before_onset + LOOKAHEAD_FRAMES + 32);
+    assert!(
+        next[..(before_onset * 2)]
+            .iter()
+            .all(|sample| *sample == 0.0)
+    );
+    // The first two blocks included lookahead; the onset is still at beat 1/8.
+    assert!(next[before_onset * 2] > 0.05);
+    assert!(input.status().playing);
+}
+
+#[test]
+fn stop_releases_the_keyboard_in_a_fading_kit() {
+    let mut document = Document::new(Project::new("fade"));
+    edit(&mut document, "patch new", &["direct"]);
+    edit(
+        &mut document,
+        "cable add",
+        &["direct", "note.vel", "out.in"],
+    );
+    edit(&mut document, "kit new", &["beats"]);
+    edit(&mut document, "kit pad set", &["beats", "36", "direct"]);
+    edit(&mut document, "track add", &["kit", "--patch", "beats"]);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
+    let mut midi = input.midi_router();
+    input.transport(TransportCommand::Play);
+    midi.handle(&[0x90, 36, 100]);
+    assert!(run(&mut engine, 512)[100] > 0.05);
+    edit(&mut document, "kit pad remove", &["beats", "36"]);
+    input.update(document.project());
+    input.transport(TransportCommand::Stop);
+    let faded = run(&mut engine, 480);
+    assert!(faded[LOOKAHEAD_SAMPLES] > 0.05);
+    // Direct voices release in 5 ms. A missed all-notes-off would take 10 ms.
+    assert!(
+        faded[2 * (240 + LOOKAHEAD_FRAMES)..]
+            .iter()
+            .all(|sample| *sample == 0.0)
+    );
+}
+
+#[test]
 fn assigning_a_new_patch_fades_only_the_edited_track() {
     let mut document = Document::new(Project::new("patch"));
     edit(&mut document, "track add", &["lead"]);
