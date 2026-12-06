@@ -201,6 +201,10 @@ fn each_registry_example_runs_against_a_fixture() {
                     edit(dir, &["automation", "set", "t1", "volume", beat, "-12"]);
                 }
             }
+            "track insert move" | "track insert remove" | "track insert bypass" => {
+                edit(dir, &["track", "insert", "add", "t1", "eq"]);
+                edit(dir, &["track", "insert", "add", "t1", "compressor"]);
+            }
             "send remove" => {
                 edit(dir, &["send", "set", "t1", "r1", "-12"]);
             }

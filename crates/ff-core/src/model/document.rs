@@ -24,6 +24,13 @@ pub enum Outcome {
         /// The new track's ID.
         track: String,
     },
+    /// A track insert was created.
+    Insert {
+        /// The owner track's ID.
+        track: String,
+        /// The new insert's ID.
+        insert: String,
+    },
     /// A track's automation was edited.
     Automation {
         /// The edited track's ID.
@@ -273,9 +280,10 @@ impl Document {
     /// # Errors
     /// Returns `nothing_to_undo` if there is no prior edit.
     pub fn undo(&mut self) -> Result<Outcome, CommandError> {
-        let previous = self.undo.pop_back().ok_or_else(|| {
+        let mut previous = self.undo.pop_back().ok_or_else(|| {
             CommandError::new("nothing_to_undo", "nothing to undo.", "Make an edit first.")
         })?;
+        previous.next_id.insert = self.project.next_id.insert;
         self.redo.push(mem::replace(&mut self.project, previous));
         self.revision += 1;
         Ok(Outcome::Changed { command: "undo" })
@@ -286,9 +294,10 @@ impl Document {
     /// # Errors
     /// Returns `nothing_to_redo` if there is no undone edit to restore.
     pub fn redo(&mut self) -> Result<Outcome, CommandError> {
-        let next = self.redo.pop().ok_or_else(|| {
+        let mut next = self.redo.pop().ok_or_else(|| {
             CommandError::new("nothing_to_redo", "nothing to redo.", "Undo an edit first.")
         })?;
+        next.next_id.insert = self.project.next_id.insert;
         self.undo.push_back(mem::replace(&mut self.project, next));
         self.revision += 1;
         Ok(Outcome::Changed { command: "redo" })
@@ -498,6 +507,26 @@ impl Project {
             Command::TrackRemove { track } => {
                 let index = self.track_index(&track)?;
                 self.tracks.remove(index);
+                changed
+            }
+            Command::InsertAdd { track, kind } => {
+                let insert = self.add_insert(&track, kind)?;
+                Outcome::Insert { track, insert }
+            }
+            Command::InsertMove {
+                track,
+                insert,
+                position,
+            } => {
+                self.track_mut(&track)?.move_insert(&insert, position)?;
+                changed
+            }
+            Command::InsertRemove { track, insert } => {
+                self.track_mut(&track)?.remove_insert(&insert)?;
+                changed
+            }
+            Command::InsertBypass { track, insert, on } => {
+                self.track_mut(&track)?.bypass_insert(&insert, on)?;
                 changed
             }
             Command::TrackRename { track, name } => {
@@ -713,6 +742,7 @@ impl Project {
                 changed
             }
             Command::TrackList
+            | Command::InsertList { .. }
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioBuffer { .. }
@@ -1374,6 +1404,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         soloed: false,
         sends: Vec::new(),
         automation: Vec::new(),
+        inserts: Vec::new(),
         patch,
         clips: Vec::new(),
     }

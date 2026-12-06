@@ -8,6 +8,7 @@ mod automation;
 mod clip;
 mod document;
 mod file;
+mod inserts;
 mod kits;
 mod patches;
 mod returns;
@@ -19,6 +20,7 @@ pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
+pub use inserts::{Insert, InsertKind};
 pub(crate) use kits::factory_kits;
 pub use kits::{Kit, Pad};
 pub use returns::{Return, Send};
@@ -65,6 +67,7 @@ impl Project {
                 note: 1,
                 clip: 1,
                 ret: 1,
+                insert: 1,
             },
         }
     }
@@ -131,6 +134,16 @@ struct NextId {
     clip: u64,
     #[serde(rename = "return")]
     ret: u64,
+    #[serde(default = "first_id", skip_serializing_if = "is_first_id")]
+    insert: u64,
+}
+
+const fn first_id() -> u64 {
+    1
+}
+
+const fn is_first_id(id: &u64) -> bool {
+    *id == first_id()
 }
 
 /// The playback loop, disabled by default.
@@ -183,6 +196,8 @@ pub struct Track {
     soloed: bool,
     sends: Vec<Send>,
     automation: Vec<Lane>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inserts: Vec<Insert>,
     #[serde(default = "patches::default_patch")]
     patch: String,
     clips: Vec<Clip>,

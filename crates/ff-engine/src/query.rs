@@ -179,6 +179,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::AutomationList { .. }
             | Command::AutomationTargets { .. }
             | Command::TrackList
+            | Command::InsertList { .. }
             | Command::ClipList { .. }
             | Command::NoteList { .. }
             | Command::PatchList { .. }
@@ -218,6 +219,9 @@ pub fn execute(
         }
         Command::AutomationTargets { track } => automation_targets(project, project.track(track)?),
         Command::TrackList => track_list(project),
+        Command::InsertList { track } => {
+            json!({"track": track, "inserts": project.track(track)?.inserts()})
+        }
         Command::ClipList { track } => {
             let folder = path.and_then(Path::parent);
             let missing = media::missing_audio(project, |file| {

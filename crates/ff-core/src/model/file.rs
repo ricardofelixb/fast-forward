@@ -148,6 +148,7 @@ impl Project {
             || self.next_id.note == 0
             || self.next_id.clip == 0
             || self.next_id.ret == 0
+            || self.next_id.insert == 0
         {
             return Err(FileError::Data("next ID counters must be positive"));
         }
@@ -157,9 +158,13 @@ impl Project {
         }
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let mut inserts = BTreeSet::new();
         for track in &mut self.tracks {
             let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
+            for insert in &track.inserts {
+                check_id(insert.id(), 'i', self.next_id.insert, &mut inserts)?;
+            }
             if !VOLUME.contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));
             }

@@ -132,6 +132,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
+        "track insert list" => inserts(&data),
         "mixer" => mixer(data),
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
@@ -344,9 +345,33 @@ fn saved(data: &Value, copied: u64) -> Result<()> {
     Ok(())
 }
 
+fn inserts(data: &Value) -> Result<()> {
+    let track = data["track"]
+        .as_str()
+        .context("missing insert owner track")?;
+    let inserts = data["inserts"].as_array().context("missing inserts")?;
+    let mut out = io::stdout().lock();
+    if inserts.is_empty() {
+        writeln!(out, "No inserts on {track}.")?;
+    }
+    for (position, insert) in inserts.iter().enumerate() {
+        let id = insert["id"].as_str().context("missing insert ID")?;
+        let kind = insert["kind"].as_str().context("missing insert type")?;
+        let bypassed = if insert["bypassed"] == true {
+            " (bypassed)"
+        } else {
+            ""
+        };
+        writeln!(out, "{}. {id} {kind}{bypassed}", position + 1)?;
+    }
+    Ok(())
+}
+
 fn edited(outcome: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
-    if let Some(track) = outcome["track"].as_str() {
+    if let (Some(track), Some(insert)) = (outcome["track"].as_str(), outcome["insert"].as_str()) {
+        writeln!(out, "Added insert {insert} to {track}.")?;
+    } else if let Some(track) = outcome["track"].as_str() {
         writeln!(out, "Added track {track}.")?;
     } else if let Some(ret) = outcome["return"].as_str() {
         writeln!(out, "Added return {ret}.")?;

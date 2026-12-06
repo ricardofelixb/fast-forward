@@ -110,6 +110,11 @@ send remove <track> <return>   Remove a track's send to a return
 tempo set <bpm>   Set the tempo
 track add [name] [--patch PATCH] [--audio]   Add a track
 track patch <track> <patch>   Assign a patch or kit to a note track
+track insert add <track> <kind>   Append an insert to a track
+track insert list <track>   List a track's inserts in signal order
+track insert move <track> <insert> <position>   Move an insert in a track's chain
+track insert remove <track> <insert>   Remove an insert from a track
+track insert bypass <track> <insert> <on|off>   Set whether an insert is bypassed
 track remove <track>   Remove a track and its notes
 track rename <track> <name>   Rename a track
 track volume <track> <db>   Set track volume

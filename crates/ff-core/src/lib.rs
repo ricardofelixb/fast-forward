@@ -20,8 +20,8 @@ pub use catalog::{
 };
 pub use model::{
     AudioClip, AutomationScale, AutomationTarget, Clip, CommandError, Cursor, Document, FileError,
-    Kit, Lane, LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return, Send, Sounding,
-    Track, TrackKind,
+    Insert, InsertKind, Kit, Lane, LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return,
+    Send, Sounding, Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

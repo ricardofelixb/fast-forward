@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use crate::{CatalogKind, CatalogOrigin, CommandError, Pitch, Ticks};
+use crate::{CatalogKind, CatalogOrigin, CommandError, InsertKind, Pitch, Ticks};
 
 /// Whether a command changes project data, acts on a session, or reads data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -111,6 +111,8 @@ pub enum Argument {
 pub enum ParamType {
     /// A track identifier such as t1.
     TrackId,
+    /// A project-wide track insert identifier such as i1.
+    InsertId,
     /// A project-wide note identifier such as n1.
     NoteId,
     /// A project-wide clip identifier such as c1.
@@ -235,6 +237,14 @@ pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const INSERT: ParamSpec = param(
+    "insert",
+    ParamType::InsertId,
+    true,
+    None,
+    Positional,
+    "Insert ID",
+);
 const RETURN: ParamSpec = param(
     "return",
     ParamType::ReturnId,
@@ -519,6 +529,24 @@ commands! {
     } => "loop set", Edit, "Set the loop range", "ff loop set 0 4";
     LoopOn => "loop on", Edit, "Enable looping", "ff loop on";
     LoopOff => "loop off", Edit, "Disable looping", "ff loop off";
+    InsertAdd {
+        track: String => TRACK,
+        kind: InsertKind => param("kind", ParamType::OneOf { values: &["eq", "compressor"] }, true, None, Positional, "Effect type"),
+    } => "track insert add", Edit, "Append an insert to a track", "ff track insert add t1 eq";
+    InsertList { track: String => TRACK }
+        => "track insert list", Query, "List a track's inserts in signal order", "ff track insert list t1";
+    InsertMove {
+        track: String => TRACK,
+        insert: String => INSERT,
+        position: usize => param("position", Integer { min: 1, max: i64::MAX }, true, None, Positional, "Final position in the chain, counting from 1"),
+    } => "track insert move", Edit, "Move an insert in a track's chain", "ff track insert move t1 i1 2";
+    InsertRemove { track: String => TRACK, insert: String => INSERT }
+        => "track insert remove", Edit, "Remove an insert from a track", "ff track insert remove t1 i1";
+    InsertBypass {
+        track: String => TRACK,
+        insert: String => INSERT,
+        on: bool => param("on", OnOff, true, None, Positional, "Whether the insert is bypassed"),
+    } => "track insert bypass", Edit, "Set whether an insert is bypassed", "ff track insert bypass t1 i1 on";
     TrackRemove { track: String => TRACK }
         => "track remove", Edit, "Remove a track and its notes", "ff track remove t1";
     TrackRename {
@@ -989,6 +1017,11 @@ impl Command {
             | Self::KitRemove { .. }
             | Self::KitPadSet { .. }
             | Self::KitPadRemove { .. }
+            | Self::InsertAdd { .. }
+            | Self::InsertList { .. }
+            | Self::InsertMove { .. }
+            | Self::InsertRemove { .. }
+            | Self::InsertBypass { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
@@ -1282,6 +1315,7 @@ impl ParamSpec {
         };
         match self.ty {
             TrackId => self.id(input, 't'),
+            ParamType::InsertId => self.id(input, 'i'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),
             ParamType::ReturnId => self.id(input, 'r'),
