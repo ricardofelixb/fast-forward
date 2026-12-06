@@ -124,6 +124,24 @@ fn imports_from_another_working_directory_and_adds_to_existing_audio_tracks() {
 }
 
 #[test]
+fn names_tracks_after_the_source_even_when_the_copy_needs_a_suffix() {
+    let dir = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let file = source.path().join("loop.wav");
+    let args = ["-p", "song.ffp", "audio", "import", file.to_str().unwrap()];
+    ok(ff(dir.path(), &["project", "new", "song.ffp"]));
+    fs::copy(Path::new(FIXTURES).join("tone-mono.wav"), &file).unwrap();
+    ok(ff(dir.path(), &args));
+    fs::copy(Path::new(FIXTURES).join("tone-stereo.flac"), &file).unwrap();
+    ok(ff(dir.path(), &args));
+
+    let song = Project::load(&dir.path().join("song.ffp")).unwrap();
+    let track = song.track("t2").unwrap();
+    assert_eq!(track.clips()[0].audio().unwrap().file(), "audio/loop-2.wav");
+    assert_eq!(track.name(), "loop");
+}
+
+#[test]
 fn refuses_to_import_onto_a_note_track_without_saving() {
     let dir = tempdir().unwrap();
     let path = dir.path();
