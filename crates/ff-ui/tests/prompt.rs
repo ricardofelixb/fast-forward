@@ -80,6 +80,19 @@ fn rename_shortcut_keeps_only_the_text_typed_after_it() {
 }
 
 #[test]
+fn timeline_command_prompt_keeps_a_typed_in_the_same_frame() {
+    let mut harness = dirty_prompt();
+    harness.key_press(Key::Tab);
+    harness.step();
+
+    type_key(&mut harness, Key::Colon, ":");
+    type_key(&mut harness, Key::A, "a");
+    harness.step();
+
+    harness.get(By::new().role(Role::TextInput).value("a"));
+}
+
+#[test]
 fn save_answer_does_not_type_its_letter_into_the_path() {
     let mut harness = dirty_prompt();
     harness.key_press(Key::Q);
