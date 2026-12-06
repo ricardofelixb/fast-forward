@@ -8,6 +8,13 @@ use ff_engine::{Session, SessionHandle, audio::AudioOptions};
 use ff_ui::{App, UiOptions, shortcut_commands};
 
 fn mixer(size: f32) -> (SessionHandle, Harness<'static, Option<App>>) {
+    mixer_with_tracks(size, &[&["Lead"], &["Bass"]])
+}
+
+fn mixer_with_tracks(
+    size: f32,
+    tracks: &[&[&str]],
+) -> (SessionHandle, Harness<'static, Option<App>>) {
     let handle = Session::start_with_options(
         None,
         AudioOptions {
@@ -17,11 +24,11 @@ fn mixer(size: f32) -> (SessionHandle, Harness<'static, Option<App>>) {
         true,
     )
     .expect("device-free session starts");
-    for (name, args) in [
-        ("track add", &["Lead"][..]),
-        ("track add", &["Bass"]),
-        ("return add", &["Verb", "--effect", "reverb"]),
-    ] {
+    for (name, args) in tracks
+        .iter()
+        .map(|&args| ("track add", args))
+        .chain([("return add", &["Verb", "--effect", "reverb"][..])])
+    {
         let cmd = Command::parse_text(name, args).expect("valid fixture command");
         handle
             .execute(cmd.into())
@@ -58,6 +65,18 @@ fn held(ui: &mut Harness<'_, Option<App>>, key: Key) {
     ui.step();
     ui.key_up(key);
     ui.step();
+}
+
+#[test]
+fn selects_and_edits_an_audio_strip_without_arming_it() {
+    let (handle, mut ui) = mixer_with_tracks(940.0, &[&["Lead"], &["Drums", "--audio"], &["Bass"]]);
+    press(&mut ui, Key::ArrowRight);
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    assert!(ui.query_by_label_contains("is an audio track").is_none());
+    press(&mut ui, Key::Minus);
+    assert!((handle.snapshot().tracks()[1].volume_db() + 1.0).abs() < f64::EPSILON);
+    press(&mut ui, Key::ArrowRight);
+    assert_eq!(handle.status().armed.as_deref(), Some("t3"));
 }
 
 #[test]
