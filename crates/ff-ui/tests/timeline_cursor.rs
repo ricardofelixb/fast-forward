@@ -77,7 +77,18 @@ fn the_chosen_clip_covers_repeats_and_follows_the_armed_track_and_live_edits() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     press(&mut ui, Key::Tab);
-    let outline_count = |ui: &Window| outlines(ui, Palette::default().accent()).count();
+    let foreground = Palette::default().visuals().text_color();
+    let outline_count = |ui: &Window| {
+        ui.output()
+            .shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, Shape::Rect(rect)
+                    if rect.fill == Color32::TRANSPARENT && rect.stroke.color == foreground
+                        && rect.stroke.width.to_bits() == 2.0_f32.to_bits())
+            })
+            .count()
+    };
     let empty = outline_count(&ui);
     ui.key_press(Key::ArrowRight);
     press(&mut ui, Key::ArrowRight);
