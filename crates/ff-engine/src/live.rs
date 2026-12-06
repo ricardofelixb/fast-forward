@@ -1,7 +1,7 @@
 //! The device-independent audio callback and its session-side controls.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     mem,
     ops::Range,
     path::Path,
@@ -20,7 +20,7 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
-    media::{self, AudioCache},
+    media::{self, AudioCache, Peaks},
     midi::{MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
@@ -611,6 +611,10 @@ impl EngineInput {
 
     pub(crate) fn dropped_midi(&self) -> u64 {
         self.dropped.load(Relaxed)
+    }
+
+    pub(crate) fn waveforms(&self) -> BTreeMap<String, Arc<Peaks>> {
+        self.audio_cache.waveforms()
     }
 
     pub(crate) fn missing_audio(&self) -> Vec<String> {

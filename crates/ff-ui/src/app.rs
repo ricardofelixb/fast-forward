@@ -11,7 +11,7 @@ use egui::{
     Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
     Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
-use ff_core::{Command, Project, Track};
+use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterReading;
 use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
@@ -92,7 +92,8 @@ pub struct App {
     timeline: Timeline,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
-    last_armed: Option<String>,
+    last_selected: Option<String>,
+    audio_track: Option<String>,
     focus: Focus,
     patch_panel: PatchPanel,
     patch_picker: Option<PatchPicker>,
@@ -122,7 +123,8 @@ impl App {
             timeline: Timeline::default(),
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
-            last_armed: None,
+            last_selected: None,
+            audio_track: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             patch_picker: None,
@@ -295,10 +297,7 @@ impl App {
         char_width: f32,
     ) {
         let armed = status.armed.as_deref();
-        let selected = project
-            .tracks()
-            .iter()
-            .position(|track| Some(track.id()) == armed);
+        let selected = self.selected_index(project, armed);
         let track = selected.map(|index| &project.tracks()[index]);
         if self.patch_panel.visible {
             Panel::right("patch")
@@ -316,7 +315,13 @@ impl App {
         }
         if self.drawer.open {
             match self.drawer.content {
-                DrawerContent::Roll => self.draw_roll(ui, status, track),
+                DrawerContent::Roll => {
+                    self.draw_roll(
+                        ui,
+                        status,
+                        track.filter(|track| track.kind() == TrackKind::Notes),
+                    );
+                }
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
                     let input = self.drawer.show(ui, &self.palette, enabled, |ui| {
@@ -409,22 +414,27 @@ impl App {
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
                 self.timeline.layout(lanes, char_width, lane_count);
 
-                let scroll = if self.pane_input_enabled()
+                let tracks = project.tracks();
+                let selected_id = selected.map(|index| tracks[index].id());
+                let size = (ui.ctx().content_rect().size(), lane_count);
+                let mut visible = self.track_window(size, selected_id, selected, tracks.len(), 0.0);
+                if self.pane_input_enabled()
                     && row_height > 0.0
                     && ui.rect_contains_pointer(list.union(lanes))
                 {
-                    self.timeline.wheel(ui, lanes, row_height)
-                } else {
-                    0.0
-                };
-                let tracks = project.tracks();
-                let visible = self.track_window(
-                    (ui.ctx().content_rect().size(), lane_count),
-                    status.armed.as_deref(),
-                    selected,
-                    tracks.len(),
-                    scroll,
-                );
+                    let (scroll, gains) =
+                        self.timeline
+                            .wheel(ui, lanes, row_height, &tracks[visible.clone()]);
+                    if scroll != 0.0 {
+                        visible =
+                            self.track_window(size, selected_id, selected, tracks.len(), scroll);
+                    }
+                    for command in gains {
+                        if self.execute(command.into()).is_none() {
+                            break;
+                        }
+                    }
+                }
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
                 let selection = selected
                     .filter(|index| visible.contains(index))
@@ -434,19 +444,13 @@ impl App {
                     });
                 let tracks = &tracks[visible];
                 let header = self.timeline.header(clip);
-                if let Some(id) = track_list::draw(
-                    ui,
-                    list,
-                    row_height,
-                    tracks,
-                    project,
-                    status.armed.as_deref(),
-                    &header,
-                ) && self.patch_panel.pending.is_none()
+                if let Some(id) =
+                    track_list::draw(ui, list, row_height, tracks, project, selected_id, &header)
+                    && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
                     self.focus = Focus::Tracks;
-                    self.command("track arm", &[id]);
+                    self.select_track(id);
                     ui.ctx().request_repaint();
                 }
                 if self.pane_input_enabled() && lanes.is_positive() {
@@ -455,7 +459,9 @@ impl App {
                         ui.scope_id().with("timeline"),
                         Sense::click_and_drag(),
                     );
-                    let result = self.timeline.pointer(&response, row_height, tracks);
+                    let result =
+                        self.timeline
+                            .pointer(&response, row_height, tracks, project.tempo());
                     if !matches!(result, Ok(None)) {
                         self.apply_timeline(result);
                         ui.ctx().request_repaint();
@@ -468,8 +474,12 @@ impl App {
                     lanes,
                     tracks,
                     selection,
-                    &status.transport,
-                    &self.palette,
+                    timeline::PaintState {
+                        handle: &self.handle,
+                        status,
+                        tempo: project.tempo(),
+                        palette: &self.palette,
+                    },
                 );
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
@@ -482,17 +492,17 @@ impl App {
     fn track_window(
         &mut self,
         size: (Vec2, usize),
-        armed: Option<&str>,
+        selected_id: Option<&str>,
         selected: Option<usize>,
         track_count: usize,
         scroll: f64,
     ) -> Range<usize> {
         let (_, lane_count) = size;
-        let armed_changed = self.last_armed.as_deref() != armed;
-        if armed_changed {
-            self.last_armed = armed.map(str::to_owned);
+        let selection_changed = self.last_selected.as_deref() != selected_id;
+        if selection_changed {
+            self.last_selected = selected_id.map(str::to_owned);
         }
-        if (armed_changed || size != self.arrangement_size)
+        if (selection_changed || size != self.arrangement_size)
             && let Some(index) = selected
         {
             self.track_offset = self
@@ -574,12 +584,12 @@ impl App {
         if self.focus == Focus::Patch && self.patch_keys(ctx) {
             return;
         }
-        let selected = project
-            .tracks()
-            .iter()
-            .position(|track| Some(track.id()) == status.armed.as_deref());
-        let track = selected.map(|index| &project.tracks()[index]);
         self.cursor_keys(ctx, status.armed.as_deref());
+        if self.prompt.active {
+            return;
+        }
+        let selected = self.selected_index(project, status.armed.as_deref());
+        let track = selected.map(|index| &project.tracks()[index]);
         match keys::pressed(ctx, self.focus != Focus::Mixer) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
@@ -590,7 +600,7 @@ impl App {
                     index.checked_add_signed(isize::from(delta))
                 });
                 if let Some(track) = next.and_then(|index| project.tracks().get(index)) {
-                    self.command("track arm", &[track.id()]);
+                    self.select_track(track.id());
                 }
             }
             Some(Action::Track(name)) => {
@@ -644,7 +654,7 @@ impl App {
             }
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => {
-                if let Some(track) = track {
+                if let Some(track) = track.filter(|track| track.kind() == TrackKind::Notes) {
                     self.patch_picker = Some(PatchPicker::new(track, project));
                 } else {
                     self.fail("Add a track first (A).".into());
@@ -730,10 +740,14 @@ impl App {
                 while let Some(shortcut) = keys::timeline_pressed(ctx) {
                     let fresh = self.handle.snapshot();
                     let armed = self.handle.status().armed;
-                    let result = self
-                        .timeline
-                        .key(shortcut, fresh.tracks(), armed.as_deref());
+                    let selected = self
+                        .selected_index(&fresh, armed.as_deref())
+                        .map(|index| fresh.tracks()[index].id());
+                    let result = self.timeline.key(shortcut, &fresh, selected);
                     self.apply_timeline(result);
+                    if self.prompt.active {
+                        break;
+                    }
                     if self.focus == Focus::Roll {
                         self.roll_keys(ctx, armed.as_deref());
                         break;
@@ -845,7 +859,7 @@ impl App {
 
     fn open_prompt(&mut self, prefix: &str) {
         self.error = false;
-        self.prompt.open(prefix);
+        self.prompt.open(prefix, None);
     }
 
     fn command(&mut self, name: &str, args: &[&str]) {
@@ -878,8 +892,39 @@ impl App {
         self.error = true;
     }
 
-    fn arm_timeline_track(&mut self, track: &str) -> bool {
-        self.handle.status().armed.as_deref() == Some(track)
+    fn selected_index(&self, project: &Project, armed: Option<&str>) -> Option<usize> {
+        let tracks = project.tracks();
+        self.audio_track
+            .as_deref()
+            .and_then(|id| {
+                tracks
+                    .iter()
+                    .position(|track| track.id() == id && track.kind() == TrackKind::Audio)
+            })
+            .or_else(|| tracks.iter().position(|track| Some(track.id()) == armed))
+    }
+
+    fn select_audio_track(&mut self, track: &str) {
+        self.audio_track = Some(track.to_owned());
+        if self.drawer.content == DrawerContent::Roll {
+            self.drawer.open = false;
+        }
+        if self.focus == Focus::Roll {
+            self.focus = Focus::Timeline;
+        }
+    }
+
+    fn select_track(&mut self, track: &str) -> bool {
+        if self
+            .handle
+            .snapshot()
+            .track(track)
+            .is_ok_and(|track| track.kind() == TrackKind::Audio)
+        {
+            self.select_audio_track(track);
+            return true;
+        }
+        if self.handle.status().armed.as_deref() == Some(track)
             || self
                 .execute(
                     Command::TrackArm {
@@ -888,6 +933,12 @@ impl App {
                     .into(),
                 )
                 .is_some()
+        {
+            self.audio_track = None;
+            true
+        } else {
+            false
+        }
     }
 
     fn apply_timeline(
@@ -896,29 +947,34 @@ impl App {
     ) {
         use timeline::{AfterCommand, PointAction, TimelineAction};
         match result {
-            Ok(Some(TimelineAction::Run(command, after))) => {
-                if self.execute(command.into()).is_some() {
+            Ok(Some(TimelineAction::Run(request, after))) => {
+                if self.execute(request).is_some() {
                     match after {
                         AfterCommand::Stay => {}
                         AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
                         }
-                        AfterCommand::ArmTrack(track) => {
-                            self.arm_timeline_track(&track);
+                        AfterCommand::SelectTrack(track) => {
+                            self.select_track(&track);
                         }
                         AfterCommand::FollowClip { anchor, track } => {
                             self.timeline.follow_clip(anchor);
-                            self.arm_timeline_track(&track);
+                            self.select_track(&track);
                             self.focus = Focus::Timeline;
                         }
                     }
                 }
             }
+            Ok(Some(TimelineAction::Prompt(prefix, value))) => {
+                self.error = false;
+                self.prompt.open(&prefix, value.as_deref());
+            }
+            Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
             Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
             Ok(Some(TimelineAction::Point { track, next })) => {
                 self.focus = Focus::Timeline;
-                if !self.arm_timeline_track(&track) {
+                if !self.select_track(&track) {
                     return;
                 }
                 match next {
@@ -933,6 +989,7 @@ impl App {
                             .into(),
                         );
                     }
+                    PointAction::AudioClip(id) => self.fail(format!("{id} is an audio clip.")),
                     PointAction::FocusRoll => self.open_roll(),
                 }
             }
@@ -978,9 +1035,16 @@ impl App {
             Request::Command(Command::PatchAudition { pitch, .. }) => Some(pitch.midi()),
             _ => None,
         };
+        let adds_audio = matches!(
+            &request,
+            Request::Command(Command::TrackAdd { audio: true, .. } | Command::AudioImport { .. })
+        );
         match self.handle.execute(request).result {
             Ok(value) => {
                 self.error = false;
+                if adds_audio && let Some(track) = value["track"].as_str() {
+                    self.select_audio_track(track);
+                }
                 if name == "audio import"
                     && let (Some(track), Some(clip), Some(file), Some(seconds)) = (
                         value["track"].as_str(),

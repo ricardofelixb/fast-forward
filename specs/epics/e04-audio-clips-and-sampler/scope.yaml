@@ -35,7 +35,7 @@ in_scope:
     story: e04s05
   - item: "`ff save NEW_FILE` in another folder copies the project's audio files along"
     story: e04s05
-  - item: "Waveforms drawn in audio clips; keys, drag and drop, left-edge trim and wheel gain in the timeline"
+  - item: "Audio waveforms, keyboard import, left-edge trim and wheel gain in the timeline"
     story: e04s06
   - item: "`sampler` voice block: one sample played across the keyboard by pitch; `ff sample set PATCH BLOCK FILE`"
     story: e04s07
@@ -44,6 +44,8 @@ in_scope:
   - item: "Sampler blocks in the patch panel: sample name, missing marker, keyboard and drop to set a sample"
     story: e04s09
 out_of_scope:
+  - item: Importing audio by dropping files on the timeline
+    why: The Wayland backend in winit 0.30.13 does not send file-drop events. Use O or ff audio import.
   - item: Recording audio from inputs
     why: User decision; a separate epic with input devices and latency handling.
   - item: Time-stretch and warp (audio following tempo changes)
@@ -78,7 +80,7 @@ success_criteria:
   - An audio clip at beat 4, looped twice, renders the same offline and live, at 44.1 and 48 kHz.
   - A project whose audio file was deleted opens, lists the file as missing, and `ff render` fails with `missing_audio`.
   - A sampler patch plays a sample a fifth higher one octave up; the factory `drums` kit plays a kick on C2 and a snare on D2.
-  - The window shows waveforms and does every audio command from the keyboard and the mouse.
+  - The window shows waveforms, imports from the keyboard, and trims clips and changes gain with keys or the mouse.
   - "`bash tools/check.sh` passes after every story."
 decisions:
   - decision: "`Track.kind` and `Clip.audio` are required fields: no serde default, `\"audio\": null` written on note clips."

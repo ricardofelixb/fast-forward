@@ -46,6 +46,48 @@ fn arrangement() -> (SessionHandle, Window) {
 }
 
 #[test]
+fn audio_bindings_do_not_intercept_note_track_shortcuts() {
+    let (handle, mut ui) = arrangement();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let base = handle.status().undo_depth;
+    press(&mut ui, Key::ArrowRight, Modifiers::ALT | Modifiers::SHIFT);
+    assert_eq!(handle.status().undo_depth, base);
+    press(&mut ui, Key::ArrowRight, Modifiers::ALT);
+    assert_eq!(
+        handle
+            .snapshot()
+            .clip("c1")
+            .unwrap()
+            .1
+            .length()
+            .beats()
+            .to_bits(),
+        8.0_f64.to_bits()
+    );
+    press(&mut ui, Key::ArrowRight, Modifiers::SHIFT);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::BAR);
+
+    press(&mut ui, Key::A, Modifiers::NONE);
+    assert_eq!(
+        handle.snapshot().tracks().last().unwrap().kind(),
+        ff_core::TrackKind::Notes
+    );
+    for name in [
+        "track add",
+        "audio import",
+        "audio gain",
+        "audio offset",
+        "clip move",
+        "clip length",
+    ] {
+        assert!(
+            ff_ui::shortcut_commands().any(|command| command == name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn enter_on_an_empty_bar_adds_a_clip_and_immediately_focuses_its_roll() {
     let (handle, mut ui) = arrangement();
     let base = handle.status().undo_depth;

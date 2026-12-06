@@ -1,16 +1,20 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
-use ff_core::{CLIP_LOOPS, Clip, Command, Ticks, Track, ValueError};
+use ff_core::{CLIP_GAIN, CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
+use ff_engine::Request;
 
 use super::{
     ClipAnchor, Timeline,
+    audio::Trim,
     view::{ClipPart, Hit, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
 
 pub(crate) enum TimelineAction {
-    Run(Command, AfterCommand),
+    Run(Request, AfterCommand),
+    Prompt(String, Option<String>),
+    Refused(String),
     FocusRoll,
     Point { track: String, next: PointAction },
 }
@@ -18,6 +22,7 @@ pub(crate) enum TimelineAction {
 pub(crate) enum PointAction {
     Stay,
     Add(Ticks),
+    AudioClip(String),
     FocusRoll,
 }
 
@@ -28,7 +33,7 @@ pub(crate) enum AfterCommand {
         bar: u64,
         anchor: Option<ClipAnchor>,
     },
-    ArmTrack(String),
+    SelectTrack(String),
     FollowClip {
         anchor: ClipAnchor,
         track: String,
@@ -50,6 +55,7 @@ pub(super) struct Preview {
     length: Ticks,
     pub(super) end: f64,
     pub(super) allowed: bool,
+    trim: Option<Trim>,
 }
 
 impl Drag {
@@ -65,6 +71,7 @@ impl Drag {
         target: Option<usize>,
         beat: f64,
         alt: bool,
+        tempo: f64,
     ) -> Option<Preview> {
         let (source, clip) = self.source(tracks)?;
         let step = if alt { 1.0 } else { Ticks::BAR.beats() };
@@ -72,12 +79,20 @@ impl Drag {
         let delta = beat - self.grab;
         let mut start = clip.start();
         let mut length = clip.length();
+        let mut trim = None;
         let lane = match self.part {
             ClipPart::Body => {
                 if delta.abs() >= f64::EPSILON {
                     start = Ticks::try_from(snap(start.beats() + delta)).ok()?;
                 }
                 target?
+            }
+            ClipPart::LeftEdge => {
+                start = Ticks::try_from(clip.start().beats() + snap(delta)).ok()?;
+                let change = Trim::at(clip, start, Ticks::try_from(step).ok()?, tempo).ok()??;
+                length = change.length;
+                trim = Some(change);
+                source
             }
             ClipPart::RightEdge => {
                 if delta.abs() >= f64::EPSILON {
@@ -107,16 +122,25 @@ impl Drag {
             start,
             length,
             end,
-            allowed: start >= Ticks::ZERO && !overlaps,
+            allowed: start >= Ticks::ZERO
+                && !overlaps
+                && trim.as_ref().is_none_or(Trim::allowed)
+                && tracks[lane].kind() == tracks[source].kind(),
+            trim,
         })
     }
 
     fn finish(self, tracks: &[Arc<Track>], preview: Preview) -> Option<TimelineAction> {
         let track = tracks[preview.lane].id();
+        let (_, clip) = self.source(tracks)?;
+        if let Some(trim) = preview.trim {
+            return (preview.allowed || !trim.allowed())
+                .then(|| trim.action(clip, track, preview.start))
+                .flatten();
+        }
         if !preview.allowed {
             return None;
         }
-        let (_, clip) = self.source(tracks)?;
         if self.part == ClipPart::RightEdge {
             return (preview.length != clip.length()).then(|| {
                 TimelineAction::run(Command::ClipLength {
@@ -133,7 +157,8 @@ impl Drag {
                 clip: self.clip.clone(),
                 start: preview.start,
                 track: (track != self.track).then(|| track.to_owned()),
-            },
+            }
+            .into(),
             AfterCommand::FollowClip {
                 anchor: ClipAnchor {
                     id: self.clip,
@@ -147,7 +172,7 @@ impl Drag {
 
 impl TimelineAction {
     fn run(command: Command) -> Self {
-        Self::Run(command, AfterCommand::Stay)
+        Self::Run(command.into(), AfterCommand::Stay)
     }
 }
 
@@ -155,8 +180,8 @@ impl Timeline {
     pub(crate) fn key(
         &mut self,
         shortcut: Shortcut,
-        tracks: &[Arc<Track>],
-        armed: Option<&str>,
+        project: &Project,
+        selected: Option<&str>,
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) => {
@@ -169,7 +194,22 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::Seek => seek(self.bar).map(|command| Some(TimelineAction::run(command))),
-            edit => self.edit_key(edit, tracks, armed),
+            Shortcut::AddAudioTrack => Ok(Some(TimelineAction::run(Command::TrackAdd {
+                name: None,
+                patch: None,
+                audio: true,
+            }))),
+            Shortcut::ImportAudio => {
+                let track = selected
+                    .and_then(|id| project.track(id).ok())
+                    .filter(|track| track.kind() == TrackKind::Audio)
+                    .map_or_else(String::new, |track| format!(" --track {}", track.id()));
+                Ok(Some(TimelineAction::Prompt(
+                    format!("audio import{track} --start {}", self.cursor_beat()),
+                    None,
+                )))
+            }
+            edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
         }
     }
 
@@ -177,26 +217,16 @@ impl Timeline {
         &self,
         shortcut: Shortcut,
         tracks: &[Arc<Track>],
-        armed: Option<&str>,
+        selected: Option<&str>,
+        tempo: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
-        let Some(index) = tracks.iter().position(|track| Some(track.id()) == armed) else {
+        let Some(index) = tracks.iter().position(|track| Some(track.id()) == selected) else {
             return Ok(None);
         };
         let track = &tracks[index];
         let clip = self.chosen_clip(track);
         if matches!(shortcut, Shortcut::Enter) {
-            return Ok(Some(if clip.is_some() {
-                TimelineAction::FocusRoll
-            } else {
-                TimelineAction::Run(
-                    Command::ClipAdd {
-                        track: track.id().to_owned(),
-                        start: Ticks::try_from(View::beat_of_bar(self.bar))?,
-                        length: Ticks::BAR,
-                    },
-                    AfterCommand::FocusRoll,
-                )
-            }));
+            return self.enter(track, clip);
         }
         let Some(clip) = clip else { return Ok(None) };
         let action = match shortcut {
@@ -210,7 +240,8 @@ impl Timeline {
                         clip: clip.id().to_owned(),
                         start,
                         track: None,
-                    },
+                    }
+                    .into(),
                     AfterCommand::FollowBar {
                         bar: self.offset_bar(step),
                         anchor: self.anchored_clip(track).map(|clip| ClipAnchor {
@@ -233,8 +264,9 @@ impl Timeline {
                         clip: clip.id().to_owned(),
                         start: clip.start(),
                         track: Some(track.clone()),
-                    },
-                    AfterCommand::ArmTrack(track),
+                    }
+                    .into(),
+                    AfterCommand::SelectTrack(track),
                 )
             }
             Shortcut::Copy => TimelineAction::Run(
@@ -242,12 +274,26 @@ impl Timeline {
                     clip: clip.id().to_owned(),
                     start: clip.end(),
                     track: None,
-                },
+                }
+                .into(),
                 AfterCommand::FollowBar {
                     bar: first_copy_bar(clip),
                     anchor: None,
                 },
             ),
+            Shortcut::AudioGain => {
+                return Ok(clip.audio().map(|audio| {
+                    TimelineAction::Prompt(
+                        format!("audio gain {}", clip.id()),
+                        Some(audio.gain_db().to_string()),
+                    )
+                }));
+            }
+            Shortcut::TrimStart(step) if clip.audio().is_some() => {
+                let start = offset_by_bars(clip.start(), step)?;
+                return Ok(Trim::at(clip, start, Ticks::BAR, tempo)?
+                    .and_then(|trim| trim.action(clip, track.id(), start)));
+            }
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
                 TimelineAction::run(Command::ClipLength {
                     clip: clip.id().to_owned(),
@@ -271,6 +317,28 @@ impl Timeline {
             _ => return Ok(None),
         };
         Ok(Some(action))
+    }
+
+    fn enter(
+        &self,
+        track: &Track,
+        clip: Option<&Clip>,
+    ) -> Result<Option<TimelineAction>, ValueError> {
+        if track.kind() == TrackKind::Audio {
+            return Ok(clip.map(audio_roll_refused));
+        }
+        if clip.is_some() {
+            return Ok(Some(TimelineAction::FocusRoll));
+        }
+        Ok(Some(TimelineAction::Run(
+            Command::ClipAdd {
+                track: track.id().to_owned(),
+                start: Ticks::try_from(View::beat_of_bar(self.bar))?,
+                length: Ticks::BAR,
+            }
+            .into(),
+            AfterCommand::FocusRoll,
+        )))
     }
 
     fn offset_bar(&self, step: i8) -> u64 {
@@ -298,6 +366,7 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
+        tempo: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
@@ -317,11 +386,11 @@ impl Timeline {
             });
         }
         if self.drag.is_some() {
-            return Ok(self.drag_pointer(response, row_height, tracks));
+            return Ok(self.drag_pointer(response, row_height, tracks, tempo));
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
-                clip: Some((_, ClipPart::RightEdge)),
+                clip: Some((_, ClipPart::LeftEdge | ClipPart::RightEdge)),
                 ..
             }) = self.view.hit_test(response.rect, row_height, tracks, point)
         {
@@ -335,12 +404,13 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
+        tempo: f64,
     ) -> Option<TimelineAction> {
         let drag = self.drag.as_ref()?;
         let (alt, down) = response
             .ctx
             .input(|input| (input.modifiers.alt, input.pointer.primary_down()));
-        if drag.part == ClipPart::RightEdge {
+        if drag.part != ClipPart::Body {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         self.preview = response.interact_pointer_pos().and_then(|point| {
@@ -349,7 +419,7 @@ impl Timeline {
                 _ => None,
             };
             let beat = self.view.beat_at(point.x - response.rect.left());
-            drag.preview(tracks, target, beat, alt)
+            drag.preview(tracks, target, beat, alt, tempo)
         });
         if response.drag_stopped_by(PointerButton::Primary) {
             return self.drag.take()?.finish(tracks, self.preview.take()?);
@@ -361,17 +431,24 @@ impl Timeline {
     }
 
     // Apply time gestures here and return any vertical scroll in track rows.
-    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, row_height: f32) -> f64 {
+    pub(crate) fn wheel(
+        &mut self,
+        ui: &Ui,
+        pane: Rect,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+    ) -> (f64, Vec<Command>) {
         ui.input(|input| {
             let Some(point) = input.pointer.hover_pos() else {
-                return 0.0;
+                return (0.0, Vec::new());
             };
             if self.drag.is_some() || input.pointer.primary_down() {
-                return 0.0;
+                return (0.0, Vec::new());
             }
             let x = (point.x - pane.left()).max(0.0);
-            let row_height = f64::from(row_height);
             let mut rows = 0.0;
+            let mut gains = Vec::new();
+            let mut last_gain = None;
             for event in &input.events {
                 let Event::MouseWheel {
                     unit,
@@ -382,6 +459,23 @@ impl Timeline {
                 else {
                     continue;
                 };
+                if modifiers.matches_exact(egui::Modifiers::CTRL)
+                    && let Some(Hit::Lane {
+                        clip: Some((clip, _)),
+                        ..
+                    }) = self.view.hit_test(pane, row_height, tracks, point)
+                    && let Some(audio) = clip.audio()
+                {
+                    let db = last_gain
+                        .filter(|(id, _)| *id == clip.id())
+                        .map_or_else(|| audio.gain_db(), |(_, db)| db);
+                    last_gain = Some((
+                        clip.id(),
+                        gain_notches(clip.id(), db, *unit, delta.y, &mut gains),
+                    ));
+                    continue;
+                }
+                let row_height = f64::from(row_height);
                 let vertical = delta.y.abs() >= delta.x.abs();
                 if vertical && !modifiers.ctrl && !modifiers.shift {
                     rows -= f64::from(delta.y)
@@ -409,7 +503,7 @@ impl Timeline {
                     self.view.scroll(-points);
                 }
             }
-            rows
+            (rows, gains)
         })
     }
 
@@ -430,15 +524,24 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                self.clip_anchor = None;
-                let next = if !response.double_clicked_by(PointerButton::Primary) {
+                let double = response.double_clicked_by(PointerButton::Primary);
+                let clip = clip.map(|(clip, _)| clip);
+                self.clip_anchor =
+                    clip.filter(|clip| double || clip.audio().is_some())
+                        .map(|clip| ClipAnchor {
+                            id: clip.id().to_owned(),
+                            start: clip.start(),
+                        });
+                let next = if !double {
                     PointAction::Stay
-                } else if let Some((clip, _)) = clip {
-                    self.clip_anchor = Some(ClipAnchor {
-                        id: clip.id().to_owned(),
-                        start: clip.start(),
-                    });
-                    PointAction::FocusRoll
+                } else if let Some(clip) = clip {
+                    if clip.audio().is_some() {
+                        PointAction::AudioClip(clip.id().to_owned())
+                    } else {
+                        PointAction::FocusRoll
+                    }
+                } else if tracks[index].kind() == TrackKind::Audio {
+                    PointAction::Stay
                 } else {
                     PointAction::Add(Ticks::try_from(self.cursor_beat())?)
                 };
@@ -470,6 +573,46 @@ fn first_copy_bar(clip: &Clip) -> u64 {
     } else {
         bar
     }
+}
+
+fn audio_roll_refused(clip: &Clip) -> TimelineAction {
+    TimelineAction::Refused(format!("{} is an audio clip.", clip.id()))
+}
+
+fn gain_notches(
+    clip: &str,
+    mut db: f64,
+    unit: MouseWheelUnit,
+    delta: f32,
+    commands: &mut Vec<Command>,
+) -> f64 {
+    if !delta.is_finite() || delta == 0.0 {
+        return db;
+    }
+    let step = f64::from(delta.signum());
+    // Line events carry a notch count; point and page events have no such count.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the absolute rounded line count becomes a saturating unsigned count"
+    )]
+    let notches = if unit == MouseWheelUnit::Line {
+        delta.abs().round().max(1.0) as u32
+    } else {
+        1
+    };
+    for _ in 0..notches {
+        let next = (db + step).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
+        if (db - next).abs() < f64::EPSILON {
+            break;
+        }
+        db = next;
+        commands.push(Command::AudioGain {
+            clip: clip.to_owned(),
+            db,
+        });
+    }
+    db
 }
 
 fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {

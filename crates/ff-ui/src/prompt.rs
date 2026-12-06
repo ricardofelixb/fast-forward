@@ -14,15 +14,21 @@ pub(crate) struct Prompt {
     position: Option<usize>,
     draft: String,
     move_cursor: bool,
+    select_from: Option<usize>,
 }
 
 impl Prompt {
-    pub(crate) fn open(&mut self, prefix: &str) {
+    pub(crate) fn open(&mut self, prefix: &str, value: Option<&str>) {
         self.line = if prefix.is_empty() {
             String::new()
         } else {
             format!("{prefix} ")
         };
+        self.select_from = value.map(|value| {
+            let start = self.line.chars().count();
+            self.line.push_str(value);
+            start
+        });
         self.position = None;
         self.move_cursor = true;
         self.active = true;
@@ -50,11 +56,12 @@ impl Prompt {
         }
         if self.move_cursor {
             let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-            state
-                .cursor
-                .set_char_range(Some(CCursorRange::one(CCursor::new(
-                    self.line.chars().count(),
-                ))));
+            let end = CCursor::new(self.line.chars().count());
+            let range = self.select_from.take().map_or_else(
+                || CCursorRange::one(end),
+                |start| CCursorRange::two(CCursor::new(start), end),
+            );
+            state.cursor.set_char_range(Some(range));
             state.store(ui.ctx(), id);
             self.move_cursor = false;
         }

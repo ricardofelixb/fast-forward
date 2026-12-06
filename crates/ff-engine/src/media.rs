@@ -29,6 +29,43 @@ use serde::{Deserialize, Serialize};
 
 const LIMIT_MINUTES: u64 = 20;
 
+/// Native-rate mono extrema for drawing a waveform without the decoded samples.
+#[derive(Debug)]
+pub struct Peaks {
+    /// Native sample rate in frames per second.
+    pub rate: u32,
+    /// Native frames per bucket.
+    pub per: usize,
+    /// Minimum and maximum of each bucket, scaled to -127 through 127.
+    pub min_max: Box<[[i8; 2]]>,
+}
+
+/// Downmix to mono and collect the extrema of each group of 256 frames.
+pub fn peaks(pcm: &Pcm) -> Peaks {
+    const PER: usize = 256;
+    #[expect(clippy::cast_possible_truncation, reason = "rounded peaks fit in i8")]
+    let quantize = |sample: f32| (sample.clamp(-1.0, 1.0) * 127.0).round() as i8;
+    let min_max = pcm
+        .frames
+        .chunks(PER)
+        .map(|chunk| {
+            let (min, max) = chunk.iter().fold(
+                (f32::INFINITY, f32::NEG_INFINITY),
+                |(min, max), &[left, right]| {
+                    let mono = f32::midpoint(left, right);
+                    (min.min(mono), max.max(mono))
+                },
+            );
+            [quantize(min), quantize(max)]
+        })
+        .collect();
+    Peaks {
+        rate: pcm.rate,
+        per: PER,
+        min_max,
+    }
+}
+
 fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip)> {
     project.tracks().iter().flat_map(|track| {
         track
@@ -73,10 +110,18 @@ pub(crate) struct AudioCache {
 struct CachedAudio {
     stamp: (Option<SystemTime>, u64),
     native: Option<Arc<Pcm>>,
+    peaks: Option<Arc<Peaks>>,
     rates: BTreeMap<u32, Arc<Pcm>>,
 }
 
 impl AudioCache {
+    pub(crate) fn waveforms(&self) -> BTreeMap<String, Arc<Peaks>> {
+        self.entries
+            .iter()
+            .filter_map(|(file, entry)| Some((file.clone(), Arc::clone(entry.peaks.as_ref()?))))
+            .collect()
+    }
+
     pub(crate) fn set_project_path(&mut self, path: Option<&Path>) {
         let folder = path.and_then(Path::parent);
         if folder != self.folder.as_deref() {
@@ -101,10 +146,14 @@ impl AudioCache {
                 continue;
             };
             let stamp = (metadata.modified().ok(), metadata.len());
-            let load = || CachedAudio {
-                stamp,
-                native: decode(&path).ok().map(Arc::new),
-                rates: BTreeMap::new(),
+            let load = || {
+                let native = decode(&path).ok();
+                CachedAudio {
+                    stamp,
+                    peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
+                    native: native.map(Arc::new),
+                    rates: BTreeMap::new(),
+                }
             };
             let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
             if entry.stamp != stamp {

@@ -76,6 +76,19 @@ impl Ticks {
         Self::from_rounded_ticks((beats * 960.0).ceil(), Self::INPUT_LIMIT.0)
     }
 
+    /// Subtracts two times before converting to beats, preserving whole-tick precision.
+    ///
+    /// # Errors
+    /// Returns an error if the difference is outside the supported input range.
+    pub fn checked_sub(self, other: Self) -> Result<Self, ValueError> {
+        let limit = Self::INPUT_LIMIT.0;
+        self.0
+            .checked_sub(other.0)
+            .filter(|ticks| (-limit..=limit).contains(ticks))
+            .map(Self)
+            .ok_or(ValueError::Beats)
+    }
+
     /// Returns this time in beats.
     pub fn beats(self) -> f64 {
         self.0 as f64 / 960.0

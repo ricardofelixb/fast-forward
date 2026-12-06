@@ -86,7 +86,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     .unwrap();
     let mut app = None;
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 760.0))
+        .with_size(vec2(940.0, 820.0))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);
@@ -112,7 +112,11 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Timeline",
         "Move bar cursor",
         "Seek to bar cursor",
-        "Open roll (add clip if empty)",
+        "Open note roll (add clip if empty)",
+        "Add audio track",
+        "Import audio at bar cursor",
+        "Set audio clip gain",
+        "Trim audio clip start by one bar",
         "Resize drawer or drag top edge",
         "Duplicate clip after its span",
         "Set loop to clip span",

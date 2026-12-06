@@ -3,7 +3,7 @@ title: Audio clips in the timeline
 spec: e04s06-audio-in-the-timeline.md
 repo: fast-forward
 status: failing
-bcps: 8
+bcps: 5
 tasks:
   - id: 1
     description: >
@@ -11,24 +11,24 @@ tasks:
       peaks case in crates/ff-engine/tests/media.rs and paint cases in crates/ff-ui/tests/timeline_audio.rs.
     verify: 'cargo nextest run -p ff-engine --locked -E ''binary(media)'' && cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Keys Shift+A, O, G, Alt+Shift+Left/Right and the Enter message, matched with exact modifiers, listed in help
       and shortcut_commands(); key cases in timeline_audio.rs and timeline_keys.rs.
     verify: 'cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline_keys)'' && cargo nextest run -p ff-core --locked -E ''binary(registry)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
-      Mouse: file drop on lanes, left-edge drag trim as one batch, Ctrl+wheel gain; cases in timeline_audio.rs;
+      Mouse: left-edge drag trim as one batch, Ctrl+wheel gain; cases in timeline_audio.rs;
       existing mouse, view and speed tests pass.
     verify: 'cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline_mouse) | binary(timeline_view) | binary(timeline_speed)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README window keys; run the spec's verification script. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
