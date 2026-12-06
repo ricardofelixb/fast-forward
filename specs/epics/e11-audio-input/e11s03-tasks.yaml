@@ -10,7 +10,7 @@ tasks:
 - id: 1
   description: Wire selections, live refresh and keyboard isolation; exercise fake state transitions.
   verify: cargo nextest run --locked -p ff-ui --test input_settings && cargo nextest run --locked -p ff-ui --test settings
-  status: failing
+  status: passing
   risk: P0
   allure:
     severity: critical

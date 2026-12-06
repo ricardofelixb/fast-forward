@@ -45,6 +45,10 @@ impl Settings {
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         self.track.update(generation, &status.input.tracks);
+        if !escape && status.input.state == InputState::Active {
+            // Input samples don't publish a session event. Terminal failures do.
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
         let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
             if escape {
                 ui.disable();

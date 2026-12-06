@@ -1,6 +1,9 @@
 use egui::{TextEdit, Ui};
 use ff_core::Command;
-use ff_engine::{RequestError, input::TrackInputStatus};
+use ff_engine::{
+    RequestError,
+    input::{TrackInputState, TrackInputStatus},
+};
 
 #[derive(Debug, Default)]
 pub(super) struct TrackRoute {
@@ -100,6 +103,13 @@ impl TrackRoute {
             ui.label(format!("Channel {channel}: {}", track.state));
         } else {
             ui.label("Channel: off");
+        }
+        if let Some(peak) = track.peak_dbfs {
+            ui.label(format!("Input peak: {peak:.1} dBFS"));
+        } else if track.state == TrackInputState::Active {
+            ui.label("Input peak: silent");
+        } else {
+            ui.label("Input peak: unavailable");
         }
         let mut channel = self.draft.clone().unwrap_or(reported);
         let apply = ui
