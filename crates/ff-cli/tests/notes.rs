@@ -28,17 +28,21 @@ fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
-#[test]
-fn quantize_saves_note_starts_and_reports_edits_and_errors() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+fn project(dir: &Path) {
     let create = Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir)
         .args(["project", "new", "song.ffp"])
         .output()
-        .unwrap();
+        .expect("ff starts");
     assert!(create.status.success());
     ok(dir, &["track", "add", "lead"]);
+}
+
+#[test]
+fn quantize_saves_note_starts_and_reports_edits_and_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
     ok(
         dir,
         &["note", "add", "t1", "C4", "0.37", "1", "--vel", "90"],
@@ -85,4 +89,21 @@ fn quantize_saves_note_starts_and_reports_edits_and_errors() {
     let help = String::from_utf8(ok(dir, &["note", "--help"])).unwrap();
     assert!(help.contains("quantize"));
     assert!(help.contains("ff note quantize n1 n2 --grid 0.25"));
+}
+
+#[test]
+fn swing_reports_the_edit_and_saves_the_delayed_start() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    ok(dir, &["note", "add", "t1", "C4", "0.25", "1"]);
+    assert_eq!(
+        ok(
+            dir,
+            &["note", "swing", "n1", "--grid", "0.25", "--amount", "60"]
+        ),
+        b"Applied note swing.\n"
+    );
+    let list: Value = serde_json::from_slice(&ok(dir, &["note", "list", "t1", "--json"])).unwrap();
+    assert_eq!(list["notes"][0]["start"], 0.3);
 }

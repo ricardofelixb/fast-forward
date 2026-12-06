@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod audio;
+mod automation;
 pub mod blocks;
 mod effects;
 mod graph;
@@ -33,7 +34,7 @@ pub use mixer::{Audition, LiveChange, Retired, live_changes};
 pub use render::{Render, render};
 use returns::ReturnMixer;
 use std::sync::Arc;
-use strip::Sends;
+use strip::{Sends, VolumeLane};
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
@@ -88,14 +89,25 @@ impl Mixer {
             Scope::Track(_) => &[],
             Scope::Return(ret) => std::slice::from_ref(ret),
         };
+        let frames_per_beat = f64::from(rate) * (60.0 / project.tempo());
         let compile = |track: &Track| {
             let sends = strip::send_gains(track, returns);
-            let gain = if matches!(scope, Scope::Return(_)) && sends[0] == 0.0 {
-                [0.0; 2]
+            let audible = (matches!(scope, Scope::Track(_)) || project.audible(track))
+                && (!matches!(scope, Scope::Return(_)) || sends[0] != 0.0);
+            let volume_lane = if !live && audible {
+                VolumeLane::for_track(track, frames_per_beat)
             } else {
-                strip::strip_gains(project, track, matches!(scope, Scope::Track(_)))
+                None
+            };
+            let gain = if !audible {
+                [0.0; 2]
+            } else if volume_lane.is_some() {
+                strip::pan_gains(track.pan())
+            } else {
+                strip::strip_gains(project, track, true)
             };
             let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
+            mixer.volume_lane = volume_lane;
             mixer.sends = Sends::new(sends);
             mixer
         };
@@ -218,7 +230,9 @@ struct TrackMixer {
     events: Vec<Event>,
     next: usize,
     patch: Box<CompiledPatch>,
+    // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
+    volume_lane: Option<VolumeLane>,
     sends: Sends,
     peak: Peak,
     last_end: Option<f64>,
@@ -317,6 +331,7 @@ impl TrackMixer {
             auto_end,
             live: None,
             gain,
+            volume_lane: None,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             audio: None,
@@ -340,6 +355,7 @@ impl TrackMixer {
             next: 0,
             patch: Box::new(graph::build(None, rate, pool)),
             gain,
+            volume_lane: None,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             last_end,
@@ -367,11 +383,20 @@ impl TrackMixer {
         if self.live.is_some() {
             return self.sample_live(frame, project_frame);
         }
-        let [left, right] = self.audio.as_mut().map_or_else(
+        let out = self.audio.as_mut().map_or_else(
             || self.patch.sample(frame),
             |audio| project_frame.map_or([0.0; 2], |frame| audio.sample(frame)),
         );
-        [left * self.gain[0], right * self.gain[1]]
+        if let Some(lane) = &self.volume_lane {
+            lane.apply(out, self.gain, project_frame.unwrap_or(frame))
+        } else {
+            [out[0] * self.gain[0], out[1] * self.gain[1]]
+        }
+    }
+
+    fn pending(&self) -> bool {
+        // The pan gains of an audible automated strip are never both zero.
+        self.gain.iter().any(|&gain| gain != 0.0) && self.patch.pending()
     }
 }
 
