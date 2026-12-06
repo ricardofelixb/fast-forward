@@ -21,6 +21,7 @@ pub mod view;
 pub(crate) struct Roll {
     editors: BTreeMap<String, Editor>,
     active: Option<String>,
+    copied: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -114,7 +115,7 @@ impl Roll {
             return Ok(None);
         };
         editor.sync(target);
-        editor.keyboard(key, target.track.id(), target.notes())
+        editor.keyboard(key, target.track.id(), target.notes(), &mut self.copied)
     }
 
     pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
 use ff_core::{Command, Note, Pitch, Ticks, ValueError};
 use ff_engine::Request;
@@ -14,7 +16,7 @@ pub(crate) enum Edit {
         length: Option<Ticks>,
         message: Option<String>,
     },
-    Message(&'static str),
+    Message(String),
 }
 
 pub(crate) type EditResult = Result<Option<Edit>, ValueError>;
@@ -46,6 +48,7 @@ pub(crate) enum KeyAction {
     Remove,
     Enter,
     All,
+    Copy,
     Quantize,
     Swing(i8),
     Grid(isize),
@@ -56,6 +59,9 @@ pub(crate) enum KeyAction {
 
 pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     keys::take_shortcut(ctx, |event| {
+        if matches!(event, Event::Copy) {
+            return Some(KeyAction::Copy);
+        }
         let Event::Key {
             key,
             modifiers,
@@ -88,6 +94,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         if modifiers.matches_exact(Modifiers::CTRL) {
             return match key {
                 Key::A => Some(KeyAction::All),
+                Key::C => Some(KeyAction::Copy),
                 Key::U => Some(KeyAction::Quantize),
                 Key::Equals | Key::Plus => Some(KeyAction::Zoom(0.8)),
                 Key::Minus => Some(KeyAction::Zoom(1.25)),
@@ -113,12 +120,22 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     })
 }
 
+fn select_first() -> Edit {
+    Edit::Message("Select notes first (Ctrl+A selects the clip).".into())
+}
+
+fn note_count(verb: &str, count: usize) -> String {
+    let noun = if count == 1 { "note" } else { "notes" };
+    format!("{verb} {count} {noun}.")
+}
+
 impl Editor {
     pub(super) fn keyboard(
         &mut self,
         action: KeyAction,
         track: &str,
         notes: &[Note],
+        copied: &mut BTreeSet<String>,
     ) -> EditResult {
         if self.drag.is_some() {
             return Ok(None);
@@ -146,6 +163,13 @@ impl Editor {
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
+            KeyAction::Copy => {
+                if self.selected.is_empty() {
+                    return Ok(Some(select_first()));
+                }
+                copied.clone_from(&self.selected);
+                return Ok(Some(Edit::Message(note_count("Copied", copied.len()))));
+            }
             KeyAction::Quantize => return self.timing(notes, None),
             KeyAction::Swing(delta) => return self.timing(notes, Some(delta)),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
@@ -189,9 +213,7 @@ impl Editor {
     fn timing(&mut self, notes: &[Note], swing_delta: Option<i8>) -> EditResult {
         let note: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
         if note.is_empty() {
-            return Ok(Some(Edit::Message(
-                "Select notes first (Ctrl+A selects the clip).",
-            )));
+            return Ok(Some(select_first()));
         }
         let grid = Ticks::try_from(self.view.step())?;
         let grid_name = match self.view.divisions() {

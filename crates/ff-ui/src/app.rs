@@ -1153,7 +1153,7 @@ impl App {
                 }
             }
             Ok(Some(piano_roll::Edit::Message(message))) => {
-                self.message = message.into();
+                self.message = message;
                 self.error = false;
             }
             Ok(None) => {}
