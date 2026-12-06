@@ -28,6 +28,26 @@ pub(super) fn nearest_grid(
     }
 }
 
+pub(super) fn nearest_swing(
+    grid: Ticks,
+    start: Ticks,
+    range: (Ticks, Option<Ticks>),
+    delay: Ticks,
+) -> Option<Ticks> {
+    let line = nearest_grid(grid, start, range)?;
+    let position = if line.remainder(grid.times(2)) == grid {
+        line.plus(delay)
+    } else {
+        line
+    };
+    range.1.is_none_or(|hi| position < hi).then_some(position)
+}
+
+pub(super) fn swing_delay(grid: Ticks, amount: f64) -> Ticks {
+    let (numerator, denominator) = percent_ratio(amount);
+    grid.scale(numerator, 3 * denominator)
+}
+
 pub(super) fn percent_ratio(amount: f64) -> (i128, i128) {
     // A grid step is at most 2^51 ticks, so a smaller percentage cannot move half a tick.
     if amount < 1e-14 {

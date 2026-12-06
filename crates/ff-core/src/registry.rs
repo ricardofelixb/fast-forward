@@ -205,7 +205,7 @@ pub const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 /// Valid pan from hard left to hard right.
 pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
-const QUANTIZE_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
+const TIMING_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
 /// Accepted audio clip gain in decibels.
 pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
@@ -513,8 +513,13 @@ commands! {
     NoteQuantize {
         note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
         grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
-        amount: f64 => param("amount", Float { min: *QUANTIZE_AMOUNT.start(), max: Some(*QUANTIZE_AMOUNT.end()), unit: "percent" }, false, Some("100"), Flag("PERCENT"), "Percent of the way to the grid"),
+        amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, false, Some("100"), Flag("PERCENT"), "Percent of the way to the grid"),
     } => "note quantize", Edit, "Move note starts to the nearest grid line", "ff note quantize n1 n2 --grid 0.25";
+    NoteSwing {
+        note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
+        grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
+        amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, true, None, Flag("PERCENT"), "Swing amount: 0 is straight, 100 is triplet feel"),
+    } => "note swing", Edit, "Delay every second grid step for a swing feel", "ff note swing n1 n2 n3 --grid 0.25 --amount 60";
     NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
         => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
@@ -744,15 +749,27 @@ impl Command {
             Self::ClipRemove { clip } if clip.is_empty() => {
                 Err(self.spec().arg_error("pass at least one clip ID"))
             }
-            Self::NoteRemove { note } | Self::NoteQuantize { note, .. } if note.is_empty() => {
+            Self::NoteRemove { note }
+            | Self::NoteQuantize { note, .. }
+            | Self::NoteSwing { note, .. }
+                if note.is_empty() =>
+            {
                 Err(self.spec().arg_error("pass at least one note ID"))
             }
-            Self::NoteQuantize { grid, .. } if *grid < Ticks::ONE => Err(self
-                .spec()
-                .arg_error("grid must round to at least one tick")),
-            Self::NoteQuantize { amount, .. } if !QUANTIZE_AMOUNT.contains(amount) => Err(self
-                .spec()
-                .arg_error("amount must be from 0 to 100 percent")),
+            Self::NoteQuantize { grid, .. } | Self::NoteSwing { grid, .. }
+                if *grid < Ticks::ONE =>
+            {
+                Err(self
+                    .spec()
+                    .arg_error("grid must round to at least one tick"))
+            }
+            Self::NoteQuantize { amount, .. } | Self::NoteSwing { amount, .. }
+                if !TIMING_AMOUNT.contains(amount) =>
+            {
+                Err(self
+                    .spec()
+                    .arg_error("amount must be from 0 to 100 percent"))
+            }
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
@@ -811,6 +828,7 @@ impl Command {
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }
+            | Self::NoteSwing { .. }
             | Self::ClipRemove { .. }
             | Self::ClipList { .. }
             | Self::ClipLoop { .. }
