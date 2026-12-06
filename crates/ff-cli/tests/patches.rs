@@ -68,6 +68,29 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
 }
 
 #[test]
+fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let file = dir.join("song.ffp");
+    let mut project = data(&fs::read_to_string(&file).unwrap());
+    project["patches"] = serde_json::json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    fs::write(&file, project.to_string()).unwrap();
+    edit(dir, &["track", "add", "Local", "--patch", "init"]);
+    edit(dir, &["track", "add", "Factory", "--patch", "factory:init"]);
+
+    let list = data(&edit(dir, &["patch", "list", "--json"]));
+    let rows = list["patches"].as_array().unwrap();
+    for (factory, track) in [(true, "t2"), (false, "t1")] {
+        let row = rows
+            .iter()
+            .find(|row| row["name"] == "init" && row["factory"] == factory)
+            .unwrap();
+        assert_eq!(row["tracks"], serde_json::json!([track]));
+    }
+}
+
+#[test]
 fn warm_pad_round_trips_and_renders() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
