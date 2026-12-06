@@ -12,6 +12,7 @@ use ff_engine::{
 
 use crate::Palette;
 
+mod hum;
 mod track;
 
 use track::TrackRoute;
@@ -61,6 +62,8 @@ impl Settings {
                     self.track.show(ui, &status.input.tracks)
                 })
                 .inner;
+            ui.separator();
+            hum::show(ui, status, palette);
             ui.separator();
             show_output_section(ui, status, palette, char_width);
             ui.add_space(6.0);
