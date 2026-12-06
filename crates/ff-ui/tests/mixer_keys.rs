@@ -108,6 +108,26 @@ fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
 }
 
 #[test]
+fn steps_pan_exactly_to_both_ends_of_its_range() {
+    let (handle, mut ui) = mixer(940.0);
+    press(&mut ui, Key::ArrowDown);
+    for _ in 0..10 {
+        press(&mut ui, Key::Equals);
+    }
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        1.0_f64.to_bits()
+    );
+    for _ in 0..20 {
+        press(&mut ui, Key::Minus);
+    }
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        (-1.0_f64).to_bits()
+    );
+}
+
+#[test]
 fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
     let (handle, mut ui) = mixer(330.0);
     let master = ui.get_by_label("master").rect();
