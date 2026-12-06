@@ -19,6 +19,11 @@ fn help() {
 }
 
 #[test]
+fn measure_help() {
+    assert_cmd_snapshot!(ff().args(["measure", "--help"]));
+}
+
+#[test]
 fn track_help() {
     assert_cmd_snapshot!(ff().args(["track", "--help"]));
 }

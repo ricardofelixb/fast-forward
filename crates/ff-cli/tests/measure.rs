@@ -93,6 +93,51 @@ fn empty_project_is_silent_and_measure_is_a_query() {
 }
 
 #[test]
+fn measure_return_uses_audible_sends_and_rejects_a_second_scope() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    for args in [
+        &["track", "add", "lead"][..],
+        &["note", "add", "t1", "C4", "0", "2"],
+        &["return", "add", "room", "--effect", "reverb"],
+        &["send", "set", "t1", "r1", "-6"],
+    ] {
+        project(dir, args);
+    }
+    let wet = || project(dir, &["measure", "--return", "r1"]);
+    let audible = wet();
+    assert_eq!(audible["scope"], "r1");
+    assert_eq!(audible["silent"], false);
+    assert!(audible["lufs"].is_number());
+    let text = run(dir, &["-p", "song.ffp", "measure", "--return", "r1"]);
+    assert!(
+        String::from_utf8(text)
+            .unwrap()
+            .lines()
+            .any(|line| line.starts_with("scope") && line.ends_with("r1"))
+    );
+    project(dir, &["track", "mute", "t1", "on"]);
+    assert_eq!(wet()["silent"], true);
+    for (args, code) in [
+        (&["--return", "r1", "--track", "t1"][..], "cli_error"),
+        (&["--return", "r2"], "unknown_return"),
+    ] {
+        let out = ff(
+            dir,
+            &[&["-p", "song.ffp", "measure", "--json"][..], args].concat(),
+        );
+        assert_eq!(out.status.code(), Some(1));
+        let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(reply["error"]["code"], code);
+        if code == "cli_error" {
+            let message = reply["error"]["message"].as_str().unwrap();
+            assert!(message.contains("--track") && message.contains("--return"));
+        }
+    }
+}
+
+#[test]
 fn loud_mix_is_limited_in_the_measurement_and_wav() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
