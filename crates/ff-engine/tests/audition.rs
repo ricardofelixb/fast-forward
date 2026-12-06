@@ -200,5 +200,12 @@ fn a_burst_keeps_only_the_latest_waiting_audition_and_does_not_hold_up_mute() {
     let (mut reference, mut reference_input) = LiveEngine::new(document.project(), SAMPLE_RATE);
     preview(&mut reference_input, "lead", 1.0, None).unwrap();
     samples(&mut reference, 480);
-    assert_eq!(samples(&mut engine, 480), samples(&mut reference, 480));
+    let lookahead_frames = 48;
+    let actual = samples(&mut engine, 480 + lookahead_frames);
+    let expected = samples(&mut reference, 480 + lookahead_frames);
+    // The live delay still holds part of the mute fade from the previous block.
+    assert_eq!(
+        actual[lookahead_frames * 2..],
+        expected[lookahead_frames * 2..]
+    );
 }

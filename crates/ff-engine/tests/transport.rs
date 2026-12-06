@@ -110,12 +110,18 @@ fn playback_from_zero_matches_offline_render() {
     let offline = render(&project, Some(8.0));
     let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
     input.transport(TransportCommand::Play);
-    let mut buffer = vec![0.0; SAMPLE_RATE as usize * 20];
+    let lookahead_samples = 48 * 2;
+    let mut buffer = vec![0.0; lookahead_samples + offline.len()];
     for chunk in buffer.chunks_mut(514) {
         engine.process(chunk);
     }
     assert!(
-        buffer
+        buffer[..lookahead_samples]
+            .iter()
+            .all(|sample| sample.to_bits() == 0)
+    );
+    assert!(
+        buffer[lookahead_samples..]
             .iter()
             .zip(&offline)
             .all(|(a, b)| a.to_bits() == b.to_bits())

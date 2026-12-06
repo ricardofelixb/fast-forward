@@ -73,7 +73,8 @@ fn arming_moves_the_keyboard_and_releases_the_old_patch() {
     assert_eq!(input.armed(), None);
     midi.handle(&[0x90, 69, 90]);
     engine.process(&mut block);
-    assert!(silent(&block));
+    // The lookahead still holds 1 ms from the removed track.
+    assert!(silent(&block[48 * 2..]));
 }
 
 #[test]
