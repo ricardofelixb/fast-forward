@@ -23,6 +23,7 @@ use track::TrackRoute;
 pub(crate) struct Settings {
     devices: Option<Vec<InputDevice>>,
     device_error: Option<String>,
+    buffer_error: Option<String>,
     track: TrackRoute,
     dropdown: Dropdown,
 }
@@ -56,8 +57,10 @@ impl Settings {
             // Input samples don't publish a session event. Terminal failures do.
             ctx.request_repaint_after(Duration::from_millis(50));
         }
-        let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
+        let (buffer, action, channel_edit) = modal(ctx, palette, char_width, |ui| {
             ui.label(RichText::new("Settings").strong());
+            ui.separator();
+            let buffer = self.show_output_buffer(ui, status.audio.as_ref(), palette);
             ui.separator();
             let action = self.show_input(ui, &status.input, palette, &mut execute);
             ui.separator();
@@ -68,9 +71,14 @@ impl Settings {
             ui.separator();
             show_diagnostics(ui, status, char_width);
             ui.label("Esc close");
-            (action, channel_edit)
+            (buffer, action, channel_edit)
         });
         if escape {
+            ctx.request_repaint();
+        } else if let Some(frames) = buffer {
+            self.buffer_error = execute(Command::AudioBuffer { frames })
+                .err()
+                .map(|error| error.message);
             ctx.request_repaint();
         } else if let Some(action) = action {
             self.device_error = match action {
@@ -86,6 +94,52 @@ impl Settings {
             ctx.request_repaint();
         }
         false
+    }
+
+    fn show_output_buffer(
+        &mut self,
+        ui: &mut Ui,
+        output: Option<&AudioStatus>,
+        palette: &Palette,
+    ) -> Option<u32> {
+        ui.label(RichText::new("Output buffer").color(palette.accent()));
+        let Some(output) = output else {
+            ui.add_enabled_ui(false, |ui| {
+                self.dropdown
+                    .show::<u32>(ui, "Output buffer", "No output stream", |_, _| None);
+            });
+            return None;
+        };
+        // The granted size can change without a session event, especially on PipeWire.
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+        let sizes = [32, 64, 128, 256, 512, 1024];
+        let current = output.buffer;
+        let label = |frames| {
+            let ms = f64::from(frames) * 1000.0 / f64::from(output.rate);
+            format!("{frames} frames ({ms:.2} ms)")
+        };
+        let value = current.map_or_else(|| "Waiting for output".into(), label);
+        let focus = current.filter(|n| sizes.contains(n)).unwrap_or(sizes[0]);
+        let selected = self
+            .dropdown
+            .show(ui, "Output buffer", value, |ui, opening| {
+                let mut selected = None;
+                for frames in sizes {
+                    if choice(
+                        ui,
+                        current == Some(frames),
+                        label(frames),
+                        opening && frames == focus,
+                    ) {
+                        selected = Some(frames);
+                    }
+                }
+                selected
+            });
+        if let Some(error) = &self.buffer_error {
+            ui.label(error);
+        }
+        selected
     }
 
     fn show_input(
@@ -516,10 +570,10 @@ mod tests {
         );
         ui.run();
         // At this size Details may start below the fold; reach it by keyboard.
-        ui.key_press(egui::Key::Tab);
-        ui.run();
-        ui.key_press(egui::Key::Tab);
-        ui.run();
+        for _ in 0..3 {
+            ui.key_press(egui::Key::Tab);
+            ui.run();
+        }
         ui.key_press(egui::Key::Enter);
         ui.run();
         assert!(

@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use ff_core::{Argument, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
+    audio::AudioStatus,
     input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
@@ -100,6 +101,18 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
+        "audio buffer" => {
+            let audio: AudioStatus = serde_json::from_value(data)?;
+            let frames = audio
+                .buffer
+                .context("the new stream did not report a buffer size")?;
+            writeln!(
+                io::stdout().lock(),
+                "Output buffer: {frames} frames at {} Hz.",
+                audio.rate
+            )?;
+            Ok(())
+        }
         "audio import" => audio_import(&data),
         "audio list" => audio_list(&data),
         "input list" => input_devices(&serde_json::from_value::<Vec<InputDevice>>(data)?),

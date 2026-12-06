@@ -1,8 +1,9 @@
 //! Device output and a real-time clock for sessions without a device.
 
 use std::{
-    fmt,
-    path::Path,
+    env, fmt, fs,
+    io::Write,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -11,9 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use ff_core::{OUTPUT_BUFFER_FRAMES, Project};
+use ff_core::{OUTPUT_BUFFER_FRAMES, Project, write_atomic};
 use ff_dsp::MeterBank;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,45 @@ impl Default for AudioOptions {
     }
 }
 
+impl AudioOptions {
+    /// Uses an explicit launch override, the machine preference, or the built-in default.
+    pub fn from_preference(buffer: Option<u32>, no_audio: bool) -> Self {
+        Self {
+            buffer: buffer
+                .or_else(|| buffer_path().as_deref().and_then(read_buffer))
+                .unwrap_or_else(|| Self::default().buffer),
+            no_audio,
+        }
+    }
+}
+
+fn buffer_path() -> Option<PathBuf> {
+    let absolute = |key| {
+        env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    let config =
+        absolute("XDG_CONFIG_HOME").or_else(|| absolute("HOME").map(|p| p.join(".config")))?;
+    Some(config.join("fast-forward/output-buffer"))
+}
+
+fn read_buffer(path: &Path) -> Option<u32> {
+    fs::read_to_string(path)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|frames| OUTPUT_BUFFER_FRAMES.contains(frames))
+}
+
+fn write_buffer(path: &Path, frames: u32) -> Result<()> {
+    let folder = path.parent().context("no settings folder")?;
+    fs::create_dir_all(folder).context("could not create the settings folder")?;
+    write_atomic(path, true, |file| writeln!(file, "{frames}"))
+        .context("could not save the output buffer preference")
+}
+
 /// The running output device and its callback error count.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct AudioStatus {
@@ -49,7 +89,7 @@ pub struct AudioStatus {
     pub device: String,
     /// Stream sample rate in Hz.
     pub rate: u32,
-    /// Current buffer size in frames, when the host reports it.
+    /// Current buffer size in frames, measured from output callbacks.
     pub buffer: Option<u32>,
     /// Errors reported to the stream callback.
     pub errors: u64,
@@ -139,16 +179,16 @@ impl AudioOutput {
         }
     }
 
-    pub(crate) fn reopen(
-        &mut self,
-        buffer: u32,
-        save: impl FnOnce() -> Result<()>,
-    ) -> Result<AudioStatus> {
+    pub(crate) fn reopen(&mut self, buffer: u32) -> Result<AudioStatus> {
         validate_buffer(buffer)?;
         let Output::Device(device) = &mut self.0 else {
             anyhow::bail!("no audio output stream is open");
         };
-        device.reopen(buffer, save)?;
+        device.reopen(buffer, || {
+            let path =
+                buffer_path().context("set XDG_CONFIG_HOME or HOME to save the output buffer")?;
+            write_buffer(&path, buffer)
+        })?;
         Ok(device.status())
     }
 }

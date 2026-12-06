@@ -41,7 +41,7 @@ fn cli_controls_the_silent_playhead() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let commands: Value = serde_json::from_slice(&run(root, &["commands", "--json"])).unwrap();
-    for name in ["play", "stop", "seek"] {
+    for name in ["play", "stop", "seek", "audio buffer"] {
         assert!(
             commands["commands"].as_array().unwrap().iter().any(|spec| {
                 spec["name"] == name && spec["kind"] == "session" && spec["needs_app"] == true
@@ -82,6 +82,11 @@ fn cli_controls_the_silent_playhead() {
     let initial = status();
     assert!(initial["audio"].is_null());
     assert_eq!(initial["audio_reason"], "disabled by --no-audio");
+    let refused = ff(root, &["audio", "buffer", "64", "--json"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("no audio output stream is open"));
     run(root, &["play"]);
     let first = status();
     assert_eq!(first["transport"]["playing"], true);

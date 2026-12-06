@@ -691,6 +691,7 @@ impl Project {
             Command::TrackList
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioBuffer { .. }
             | Command::AudioList
             | Command::PatchList { .. }
             | Command::PatchShow { .. }

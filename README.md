@@ -77,10 +77,12 @@ audio and limiter reduction appear beside the master meter at the right. As the 
 project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
 for the full readouts.
 
-Press `Ctrl+,` to open Settings. Choose a microphone and a track input channel, check the input
-peak, or see whether Hum to MIDI is listening. Expand **Details** for the audio host, device,
-sample rate, buffer size and callback errors. If output is silent, Settings shows why. Press Esc
-to close.
+Press `Ctrl+,` to open Settings. **Output buffer** shows the granted size and its duration at the
+current sample rate. Choose a size to reopen the output without closing the project. If the device
+refuses, Settings shows why and keeps the old stream. Choose a microphone and a track input channel,
+check the input peak, or see whether Hum to MIDI is listening. Expand **Details** for the audio host,
+device, sample rate, buffer size and callback errors. If output is silent, Settings shows why.
+Press Esc to close.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
@@ -336,8 +338,10 @@ stop again to return to the loop start or beat zero. `ff seek 8` moves the playh
 Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
 
 `ff open` and `ff serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
-requests 256 frames. Use `--buffer N` to request 32–2048 frames; if the request is refused, the host's
-default is used. Run `ff status` to see the host and buffer. If no device opens, or if you pass
+requests the saved buffer size, or 256 frames on first launch. Use `--buffer N` to override it for
+this launch (32–2048 frames); if the request is refused at launch, the host's default is used.
+`ff audio buffer 32` makes the same live change as Settings and remembers it on this machine, not
+in the project. The host can grant a different size; run `ff status` to see the current buffer. If no device opens, or if you pass
 `ff serve --no-audio`, a silent clock keeps the transport and commands working.
 
 On the Steinberg UR28M, PipeWire reported 48 kHz and 256 frames. The `ff` stream's `pw-top` error
