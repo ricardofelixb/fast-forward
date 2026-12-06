@@ -5,7 +5,8 @@
 mod patch;
 
 use egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, vec2,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape, TouchPhase,
+    vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
@@ -198,6 +199,48 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     ui.get_by_label_contains("cutoff: 20000 Hz");
     press(&mut ui, Key::I);
     assert!(ui.query_by_label("Routing").is_none());
+}
+
+#[test]
+fn a_long_sampler_path_wraps_inside_the_sidebar() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("samples.ffp");
+    let reference = format!("{}/final-take.wav", "very-long-session-name-".repeat(7));
+    let sample = dir.path().join(&reference);
+    std::fs::create_dir(sample.parent().unwrap()).unwrap();
+    std::fs::write(
+        &sample,
+        include_bytes!("../../ff-engine/tests/fixtures/tone-mono.wav"),
+    )
+    .unwrap();
+    execute(&handle, "save", &[file.to_str().unwrap()]);
+    execute(&handle, "patch new", &["sampled"]);
+    execute(&handle, "block add", &["sampled", "sampler"]);
+    execute(
+        &handle,
+        "sample set",
+        &["sampled", "sampler1", sample.to_str().unwrap()],
+    );
+    execute(&handle, "track patch", &["t1", "sampled"]);
+
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(320.0, 760.0));
+    press(&mut ui, Key::I);
+    ui.run();
+    let (clip, text) = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            Shape::Text(text) if text.galley.text().trim() == format!("sample: {reference}") => {
+                Some((item.clip_rect, text))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(text.galley.rows.len() > 1, "the sample path did not wrap");
+    assert!(clip.contains_rect(text.galley.mesh_bounds.translate(text.pos.to_vec2())));
 }
 
 #[test]
