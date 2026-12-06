@@ -187,14 +187,12 @@ fn changing_tempo_keeps_the_fade_at_the_song_beat() {
 fn editing_and_undoing_a_lane_fades_a_held_note_without_steps() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C4", "0", "24"]);
+    let (mut dry, mut dry_input) = engine::new(doc.project(), SAMPLE_RATE);
     let mut fader = Document::new(doc.project().clone());
     edit(&mut fader, "track volume", &["t1", "-30"]);
     let (mut static_edit, mut static_input) = engine::new(fader.project(), SAMPLE_RATE);
     fade(&mut doc);
     let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
-    let (mut dry, mut dry_input) = engine::new(fader.project(), SAMPLE_RATE);
-    edit(&mut fader, "track volume", &["t1", "0"]);
-    dry_input.update(fader.project());
     for input in [&mut input, &mut static_input, &mut dry_input] {
         input.transport(TransportCommand::Play);
     }

@@ -30,7 +30,7 @@ pub use meter::{
 };
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
-pub use mixer::{Audition, LiveChange, Retired, live_changes};
+pub use mixer::{Audition, LiveChange, Retired, live_changes, open_lane_fades};
 pub use render::{Render, render};
 use returns::ReturnMixer;
 use std::sync::Arc;

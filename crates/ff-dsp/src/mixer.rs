@@ -23,6 +23,7 @@ pub(crate) struct LiveSchedule {
     pan: Ramp<2>,
     base: Ramp<1>,
     lane: Option<Arc<Lane>>,
+    lane_fade: Option<Fading<f64>>,
     fading: Option<Fading<Box<CompiledPatch>>>,
 }
 
@@ -173,6 +174,7 @@ enum Change {
     Master { gain: f32, limiter: bool },
     Pan(usize, Stereo),
     Volume(usize, f32),
+    Lane(usize, Option<Arc<Lane>>),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
@@ -364,6 +366,38 @@ impl Mixer {
         }
     }
 
+    /// Jumps directly to the lane value at the next project frame.
+    pub fn snap_lanes(&mut self) {
+        for live in self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .filter_map(|track| track.live.as_mut())
+        {
+            live.lane_fade = None;
+        }
+    }
+
+    /// Starts fades for changed lanes on a newly opened project, without carrying over voices.
+    pub fn fade_open_lanes(&mut self, old: &Self, old_frame: usize, changed: &[(usize, usize)]) {
+        for &(index, previous) in changed {
+            let from = old
+                .tracks
+                .get(previous)
+                .and_then(Option::as_ref)
+                .and_then(|track| track.live.as_ref());
+            let to = self
+                .tracks
+                .get_mut(index)
+                .and_then(Option::as_mut)
+                .and_then(|track| track.live.as_mut());
+            if let (Some(from), Some(to)) = (from, to) {
+                let gain = from.volume_at(old_frame, old.frames_per_beat, old.frame);
+                to.fade_volume(gain, self.frame, self.fade_frames);
+            }
+        }
+    }
+
     /// Repositions audio clips at a transport jump and fades in any pass already in progress.
     pub fn restart_audio(&mut self, frame: usize) {
         for lane in self
@@ -406,7 +440,12 @@ impl Mixer {
     }
 
     /// Applies a prepared edit, returning any data displaced immediately.
-    pub fn change(&mut self, change: LiveChange, frame_at: impl Fn(f64) -> f64) -> Option<Retired> {
+    pub fn change(
+        &mut self,
+        change: LiveChange,
+        project_frame: usize,
+        frame_at: impl Fn(f64) -> f64,
+    ) -> Option<Retired> {
         if let Change::Layout(mut layout) = change.0 {
             for (slot, previous) in layout.slots.iter_mut().zip(&layout.previous) {
                 if let Some(previous) = previous {
@@ -442,6 +481,7 @@ impl Mixer {
             }
             Change::Pan(index, _)
             | Change::Volume(index, _)
+            | Change::Lane(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
@@ -449,7 +489,7 @@ impl Mixer {
             | Change::Sends(index, _) => index,
             Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
         };
-        self.change_track(index, change.0, frame_at)
+        self.change_track(index, change.0, project_frame, frame_at)
     }
 
     fn change_return_layout(&mut self, mut layout: ReturnLayout) -> Retired {
@@ -478,6 +518,7 @@ impl Mixer {
         &mut self,
         index: usize,
         change: Change,
+        project_frame: usize,
         frame_at: impl Fn(f64) -> f64,
     ) -> Option<Retired> {
         let Some(track) = self.tracks.get_mut(index).and_then(Option::as_mut) else {
@@ -489,6 +530,14 @@ impl Mixer {
         match change {
             Change::Pan(_, pan) => live.pan.set(pan.map(f64::from), self.fade_frames),
             Change::Volume(_, gain) => live.base.set([f64::from(gain)], self.fade_frames),
+            Change::Lane(_, lane) => {
+                let from = live.volume_at(project_frame, self.frames_per_beat, self.frame);
+                let old = mem::replace(&mut live.lane, lane);
+                live.fade_volume(from, self.frame, self.fade_frames);
+                return old.map(|lane| Retired {
+                    _data: Change::Lane(index, Some(lane)),
+                });
+            }
             Change::Sends(_, target) => {
                 return track
                     .sends
@@ -561,6 +610,28 @@ impl Mixer {
 }
 
 impl LiveSchedule {
+    fn volume_at(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> f64 {
+        let target = self.lane.as_deref().map_or(self.base.value[0], |lane| {
+            automated_gain(lane, project_frame, frames_per_beat)
+        });
+        self.lane_fade
+            .as_ref()
+            .filter(|fade| frame < fade.end)
+            .map_or(target, |fade| {
+                // Fade toward the new lane as it moves rather than freezing it for 10 ms.
+                let left = f64::from(fade.gain(frame));
+                target + (fade.source - target) * left
+            })
+    }
+
+    fn fade_volume(&mut self, from: f64, frame: usize, fade_frames: usize) {
+        self.lane_fade = Some(Fading {
+            source: from,
+            start: frame,
+            end: frame + fade_frames,
+        });
+    }
+
     fn position(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         self.next = self
             .track
@@ -575,7 +646,8 @@ impl TrackMixer {
             next: track.seek(|_| false),
             pan: Ramp::new(audible_pan(project, track).map(f64::from)),
             base: Ramp::new([f64::from(base_gain(track))]),
-            lane: volume_lane(track).map(|lane| Arc::new(lane.clone())),
+            lane: prepared_lane(volume_lane(track)),
+            lane_fade: None,
             fading: None,
         });
     }
@@ -597,7 +669,7 @@ impl TrackMixer {
             .step()
             .unwrap_or(live.pan.value)
             .map(|value| value as f32);
-        let [base] = live.base.step().unwrap_or(live.base.value);
+        live.base.step();
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(project_frame),
             Some(_) => [0.0; 2],
@@ -611,17 +683,19 @@ impl TrackMixer {
             out[0] += l * gain;
             out[1] += r * gain;
         }
-        if let Some(lane) = &live.lane {
+        let next = frame + 1;
+        if live.lane_fade.as_ref().is_some_and(|fade| next >= fade.end) {
+            live.lane_fade = None;
+        }
+        if live.lane.is_some() || live.lane_fade.is_some() {
             apply_volume(
                 out,
                 pan,
-                automated_gain(lane, project_frame, frames_per_beat),
+                live.volume_at(project_frame, frames_per_beat, next),
             )
         } else {
-            [
-                out[0] * (pan[0] * base as f32),
-                out[1] * (pan[1] * base as f32),
-            ]
+            let base = live.base.value[0] as f32;
+            [out[0] * (pan[0] * base), out[1] * (pan[1] * base)]
         }
     }
 
@@ -656,16 +730,7 @@ pub fn live_changes(
             limiter: after.master().limiter,
         });
     }
-    let previous: Vec<_> = after
-        .tracks()
-        .iter()
-        .map(|track| {
-            before
-                .tracks()
-                .iter()
-                .position(|old| old.id() == track.id() && old.kind() == track.kind())
-        })
-        .collect();
+    let previous: Vec<_> = previous_tracks(before, after).collect();
     if layout_changed(&previous, before.tracks().len()) {
         let slots = after
             .tracks()
@@ -701,6 +766,9 @@ pub fn live_changes(
         }
         if track.volume_db().to_bits() != old.volume_db().to_bits() {
             send(Change::Volume(index, base_gain(track)));
+        }
+        if let Some(lane) = changed_lane(old, track) {
+            send(Change::Lane(index, prepared_lane(lane)));
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
@@ -746,6 +814,42 @@ pub fn live_changes(
         }
     }
     changes
+}
+
+/// Finds surviving tracks whose lane changes on project replacement.
+pub fn open_lane_fades(before: &Project, after: &Project) -> Vec<(usize, usize)> {
+    previous_tracks(before, after)
+        .enumerate()
+        .filter_map(|(index, old)| {
+            let old = old?;
+            changed_lane(&before.tracks()[old], &after.tracks()[index]).map(|_| (index, old))
+        })
+        .collect()
+}
+
+fn previous_tracks<'a>(
+    before: &'a Project,
+    after: &'a Project,
+) -> impl Iterator<Item = Option<usize>> + 'a {
+    after.tracks().iter().map(|track| {
+        before
+            .tracks()
+            .iter()
+            .position(|old| old.id() == track.id() && old.kind() == track.kind())
+    })
+}
+
+// The outer option signals a change; the inner one is empty when removing a lane.
+fn changed_lane<'a>(old: &Arc<Track>, track: &'a Arc<Track>) -> Option<Option<&'a Lane>> {
+    if Arc::ptr_eq(old, track) {
+        return None;
+    }
+    let lane = volume_lane(track);
+    (volume_lane(old) != lane).then_some(lane)
+}
+
+fn prepared_lane(lane: Option<&Lane>) -> Option<Arc<Lane>> {
+    lane.map(|lane| Arc::new(lane.clone()))
 }
 
 fn layout_changed(previous: &[Option<usize>], old_len: usize) -> bool {
