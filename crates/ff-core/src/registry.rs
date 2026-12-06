@@ -61,6 +61,9 @@ impl CommandSpec {
                 | "input select"
                 | "input off"
                 | "input status"
+                | "hum enable"
+                | "hum disable"
+                | "hum status"
         )
     }
 

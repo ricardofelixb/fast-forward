@@ -120,6 +120,12 @@ fn error(root: &Path, args: &[&str]) -> Value {
     value["error"]["code"].clone()
 }
 
+fn hum_snapshot(root: &Path, args: &[&str]) -> std::process::Command {
+    let mut cmd = live::ff(root, "client", args);
+    cmd.env("XDG_RUNTIME_DIR", "../run");
+    cmd
+}
+
 #[test]
 fn hum_cli_refuses_disk_mode_and_no_audio_without_opening_capture() {
     let temp = live::dirs();
@@ -133,7 +139,7 @@ fn hum_cli_refuses_disk_mode_and_no_audio_without_opening_capture() {
     }
     let _live = live::Live::start(root);
     assert_eq!(error(root, &["hum", "enable", "--json"]), "hum_no_audio");
-    assert_cmd_snapshot!("hum_off", live::ff(root, "client", &["hum", "status"]));
+    assert_cmd_snapshot!("hum_off", hum_snapshot(root, &["hum", "status"]));
 }
 
 #[test]
@@ -164,13 +170,13 @@ fn hum_cli_reports_the_live_binding_and_requires_an_explicit_ready_route() {
     let reader = client.attach_input("t1").unwrap();
     assert_eq!(error(root, &["hum", "enable", "--json"]), "input_busy");
     drop(reader);
-    assert_cmd_snapshot!("hum_enable", live::ff(root, "client", &["hum", "enable"]));
+    assert_cmd_snapshot!("hum_enable", hum_snapshot(root, &["hum", "enable"]));
     assert_cmd_snapshot!(
         "hum_active_json",
-        live::ff(root, "client", &["hum", "status", "--json"])
+        hum_snapshot(root, &["hum", "status", "--json"])
     );
     errors.report(InputFailure::Disconnected);
-    assert_cmd_snapshot!("hum_lost", live::ff(root, "client", &["hum", "status"]));
+    assert_cmd_snapshot!("hum_lost", hum_snapshot(root, &["hum", "status"]));
     assert_eq!(
         error(root, &["hum", "enable", "--json"]),
         "hum_input_unavailable"

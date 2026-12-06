@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result};
 use ff_core::{Argument, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
 use ff_engine::{
-    RequestError, Status,
+    HumMode, HumStatus, RequestError, Status,
     input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
@@ -105,6 +105,10 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "input list" => input_devices(&serde_json::from_value::<Vec<InputDevice>>(data)?),
         "input select" | "input off" | "input status" => {
             input_status(&serde_json::from_value(data)?)
+        }
+        "hum enable" | "hum disable" | "hum status" => {
+            write_hum_status(io::stdout().lock(), &serde_json::from_value(data)?)?;
+            Ok(())
         }
         "automation set" | "automation remove" | "automation clear" | "automation move"
         | "automation enable" => automation_edit(&data),
@@ -417,6 +421,42 @@ fn input_status(status: &InputStatus) -> Result<()> {
     Ok(())
 }
 
+fn write_hum_status(mut out: impl Write, hum: &HumStatus) -> io::Result<()> {
+    writeln!(out, "Hum: {}.", hum.mode)?;
+    if let Some(reason) = hum.reason {
+        writeln!(
+            out,
+            "  {reason} Check ff input status, then run ff hum enable to reattach."
+        )?;
+    }
+    if let (Some(track), Some(device), Some(channel), Some(rate), Some(generation)) = (
+        &hum.track,
+        &hum.device_id,
+        hum.channel,
+        hum.sample_rate_hz,
+        hum.generation,
+    ) {
+        writeln!(
+            out,
+            "  Route: {track}, {device}, channel {channel}, {rate} Hz, generation {generation}"
+        )?;
+    }
+    let pitch = hum
+        .held_pitch
+        .map_or_else(|| "none".into(), |pitch| pitch.to_string());
+    let midi = if hum.exclusive_midi {
+        "exclusive (keyboard muted)"
+    } else {
+        "not blocked by hum"
+    };
+    writeln!(out, "  Held pitch: {pitch}; MIDI: {midi}")?;
+    writeln!(
+        out,
+        "  Dropped frames: {}; dropped edges: {}",
+        hum.dropped_frames, hum.dropped_edges
+    )
+}
+
 fn status(status: &Status, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
@@ -461,6 +501,9 @@ fn status(status: &Status, json: bool) -> Result<()> {
         writeln!(out, "Audio: silent ({reason}).")?;
     }
     write_input_summary(&mut out, &status.input)?;
+    if status.hum.mode != HumMode::Off {
+        write_hum_status(&mut out, &status.hum)?;
+    }
     for file in &status.missing_audio {
         writeln!(out, "missing audio: {file}")?;
     }

@@ -1,0 +1,17 @@
+---
+source: crates/ff-cli/tests/input_feed.rs
+info:
+  program: ff
+  args:
+    - hum
+    - status
+    - "--json"
+  env:
+    XDG_RUNTIME_DIR: "../run"
+---
+success: true
+exit_code: 0
+----- stdout -----
+{"channel":1,"device_id":"test:routed","dropped_edges":0,"dropped_frames":0,"exclusive_midi":true,"generation":4,"held_pitch":null,"mode":"active","reason":null,"sample_rate_hz":44100,"track":"t1"}
+
+----- stderr -----

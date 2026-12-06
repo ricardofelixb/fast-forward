@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/input_feed.rs
+info:
+  program: ff
+  args:
+    - hum
+    - status
+  env:
+    XDG_RUNTIME_DIR: "../run"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Hum: off.
+  Held pitch: none; MIDI: not blocked by hum
+  Dropped frames: 0; dropped edges: 0
+
+----- stderr -----

@@ -362,6 +362,49 @@ your notes to every pass.
 The metronome plays in 4/4 and is never rendered. Recording keeps pitch, velocity and block timing.
 It does not quantize or capture pedals, pitch bend, or other controllers.
 
+### Play and record hummed notes
+
+Hum converts one pitched voice into notes on the armed note track. It does not play back or
+save the incoming audio. Start a live session with working audio output; no MIDI device is needed.
+Choose an input ID from `ff input list --json`, then assign its channel explicitly:
+
+```bash
+ff input select '<device-id>'
+ff track arm t1
+ff track input t1 2
+ff hum enable
+ff hum status --json
+ff record
+# Hum into channel 2.
+ff stop
+ff note list t1
+ff hum disable
+ff input off
+```
+
+While hum is active, it has exclusive use of the armed track's live keyboard input. Physical MIDI
+keys are muted, including keys held when hum starts. After disabling hum, press a key again to
+play it. `ff hum disable` releases the hum reader but leaves the selected input running for meters;
+use `ff input off` to stop capture. Hum is session-only and cannot be used with `-p` or `ff batch`.
+
+`ff hum status` reports `off`, `active`, or `lost`, the route and capture generation, held MIDI
+pitch (or `null`), and discarded frames and edges. A device loss, device or channel change, arm
+change, or project open releases the binding. Set up the desired route and run `ff hum enable`
+again. There is no fallback mic or automatic re-enable.
+
+The detector accepts 32–96 kHz capture. It analyzes a 64 ms window every 10 ms and requires
+successive agreeing estimates before attacking a note. Separately, the worker checks a bounded
+8192-frame queue and discards stale backlog above 100 ms of capture time. A detected note plays
+at the next available output buffer, with device buffering on top. The take uses that output
+boundary for its timing, not the acoustic onset. There is no round-trip calibration.
+
+#### Optional human-only check (not run by automation)
+
+Use headphones and an explicitly selected microphone on a scratch project. Follow the commands
+above with its assigned channel, hum two notes during a take, then check `ff note list t1` and
+undo the take with `ff undo`. Finish with `ff hum disable` and `ff input off`. Automated checks use
+only synthetic input.
+
 ## Command cheat sheet
 
 `ff commands` lists the commands and `ff commands --json` adds types, ranges, defaults, and examples.

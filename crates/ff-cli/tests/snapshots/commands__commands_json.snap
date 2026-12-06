@@ -1445,6 +1445,36 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff hum enable",
+      "group": "hum",
+      "kind": "session",
+      "name": "hum enable",
+      "needs_app": true,
+      "params": [],
+      "summary": "Monitor hummed notes from the armed track's assigned input",
+      "undoable": false
+    },
+    {
+      "example": "ff hum disable",
+      "group": "hum",
+      "kind": "session",
+      "name": "hum disable",
+      "needs_app": true,
+      "params": [],
+      "summary": "Stop listening for hummed notes without closing the input",
+      "undoable": false
+    },
+    {
+      "example": "ff hum status --json",
+      "group": "hum",
+      "kind": "query",
+      "name": "hum status",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show the live hum route and dropped evidence",
+      "undoable": false
+    },
+    {
       "example": "ff input list --json",
       "group": "input",
       "kind": "query",
