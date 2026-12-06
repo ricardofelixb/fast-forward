@@ -64,6 +64,38 @@ fn patch_edits_round_trip_with_history() {
 }
 
 #[test]
+fn loaded_project_patch_shadows_factory_without_hiding_qualified_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, "track add Lead --patch init");
+    doc.project().save(&file).unwrap();
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    data["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    std::fs::write(&file, data.to_string()).unwrap();
+
+    let project = Project::load(&file).unwrap();
+    assert!(project.patch("init").unwrap().blocks().is_empty());
+    assert!(!project.patch("factory:init").unwrap().blocks().is_empty());
+    let mut doc = Document::new(project);
+    edit(&mut doc, "track add Factory --patch factory:init");
+    edit(&mut doc, "patch new project-copy --from init");
+    edit(&mut doc, "patch new factory-copy --from factory:init");
+    edit(&mut doc, "patch rename init local");
+    let project = doc.project();
+    assert_eq!(project.tracks()[0].patch(), "local");
+    assert_eq!(project.tracks()[1].patch(), "factory:init");
+    assert_eq!(project.patch("project-copy").unwrap().blocks().len(), 0);
+    assert_eq!(
+        project.patch("factory-copy").unwrap().blocks(),
+        project.patch("factory:init").unwrap().blocks()
+    );
+    project.save(&file).unwrap();
+    assert_eq!(*project, Project::load(&file).unwrap());
+}
+
+#[test]
 fn track_outputs_cannot_feed_voice_blocks() {
     let mut doc = Document::new(Project::new("song"));
     for cmd in [
