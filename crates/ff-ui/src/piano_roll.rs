@@ -188,7 +188,15 @@ impl Roll {
             } else {
                 editor.drag = None;
             }
-            paint::draw(ui, rect, grid, editor, target.clip, status, palette);
+            paint::draw(
+                ui,
+                (rect, grid),
+                editor,
+                target.clip,
+                status,
+                palette,
+                palette.track_colour(track),
+            );
         }
         if *focused {
             outline(ui, rect, palette);
@@ -198,3 +206,95 @@ impl Roll {
 }
 
 pub(crate) use paint::{outline, pitch_name};
+
+#[cfg(test)]
+mod tests {
+    use egui::{Shape, vec2};
+    use egui_kittest::Harness;
+    use ff_core::Command;
+    use ff_engine::{Session, audio::AudioOptions};
+
+    use super::{Palette, Roll, Target};
+
+    #[test]
+    fn sounding_keys_follow_only_the_displayed_clip_at_fixed_transport_positions() {
+        let handle = Session::start_with_options(
+            None,
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+        )
+        .unwrap();
+        for (name, args) in [
+            ("track add", &["Lead"][..]),
+            ("clip add", &["t1", "4", "4"]),
+            ("clip loop", &["c1", "2"]),
+            ("note add", &["t1", "C4", "5", "1"]),
+            ("note add", &["t1", "D#4", "5.5", "1"]),
+            ("clip add", &["t1", "12", "4"]),
+            ("note add", &["t1", "C4", "12", "1"]),
+        ] {
+            let command = Command::parse_text(name, args).unwrap();
+            handle.execute(command.into()).result.unwrap();
+        }
+        let project = handle.snapshot();
+        let track = &project.tracks()[0];
+        let target = Target {
+            track,
+            clip: track.clips().first(),
+            bar: 4.0,
+        };
+        let palette = Palette::default();
+        let colour = palette.track_colour(track.id());
+        let mut status = handle.status();
+        let mut roll = Roll::default();
+        let mut ui = Harness::builder()
+            .with_size(vec2(740.0, 440.0))
+            .build_ui_state(
+                |ui, state: &mut (f64, bool)| {
+                    let (position, playing) = *state;
+                    status.transport.position = position;
+                    status.transport.playing = playing;
+                    assert!(
+                        roll.show(ui, Some(target), &status, &palette, true, &mut false)
+                            .unwrap()
+                            .is_none()
+                    );
+                },
+                (4.0, true),
+            );
+        for (position, playing, keys, c_lit) in [
+            (3.0, true, 0, false),
+            (4.75, true, 0, false),
+            (5.0, true, 1, true),
+            (5.75, true, 2, true),
+            (6.0, true, 1, false),
+            (6.5, true, 0, false),
+            (9.75, true, 2, true),
+            (10.0, true, 1, false),
+            (12.0, true, 0, false),
+            (5.75, false, 0, false),
+        ] {
+            *ui.state_mut() = (position, playing);
+            ui.step();
+            let shapes = &ui.output().shapes;
+            assert_eq!(
+                shapes
+                    .iter()
+                    .filter(|clipped| {
+                        matches!(&clipped.shape, Shape::Rect(key) if key.fill == colour
+                    && key.stroke.is_empty())
+                    })
+                    .count(),
+                keys,
+                "at {position}, playing: {playing}"
+            );
+            assert!(shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, Shape::Text(label) if label.galley.text() == "C4"
+                    && label.fallback_color == if c_lit { palette.on(colour) } else { palette.foreground })
+            }), "C4 label at {position}, playing: {playing}");
+        }
+    }
+}
