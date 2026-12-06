@@ -247,10 +247,16 @@ impl App {
     /// Draw a frame from the live session and dispatch its input.
     pub fn show(&mut self, ui: &mut Ui) {
         self.logic(ui.ctx());
-        self.draw(ui);
+        self.draw(ui, SessionHandle::meters_into);
     }
 
-    fn draw(&mut self, ui: &mut Ui) {
+    /// Draw a frame with a caller-supplied meter reading instead of sampling the session.
+    pub fn show_with_meter_reading(&mut self, ui: &mut Ui, read: impl FnOnce(&mut MeterFrame)) {
+        self.logic(ui.ctx());
+        self.draw(ui, |_, frame| read(frame));
+    }
+
+    fn draw(&mut self, ui: &mut Ui, read: impl FnOnce(&SessionHandle, &mut MeterFrame)) {
         let ctx = ui.ctx().clone();
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
@@ -278,7 +284,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        self.handle.meters_into(&mut self.meter_frame);
+        read(&self.handle, &mut self.meter_frame);
         let meter_repaint = self
             .peak_marks
             .update(&self.meter_frame, ctx.input(|input| input.time));
@@ -1199,6 +1205,6 @@ impl eframe::App for App {
         self.logic(ctx);
     }
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.draw(ui);
+        self.draw(ui, SessionHandle::meters_into);
     }
 }
