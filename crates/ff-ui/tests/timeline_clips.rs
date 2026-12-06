@@ -121,7 +121,8 @@ fn paints_a_padded_title_and_three_notes_in_each_pass() {
             assert_eq!(bodies.len(), count);
             let notes = lines(&ui, colour);
             assert_eq!(notes.len(), 3 * count);
-            for ((strip, body), notes) in strips.into_iter().zip(bodies).zip(notes.chunks_exact(3))
+            for ((strip, body), notes) in
+                strips.into_iter().zip(bodies).zip(notes.as_chunks::<3>().0)
             {
                 close(strip.bottom(), body.top());
                 close(strip.height(), strip_height);
@@ -191,17 +192,22 @@ fn a_single_pitch_is_centred_and_notes_are_clipped_to_the_visible_pass() {
     assert_eq!(notes.len(), 1);
     close(notes[0].0[0].x, clipped.left());
     close(notes[0].0[1].x, clipped.right());
+}
 
-    wheel(
-        &mut ui,
-        MouseWheelUnit::Point,
-        -1.25 * cell,
-        Modifiers::SHIFT,
-    );
-    assert!(
-        lines(&ui, ink).is_empty(),
-        "passes under 8 px draw no notes"
-    );
+#[test]
+fn a_pass_zoomed_below_eight_pixels_draws_no_notes() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "2"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "1"]);
+    let mut ui = frame(&handle);
+    let ink = Palette::default().track_colour("t1");
+    assert_eq!(lines(&ui, ink).len(), 1);
+    ui.key_press(Key::Tab);
+    ui.step();
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
+    ui.step();
+    assert!(fills(&ui, ink).next().expect("title strip").width() < 8.0);
+    assert_eq!(lines(&ui, ink), []);
 }
 
 #[test]
