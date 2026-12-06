@@ -309,6 +309,11 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `track list --json`, `note list t1 --from 0 --to 4 --json` | List tracks with their kind and clip and note counts, or list a note track's notes. Note ranges include the start and exclude the end. |
 | `track add lead`, `track add drums --audio` | Create a note track or an audio track. |
 | `track rename t1 bass`, `track remove t1` | Rename or remove a track. |
+| `track patch t1 beats`, `track add drums --patch beats` | Assign a patch or kit to a note track. |
+| `kit new beats [--from KIT]`, `kit rename beats drums`, `kit remove drums` | Create, copy, rename, or remove a kit. Unassign a kit before removing it. |
+| `kit pad set beats C2 init --pitch C3 --label Kick`, `kit pad remove beats C2` | Set or remove the pad for a receive note. |
+| `kit list --json`, `kit show beats` | Inspect kit references, assigned tracks, and pads. |
+| `patch list --json` | Inspect patches and the tracks and kit pads that use them. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `track pan t1 -0.3` | Set stereo position from -1 (hard left) to 1 (hard right), with 0 at centre. |
 | `track solo t2` | Hear only the soloed tracks. Omit `on` or `off` to toggle. |
@@ -353,6 +358,12 @@ project folder, and stores their relative paths. Undo removes the clip but keeps
 Imported clips play in live sessions and are included in `ff render` and `ff measure`. They play at their
 original speed regardless of project tempo. `ff status` lists missing files, and renders and measurements fail
 until the files are restored or the clips are removed.
+
+A kit maps up to eight receive notes to patches. New pads default to play pitch C4 (MIDI 60)
+with the patch name as the label. Replacing only the patch keeps the pad's label and play pitch.
+Edits to a shared kit apply to all tracks assigned to it. To change one track, use
+`ff kit new alternate --from beats` and `ff track patch t2 alternate`. The copy has its own pad
+map but still references the same patches. These commands save the map; kit playback is not yet available.
 
 A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
 unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song

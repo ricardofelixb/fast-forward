@@ -235,8 +235,15 @@ fn live_kit_batch_is_one_undo_and_a_bad_last_edit_is_atomic() {
     let root = dirs();
     let root = root.path();
     let _live = Live::start(root);
-    let state = || ok(run(root, &["state", "--json"]));
-    let status = || json_ok(run(root, &["status", "--json"]));
+    let state = || {
+        let mut state = json_ok(run(root, &["state", "--json"]));
+        state
+            .as_object_mut()
+            .expect("project object")
+            .remove("revision");
+        state
+    };
+    let revision = || json_ok(run(root, &["status", "--json"]))["revision"].clone();
     let before = state();
     let edits = r#"
 {"cmd":"kit new","args":{"name":"beats"}}
@@ -245,6 +252,7 @@ fn live_kit_batch_is_one_undo_and_a_bad_last_edit_is_atomic() {
 {"cmd":"track add","args":{"name":"accents","patch":"beats"}}
 "#;
     assert_eq!(json_ok(apply_batch(root, edits).unwrap())["applied"], 4);
+    assert_eq!(revision(), 1);
     let show = json_ok(run(root, &["kit", "show", "beats", "--json"]));
     assert_eq!(show["tracks"], serde_json::json!(["t1", "t2"]));
     assert_eq!(show["pads"][0]["note"], 36);
@@ -253,7 +261,7 @@ fn live_kit_batch_is_one_undo_and_a_bad_last_edit_is_atomic() {
     assert_eq!(state(), before);
     ok(run(root, &["redo"]));
     assert_eq!(state(), after);
-    let before_failure = status();
+    let before_failure = revision();
     let bad = r#"
 {"cmd":"kit new","args":{"name":"copy","from":"beats"}}
 {"cmd":"track patch","args":{"track":"t2","patch":"copy"}}
@@ -261,7 +269,7 @@ fn live_kit_batch_is_one_undo_and_a_bad_last_edit_is_atomic() {
 "#;
     fails(apply_batch(root, bad).unwrap(), "no pad at MIDI note 38");
     assert_eq!(state(), after);
-    assert_eq!(status()["revision"], before_failure["revision"]);
+    assert_eq!(revision(), before_failure);
 }
 
 #[test]

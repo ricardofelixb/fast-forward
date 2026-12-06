@@ -209,9 +209,8 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
         json!([original, copy])
     );
     let text = apply("kit show beats");
-    for value in ["beats", "project", "t1", "Kick", "pluck", "C2", "C3"] {
-        assert!(text.contains(value), "missing {value:?} in {text:?}");
-    }
+    assert!(text.contains("beats (project): t1"));
+    assert!(text.contains("36  \"Kick\" → pluck at MIDI 48"));
     assert_eq!(arrangement(), before);
     let file = dir.join("song.ffp");
     let saved = fs::read(&file).unwrap();

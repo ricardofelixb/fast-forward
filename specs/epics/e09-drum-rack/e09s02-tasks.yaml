@@ -14,4 +14,4 @@ tasks:
   description: Dispatch queries through ff-engine, render deterministic CLI output and document commands. Extend patches, commands and live_session tests with disk and IPC workflows.
   verify: cargo nextest run --locked -p ff-cli -E 'binary(patches) | binary(commands) | binary(live_session)'
   risk: P0
-  status: failing
+  status: passing
