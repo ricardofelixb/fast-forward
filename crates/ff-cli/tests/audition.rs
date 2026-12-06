@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
+    fs,
     path::Path,
     process::{Child, Command, Output, Stdio},
     thread,
@@ -55,8 +56,12 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
     let no_session = error(run(dir, &["patch", "audition", "init"]));
     assert!(no_session.contains("running"), "{no_session}");
 
+    let file = dir.join("song.ffp");
+    let mut project: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    fs::write(file, project.to_string()).unwrap();
     let mut server = Server(
-        ff(dir, &["serve", "--no-audio", "--no-midi"])
+        ff(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"])
             .stdout(Stdio::null())
             .spawn()
             .unwrap(),
@@ -79,19 +84,28 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
         ok(run(dir, &["patch", "audition", "warm-pad"])),
         b"Playing warm-pad.\n"
     );
-    let response: Value = serde_json::from_slice(&ok(run(
-        dir,
-        &["patch", "audition", "warm-pad", "--pitch", "C3", "--json"],
-    )))
-    .unwrap();
+    let audition = |id, flags: &[&str]| -> Value {
+        let args = [&["patch", "audition", id, "--json"][..], flags].concat();
+        serde_json::from_slice(&ok(run(dir, &args))).expect("JSON audition result")
+    };
+    for id in ["init", "factory:init"] {
+        assert_eq!(
+            audition(id, &[]),
+            json!({"command":"patch audition", "patch":id, "pitch":60, "vel":100, "length":1.0})
+        );
+    }
     assert_eq!(
-        response,
-        json!({"command":"patch audition", "patch":"warm-pad"})
+        audition(
+            "factory:init",
+            &["--pitch", "C3", "--vel", "42", "--length", "0.25"]
+        ),
+        json!({"command":"patch audition", "patch":"factory:init", "pitch":48, "vel":42, "length":0.25})
     );
     let after = status();
-    for field in ["revision", "undo_depth"] {
+    for field in ["revision", "undo_depth", "dirty"] {
         assert_eq!(before[field], after[field]);
     }
+    assert_eq!(after["transport"]["playing"], false);
     let unknown = error(run(dir, &["patch", "audition", "nope"]));
     assert!(unknown.contains("unknown patch \"nope\""), "{unknown}");
     assert!(
