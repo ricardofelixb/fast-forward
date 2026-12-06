@@ -9,7 +9,7 @@ mod factory_voices;
 
 use factory_voices::EXPECTED;
 
-fn play(reference: &str, pitch: u8) -> Vec<f32> {
+fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
     let mut doc = Document::new(Project::new("Factory voice"));
     for command in [
         Command::TempoSet { bpm: 120.0 },
@@ -19,15 +19,19 @@ fn play(reference: &str, pitch: u8) -> Vec<f32> {
             patch: Some(reference.into()),
             audio: false,
         },
-        Command::NoteAdd {
+    ] {
+        doc.execute(command)
+            .unwrap_or_else(|error| panic!("{reference}: {error}"));
+    }
+    for pitch in pitches {
+        doc.execute(Command::NoteAdd {
             track: "t1".into(),
             pitch: pitch.to_string().parse().expect("valid MIDI pitch"),
             start: Ticks::ZERO,
             length: Ticks::try_from(2.0).expect("two beats fit in ticks"),
             vel: 100,
-        },
-    ] {
-        doc.execute(command).expect("the factory note is playable");
+        })
+        .expect("the factory note is playable");
     }
     render(doc.project(), Some(2.0))
 }
@@ -54,13 +58,13 @@ fn distinct(left: &[f32], right: &[f32]) -> bool {
 
 #[test]
 fn original_voices_have_usable_levels_and_distinct_renders() {
-    for (category, pitch) in [("bass", 36), ("lead", 60)] {
+    for (category, pitch) in [("bass", 36), ("lead", 60), ("keys", 60)] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
         for &(name, _, _) in EXPECTED
             .iter()
             .filter(|(_, group, family)| *group == category && family.is_some())
         {
-            let audio = play(&format!("factory:{name}"), pitch);
+            let audio = play(&format!("factory:{name}"), &[pitch]);
             assert_eq!(audio.len(), 3 * SAMPLE_RATE as usize * 2, "{name}");
             assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
             let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
@@ -76,9 +80,28 @@ fn original_voices_have_usable_levels_and_distinct_renders() {
 }
 
 #[test]
+fn original_keys_articulate_a_c_major_chord() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "keys" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60, 64, 67]);
+        assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
+        let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        assert!(peak < 1.0, "{name} chord clips at {peak:.3}");
+        let onset = &audio[..SAMPLE_RATE as usize / 5]; // First 100 ms, stereo.
+        let onset_rms = rms(onset.iter().copied().map(f64::from), onset.len());
+        assert!(
+            onset_rms > 0.03,
+            "{name} chord starts at {onset_rms:.3} RMS"
+        );
+    }
+}
+
+#[test]
 fn gain_only_duplicates_fail_the_comparison() {
-    let original = play("factory:sub-bass", 36);
+    let original = play("factory:sub-bass", &[36]);
     let quieter = original.iter().map(|x| x * 0.25).collect::<Vec<_>>();
     assert!(!distinct(&original, &quieter));
-    assert!(distinct(&original, &play("factory:lead", 36)));
+    assert!(distinct(&original, &play("factory:lead", &[36])));
 }

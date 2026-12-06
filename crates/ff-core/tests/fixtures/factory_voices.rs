@@ -24,4 +24,13 @@ pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
     ("dusk-whistle", "lead", Some("sine")),
     ("bent-glint", "lead", Some("motion")),
     ("echo-ribbon", "lead", Some("space")),
+    ("chalk-tine", "keys", Some("tine")),
+    ("muted-prism", "keys", Some("muted")),
+    ("dry-reed", "keys", Some("reed")),
+    ("twin-chime", "keys", Some("chime")),
+    ("hollow-board", "keys", Some("hollow")),
+    ("low-glass", "keys", Some("glass")),
+    ("wavering-bell", "keys", Some("vibrato")),
+    ("trailing-felt", "keys", Some("echo")),
+    ("breathing-keys", "keys", Some("breath")),
 ];
