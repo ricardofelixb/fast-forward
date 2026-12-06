@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, FontId, Label, Painter, Rect, RichText, Role, Sense, TextStyle, Ui,
+    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, Sense, TextStyle, Ui,
     WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_core::{Command, Project, Track, TrackKind};
@@ -30,7 +30,7 @@ pub(crate) fn draw<'a>(
     project: &Project,
     selected_id: Option<&str>,
     header: &str,
-    paint: Paint<'_>,
+    paint: &Paint<'_>,
 ) -> Option<Click<'a>> {
     let row_height = ui.spacing().interact_size.y;
     ui.put(
@@ -96,6 +96,101 @@ impl Paint<'_> {
                 format!("{mark} {id}{separator}{name}  {instrument}  {volume}  {pan}{mute}{solo}"),
             )
         });
+        self.background(ui, &response, id, selected, audible);
+        let columns = Columns::new(
+            row,
+            ui.text_style_height(&TextStyle::Monospace),
+            self.char_width,
+        );
+        let dim = if audible { 1.0 } else { 0.5 };
+        let mut text = ui.painter().with_clip_rect(row);
+        text.multiply_opacity(dim);
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let fg = palette.foreground;
+        if recording && columns.mark.is_positive() {
+            let square = Rect::from_center_size(columns.mark.center(), vec2(6.0, 6.0));
+            ui.painter()
+                .with_clip_rect(columns.mark)
+                .rect_filled(square, 0, palette.red);
+        } else {
+            paint_text(
+                &text,
+                columns.mark,
+                &font,
+                mark.trim(),
+                fg,
+                Align2::CENTER_CENTER,
+            );
+        }
+        for (rect, value, color, align) in [
+            (columns.id, id, fg, Align2::LEFT_CENTER),
+            (columns.name, name, fg, Align2::LEFT_CENTER),
+            (
+                columns.instrument,
+                instrument,
+                palette.dark_foreground,
+                Align2::LEFT_CENTER,
+            ),
+            (columns.volume, &volume, fg, Align2::RIGHT_CENTER),
+            (columns.pan, &pan, fg, Align2::RIGHT_CENTER),
+        ] {
+            paint_text(&text, rect, &font, value, color, align);
+        }
+        self.flag_click(ui, &response, &columns, track, dim)
+            .map(Click::Edit)
+            .or_else(|| response.clicked().then_some(Click::Select(id)))
+    }
+
+    fn flag_click(
+        &self,
+        ui: &Ui,
+        row: &Response,
+        columns: &Columns,
+        track: &Track,
+        dim: f32,
+    ) -> Option<Command> {
+        let palette = self.palette;
+        let id = track.id();
+        let flag = |rect: Rect, verb, letter, fill| {
+            rect.is_positive()
+                && flag_cell(
+                    ui,
+                    &ui.interact(rect, row.id.with(verb), Sense::click()),
+                    letter,
+                    &format!("{verb} {id}"),
+                    fill,
+                    palette,
+                    dim,
+                )
+        };
+        let mute = flag(
+            columns.mute,
+            "mute",
+            "M",
+            track.muted().then_some(palette.yellow),
+        );
+        let solo = flag(
+            columns.solo,
+            "solo",
+            "S",
+            track.soloed().then_some(palette.green),
+        );
+        if mute {
+            Some(Command::TrackMute {
+                track: id.into(),
+                on: None,
+            })
+        } else {
+            solo.then(|| Command::TrackSolo {
+                track: id.into(),
+                on: None,
+            })
+        }
+    }
+
+    fn background(&self, ui: &Ui, response: &Response, id: &str, selected: bool, audible: bool) {
+        let row = response.rect;
+        let palette = self.palette;
         if selected || response.contains_pointer() && response.enabled() {
             let fill = if selected {
                 palette.selection
@@ -118,13 +213,24 @@ impl Paint<'_> {
             };
             ui.painter().rect_filled(stripe, 0, fill);
         }
+    }
+}
 
+struct Columns {
+    mark: Rect,
+    id: Rect,
+    name: Rect,
+    instrument: Rect,
+    volume: Rect,
+    pan: Rect,
+    mute: Rect,
+    solo: Rect,
+}
+
+impl Columns {
+    fn new(row: Rect, line_height: f32, cell: f32) -> Self {
         let body = row.shrink2(vec2(8.0, 0.0));
-        let font = TextStyle::Monospace.resolve(ui.style());
-        let height = ui
-            .text_style_height(&TextStyle::Monospace)
-            .min(body.height() / 2.0);
-        let cell = self.char_width;
+        let height = line_height.min(body.height() / 2.0);
         let left = body.left();
         let right = body.right();
         let middle = body.center().y;
@@ -132,107 +238,20 @@ impl Paint<'_> {
             |a, b| Rect::from_min_max(pos2(a, middle - height), pos2(b, middle)).intersect(body);
         let bottom =
             |a, b| Rect::from_min_max(pos2(a, middle), pos2(b, middle + height)).intersect(body);
-        let dim = if audible { 1.0 } else { 0.5 };
-        let mut text = ui.painter().with_clip_rect(row);
-        text.multiply_opacity(dim);
         let start = left + cell;
-        let name_start = start + 4.0 * cell;
-        let mute_start = right - 6.0 * cell;
-        let volume_start = right - 13.0 * cell;
-        let pan_start = right - 5.0 * cell;
-        let fg = palette.foreground;
-        let mark_rect = top(left, start);
-        if recording && mark_rect.is_positive() {
-            let square = Rect::from_center_size(mark_rect.center(), vec2(6.0, 6.0));
-            ui.painter()
-                .with_clip_rect(mark_rect)
-                .rect_filled(square, 0, palette.red);
-        } else {
-            paint_text(
-                &text,
-                mark_rect,
-                &font,
-                mark.trim(),
-                fg,
-                Align2::CENTER_CENTER,
-            );
-        }
-        paint_text(
-            &text,
-            top(start, name_start),
-            &font,
-            id,
-            fg,
-            Align2::LEFT_CENTER,
-        );
-        paint_text(
-            &text,
-            top(name_start, mute_start - cell),
-            &font,
-            name,
-            fg,
-            Align2::LEFT_CENTER,
-        );
-        paint_text(
-            &text,
-            bottom(start, volume_start - cell),
-            &font,
-            instrument,
-            palette.dark_foreground,
-            Align2::LEFT_CENTER,
-        );
-        paint_text(
-            &text,
-            bottom(volume_start, pan_start),
-            &font,
-            &volume,
-            fg,
-            Align2::RIGHT_CENTER,
-        );
-        paint_text(
-            &text,
-            bottom(pan_start, right),
-            &font,
-            &pan,
-            fg,
-            Align2::RIGHT_CENTER,
-        );
-        let flag = |rect: Rect, verb, letter, fill| {
-            rect.is_positive()
-                && flag_cell(
-                    ui,
-                    &ui.interact(rect, response.id.with(verb), Sense::click()),
-                    letter,
-                    &format!("{verb} {id}"),
-                    fill,
-                    palette,
-                    dim,
-                )
-        };
-        let mute = flag(
-            top(mute_start, mute_start + 2.0 * cell),
-            "mute",
-            "M",
-            track.muted().then_some(palette.yellow),
-        );
-        let solo = flag(
-            top(right - 3.0 * cell, right - cell),
-            "solo",
-            "S",
-            track.soloed().then_some(palette.green),
-        );
-        if mute {
-            Some(Click::Edit(Command::TrackMute {
-                track: id.into(),
-                on: None,
-            }))
-        } else if solo {
-            Some(Click::Edit(Command::TrackSolo {
-                track: id.into(),
-                on: None,
-            }))
-        } else {
-            response.clicked().then_some(Click::Select(id))
+        let name = start + 4.0 * cell;
+        let mute = right - 6.0 * cell;
+        let volume = right - 13.0 * cell;
+        let pan = right - 5.0 * cell;
+        Self {
+            mark: top(left, start),
+            id: top(start, name),
+            name: top(name, mute - cell),
+            instrument: bottom(start, volume - cell),
+            volume: bottom(volume, pan),
+            pan: bottom(pan, right),
+            mute: top(mute, mute + 2.0 * cell),
+            solo: top(right - 3.0 * cell, right - cell),
         }
     }
 }

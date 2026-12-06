@@ -391,6 +391,22 @@ impl App {
             || self.patch_picker.is_some())
     }
 
+    fn apply_header_click(&mut self, ui: &Ui, click: Option<track_list::Click<'_>>) {
+        match click {
+            Some(track_list::Click::Select(id))
+                if self.patch_panel.pending.is_none() && self.patch_picker.is_none() =>
+            {
+                self.focus = Focus::Tracks;
+                self.select_track(id);
+            }
+            Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
+                self.execute(command.into());
+            }
+            _ => return,
+        }
+        ui.ctx().request_repaint();
+    }
+
     fn arrangement(
         &mut self,
         ui: &mut Ui,
@@ -457,26 +473,13 @@ impl App {
                     project,
                     selected_id,
                     &header,
-                    track_list::Paint {
+                    &track_list::Paint {
                         palette: &self.palette,
                         char_width,
                         recording: status.armed.as_deref().filter(|_| status.recording),
                     },
                 );
-                match header_click {
-                    Some(track_list::Click::Select(id))
-                        if self.patch_panel.pending.is_none() && self.patch_picker.is_none() =>
-                    {
-                        self.focus = Focus::Tracks;
-                        self.select_track(id);
-                        ui.ctx().request_repaint();
-                    }
-                    Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
-                        self.execute(command.into());
-                        ui.ctx().request_repaint();
-                    }
-                    _ => {}
-                }
+                self.apply_header_click(ui, header_click);
                 if self.pane_input_enabled() && lanes.is_positive() {
                     let response = ui.interact(
                         lanes,
