@@ -61,13 +61,24 @@ fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
     assert_eq!(command(&session, "hum enable", &[]), enabled);
     command(&session, "record", &[]);
     sing(&fake, 0, 0, 44_100);
-    assert!(status(&session)["held_pitch"].is_null());
+    let quiet = status(&session);
+    assert!(quiet["held_pitch"].is_null());
+    let analysis = &quiet["analysis"];
+    assert_eq!(analysis["state"], "too_quiet");
+    assert_eq!(analysis["input_dbfs"], -120.0);
+    assert!((-60.0..=-48.0).contains(&analysis["threshold_dbfs"].as_f64().unwrap()));
+
+    fake.samples(0, |input| input.f32(&[0.3; 4410]));
+    wait(&session, |s| s["analysis"]["state"] == "unclear_pitch");
     sing(&fake, 0, 1, 44_100);
-    wait(&session, |s| s["held_pitch"] == 69);
+    let voiced = wait(&session, |s| s["held_pitch"] == 69);
+    assert_eq!(voiced["analysis"]["state"], "detected");
+    assert_eq!(voiced["analysis"]["pitch"], 69);
     fake.report(0, InputFailure::Disconnected);
     let lost = wait(&session, |s| s["mode"] == "lost");
     assert_eq!(lost["reason"], "disconnected");
     assert!(lost["held_pitch"].is_null());
+    assert!(lost["analysis"].is_null());
     assert_eq!(lost["exclusive_midi"], false);
     command(&session, "stop", &[]);
     let listed = command(&session, "note list", &["t1"]);
