@@ -49,6 +49,7 @@ pub struct Mixer {
     master: Option<Master>,
     master_peak: Option<Peak>,
     rate: u32,
+    frames_per_beat: f64,
     return_only: bool,
     fade_frames: usize,
     frame: usize,
@@ -104,7 +105,7 @@ impl Mixer {
             } else if volume_lane.is_some() {
                 strip::pan_gains(track.pan())
             } else {
-                strip::strip_gains(project, track, true)
+                strip::strip_gains(track)
             };
             let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
             mixer.volume_lane = volume_lane;
@@ -144,6 +145,7 @@ impl Mixer {
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
             master_peak: None,
             rate,
+            frames_per_beat,
             return_only: matches!(scope, Scope::Return(_)),
             fade_frames: frames(0.01, rate).max(1),
             frame: 0,
@@ -162,18 +164,19 @@ impl Mixer {
     }
 
     fn next_frame(&mut self) -> Stereo {
-        self.next_live_frame(Some(self.frame))
+        self.next_live_frame(self.frame, true)
     }
 
-    /// Mixes one frame at the given project frame, or only instrument tails and MIDI when stopped.
-    pub fn next_live_frame(&mut self, project_frame: Option<usize>) -> Stereo {
+    /// Mixes one frame at the playhead. While stopped, audio clips are silent.
+    pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
         let metered = self.master_peak.is_some();
+        let frames_per_beat = self.frames_per_beat;
         let dry = self
             .tracks
             .iter_mut()
             .flatten()
             .fold([0.0; 2], |[l, r], track| {
-                let out = track.sample(self.frame, project_frame);
+                let out = track.sample(self.frame, project_frame, playing, frames_per_beat);
                 if metered {
                     track.peak.add(out);
                 }
@@ -371,7 +374,13 @@ impl TrackMixer {
         }
     }
 
-    fn sample(&mut self, frame: usize, project_frame: Option<usize>) -> Stereo {
+    fn sample(
+        &mut self,
+        frame: usize,
+        project_frame: usize,
+        playing: bool,
+        frames_per_beat: f64,
+    ) -> Stereo {
         while let Some(event) = self
             .events
             .get(self.next)
@@ -381,14 +390,20 @@ impl TrackMixer {
             self.next += 1;
         }
         if self.live.is_some() {
-            return self.sample_live(frame, project_frame);
+            return self.sample_live(frame, project_frame, playing, frames_per_beat);
         }
         let out = self.audio.as_mut().map_or_else(
             || self.patch.sample(frame),
-            |audio| project_frame.map_or([0.0; 2], |frame| audio.sample(frame)),
+            |audio| {
+                if playing {
+                    audio.sample(project_frame)
+                } else {
+                    [0.0; 2]
+                }
+            },
         );
         if let Some(lane) = &self.volume_lane {
-            lane.apply(out, self.gain, project_frame.unwrap_or(frame))
+            lane.apply(out, self.gain, project_frame)
         } else {
             [out[0] * self.gain[0], out[1] * self.gain[1]]
         }

@@ -9,7 +9,7 @@ tasks:
     description: Read the lane at the transport's project frame in the live track gain, playing and stopped, so play from zero, seek, loop wrap and tempo change match the render.
     verify: cargo test -p ff-engine --locked --test live_automation --test transport --test live_mixer
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: Add the lane Change to live_changes with retired data and the 10 ms move on edits and undo, and prove the callback neither allocates nor frees.
     verify: cargo test -p ff-engine --locked --test live_automation --test realtime

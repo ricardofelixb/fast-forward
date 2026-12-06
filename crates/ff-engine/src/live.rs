@@ -175,13 +175,14 @@ impl LiveEngine {
         self.wrap();
         self.read_midi(frames);
         for frame in stereo {
-            let project_frame = if self.state.transport.playing {
+            let playing = self.state.transport.playing;
+            if playing {
                 self.schedule();
-                Some(self.state.transport.project_frame())
-            } else {
-                None
-            };
-            *frame = self.state.mixer.next_live_frame(project_frame);
+            }
+            *frame = self
+                .state
+                .mixer
+                .next_live_frame(self.state.transport.project_frame(), playing);
             self.click.mix(&self.state.transport, frame);
             self.state.transport.advance();
             self.wrap();
@@ -273,6 +274,7 @@ impl LiveEngine {
                 }
                 Message::Tempo(bpm) => {
                     self.state.transport.tempo(bpm);
+                    self.state.mixer.set_live_tempo(bpm);
                     self.click.sync(&self.state.transport);
                     let clock = self.state.transport.clock;
                     self.state.mixer.retime_live(|beat| clock.frame_at(beat));

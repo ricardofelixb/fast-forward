@@ -1,6 +1,6 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Block, Cursor, Patch, Project, Sounding, Track, TrackKind};
+use ff_core::{Block, Cursor, Lane, Patch, Project, Sounding, Track, TrackKind};
 
 use crate::{
     AudioPool, CompiledPatch, Mixer, TrackMixer,
@@ -12,7 +12,7 @@ use crate::{
     meter::Peak,
     ramp::Ramp,
     returns::{ReturnMixer, return_gains},
-    strip::{Sends, send_gains, strip_gains},
+    strip::{Sends, apply_volume, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
     voice::{NoteOn, end_beat},
 };
 
@@ -20,7 +20,9 @@ use crate::{
 pub(crate) struct LiveSchedule {
     track: Arc<Track>,
     next: Cursor,
-    gain: Ramp<2>,
+    pan: Ramp<2>,
+    base: Ramp<1>,
+    lane: Option<Arc<Lane>>,
     fading: Option<Fading<Box<CompiledPatch>>>,
 }
 
@@ -169,7 +171,8 @@ pub struct LiveChange(Change);
 #[derive(Debug)]
 enum Change {
     Master { gain: f32, limiter: bool },
-    Gain(usize, Stereo),
+    Pan(usize, Stereo),
+    Volume(usize, f32),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
@@ -254,9 +257,14 @@ impl Mixer {
         let mut mixer = Self::at_rate(project, rate, None, crate::Scope::Mix, pool, true);
         mixer.master_peak = Some(Peak::default());
         for (voice, track) in mixer.tracks.iter_mut().flatten().zip(project.tracks()) {
-            voice.init_live(track);
+            voice.init_live(project, track);
         }
         mixer
+    }
+
+    /// Updates the project clock scale used to evaluate live lanes.
+    pub fn set_live_tempo(&mut self, tempo: f64) {
+        self.frames_per_beat = f64::from(self.rate) * (60.0 / tempo);
     }
 
     /// Plays a keyboard note independently of the project schedule.
@@ -432,7 +440,8 @@ impl Mixer {
                 }
                 return None;
             }
-            Change::Gain(index, _)
+            Change::Pan(index, _)
+            | Change::Volume(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
@@ -478,7 +487,8 @@ impl Mixer {
             return Some(Retired { _data: change });
         };
         match change {
-            Change::Gain(_, gain) => live.gain.set(gain.map(f64::from), self.fade_frames),
+            Change::Pan(_, pan) => live.pan.set(pan.map(f64::from), self.fade_frames),
+            Change::Volume(_, gain) => live.base.set([f64::from(gain)], self.fade_frames),
             Change::Sends(_, target) => {
                 return track
                     .sends
@@ -559,11 +569,13 @@ impl LiveSchedule {
 }
 
 impl TrackMixer {
-    fn init_live(&mut self, track: &Arc<Track>) {
+    fn init_live(&mut self, project: &Project, track: &Arc<Track>) {
         self.live = Some(LiveSchedule {
             track: Arc::clone(track),
             next: track.seek(|_| false),
-            gain: Ramp::new(self.gain.map(f64::from)),
+            pan: Ramp::new(audible_pan(project, track).map(f64::from)),
+            base: Ramp::new([f64::from(base_gain(track))]),
+            lane: volume_lane(track).map(|lane| Arc::new(lane.clone())),
             fading: None,
         });
     }
@@ -572,25 +584,45 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    pub(crate) fn sample_live(&mut self, frame: usize, project_frame: Option<usize>) -> Stereo {
+    pub(crate) fn sample_live(
+        &mut self,
+        frame: usize,
+        project_frame: usize,
+        playing: bool,
+        frames_per_beat: f64,
+    ) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
-        if let Some(gain) = live.gain.step() {
-            self.gain = gain.map(|value| value as f32);
-        }
-        if let Some(audio) = self.audio.as_mut() {
-            let [l, r] = project_frame.map_or([0.0; 2], |frame| audio.sample(frame));
-            return [l * self.gain[0], r * self.gain[1]];
-        }
-        let [mut l, mut r] = self.patch.sample(frame);
+        let pan = live
+            .pan
+            .step()
+            .unwrap_or(live.pan.value)
+            .map(|value| value as f32);
+        let [base] = live.base.step().unwrap_or(live.base.value);
+        let mut out = match &mut self.audio {
+            Some(audio) if playing => audio.sample(project_frame),
+            Some(_) => [0.0; 2],
+            None => self.patch.sample(frame),
+        };
         if let Some(fade) = &mut live.fading
             && frame < fade.end
         {
             let gain = fade.gain(frame);
-            let [a, b] = fade.source.sample(frame);
-            l += a * gain;
-            r += b * gain;
+            let [l, r] = fade.source.sample(frame);
+            out[0] += l * gain;
+            out[1] += r * gain;
         }
-        [l * self.gain[0], r * self.gain[1]]
+        if let Some(lane) = &live.lane {
+            apply_volume(
+                out,
+                pan,
+                automated_gain(lane, project_frame, frames_per_beat),
+            )
+        } else {
+            [
+                out[0] * (pan[0] * base as f32),
+                out[1] * (pan[1] * base as f32),
+            ]
+        }
     }
 
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
@@ -643,11 +675,10 @@ pub fn live_changes(
                 if old.is_some() {
                     return None;
                 }
-                let gain = strip_gains(after, track, false);
-                let mut mixer = TrackMixer::compile(after, track, rate, None, gain, pool, true);
+                let mut mixer = TrackMixer::compile(after, track, rate, None, [0.0; 2], pool, true);
                 // The return layout edit, if any, remaps from these slots.
                 mixer.sends = Sends::new(send_gains(track, before.returns()));
-                mixer.init_live(track);
+                mixer.init_live(after, track);
                 Some(Box::new(mixer))
             })
             .collect();
@@ -663,10 +694,13 @@ pub fn live_changes(
             continue;
         };
         if strip_changed {
-            let gain = strip_gains(after, track, false);
-            if gain.map(f32::to_bits) != strip_gains(before, old, false).map(f32::to_bits) {
-                send(Change::Gain(index, gain));
+            let pan = audible_pan(after, track);
+            if pan.map(f32::to_bits) != audible_pan(before, old).map(f32::to_bits) {
+                send(Change::Pan(index, pan));
             }
+        }
+        if track.volume_db().to_bits() != old.volume_db().to_bits() {
+            send(Change::Volume(index, base_gain(track)));
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
@@ -779,6 +813,14 @@ fn return_changes(
     changed
 }
 
+fn audible_pan(project: &Project, track: &Track) -> Stereo {
+    if project.audible(track) {
+        pan_gains(track.pan())
+    } else {
+        [0.0; 2]
+    }
+}
+
 fn strips_changed(before: &Project, after: &Project, previous: &[Option<usize>]) -> bool {
     // Adding or removing a solo can also affect tracks that were not edited.
     before.any_soloed() != after.any_soloed()
@@ -787,7 +829,6 @@ fn strips_changed(before: &Project, after: &Project, previous: &[Option<usize>])
                 let old = &before.tracks()[i];
                 track.muted() != old.muted()
                     || track.soloed() != old.soloed()
-                    || track.volume_db().to_bits() != old.volume_db().to_bits()
                     || track.pan().to_bits() != old.pan().to_bits()
             })
         })
