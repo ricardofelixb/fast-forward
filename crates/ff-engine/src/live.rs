@@ -23,10 +23,17 @@ pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
     media::{self, AudioCache, Peaks},
-    midi::{MidiRouter, Source},
+    midi::{MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
 };
+
+mod hum;
+#[cfg(test)]
+mod tests;
+
+use hum::{Fence, HumOutput};
+pub use hum::{HumClock, HumStamp, HumWorker};
 
 #[derive(Debug)]
 enum Message {
@@ -38,6 +45,7 @@ enum Message {
     Audition(Audition),
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
+    Hum(Box<HumOutput>),
     Arm(Option<Arc<str>>),
     Record(bool, u64),
     Click(bool),
@@ -82,6 +90,9 @@ enum Returned {
     Midi {
         _source: Box<Source>,
     },
+    Hum {
+        _source: Box<HumOutput>,
+    },
     Arm {
         _track: Arc<str>,
     },
@@ -97,6 +108,8 @@ pub struct LiveEngine {
     state: State,
     applied: u64,
     midi: Option<Box<Source>>,
+    midi_epoch: Arc<AtomicU64>,
+    hum: Option<Box<HumOutput>>,
     held: [usize; 128],
     dropped: Arc<AtomicU64>,
     capture: Capture,
@@ -119,6 +132,8 @@ pub struct EngineInput {
     pool: AudioPool,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
+    midi_epoch: Arc<AtomicU64>,
+    hum: Option<Arc<Fence>>,
     recorder: Recorder,
     recording: bool,
     click: bool,
@@ -145,6 +160,7 @@ impl LiveEngine {
         let playhead = Arc::new(Playhead::default());
         let (capture, recorder) = recorder::channel();
         let dropped = Arc::default();
+        let midi_epoch = Arc::default();
         (
             Self {
                 receive,
@@ -154,6 +170,8 @@ impl LiveEngine {
                 state: State::new(project, rate, &pool),
                 applied: 0,
                 midi: None,
+                midi_epoch: Arc::clone(&midi_epoch),
+                hum: None,
                 held: [0; 128],
                 dropped: Arc::clone(&dropped),
                 capture,
@@ -173,6 +191,8 @@ impl LiveEngine {
                 pool,
                 armed: first_track(project),
                 dropped,
+                midi_epoch,
+                hum: None,
                 recorder,
                 recording: false,
                 click: false,
@@ -186,6 +206,7 @@ impl LiveEngine {
         let (stereo, remainder) = out.as_chunks_mut::<2>();
         let frames = stereo.len();
         self.wrap();
+        self.read_hum(frames);
         self.read_midi(frames);
         for frame in stereo {
             let playing = self.state.transport.playing;
@@ -229,28 +250,7 @@ impl LiveEngine {
                 break;
             };
             match message {
-                Message::Transport(command, sequence) => {
-                    if matches!(command, TransportCommand::Stop) {
-                        self.state.mixer.release_audition();
-                    }
-                    let was_playing = self.state.transport.playing;
-                    let jumped = self.state.transport.command(command);
-                    if jumped {
-                        self.state.mixer.release_live();
-                        if !was_playing || matches!(command, TransportCommand::Seek(_)) {
-                            self.state.mixer.snap_lanes();
-                        }
-                        self.click.silence();
-                    }
-                    if jumped || !was_playing {
-                        self.restart_audio();
-                    }
-                    if !was_playing || !matches!(command, TransportCommand::Play) {
-                        self.click.sync(&self.state.transport);
-                    }
-                    self.applied = sequence;
-                    self.reposition();
-                }
+                Message::Transport(command, sequence) => self.apply_transport(command, sequence),
                 Message::Click(on) => {
                     self.click.on = on;
                     self.click.silence();
@@ -258,6 +258,7 @@ impl LiveEngine {
                 }
                 Message::Record(active, sequence) => {
                     if active {
+                        self.invalidate_hum(self.state.transport.beat());
                         if !self.state.transport.playing {
                             self.click.sync(&self.state.transport);
                             self.restart_audio();
@@ -274,7 +275,18 @@ impl LiveEngine {
                     source.next = self.midi.take();
                     self.midi = Some(source);
                 }
+                Message::Hum(source) => {
+                    self.end_hum_key(self.state.transport.beat());
+                    if let Some(old) = self.hum.replace(source) {
+                        self.retire(Returned::Hum { _source: old });
+                    }
+                    self.handoff();
+                    if let Some(hum) = &self.hum {
+                        hum.reset();
+                    }
+                }
                 Message::Arm(track) => {
+                    self.invalidate_hum(self.state.transport.beat());
                     self.clear_keys();
                     if let Some(old) = mem::replace(&mut self.state.armed, track) {
                         self.state.mixer.release_keyboard(&old, None);
@@ -300,6 +312,7 @@ impl LiveEngine {
     }
 
     fn reset(&mut self, mut state: Box<State>, lane_fades: Vec<(usize, usize)>) {
+        self.invalidate_hum(self.state.transport.beat());
         self.clear_keys();
         state.mixer.fade_open_lanes(
             &self.state.mixer,
@@ -314,6 +327,30 @@ impl LiveEngine {
             _state: state,
             _lane_fades: lane_fades,
         });
+    }
+
+    fn apply_transport(&mut self, command: TransportCommand, sequence: u64) {
+        if matches!(command, TransportCommand::Stop) {
+            self.state.mixer.release_audition();
+        }
+        let was_playing = self.state.transport.playing;
+        let jumped = self.state.transport.command(command);
+        if jumped {
+            self.invalidate_hum(self.state.transport.beat());
+            self.state.mixer.release_live();
+            if !was_playing || matches!(command, TransportCommand::Seek(_)) {
+                self.state.mixer.snap_lanes();
+            }
+            self.click.silence();
+        }
+        if jumped || !was_playing {
+            self.restart_audio();
+        }
+        if !was_playing || !matches!(command, TransportCommand::Play) {
+            self.click.sync(&self.state.transport);
+        }
+        self.applied = sequence;
+        self.reposition();
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
@@ -378,15 +415,15 @@ impl LiveEngine {
         let beat = self.state.transport.heard_beat(buffer);
         let capture = &mut self.capture;
         let mut link = &mut self.midi;
+        let epoch = self.midi_epoch.load(Relaxed);
         let mixer = &mut self.state.mixer;
         let armed = self.state.armed.as_deref();
         while let Some(source) = link {
-            let disconnected = source.drain(&mut self.held, |note| {
-                if let Some(track) = armed {
-                    mixer.keyboard(track, note.pitch, note.velocity);
-                    if !capture.note(note, beat) {
-                        self.dropped.fetch_add(1, Relaxed);
-                    }
+            let disconnected = source.drain(&mut self.held, epoch, |note| {
+                if let Some(track) = armed
+                    && !dispatch(mixer, capture, track, note, beat, false)
+                {
+                    self.dropped.fetch_add(1, Relaxed);
                 }
             });
             if disconnected && !self.retire.is_full() {
@@ -398,6 +435,85 @@ impl LiveEngine {
             } else {
                 link = &mut link.as_mut().expect("the current MIDI source exists").next;
             }
+        }
+    }
+
+    fn handoff(&mut self) {
+        let owns_keys = self.hum.as_ref().is_some_and(|hum| !hum.fence.closed());
+        let epoch = self.midi_epoch.load(Relaxed);
+        if owns_keys == epoch.is_multiple_of(2) {
+            if owns_keys {
+                if let Some(track) = self.state.armed.as_deref() {
+                    self.state.mixer.release_keyboard(track, None);
+                }
+                self.capture.close_keys(self.state.transport.beat());
+                self.clear_keys();
+            }
+            self.midi_epoch.store(epoch.wrapping_add(1), Relaxed);
+        }
+    }
+
+    fn end_hum_key(&mut self, beat: f64) {
+        if let Some(pitch) = self.hum.as_mut().and_then(|hum| hum.held.take())
+            && let Some(track) = self.state.armed.as_deref()
+        {
+            dispatch(
+                &mut self.state.mixer,
+                &mut self.capture,
+                track,
+                MidiNote { pitch, velocity: 0 },
+                beat,
+                true,
+            );
+        }
+    }
+
+    fn invalidate_hum(&mut self, beat: f64) {
+        self.end_hum_key(beat);
+        if let Some(hum) = &self.hum {
+            hum.reset();
+        }
+    }
+
+    fn read_hum(&mut self, buffer: usize) {
+        let Some(hum) = &self.hum else { return };
+        if hum.fence.closed() {
+            self.end_hum_key(self.state.transport.beat());
+            self.handoff();
+            if !self.retire.is_full()
+                && let Some(source) = self.hum.take()
+            {
+                self.retire(Returned::Hum { _source: source });
+            }
+            return;
+        }
+        if let Some(route) = hum.pending_route() {
+            self.end_hum_key(self.state.transport.beat());
+            if let Some(hum) = &self.hum {
+                hum.acknowledge(route);
+            }
+        }
+        let Some(hum) = &mut self.hum else { return };
+        let beat = self.state.transport.heard_beat(buffer);
+        for _ in 0..hum.queued() {
+            let (Some(note), Some(track)) = (hum.pop(), self.state.armed.as_deref()) else {
+                continue;
+            };
+            if note.velocity == 0 && hum.held != Some(note.pitch) {
+                continue;
+            }
+            if !dispatch(
+                &mut self.state.mixer,
+                &mut self.capture,
+                track,
+                note,
+                beat,
+                true,
+            ) {
+                hum.refuse();
+                break;
+            }
+            hum.held = (note.velocity > 0).then_some(note.pitch);
         }
     }
 
@@ -421,6 +537,7 @@ impl LiveEngine {
 
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
+            self.invalidate_hum(end);
             self.capture.wrap(end, self.state.armed.as_deref());
             self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
@@ -429,6 +546,22 @@ impl LiveEngine {
             self.restart_audio();
         }
     }
+}
+
+// Physical MIDI retains its existing monitor-on-recorder-backpressure behavior.
+fn dispatch(
+    mixer: &mut Mixer,
+    capture: &mut Capture,
+    track: &str,
+    note: MidiNote,
+    beat: f64,
+    require_capture: bool,
+) -> bool {
+    let recorded = capture.note(note, beat);
+    if recorded || !require_capture {
+        mixer.keyboard(track, note.pitch, note.velocity);
+    }
+    recorded
 }
 
 impl EngineInput {
@@ -639,10 +772,33 @@ impl EngineInput {
         }
     }
 
+    /// Enables session-only hum input. Returns `None` during a take, without an
+    /// armed track, or while a hum worker is already attached.
+    pub fn enable_hum(&mut self) -> Option<HumWorker> {
+        if self.recording
+            || self.armed.is_none()
+            || self.hum.as_ref().is_some_and(|fence| !fence.closed())
+        {
+            return None;
+        }
+        let (output, worker) = HumOutput::channel();
+        self.hum = Some(Arc::clone(&output.fence));
+        self.push(Message::Hum(output));
+        Some(worker)
+    }
+
+    /// Disables hum even during a take. The next output boundary closes its held key.
+    pub fn disable_hum(&mut self) {
+        if let Some(fence) = self.hum.take() {
+            fence.close();
+        }
+    }
+
     /// Adds an independent MIDI source. Dropping the router releases its keys.
     pub fn midi_router(&mut self) -> MidiRouter {
-        let (router, notes) = MidiRouter::with_counter(256, Arc::clone(&self.dropped));
-        self.push(Message::Midi(Box::new(Source::new(notes))));
+        let (router, source) =
+            MidiRouter::live(Arc::clone(&self.dropped), Arc::clone(&self.midi_epoch));
+        self.push(Message::Midi(Box::new(source)));
         router
     }
 

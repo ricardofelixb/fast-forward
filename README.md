@@ -147,7 +147,7 @@ it back to one pass, and Alt+Right to extend it through bar 5. Press Enter on th
 piano roll. Each clip edit takes one undo step. If an edit would overlap another clip, the status line
 explains why it was refused.
 
-When the piano roll is focused, these keys edit notes:
+When the piano roll is focused, these shortcuts apply:
 
 | Keys | Action |
 | --- | --- |
@@ -156,6 +156,7 @@ When the piano roll is focused, these keys edit notes:
 | Shift+Arrows | Move selected notes |
 | Alt+Left / Right | Shorten or lengthen selected notes |
 | `,` / `.` | Lower or raise velocity by 10 |
+| V | Show / hide velocity lane |
 | Delete, Backspace | Remove selected notes |
 | Ctrl+A | Select all notes in the clip |
 | Ctrl+C | Copy selected notes |
@@ -180,6 +181,10 @@ A drag previews the edit and saves one undo step on release.
 The keyboard strip labels each C and outlines the pitch under the pointer. It doesn't audition or
 select notes. During playback, keys light for scheduled notes in the displayed clip, including
 repeats. Notes use the track's colour; quieter notes blend further into the background.
+
+The velocity lane under the roll shows a stem at each note's start. Taller stems are louder.
+Hover near a stem to read its velocity in the gutter. The lane is display only and gives way
+when the drawer is too short. Press V to hide or show it.
 
 The right edge of each track header shows left and right levels, even with the mixer closed.
 The headers, mixer strips and master meter in the transport bar all show current levels, with thin

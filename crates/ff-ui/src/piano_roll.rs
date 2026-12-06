@@ -23,6 +23,26 @@ pub(crate) struct Roll {
     active: Option<String>,
     copied: BTreeSet<String>,
     load_generation: u64,
+    velocity_hidden: bool,
+}
+
+struct Layout {
+    outer: Rect,
+    grid: Rect,
+    lane: Option<Rect>,
+}
+
+impl Layout {
+    fn new(outer: Rect, gutter: f32, row_height: f32, show_lane: bool) -> Self {
+        let mut grid = Rect::from_min_max(outer.min + egui::vec2(gutter, row_height), outer.max);
+        let lane_height = 4.0 * row_height;
+        let lane = (show_lane && grid.height() >= 2.0 * lane_height + 1.0)
+            .then(|| outer.with_min_y(outer.bottom() - lane_height));
+        if let Some(lane) = lane {
+            grid = grid.with_max_y(lane.top() - 1.0);
+        }
+        Self { outer, grid, lane }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -122,6 +142,10 @@ impl Roll {
             self.copied.clear();
             self.load_generation = load_generation;
         }
+        if matches!(key, KeyAction::ToggleVelocityLane) {
+            self.velocity_hidden = !self.velocity_hidden;
+            return Ok(None);
+        }
         let Some(editor) = self.editors.get_mut(target.track.id()) else {
             return Ok(None);
         };
@@ -160,7 +184,25 @@ impl Roll {
         } else {
             Sense::hover()
         };
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
+        let (widget, rect) = ui.allocate_space(ui.available_size());
+        let font = egui::TextStyle::Monospace.resolve(ui.style());
+        let row_height = font.size + 6.0;
+        let layout = Layout::new(
+            rect,
+            font.size * 3.4,
+            row_height,
+            target.is_some() && !self.velocity_hidden,
+        );
+        let grid = layout.grid;
+        let response = ui.interact(rect.with_max_y(grid.bottom()), widget, sense);
+        // Give the lane its own hit target so egui's click radius cannot reach the grid.
+        let lane_response = layout.lane.map(|lane| {
+            ui.interact(
+                lane.with_min_y(grid.bottom()),
+                widget.with("velocity"),
+                sense,
+            )
+        });
         let id = target.map(|target| target.track.id());
         if self.active.as_deref() != id {
             if let Some(editor) = self.active.as_ref().and_then(|id| self.editors.get_mut(id)) {
@@ -168,7 +210,11 @@ impl Roll {
             }
             self.active = id.map(str::to_owned);
         }
-        if enabled && (response.clicked() || response.drag_started()) && !*focused {
+        let focus_on = |response: &egui::Response| response.clicked() || response.drag_started();
+        if enabled
+            && !*focused
+            && (focus_on(&response) || lane_response.as_ref().is_some_and(focus_on))
+        {
             *focused = true;
             ui.ctx().request_repaint();
         }
@@ -176,14 +222,9 @@ impl Roll {
         if let Some(target) = target {
             let notes = target.notes();
             let track = target.track.id();
-            let font = egui::TextStyle::Monospace.resolve(ui.style());
-            let grid = Rect::from_min_max(
-                rect.min + egui::vec2(font.size * 3.4, font.size + 6.0),
-                rect.max,
-            );
             let editor = self.editors.entry(track.to_owned()).or_insert_with(|| {
                 let mut view = view::View::default();
-                view.row_height = font.size + 6.0;
+                view.row_height = row_height;
                 let pitch = view.center(notes, grid.height());
                 Editor {
                     view,
@@ -202,15 +243,16 @@ impl Roll {
             });
             editor.sync(target);
             editor.size = grid.size();
-            editor.view.row_height = font.size + 6.0;
+            editor.view.row_height = row_height;
             if enabled && grid.is_positive() {
-                edit = editor.pointer(&response, grid, track, notes);
+                let lane_hover = lane_response.as_ref().and_then(egui::Response::hover_pos);
+                edit = editor.pointer(&response, lane_hover, grid, track, notes);
             } else {
                 editor.drag = None;
             }
             paint::draw(
                 ui,
-                (rect, grid),
+                layout,
                 editor,
                 target.clip,
                 status,
@@ -305,7 +347,7 @@ mod tests {
                     .iter()
                     .filter(|clipped| {
                         matches!(&clipped.shape, Shape::Rect(key) if key.fill == colour
-                    && key.stroke.is_empty())
+                    && key.stroke.is_empty() && key.rect.width() > 3.0)
                     })
                     .count(),
                 keys,

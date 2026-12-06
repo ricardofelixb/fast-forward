@@ -1,0 +1,13 @@
+# Show rising velocities, including two notes at beat four.
+ff track add Lead
+ff clip add t1 0 16
+ff note add t1 C4 1 0.75 --vel 20
+ff note add t1 C#4 2.5 0.75 --vel 40
+ff note add t1 D4 4 0.75 --vel 65
+ff note add t1 D#4 4 0.75 --vel 82
+ff note add t1 E4 6 0.75 --vel 105
+ff note add t1 F4 8 0.75 --vel 127
+key Tab
+key Return
+expect has lighter_background
+expect has blue 100

@@ -3,13 +3,15 @@
 
 #[path = "support/engine.rs"]
 mod engine;
+#[path = "support/hum.rs"]
+mod hum;
 
 use std::sync::Arc;
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{AudioPool, live_changes};
-use ff_engine::live::{EngineInput, LiveEngine, TransportCommand};
+use ff_dsp::{AudioPool, HumSpan, live_changes};
+use ff_engine::live::{EngineInput, HumWorker, LiveEngine, TransportCommand};
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
@@ -82,6 +84,64 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
         process(&mut engine, &mut out);
         input.reclaim();
     }
+}
+
+#[test]
+fn callback_neither_allocates_nor_frees_with_hum_edges_saturation_and_reset() {
+    let mut doc = Document::new(Project::new("realtime hum"));
+    edit(&mut doc, "patch new", &["direct"]);
+    edit(&mut doc, "cable add", &["direct", "note.vel", "out.in"]);
+    edit(&mut doc, "track add", &["lead", "--patch", "direct"]);
+    let (mut engine, mut input) = engine::new(doc.project(), 48_000);
+    let mut worker = input.enable_hum().unwrap();
+    let clock = worker.clock();
+    let mut out = [0.0; 4096];
+    assert!(input.record());
+    process(&mut engine, &mut out);
+    let mut first_frame = 0;
+    let mut send = |worker: &mut HumWorker, samples: &[f32]| {
+        worker.push(
+            clock.stamp().expect("acknowledged"),
+            HumSpan {
+                generation: 0,
+                first_frame,
+                rate: 44_100,
+                discontinuity: false,
+                samples,
+            },
+        );
+        first_frame += samples.len() as u64;
+    };
+    let tone = hum::tone(69);
+    let silence = [0.0; 4096];
+    for _ in 0..16 {
+        send(&mut worker, &tone);
+        send(&mut worker, &silence);
+    }
+    assert_eq!(worker.dropped(), 0);
+    process(&mut engine, &mut out); // All 32 edges and their recorder slots.
+    send(&mut worker, &tone);
+    process(&mut engine, &mut out);
+    assert!(out[4095].abs() > 0.1);
+    send(&mut worker, &silence);
+    for _ in 0..16 {
+        send(&mut worker, &tone);
+        send(&mut worker, &silence);
+    }
+    assert_eq!(worker.dropped(), 1);
+    process(&mut engine, &mut out); // Overflow releases without a new block.
+    assert!(out[4095].abs() < f32::EPSILON);
+    send(&mut worker, &tone);
+    process(&mut engine, &mut out);
+    assert!(out[4095].abs() > 0.1);
+    send(&mut worker, &silence);
+    send(&mut worker, &tone);
+    input.reset(&Project::new("replacement"));
+    process(&mut engine, &mut out);
+    assert!(out[4095].abs() < f32::EPSILON);
+    drop(worker);
+    process(&mut engine, &mut out);
+    input.reclaim();
 }
 
 #[test]
