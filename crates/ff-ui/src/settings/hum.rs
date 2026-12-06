@@ -1,4 +1,5 @@
-use egui::{RichText, Ui};
+use egui::{Button, RichText, Ui};
+use ff_core::Command;
 use ff_dsp::PitchDetector;
 use ff_engine::{
     HumMode, Status,
@@ -7,7 +8,7 @@ use ff_engine::{
 
 use crate::{Palette, piano_roll::pitch_name};
 
-pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) {
+pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) -> Option<Command> {
     let hum = &status.hum;
     let mode = match hum.mode {
         HumMode::Off => "Off",
@@ -48,10 +49,18 @@ pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) {
     ));
     ui.label("Live keyboard input pauses while listening.");
 
-    if !listening && let Some(step) = enable_blocker(status, route) {
-        ui.add_enabled(false, egui::Button::new("Enable Hum to MIDI"));
+    if listening {
+        return ui
+            .button("Disable Hum to MIDI")
+            .clicked()
+            .then_some(Command::HumDisable);
+    }
+    let blocker = enable_blocker(status, route);
+    let enable = ui.add_enabled(blocker.is_none(), Button::new("Enable Hum to MIDI"));
+    if let Some(step) = blocker {
         ui.label(step);
     }
+    enable.clicked().then_some(Command::HumEnable)
 }
 
 fn enable_blocker(status: &Status, route: Option<&TrackInputStatus>) -> Option<&'static str> {

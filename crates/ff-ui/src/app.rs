@@ -360,7 +360,7 @@ impl App {
                 char_width,
                 |command| {
                     match command {
-                        Command::TrackInput { .. } => self
+                        Command::TrackInput { .. } | Command::HumEnable => self
                             .handle
                             .execute_in_generation(command.into(), generation),
                         _ => self.handle.execute(command.into()),

@@ -22,6 +22,7 @@ use track::TrackRoute;
 pub(crate) struct Settings {
     devices: Option<Vec<InputDevice>>,
     device_error: Option<String>,
+    hum_error: Option<String>,
     track: TrackRoute,
 }
 
@@ -51,7 +52,7 @@ impl Settings {
             // Input samples don't publish a session event. Terminal failures do.
             ctx.request_repaint_after(Duration::from_millis(50));
         }
-        let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
+        let (action, channel_edit, hum_toggle) = modal(ctx, palette, char_width, |ui| {
             if escape {
                 ui.disable();
             }
@@ -64,7 +65,10 @@ impl Settings {
                 })
                 .inner;
             ui.separator();
-            hum::show(ui, status, palette);
+            let hum_toggle = hum::show(ui, status, palette);
+            if let Some(error) = &self.hum_error {
+                ui.label(error);
+            }
             ui.separator();
             show_output_section(ui, status, palette, char_width);
             ui.add_space(6.0);
@@ -76,9 +80,10 @@ impl Settings {
                 "Esc close"
             };
             ui.label(RichText::new(escape).color(palette.dark_foreground));
-            (action, channel_edit)
+            (action, channel_edit, hum_toggle)
         });
         if escape {
+            self.hum_error = None;
             ctx.memory_mut(egui::Memory::stop_text_input);
             ctx.request_repaint();
             if self.devices.is_some() {
@@ -92,6 +97,9 @@ impl Settings {
             ctx.request_repaint();
         } else if let Some(command) = channel_edit {
             self.track.finish_edit(execute(command).map(|_| ()));
+            ctx.request_repaint();
+        } else if let Some(command) = hum_toggle {
+            self.hum_error = execute(command).err().map(|error| error.message);
             ctx.request_repaint();
         }
         false
