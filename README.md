@@ -63,6 +63,12 @@ Esc cancels the drag first. Drag the drawer's top edge or press Alt+Up / Alt+Dow
 Forward remembers the height, but always starts with the drawer closed.
 Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
 
+The top line shows playback and recording, four beat lamps, bar and beat, total beats, and tempo.
+Next come loop, click, and the armed track, then the project name. A `*` marks unsaved edits. Missing
+audio and limiter reduction appear beside the master meter at the right. As the window narrows, the
+project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
+for the full readouts.
+
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
 command again from its new location. Run `ff launcher remove` to remove the entry and its icon.

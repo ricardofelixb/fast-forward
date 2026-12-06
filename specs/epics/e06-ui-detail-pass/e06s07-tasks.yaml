@@ -9,9 +9,9 @@ tasks:
     description: Lay out stable state, position and tempo groups with a reserved horizontal master slot. Keep limiter and missing-audio cues, and test no wrap or overlap and drop order as width shrinks.
     verify: cargo test -p ff-ui --locked --test status_line --test shell --test mixer_view
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Add beat lamps and the truncated project name with its dirty mark. Test fixed positions and state colours, document the groups, add the status scene, and inspect the groups and readouts in both themes.
     verify: cargo test -p ff-ui --locked --test status_line && bash tools/shot.sh status
     risk: P2
-    status: failing
+    status: passing
