@@ -119,7 +119,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     };
     let original = clip_fills(&ui, false);
     let strip = original[0][0];
-    let db_y = |row: Rect, db| row.bottom() - 3.0 - (row.height() - 6.0) * (db + 60.0) / 66.0;
+    let db_y = |row: Rect, db: f32| row.bottom() - 3.0 - (row.height() - 6.0) * (db + 60.0) / 66.0;
     let set = |beat, value| execute(&handle, "automation set", &["t1", "volume", beat, value]);
     set("0", "0");
     set("32", "-60");
