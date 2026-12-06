@@ -298,6 +298,11 @@ const TRACK_KEYS: &[Binding] = &[
     ),
 ];
 
+pub(crate) enum TimelineKey {
+    Edit(TimelineShortcut),
+    Run(&'static str, &'static [&'static str]),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum TimelineShortcut {
     Move(i8),
@@ -565,8 +570,12 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
 }
 
-pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineShortcut> {
+pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
     take_shortcut(ctx, |event| {
+        // A following timeline shortcut must see the new track selection.
+        if let Some(Action::Run(name @ "track add", args)) = bound_action(event, false) {
+            return Some(TimelineKey::Run(name, args));
+        }
         let Event::Key {
             key,
             pressed: true,
@@ -586,7 +595,7 @@ pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineShortcut> {
                     shortcut,
                     TimelineShortcut::Move(_) | TimelineShortcut::Zoom(_) | TimelineShortcut::Seek
                 );
-                (key == bound && (!repeat || navigation)).then_some(*shortcut)
+                (key == bound && (!repeat || navigation)).then_some(TimelineKey::Edit(*shortcut))
             })
     })
 }
@@ -682,27 +691,29 @@ pub(crate) fn mixer_pressed(ctx: &Context) -> Option<MixerKey> {
 }
 
 pub(crate) fn pressed(ctx: &Context, include_tracks: bool) -> Option<Action> {
-    take_shortcut(ctx, |event| {
-        let (key, mut modifiers) = match event {
-            Event::Key {
-                key,
-                pressed: true,
-                repeat: false,
-                modifiers,
-                ..
-            } => (*key, *modifiers),
-            Event::Text(text) if text == ":" => (Key::Colon, Modifiers::NONE),
-            Event::Text(text) if text == "?" => (Key::Questionmark, Modifiers::NONE),
-            _ => return None,
-        };
-        // These printable symbols may be unshifted on non-US layouts.
-        if matches!(key, Key::Colon | Key::Questionmark) {
-            modifiers.shift = false;
-        }
-        bindings(include_tracks)
-            .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
-            .map(|b| b.3)
-    })
+    take_shortcut(ctx, |event| bound_action(event, include_tracks))
+}
+
+fn bound_action(event: &Event, include_tracks: bool) -> Option<Action> {
+    let (key, mut modifiers) = match event {
+        Event::Key {
+            key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } => (*key, *modifiers),
+        Event::Text(text) if text == ":" => (Key::Colon, Modifiers::NONE),
+        Event::Text(text) if text == "?" => (Key::Questionmark, Modifiers::NONE),
+        _ => return None,
+    };
+    // These printable symbols may be unshifted on non-US layouts.
+    if matches!(key, Key::Colon | Key::Questionmark) {
+        modifiers.shift = false;
+    }
+    bindings(include_tracks)
+        .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
+        .map(|b| b.3)
 }
 
 pub(crate) fn save_answer(ctx: &Context) -> bool {

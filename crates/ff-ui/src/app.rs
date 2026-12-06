@@ -737,7 +737,14 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(shortcut) = keys::timeline_pressed(ctx) {
+                while let Some(key) = keys::timeline_pressed(ctx) {
+                    let shortcut = match key {
+                        keys::TimelineKey::Edit(shortcut) => shortcut,
+                        keys::TimelineKey::Run(name, args) => {
+                            self.command(name, args);
+                            continue;
+                        }
+                    };
                     let fresh = self.handle.snapshot();
                     let armed = self.handle.status().armed;
                     let selected = self
