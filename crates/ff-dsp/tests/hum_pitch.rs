@@ -15,7 +15,7 @@ use ff_dsp::PitchDetector;
 
 const RATES: [u32; 4] = [32_000, 44_100, 48_000, 96_000];
 const TIMBRES: [&str; 3] = ["sine", "stack", "stack + noise"];
-const MIN_RMS: f64 = -48.0;
+const MIN_RMS: f64 = -60.0;
 const MIN_CLARITY: f64 = 0.75;
 const SEED: u32 = 41;
 
@@ -207,7 +207,7 @@ fn hum_pitch_limits_nonfinite_and_rms() {
         *invalid_pcm.last_mut().unwrap() = invalid;
         assert!(detector.estimate(&invalid_pcm).is_none());
     }
-    for gain in [0.0, 0.005] {
+    for gain in [0.0, 0.001] {
         let quiet: Vec<_> = pcm.iter().map(|sample| sample * gain).collect();
         assert!(detector.estimate(&quiet).is_none());
     }

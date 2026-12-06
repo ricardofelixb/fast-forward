@@ -111,18 +111,18 @@ fn hum_note_stream_rejects_room_noise_even_with_a_periodic_component() {
 fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
     let rate = 48_000;
     let frames = rate as usize / 5;
-    let mut pcm = tone(rate, frames, 57.0, -42.2);
-    pcm.extend(noise(frames, -4.8));
+    let mut pcm = tone(rate, frames, 57.0, -62.0);
     pcm.extend(vec![0.0; frames]);
     let attack = pcm.len() as u64;
     pcm.extend(tone(rate, frames, 57.0, -41.8));
     // These round to A#3 but still fall within the A3 hold band.
-    pcm.extend(tone(rate, frames, 57.60, -41.8));
-    pcm.extend(tone(rate, frames, 57.60, -47.8));
+    let held = tone(rate, 3 * frames, 57.60, -41.8);
+    pcm.extend_from_slice(&held[..frames]);
+    pcm.extend(held[frames..2 * frames].iter().map(|sample| sample * 0.174));
     let release = pcm.len() as u64;
-    pcm.extend(tone(rate, frames, 57.60, -48.2));
+    pcm.extend(held[2 * frames..].iter().map(|sample| sample * 0.039));
     let edges = replay(&pcm, rate, &[127]);
-    assert_eq!(pitches(&edges), [(57, 100), (57, 0)]);
+    assert_eq!(pitches(&edges), [(57, 100), (57, 0)], "{edges:?}");
     assert_delay(edges[0].frame, attack, rate);
     assert_release_delay(edges[1].frame, release, rate);
 }

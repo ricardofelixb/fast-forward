@@ -3,7 +3,7 @@
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
-pub(super) const MIN_RMS_DBFS: f64 = -48.0;
+pub(super) const MIN_RMS_DBFS: f64 = -60.0;
 const MAX_RATE: u32 = 96_000;
 const WINDOW_MS: u32 = 64;
 pub(super) const MAX_WINDOW_FRAMES: usize = frames_at(MAX_RATE, WINDOW_MS);
@@ -75,23 +75,32 @@ impl PitchDetector {
 
     /// Estimates pitch from exactly one full trailing window of mono samples.
     /// Returns `None` for a wrong window size, nonfinite samples, or when no
-    /// pitch meets the RMS and clarity floors of -48 dBFS and 0.75.
+    /// pitch meets the RMS and clarity floors of -60 dBFS and 0.75.
     pub fn estimate(&self, pcm: &[f32]) -> Option<PitchEstimate> {
         if pcm.len() != self.window {
             return None;
         }
+        self.analyze(pcm)?.1
+    }
+
+    pub(super) fn analyze(&self, pcm: &[f32]) -> Option<(f64, Option<PitchEstimate>)> {
         let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
-        let rms_dbfs = 20.0 * (energy / self.window as f64).sqrt().log10();
-        if !rms_dbfs.is_finite() || rms_dbfs < MIN_RMS_DBFS {
+        if !energy.is_finite() {
             return None;
         }
-        let (period, clarity) = self.period(pcm)?;
-        Some(PitchEstimate {
-            // Clamp in hertz so even rounding at the inclusive endpoints stays in range.
-            hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
-            clarity,
-            rms_dbfs,
-        })
+        // Keep digital silence finite for the noise tracker and status readout.
+        let rms_dbfs = 10.0 * (energy / pcm.len() as f64).max(1e-12).log10();
+        let pitch = if rms_dbfs >= MIN_RMS_DBFS {
+            self.period(pcm).map(|(period, clarity)| PitchEstimate {
+                // Clamp so rounding at the inclusive endpoints stays in range.
+                hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
+                clarity,
+                rms_dbfs,
+            })
+        } else {
+            None
+        };
+        Some((rms_dbfs, pitch))
     }
 
     fn period(&self, pcm: &[f32]) -> Option<(f64, f64)> {
@@ -101,6 +110,7 @@ impl PitchDetector {
         let tail = &pcm[pivot..];
         let mut cumulative = 0.0;
         let (mut left, mut center) = (0.0, 0.0);
+        let mut best = None;
         for lag in 1..=pivot {
             let difference: f64 = tail
                 .iter()
@@ -118,14 +128,20 @@ impl PitchDetector {
                 && center >= MIN_CLARITY
                 && center >= left
                 && center > right
+                && best.is_none_or(|(_, clarity)| center > clarity)
             {
                 let rise = center - left;
                 let fall = center - right;
                 let offset = 0.5 * (rise - fall) / (rise + fall);
-                return Some((candidate as f64 + offset, center));
+                best = Some((candidate as f64 + offset, center));
+            }
+            // Noise can put several small peaks in one dip. Take the best of
+            // that dip, not the first bump or a later octave multiple.
+            if best.is_some() && right < MIN_CLARITY {
+                break;
             }
             (left, center) = (center, right);
         }
-        None
+        best
     }
 }
