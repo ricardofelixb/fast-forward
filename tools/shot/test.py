@@ -1,5 +1,6 @@
 """Local regression checks. Pass the path to ff, built next to ff-shot-sandbox."""
 
+import json
 import os
 from pathlib import Path
 import pty
@@ -40,6 +41,34 @@ def check_paths(repo, env, ff):
             lines = steps.splitlines()
             failed_line = f'tools/shot/writes.scene:{1 + len(lines)}: {lines[-1]}'
             assert result.stderr.count(failed_line) == 2, result.stderr
+
+
+def check_arguments(repo, env, ff):
+    # Observe the actual track names before each window closes.
+    grim = repo / 'bin/grim'
+    grim.write_text(f'''#!/usr/bin/env bash
+{shlex.quote(str(ff))} track list --json >> tracks.jsonl || exit 1
+exec {shlex.quote(shutil.which('grim'))} "$@"
+''')
+    grim.chmod(0o700)
+    scene = repo / 'tools/shot/arguments.scene'
+    scene.write_text(r'''ff track add "Lead Synth"
+ff track add 'Single words'
+ff track add Pad\\ One
+ff track add "$(touch bad) $HOME * `pwd`"
+''')
+    shot = ['bash', 'tools/shot.sh', 'arguments']
+    result = subprocess.run(shot, cwd=repo, env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    names = ['Lead Synth', 'Single words', 'Pad One', '$(touch bad) $HOME * `pwd`']
+    tracks = (repo / 'tracks.jsonl').read_text().splitlines()
+    assert [[track['name'] for track in json.loads(line)] for line in tracks] == [names, names]
+
+    scene.write_text('ff track add "Unclosed\n')
+    result = subprocess.run(shot, cwd=repo, env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1, result.stderr
+    assert result.stderr.count('tools/shot/arguments.scene:1: ff track add "Unclosed') == 2, result.stderr
+    assert not list(repo.parent.glob('ff-shot.*'))
 
 
 def running(pid):
@@ -159,6 +188,8 @@ mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
                             'XDG_RUNTIME_DIR': str(runtime), 'TMPDIR': scratch}
         if mode == 'paths':
             check_paths(repo, env, ff)
+        elif mode == 'arguments':
+            check_arguments(repo, env, ff)
         elif mode == 'interrupt':
             check_interrupt(repo, env, cargo)
         elif mode in ('startup', 'settle'):
