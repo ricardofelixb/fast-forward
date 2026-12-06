@@ -1,0 +1,21 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - sample
+    - set
+    - pad
+    - sampler1
+    - audio/tone-stereo.flac
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+Set pad.sampler1 to audio/tone-stereo.flac.
+
+----- stderr -----

@@ -359,6 +359,11 @@ commands! {
         parameter: String => text("parameter", "Parameter as block.param"),
         value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
     } => "block set", Edit, "Set a block parameter", "ff block set pad osc2.detune 9";
+    SampleSet {
+        patch: String => PATCH,
+        block: String => text("block", "Sampler block ID"),
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file or factory sample reference"),
+    } => "sample set", Edit, "Assign an audio file to a sampler block", "ff sample set pad sampler1 choir.wav";
     CableAdd {
         patch: String => PATCH, from: String => SOURCE, to: String => TARGET,
         amount: Option<f64> => param("amount", Float { min: -f64::MAX, max: None, unit: "" }, false, None, Flag("A"), "Modulation depth; defaults to 1 for modulation ports"),
@@ -765,6 +770,7 @@ impl Command {
             | Self::BlockAdd { .. }
             | Self::BlockRemove { .. }
             | Self::BlockSet { .. }
+            | Self::SampleSet { .. }
             | Self::CableAdd { .. }
             | Self::CableRemove { .. }
             | Self::Blocks

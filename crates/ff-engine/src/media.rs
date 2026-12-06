@@ -22,7 +22,7 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{AudioClip, CommandError, Project};
+use ff_core::{CommandError, Project, TrackKind, factory_patches};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -66,19 +66,41 @@ pub fn peaks(pcm: &Pcm) -> Peaks {
     }
 }
 
-fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip)> {
-    project.tracks().iter().flat_map(|track| {
+// The optional patch name distinguishes sampler uses from audio clip IDs.
+fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&str>, &str)> {
+    let clips = project.tracks().iter().flat_map(|track| {
         track
             .clips()
             .iter()
-            .filter_map(|clip| Some((clip.id(), clip.audio()?)))
-    })
+            .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
+    });
+    let factory = factory_patches().iter().filter(|patch| {
+        project
+            .tracks()
+            .iter()
+            .any(|track| track.kind() == TrackKind::Notes && track.patch() == patch.name())
+    });
+    let samplers = project
+        .patches()
+        .iter()
+        .map(Arc::as_ref)
+        .chain(factory)
+        .flat_map(|patch| {
+            patch.blocks().iter().filter_map(move |block| {
+                let file = block
+                    .sample()
+                    .filter(|file| !file.starts_with("factory:"))?;
+                Some((file, Some(patch.name()), block.id()))
+            })
+        });
+    clips.chain(samplers)
 }
 
-pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<&str>> {
+pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<String>> {
     let mut files = BTreeMap::<_, BTreeSet<_>>::new();
-    for (id, audio) in audio_references(project) {
-        files.entry(audio.file()).or_default().insert(id);
+    for (file, patch, id) in audio_references(project) {
+        let usage = patch.map_or_else(|| id.to_owned(), |patch| format!("{patch}.{id}"));
+        files.entry(file).or_default().insert(usage);
     }
     files
 }
@@ -86,7 +108,7 @@ pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<&str>> {
 pub(crate) fn missing_audio(
     project: &Project,
     mut available: impl FnMut(&str) -> bool,
-) -> BTreeMap<&str, BTreeSet<&str>> {
+) -> BTreeMap<&str, BTreeSet<String>> {
     let mut files = references(project);
     files.retain(|file, _| !available(file));
     files
@@ -135,9 +157,7 @@ impl AudioCache {
         let Some(folder) = &self.folder else {
             return pool;
         };
-        let files: BTreeSet<_> = audio_references(project)
-            .map(|(_, audio)| audio.file())
-            .collect();
+        let files: BTreeSet<_> = audio_references(project).map(|(file, _, _)| file).collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
             let path = folder.join(file);

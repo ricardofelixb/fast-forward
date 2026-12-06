@@ -37,7 +37,7 @@ impl Sampler {
         let Some(pcm) = self.index.and_then(|i| samples.get(i)) else {
             return 0.0;
         };
-        let mono = |[l, r]: [f32; 2]| (f64::from(l) + f64::from(r)) * 0.5;
+        let mono = |[l, r]: [f32; 2]| f64::midpoint(f64::from(l), f64::from(r));
         let Some(current) = pcm.frames.get(index).copied().map(mono) else {
             return 0.0;
         };

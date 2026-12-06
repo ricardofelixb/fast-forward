@@ -158,6 +158,18 @@ fn each_registry_example_runs_against_a_fixture() {
                     }
                 }
             }
+            "sample set" => {
+                edit(dir, &["patch", "new", "pad"]);
+                edit(dir, &["block", "add", "pad", "sampler"]);
+                fs::copy(
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../ff-engine/tests/fixtures/tone-mono.wav"
+                    ),
+                    dir.join("choir.wav"),
+                )
+                .unwrap();
+            }
             "send remove" => {
                 edit(dir, &["send", "set", "t1", "r1", "-12"]);
             }

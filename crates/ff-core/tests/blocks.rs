@@ -95,7 +95,7 @@ fn defaults_and_names_are_valid() {
                     assert!((min..=max).contains(&default));
                 }
                 BlockParamType::Choice { default, values } => assert!(values.contains(&default)),
-                BlockParamType::Sample { default } => assert!(default.is_empty()),
+                BlockParamType::Sample { default } => assert_eq!(default, ""),
                 BlockParamType::Modulation => assert!(param.modulation.is_some()),
             }
         }

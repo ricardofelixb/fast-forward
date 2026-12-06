@@ -114,7 +114,7 @@ fn callback_neither_allocates_nor_frees_when_replacing_sampler_pcm() {
 
     // Change the bytes but not the sampler's reference, forcing a pool-only rebuild.
     std::fs::copy(
-        fixture("tone-stereo.flac"),
+        fixture("tone-stereo.ogg"),
         path.with_file_name("sample.wav"),
     )
     .unwrap();
@@ -127,7 +127,11 @@ fn callback_neither_allocates_nor_frees_when_replacing_sampler_pcm() {
     midi.handle(&[0x90, 60, 100]);
     process(&mut engine, &mut out);
     assert!(out.iter().any(|sample| sample.abs() > 0.01));
-    assert_ne!(out, first);
+    assert!(
+        out.iter()
+            .zip(first)
+            .any(|(after, before)| (*after - before).abs() > 0.001)
+    );
 }
 
 #[test]

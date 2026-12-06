@@ -209,7 +209,7 @@ impl Patch {
         }
     }
 
-    fn block_index(&self, id: &str) -> Result<usize, CommandError> {
+    pub(crate) fn block_index(&self, id: &str) -> Result<usize, CommandError> {
         self.blocks
             .iter()
             .position(|block| block.id == id)

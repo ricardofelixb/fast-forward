@@ -147,16 +147,40 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
     assert!(live.iter().any(|frame| frame[0].abs() > 0.01));
     assert_same_audio(&live[LOOKAHEAD..], &original.frames[..BEAT]);
 
-    set_sample(&mut doc, "tone-mono.wav");
+    // The lossless fixtures contain the same waveform; Vorbis changes the samples.
+    set_sample(&mut doc, "tone-stereo.ogg");
     input.update(doc.project());
     let updated = offline(&doc, &path, "48000");
-    assert_ne!(original.frames[2 * BEAT..], updated.frames[2 * BEAT..]);
+    assert!(
+        original.frames[2 * BEAT..]
+            .iter()
+            .zip(&updated.frames[2 * BEAT..])
+            .any(|(before, after)| (before[0] - after[0]).abs() > 0.001)
+    );
     let live = play(&mut engine, 2 * BEAT);
     assert_same_audio(&live[BEAT..], &updated.frames[2 * BEAT..3 * BEAT]);
 
-    fs::remove_file(dir.path().join("audio/tone-mono.wav")).unwrap();
-    let status = query::execute(doc.project(), Some(&path), 0, &Command::Status).unwrap();
-    assert_eq!(status["missing_audio"], json!(["audio/tone-mono.wav"]));
+    doc.project().save(&path).unwrap();
+    let session = Session::start_with_options(
+        Some(path.clone()),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        session.execute(Command::Status.into()).result.unwrap()["missing_audio"],
+        json!([])
+    );
+    fs::remove_file(dir.path().join("audio/tone-stereo.ogg")).unwrap();
+    session
+        .execute(command("track volume", &["t1", "-3"]).into())
+        .result
+        .unwrap();
+    let status = session.execute(Command::Status.into()).result.unwrap();
+    assert_eq!(status["missing_audio"], json!(["audio/tone-stereo.ogg"]));
     let out = dir.path().join("missing.wav");
     let error = query::execute(
         doc.project(),
@@ -169,7 +193,7 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
     assert_eq!(error.code(), "missing_audio");
     assert_eq!(
         error.message(),
-        "missing audio: audio/tone-mono.wav (pad.sampler1)."
+        "missing audio: audio/tone-stereo.ogg (pad.sampler1)."
     );
 }
 

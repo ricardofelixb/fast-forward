@@ -115,6 +115,39 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
 }
 
 #[test]
+fn sample_set_rejects_invalid_targets_and_keeps_factory_references_intact() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    for args in [
+        ["patch", "new", "pad", "--from", "init"],
+        ["block", "add", "pad", "sampler", "--id=s"],
+    ] {
+        let mut command = ff(path, &["-p", "song.ffp"]);
+        command.args(args);
+        ok(command);
+    }
+    for (patch, block, file, code) in [
+        ("init", "sampler1", "not-there.wav", "factory_patch"),
+        ("pad", "osc1", "not-there.wav", "invalid_command"),
+        ("pad", "s", "factory:nope", "unknown_sample"),
+    ] {
+        let reply = ff(
+            path,
+            &[
+                "-p", "song.ffp", "sample", "set", patch, block, file, "--json",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert_eq!(reply.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&reply.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code);
+    }
+    assert!(!path.join("audio").exists());
+}
+
+#[test]
 fn info_reads_relative_paths_without_a_project() {
     let dir = tempdir().unwrap();
     let recordings = dir.path().join("recordings");

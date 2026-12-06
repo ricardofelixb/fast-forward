@@ -434,13 +434,14 @@ impl EngineInput {
             .map_or(1.0, |track| 10.0_f32.powf(track.volume_db() as f32 / 20.0));
         let seconds = length.beats() * (60.0 / self.project.tempo());
         let frames = (seconds * f64::from(self.rate)).round() as usize;
-        self.audition_waiting = Some(Audition::new(
+        self.audition_waiting = Some(Audition::with_audio(
             patch,
             self.rate,
             pitch.midi(),
             velocity,
             frames,
             gain,
+            &self.pool,
         ));
         self.reclaim();
         Ok(())

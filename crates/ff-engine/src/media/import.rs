@@ -10,7 +10,7 @@ use ff_core::{Command, CommandError, Document, Outcome, Project, Ticks};
 
 use super::{Source, read};
 
-/// Applies a batch, preparing imports against the project at their line in the batch.
+/// Applies a batch, preparing audio edits against the project at their line in the batch.
 ///
 /// # Errors
 /// Returns the first failed line. Earlier copies may remain in the project folder.
@@ -24,7 +24,7 @@ pub fn execute_batch(
     })
 }
 
-/// Validates an import and stores its source. Other commands are unchanged.
+/// Validates an audio import or sample assignment and stores its source. Other commands are unchanged.
 ///
 /// # Errors
 /// Returns an error if the project is unsaved, the clip cannot be placed, or the audio cannot be read or stored.
@@ -33,6 +33,16 @@ pub fn prepare_for_project(
     project_dir: Option<&Path>,
     project: &Project,
 ) -> Result<(), CommandError> {
+    if let Command::SampleSet { patch, block, file } = command {
+        project.check_sampler(patch, block)?;
+        if !file.starts_with("factory:") {
+            let dir = audio_folder(project_dir)?;
+            let path = Path::new(file);
+            let (source, _) = probe_source(path)?;
+            *file = store(path, dir, &source)?;
+        }
+        return Ok(());
+    }
     let Command::AudioImport {
         file,
         track,
@@ -44,13 +54,7 @@ pub fn prepare_for_project(
     else {
         return Ok(());
     };
-    let dir = project_dir.ok_or_else(|| {
-        CommandError::new(
-            "project_unsaved",
-            "the project has no file yet, so its audio has no folder.",
-            "Save it first: ff save song.ffp",
-        )
-    })?;
+    let dir = audio_folder(project_dir)?;
     if let Some(track) = track.as_deref() {
         project.audio_track(track)?;
     }
@@ -70,20 +74,35 @@ pub fn prepare_for_project(
     Ok(())
 }
 
-fn probe_import(
-    path: &Path,
-    length: Option<Ticks>,
-    tempo: f64,
-) -> Result<(Source, Ticks, f64), CommandError> {
+fn audio_folder(dir: Option<&Path>) -> Result<&Path, CommandError> {
+    dir.ok_or_else(|| {
+        CommandError::new(
+            "project_unsaved",
+            "the project has no file yet, so its audio has no folder.",
+            "Save it first: ff save song.ffp",
+        )
+    })
+}
+
+fn probe_source(path: &Path) -> Result<(Source, f64), CommandError> {
     // Verify the samples, not just the header, without retaining the decoded PCM.
     let info = read(path, true, None)?;
     let source = Source(info.file);
     if info.frames == 0 {
         return Err(source.unreadable("the file has no audio frames").into());
     }
+    Ok((source, info.seconds))
+}
+
+fn probe_import(
+    path: &Path,
+    length: Option<Ticks>,
+    tempo: f64,
+) -> Result<(Source, Ticks, f64), CommandError> {
+    let (source, seconds) = probe_source(path)?;
     let duration = match length {
         Some(length) => length,
-        None => Ticks::ceil_beats(info.seconds * tempo / 60.0).map_err(|error| {
+        None => Ticks::ceil_beats(seconds * tempo / 60.0).map_err(|error| {
             CommandError::new(
                 "invalid_length",
                 error.to_string(),
@@ -91,7 +110,7 @@ fn probe_import(
             )
         })?,
     };
-    Ok((source, duration, info.seconds))
+    Ok((source, duration, seconds))
 }
 
 fn store(path: &Path, dir: &Path, source: &Source) -> Result<String, CommandError> {
