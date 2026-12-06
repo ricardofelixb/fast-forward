@@ -26,7 +26,7 @@ Isolated peaks across all 32 pads range from −21.9 to −13.2 dBFS. All pads f
 
 ## Listening pass
 
-Human playback is pending. The measurements give two useful A/B checks: Studio and Chip have similarly bright snares, so compare the short square kick against the lower sine kick and the length of the hats. Boom and Velvet both have darker snares; compare the sub that lingers in Boom against Velvet's slower snare and hat attacks.
+The by-ear follow-up for Studio, Boom, Chip and Velvet was waived and was not performed. The measurements give two useful A/B checks for optional playback: Studio and Chip have similarly bright snares, so compare the short square kick against the lower sine kick and the length of the hats. Boom and Velvet both have darker snares; compare the sub that lingers in Boom against Velvet's slower snare and hat attacks.
 
 - For the live check, start `ff serve --no-midi` with audio enabled. Run `ff kit audition factory:rack-studio`, then repeat for `rack-boom`, `rack-chip` and `rack-velvet`. Add `--pad 36`, `--pad 38` or `--pad 42` for the signature hits, and use 37, 39, 45, 46 and 50 to check the shared accents. The two tom notes should differ in pitch.
 - For level-matched A/B, use the same two-second groove in all four renders and apply only a constant gain of `−24 − lufs` dB to each (no compression or limiter). Match isolated notes at −12 dBFS peak. Listen at a fixed playback volume, preferably on headphones or speakers that reproduce Boom's low end.

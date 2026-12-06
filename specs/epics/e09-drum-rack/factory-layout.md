@@ -12,3 +12,5 @@ For every factory pad, render a short isolated hit at velocity 100 at its mapped
 - `rack-punch`, `rack-dust`, `rack-metal`, `rack-glass` ([sound notes](e09s07-kit-notes.md))
 
 The eight maps contain 64 pads and reference 28 graphs: three signature hits per kit and the same four Studio accents (rim, clap, tom and open hat). The low and high toms play the shared graph at MIDI pitches 43 and 50, respectively.
+
+The by-ear check was waived for these eight kits and was not performed. The automated acceptance checks were not waived.

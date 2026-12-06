@@ -14,4 +14,4 @@ tasks:
   description: Test all eight renders and sampled replacement round trip through CLI; listen to the shared beat and document the contrast and provenance.
   verify: cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
   risk: P1
-  status: failing
+  status: passing

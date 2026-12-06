@@ -28,6 +28,8 @@ For each pair, take the largest of six decay and centroid ratios (larger divided
 
 ## Listening pass
 
-Playback review is pending. Use the exact shared two-second loop: 120 BPM, kick on beats 0 and 2, snare on 1 and 3 (both velocity 100), closed hat every half beat at velocity 80; all hits held for 0.24 beats. The CLI regression renders this same loop for all eight maps with the limiter off and verifies byte-identical rerenders and repeatable measurements. For the A/B, apply only `−24 − lufs` dB of gain to each rendered loop and keep playback volume fixed. Start with Studio/Punch, Velvet/Dust and Metal/Glass, then compare all eight.
+The by-ear gate was waived for all eight kits, including the first-four follow-up. Listening was not performed; the contrast above is measured. All automated checks are unchanged.
+
+For optional playback, use the exact shared two-second loop: 120 BPM, kick on beats 0 and 2, snare on 1 and 3 (both velocity 100), closed hat every half beat at velocity 80; all hits held for 0.24 beats. The CLI regression renders this same loop for all eight maps with the limiter off and verifies byte-identical rerenders and repeatable measurements. For the A/B, apply only `−24 − lufs` dB of gain to each rendered loop and keep playback volume fixed. Start with Studio/Punch, Velvet/Dust and Metal/Glass, then compare all eight.
 
 The CLI round trip copies Dust into a project kit and replaces its snare with a project patch that plays the existing test WAV. Each pad has its own render slot with a silent guard. Only the snare changes; the notes are unchanged, and undo restores both the original kit map and audio.
