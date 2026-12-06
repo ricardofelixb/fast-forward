@@ -22,6 +22,8 @@ struct Script {
     default: usize,
     failure: Option<InputFailure>,
     inventory_fails: bool,
+    duplicate_id: bool,
+    no_first_frame: bool,
     samples: Vec<InputSamples>,
     errors: Vec<InputErrors>,
 }
@@ -52,13 +54,20 @@ impl InputBackend for Backend {
         if script.inventory_fails {
             return Err(InputFailure::Inventory);
         }
-        Ok([SECOND, FIRST]
+        let mut devices: Vec<_> = [SECOND, FIRST]
             .into_iter()
             .map(|id| InputDevice {
                 id: id.into(),
                 name: "Microphone".into(),
             })
-            .collect())
+            .collect();
+        if script.duplicate_id {
+            devices.push(InputDevice {
+                id: SECOND.into(),
+                name: "Another microphone".into(),
+            });
+        }
+        Ok(devices)
     }
 
     fn open(&mut self, id: &str) -> Result<OpenedInput, InputFailure> {
@@ -89,10 +98,20 @@ impl InputBackend for Backend {
         {
             return Err(failure);
         }
-        OpenedInput::start(config, |samples, errors| {
+        OpenedInput::start(config, |mut samples, errors| {
             script.calls.push(format!("play {id}"));
             if let Some(failure) = failure {
                 return Err(failure);
+            }
+            if script.no_first_frame {
+                samples.f32(&[]);
+                samples.f32(&[0.0]);
+            } else {
+                match config.format {
+                    InputFormat::F32 => samples.f32(&[0.0; 2]),
+                    InputFormat::I16 => samples.i16(&[0; 2]),
+                    InputFormat::U16 => samples.u16(&[32768; 2]),
+                }
             }
             script.samples.push(samples);
             script.errors.push(errors);
@@ -297,6 +316,48 @@ fn reports_failures_without_fallback_and_ignores_old_callbacks() {
 }
 
 #[test]
+fn list_omits_all_devices_that_share_an_id() {
+    let backend = Backend::default();
+    backend.script().duplicate_id = true;
+    let session = Session::start_with_input(None, false, backend.clone()).unwrap();
+    assert_eq!(
+        session.execute(Command::InputList.into()).result.unwrap(),
+        json!([{"id": FIRST, "name": "Microphone"}])
+    );
+    assert_eq!(backend.script().calls, ["list"]);
+}
+
+#[test]
+fn play_without_a_complete_frame_times_out_and_drops_the_stream() {
+    let backend = Backend::default();
+    backend.script().no_first_frame = true;
+    let session = Session::start_with_input(None, false, backend.clone()).unwrap();
+    assert_eq!(
+        select(&session, SECOND).result.unwrap_err().code,
+        "input_start_timeout"
+    );
+    let input = session.status().input;
+    assert_eq!(input.state, InputState::Error);
+    assert_eq!(input.selected.as_deref(), Some(SECOND));
+    assert!(input.config.is_none());
+    assert!(input.peaks_dbfs.is_empty());
+    assert_eq!(
+        backend.script().calls,
+        ["open fake:b (default 0)", "play fake:b", "drop fake:b"]
+    );
+    {
+        let mut script = backend.script();
+        script.samples[0].f32(&[1.0, 1.0]);
+        script.no_first_frame = false;
+    }
+    assert_eq!(session.status().input, input);
+    select(&session, SECOND).result.unwrap();
+    let input = session.status().input;
+    assert_eq!(input.state, InputState::Active);
+    assert_eq!(input.peaks_dbfs, [None, None]);
+}
+
+#[test]
 fn no_audio_never_calls_the_input_backend() {
     let backend = Backend::default();
     let session = Session::start_with_input(None, true, backend.clone()).unwrap();
@@ -305,6 +366,10 @@ fn no_audio_never_calls_the_input_backend() {
         select(&session, SECOND).result.unwrap_err().code,
         "input_disabled"
     );
+    let input = session.status().input;
+    assert_eq!(input.selected.as_deref(), Some(SECOND));
+    assert_eq!(input.state, InputState::Error);
+    assert_eq!(input.reason, Some(InputFailure::Disabled));
     assert_eq!(
         session
             .execute(Command::InputList.into())
@@ -316,5 +381,6 @@ fn no_audio_never_calls_the_input_backend() {
     session.execute(Command::InputOff.into()).result.unwrap();
     assert_eq!(session.status().input.state, InputState::Off);
     assert_eq!(session.status().input.reason, Some(InputFailure::Disabled));
+    assert_eq!(session.status().input.selected, None);
     assert_eq!(backend.script().calls, Vec::<String>::new());
 }

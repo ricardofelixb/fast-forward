@@ -141,11 +141,16 @@ fn input_is_live_only_and_no_audio_cannot_select() {
         serde_json::from_slice(&success(root, &["input", "status", "--json"])).unwrap();
     assert_eq!(
         status,
-        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[]})
+        json!({"selected":MIC,"state":"error","reason":"disabled","config":null,"peaks_dbfs":[]})
     );
     assert_eq!(
         success(root, &["input", "status"]),
-        b"Input: off. Audio input is disabled.\n"
+        b"Input: error, test:mic:b. Audio input is disabled.\n"
+    );
+    let off: Value = serde_json::from_slice(&success(root, &["input", "off", "--json"])).unwrap();
+    assert_eq!(
+        off,
+        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[]})
     );
     for args in [&["list"][..], &["select", MIC], &["off"], &["status"]] {
         let command = [&["-p", "absent.ffp", "input"][..], args, &["--json"]].concat();
