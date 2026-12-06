@@ -1,0 +1,17 @@
+story_id: e09s06
+title: Four contrasting playable kits
+spec: e09s06-first-four-kits.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Author four named maps and their reachable embedded graphs. Add definition, shadowing and isolated hit checks to factory_kit.
+  verify: cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  risk: P1
+  status: failing
+- id: 2
+  description: Verify preview contrasts and installed-binary renders in effects_and_kit; document design provenance and listening comparison for these four.
+  verify: cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  risk: P1
+  status: failing

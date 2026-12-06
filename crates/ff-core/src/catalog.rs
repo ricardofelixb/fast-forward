@@ -1,6 +1,12 @@
-use std::sync::LazyLock;
+use std::{borrow::Cow, sync::LazyLock};
 
-use crate::{Patch, Pitch, Project, Ticks};
+use crate::{
+    CommandError, Kit, Patch, Pitch, Project, Ticks,
+    model::factory_kits,
+    patch::{check_name, choices, invalid},
+};
+
+const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,7 +41,7 @@ pub struct CatalogId<'a> {
 pub enum CatalogKind {
     /// A pitched or percussive patch graph.
     Patch,
-    /// Reserved for playable kits.
+    /// A kit mapping receive notes to patch graphs.
     Kit,
 }
 
@@ -77,6 +83,8 @@ impl PreviewPolicy {
 pub enum CatalogPayload<'a> {
     /// A validated patch graph.
     Patch(&'a Patch),
+    /// A validated pad map.
+    Kit(&'a Kit),
 }
 
 /// A borrowed sound and its browsing metadata.
@@ -99,22 +107,20 @@ impl<'a> CatalogEntry<'a> {
     pub fn kind(self) -> CatalogKind {
         match self.payload {
             CatalogPayload::Patch(_) => CatalogKind::Patch,
+            CatalogPayload::Kit(_) => CatalogKind::Kit,
         }
     }
 
     /// Returns the graph if the entry is a patch.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "no kit payloads are published yet"
-    )]
     pub fn patch(self) -> Option<&'a Patch> {
         match self.payload {
             CatalogPayload::Patch(patch) => Some(patch),
+            CatalogPayload::Kit(_) => None,
         }
     }
 }
 
-const INIT: CatalogId<'static> = CatalogId {
+pub(crate) const INIT: CatalogId<'static> = CatalogId {
     origin: CatalogOrigin::Factory,
     name: "init",
 };
@@ -199,7 +205,7 @@ pub fn factory_patches() -> &'static [Patch] {
     &PATCHES
 }
 
-fn factory_entries<'a>() -> impl DoubleEndedIterator<Item = CatalogEntry<'a>> {
+fn factory_entries(kits: &[Kit]) -> impl DoubleEndedIterator<Item = CatalogEntry<'_>> {
     FACTORY
         .iter()
         .zip(factory_patches())
@@ -210,6 +216,23 @@ fn factory_entries<'a>() -> impl DoubleEndedIterator<Item = CatalogEntry<'a>> {
             preview: entry.preview,
             payload: CatalogPayload::Patch(graph),
         })
+        .chain(
+            kits.iter()
+                .map(|kit| kit_entry(CatalogOrigin::Factory, kit)),
+        )
+}
+
+fn kit_entry(origin: CatalogOrigin, kit: &Kit) -> CatalogEntry<'_> {
+    CatalogEntry {
+        id: CatalogId {
+            origin,
+            name: kit.name(),
+        },
+        category: (origin == CatalogOrigin::Factory).then_some("kit"),
+        tags: &[],
+        preview: PreviewPolicy::Melodic,
+        payload: CatalogPayload::Kit(kit),
+    }
 }
 
 fn find_entry<'a>(
@@ -230,45 +253,115 @@ fn init_from(entries: impl Iterator<Item = CatalogEntry<'static>>) -> &'static P
 /// # Panics
 /// Panics if the compiled-in catalog is missing the default patch.
 pub fn init_patch() -> &'static Patch {
-    init_from(factory_entries())
+    init_from(factory_entries(factory_kits()))
 }
 
-pub(crate) fn factory_patch(name: &str) -> Option<&'static Patch> {
+// Factory pads use the same parser and exact-origin lookup, including while
+// the embedded catalog is being initialized from a not-yet-published kit slice.
+pub(crate) fn resolve_factory<'a>(kits: &'a [Kit], reference: &str) -> Option<CatalogEntry<'a>> {
+    let (_, name) = parse_reference(reference)?;
     find_entry(
-        factory_entries(),
+        factory_entries(kits),
         CatalogId {
             origin: CatalogOrigin::Factory,
             name,
         },
-    )?
-    .patch()
+    )
+}
+
+fn parse_reference(reference: &str) -> Option<(bool, &str)> {
+    let qualified = reference.strip_prefix(FACTORY_PREFIX);
+    let name = qualified.unwrap_or(reference);
+    check_name("sound name", name).ok()?;
+    Some((qualified.is_some(), name))
 }
 
 impl Project {
     fn project_entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
-        self.patches().iter().map(|patch| CatalogEntry {
-            id: CatalogId {
-                origin: CatalogOrigin::Project,
-                name: patch.name(),
-            },
-            category: None,
-            tags: &[],
-            preview: PreviewPolicy::Melodic,
-            payload: CatalogPayload::Patch(patch.as_ref()),
-        })
+        self.patches()
+            .iter()
+            .map(|patch| CatalogEntry {
+                id: CatalogId {
+                    origin: CatalogOrigin::Project,
+                    name: patch.name(),
+                },
+                category: None,
+                tags: &[],
+                preview: PreviewPolicy::Melodic,
+                payload: CatalogPayload::Patch(patch.as_ref()),
+            })
+            .chain(
+                self.kits()
+                    .iter()
+                    .map(|kit| kit_entry(CatalogOrigin::Project, kit)),
+            )
     }
 
-    /// Browses factory sounds first, then project sounds in creation order.
+    /// Browses factory sounds first, then project patches and kits in creation order per kind.
     pub fn catalog(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
-        factory_entries().chain(self.project_entries())
+        factory_entries(factory_kits()).chain(self.project_entries())
     }
 
     /// Looks up a sound by its exact origin and name.
     pub fn catalog_entry(&self, id: CatalogId<'_>) -> Option<CatalogEntry<'_>> {
         match id.origin {
-            CatalogOrigin::Factory => find_entry(factory_entries(), id),
+            CatalogOrigin::Factory => find_entry(factory_entries(factory_kits()), id),
             CatalogOrigin::Project => find_entry(self.project_entries(), id),
         }
+    }
+
+    /// Resolves a bare name project-first, or `factory:<name>` in the factory only.
+    ///
+    /// # Errors
+    /// Returns an error if the reference is invalid or no sound matches it.
+    pub fn resolve_sound(&self, reference: &str) -> Result<CatalogEntry<'_>, CommandError> {
+        self.find_sound(reference)
+            .ok_or_else(|| self.unknown_sound(reference, "sound"))
+    }
+
+    pub(crate) fn find_sound(&self, reference: &str) -> Option<CatalogEntry<'_>> {
+        let (factory_only, name) = parse_reference(reference)?;
+        if !factory_only
+            && let Some(entry) = self.catalog_entry(CatalogId {
+                origin: CatalogOrigin::Project,
+                name,
+            })
+        {
+            return Some(entry);
+        }
+        self.catalog_entry(CatalogId {
+            origin: CatalogOrigin::Factory,
+            name,
+        })
+    }
+
+    /// Returns the shortest reference that selects this catalog identity in the project.
+    pub fn sound_reference<'a>(&self, id: CatalogId<'a>) -> Cow<'a, str> {
+        if id.origin == CatalogOrigin::Factory
+            && self
+                .catalog_entry(CatalogId {
+                    origin: CatalogOrigin::Project,
+                    name: id.name,
+                })
+                .is_some()
+        {
+            format!("{FACTORY_PREFIX}{}", id.name).into()
+        } else {
+            id.name.into()
+        }
+    }
+
+    pub(crate) fn unknown_sound(&self, reference: &str, kind: &str) -> CommandError {
+        let names: Vec<_> = self
+            .catalog()
+            .filter(|entry| kind != "patch" || entry.kind() == CatalogKind::Patch)
+            .map(|entry| self.sound_reference(entry.id))
+            .collect();
+        invalid(format!(
+            "unknown {kind} {reference:?}. {}: {}",
+            if kind == "patch" { "Patches" } else { "Sounds" },
+            choices(names.iter().map(AsRef::as_ref))
+        ))
     }
 }
 
@@ -280,7 +373,7 @@ mod tests {
 
     #[test]
     fn init_resolution_does_not_depend_on_table_order() {
-        let mut shuffled = factory_entries().rev().peekable();
+        let mut shuffled = factory_entries(&[]).rev().peekable();
         assert_ne!(shuffled.peek().unwrap().id, INIT);
         assert!(ptr::eq(init_from(shuffled), init_patch()));
     }

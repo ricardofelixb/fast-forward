@@ -1,0 +1,17 @@
+story_id: e09s07
+title: Four more rhythms from the same MIDI beat
+spec: e09s07-second-four-kits.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Author the remaining four families with referenced-only graphs; exercise named set, deduplication, all roles and all pairwise feature comparisons.
+  verify: cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  risk: P1
+  status: failing
+- id: 2
+  description: Test all eight renders and sampled replacement round trip through CLI; listen to the shared beat and document the contrast and provenance.
+  verify: cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  risk: P1
+  status: failing

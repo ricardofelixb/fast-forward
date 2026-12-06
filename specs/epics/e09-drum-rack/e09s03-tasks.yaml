@@ -1,0 +1,17 @@
+story_id: e09s03
+title: Render the mapped beat, including project samples
+spec: e09s03-render-map.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+- id: 1
+  description: Build prepared instruments and dispatch offline events with separate input identity, per-pad release/steal and tails. Add mapped render and measure tests.
+  verify: cargo nextest run --locked -p ff-dsp -E 'binary(render) | binary(measure) | binary(sampler)'
+  risk: P0
+  status: failing
+- id: 2
+  description: Walk resolved kit media for cache, missing-file checks and bundle. Exercise pad-only files, identical Save As render and scoped CLI measurement.
+  verify: cargo nextest run --locked -p ff-engine -E 'binary(media) | binary(audio_playback)' && cargo nextest run --locked -p ff-cli -E 'binary(audio) | binary(measure)'
+  risk: P0
+  status: failing

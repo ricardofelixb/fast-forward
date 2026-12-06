@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 use super::{
     Clip, Note, Project, TrackKind,
     clip::{INVALID_CLIP, valid_audio_path},
+    sounds::check_unique_names,
 };
 use crate::{
-    Ticks, factory_patches,
+    CatalogKind, CatalogOrigin, Ticks,
     registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
@@ -150,25 +151,10 @@ impl Project {
         {
             return Err(FileError::Data("next ID counters must be positive"));
         }
-        let mut patches: BTreeSet<_> = factory_patches().iter().map(crate::Patch::name).collect();
-        for patch in &self.patches {
-            if !patches.insert(patch.name()) {
-                return Err(FileError::Patch(format!(
-                    "duplicate or reserved patch name {:?}",
-                    patch.name()
-                )));
-            }
-        }
+        self.validate_sounds()?;
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for track in &mut self.tracks {
-            if !patches.contains(track.patch()) {
-                return Err(FileError::Patch(format!(
-                    "{} references missing patch {:?}",
-                    track.id(),
-                    track.patch()
-                )));
-            }
             let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
             if !VOLUME.contains(&track.volume_db) {
@@ -202,6 +188,43 @@ impl Project {
             }
         }
         self.normalize_returns()
+    }
+
+    fn validate_sounds(&self) -> Result<(), FileError> {
+        let names = self
+            .patches
+            .iter()
+            .map(|p| p.name())
+            .chain(self.kits.iter().map(|k| k.name()));
+        check_unique_names(names).map_err(|err| FileError::Patch(err.to_string()))?;
+        for track in &self.tracks {
+            let Some(item) = self.find_sound(track.patch()) else {
+                return Err(FileError::Patch(format!(
+                    "{} references missing patch {:?}",
+                    track.id(),
+                    track.patch()
+                )));
+            };
+            if track.kind() == TrackKind::Audio && item.kind() == CatalogKind::Kit {
+                return Err(FileError::Patch(format!(
+                    "audio track {} cannot use kit {:?}",
+                    track.id(),
+                    track.patch()
+                )));
+            }
+        }
+        for kit in &self.kits {
+            for pad in kit.pads() {
+                self.pad_patch(CatalogOrigin::Project, pad).map_err(|err| {
+                    FileError::Patch(format!(
+                        "kit {:?}, pad {}: {err}",
+                        kit.name(),
+                        pad.note.midi()
+                    ))
+                })?;
+            }
+        }
+        Ok(())
     }
 }
 

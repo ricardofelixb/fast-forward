@@ -8,8 +8,10 @@ mod automation;
 mod clip;
 mod document;
 mod file;
+mod kits;
 mod patches;
 mod returns;
+mod sounds;
 mod timing;
 mod walk;
 pub use automation::{Lane, Point};
@@ -17,6 +19,8 @@ pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
+pub(crate) use kits::factory_kits;
+pub use kits::{Kit, Pad};
 pub use returns::{Return, Send};
 pub use walk::{Cursor, Sounding};
 
@@ -32,6 +36,8 @@ pub struct Project {
     returns: Vec<Arc<Return>>,
     #[serde(default)]
     patches: Vec<Arc<Patch>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kits: Vec<Arc<Kit>>,
     next_id: NextId,
 }
 
@@ -53,6 +59,7 @@ impl Project {
             tracks: Vec::new(),
             returns: Vec::new(),
             patches: Vec::new(),
+            kits: Vec::new(),
             next_id: NextId {
                 track: 1,
                 note: 1,
@@ -156,7 +163,7 @@ impl LoopRegion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
-    /// A track that plays stored notes through a patch.
+    /// A track that plays stored notes through a patch or kit.
     Notes,
     /// A track that plays audio files.
     Audio,
@@ -225,7 +232,7 @@ impl Track {
         self.soloed
     }
 
-    /// Returns the name of the assigned patch.
+    /// Returns the reference to the assigned patch or kit.
     pub fn patch(&self) -> &str {
         &self.patch
     }

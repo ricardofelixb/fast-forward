@@ -1,0 +1,97 @@
+id: e09
+slug: drum-rack
+title: Drum rack on a note track
+status: planned
+scope: specs/epics/e09-drum-rack/scope.yaml
+goal: Play a beat with interchangeable original kits and replace a single hit without touching a clip.
+bcps: 46
+stories:
+  - id: e09s01
+    title: Load a project with reusable kits
+    spec: e09s01-kit-definitions.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: []
+    parallel_with: []
+    delta: MODIFIED
+    verify: cargo nextest run --locked -p ff-core -E 'binary(patches)' && cargo nextest run --locked -p ff-core -E 'binary(file) | binary(patches)'
+  - id: e09s02
+    title: Author and share a beat map from ff
+    spec: e09s02-edit-kits.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on:
+      - e09s01
+    parallel_with: []
+    delta: ADDED
+    verify: cargo nextest run --locked -p ff-core -E 'binary(registry) | binary(edits) | binary(undo)' && cargo nextest run --locked -p ff-cli -E 'binary(patches) | binary(commands) | binary(live_session)'
+  - id: e09s03
+    title: Render the mapped beat, including project samples
+    spec: e09s03-render-map.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on:
+      - e09s02
+    parallel_with: []
+    delta: MODIFIED
+    verify: cargo nextest run --locked -p ff-dsp -E 'binary(render) | binary(measure) | binary(sampler)' && cargo nextest run --locked -p ff-engine -E 'binary(media) | binary(audio_playback)' && cargo nextest run --locked -p ff-cli -E 'binary(audio) | binary(measure)'
+  - id: e09s04
+    title: Play and edit the kit without stopping transport
+    spec: e09s04-live-routing.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on:
+      - e09s03
+    parallel_with: []
+    delta: MODIFIED
+    verify: cargo nextest run --locked -p ff-engine -E 'binary(live_notes) | binary(midi_input) | binary(midi_record) | binary(clip_loops)' && cargo nextest run --locked -p ff-engine -E 'binary(live_edits) | binary(realtime)'
+  - id: e09s05
+    title: Hear a map before assigning it
+    spec: e09s05-kit-preview.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on:
+      - e09s04
+    parallel_with: []
+    delta: ADDED
+    verify: cargo nextest run --locked -p ff-core -E 'binary(registry)' && cargo nextest run --locked -p ff-cli -E 'binary(audition) | binary(commands)' && cargo nextest run --locked -p ff-dsp -E 'binary(audition)' && cargo nextest run --locked -p ff-engine -E 'binary(audition) | binary(realtime)'
+  - id: e09s06
+    title: Four contrasting playable kits
+    spec: e09s06-first-four-kits.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on:
+      - e09s05
+    parallel_with: []
+    delta: ADDED
+    verify: cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)' && cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  - id: e09s07
+    title: Four more rhythms from the same MIDI beat
+    spec: e09s07-second-four-kits.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on:
+      - e09s06
+    parallel_with:
+      - e09s08
+    delta: ADDED
+    verify: cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)' && cargo nextest run --locked -p ff-cli -E 'binary(effects_and_kit)' && cargo nextest run --locked -p ff-dsp -E 'binary(factory_kit)'
+  - id: e09s08
+    title: Edit the sound under a piano-roll key
+    spec: e09s08-rack-inspector.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on:
+      - e09s06
+    parallel_with:
+      - e09s07
+    delta: MODIFIED
+    verify: cargo nextest run --locked -p ff-ui -E 'binary(patch_panel) | binary(patch_picker)' && cargo nextest run --locked -p ff-ui -E 'binary(piano_roll_keyboard) | binary(piano_roll_mouse)' && bash tools/shot.sh rack

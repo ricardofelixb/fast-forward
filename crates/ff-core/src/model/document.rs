@@ -13,10 +13,7 @@ use serde::Serialize;
 use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
-use super::{
-    patches::default_patch,
-    timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay},
-};
+use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -311,13 +308,13 @@ impl Project {
         };
         let outcome = match cmd {
             Command::TrackAdd { name, patch, audio } => {
-                let patch = patch.unwrap_or_else(default_patch);
-                self.patch(&patch)?;
                 let kind = if audio {
                     TrackKind::Audio
                 } else {
                     TrackKind::Notes
                 };
+                let patch = patch.unwrap_or_else(|| self.default_track_patch(kind));
+                self.resolve_sound(&patch)?;
                 let track = next_id(&mut self.next_id.track, 't')?;
                 self.tracks
                     .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
@@ -546,7 +543,7 @@ impl Project {
             }
             Command::TrackPatch { track, patch } => {
                 let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
-                self.patch(&patch)?;
+                self.resolve_sound(&patch)?;
                 Arc::make_mut(&mut self.tracks[index]).patch = patch;
                 changed
             }
@@ -675,7 +672,7 @@ impl Project {
                 track.clone(),
                 source_stem,
                 TrackKind::Audio,
-                default_patch(),
+                self.default_track_patch(TrackKind::Audio),
             );
             added
                 .clips

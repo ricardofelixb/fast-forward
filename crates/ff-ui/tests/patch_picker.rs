@@ -42,6 +42,36 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
 }
 
 #[test]
+fn picker_and_panel_keep_shadowed_factory_patch_separate() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("shadow.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut project: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    project["patches"] = serde_json::json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    std::fs::write(&file, project.to_string()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("> * init      project");
+    ui.get_by_label("    init      factory");
+    press(&mut ui, Key::Home);
+    ui.get_by_label("Playing factory:init at C4.");
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+
+    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::Y] {
+        press(&mut ui, key);
+    }
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].patch(), "init-1");
+    assert_ne!(project.patch("init-1").unwrap().blocks(), []);
+    assert_eq!(project.patch("init").unwrap().blocks(), []);
+}
+
+#[test]
 fn choosing_with_the_keyboard_is_one_undo_step() {
     let handle = session();
     let before = handle.status();

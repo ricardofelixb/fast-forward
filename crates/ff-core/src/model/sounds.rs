@@ -1,0 +1,56 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use super::{Project, TrackKind, patches::default_patch};
+use crate::{CommandError, catalog::INIT, patch::invalid};
+
+impl Project {
+    pub(super) fn default_track_patch(&self, kind: TrackKind) -> String {
+        match kind {
+            TrackKind::Notes => default_patch(),
+            TrackKind::Audio => self.sound_reference(INIT).into_owned(),
+        }
+    }
+
+    // These helpers take the name of an already-resolved project sound. Only
+    // an exact bare reference can resolve to it; factory references stay put.
+    pub(super) fn rename_project_track_refs(&mut self, name: &str, new: &str) {
+        for track in self.tracks.iter_mut().filter(|track| track.patch == name) {
+            new.clone_into(&mut Arc::make_mut(track).patch);
+        }
+    }
+
+    pub(super) fn check_project_sound_unused(
+        &self,
+        kind: &str,
+        name: &str,
+        other_users: impl Iterator<Item = String>,
+    ) -> Result<(), CommandError> {
+        let users: Vec<_> = self
+            .tracks
+            .iter()
+            .filter(|track| track.patch == name)
+            .map(|track| format!("{} ({})", track.id, track.name))
+            .chain(other_users)
+            .collect();
+        if users.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid(format!(
+                "{kind} {name:?} is used by {}",
+                users.join(", ")
+            )))
+        }
+    }
+}
+
+pub(super) fn check_unique_names<'a>(
+    names: impl Iterator<Item = &'a str>,
+) -> Result<(), CommandError> {
+    let mut seen = BTreeSet::new();
+    for name in names {
+        if !seen.insert(name) {
+            return Err(invalid(format!("duplicate sound name {name:?}")));
+        }
+    }
+    Ok(())
+}

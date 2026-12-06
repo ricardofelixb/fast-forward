@@ -74,14 +74,22 @@ fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&st
             .iter()
             .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
     });
+    let factory_assignments: BTreeSet<_> = project
+        .tracks()
+        .iter()
+        .filter(|track| track.kind() == TrackKind::Notes)
+        .filter_map(|track| {
+            project
+                .resolve_sound(track.patch())
+                .ok()
+                .map(|entry| entry.id)
+        })
+        .filter(|id| id.origin == CatalogOrigin::Factory)
+        .collect();
     let samplers = project
         .catalog()
-        .filter(|entry| {
-            entry.id.origin == CatalogOrigin::Project
-                || project
-                    .tracks()
-                    .iter()
-                    .any(|track| track.kind() == TrackKind::Notes && track.patch() == entry.id.name)
+        .filter(move |entry| {
+            entry.id.origin == CatalogOrigin::Project || factory_assignments.contains(&entry.id)
         })
         .filter_map(CatalogEntry::patch)
         .flat_map(|patch| {
