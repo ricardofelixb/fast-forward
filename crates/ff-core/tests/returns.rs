@@ -69,6 +69,7 @@ fn return_and_send_validation_names_the_bad_id() {
             "r1",
         ),
         ("/returns/0/effects/0/kind", json!("osc"), "reverb1"),
+        ("/returns/0/effects/0/params/mix", json!(1.1), "reverb1"),
         ("/returns/0/id", json!("r2"), "r2"),
         ("/returns/0/id", json!("r01"), "r01"),
         ("/returns/0/pan", json!(2), "r1"),
@@ -80,6 +81,7 @@ fn return_and_send_validation_names_the_bad_id() {
         let error = Project::load(&path).unwrap_err().to_string();
         assert!(error.contains(id), "{pointer}: {error}");
     }
+    data["returns"][0]["effects"][0]["params"]["mix"] = json!("1.0");
     write_project(&path, &data);
     let project = Project::load(&path).unwrap();
     project.save(&path).unwrap();
