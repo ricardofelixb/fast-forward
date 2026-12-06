@@ -323,9 +323,9 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
         input
             .audition(
                 patch,
-                "C4".parse().expect("valid pitch"),
-                100,
-                Ticks::try_from(beats).expect("valid length"),
+                None,
+                None,
+                Some(Ticks::try_from(beats).expect("valid length")),
                 None,
             )
             .expect("factory patch exists");

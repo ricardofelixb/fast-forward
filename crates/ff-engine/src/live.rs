@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CommandError, Document, Pitch, Project, Ticks, TrackKind};
+use ff_core::{CommandError, Document, Pitch, PreviewNote, Project, Ticks, TrackKind};
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
 };
@@ -444,7 +444,7 @@ impl EngineInput {
         self.push(Message::Transport(command, self.sequence));
     }
 
-    /// Compiles and queues a single note on a patch, without editing the project.
+    /// Compiles and queues a single note on a patch, returning the note used.
     ///
     /// # Errors
     /// Returns a lookup error if the patch or optional track does not exist.
@@ -456,29 +456,30 @@ impl EngineInput {
     pub fn audition(
         &mut self,
         patch: &str,
-        pitch: Pitch,
-        velocity: u8,
-        length: Ticks,
+        pitch: Option<Pitch>,
+        velocity: Option<u8>,
+        length: Option<Ticks>,
         track: Option<&str>,
-    ) -> Result<(), CommandError> {
-        let patch = self.project.patch(patch)?;
+    ) -> Result<PreviewNote, CommandError> {
+        let (patch, _, preview) = self.project.resolve_patch(patch)?;
+        let note = preview.note(pitch, velocity, length);
         let gain = track
             .map(|id| self.project.track(id))
             .transpose()?
             .map_or(1.0, |track| 10.0_f32.powf(track.volume_db() as f32 / 20.0));
-        let seconds = length.beats() * (60.0 / self.project.tempo());
+        let seconds = note.length.beats() * (60.0 / self.project.tempo());
         let frames = (seconds * f64::from(self.rate)).round() as usize;
         self.audition_waiting = Some(Audition::with_audio(
             patch,
             self.rate,
-            pitch.midi(),
-            velocity,
+            note.pitch.midi(),
+            note.velocity,
             frames,
             gain,
             &self.pool,
         ));
         self.reclaim();
-        Ok(())
+        Ok(note)
     }
 
     /// Toggles recording. Returns false without an armed track or while a prior end is pending.

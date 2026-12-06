@@ -380,9 +380,13 @@ impl Session {
                 length,
                 track,
             } => {
-                self.engine
+                let note = self
+                    .engine
                     .audition(&patch, pitch, vel, length, track.as_deref())?;
-                Ok(json!({"command":"patch audition","patch":patch}))
+                Ok(json!({
+                    "command": "patch audition", "patch": patch, "pitch": note.pitch,
+                    "vel": note.velocity, "length": note.length,
+                }))
             }
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));

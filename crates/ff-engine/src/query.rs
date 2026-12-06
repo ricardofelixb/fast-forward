@@ -4,8 +4,9 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, Command, CommandError, FileError, Kind,
-    Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog, registry,
+    CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
+    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog,
+    registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -148,7 +149,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::TrackList
             | Command::ClipList { .. }
             | Command::NoteList { .. }
-            | Command::PatchList
+            | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::KitList
             | Command::KitShow { .. }
@@ -198,20 +199,24 @@ pub fn execute(
         Command::NoteList { track, from, to } => {
             json!({"notes": project.notes_in(track, *from, *to)?.collect::<Vec<_>>()})
         }
-        Command::PatchList => patch_list(project)?,
+        Command::PatchList {
+            category,
+            kind,
+            origin,
+            search,
+        } => patch_list(
+            project,
+            CatalogFilter {
+                category: category.as_deref(),
+                kind: *kind,
+                origin: *origin,
+                search: search.as_deref(),
+            },
+        )?,
         Command::PatchShow { patch } => json!(project.patch(patch)?),
         Command::KitList => kit_list(project)?,
-        Command::KitShow { kit } => {
-            let (kit, id) = project.resolve_kit(kit)?;
-            kit_row(project, kit, id, &sound_tracks(project))?
-        }
-        Command::PatchExport { patch, file } => {
-            project
-                .patch(patch)?
-                .export(Path::new(file))
-                .with_context(|| format!("could not export patch to {file}"))?;
-            json!({"file": file})
-        }
+        Command::KitShow { kit } => kit_show(project, kit)?,
+        Command::PatchExport { patch, file } => export_patch(project, patch, file)?,
         Command::Measure {
             track,
             ret,
@@ -402,6 +407,14 @@ pub fn create_project(file: &Path) -> Result<()> {
     }
 }
 
+fn export_patch(project: &Project, patch: &str, file: &str) -> Result<Value> {
+    project
+        .patch(patch)?
+        .export(Path::new(file))
+        .with_context(|| format!("could not export patch to {file}"))?;
+    Ok(json!({"file": file}))
+}
+
 fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
     let mut tracks = BTreeMap::<_, Vec<_>>::new();
     for track in project.tracks() {
@@ -414,7 +427,7 @@ fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
     tracks
 }
 
-fn patch_list(project: &Project) -> Result<Value, CommandError> {
+fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, CommandError> {
     let tracks = sound_tracks(project);
     let mut users = BTreeMap::<_, Vec<_>>::new();
     for entry in project.catalog() {
@@ -430,8 +443,9 @@ fn patch_list(project: &Project) -> Result<Value, CommandError> {
         }
     }
     let patches: Vec<_> = project
-        .catalog()
-        .filter(|entry| entry.kind() == CatalogKind::Patch)
+        .filter_catalog(filter)
+        // Patch audition does not support kits yet.
+        .filter(|entry| entry.patch().is_some())
         .map(|entry| {
             let mut pads = users.remove(&entry.id).unwrap_or_default();
             pads.sort_unstable();
@@ -445,6 +459,12 @@ fn patch_list(project: &Project) -> Result<Value, CommandError> {
                 "reference": project.sound_reference(entry.id),
                 "tracks": tracks.get(&entry.id).map_or(&[][..], Vec::as_slice),
                 "kits": kits,
+                "id": entry.id.reference(),
+                "origin": entry.id.origin,
+                "kind": entry.kind(),
+                "category": entry.category,
+                "tags": entry.tags,
+                "preview": entry.preview,
             })
         })
         .collect();
@@ -460,6 +480,11 @@ fn kit_list(project: &Project) -> Result<Value, CommandError> {
         }
     }
     Ok(json!({"kits": kits}))
+}
+
+fn kit_show(project: &Project, kit: &str) -> Result<Value, CommandError> {
+    let (kit, id) = project.resolve_kit(kit)?;
+    kit_row(project, kit, id, &sound_tracks(project))
 }
 
 fn kit_row(

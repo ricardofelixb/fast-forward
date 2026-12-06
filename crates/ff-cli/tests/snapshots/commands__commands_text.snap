@@ -81,7 +81,7 @@ patch export <patch> <file>   Export one patch to a JSON file
 patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Play one note on a patch without changing the project
 patch remove <name>   Remove an unused patch
 patch rename <name> <new>   Rename a patch and update its tracks
-patch list   List available patches and the tracks and kit pads that use them
+patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches with their tracks and kit pads
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
 return add [name] [--effect KIND]   Add a shared effect return
