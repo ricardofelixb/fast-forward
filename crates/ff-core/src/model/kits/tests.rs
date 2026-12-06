@@ -79,7 +79,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
         doc.execute(Command::parse_text(name, args).unwrap())
             .unwrap();
     }
-    assert!(doc.project().patch("copy").unwrap().blocks().is_empty());
+    assert_eq!(doc.project().patch("copy").unwrap().blocks(), []);
     assert_eq!(
         doc.project()
             .tracks()
@@ -105,7 +105,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     .unwrap();
     let mut project = doc.project().clone();
     project.remove_kit("renamed-kit").unwrap();
-    assert!(project.kits().is_empty());
+    assert_eq!(project.kits(), []);
     assert_eq!(project.tracks()[3].patch(), "factory:init");
 }
 

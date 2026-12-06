@@ -76,8 +76,8 @@ fn loaded_project_patch_shadows_factory_without_hiding_qualified_graph() {
     std::fs::write(&file, data.to_string()).unwrap();
 
     let project = Project::load(&file).unwrap();
-    assert!(project.patch("init").unwrap().blocks().is_empty());
-    assert!(!project.patch("factory:init").unwrap().blocks().is_empty());
+    assert_eq!(project.patch("init").unwrap().blocks(), []);
+    assert_ne!(project.patch("factory:init").unwrap().blocks(), []);
     let mut doc = Document::new(project);
     edit(&mut doc, "track add Factory --patch factory:init");
     edit(&mut doc, "patch new project-copy --from init");
@@ -128,7 +128,7 @@ fn an_unused_kit_protects_its_project_patch_but_not_the_factory_patch() {
     std::fs::write(&file, qualified_only.to_string()).unwrap();
     let mut doc = Document::new(Project::load(&file).unwrap());
     doc.execute(remove("init")).unwrap();
-    assert!(doc.project().patches().is_empty());
+    assert_eq!(doc.project().patches(), []);
 }
 
 #[test]

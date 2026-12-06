@@ -138,7 +138,7 @@ fn invalid_kit_files_fail_even_without_assigned_tracks() {
         let err = Project::load(&path).unwrap_err();
         assert!(err.to_string().contains(expected), "{field}: {err}");
     }
-    let mut input = base.clone();
+    let mut input = base;
     let mut duplicate = pad.clone();
     duplicate["label"] = json!("Other");
     let nine: Vec<_> = (0..9)
@@ -150,7 +150,7 @@ fn invalid_kit_files_fail_even_without_assigned_tracks() {
         .collect();
     for (kits, expected) in [
         (
-            json!([{ "name": "drums", "pads": [pad.clone(), duplicate] }]),
+            json!([{ "name": "drums", "pads": [pad, duplicate] }]),
             "duplicate receive note",
         ),
         (json!([{ "name": "drums", "pads": nine }]), "at most 8 pads"),

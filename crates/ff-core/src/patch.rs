@@ -21,9 +21,9 @@ pub fn init_patch() -> &'static Patch {
     &factory_patches()[0]
 }
 
-/// The embedded read-only kit, with the default patch first.
+/// The embedded read-only patches, with the default patch first.
 pub fn factory_patches() -> &'static [Patch] {
-    static KIT: LazyLock<[Patch; 6]> = LazyLock::new(|| {
+    static PATCHES: LazyLock<[Patch; 6]> = LazyLock::new(|| {
         [
             include_str!("../../../patches/init.json"),
             include_str!("../../../patches/warm-pad.json"),
@@ -34,7 +34,7 @@ pub fn factory_patches() -> &'static [Patch] {
         ]
         .map(|data| serde_json::from_str(data).expect("the embedded factory patch is valid"))
     });
-    &*KIT
+    &*PATCHES
 }
 
 /// A validated graph of voice and track blocks and cables.

@@ -14,4 +14,4 @@ tasks:
   description: Persist and validate the bounded map in model and file loading. Cover pad-only users, rename and delete with shadowing in file.rs and patches.rs.
   verify: cargo nextest run --locked -p ff-core -E 'binary(file) | binary(patches)'
   risk: P0
-  status: failing
+  status: passing
