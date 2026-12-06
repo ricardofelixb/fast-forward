@@ -49,15 +49,19 @@ agreement if the pitch is less than a step from the held center.
 Both annotators mark a repeated MIDI 54 around 2.003 s. The baseline stayed on
 54 despite a dip and rebound in the newest samples and clear estimates around
 54 on either side. The note stream now detects voiced reattacks in the hop
-energy without using silence as a reattack cue. Clip 10 still isn't clean there:
-the fixed build briefly switches to 53 at 1.984 s before returning to 54 at
-2.054 s. A controlled same-key repeat regression isolates the reattack case.
+energy without using silence as a reattack cue. The fresh samples must still
+carry the held pitch while the attack is loud; a click followed by the old
+vowel is not a new note. Clip 10 still isn't clean there: the fixed build
+briefly switches to 53 at 1.984 s before returning to 54 at 2.064 s. A
+controlled same-key repeat regression isolates the reattack case.
 
 Both mark a low note around MIDI 48.3 near 7.279 s. The baseline was still
 estimating around 50 at 7.304–7.314 s, emitted 50 at 7.314 s, then emitted 48
 at 7.364 s. With shorter trailing windows for clear midrange estimates, it
 skips the extra start and emits 48 at 7.354 s. Less periodic and lower input
-can still use the full 64 ms window.
+can still use the full 64 ms window. Both shorter searches require at least
+0.88 clarity when the octave below is outside their range. This prevents a
+steady bass note with a strong second harmonic from flipping octaves.
 
 ## Results
 
@@ -74,14 +78,14 @@ singers not used for choosing this change; see `GROUPS` in the script.
 
 | Input / reference | Missed / extra / wrong, before → after | Median / p90 ms, before → after |
 | --- | ---: | ---: |
-| Clip 10, A1 | 6 / 23 / 6 → 6 / 14 / 6 | +59 / 91 → +51 / 75 |
+| Clip 10, A1 | 6 / 23 / 6 → 6 / 14 / 6 | +59 / 91 → +52 / 75 |
 | Clip 10, A2 | 3 / 28 / 5 → 3 / 19 / 5 | +43 / 86 → +47 / 75 |
 | Clip 10, agreed (21 starts) | 2 / 7 / 2 → 2 / 2 / 1 | +46 / 85 → +46 / 75 |
-| Development, agreed (440 starts) | 40 / 254 / 46 → 36 / 204 / 57 | +44 / 80 → +40 / 79 |
-| Held-out, A1 | 144 / 703 / 133 → 123 / 590 / 128 | +48 / 85 → +41 / 79 |
-| Held-out, A2 | 114 / 803 / 111 → 102 / 699 / 116 | +45 / 84 → +40 / 77 |
-| Held-out, agreed (623 starts) | 61 / 323 / 76 → 39 / 278 / 84 | +47 / 83 → +41 / 75 |
-| Held-out with click, agreed | 68 / 348 / 77 → 44 / 284 / 86 | +49 / 83 → +41 / 76 |
+| Development, agreed (440 starts) | 40 / 254 / 46 → 40 / 204 / 57 | +44 / 80 → +41 / 79 |
+| Held-out, A1 | 144 / 703 / 133 → 129 / 568 / 131 | +48 / 85 → +42 / 80 |
+| Held-out, A2 | 114 / 803 / 111 → 105 / 674 / 119 | +45 / 84 → +41 / 78 |
+| Held-out, agreed (623 starts) | 61 / 323 / 76 → 42 / 281 / 87 | +47 / 83 → +41 / 75 |
+| Held-out with click, agreed | 68 / 348 / 77 → 48 / 272 / 89 | +49 / 83 → +41 / 77 |
 
 The fixed build emits 43 starts on clip 10. Across held-out singers, it is
 quicker and misses or invents fewer starts, with more wrong-pitch matches in
@@ -89,8 +93,10 @@ the agreed subset. This is not perfect segmentation or pitch tracking.
 
 The engine tests feed the rendered FF click directly to capture: the baseline
 made five starts on click alone, the fix makes none and does not retrigger a
-sustained vowel under the same click. Fake stereo device capture records the
-same pitch sequence as direct DSP, including a repeated key. A separate
+sustained vowel under the same click. A DSP regression also keeps a quiet
+sustained vowel from retriggering under the scorer's click mix. Fake stereo
+device capture records the same pitch sequence as direct DSP, including a
+repeated key. A separate
 44.1 kHz fixture measures a DSP decision at frame 1499 (~34 ms), followed by
 37 frames to publish the 64-frame input block and either 0 or 512 more frames
 for a 64- or 1024-frame output callback, respectively. The mixer adds 44
@@ -98,5 +104,5 @@ frames in both cases. These are simulated buffer delays, not device latency.
 
 The extra fallback search costs CPU on low or noisy input, on the worker rather
 than an audio callback. On this machine the 96 kHz low-note stress fixture's
-mean estimate time went from 4.20 ms to 5.53 ms per 10 ms hop (observed maximum
-7.24 ms after the fix). This measurement is not a realtime guarantee.
+mean estimate time went from 4.20 ms to 5.55 ms per 10 ms hop (observed maximum
+8.06 ms after the fix). This measurement is not a realtime guarantee.

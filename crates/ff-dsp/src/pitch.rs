@@ -3,9 +3,8 @@
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
 const SHORT_MIN_HZ: f64 = 130.812_782_650_299_3; // MIDI 48
 const MID_MIN_HZ: f64 = 110.0; // MIDI 45
-const C4_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
-// Demand a cleaner match when the short window spans fewer periods.
-const SHORT_LOW_CLARITY: f64 = 0.88;
+// Require a stronger match when a shorter search cannot see the lower octave.
+const TRUNCATED_OCTAVE_CLARITY: f64 = 0.88;
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
 const STRONG_CLARITY: f64 = 0.85;
@@ -109,7 +108,9 @@ impl PitchDetector {
         let short_level = level(short)?;
         let short_pitch = self
             .in_window(short, short_level, self.last_short_lag)
-            .filter(|pitch| pitch.hz >= C4_HZ || pitch.clarity >= SHORT_LOW_CLARITY);
+            .filter(|pitch| {
+                pitch.hz >= 2.0 * SHORT_MIN_HZ || pitch.clarity >= TRUNCATED_OCTAVE_CLARITY
+            });
         if short_pitch.is_some() {
             return Some((short_level, short_pitch));
         }
@@ -117,7 +118,12 @@ impl PitchDetector {
         if pcm.len() >= mid_frames {
             let mid = &pcm[pcm.len() - mid_frames..];
             let mid_level = level(mid)?;
-            if let Some(pitch) = self.in_window(mid, mid_level, self.last_mid_lag) {
+            if let Some(pitch) = self
+                .in_window(mid, mid_level, self.last_mid_lag)
+                .filter(|pitch| {
+                    pitch.hz >= 2.0 * MID_MIN_HZ || pitch.clarity >= TRUNCATED_OCTAVE_CLARITY
+                })
+            {
                 return Some((mid_level, Some(pitch)));
             }
         }
@@ -130,6 +136,33 @@ impl PitchDetector {
             long_pitch.map_or(short_level, |pitch| pitch.rms_dbfs),
             long_pitch,
         ))
+    }
+
+    // Only score the newest hop against an earlier, non-overlapping hop at
+    // the held period. A long trailing pitch window can stay voiced through a
+    // click, even when the fresh energy that triggered the rise is not voiced.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the held MIDI range and input rate bound the delay to positive frames"
+    )]
+    pub(super) fn matches_latest_hop(&self, pcm: &[f32], hz: f64) -> bool {
+        let period = self.rate / hz;
+        let lag = (period * (self.hop as f64 / period).ceil()).round() as usize;
+        if pcm.len() < self.hop + lag {
+            return false;
+        }
+        let tail = pcm.len() - self.hop;
+        let (mut fresh_energy, mut old_energy, mut dot) = (0.0, 0.0, 0.0);
+        for (&fresh, &old) in pcm[tail..].iter().zip(&pcm[tail - lag..]) {
+            let (fresh, old) = (f64::from(fresh), f64::from(old));
+            fresh_energy += fresh * fresh;
+            old_energy += old * old;
+            dot += fresh * old;
+        }
+        // Normalize out the gain change: a new syllable need not be as loud as
+        // the old one. Use this only to check the rise, not as a pitch estimate.
+        dot > 0.60 * (fresh_energy * old_energy).sqrt()
     }
 
     fn in_window(&self, pcm: &[f32], rms_dbfs: f64, last_lag: usize) -> Option<PitchEstimate> {

@@ -309,19 +309,23 @@ impl Notes {
             });
             (dbfs, pitch)
         });
-        self.observe(analysis, newest)
+        let center = self.center;
+        self.observe(analysis, newest, || {
+            detector.matches_latest_hop(pcm, 440.0 * 2.0_f64.powf((center - 69.0) / 12.0))
+        })
     }
 
     fn observe(
         &mut self,
         analysis: Option<(f64, Option<PitchEstimate>)>,
         newest: Option<f64>,
+        rise_matches: impl FnOnce() -> bool,
     ) -> bool {
         let previous = self.held;
         let threshold = (self.noise_dbfs + NOISE_MARGIN_DB).clamp(MIN_RMS_DBFS, MAX_ATTACK_DBFS);
         if let Some(level) = newest {
             self.articulation
-                .observe(level, threshold, previous.is_some());
+                .observe(level, threshold, previous.is_some(), rise_matches);
         } else {
             self.articulation = Articulation::default();
         }
@@ -456,8 +460,15 @@ struct Articulation {
     valley: f64,
     last: f64,
     since_start: u8,
-    rebound_age: Option<u8>,
+    rebound: Option<Rebound>,
     confirmed: u8,
+}
+
+#[derive(Debug)]
+struct Rebound {
+    age: u8,
+    valley: f64,
+    voiced: bool,
 }
 
 impl Default for Articulation {
@@ -467,23 +478,33 @@ impl Default for Articulation {
             valley: -120.0,
             last: -120.0,
             since_start: 0,
-            rebound_age: None,
+            rebound: None,
             confirmed: 0,
         }
     }
 }
 
 impl Articulation {
-    fn observe(&mut self, level: f64, threshold: f64, holding: bool) {
+    fn observe(
+        &mut self,
+        level: f64,
+        threshold: f64,
+        holding: bool,
+        rise_matches: impl FnOnce() -> bool,
+    ) {
         self.since_start = self.since_start.saturating_add(1);
-        // The rise must still be recent when two fresh voiced hops confirm it.
-        self.rebound_age = self.rebound_age.map(|age| age + 1).filter(|&age| age <= 8);
+        if let Some(rebound) = &mut self.rebound {
+            rebound.age += 1;
+            if rebound.age > 8 || (!rebound.voiced && level < rebound.valley + 4.0) {
+                self.rebound = None;
+            }
+        }
         if !holding {
             self.peak = level;
             self.valley = level;
-            self.rebound_age = None;
+            self.rebound = None;
         } else if self.since_start >= 8
-            && self.rebound_age.is_none()
+            && self.rebound.is_none()
             && level >= self.valley + 7.0
             && self.valley >= threshold + 2.0
             && self.valley <= self.peak - 2.0
@@ -491,7 +512,11 @@ impl Articulation {
         {
             // Silence below the floor is not a syllable. Keep bridging short
             // capture gaps rather than restarting at every recovery from silence.
-            self.rebound_age = Some(0);
+            self.rebound = Some(Rebound {
+                age: 0,
+                valley: self.valley,
+                voiced: false,
+            });
             self.confirmed = 0;
             self.peak = level;
             self.valley = level;
@@ -499,12 +524,24 @@ impl Articulation {
             self.peak = level.max(self.peak - 0.25);
             self.valley = level.min(self.valley + 0.4);
         }
+        // An attack can begin with a consonant. Look for the held pitch while
+        // its energy is still elevated, not after the old vowel has returned.
+        if let Some(rebound) = &mut self.rebound
+            && !rebound.voiced
+        {
+            rebound.voiced = rise_matches();
+        }
         self.last = level;
     }
 
     fn confirm(&mut self, voiced: bool) -> bool {
         // Wait 20 ms after the rise so the confirmation is not just the old vowel.
-        if self.rebound_age.is_none_or(|age| age < 2) || !voiced {
+        if self
+            .rebound
+            .as_ref()
+            .is_none_or(|rise| rise.age < 2 || !rise.voiced)
+            || !voiced
+        {
             self.confirmed = 0;
             return false;
         }
@@ -517,7 +554,7 @@ impl Articulation {
     }
 
     fn started(&mut self) {
-        self.rebound_age = None;
+        self.rebound = None;
         self.since_start = 0;
         self.confirmed = 0;
         self.peak = self.last;
