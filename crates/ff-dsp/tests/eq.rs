@@ -331,6 +331,28 @@ fn treble_shelf_edit_preserves_a_downstream_bass_peak() {
 }
 
 #[test]
+fn reciprocal_shelf_edit_preserves_the_bass_peak_between_them() {
+    let mut bands = FLAT_BANDS;
+    bands[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 50.0,
+        gain_db: 24.0,
+    };
+    let before = EqSettings::new(48_000, bands).unwrap();
+    bands[0] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 16_000.0,
+        gain_db: 3.0,
+    };
+    bands[2] = EqBand {
+        gain_db: -3.0,
+        ..bands[0]
+    };
+    let after = EqSettings::new(48_000, bands).unwrap();
+    assert_sustained_bass_edit(before, after, 0.001);
+}
+
+#[test]
 fn modest_peak_gain_edit_preserves_the_sustained_note() {
     let mut bands = FLAT_BANDS;
     bands[1] = EqBand {
@@ -367,7 +389,7 @@ fn assert_sustained_bass_edit(before: EqSettings, after: EqSettings, limit: f32)
                 "got {actual} vs {old} at frame {frame}"
             );
         }
-        // Check a full cycle once settled so ignoring the edit cannot pass.
+        // Check the full target response after the transition has settled.
         if i >= END - RATE / 50 {
             assert!((new - actual).abs() < 1e-5, "got {actual} vs settled {new}");
         }
