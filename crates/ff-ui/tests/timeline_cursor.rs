@@ -309,6 +309,45 @@ fn alt_wheel_resizes_track_headers_and_lanes_without_panning_or_editing() {
 }
 
 #[test]
+fn alt_wheel_keeps_the_first_visible_track_when_the_selection_is_offscreen() {
+    let handle = session();
+    for _ in 1..24 {
+        execute(&handle, "track add", &[]);
+    }
+    let mut ui = frame(&handle);
+    let pointer = cursor(&ui).center();
+    let header = |ui: &Window| ui.get_by_label_contains("t9 ").rect();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -8.0),
+        Modifiers::NONE,
+    );
+    assert!(ui.query_by_label_contains("t8 ").is_none());
+    let before = header(&ui);
+    let mut height = before.height();
+    for delta in [-1.0, 1.0] {
+        wheel(
+            &mut ui,
+            pointer,
+            MouseWheelUnit::Line,
+            vec2(0.0, delta),
+            Modifiers::ALT,
+        );
+        assert!(
+            ui.query_by_label_contains("t8 ").is_none(),
+            "Alt scroll must not reveal tracks above t9"
+        );
+        let after = header(&ui);
+        assert!((after.top() - before.top()).abs() < 0.01);
+        assert!((after.height() - height) * delta > 0.0);
+        height = after.height();
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    }
+}
+
+#[test]
 fn wheel_scrolls_tracks_without_arming_and_j_reveals_the_newly_armed_track() {
     let handle = session();
     for _ in 1..14 {
