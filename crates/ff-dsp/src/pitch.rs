@@ -1,6 +1,7 @@
 //! Single-window pitch estimation at the capture rate.
 
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
+const SHORT_MIN_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
 pub(super) const MIN_RMS_DBFS: f64 = -60.0;
@@ -33,6 +34,7 @@ pub struct PitchDetector {
     window: usize,
     hop: usize,
     first_lag: usize,
+    last_short_lag: usize,
     last_lag: usize,
 }
 
@@ -59,6 +61,7 @@ impl PitchDetector {
             window: frames_at(rate, WINDOW_MS),
             hop: frames_at(rate, 10),
             first_lag: min_period.floor() as usize,
+            last_short_lag: (f64::from(rate) / SHORT_MIN_HZ).ceil() as usize,
             last_lag: max_period.ceil() as usize,
         })
     }
@@ -73,40 +76,54 @@ impl PitchDetector {
         self.hop
     }
 
+    // Keep both windows on the same hop grid, even with fractional frames per ms.
+    pub(super) fn short_frames(&self) -> usize {
+        self.window - 4 * self.hop
+    }
+
     /// Estimates pitch from exactly one full trailing window of mono samples.
+    /// C4 and above can use just the newest ~24 ms.
     /// Returns `None` for a wrong window size, nonfinite samples, or when no
     /// pitch meets the RMS and clarity floors of -60 dBFS and 0.75.
     pub fn estimate(&self, pcm: &[f32]) -> Option<PitchEstimate> {
-        if pcm.len() != self.window {
+        if pcm.len() != self.window || pcm.iter().any(|sample| !sample.is_finite()) {
             return None;
         }
         self.analyze(pcm)?.1
     }
 
     pub(super) fn analyze(&self, pcm: &[f32]) -> Option<(f64, Option<PitchEstimate>)> {
-        let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
-        if !energy.is_finite() {
-            return None;
+        let short = &pcm[pcm.len() - self.short_frames()..];
+        let short_level = level(short)?;
+        let short_pitch = self.in_window(short, short_level, self.last_short_lag);
+        if short_pitch.is_some() || pcm.len() < self.window {
+            return Some((short_level, short_pitch));
         }
-        // Keep digital silence finite for the noise tracker and status readout.
-        let rms_dbfs = 10.0 * (energy / pcm.len() as f64).max(1e-12).log10();
-        let pitch = if rms_dbfs >= MIN_RMS_DBFS {
-            self.period(pcm).map(|(period, clarity)| PitchEstimate {
-                // Clamp so rounding at the inclusive endpoints stays in range.
-                hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
-                clarity,
-                rms_dbfs,
-            })
-        } else {
-            None
-        };
-        Some((rms_dbfs, pitch))
+        let long_level = level(pcm)?;
+        let long_pitch = self.in_window(pcm, long_level, self.last_lag);
+        Some((
+            long_pitch.map_or(short_level, |pitch| pitch.rms_dbfs),
+            long_pitch,
+        ))
     }
 
-    fn period(&self, pcm: &[f32]) -> Option<(f64, f64)> {
+    fn in_window(&self, pcm: &[f32], rms_dbfs: f64, last_lag: usize) -> Option<PitchEstimate> {
+        if rms_dbfs < MIN_RMS_DBFS {
+            return None;
+        }
+        let (period, clarity) = self.period(pcm, last_lag)?;
+        Some(PitchEstimate {
+            // Clamp so rounding at the inclusive endpoints stays in range.
+            hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
+            clarity,
+            rms_dbfs,
+        })
+    }
+
+    fn period(&self, pcm: &[f32], last_lag: usize) -> Option<(f64, f64)> {
         // Compare the same number of pairs for every lag. Keep one sample
         // beyond the search interval on either side for the parabolic fit.
-        let pivot = self.last_lag + 1;
+        let pivot = last_lag + 1;
         let tail = &pcm[pivot..];
         let mut cumulative = 0.0;
         let (mut left, mut center) = (0.0, 0.0);
@@ -144,4 +161,12 @@ impl PitchDetector {
         }
         best
     }
+}
+
+fn level(pcm: &[f32]) -> Option<f64> {
+    let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
+    // Keep digital silence finite for the noise tracker and status readout.
+    energy
+        .is_finite()
+        .then(|| 10.0 * (energy / pcm.len() as f64).max(1e-12).log10())
 }

@@ -53,6 +53,7 @@ pub struct HumNoteEdge {
 pub struct HumNoteStream {
     window: Box<[f32]>,
     filled: usize,
+    next_window: usize,
     input: Option<Input>,
     notes: Notes,
 }
@@ -70,6 +71,7 @@ impl Default for HumNoteStream {
         Self {
             window: vec![0.0; MAX_WINDOW_FRAMES].into_boxed_slice(),
             filled: 0,
+            next_window: 0,
             input: None,
             notes: Notes::default(),
         }
@@ -99,11 +101,14 @@ impl HumNoteStream {
             if !fits {
                 return;
             }
-            self.input = PitchDetector::new(span.rate).map(|detector| Input {
-                detector,
-                generation: span.generation,
-                rate: span.rate,
-                next_frame: span.first_frame,
+            self.input = PitchDetector::new(span.rate).map(|detector| {
+                self.next_window = detector.short_frames();
+                Input {
+                    detector,
+                    generation: span.generation,
+                    rate: span.rate,
+                    next_frame: span.first_frame,
+                }
             });
         }
         self.analyze(span.samples, emit);
@@ -127,15 +132,16 @@ impl HumNoteStream {
         };
         let window = &mut self.window[..input.detector.window_frames()];
         while !samples.is_empty() {
-            let count = (window.len() - self.filled).min(samples.len());
+            let count = (self.next_window - self.filled).min(samples.len());
             let (head, tail) = samples.split_at(count);
             samples = tail;
             window[self.filled..self.filled + count].copy_from_slice(head);
             input.next_frame += count as u64;
             self.filled += count;
-            if self.filled == window.len() {
+            if self.filled == self.next_window {
                 let previous = self.notes.held;
-                self.notes.observe(input.detector.analyze(window));
+                self.notes
+                    .observe(input.detector.analyze(&window[..self.filled]));
                 if previous != self.notes.held {
                     if let Some(pitch) = previous {
                         emit(input.edge(pitch, 0));
@@ -145,8 +151,12 @@ impl HumNoteStream {
                     }
                 }
                 let hop = input.detector.hop_frames();
-                window.copy_within(hop.., 0);
-                self.filled -= hop;
+                if self.filled == window.len() {
+                    window.copy_within(hop.., 0);
+                    self.filled -= hop;
+                } else {
+                    self.next_window += hop;
+                }
             }
         }
     }
