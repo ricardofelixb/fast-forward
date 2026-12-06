@@ -142,7 +142,7 @@ fn names_tracks_after_the_source_even_when_the_copy_needs_a_suffix() {
 }
 
 #[test]
-fn refuses_to_import_onto_a_note_track_without_saving() {
+fn refuses_to_import_onto_a_note_track_without_copying_or_saving() {
     let dir = tempdir().unwrap();
     let path = dir.path();
     ok(ff(path, &["project", "new", "song.ffp"]));
@@ -169,6 +169,42 @@ fn refuses_to_import_onto_a_note_track_without_saving() {
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(error["error"]["code"], "note_track");
     assert_eq!(fs::read(song).unwrap(), before);
+    assert!(!path.join("audio").exists());
+}
+
+#[test]
+fn batch_checks_the_target_added_on_an_earlier_line_before_copying() {
+    let root = tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::copy(
+        Path::new(FIXTURES).join("tone-mono.wav"),
+        root.path().join("loop.wav"),
+    )
+    .unwrap();
+    ok(ff(&project, &["project", "new", "song.ffp"]));
+    let output = batch(
+        &project,
+        r#"{"cmd":"track add","args":{"name":"lead"}}
+{"cmd":"audio import","args":{"track":"t1","file":"../loop.wav"}}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "note_track");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("line 2 (audio import):")
+    );
+    assert!(!project.join("audio").exists());
+    assert!(
+        Project::load(&project.join("song.ffp"))
+            .unwrap()
+            .tracks()
+            .is_empty()
+    );
 }
 
 #[test]
