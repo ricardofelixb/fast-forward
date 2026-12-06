@@ -56,7 +56,6 @@ impl Category {
                 None
             },
             origin: (self == Self::Project).then_some(CatalogOrigin::Project),
-            ..CatalogFilter::default()
         })
     }
 }
@@ -282,7 +281,8 @@ impl PatchPicker {
             // Keep the selected ID if it survives, otherwise start at the top.
             self.row = 0;
         }
-        self.search_focused = edit.has_focus() && !escape && !results;
+        // Losing OS window focus must not hand search keystrokes to the results.
+        self.search_focused = ui.memory(|memory| memory.has_focus(id)) && !escape && !results;
         if escape || results {
             edit.surrender_focus();
         }
