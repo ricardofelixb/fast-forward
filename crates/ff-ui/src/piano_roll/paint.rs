@@ -74,6 +74,7 @@ pub(super) fn draw(
     let mut sounding = 0_u128;
     let shift = grid.min.to_vec2();
     for note in notes {
+        // A drag previews an edit, but doesn't change what the transport plays.
         if sounding_at
             .is_some_and(|beat| (note.start().beats()..note.end().beats()).contains(&beat))
         {
@@ -105,21 +106,7 @@ pub(super) fn draw(
             );
         }
     }
-    if let Some(Preview::Box(rect)) = preview {
-        painter.rect_stroke(
-            rect.translate(shift).intersect(grid),
-            0,
-            (1.0, palette.accent),
-            StrokeKind::Inside,
-        );
-    }
-    let (beat, pitch) = editor.cursor;
-    let cursor = view
-        .rect(beat, view.step().min(editor.range.end - beat), pitch)
-        .translate(shift);
-    if cursor.intersects(grid) {
-        painter.rect_stroke(cursor, 0, (1.0, palette.accent), StrokeKind::Inside);
-    }
+    draw_edit_outlines(&painter, grid, editor, preview, palette.accent);
     draw_keys(
         ui,
         grid.union(gutter),
@@ -133,6 +120,32 @@ pub(super) fn draw(
     if grid.x_range().contains(head) {
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
+    }
+}
+
+fn draw_edit_outlines(
+    painter: &Painter,
+    grid: Rect,
+    editor: &Editor,
+    preview: Option<Preview>,
+    accent: Color32,
+) {
+    let shift = grid.min.to_vec2();
+    if let Some(Preview::Box(rect)) = preview {
+        painter.rect_stroke(
+            rect.translate(shift).intersect(grid),
+            0,
+            (1.0, accent),
+            StrokeKind::Inside,
+        );
+    }
+    let (beat, pitch) = editor.cursor;
+    let view = editor.view;
+    let cursor = view
+        .rect(beat, view.step().min(editor.range.end - beat), pitch)
+        .translate(shift);
+    if cursor.intersects(grid) {
+        painter.rect_stroke(cursor, 0, (1.0, accent), StrokeKind::Inside);
     }
 }
 
