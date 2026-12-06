@@ -9,7 +9,7 @@ tasks:
     description: Extend crates/ff-ui/tests/piano_roll_velocity.rs first, then pick the stem under a press in the lane and apply the selection rule (replace, Shift adds, keep when already selected, nothing on empty lane).
     verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll_mouse
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Add the velocity drag kind that previews Change::Velocity at one step per pixel and commits through Editor::change as one command or batch on release. Cover clamping at both limits, no-op release, Esc, a note removed mid-drag and keys during the drag.
     verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll_mouse --test piano_roll_keys

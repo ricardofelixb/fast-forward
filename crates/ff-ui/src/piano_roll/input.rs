@@ -131,6 +131,43 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     })
 }
 
+pub(super) fn lane_press(response: &Response) -> Option<(Pos2, bool)> {
+    if !response.is_pointer_button_down_on() && !response.clicked_by(PointerButton::Primary) {
+        return None;
+    }
+    response.ctx.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers,
+            } => Some((*pos, modifiers.shift)),
+            _ => None,
+        })
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct StemHit {
+    distance: f32,
+    selected: bool,
+}
+
+impl StemHit {
+    pub(super) fn new(pointer_x: f32, start_x: f32, selected: bool) -> Option<Self> {
+        let distance = (pointer_x - start_x).abs();
+        (distance <= 4.0).then_some(Self { distance, selected })
+    }
+
+    pub(super) fn wins(self, best: Self) -> bool {
+        self.distance
+            .total_cmp(&best.distance)
+            .then(best.selected.cmp(&self.selected))
+            .is_le()
+    }
+}
+
 fn select_first() -> Edit {
     Edit::Message("Select notes first (Ctrl+A selects the clip).".into())
 }
@@ -566,6 +603,24 @@ impl Editor {
             ));
         }
         Ok(None)
+    }
+
+    pub(super) fn press_stem(&mut self, at: Pos2, extend: bool, grid: Rect, notes: &[Note]) {
+        let mut best: Option<(&Note, StemHit)> = None;
+        for note in notes {
+            let start = grid.left() + self.view.x_of(note.start().beats());
+            if grid.x_range().contains(start)
+                && let Some(hit) = StemHit::new(at.x, start, self.selected.contains(note.id()))
+                && best.is_none_or(|(_, previous)| hit.wins(previous))
+            {
+                best = Some((note, hit));
+            }
+        }
+        if let Some((note, hit)) = best
+            && !hit.selected
+        {
+            self.select(note, extend);
+        }
     }
 
     fn select(&mut self, note: &Note, extend: bool) {

@@ -4,7 +4,7 @@ use ff_engine::Status;
 
 use super::{
     Editor, Layout,
-    input::Preview,
+    input::{Preview, StemHit},
     view::{self, View},
 };
 use crate::Palette;
@@ -152,7 +152,7 @@ struct VelocityLane {
     rect: Rect,
     gutter: Rect,
     hover_x: Option<f32>,
-    hovered: Option<(f32, bool, Rect, u8)>,
+    hovered: Option<(StemHit, Rect, u8)>,
     stems: Vec<Shape>,
     selected: Vec<(Rect, Color32)>,
 }
@@ -196,18 +196,11 @@ impl VelocityLane {
         } else {
             self.stems.push(Shape::rect_filled(rect, 0, fill));
         }
-        if let Some(x_pointer) = self.hover_x {
-            let distance = (x_pointer - x).abs();
-            if distance <= 4.0
-                && self.hovered.is_none_or(|(best, was_selected, ..)| {
-                    distance
-                        .total_cmp(&best)
-                        .then(was_selected.cmp(&selected))
-                        .is_le()
-                })
-            {
-                self.hovered = Some((distance, selected, rect, velocity));
-            }
+        if let Some(x_pointer) = self.hover_x
+            && let Some(hit) = StemHit::new(x_pointer, x, selected)
+            && self.hovered.is_none_or(|(best, ..)| hit.wins(best))
+        {
+            self.hovered = Some((hit, rect, velocity));
         }
     }
 
@@ -218,7 +211,7 @@ impl VelocityLane {
             self.painter
                 .rect(rect, 0, fill, (1.0, palette.foreground), StrokeKind::Inside);
         }
-        let label = if let Some((_, _, rect, velocity)) = self.hovered {
+        let label = if let Some((_, rect, velocity)) = self.hovered {
             self.painter
                 .rect_stroke(rect, 0, (1.0, palette.accent), StrokeKind::Inside);
             let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));

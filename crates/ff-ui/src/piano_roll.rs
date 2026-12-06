@@ -210,10 +210,13 @@ impl Roll {
             }
             self.active = id.map(str::to_owned);
         }
+        let lane_press = lane_response.as_ref().and_then(input::lane_press);
         let focus_on = |response: &egui::Response| response.clicked() || response.drag_started();
         if enabled
             && !*focused
-            && (focus_on(&response) || lane_response.as_ref().is_some_and(focus_on))
+            && (focus_on(&response)
+                || lane_press.is_some()
+                || lane_response.as_ref().is_some_and(focus_on))
         {
             *focused = true;
             ui.ctx().request_repaint();
@@ -245,6 +248,13 @@ impl Roll {
             editor.size = grid.size();
             editor.view.row_height = row_height;
             if enabled && grid.is_positive() {
+                if let Some((at, extend)) = lane_press
+                    && layout
+                        .lane
+                        .is_some_and(|lane| lane.with_min_x(grid.left()).contains(at))
+                {
+                    editor.press_stem(at, extend, grid, notes);
+                }
                 let lane_hover = lane_response.as_ref().and_then(egui::Response::hover_pos);
                 edit = editor.pointer(&response, lane_hover, grid, track, notes);
             } else {
