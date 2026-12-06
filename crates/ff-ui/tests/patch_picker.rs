@@ -425,6 +425,10 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     );
     ui.get_by_label("Assign highlighted instrument");
     ui.get_by_label("Hear the highlighted patch");
+    ui.get_by_label("Focus search");
+    ui.get_by_label("Down / Enter (search)");
+    ui.get_by_label("Return to results");
+    ui.get_by_label("Clear search or close picker");
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
