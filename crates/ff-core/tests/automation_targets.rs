@@ -1,0 +1,148 @@
+//! Patch cutoff lanes belong to tracks, not to their shared patch.
+
+use ff_core::{Command, CommandError, Document, Project};
+
+fn command(line: &str) -> Result<Command, CommandError> {
+    let words: Vec<_> = line.split_whitespace().collect();
+    Command::parse_text(&words[..2].join(" "), &words[2..])
+}
+
+fn edit(doc: &mut Document, line: &str) {
+    doc.execute(command(line).expect("valid test arguments"))
+        .expect("valid test edit");
+}
+
+fn song(patch: &str) -> Document {
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, &format!("track add lead --patch {patch}"));
+    doc
+}
+
+#[test]
+fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
+    let mut doc = song("warm-pad");
+    let before = doc.project().clone();
+    edit(&mut doc, "automation set t1 filter1.cutoff 0 200");
+    edit(&mut doc, "automation set t1 filter1.cutoff 32 8000");
+    let project = doc.project();
+    assert_eq!(project.patches(), before.patches());
+    assert_eq!(
+        project.patch("warm-pad").unwrap(),
+        before.patch("warm-pad").unwrap()
+    );
+    let track = project.track("t1").unwrap();
+    assert_eq!(track.patch(), "warm-pad");
+    assert_eq!(track.automation()[0].points().len(), 2);
+}
+
+#[test]
+fn cutoff_edits_check_the_current_target_and_its_range() {
+    let mut doc = song("warm-pad");
+    edit(&mut doc, "track add drums --audio");
+    edit(&mut doc, "automation set t1 filter1.cutoff 0 20");
+    edit(
+        &mut doc,
+        "automation move t1 filter1.cutoff 0 --to 2 --value 20000",
+    );
+    let before = doc.project().clone();
+    let depth = doc.history_depths();
+    for (line, code) in [
+        ("automation set t1 filter1.cutoff 0 19", "invalid_value"),
+        ("automation set t1 filter1.cutoff 0 20001", "invalid_value"),
+        (
+            "automation move t1 filter1.cutoff 2 --value 19",
+            "invalid_value",
+        ),
+        (
+            "automation move t1 filter1.cutoff 2 --value 20001",
+            "invalid_value",
+        ),
+        ("automation set t1 osc1.level 0 200", "unknown_target"),
+        (
+            "automation set t1 filter1.resonance 0 200",
+            "unknown_target",
+        ),
+        ("automation set t1 nosuch.cutoff 0 200", "unknown_target"),
+        ("automation set t2 filter1.cutoff 0 200", "unknown_target"),
+    ] {
+        let error = command(line).and_then(|cmd| doc.execute(cmd)).unwrap_err();
+        assert_eq!(error.code(), code, "{line}: {error}");
+        if code == "unknown_target" {
+            assert!(error.hint().contains("ff automation targets"));
+        }
+    }
+    assert_eq!(doc.project(), &before);
+    assert_eq!(doc.history_depths(), depth);
+}
+
+#[test]
+fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
+    let mut doc = song("warm-pad");
+    edit(&mut doc, "patch new empty");
+    edit(&mut doc, "automation set t1 filter1.cutoff 0 200");
+    edit(&mut doc, "automation set t1 filter1.cutoff 32 8000");
+    let before = doc.project().clone();
+    edit(&mut doc, "track patch t1 empty");
+    let missing = doc.project().clone();
+    assert_eq!(
+        missing.tracks()[0].automation(),
+        before.tracks()[0].automation()
+    );
+    for line in [
+        "automation set t1 filter1.cutoff 0 400",
+        "automation move t1 filter1.cutoff 0 --to 1",
+    ] {
+        let error = doc.execute(command(line).unwrap()).unwrap_err();
+        assert_eq!(error.code(), "unknown_target");
+        assert!(error.hint().contains("ff automation targets t1"));
+    }
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+    doc.redo().unwrap();
+    edit(&mut doc, "track patch t1 warm-pad");
+    assert_eq!(doc.project(), &before);
+    doc.undo().unwrap();
+    edit(&mut doc, "automation enable t1 filter1.cutoff off");
+    assert!(!doc.project().tracks()[0].automation()[0].enabled());
+    edit(&mut doc, "automation remove t1 filter1.cutoff 0");
+    assert_eq!(doc.project().tracks()[0].automation()[0].points().len(), 1);
+    edit(&mut doc, "automation clear t1 filter1.cutoff");
+    assert!(doc.project().tracks()[0].automation().is_empty());
+}
+
+#[test]
+fn shared_patch_edits_leave_each_tracks_cutoff_lane_intact() {
+    let mut doc = Document::new(Project::new("song"));
+    for line in [
+        "patch new pad --from warm-pad",
+        "track add lead --patch pad",
+        "track add bass --patch pad",
+        "automation set t1 filter1.cutoff 0 200",
+        "automation set t2 filter1.cutoff 0 8000",
+        "patch rename pad shared",
+    ] {
+        edit(&mut doc, line);
+    }
+    assert!(
+        doc.execute(command("patch remove shared").unwrap())
+            .unwrap_err()
+            .message()
+            .contains("used by t1")
+    );
+    let before = doc.project().clone();
+    assert_ne!(
+        before.tracks()[0].automation(),
+        before.tracks()[1].automation()
+    );
+    for line in [
+        "block remove shared filter1",
+        "block add shared osc --id filter1",
+        "block remove shared filter1",
+        "block add shared filter --id filter1",
+    ] {
+        edit(&mut doc, line);
+        for (track, original) in doc.project().tracks().iter().zip(before.tracks()) {
+            assert_eq!(track.automation(), original.automation());
+        }
+    }
+}
