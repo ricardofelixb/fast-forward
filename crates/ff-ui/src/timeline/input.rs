@@ -544,7 +544,7 @@ impl Timeline {
                         MouseWheelUnit::Page => f64::from(self.width),
                     };
                 if modifiers.ctrl {
-                    self.view.zoom(x, (-points / (4.0 * row_height)).exp2());
+                    self.view.zoom(x, (points / (4.0 * row_height)).exp2());
                 } else {
                     self.view.scroll(-points);
                 }
