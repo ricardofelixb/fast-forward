@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Project, sounds::check_unique_names};
 use crate::{
-    CatalogKind, CatalogOrigin, CommandError, Patch, Pitch,
+    CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch, Pitch,
     catalog::resolve_factory,
     factory_patches,
     patch::{check_name, invalid},
@@ -110,11 +110,16 @@ fn validate_factory_kits(kits: &[Kit]) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn factory_pad_patch<'a>(kits: &'a [Kit], reference: &str) -> Result<&'a Patch, CommandError> {
+fn factory_pad_patch<'a>(
+    kits: &'a [Kit],
+    reference: &str,
+) -> Result<(&'a Patch, CatalogId<'a>), CommandError> {
     let item = resolve_factory(kits, reference)
         .ok_or_else(|| invalid(format!("unknown factory patch {reference:?}")))?;
-    item.patch()
-        .ok_or_else(|| invalid(format!("{reference:?} is a kit, not a patch")))
+    let patch = item
+        .patch()
+        .ok_or_else(|| invalid(format!("{reference:?} is a kit, not a patch")))?;
+    Ok((patch, item.id))
 }
 
 impl Project {
@@ -128,29 +133,133 @@ impl Project {
     /// # Errors
     /// Returns an error for a missing target or a reference to another kit.
     pub fn pad_patch(&self, origin: CatalogOrigin, pad: &Pad) -> Result<&Patch, CommandError> {
+        self.resolve_pad(origin, pad).map(|(patch, _)| patch)
+    }
+
+    /// Resolves a pad target and its exact catalog identity.
+    ///
+    /// # Errors
+    /// Returns an error for a missing target or a reference to another kit.
+    pub fn resolve_pad(
+        &self,
+        origin: CatalogOrigin,
+        pad: &Pad,
+    ) -> Result<(&Patch, CatalogId<'_>), CommandError> {
         match origin {
             CatalogOrigin::Factory => factory_pad_patch(factory_kits(), &pad.patch),
-            CatalogOrigin::Project => self.patch(&pad.patch),
+            CatalogOrigin::Project => self.resolved_patch(&pad.patch),
+        }
+    }
+
+    /// Resolves a kit and its exact catalog identity.
+    ///
+    /// # Errors
+    /// Returns an error for a missing kit or a reference to a patch.
+    pub fn resolve_kit(&self, reference: &str) -> Result<(&Kit, CatalogId<'_>), CommandError> {
+        let entry = self
+            .find_sound(reference)
+            .ok_or_else(|| self.unknown_sound(reference, "kit"))?;
+        match entry.payload {
+            CatalogPayload::Kit(kit) => Ok((kit, entry.id)),
+            CatalogPayload::Patch(_) => {
+                Err(invalid(format!("{reference:?} is a patch, not a kit")))
+            }
         }
     }
 
     fn editable_kit(&self, name: &str) -> Result<usize, CommandError> {
-        let entry = self.resolve_sound(name)?;
-        if entry.kind() != CatalogKind::Kit {
-            return Err(invalid(format!("{name:?} is a patch, not a kit")));
-        }
-        if entry.id.origin == CatalogOrigin::Factory {
+        let (kit, id) = self.resolve_kit(name)?;
+        if id.origin == CatalogOrigin::Factory {
             return Err(CommandError::new(
                 "factory_kit",
-                format!("{name} is a factory kit."),
-                "Edit a project copy instead.",
+                format!("{name} is a factory kit. Copy it first: ff kit new mykit --from {name}"),
+                "Edit the copy instead.",
             ));
         }
         Ok(self
             .kits
             .iter()
-            .position(|kit| kit.name() == entry.id.name)
+            .position(|item| std::ptr::eq(item.as_ref(), kit))
             .expect("the resolver found a project kit"))
+    }
+
+    fn vacant_kit(&self, name: &str) -> Result<(), CommandError> {
+        check_name("kit name", name)?;
+        if self.find_sound(name).is_some() {
+            return Err(invalid(format!("sound {name:?} already exists")));
+        }
+        Ok(())
+    }
+
+    pub(super) fn add_kit(&mut self, name: String, from: Option<&str>) -> Result<(), CommandError> {
+        self.vacant_kit(&name)?;
+        let mut pads = Vec::new();
+        if let Some(source) = from {
+            let (kit, id) = self.resolve_kit(source)?;
+            pads = kit.pads.clone();
+            if id.origin == CatalogOrigin::Factory {
+                for pad in &mut pads {
+                    // A factory-local reference can be shadowed in a project copy.
+                    let (_, target) = self.resolve_pad(id.origin, pad)?;
+                    pad.patch = self.sound_reference(target).into_owned();
+                }
+            }
+        }
+        self.kits.push(Arc::new(Kit { name, pads }));
+        Ok(())
+    }
+
+    pub(super) fn set_pad(
+        &mut self,
+        name: &str,
+        note: Pitch,
+        patch: String,
+        pitch: Option<Pitch>,
+        label: Option<String>,
+    ) -> Result<(), CommandError> {
+        let index = self.editable_kit(name)?;
+        let target = self.patch(&patch)?;
+        let kit = &self.kits[index];
+        let mut pads = kit.pads.clone();
+        if let Some(pad) = pads.iter_mut().find(|pad| pad.note == note) {
+            pad.patch = patch;
+            if let Some(pitch) = pitch {
+                pad.pitch = pitch;
+            }
+            if let Some(label) = label {
+                pad.label = label;
+            }
+        } else {
+            pads.push(Pad {
+                note,
+                label: label.unwrap_or_else(|| target.name().into()),
+                patch,
+                pitch: pitch.unwrap_or(Pitch::MIDDLE_C),
+            });
+        }
+        let updated = Kit::try_from(KitData {
+            name: kit.name.clone(),
+            pads,
+        })?;
+        self.kits[index] = Arc::new(updated);
+        Ok(())
+    }
+
+    pub(super) fn remove_pad(&mut self, name: &str, note: Pitch) -> Result<(), CommandError> {
+        let index = self.editable_kit(name)?;
+        let kit = &mut self.kits[index];
+        let pad = kit
+            .pads
+            .binary_search_by_key(&note, |pad| pad.note)
+            .map_err(|_| {
+                CommandError::new(
+                    "missing_pad",
+                    format!("Kit {name:?} has no pad at MIDI note {}.", note.midi()),
+                    format!("Use ff kit show {name} to list its pads."),
+                )
+            })?;
+        Arc::make_mut(kit).pads.remove(pad);
+        Ok(())
     }
 
     /// Renames a project kit and all of its track assignments.
@@ -159,10 +268,7 @@ impl Project {
     /// Returns an error if the kit is not editable or the new name is invalid or in use.
     pub fn rename_kit(&mut self, name: &str, new: String) -> Result<(), CommandError> {
         let index = self.editable_kit(name)?;
-        check_name("kit name", &new)?;
-        if self.find_sound(&new).is_some() {
-            return Err(invalid(format!("sound {new:?} already exists")));
-        }
+        self.vacant_kit(&new)?;
         self.rename_project_track_refs(name, &new);
         Arc::make_mut(&mut self.kits[index]).name = new;
         Ok(())

@@ -321,6 +321,15 @@ const AUDIO_TAIL: ParamSpec = param(
 
 const PATCH: ParamSpec = text("patch", "Patch name");
 const PATCH_NAME: ParamSpec = text("name", "Patch name");
+const KIT: ParamSpec = text("kit", "Kit reference");
+const PAD_NOTE: ParamSpec = param(
+    "note",
+    ParamType::Pitch,
+    true,
+    None,
+    Positional,
+    "Receive note name or MIDI pitch",
+);
 const SOURCE: ParamSpec = text("from", "Source endpoint as block.port");
 const TARGET: ParamSpec = text("to", "Target endpoint as block.port");
 
@@ -331,11 +340,31 @@ const fn text(name: &'static str, help: &'static str) -> ParamSpec {
 commands! {
     TrackAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
-        patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch name; defaults to init"),
+        patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch or kit reference; defaults to init"),
         audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
     } => "track add", Edit, "Add a track", "ff track add drums --audio";
-    TrackPatch { track: String => TRACK, patch: String => PATCH }
-        => "track patch", Edit, "Assign a patch to a track", "ff track patch t1 init";
+    TrackPatch { track: String => TRACK, patch: String => text("patch", "Patch or kit reference") }
+        => "track patch", Edit, "Assign a patch or kit to a note track", "ff track patch t1 init";
+    KitNew {
+        name: String => text("name", "New kit name"),
+        from: Option<String> => param("from", Text, false, None, Flag("KIT"), "Existing kit to copy without copying its patches"),
+    } => "kit new", Edit, "Create an empty kit or copy one", "ff kit new beats";
+    KitList => "kit list", Query, "List kits, their tracks and pads", "ff kit list";
+    KitShow { kit: String => KIT }
+        => "kit show", Query, "Show a kit's tracks and pad map", "ff kit show beats";
+    KitRename { kit: String => KIT, name: String => text("name", "New kit name") }
+        => "kit rename", Edit, "Rename a kit and update its tracks", "ff kit rename beats drums";
+    KitRemove { kit: String => KIT }
+        => "kit remove", Edit, "Remove an unassigned kit", "ff kit remove beats";
+    KitPadSet {
+        kit: String => KIT,
+        note: Pitch => PAD_NOTE,
+        patch: String => PATCH,
+        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Play pitch; keeps the existing pitch or starts at C4"),
+        label: Option<String> => param("label", Text, false, None, Flag("L"), "Pad label; keeps the existing label or starts with the patch name"),
+    } => "kit pad set", Edit, "Add a pad or replace its patch", "ff kit pad set beats C2 init --pitch C3 --label Kick";
+    KitPadRemove { kit: String => KIT, note: Pitch => PAD_NOTE }
+        => "kit pad remove", Edit, "Remove a pad by receive note", "ff kit pad remove beats C2";
     PatchNew {
         name: String => PATCH_NAME,
         from: Option<String> => param("from", Text, false, None, Flag("PATCH"), "Existing patch to copy"),
@@ -402,7 +431,7 @@ commands! {
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "ff audio gain c4 -4.5";
     AudioList => "audio list", Query, "List audio files used by the project", "ff audio list --json";
-    PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
+    PatchList => "patch list", Query, "List available patches and the tracks and kit pads that use them", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
     ClipAdd {
@@ -866,6 +895,13 @@ impl Command {
             | Self::AudioList
             | Self::PatchList
             | Self::PatchShow { .. }
+            | Self::KitNew { .. }
+            | Self::KitList
+            | Self::KitShow { .. }
+            | Self::KitRename { .. }
+            | Self::KitRemove { .. }
+            | Self::KitPadSet { .. }
+            | Self::KitPadRemove { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
