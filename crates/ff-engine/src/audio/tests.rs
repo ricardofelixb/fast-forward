@@ -2,6 +2,21 @@ use super::*;
 use crate::live::TransportCommand;
 
 #[test]
+fn machine_buffer_round_trips_and_ignores_invalid_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fast-forward/output-buffer");
+    assert_eq!(read_buffer(&path), None);
+    write_buffer(&path, 32).unwrap();
+    assert_eq!(read_buffer(&path), Some(32));
+    write_buffer(&path, 512).unwrap();
+    assert_eq!(read_buffer(&path), Some(512));
+    std::fs::write(&path, "31\n").unwrap();
+    assert_eq!(read_buffer(&path), None);
+    std::fs::write(&path, "not a number\n").unwrap();
+    assert_eq!(read_buffer(&path), None);
+}
+
+#[test]
 fn refused_reopen_leaves_the_previous_stream_playing() {
     let (engine, mut input) = LiveEngine::new(&Project::new("test"), 48_000, Arc::default());
     let callback = Arc::new(Mutex::new(None));
