@@ -68,6 +68,10 @@ fn every_edit_round_trips_through_history() {
                 doc.execute(edit("note set", &["n1", "--start", "0.1"]))
                     .unwrap();
             }
+            "note swing" => {
+                doc.execute(edit("note add", &["t1", "G4", "0.25", "1"]))
+                    .unwrap();
+            }
             "track patch" => {
                 doc.execute(edit("track patch", &["t1", "pad"])).unwrap();
             }
