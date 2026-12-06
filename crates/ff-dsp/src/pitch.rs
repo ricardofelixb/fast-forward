@@ -58,7 +58,9 @@ impl PitchDetector {
         if !Self::supports_rate(rate) {
             return None;
         }
-        let min_period = f64::from(rate) / MAX_HZ;
+        // Search through the upper rounding boundary for MIDI 84 so vibrato
+        // cannot hide the first peak and leave only a multiple of the period.
+        let min_period = f64::from(rate) / (MAX_HZ * 2.0_f64.powf(0.5 / 12.0));
         let max_period = f64::from(rate) / MIN_HZ;
         Some(Self {
             rate: f64::from(rate),
