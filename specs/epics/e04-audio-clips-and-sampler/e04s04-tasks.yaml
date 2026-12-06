@@ -19,7 +19,7 @@ tasks:
       media.rs synced by LiveEngine::update; realtime.rs case shows no allocation in the callback.
     verify: 'cargo nextest run -p ff-engine --locked -E ''binary(realtime) | binary(live_edits) | binary(live_clips) | binary(transport)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       render and measure build a pool at the render rate and fail with missing_audio; Status missing_audio, clip

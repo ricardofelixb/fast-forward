@@ -199,12 +199,17 @@ fn callback_neither_allocates_nor_frees_when_audio_seeks_wraps_and_changes() {
     edit(&mut document, "clip loop", &["c1", "3"]);
     edit(&mut document, "loop set", &["0", "2"]);
     edit(&mut document, "loop on", &[]);
+    let meters = Arc::new(ff_dsp::MeterBank::default());
     let (mut engine, mut input) =
-        LiveEngine::new_with_audio(document.project(), 48_000, Some(&path));
+        LiveEngine::new_with_audio(document.project(), 48_000, Arc::clone(&meters), Some(&path));
     let mut out = [0.0; 512];
     input.transport(TransportCommand::Play);
     process(&mut engine, &mut out);
     assert!(out.iter().any(|sample| sample.abs() > 0.1));
+    let reading = meters.read();
+    assert_eq!(reading.strips[0].id, "t1");
+    assert!(reading.strips[0].left > 0.1);
+    assert!(reading.master.left > 0.1);
     input.transport(TransportCommand::Seek("1.997".parse().unwrap()));
     process(&mut engine, &mut out);
     assert!(

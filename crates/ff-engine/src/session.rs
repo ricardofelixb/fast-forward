@@ -107,21 +107,31 @@ impl Session {
         audio: AudioOptions,
         no_midi: bool,
     ) -> Result<SessionHandle> {
-        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_meters)
+        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_audio)
     }
 
     fn start_with_audio(
         project_path: Option<PathBuf>,
         audio: AudioOptions,
         no_midi: bool,
-        open: impl FnOnce(&Project, AudioOptions, Arc<MeterBank>) -> Result<(AudioOutput, EngineInput)>,
+        open: impl FnOnce(
+            &Project,
+            AudioOptions,
+            Arc<MeterBank>,
+            Option<&Path>,
+        ) -> Result<(AudioOutput, EngineInput)>,
     ) -> Result<SessionHandle> {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
         let meters = Arc::new(MeterBank::default());
-        let (output, mut engine) = open(&project, audio, Arc::clone(&meters))?;
+        let (output, mut engine) = open(
+            &project,
+            audio,
+            Arc::clone(&meters),
+            project_path.as_deref(),
+        )?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let mut session = Self {
             document: Document::new(project),
@@ -180,14 +190,20 @@ impl Session {
                             );
                             let reply = session.execute_reply(request);
                             let edited = revision != reply.revision;
+                            let path_changed = path != session.project_path;
+                            if path_changed {
+                                session
+                                    .engine
+                                    .set_project_path(session.project_path.as_deref());
+                            }
                             if opening && reply.result.is_ok() {
                                 session.engine.reset(session.document.project());
-                            } else if edited {
+                            } else if edited || path_changed {
                                 session.engine.update(session.document.project());
                             }
                             if edited
                                 || saved != session.saved_revision
-                                || path != session.project_path
+                                || path_changed
                                 || ((opening || transport) && reply.result.is_ok())
                                 || session.quit
                             {
@@ -623,18 +639,23 @@ mod tests {
 
     #[test]
     fn playing_session_exposes_current_peaks_and_limiter_reduction() {
-        let session =
-            Session::start_with_audio(None, AudioOptions::default(), true, |p, options, meters| {
-                AudioOutput::open_with_meters(
+        let session = Session::start_with_audio(
+            None,
+            AudioOptions::default(),
+            true,
+            |p, options, meters, path| {
+                AudioOutput::open_with_audio(
                     p,
                     AudioOptions {
                         no_audio: true,
                         ..options
                     },
                     meters,
+                    path,
                 )
-            })
-            .unwrap();
+            },
+        )
+        .unwrap();
         for (name, args) in [
             ("patch new", &["direct"][..]),
             ("cable add", &["direct", "note.vel", "out.in"]),

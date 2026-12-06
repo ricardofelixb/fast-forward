@@ -81,7 +81,6 @@ impl Mixer {
         pool: &AudioPool,
         live: bool,
     ) -> Self {
-        let seconds_per_beat = 60.0 / project.tempo();
         let returns = match scope {
             Scope::Mix => project.returns(),
             Scope::Track(_) => &[],
@@ -94,18 +93,7 @@ impl Mixer {
             } else {
                 strip::strip_gains(project, track, matches!(scope, Scope::Track(_)))
             };
-            let mut mixer = if track.kind() == TrackKind::Audio {
-                TrackMixer::audio(track, seconds_per_beat, rate, end, gain, pool)
-            } else {
-                TrackMixer::new(
-                    track,
-                    project.patch(track.patch()).ok(),
-                    seconds_per_beat,
-                    rate,
-                    if live { Some(0.0) } else { end },
-                    gain,
-                )
-            };
+            let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
             mixer.sends = Sends::new(sends);
             mixer
         };
@@ -244,7 +232,31 @@ struct Event {
 }
 
 impl TrackMixer {
-    fn new(
+    fn compile(
+        project: &Project,
+        track: &Track,
+        rate: u32,
+        end: Option<f64>,
+        gain: Stereo,
+        pool: &AudioPool,
+        live: bool,
+    ) -> Self {
+        let seconds_per_beat = 60.0 / project.tempo();
+        if track.kind() == TrackKind::Audio {
+            Self::audio(track, seconds_per_beat, rate, end, gain, pool)
+        } else {
+            Self::notes(
+                track,
+                project.patch(track.patch()).ok(),
+                seconds_per_beat,
+                rate,
+                if live { Some(0.0) } else { end },
+                gain,
+            )
+        }
+    }
+
+    fn notes(
         track: &Track,
         patch: Option<&Patch>,
         seconds_per_beat: f64,

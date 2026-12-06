@@ -36,6 +36,20 @@ impl AudioPool {
     pub fn get(&self, reference: &str) -> Option<&Arc<Pcm>> {
         self.0.get(reference)
     }
+
+    pub(crate) fn changed(&self, before: &Self, track: &Track) -> bool {
+        track
+            .clips()
+            .iter()
+            .filter_map(|clip| clip.audio())
+            .any(
+                |audio| match (before.get(audio.file()), self.get(audio.file())) {
+                    (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+                    (None, None) => false,
+                    _ => true,
+                },
+            )
+    }
 }
 
 #[derive(Debug)]
@@ -52,6 +66,7 @@ pub(crate) struct AudioLane {
     passes: Vec<Pass>,
     current: usize,
     next_frame: Option<usize>,
+    fade_start: Option<usize>,
 }
 
 impl AudioLane {
@@ -99,18 +114,31 @@ impl AudioLane {
             passes,
             current: 0,
             next_frame: None,
+            fade_start: None,
         }
+    }
+
+    pub(crate) fn restart(&mut self, frame: usize) {
+        self.current = self.passes.partition_point(|pass| pass.end <= frame);
+        self.next_frame = Some(frame);
+        self.fade_start = self
+            .passes
+            .get(self.current)
+            .filter(|pass| pass.start < frame)
+            .map(|_| frame);
     }
 
     pub(crate) fn sample(&mut self, frame: usize) -> Stereo {
         if self.next_frame != Some(frame) {
             self.current = self.passes.partition_point(|pass| pass.end <= frame);
+            self.fade_start = None;
         } else if self
             .passes
             .get(self.current)
             .is_some_and(|pass| pass.end <= frame)
         {
             self.current += 1;
+            self.fade_start = None;
         }
         self.next_frame = frame.checked_add(1);
         let Some(pass) = self
@@ -130,7 +158,10 @@ impl AudioLane {
         };
         let fade = FADE.min((pass.end - pass.start) / 2);
         let edge = elapsed.min(pass.end - frame - 1);
-        let gain = pass.gain * fade_in(edge, fade);
+        let seek_fade = self
+            .fade_start
+            .map_or(1.0, |start| fade_in(frame - start, FADE));
+        let gain = pass.gain * fade_in(edge, fade).min(seek_fade);
         sample.map(|channel| channel * gain)
     }
 }
