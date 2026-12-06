@@ -10,6 +10,7 @@ use ff_engine::live::{LiveEngine, TransportCommand};
 
 const FRAMES_PER_BEAT: usize = 24_000;
 const LOOKAHEAD: usize = 48;
+const FADE: usize = 480;
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -108,6 +109,21 @@ fn each_loop_pass_uses_the_same_part_of_the_fade() {
     assert_eq!(passes[..cycle * 2], passes[cycle * 4..]);
 }
 
+fn check_constant_ramp(actual: &[f32], dry: &[f32], from: f32, to: f32) {
+    let error = actual
+        .iter()
+        .zip(dry)
+        .enumerate()
+        .skip(LOOKAHEAD * 2)
+        .map(|(i, (actual, dry))| {
+            let step = (i / 2 + 1 - LOOKAHEAD).min(FADE);
+            let gain = from + (to - from) * step as f32 / FADE as f32;
+            (actual - dry * gain).abs()
+        })
+        .fold(0.0, f32::max);
+    assert!(error < 1e-6, "largest ramp error: {error}");
+}
+
 fn peak(audio: &[f32]) -> f32 {
     audio.iter().map(|sample| sample.abs()).fold(0.0, f32::max)
 }
@@ -168,6 +184,115 @@ fn changing_tempo_keeps_the_fade_at_the_song_beat() {
 }
 
 #[test]
+fn editing_and_undoing_a_lane_fades_a_held_note_without_steps() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "24"]);
+    let mut fader = Document::new(doc.project().clone());
+    edit(&mut fader, "track volume", &["t1", "-30"]);
+    let (mut static_edit, mut static_input) = engine::new(fader.project(), SAMPLE_RATE);
+    fade(&mut doc);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut dry, mut dry_input) = engine::new(fader.project(), SAMPLE_RATE);
+    edit(&mut fader, "track volume", &["t1", "0"]);
+    dry_input.update(fader.project());
+    for input in [&mut input, &mut static_input, &mut dry_input] {
+        input.transport(TransportCommand::Play);
+    }
+    for engine in [&mut engine, &mut static_edit, &mut dry] {
+        drop(run(engine, 16 * FRAMES_PER_BEAT));
+    }
+
+    edit(&mut doc, "automation set", &["t1", "volume", "16", "-20"]);
+    input.update(doc.project());
+    edit(&mut fader, "track volume", &["t1", "-20"]);
+    static_input.update(fader.project());
+    let actual = run(&mut engine, 2_400);
+    let fader_edit = run(&mut static_edit, 2_400);
+    let reference = run(&mut dry, 2_400);
+    let settled = (FADE + LOOKAHEAD - 1) * 2;
+    check_level(&actual[settled..], &reference[settled..], -20.0, 0.5);
+    let max_step = |audio: &[f32]| {
+        audio
+            .windows(3)
+            .map(|pair| (pair[2] - pair[0]).abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(max_step(&actual) <= max_step(&fader_edit) + 1e-6);
+    // Check every sample of the transition against the same gain move on the
+    // fader, allowing for the target lane moving under the ramp.
+    for (a, b) in actual[..settled].iter().zip(&fader_edit) {
+        assert!((a - b).abs() < 0.000_3);
+    }
+
+    assert!(doc.undo().is_ok());
+    input.update(doc.project());
+    assert!(fader.undo().is_ok());
+    static_input.update(fader.project());
+    let actual = run(&mut engine, 2_400);
+    let fader_undo = run(&mut static_edit, 2_400);
+    let reference = run(&mut dry, 2_400);
+    check_level(&actual[settled..], &reference[settled..], -30.0, 0.5);
+    // The lane had moved slightly since beat 16 before the undo arrived.
+    for (a, b) in actual[..settled].iter().zip(&fader_undo) {
+        assert!((a - b).abs() < 0.001_4);
+    }
+}
+
+#[test]
+fn adding_and_clearing_a_lane_moves_to_and_from_the_base_fader() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    let (mut dry, mut dry_input) = engine::new(doc.project(), SAMPLE_RATE);
+    edit(&mut doc, "track volume", &["t1", "-6"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    dry_input.transport(TransportCommand::Play);
+    for engine in [&mut engine, &mut dry] {
+        drop(run(engine, 12_000));
+    }
+    let base = 10.0_f32.powf(-6.0 / 20.0);
+    for (command, args, from, to) in [
+        (
+            "automation set",
+            &["t1", "volume", "0", "-20"][..],
+            base,
+            0.1,
+        ),
+        ("automation clear", &["t1", "volume"][..], 0.1, base),
+    ] {
+        edit(&mut doc, command, args);
+        input.update(doc.project());
+        check_constant_ramp(&run(&mut engine, 960), &run(&mut dry, 960), from, to);
+    }
+}
+
+#[test]
+fn opening_a_project_fades_the_changed_lane_from_the_old_playhead() {
+    let mut old = song();
+    fade(&mut old);
+    let (mut engine, mut input) = engine::new(old.project(), SAMPLE_RATE);
+    let mut keys = input.midi_router();
+    input.transport(TransportCommand::Seek(beat(16.0)));
+    engine.process(&mut []);
+
+    let mut new = song();
+    let (mut dry, mut dry_input) = engine::new(new.project(), SAMPLE_RATE);
+    let mut dry_keys = dry_input.midi_router();
+    edit(&mut new, "automation set", &["t1", "volume", "0", "-20"]);
+    input.reset(new.project());
+    keys.handle(&[0x90, 60, 100]);
+    dry_keys.handle(&[0x90, 60, 100]);
+    check_constant_ramp(
+        &run(&mut engine, 960),
+        &run(&mut dry, 960),
+        10.0_f32.powf(-30.0 / 20.0),
+        0.1,
+    );
+    assert!(!input.status().playing);
+    assert_eq!(input.status().position.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
 fn mute_and_solo_gate_an_automated_track() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
@@ -187,7 +312,7 @@ fn mute_and_solo_gate_an_automated_track() {
         input.update(doc.project());
         let actual = run(&mut engine, 2_400);
         let expected = run(&mut control, 2_400);
-        let settled = (480 + LOOKAHEAD) * 2;
+        let settled = (FADE + LOOKAHEAD) * 2;
         assert!(peak(&expected[settled..]) > 0.01);
         if audible {
             assert_eq!(actual[settled..], expected[settled..]);
