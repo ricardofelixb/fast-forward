@@ -73,17 +73,19 @@ fn waveform_lines(ui: &Window, rect: Rect) -> usize {
         .count()
 }
 
-fn audio_rect(ui: &Window) -> Rect {
+fn audio_rects(ui: &Window) -> impl Iterator<Item = Rect> + '_ {
+    let fill = Palette::default().accent().gamma_multiply(0.2);
     ui.output()
         .shapes
         .iter()
-        .find_map(|clipped| match &clipped.shape {
-            Shape::Rect(shape) if shape.fill == Palette::default().accent().gamma_multiply(0.2) => {
-                Some(shape.rect)
-            }
+        .filter_map(move |clipped| match &clipped.shape {
+            Shape::Rect(shape) if shape.fill == fill => Some(shape.rect),
             _ => None,
         })
-        .expect("low-alpha audio clip")
+}
+
+fn audio_rect(ui: &Window) -> Rect {
+    audio_rects(ui).next().expect("low-alpha audio clip")
 }
 
 #[test]
@@ -148,6 +150,37 @@ fn audio_shortcuts_open_contextual_prompts_and_refuse_the_roll() {
     press(&mut ui, Modifiers::NONE, Key::Enter);
     ui.get_by_label("c1 is an audio clip.");
     ui.get_by_label("bar 1  c1");
+}
+
+#[test]
+fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
+    let (_dir, handle) = saved_session();
+    let path = fixture();
+    let file = path.to_str().unwrap();
+    execute(&handle, "audio import", &[file, "--length", "1"]);
+    execute(
+        &handle,
+        "audio import",
+        &[file, "--track", "t2", "--start", "1", "--length", "1"],
+    );
+    let mut ui = frame(&handle);
+    let pos = audio_rects(&ui).nth(1).expect("second audio clip").center();
+    ui.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
+    press(&mut ui, Modifiers::NONE, Key::G);
+    ui.get(By::new().role(Role::TextInput).value("audio gain c2 0"));
+    press(&mut ui, Modifiers::NONE, Key::Escape);
+    press(&mut ui, Modifiers::NONE, Key::Delete);
+    assert!(handle.snapshot().clip("c1").is_ok());
+    assert!(handle.snapshot().clip("c2").is_err());
 }
 
 #[test]
