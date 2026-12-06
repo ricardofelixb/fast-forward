@@ -448,8 +448,17 @@ enum DragKind {
 }
 
 #[derive(Debug)]
-struct VelocityDrag {
+pub(super) struct VelocityDrag {
+    pub(super) pressed: String,
     original: BTreeMap<String, u8>,
+}
+
+impl VelocityDrag {
+    pub(super) fn velocity(&self, id: &str, delta: i16) -> Option<u8> {
+        self.original
+            .get(id)
+            .map(|&original| shifted_velocity(original, delta))
+    }
 }
 
 fn shifted_velocity(original: u8, delta: i16) -> u8 {
@@ -522,6 +531,13 @@ impl Change {
 }
 
 impl Editor {
+    pub(super) fn velocity_drag(&self) -> Option<&VelocityDrag> {
+        match &self.drag.as_ref()?.kind {
+            DragKind::Velocity(drag) => Some(drag),
+            _ => None,
+        }
+    }
+
     pub(super) fn preview(&self, notes: &[Note]) -> Option<Preview> {
         let preview = self.drag.as_ref()?.preview(self.view);
         if let Preview::Notes(change @ (Change::Move(..) | Change::Resize(_))) = preview
@@ -542,27 +558,8 @@ impl Editor {
         track: &str,
         notes: &[Note],
     ) -> EditResult {
-        if let Some(drag) = &mut self.drag
-            && matches!(drag.kind, DragKind::Velocity(_))
-        {
-            let (pos, released, down) = response.ctx.input(|input| {
-                let pointer = &input.pointer;
-                (
-                    pointer.interact_pos(),
-                    pointer.primary_released(),
-                    pointer.primary_down(),
-                )
-            });
-            if let Some(pos) = pos {
-                drag.to = pos;
-            }
-            if released && let Some(drag) = self.drag.take() {
-                return self.finish(notes, &drag, false);
-            }
-            if !down {
-                self.drag = None;
-            }
-            return Ok(None);
+        if self.velocity_drag().is_some() {
+            return self.velocity_pointer(&response.ctx, notes);
         }
         let local = |pos: Pos2| pos - grid.min.to_vec2();
         let (origin, modifiers, down) = response.ctx.input(|input| {
@@ -658,6 +655,28 @@ impl Editor {
         Ok(None)
     }
 
+    fn velocity_pointer(&mut self, ctx: &Context, notes: &[Note]) -> EditResult {
+        // The normal drag threshold would ignore a one-pixel velocity change.
+        let (pos, released, down) = ctx.input(|input| {
+            let pointer = &input.pointer;
+            (
+                pointer.interact_pos(),
+                pointer.primary_released(),
+                pointer.primary_down(),
+            )
+        });
+        if let (Some(pos), Some(drag)) = (pos, &mut self.drag) {
+            drag.to = pos;
+        }
+        if released && let Some(drag) = self.drag.take() {
+            return self.finish(notes, &drag, false);
+        }
+        if !down {
+            self.drag = None;
+        }
+        Ok(None)
+    }
+
     pub(super) fn press_stem(&mut self, at: Pos2, extend: bool, grid: Rect, notes: &[Note]) {
         let mut best: Option<(&Note, StemHit)> = None;
         for note in notes {
@@ -678,6 +697,7 @@ impl Editor {
             to: at,
             snap: false,
             kind: DragKind::Velocity(VelocityDrag {
+                pressed: note.id().into(),
                 original: self
                     .selection(notes)
                     .map(|note| (note.id().into(), note.vel()))

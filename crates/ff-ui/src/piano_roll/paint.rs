@@ -4,7 +4,7 @@ use ff_engine::Status;
 
 use super::{
     Editor, Layout,
-    input::{Preview, StemHit},
+    input::{Change, Preview, StemHit},
     view::{self, View},
 };
 use crate::Palette;
@@ -60,7 +60,14 @@ pub(super) fn draw(
         && clip.is_some_and(|clip| (clip.start().beats()..clip.end().beats()).contains(&position)))
     .then_some(first_pass);
     let mut sounding = 0_u128;
-    let mut velocity = lane.map(|lane| VelocityLane::new(ui, lane, grid, palette));
+    let velocity_drag = match preview {
+        Some(Preview::Notes(Change::Velocity(delta))) => {
+            editor.velocity_drag().map(|drag| (drag, delta))
+        }
+        _ => None,
+    };
+    let mut velocity =
+        lane.map(|lane| VelocityLane::new(ui, lane, grid, palette, velocity_drag.is_none()));
     let shift = grid.min.to_vec2();
     for note in notes {
         // A drag previews an edit, but doesn't change what the transport plays.
@@ -84,26 +91,18 @@ pub(super) fn draw(
         if !in_grid && stem.is_none() {
             continue;
         }
-        let share = 0.40 + 0.60 * f32::from(note.vel() - 1) / 126.0;
+        let value = velocity_drag
+            .filter(|_| selected)
+            .and_then(|(drag, delta)| drag.velocity(note.id(), delta))
+            .unwrap_or_else(|| note.vel());
+        let share = 0.40 + 0.60 * f32::from(value - 1) / 126.0;
         let fill = palette.mix(track_colour, share);
         if let Some(lane) = stem {
-            lane.stem(start, note.vel(), fill, selected);
+            let held = velocity_drag.is_some_and(|(drag, _)| drag.pressed == note.id());
+            lane.stem(start, value, fill, selected, held);
         }
         if in_grid {
-            painter.rect(
-                rect,
-                0,
-                fill,
-                (
-                    1.0,
-                    if selected {
-                        palette.foreground
-                    } else {
-                        palette.background
-                    },
-                ),
-                StrokeKind::Inside,
-            );
+            draw_note(&painter, rect, fill, selected, palette);
         }
     }
     if let Some(lane) = velocity {
@@ -124,6 +123,15 @@ pub(super) fn draw(
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
     }
+}
+
+fn draw_note(painter: &Painter, rect: Rect, fill: Color32, selected: bool, palette: &Palette) {
+    let edge = if selected {
+        palette.foreground
+    } else {
+        palette.background
+    };
+    painter.rect(rect, 0, fill, (1.0, edge), StrokeKind::Inside);
 }
 
 fn dim_outside_clip(
@@ -153,12 +161,13 @@ struct VelocityLane {
     gutter: Rect,
     hover_x: Option<f32>,
     hovered: Option<(StemHit, Rect, u8)>,
+    held: Option<(Rect, u8)>,
     stems: Vec<Shape>,
     selected: Vec<(Rect, Color32)>,
 }
 
 impl VelocityLane {
-    fn new(ui: &Ui, lane: Rect, grid: Rect, palette: &Palette) -> Self {
+    fn new(ui: &Ui, lane: Rect, grid: Rect, palette: &Palette, hover: bool) -> Self {
         let rect = lane.with_min_x(grid.left());
         let gutter = lane.with_max_x(grid.left());
         ui.painter().rect_filled(
@@ -169,8 +178,7 @@ impl VelocityLane {
         ui.painter().rect_filled(rect, 0, palette.background);
         ui.painter()
             .rect_filled(gutter, 0, palette.lighter_background);
-        let hover_x = ui
-            .rect_contains_pointer(rect)
+        let hover_x = (hover && ui.rect_contains_pointer(rect))
             .then(|| ui.input(|input| input.pointer.hover_pos()))
             .flatten()
             .map(|pos| pos.x);
@@ -180,12 +188,13 @@ impl VelocityLane {
             gutter,
             hover_x,
             hovered: None,
+            held: None,
             stems: Vec::new(),
             selected: Vec::new(),
         }
     }
 
-    fn stem(&mut self, x: f32, velocity: u8, fill: Color32, selected: bool) {
+    fn stem(&mut self, x: f32, velocity: u8, fill: Color32, selected: bool, held: bool) {
         let height = (self.rect.height() * f32::from(velocity) / 127.0).max(2.0);
         let rect = Rect::from_min_max(
             pos2(x, self.rect.bottom() - height),
@@ -196,7 +205,9 @@ impl VelocityLane {
         } else {
             self.stems.push(Shape::rect_filled(rect, 0, fill));
         }
-        if let Some(x_pointer) = self.hover_x
+        if held {
+            self.held = Some((rect, velocity));
+        } else if let Some(x_pointer) = self.hover_x
             && let Some(hit) = StemHit::new(x_pointer, x, selected)
             && self.hovered.is_none_or(|(best, ..)| hit.wins(best))
         {
@@ -211,7 +222,10 @@ impl VelocityLane {
             self.painter
                 .rect(rect, 0, fill, (1.0, palette.foreground), StrokeKind::Inside);
         }
-        let label = if let Some((_, rect, velocity)) = self.hovered {
+        let highlighted = self
+            .held
+            .or_else(|| self.hovered.map(|(_, rect, velocity)| (rect, velocity)));
+        let label = if let Some((rect, velocity)) = highlighted {
             self.painter
                 .rect_stroke(rect, 0, (1.0, palette.accent), StrokeKind::Inside);
             let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));

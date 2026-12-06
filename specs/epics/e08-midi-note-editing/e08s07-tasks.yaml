@@ -19,4 +19,4 @@ tasks:
     description: Paint previewed stems, note shades and the gutter value from the drag preview without a second pass over the notes, add the README sentences, and check the release speed bound and the velocity scene.
     verify: cargo test -p ff-ui --locked --release --test piano_roll_speed && bash tools/shot.sh velocity
     risk: P2
-    status: failing
+    status: passing

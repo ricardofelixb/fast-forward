@@ -183,8 +183,10 @@ select notes. During playback, keys light for scheduled notes in the displayed c
 repeats. Notes use the track's colour; quieter notes blend further into the background.
 
 The velocity lane under the roll shows a stem at each note's start. Taller stems are louder.
-Hover near a stem to read its velocity in the gutter. The lane is display only and gives way
-when the drawer is too short. Press V to hide or show it.
+Hover near a stem to read its velocity in the gutter. Drag a stem up or down to change its note
+or all selected notes together; Shift+press adds a note, and release saves one undo step.
+`,` and `.` still change the selected velocities by 10. The lane gives way when the drawer is
+too short. Press V to hide or show it.
 
 The right edge of each track header shows left and right levels, even with the mixer closed.
 The headers, mixer strips and master meter in the transport bar all show current levels, with thin
