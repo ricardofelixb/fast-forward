@@ -14,4 +14,4 @@ tasks:
     description: Add the CLI reply test, re-accept the commands snapshots (only note swing added) and add the README swing example.
     verify: cargo test -p ff-cli --locked --test notes --test commands
     risk: P3
-    status: failing
+    status: passing

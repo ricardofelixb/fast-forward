@@ -118,8 +118,8 @@ fn each_registry_example_runs_against_a_fixture() {
         let temp = tempdir().unwrap();
         let dir = temp.path();
         project(dir);
-        for pitch in ["C4", "E4"] {
-            edit(dir, &["note", "add", "t1", pitch, "0", "1"]);
+        for (pitch, start) in [("C4", "0"), ("E4", "0"), ("G4", "0.25")] {
+            edit(dir, &["note", "add", "t1", pitch, start, "1"]);
         }
         if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);

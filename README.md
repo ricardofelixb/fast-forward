@@ -385,6 +385,10 @@ way, and end the take before quantizing. The grid counts from song beat zero and
 inside the first pass of a repeated clip, or from the start of an unrepeated clip to just before
 the next clip on the same track, if there is one.
 
+`ff note swing n1 n2 n3 --grid 0.25 --amount 60` snaps the selected notes to the grid and delays
+its offbeats. Running swing again replaces the delay instead of stacking it. Delays use whole
+ticks and stay below half a step, so grids of one or two ticks stay straight.
+
 ### Play a recording across the keyboard
 
 On a saved project, make a sampler patch and set its root note:
