@@ -34,6 +34,7 @@ exit_code: 0
       "muted": false,
       "pan": 0.0,
       "soloed": false,
+      "sends": [],
       "patch": "init",
       "clips": [
         {
@@ -54,6 +55,7 @@ exit_code: 0
       "muted": false,
       "pan": 0.0,
       "soloed": false,
+      "sends": [],
       "patch": "init",
       "clips": [
         {
@@ -72,11 +74,13 @@ exit_code: 0
       ]
     }
   ],
+  "returns": [],
   "patches": [],
   "next_id": {
     "track": 3,
     "note": 1,
-    "clip": 3
+    "clip": 3,
+    "return": 1
   },
   "revision": 0
 }
