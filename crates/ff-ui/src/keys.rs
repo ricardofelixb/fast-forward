@@ -744,7 +744,7 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
     .is_some()
 }
 
-pub(crate) fn forward_text_copy(ctx: &Context) {
+pub(crate) fn forward_text_copy_or_cut(ctx: &Context) {
     ctx.input_mut(|input| {
         for event in &mut input.events {
             let Event::Key {
@@ -756,12 +756,15 @@ pub(crate) fn forward_text_copy(ctx: &Context) {
             else {
                 continue;
             };
-            if key == Key::Copy
-                || (key == Key::C && modifiers.command_only())
-                || (cfg!(windows) && key == Key::Insert && modifiers.ctrl)
-            {
-                *event = Event::Copy;
-            }
+            *event = match key {
+                Key::Copy => Event::Copy,
+                Key::Cut => Event::Cut,
+                Key::C if modifiers.command_only() => Event::Copy,
+                Key::X if modifiers.command_only() => Event::Cut,
+                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
+                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
+                _ => continue,
+            };
         }
     });
 }

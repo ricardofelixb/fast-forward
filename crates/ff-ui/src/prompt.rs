@@ -40,7 +40,7 @@ impl Prompt {
     }
 
     pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32) -> Option<&str> {
-        self.clipboard_input(ui.ctx());
+        self.paste_input(ui.ctx());
         let id = Id::unique("command-line");
         let enter = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowUp)) {
@@ -97,24 +97,11 @@ impl Prompt {
         }
     }
 
-    fn clipboard_input(&self, ctx: &Context) {
+    fn paste_input(&self, ctx: &Context) {
         ctx.input_mut(|input| {
             for event in &mut input.events {
                 if keys::paste_key(event) {
                     *event = Event::Paste(self.clipboard.clone());
-                } else if let Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = *event
-                {
-                    *event = match key {
-                        Key::Cut => Event::Cut,
-                        Key::X if modifiers.command_only() => Event::Cut,
-                        Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
-                        _ => continue,
-                    };
                 }
             }
         });

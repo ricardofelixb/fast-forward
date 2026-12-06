@@ -279,8 +279,8 @@ impl App {
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
         self.input(&ctx, &project, &status, body_height);
         // A focused roll already consumed note-copy shortcuts. Let widgets
-        // handle the remaining text-copy shortcuts, including in overlays.
-        keys::forward_text_copy(&ctx);
+        // handle the remaining copy and cut shortcuts, including in overlays.
+        keys::forward_text_copy_or_cut(&ctx);
         let before_status = self.motion.as_ref().map(|_| self.handle.snapshot());
         let status = self.handle.status();
         let project = self.handle.snapshot();
