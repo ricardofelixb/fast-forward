@@ -83,13 +83,13 @@ fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
-fn phrase(rate: u32) -> (Vec<f32>, [u64; 5]) {
+fn phrase(rate: u32, vibrato_ms: usize) -> (Vec<f32>, [u64; 5]) {
     let r = rate as usize;
-    // 1 s of A3, 400 ms of vibrato, then B3 without a gap.
-    let step = r * 14 / 10;
-    let gap = r * 19 / 10;
-    let restart = r * 21 / 10;
-    let end = r * 25 / 10;
+    // 1 s of A3, then vibrato and a legato step to B3.
+    let step = r + r * vibrato_ms / 1_000;
+    let gap = step + r / 2;
+    let restart = gap + r / 5;
+    let end = restart + 2 * r / 5;
     let mut phase: f64 = 0.37;
     let pcm = (0..end + r / 5)
         .map(|frame| {
@@ -150,25 +150,30 @@ fn assert_delay(frame: u64, source: u64, rate: u32) {
 #[test]
 fn hum_note_stream_phrase_edges_and_timing() {
     for rate in RATES {
-        let (pcm, [attack, step, gap, restart, end]) = phrase(rate);
-        let edges = replay(&pcm, rate, &[pcm.len()]);
-        assert_eq!(
-            pitches(&edges),
-            [(57, 100), (57, 0), (59, 100), (59, 0), (59, 100), (59, 0)],
-            "{rate} Hz: {edges:?}"
-        );
-        let detector = PitchDetector::new(rate).unwrap();
-        let window = detector.window_frames() as u64;
-        let hop = detector.hop_frames() as u64;
-        assert_eq!(edges[0].frame, window + hop);
-        assert_eq!(edges[1].frame, edges[2].frame);
-        for (edge, source) in edges.iter().zip([attack, step, step, gap, restart, end]) {
-            assert_eq!(edge.generation, 7);
-            assert_delay(edge.frame, source, rate);
-            assert_eq!((edge.frame - window) % hop, 0);
-        }
-        for sizes in [&[1][..], &[127], &[1024], &[2, 313, 2049, 1, 17, 801]] {
-            assert_eq!(replay(&pcm, rate, sizes), edges, "{rate} Hz: {sizes:?}");
+        // Eight phases of the 200 ms vibrato, at two offsets within the analysis hop.
+        for vibrato_ms in (400..600).step_by(25) {
+            let (pcm, [attack, step, gap, restart, end]) = phrase(rate, vibrato_ms);
+            let edges = replay(&pcm, rate, &[pcm.len()]);
+            assert_eq!(
+                pitches(&edges),
+                [(57, 100), (57, 0), (59, 100), (59, 0), (59, 100), (59, 0)],
+                "{rate} Hz, {vibrato_ms} ms of vibrato: {edges:?}"
+            );
+            let detector = PitchDetector::new(rate).unwrap();
+            let window = detector.window_frames() as u64;
+            let hop = detector.hop_frames() as u64;
+            assert_eq!(edges[0].frame, window + hop);
+            assert_eq!(edges[1].frame, edges[2].frame);
+            for (edge, source) in edges.iter().zip([attack, step, step, gap, restart, end]) {
+                assert_eq!(edge.generation, 7);
+                assert_delay(edge.frame, source, rate);
+                assert_eq!((edge.frame - window) % hop, 0);
+            }
+            if vibrato_ms == 400 {
+                for sizes in [&[1][..], &[127], &[1024], &[2, 313, 2049, 1, 17, 801]] {
+                    assert_eq!(replay(&pcm, rate, sizes), edges, "{rate} Hz: {sizes:?}");
+                }
+            }
         }
     }
 }
