@@ -8,7 +8,7 @@ use egui::{
     vec2,
 };
 use ff_core::{
-    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note,
+    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Pitch,
     PreviewPolicy, Project, Track, TrackKind,
 };
 
@@ -289,7 +289,11 @@ impl PatchPicker {
                     pad: None,
                 }));
             }
-            Mode::Pad(slot) => slot.pad(project).ok()?.map(|pad| pad.pitch),
+            Mode::Pad(slot) => Some(
+                slot.pad(project)
+                    .ok()?
+                    .map_or(Pitch::MIDDLE_C, |pad| pad.pitch),
+            ),
             Mode::Browse if entry.preview == PreviewPolicy::Melodic => track
                 .clips()
                 .iter()

@@ -154,7 +154,8 @@ impl TryFrom<PitchInput> for Pitch {
 }
 
 impl Pitch {
-    pub(crate) const MIDDLE_C: Self = Self(60);
+    /// Middle C (C4, MIDI note 60).
+    pub const MIDDLE_C: Self = Self(60);
 
     pub(crate) const fn from_midi(midi: u8) -> Self {
         assert!(midi <= 127, "factory pitch must be a MIDI note");
