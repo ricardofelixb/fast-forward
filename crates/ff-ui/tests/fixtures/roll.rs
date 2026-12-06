@@ -69,13 +69,13 @@ pub(super) fn focus_roll(harness: &mut Harness<'_, Option<App>>) {
 pub(super) fn notes_painted<'a>(
     harness: &'a Harness<'_, Option<App>>,
 ) -> impl Iterator<Item = Rect> + 'a {
-    let accent = Palette::default().accent();
+    let colour = Palette::default().track_colour("t1");
     harness
         .output()
         .shapes
         .iter()
         .filter_map(move |clipped| match &clipped.shape {
-            Shape::Rect(rect) if rect.fill == accent && rect.stroke.width > 0.0 => Some(rect.rect),
+            Shape::Rect(rect) if rect.fill == colour && rect.stroke.width > 0.0 => Some(rect.rect),
             _ => None,
         })
 }

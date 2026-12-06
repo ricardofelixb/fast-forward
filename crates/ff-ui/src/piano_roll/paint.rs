@@ -16,12 +16,12 @@ pub(crate) fn outline(ui: &Ui, rect: Rect, palette: &Palette) {
 
 pub(super) fn draw(
     ui: &Ui,
-    outer: Rect,
-    grid: Rect,
+    (outer, grid): (Rect, Rect),
     editor: &Editor,
     clip: Option<&Clip>,
     status: &Status,
     palette: &Palette,
+    track_colour: Color32,
 ) {
     if !grid.is_positive() {
         return;
@@ -77,12 +77,11 @@ pub(super) fn draw(
         };
         let rect = local.translate(shift);
         if rect.intersects(grid) {
-            let brightness = 0.4 + f32::from(note.vel() - 1) / 126.0 * 0.6;
-            let [r, g, b, _] = palette.accent.gamma_multiply(brightness).to_array();
+            let share = 0.40 + 0.60 * f32::from(note.vel() - 1) / 126.0;
             painter.rect(
                 rect,
                 0,
-                Color32::from_rgb(r, g, b),
+                palette.mix(track_colour, share),
                 (
                     1.0,
                     if selected {
