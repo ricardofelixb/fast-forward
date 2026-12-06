@@ -1400,6 +1400,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "ff-core",
+ "ff-dsp",
  "ff-engine",
  "notify",
  "serde_json",

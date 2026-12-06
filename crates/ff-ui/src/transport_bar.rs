@@ -1,9 +1,13 @@
-use egui::{RichText, Ui};
+use egui::{RichText, Role, Ui, WidgetInfo, vec2};
+use ff_dsp::MeterReading;
 use ff_engine::Status;
 
-use crate::Palette;
+use crate::{
+    Palette,
+    mixer_view::{StereoMeter, reduction},
+};
 
-pub(crate) fn draw(ui: &mut Ui, status: &Status, palette: &Palette) {
+pub(crate) fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palette) {
     let t = &status.transport;
     ui.horizontal_centered(|ui| {
         if t.playing {
@@ -34,6 +38,12 @@ pub(crate) fn draw(ui: &mut Ui, status: &Status, palette: &Palette) {
         if missing > 0 {
             let files = if missing == 1 { "file" } else { "files" };
             ui.label(RichText::new(format!("missing audio: {missing} {files}")).color(palette.red));
+        }
+        StereoMeter::new(Some(&meters.master))
+            .draw(ui, vec2(48.0, 10.0), false, palette)
+            .widget_info(|| WidgetInfo::labeled(Role::Meter, true, "Master meter"));
+        if let Some(db) = reduction(meters) {
+            ui.label(RichText::new(format!("LIM {db:.1}")).color(palette.yellow));
         }
     });
 }

@@ -3,6 +3,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
+    time::Duration,
 };
 
 use anyhow::Result;
@@ -11,6 +12,7 @@ use egui::{
     Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track};
+use ff_dsp::MeterReading;
 use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
@@ -19,6 +21,7 @@ use crate::{
     drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
+    mixer_view::Mixer,
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -85,6 +88,7 @@ pub struct App {
     prompt: Prompt,
     roll: Roll,
     drawer: Drawer,
+    mixer: Mixer,
     timeline: Timeline,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
@@ -114,6 +118,7 @@ impl App {
             prompt: Prompt::default(),
             roll: Roll::default(),
             drawer: Drawer::default(),
+            mixer: Mixer::default(),
             timeline: Timeline::default(),
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
@@ -237,11 +242,17 @@ impl App {
         }
         if status.transport.playing {
             ctx.request_repaint();
+        } else if status.audio.is_some() {
+            // Live MIDI and auditions can move the meters with the transport stopped.
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
+        let meters = self.handle.meters();
 
         Panel::top("transport")
             .exact_size(bar_height)
-            .show(ui, |ui| transport_bar::draw(ui, &status, &self.palette));
+            .show(ui, |ui| {
+                transport_bar::draw(ui, &status, &meters, &self.palette);
+            });
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
@@ -249,7 +260,7 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
-        self.body(ui, &project, &status, track_width, char_width);
+        self.body(ui, &project, &status, &meters, track_width, char_width);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) =
                 picker.draw(&ctx, &project, &self.palette, char_width, body_height)
@@ -280,6 +291,7 @@ impl App {
         ui: &mut Ui,
         project: &Project,
         status: &Status,
+        meters: &MeterReading,
         track_width: f32,
         char_width: f32,
     ) {
@@ -309,7 +321,14 @@ impl App {
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
                     self.drawer.show(ui, &self.palette, enabled, |ui| {
-                        ui.label("Mixer");
+                        self.mixer.draw(
+                            ui,
+                            project,
+                            meters,
+                            &self.palette,
+                            char_width,
+                            self.focus == Focus::Mixer,
+                        );
                     });
                 }
             }
@@ -611,18 +630,7 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
-            Some(Action::Mixer) => {
-                if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
-                    self.drawer.open = false;
-                    if self.focus == Focus::Mixer {
-                        self.focus = Focus::Tracks;
-                    }
-                } else {
-                    self.drawer.open = true;
-                    self.drawer.content = DrawerContent::Mixer;
-                    self.focus = Focus::Mixer;
-                }
-            }
+            Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => {
                 if let Some(track) = track {
                     self.patch_picker = Some(PatchPicker::new(track, project));
@@ -643,6 +651,20 @@ impl App {
                 self.focus = Focus::Tracks;
             }
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn toggle_mixer(&mut self, armed: Option<&str>) {
+        if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
+            self.drawer.open = false;
+            if self.focus == Focus::Mixer {
+                self.focus = Focus::Tracks;
+            }
+        } else {
+            self.drawer.open = true;
+            self.drawer.content = DrawerContent::Mixer;
+            self.mixer.select_armed(armed);
+            self.focus = Focus::Mixer;
         }
     }
 

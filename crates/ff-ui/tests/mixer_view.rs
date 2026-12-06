@@ -62,14 +62,14 @@ fn strips_show_mute_solo_and_sends_from_the_live_snapshot() {
             };
             (text.galley.job.text == label && text.pos.x < bass.left()).then(|| {
                 (
-                    text.opacity_factor,
+                    text.fallback_color.a(),
                     text.galley.job.sections[0].format.color,
                 )
             })
         })
     };
     let accent = Palette::default().accent();
-    assert!(text_style(&ui, "Lead").unwrap().0 < 1.0);
+    assert!(text_style(&ui, "Lead").unwrap().0 < u8::MAX);
     assert_eq!(text_style(&ui, "M").unwrap().1, accent);
     assert_ne!(text_style(&ui, "S").unwrap().1, accent);
     assert!(ui.output().shapes.iter().any(|clipped| {
@@ -80,5 +80,5 @@ fn strips_show_mute_solo_and_sends_from_the_live_snapshot() {
     execute(&handle, "track solo", &["t1"]);
     ui.step();
     assert_eq!(text_style(&ui, "S").unwrap().1, accent);
-    assert!((text_style(&ui, "Lead").unwrap().0 - 1.0).abs() < f32::EPSILON);
+    assert_eq!(text_style(&ui, "Lead").unwrap().0, u8::MAX);
 }

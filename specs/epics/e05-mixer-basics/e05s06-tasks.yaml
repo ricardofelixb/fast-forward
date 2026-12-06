@@ -20,7 +20,7 @@ tasks:
       crates/ff-ui/src/transport_bar.rs. Tests in crates/ff-ui/tests/mixer_view.rs cover the drawing lines.
     verify: cargo test -p ff-ui --test mixer_view --test shell
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Mixer key table in crates/ff-ui/src/keys.rs with help rows and its commands in shortcut_commands(); the
