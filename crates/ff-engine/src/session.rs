@@ -262,16 +262,11 @@ impl Session {
         }
     }
 
-    fn execute(&mut self, mut request: Request) -> Result<Value, RequestError> {
+    fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
         if let Some(error) = self.capture_error.take() {
             return Err(error);
         }
-        media::prepare_request(
-            &mut request,
-            self.project_path.as_deref().and_then(Path::parent),
-            self.document.project().tempo(),
-        )?;
-        let command = match request {
+        match request {
             Request::Batch(commands) => {
                 if commands
                     .iter()
@@ -279,11 +274,19 @@ impl Session {
                 {
                     self.finish_recording()?;
                 }
-                return Ok(json!(self.document.execute_numbered_batch(commands)?));
+                let folder = self.project_path.as_deref().and_then(Path::parent);
+                Ok(json!(media::execute_batch(
+                    &mut self.document,
+                    commands,
+                    folder
+                )?))
             }
-            Request::Command(command) => command,
-        };
-        self.execute_command(command)
+            Request::Command(mut command) => {
+                let folder = self.project_path.as_deref().and_then(Path::parent);
+                media::prepare_for_project(&mut command, folder, self.document.project())?;
+                self.execute_command(command)
+            }
+        }
     }
 
     fn execute_command(&mut self, command: Command) -> Result<Value, RequestError> {

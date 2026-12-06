@@ -213,12 +213,13 @@ fn headless(
     if !edit {
         return Ok((query::execute(&project, Some(file), 0, &command)?, None));
     }
-    let mut request = request(command)?;
-    media::prepare_request(&mut request, file.parent(), project.tempo())?;
     let mut document = Document::new(project);
-    let result = match request {
-        Request::Command(edit) => document.execute(edit)?,
-        Request::Batch(commands) => document.execute_numbered_batch(commands)?,
+    let result = match request(command)? {
+        Request::Command(mut edit) => {
+            media::prepare_for_project(&mut edit, file.parent(), document.project())?;
+            document.execute(edit)?
+        }
+        Request::Batch(commands) => media::execute_batch(&mut document, commands, file.parent())?,
     };
     if document.revision() > 0 {
         document

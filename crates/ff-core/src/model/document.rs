@@ -199,12 +199,25 @@ impl Document {
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
     ) -> Result<Outcome, CommandError> {
+        self.execute_numbered_batch_with(cmds, |_, _| Ok(()))
+    }
+
+    /// Prepares each batch command against the staged project before applying it.
+    ///
+    /// # Errors
+    /// Reports the failed line and leaves the project and history untouched. Side effects
+    /// of `prepare` outside the document are not rolled back.
+    pub fn execute_numbered_batch_with(
+        &mut self,
+        cmds: impl IntoIterator<Item = (usize, Command)>,
+        mut prepare: impl FnMut(&Project, &mut Command) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
         let mut staged = self.project.clone();
         let mut applied = 0;
-        for (line, cmd) in cmds {
+        for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
-            staged
-                .apply(cmd)
+            prepare(&staged, &mut cmd)
+                .and_then(|()| staged.apply(cmd))
                 .map_err(|error| error.at_line(line, name))?;
             applied += 1;
         }
@@ -913,6 +926,14 @@ impl Project {
     /// Returns an error if the track does not exist or holds audio.
     pub fn note_track(&self, id: &str) -> Result<&Track, CommandError> {
         Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Notes)?])
+    }
+
+    /// Finds an audio track by its stable identifier.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist or holds notes.
+    pub fn audio_track(&self, id: &str) -> Result<&Track, CommandError> {
+        Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Audio)?])
     }
 
     fn track_index_of_kind(&self, id: &str, kind: TrackKind) -> Result<usize, CommandError> {

@@ -53,8 +53,8 @@ No new external packages.
   to the stored `/`-separated relative path, `seconds` filled in, `length` defaulting to `seconds × tempo / 60`
   beats rounded up to a whole tick.
 - Without `--track`: adds an audio track named after the file stem and the clip on it, one undo step. With
-  `--track`: that track must be an audio track (`note_track` otherwise); the clip follows the e03 overlap rules
-  (`clip_overlap`).
+  `--track`: Fast Forward checks that the target is an audio track before copying (`note_track` otherwise).
+  The clip follows the e03 overlap rules (`clip_overlap`).
 - `--start` defaults to 0. Reply `{"track", "clip", "file", "seconds"}`; text
   `Added clip c4 (audio/loop.wav, 2.00 s) to t3.`
 - Fails with `project_unsaved` (architecture.md §2) when there is no project file, `audio_copy_failed` when
@@ -66,8 +66,9 @@ No new external packages.
 
 **Before:** commands go straight to `Document::execute`.
 
-**After:** `audio import` (alone or in a batch) passes through `media::prepare` with the project folder and
-tempo first; other commands are untouched. `absolute_file` makes the `audio import` file absolute on the client.
+**After:** `audio import` checks the target and prepares the source before applying the edit. In a batch,
+preparation uses the track list and tempo after earlier lines. Other commands are untouched.
+`absolute_file` makes the `audio import` file absolute on the client.
 
 #### MODIFIED: Documents
 

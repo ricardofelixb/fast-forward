@@ -6,33 +6,41 @@ use std::{
     path::Path,
 };
 
-use ff_core::{Command, CommandError, Ticks};
+use ff_core::{Command, CommandError, Document, Outcome, Project, Ticks};
 
 use super::{Source, read};
-use crate::Request;
 
-/// Prepares the media in a request, keeping batch line numbers on errors.
+/// Applies a batch, preparing imports against the project at their line in the batch.
 ///
 /// # Errors
-/// Returns the first media preparation error. Earlier copies may remain in the project folder.
-pub fn prepare_request(
-    request: &mut Request,
+/// Returns the first failed line. Earlier copies may remain in the project folder.
+pub fn execute_batch(
+    document: &mut Document,
+    commands: Vec<(usize, Command)>,
     project_dir: Option<&Path>,
-    mut tempo: f64,
+) -> Result<Outcome, CommandError> {
+    document.execute_numbered_batch_with(commands, |project, command| {
+        prepare_for_project(command, project_dir, project)
+    })
+}
+
+/// Checks the destination track before preparing an import.
+///
+/// # Errors
+/// Returns an error if the target is not an audio track or the import cannot be prepared.
+pub fn prepare_for_project(
+    command: &mut Command,
+    project_dir: Option<&Path>,
+    project: &Project,
 ) -> Result<(), CommandError> {
-    match request {
-        Request::Command(command) => prepare(command, project_dir, tempo),
-        Request::Batch(commands) => {
-            for (line, command) in commands {
-                prepare(command, project_dir, tempo)
-                    .map_err(|error| error.at_line(*line, command.spec().name))?;
-                if let Command::TempoSet { bpm } = command {
-                    tempo = *bpm;
-                }
-            }
-            Ok(())
-        }
+    if let Command::AudioImport {
+        track: Some(track), ..
+    } = command
+        && project_dir.is_some()
+    {
+        project.audio_track(track)?;
     }
+    prepare(command, project_dir, project.tempo())
 }
 
 /// Prepares file-backed edits before they reach the document. Other commands are unchanged.
