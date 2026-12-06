@@ -1,0 +1,11 @@
+# Resting meter wells in the headers, transport bar and open mixer.
+ff track add Lead
+ff track add Bass
+ff return add Room
+ff clip add t1 4 12
+ff clip add t2 8 12
+key x
+expect has selection 300
+expect has dark_background 300
+expect has green 500
+expect has blue 500

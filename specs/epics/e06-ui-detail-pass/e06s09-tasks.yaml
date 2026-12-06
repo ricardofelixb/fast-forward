@@ -9,9 +9,9 @@ tasks:
     description: Share meter paint across orientations and surfaces. Add the shared falling marks and per-channel live over marks, preserving wells, readouts and hit targets. Cover boundary values, over clearing and drawer reopen with fixed data.
     verify: cargo test -p ff-ui --locked --test meters_master --test mixer_view --test mixer_mouse --test status_line --test meters_view
     risk: P3
-    status: failing
+    status: passing
   - id: 2
     description: Document the marks and add the master scene. Inspect wells, top master orientation and controls in the dark and light drawer captures.
     verify: bash tools/shot.sh master
     risk: P3
-    status: failing
+    status: passing
