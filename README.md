@@ -77,6 +77,10 @@ audio and limiter reduction appear beside the master meter at the right. As the 
 project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
 for the full readouts.
 
+Press `Ctrl+,` to open Settings. It shows the current output host, device, sample rate, host-reported
+buffer size in frames (or Unknown), and callback error count. If audio is silent, it shows why.
+The panel is read-only. Press Esc to return to the panel you were using.
+
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
 command again from its new location. Run `ff launcher remove` to remove the entry and its icon.
@@ -92,6 +96,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
+| Ctrl+, | View audio output settings |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 

@@ -12,6 +12,7 @@ mod patch_panel;
 mod patch_picker;
 pub mod piano_roll;
 mod prompt;
+mod settings;
 mod theme;
 pub mod timeline;
 mod track_list;
