@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use ff_dsp::eq::{EqBand, EqBandKind, EqSettings, Equalizer, FLAT_BANDS};
+use ff_dsp::eq::{BAND_COUNT, EqBand, EqBandKind, EqError, EqSettings, Equalizer, FLAT_BANDS};
 
 const RATES: [u32; 3] = [44_100, 48_000, 96_000];
 
@@ -61,7 +61,7 @@ fn bands_shape_their_own_frequencies_at_each_render_rate() {
     ];
     for rate in RATES {
         let combined = EqSettings::new(rate, bands).unwrap();
-        let isolated = std::array::from_fn::<_, 4, _>(|i| {
+        let isolated = std::array::from_fn::<_, BAND_COUNT, _>(|i| {
             let mut settings = FLAT_BANDS;
             settings[i] = bands[i];
             EqSettings::new(rate, settings).unwrap()
@@ -92,6 +92,149 @@ fn bands_shape_their_own_frequencies_at_each_render_rate() {
         let wide = EqSettings::new(rate, wide).unwrap();
         near(response_db(rate, wide, 1_000.0), 12.0, 0.002);
         assert!(response_db(rate, wide, 1_500.0) > response_db(rate, isolated[1], 1_500.0) + 6.0);
+    }
+}
+
+#[test]
+fn rejects_invalid_settings_even_for_a_neutral_band() {
+    for rate in [0, 7_999, 384_001, u32::MAX] {
+        assert_eq!(EqSettings::flat(rate).unwrap_err(), EqError::SampleRate);
+    }
+    for hz in [f64::NAN, f64::INFINITY, 19.99, 3_920.01, 4_000.0] {
+        let mut bands = FLAT_BANDS;
+        bands[0].frequency_hz = hz;
+        assert_eq!(
+            EqSettings::new(8_000, bands).unwrap_err(),
+            EqError::Frequency(0)
+        );
+    }
+    for gain in [f64::NAN, f64::NEG_INFINITY, -24.01, 24.01] {
+        let mut bands = FLAT_BANDS;
+        bands[2].gain_db = gain;
+        assert_eq!(
+            EqSettings::new(48_000, bands).unwrap_err(),
+            EqError::Gain(2)
+        );
+    }
+    for q in [f64::NAN, f64::INFINITY, 0.09, 12.01] {
+        let mut bands = FLAT_BANDS;
+        bands[1].kind = EqBandKind::Peak { q };
+        assert_eq!(EqSettings::new(48_000, bands).unwrap_err(), EqError::Q(1));
+    }
+    let mut bands = FLAT_BANDS;
+    bands[3].frequency_hz = 20_000.01;
+    assert_eq!(
+        EqSettings::new(96_000, bands).unwrap_err(),
+        EqError::Frequency(3)
+    );
+}
+
+#[test]
+fn boundary_settings_keep_the_impulse_response_finite_and_decaying() {
+    for (rate, high) in [(8_000, 3_920.0), (384_000, 20_000.0)] {
+        let bands = [
+            EqBand {
+                kind: EqBandKind::LowShelf,
+                frequency_hz: 20.0,
+                gain_db: 24.0,
+            },
+            EqBand {
+                kind: EqBandKind::Peak { q: 12.0 },
+                frequency_hz: 20.0,
+                gain_db: 24.0,
+            },
+            EqBand {
+                kind: EqBandKind::Peak { q: 0.1 },
+                frequency_hz: high,
+                gain_db: 24.0,
+            },
+            EqBand {
+                kind: EqBandKind::HighShelf,
+                frequency_hz: high,
+                gain_db: -24.0,
+            },
+        ];
+        let mut eq = Equalizer::new(EqSettings::new(rate, bands).unwrap());
+        let out = eq.process([0.125, -0.25]);
+        assert!(out.iter().all(|sample| sample.is_finite()));
+        for i in 0..rate * 6 {
+            let out = eq.process([0.0; 2]);
+            assert!(out.iter().all(|sample| sample.abs() < 1.0));
+            if i >= rate * 5 {
+                assert!(out.iter().all(|sample| sample.abs() < 1e-6));
+            }
+        }
+    }
+}
+
+#[test]
+fn live_changes_fade_to_the_latest_curve_at_the_new_rate() {
+    const HZ: f64 = 12_000.0;
+    for (old_rate, rate) in RATES.into_iter().zip(RATES.into_iter().cycle().skip(1)) {
+        let mut bands = FLAT_BANDS;
+        bands[1] = EqBand {
+            kind: EqBandKind::Peak { q: 6.0 },
+            frequency_hz: HZ,
+            gain_db: 12.0,
+        };
+        let old = EqSettings::new(old_rate, bands).unwrap();
+        let mut eq = Equalizer::new(old);
+        let mut unchanged = Equalizer::new(old);
+        let mut frame = rate / 10;
+        for i in 0..frame {
+            let input = [0.0, sine(i, rate, HZ)];
+            eq.process(input);
+            unchanged.process(input);
+        }
+
+        bands[1] = EqBand {
+            kind: EqBandKind::HighShelf,
+            gain_db: 6.0,
+            ..bands[1]
+        };
+        eq.set_settings(EqSettings::new(rate, bands).unwrap());
+        for i in 0..16 {
+            if i == 4 {
+                eq.set_settings(EqSettings::flat(rate).unwrap());
+            }
+            let input = [0.0, sine(frame, rate, HZ)];
+            let [left, right] = eq.process(input);
+            assert_eq!(left.abs().to_bits(), 0);
+            assert!((right - unchanged.process(input)[1]).abs() < 0.02);
+            frame += 1;
+        }
+
+        bands[1] = EqBand {
+            kind: EqBandKind::Peak { q: 6.0 },
+            gain_db: -18.0,
+            ..bands[1]
+        };
+        let latest = EqSettings::new(rate, bands).unwrap();
+        let window = rate / 5;
+        let mut dry = 0.0;
+        let mut wet = 0.0;
+        for i in 0..2 * window {
+            if i < window {
+                // Resending the same setting must not keep the fade from finishing.
+                eq.set_settings(latest);
+            }
+            let input = sine(frame + i, rate, HZ);
+            let [left, right] = eq.process([0.0, input]);
+            assert_eq!(left.abs().to_bits(), 0);
+            assert!(right.abs() < 1.0, "live edit produced {right}");
+            if i >= window {
+                dry += f64::from(input).powi(2);
+                wet += f64::from(right).powi(2);
+            }
+        }
+        near(10.0 * (wet / dry).log10(), -18.0, 0.002);
+
+        eq.set_settings(EqSettings::flat(rate).unwrap());
+        for i in 0..rate / 50 {
+            eq.process([0.0, sine(frame + 2 * window + i, rate, HZ)]);
+        }
+        let input = [-0.0, -0.125];
+        assert_eq!(eq.process(input).map(f32::to_bits), input.map(f32::to_bits));
     }
 }
 
