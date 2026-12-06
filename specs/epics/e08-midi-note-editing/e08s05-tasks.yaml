@@ -19,4 +19,4 @@ tasks:
     description: Add the two rows to ROLL_KEYS and the README key table.
     verify: cargo test -p ff-ui --locked --test shell --test piano_roll_clipboard
     risk: P3
-    status: failing
+    status: passing
