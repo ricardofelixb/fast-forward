@@ -70,7 +70,7 @@ fn audio_bindings_do_not_intercept_note_track_shortcuts() {
     press(&mut ui, Key::A, Modifiers::NONE);
     assert_eq!(
         handle.snapshot().tracks().last().unwrap().kind(),
-        ff_core::TrackKind::Note
+        ff_core::TrackKind::Notes
     );
     for name in [
         "track add",
