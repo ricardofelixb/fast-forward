@@ -173,11 +173,11 @@ fn factory_metadata_and_graphs_agree_in_legacy_order() {
             .category
             .filter(|category| !category.trim().is_empty())
             .unwrap();
-        let preview = entry.preview.default_note();
-        assert!(preview.pitch.midi() <= 127);
-        assert!((1..=127).contains(&preview.velocity));
-        assert!(preview.length >= Ticks::ONE);
         if let Some(patch) = entry.patch() {
+            let preview = entry.preview.default_note().unwrap();
+            assert!(preview.pitch.midi() <= 127);
+            assert!((1..=127).contains(&preview.velocity));
+            assert!(preview.length >= Ticks::ONE);
             assert_eq!(entry.kind(), CatalogKind::Patch);
             assert_eq!(entry.id.name, patch.name());
             assert!(ptr::eq(project.patch(entry.id.name).unwrap(), patch));
@@ -195,11 +195,6 @@ fn factory_metadata_and_graphs_agree_in_legacy_order() {
             .into_iter()
             .zip(factory_patches())
             .all(|(entry, patch)| ptr::eq(entry, patch))
-    );
-    assert!(
-        !project
-            .catalog()
-            .any(|entry| entry.kind() == CatalogKind::Kit)
     );
     assert!(ptr::eq(
         project
@@ -267,6 +262,7 @@ fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
         },
         CatalogFilter {
             kind: Some(CatalogKind::Kit),
+            origin: Some(CatalogOrigin::Project),
             ..CatalogFilter::default()
         },
     ] {
@@ -312,22 +308,23 @@ fn filter_preview_fills_only_omitted_note_options() {
         velocity: 100,
         length: Ticks::try_from(1.0).unwrap(),
     };
-    assert_eq!(policy.note(None, None, None), defaults);
+    assert_eq!(policy.note(None, None, None), Some(defaults));
+    assert_eq!(PreviewPolicy::Kit.default_note(), None);
     let pitch = "0".parse().unwrap();
     assert_eq!(
         policy.note(Some(pitch), None, Some(Ticks::ONE)),
-        PreviewNote {
+        Some(PreviewNote {
             pitch,
             length: Ticks::ONE,
             ..defaults
-        }
+        })
     );
     assert_eq!(
         policy.note(None, Some(1), None),
-        PreviewNote {
+        Some(PreviewNote {
             velocity: 1,
             ..defaults
-        }
+        })
     );
 }
 
@@ -344,12 +341,11 @@ fn project_patches_follow_the_factory_in_creation_order() {
     }
     let project = document.project();
     let mut entries = project.catalog();
-    assert!(
-        entries
-            .by_ref()
-            .take(factory_patches().len())
-            .all(|entry| entry.id.origin == CatalogOrigin::Factory)
-    );
+    let factory = Project::new("factory only");
+    for entry in factory.catalog() {
+        assert_eq!(entry.id.origin, CatalogOrigin::Factory);
+        assert_eq!(entries.next().unwrap().id, entry.id);
+    }
     let project_entries = entries.collect::<Vec<_>>();
     assert_eq!(
         project_entries

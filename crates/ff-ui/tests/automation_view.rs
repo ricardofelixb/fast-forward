@@ -41,12 +41,24 @@ fn automation_mode_consumes_clip_edits_until_escape() {
 }
 
 #[test]
-fn help_lists_automation_keys() {
+fn help_lists_automation_keys_and_pointer_gestures() {
     let handle = session();
     let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::E);
     press(&mut ui, Key::Questionmark);
-    assert!(ui.query_by_label("Automation mode").is_some());
-    assert!(ui.query_by_label("Next automation target").is_some());
+    for label in [
+        "Automation mode",
+        "Next automation target",
+        "Envelope click",
+        "Add point",
+        "Point drag",
+        "Move point",
+        "Point right-click",
+        "Remove point",
+    ] {
+        ui.get_by_label(label);
+    }
 }
 
 const RED: Color32 = Color32::from_rgb(255, 95, 87);
@@ -68,7 +80,7 @@ fn line(ui: &Window, color: Color32, row: Rect) -> Option<&[Pos2]> {
         .iter()
         .find_map(|clipped| match &clipped.shape {
             Shape::Path(path)
-                if path.stroke == egui::epaint::PathStroke::new(1.0, color)
+                if path.stroke == egui::epaint::PathStroke::new(2.0, color)
                     && row.y_range().contains(path.points[0].y) =>
             {
                 Some(path.points.as_slice())

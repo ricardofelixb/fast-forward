@@ -51,6 +51,7 @@ impl CommandSpec {
                 | "seek"
                 | "track arm"
                 | "patch audition"
+                | "kit audition"
                 | "record"
                 | "click on"
                 | "click off"
@@ -375,6 +376,10 @@ commands! {
     KitList => "kit list", Query, "List kits, their tracks and pads", "ff kit list";
     KitShow { kit: String => KIT }
         => "kit show", Query, "Show a kit's tracks and pad map", "ff kit show beats";
+    KitAudition {
+        kit: String => KIT,
+        pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Pad receive note or MIDI pitch; omit to hear a two-second phrase"),
+    } => "kit audition", Session, "Play a kit or one pad without changing the project", "ff kit audition beats --pad C2";
     KitRename { kit: String => KIT, name: String => text("name", "New kit name") }
         => "kit rename", Edit, "Rename a kit and update its tracks", "ff kit rename beats drums";
     KitRemove { kit: String => KIT }
@@ -968,6 +973,7 @@ impl Command {
             | Self::KitNew { .. }
             | Self::KitList
             | Self::KitShow { .. }
+            | Self::KitAudition { .. }
             | Self::KitRename { .. }
             | Self::KitRemove { .. }
             | Self::KitPadSet { .. }

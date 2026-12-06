@@ -328,10 +328,13 @@ pub(crate) enum TimelineKey {
 #[derive(Clone, Copy)]
 pub(crate) enum TimelineShortcut {
     Move(i8),
+    MoveBeat(i8),
+    JumpPoint(i8),
     Zoom(f64),
     Seek,
     AutomationMode,
     NextAutomationTarget,
+    Automation(AutomationEdit),
     Enter,
     ImportAudio,
     AudioGain,
@@ -343,6 +346,17 @@ pub(crate) enum TimelineShortcut {
     Resize(i8),
     Repeat(i8),
     SongLoop,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AutomationEdit {
+    Add,
+    StepValue(f64),
+    MovePoint(f64),
+    ExactValue,
+    Remove,
+    Clear,
+    Toggle,
 }
 
 struct TimelineBinding(
@@ -376,18 +390,6 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::P, S::Seek)],
             ("P", "Seek to bar cursor"),
             &["seek"],
-        ),
-        TimelineBinding(
-            Modifiers::NONE,
-            &[(Key::E, S::AutomationMode)],
-            ("E", "Automation mode"),
-            &[],
-        ),
-        TimelineBinding(
-            Modifiers::NONE,
-            &[(Key::V, S::NextAutomationTarget)],
-            ("V", "Next automation target"),
-            &[],
         ),
         TimelineBinding(
             Modifiers::NONE,
@@ -470,6 +472,121 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::L, S::SongLoop)],
             ("Shift+L", "Set loop to clip span"),
             &["loop set"],
+        ),
+    ]
+};
+
+const AUTOMATION_MODE_KEYS: &[TimelineBinding] = &[
+    TimelineBinding(
+        Modifiers::NONE,
+        &[(Key::E, TimelineShortcut::AutomationMode)],
+        ("E", "Automation mode"),
+        &[],
+    ),
+    TimelineBinding(
+        Modifiers::NONE,
+        &[(Key::V, TimelineShortcut::NextAutomationTarget)],
+        ("V", "Next automation target"),
+        &[],
+    ),
+];
+
+const AUTOMATION_KEYS: &[TimelineBinding] = {
+    use AutomationEdit as E;
+    use TimelineShortcut::{self as S, Automation as Edit};
+    &[
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::ArrowLeft, S::Move(-1)), (Key::ArrowRight, S::Move(1))],
+            ("Left / Right", "Move cursor one bar"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::ALT,
+            &[
+                (Key::ArrowLeft, S::MoveBeat(-1)),
+                (Key::ArrowRight, S::MoveBeat(1)),
+            ],
+            ("Alt+Left/Right", "Move cursor one beat"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[
+                (Key::Comma, S::JumpPoint(-1)),
+                (Key::Period, S::JumpPoint(1)),
+            ],
+            (", / .", "Previous / next breakpoint"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::Enter, Edit(E::Add))],
+            ("Enter", "Add breakpoint at envelope value"),
+            &["automation set"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[
+                (Key::ArrowUp, Edit(E::StepValue(1.0))),
+                (Key::ArrowDown, Edit(E::StepValue(-1.0))),
+            ],
+            ("Up / Down", "Raise / lower by 1 dB or semitone"),
+            &["automation move", "automation set"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[
+                (Key::ArrowUp, Edit(E::StepValue(0.1))),
+                (Key::ArrowDown, Edit(E::StepValue(-0.1))),
+            ],
+            ("Shift+Up/Down", "Raise / lower by 0.1 dB or 10 cents"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[
+                (Key::ArrowLeft, Edit(E::MovePoint(-4.0))),
+                (Key::ArrowRight, Edit(E::MovePoint(4.0))),
+            ],
+            ("Shift+Left/Right", "Move breakpoint one bar"),
+            &["automation move"],
+        ),
+        TimelineBinding(
+            Modifiers::ALT.plus(Modifiers::SHIFT),
+            &[
+                (Key::ArrowLeft, Edit(E::MovePoint(-1.0))),
+                (Key::ArrowRight, Edit(E::MovePoint(1.0))),
+            ],
+            ("Alt+Shift+Left/Right", "Move breakpoint one beat"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::G, Edit(E::ExactValue))],
+            ("G", "Type an exact breakpoint value"),
+            &["automation set"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[
+                (Key::Delete, Edit(E::Remove)),
+                (Key::Backspace, Edit(E::Remove)),
+            ],
+            ("Delete / Backspace", "Remove breakpoint"),
+            &["automation remove"],
+        ),
+        TimelineBinding(
+            Modifiers::CTRL,
+            &[(Key::Backspace, Edit(E::Clear))],
+            ("Ctrl+Backspace", "Remove lane"),
+            &["automation clear"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::U, Edit(E::Toggle))],
+            ("U", "Switch lane off / on"),
+            &["automation enable"],
         ),
     ]
 };
@@ -600,7 +717,12 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
-        .chain(TIMELINE_KEYS.iter().flat_map(|row| row.3.iter().copied()))
+        .chain(
+            TIMELINE_KEYS
+                .iter()
+                .chain(AUTOMATION_KEYS)
+                .flat_map(|row| row.3.iter().copied()),
+        )
         .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
@@ -616,7 +738,7 @@ pub(crate) fn settings_pressed(ctx: &Context) -> bool {
     .is_some()
 }
 
-pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
+pub(crate) fn timeline_pressed(ctx: &Context, automation: bool) -> Option<TimelineKey> {
     take_shortcut(ctx, |event| {
         // Import must see the new audio track; leave bare A to the global pass
         // so a preceding colon can open the prompt before that letter is handled.
@@ -635,14 +757,21 @@ pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
         else {
             return None;
         };
-        TIMELINE_KEYS
+        AUTOMATION_KEYS
             .iter()
+            .filter(|_| automation)
+            .chain(AUTOMATION_MODE_KEYS)
+            .chain(TIMELINE_KEYS)
             .filter(|row| modifiers.matches_exact(row.0))
             .flat_map(|row| row.1)
             .find_map(|(bound, shortcut)| {
                 let navigation = matches!(
                     shortcut,
-                    TimelineShortcut::Move(_) | TimelineShortcut::Zoom(_) | TimelineShortcut::Seek
+                    TimelineShortcut::Move(_)
+                        | TimelineShortcut::MoveBeat(_)
+                        | TimelineShortcut::JumpPoint(_)
+                        | TimelineShortcut::Zoom(_)
+                        | TimelineShortcut::Seek
                 );
                 (key == bound && (!repeat || navigation)).then_some(TimelineKey::Edit(*shortcut))
             })

@@ -6,12 +6,13 @@ mod engine;
 
 use std::sync::{Arc, mpsc};
 
-use ff_core::{Command, CommandError, Document, Project, Ticks};
-use ff_dsp::{AudioPool, SAMPLE_RATE, live_changes};
+use ff_core::{CatalogKind, Command, CommandError, Document, Project, Ticks};
+use ff_dsp::{AudioPool, Mixer, SAMPLE_RATE, live_changes, render};
 use ff_engine::{
     Request, Session,
     audio::AudioOptions,
     live::{EngineInput, LiveEngine, TransportCommand},
+    media,
 };
 use serde_json::json;
 
@@ -97,6 +98,57 @@ fn a_session_audition_neither_edits_nor_publishes() {
 }
 
 #[test]
+fn kit_audition_leaves_session_state_and_offline_audio_unchanged() {
+    let session = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    for cmd in [
+        command("kit new", &["beats"]),
+        command("kit pad set", &["beats", "36", "factory:init"]),
+        command("track add", &["drums", "--patch", "beats"]),
+        command("note add", &["t1", "36", "0", "1"]),
+        command("track arm", &["t1"]),
+        Command::Record,
+    ] {
+        session.execute(cmd.into()).result.unwrap();
+    }
+    let before = session.status();
+    let snapshot = session.snapshot();
+    let offline = render(&snapshot, None);
+    for args in [&["beats"][..], &["beats", "--pad", "36"][..]] {
+        session
+            .execute(command("kit audition", args).into())
+            .result
+            .unwrap();
+    }
+    let mut after = session.status();
+    // The silent session still advances playback on its own callback clock.
+    assert!(after.transport.position >= before.transport.position);
+    after.transport.position = before.transport.position;
+    assert_eq!(after, before);
+    assert!(Arc::ptr_eq(&snapshot, &session.snapshot()));
+    assert_eq!(render(&session.snapshot(), None), offline);
+    let error = session
+        .execute(Request::Batch(vec![(
+            1,
+            command("kit audition", &["beats"]),
+        )]))
+        .result
+        .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("kit audition is not an individual project edit.")
+    );
+}
+
+#[test]
 fn shadowed_auditions_use_the_requested_graph() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("growth.ffp");
@@ -145,6 +197,153 @@ fn an_audition_sounds_stopped_without_moving_the_transport() {
     samples(&mut engine, 96_000);
     assert!(peak(&samples(&mut engine, 480)) < f32::EPSILON);
     assert_eq!(input.status(), before);
+}
+
+#[test]
+fn kit_audition_matches_scheduled_notes_independent_of_tempo() {
+    for (keys, roles) in [
+        (&[36, 38, 42][..], [36, 38, 42]),
+        (&[7, 65, 127][..], [7, 65, 127]),
+        (&[7, 127][..], [7, 127, 7]),
+        (&[38, 65][..], [38, 38, 65]),
+    ] {
+        let mut document = Document::new(Project::new("kit"));
+        document.execute(command("kit new", &["beats"])).unwrap();
+        for &key in keys.iter().rev() {
+            let play = (key % 48 + 36).to_string();
+            document
+                .execute(command(
+                    "kit pad set",
+                    &["beats", &key.to_string(), "factory:init", "--pitch", &play],
+                ))
+                .unwrap();
+        }
+        document.execute(command("tempo set", &["93"])).unwrap();
+        let project = document.project().clone();
+        let duration = 2 * SAMPLE_RATE as usize;
+        for pad in [None, Some(keys[0])] {
+            let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+            let before = input.status();
+            input
+                .audition_kit("beats", pad.map(|key| key.to_string().parse().unwrap()))
+                .unwrap();
+            let actual = samples(&mut engine, duration);
+            assert_eq!(input.status(), before);
+
+            let mut scheduled = Document::new(project.clone());
+            for cmd in [
+                command("tempo set", &["150"]),
+                command("track add", &["reference", "--patch", "beats"]),
+            ] {
+                scheduled.execute(cmd).unwrap();
+            }
+            let add = |doc: &mut Document, key: u8, step: u8, velocity: &str| {
+                doc.execute(command(
+                    "note add",
+                    &[
+                        "t1",
+                        &key.to_string(),
+                        &(f64::from(step) * 0.625).to_string(),
+                        "0.3",
+                        "--vel",
+                        velocity,
+                    ],
+                ))
+                .unwrap();
+            };
+            if let Some(key) = pad {
+                add(&mut scheduled, key, 0, "100");
+            } else {
+                for step in 0..8 {
+                    let drum = match step % 4 {
+                        0 => Some(roles[0]),
+                        2 => Some(roles[1]),
+                        _ => None,
+                    };
+                    if let Some(key) = drum {
+                        add(&mut scheduled, key, step, "100");
+                    }
+                    if drum != Some(roles[2]) {
+                        add(&mut scheduled, roles[2], step, "80");
+                    }
+                }
+            }
+            let mut expected = vec![0.0; duration * 2];
+            Mixer::new(scheduled.project()).process(&mut expected);
+            assert!(peak(&expected) > 0.01);
+            assert!(
+                actual
+                    .iter()
+                    .zip(&expected)
+                    .all(|(a, b)| (a - b).abs() < 1e-6),
+                "keys: {keys:?}, pad: {pad:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn kit_audition_requires_media_only_for_the_pads_it_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kit.ffp");
+    let mut doc = Document::new(Project::new("kit"));
+    for cmd in [
+        command("patch new", &["sampled"]),
+        command("block add", &["sampled", "sampler"]),
+        command("cable add", &["sampled", "sampler1.out", "out.in"]),
+        command("kit new", &["beats"]),
+        command("kit pad set", &["beats", "36", "sampled"]),
+        command("kit pad set", &["beats", "38", "factory:init"]),
+    ] {
+        doc.execute(cmd).unwrap();
+    }
+    let mut sample = command(
+        "sample set",
+        &[
+            "sampled",
+            "sampler1",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/tone-stereo.flac"
+            ),
+        ],
+    );
+    media::prepare_for_project(&mut sample, Some(dir.path()), doc.project()).unwrap();
+    doc.execute(sample).unwrap();
+
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input
+        .audition_kit("beats", Some("36".parse().unwrap()))
+        .unwrap();
+    assert!(peak(&samples(&mut engine, 1_000)) > 0.01);
+
+    std::fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
+    let error = input.audition_kit("beats", None).unwrap_err();
+    assert_eq!(error.code(), "missing_audio");
+    assert!(error.message().contains("audio/tone-stereo.flac"));
+    input
+        .audition_kit("beats", Some("38".parse().unwrap()))
+        .unwrap();
+    assert!(peak(&samples(&mut engine, 1_000)[1_200..]) > 0.01);
+}
+
+#[test]
+fn populated_factory_kits_play_by_catalog_reference() {
+    let project = Project::new("factory");
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+    for entry in project
+        .catalog()
+        .filter(|entry| entry.kind() == CatalogKind::Kit)
+    {
+        let reference = entry.id.reference();
+        let (kit, _) = project.resolve_kit(&reference).unwrap();
+        if !kit.pads().is_empty() {
+            input.audition_kit(&reference, None).unwrap();
+            assert!(peak(&samples(&mut engine, 2 * SAMPLE_RATE as usize)) > 0.0);
+            input.reclaim();
+        }
+    }
 }
 
 #[test]

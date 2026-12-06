@@ -110,8 +110,6 @@ and patch panel. The focused panel has an accent outline. In the timeline:
 | Up / Down or K / J | Select the previous or next track without changing the bar; arm it if it's a note track |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
-| E | Automation mode (Esc exits) |
-| V | Next automation target |
 | O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
 | G | Edit the selected audio clip's gain in dB |
 | Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |
@@ -136,10 +134,6 @@ and patch panel. The focused panel has an accent outline. In the timeline:
 | Horizontal wheel or Shift+wheel | Scroll bars |
 | Ctrl+wheel | Change gain by 1 dB per notch over an audio clip; otherwise zoom time around the pointer |
 
-Automation mode draws one envelope per track over dimmed clips and shows the armed track's value
-at the bar cursor. Clip edits are disabled in this mode. Use `ff automation set` to add or change points.
-A red volume value in the track header marks an enabled volume envelope; the number is still the base value.
-
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio.
 
@@ -152,6 +146,45 @@ bars 1 and 2, then D to make a copy at bar 3. Press Shift+Right to move the copy
 it back to one pass, and Alt+Right to extend it through bar 5. Press Enter on the copy to open the
 piano roll. Each clip edit takes one undo step. If an edit would overlap another clip, the status line
 explains why it was refused.
+
+### Automation
+
+With the timeline focused, press E to show envelopes over dimmed clips. The automation cursor
+starts on the first beat of the selected bar. The armed track shows the value at the cursor and
+outlines the breakpoint there, if any. Clip edits are disabled until you leave automation mode.
+
+| Keys | Action |
+| --- | --- |
+| E / Esc | Leave automation mode and select the bar containing the cursor |
+| V | Show the next automation target |
+| J / K | Select the next or previous track; arm it if it's a note track |
+| Left / Right | Move the cursor one bar |
+| Alt+Left / Right | Move the cursor one beat |
+| `,` / `.` | Jump to the previous or next breakpoint |
+| Enter | Add a breakpoint at the envelope's current value, or the base value if there is no lane |
+| Up / Down | Raise or lower by 1 dB or 1 semitone; add a breakpoint if needed |
+| Shift+Up / Down | Raise or lower by 0.1 dB or 10 cents |
+| Shift+Left / Right | Move the breakpoint and cursor one bar |
+| Alt+Shift+Left / Right | Move the breakpoint and cursor one beat |
+| G | Open the prompt to type an exact breakpoint value |
+| Delete / Backspace | Remove the breakpoint at the cursor |
+| Ctrl+Backspace | Remove the lane |
+| U | Switch the lane off or on without losing its breakpoints |
+| Ctrl+Z / Ctrl+Shift+Z | Undo or redo one edit |
+
+| Mouse | Action |
+| --- | --- |
+| Envelope click | Add point at the envelope's value |
+| Empty space double-click | Add point at the pointer's height |
+| Point click | Select point |
+| Point drag | Move point; hold Shift for finer value changes |
+| Point right-click | Remove point |
+
+Mouse edits snap to bars, or beats with Alt. Press Esc to cancel a drag. Hover over a point to see its
+value. A breakpoint cannot move before beat zero or closer than one tick to its neighbour. A red
+volume value in the track header marks an enabled volume envelope; the number is still the base value.
+
+### Piano roll
 
 When the piano roll is focused, these shortcuts apply:
 

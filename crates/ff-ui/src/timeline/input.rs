@@ -22,6 +22,7 @@ pub(crate) enum TimelineAction {
 pub(crate) enum PointAction {
     Stay,
     Add(Ticks),
+    EditAutomation(Result<Command, &'static str>),
     AudioClip(String),
     FocusRoll,
 }
@@ -34,6 +35,7 @@ pub(crate) enum AfterCommand {
         anchor: Option<ClipAnchor>,
     },
     SelectTrack(String),
+    FollowBreakpoint(Ticks),
     FollowClip {
         anchor: ClipAnchor,
         track: String,
@@ -171,7 +173,7 @@ impl Drag {
 }
 
 impl TimelineAction {
-    fn run(command: Command) -> Self {
+    pub(super) fn run(command: Command) -> Self {
         Self::Run(command.into(), AfterCommand::Stay)
     }
 }
@@ -185,30 +187,59 @@ impl Timeline {
         armed: Option<&str>,
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
+            Shortcut::Move(step) if self.in_automation_mode() => {
+                let beat = self.cursor_beat() + f64::from(step) * Ticks::BAR.beats();
+                self.follow_automation_cursor(Ticks::try_from(beat.max(0.0))?);
+                Ok(None)
+            }
+            Shortcut::MoveBeat(step) => {
+                let beat = self.cursor_beat() + f64::from(step);
+                self.follow_automation_cursor(Ticks::try_from(beat.max(0.0))?);
+                Ok(None)
+            }
+            Shortcut::JumpPoint(step) => {
+                if let Some(track) = armed.and_then(|id| project.track(id).ok()) {
+                    self.jump_point(project, track, step);
+                }
+                Ok(None)
+            }
             Shortcut::Move(step) => {
                 self.follow_bar(self.offset_bar(step), None);
                 Ok(None)
             }
             Shortcut::Zoom(factor) => {
-                let x = self.view.x_of(View::beat_of_bar(self.bar));
+                let x = self.view.x_of(self.cursor_beat());
                 self.view.zoom(x, factor);
                 Ok(None)
             }
-            Shortcut::Seek => seek(self.bar).map(|command| Some(TimelineAction::run(command))),
+            Shortcut::Seek => seek(View::bar_of(self.cursor_beat()))
+                .map(|command| Some(TimelineAction::run(command))),
             Shortcut::AutomationMode => {
-                self.automation_mode = !self.automation_mode;
-                self.cancel_drag();
+                if self.in_automation_mode() {
+                    self.leave_automation_mode();
+                } else {
+                    self.follow_automation_cursor(Ticks::try_from(self.cursor_beat())?);
+                    self.cancel_drag();
+                }
                 Ok(None)
             }
             Shortcut::NextAutomationTarget => {
-                if self.automation_mode
+                if self.in_automation_mode()
                     && let Some(track) = armed.and_then(|id| project.track(id).ok())
                 {
                     self.next_target(project, track);
                 }
                 Ok(None)
             }
-            _ if self.automation_mode => Ok(None),
+            Shortcut::Automation(edit) => {
+                let Some(track) = armed.and_then(|id| project.track(id).ok()) else {
+                    return Ok(Some(TimelineAction::Refused(
+                        "Arm a note track first.".into(),
+                    )));
+                };
+                self.automation_edit(project, track, edit).map(Some)
+            }
+            _ if self.in_automation_mode() => Ok(None),
             Shortcut::ImportAudio => {
                 let track = selected
                     .and_then(|id| project.track(id).ok())
@@ -368,7 +399,8 @@ impl Timeline {
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.preview = None;
-        self.drag.take().is_some()
+        let clip = self.drag.take().is_some();
+        self.breakpoint_drag.take().is_some() || clip
     }
 
     pub(crate) fn pointer(
@@ -376,10 +408,10 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
-        tempo: f64,
+        project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
-        if self.automation_mode {
-            return self.click(response, row_height, tracks);
+        if self.in_automation_mode() {
+            return self.automation_pointer(response, row_height, tracks, project);
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
@@ -399,7 +431,7 @@ impl Timeline {
             });
         }
         if self.drag.is_some() {
-            return Ok(self.drag_pointer(response, row_height, tracks, tempo));
+            return Ok(self.drag_pointer(response, row_height, tracks, project.tempo()));
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
@@ -472,7 +504,7 @@ impl Timeline {
                 else {
                     continue;
                 };
-                if !self.automation_mode
+                if !self.in_automation_mode()
                     && modifiers.matches_exact(egui::Modifiers::CTRL)
                     && let Some(Hit::Lane {
                         clip: Some((clip, _)),
@@ -538,8 +570,7 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                let double =
-                    !self.automation_mode && response.double_clicked_by(PointerButton::Primary);
+                let double = response.double_clicked_by(PointerButton::Primary);
                 let clip = clip.map(|(clip, _)| clip);
                 self.clip_anchor =
                     clip.filter(|clip| double || clip.audio().is_some())
@@ -568,11 +599,9 @@ impl Timeline {
             Some(Hit::Lane {
                 clip: Some((clip, _)),
                 ..
-            }) if !self.automation_mode && response.secondary_clicked() => {
-                TimelineAction::run(Command::ClipRemove {
-                    clip: vec![clip.id().to_owned()],
-                })
-            }
+            }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
+                clip: vec![clip.id().to_owned()],
+            }),
             _ => return Ok(None),
         };
         Ok(Some(action))
@@ -636,7 +665,7 @@ fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {
     Ticks::try_from(ticks.beats() + f64::from(step) * Ticks::BAR.beats())
 }
 
-fn seek(bar: u64) -> Result<Command, ValueError> {
+pub(super) fn seek(bar: u64) -> Result<Command, ValueError> {
     Ok(Command::Seek {
         beat: Ticks::try_from(View::beat_of_bar(bar))?,
     })

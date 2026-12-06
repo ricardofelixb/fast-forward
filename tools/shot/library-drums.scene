@@ -1,12 +1,7 @@
-# Preview the highlighted kick on a track whose first note is C8.
-ff track add Drums --patch factory:sinking-hide
-ff note add t1 C8 0 1
+# Search the factory hit graphs by category and select a closed hat near the end.
+ff track add Drums --patch factory:hit-studio-kick
 key b
-key Right
-key Right
-key Right
-key Right
-key Right
-key Right
-key Right
-key space
+key slash
+type drum
+key Down
+key End

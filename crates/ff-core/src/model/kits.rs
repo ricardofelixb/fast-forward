@@ -31,6 +31,19 @@ impl Kit {
     pub fn pads(&self) -> &[Pad] {
         &self.pads
     }
+
+    pub(crate) fn pad_index(&self, note: Pitch) -> Result<usize, CommandError> {
+        self.pads
+            .binary_search_by_key(&note, |pad| pad.note)
+            .map_err(|_insertion_point| {
+                let name = &self.name;
+                CommandError::new(
+                    "missing_pad",
+                    format!("Kit {name:?} has no pad at MIDI note {}.", note.midi()),
+                    format!("Use ff kit show {name} to list its pads."),
+                )
+            })
+    }
 }
 
 /// One playable pad in a kit.
@@ -82,6 +95,10 @@ impl TryFrom<KitData> for Kit {
 pub(crate) fn factory_kits() -> &'static [Kit] {
     static KITS: LazyLock<Vec<Kit>> = LazyLock::new(|| {
         let definitions: &[&str] = &[
+            include_str!("../../../../patches/rack-studio.json"),
+            include_str!("../../../../patches/rack-boom.json"),
+            include_str!("../../../../patches/rack-chip.json"),
+            include_str!("../../../../patches/rack-velvet.json"),
             #[cfg(test)]
             r#"{"name":"stub-rack","pads":[{"note":36,"label":"Kick","patch":"init","pitch":60}]}"#,
         ];
@@ -250,16 +267,7 @@ impl Project {
     pub(super) fn remove_pad(&mut self, name: &str, note: Pitch) -> Result<(), CommandError> {
         let index = self.editable_kit(name)?;
         let kit = &mut self.kits[index];
-        let pad = kit
-            .pads
-            .binary_search_by_key(&note, |pad| pad.note)
-            .map_err(|_insertion_point| {
-                CommandError::new(
-                    "missing_pad",
-                    format!("Kit {name:?} has no pad at MIDI note {}.", note.midi()),
-                    format!("Use ff kit show {name} to list its pads."),
-                )
-            })?;
+        let pad = kit.pad_index(note)?;
         Arc::make_mut(kit).pads.remove(pad);
         Ok(())
     }

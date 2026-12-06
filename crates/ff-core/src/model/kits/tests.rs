@@ -1,7 +1,12 @@
+use std::collections::BTreeSet;
+
 use serde_json::json;
 
 use super::{Kit, validate_factory_kits};
-use crate::{CatalogOrigin, CatalogPayload, Command, Document, Project, init_patch};
+use crate::{
+    CatalogKind, CatalogOrigin, CatalogPayload, Command, Document, PreviewPolicy, Project,
+    init_patch,
+};
 
 #[test]
 fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
@@ -115,6 +120,23 @@ fn check_shadows(project: &Project) {
         panic!("expected factory kit")
     };
     assert_eq!(factory.id.origin, CatalogOrigin::Factory);
+    assert_eq!(factory.id.reference(), "factory:stub-rack");
+    assert_eq!(factory.display_name(), "stub-rack");
+    assert_eq!(factory.kind(), CatalogKind::Kit);
+    assert_eq!(factory.category, Some("drum"));
+    let no_tags: &[&str] = &[];
+    assert_ne!(factory.tags, no_tags);
+    assert_eq!(factory.preview, PreviewPolicy::Kit);
+    assert_eq!(sound(2).preview, PreviewPolicy::Kit);
+    assert_eq!(sound(3).preview, PreviewPolicy::Melodic);
+    assert_eq!(
+        project
+            .catalog()
+            .map(|entry| entry.id)
+            .collect::<BTreeSet<_>>()
+            .len(),
+        project.catalog().count()
+    );
     // The embedded pad uses a bare name, but cannot see the project kit named init.
     assert_eq!(
         project

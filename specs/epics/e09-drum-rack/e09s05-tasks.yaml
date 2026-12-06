@@ -9,9 +9,9 @@ tasks:
   description: Publish typed playable descriptors from actual definitions and add typed audition command, validation and CLI examples. Test identity and session behavior.
   verify: cargo nextest run --locked -p ff-core -E 'binary(registry)' && cargo nextest run --locked -p ff-cli -E 'binary(audition) | binary(commands)'
   risk: P0
-  status: failing
+  status: passing
 - id: 2
   description: Prepare bounded whole-map preview and isolated pad hits. Extend audition tests for exact phrase timing and extend callback allocation and free checks.
   verify: cargo nextest run --locked -p ff-dsp -E 'binary(audition)' && cargo nextest run --locked -p ff-engine -E 'binary(audition) | binary(realtime)'
   risk: P0
-  status: failing
+  status: passing

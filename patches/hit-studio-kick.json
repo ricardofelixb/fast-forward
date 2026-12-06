@@ -1,0 +1,20 @@
+{
+  "name": "hit-studio-kick",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.91}},
+    {"id": "noise1", "kind": "noise", "params": {"level": 0}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 1280, "resonance": 0.1}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.018, "sustain": 0, "release": 0.012, "velocity": 0}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.002, "decay": 0.112, "sustain": 0, "release": 0.031}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.91}}
+  ],
+  "cables": [
+    {"from": "env2.out", "to": "osc1.pitch", "amount": 22},
+    {"from": "env2.out", "to": "noise1.level", "amount": 0.17},
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "noise1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "hit-chip-kick",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square", "level": 0.9}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 1750, "resonance": 0.1}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.021, "sustain": 0, "release": 0.016, "velocity": 0}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.061, "sustain": 0, "release": 0.025}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.62}}
+  ],
+  "cables": [
+    {"from": "env2.out", "to": "osc1.pitch", "amount": 17},
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

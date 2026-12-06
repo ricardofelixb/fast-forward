@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Command, CommandError, Document, Kind, Project};
+use ff_core::{Command, CommandError, Document, Kind, Pitch, Project, Ticks};
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -526,15 +526,8 @@ impl Session {
                 vel,
                 length,
                 track,
-            } => {
-                let note = self
-                    .engine
-                    .audition(&patch, pitch, vel, length, track.as_deref())?;
-                Ok(json!({
-                    "command": "patch audition", "patch": patch, "pitch": note.pitch,
-                    "vel": note.velocity, "length": note.length,
-                }))
-            }
+            } => self.audition_patch(&patch, pitch, vel, length, track.as_deref()),
+            Command::KitAudition { kit, pad } => self.audition_kit(&kit, pad),
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
                 Ok(json!({"command":command.spec().name}))
@@ -586,6 +579,28 @@ impl Session {
                 "Pass an edit or session command.",
             )),
         }
+    }
+
+    fn audition_patch(
+        &mut self,
+        patch: &str,
+        pitch: Option<Pitch>,
+        velocity: Option<u8>,
+        length: Option<Ticks>,
+        track: Option<&str>,
+    ) -> Result<Value, RequestError> {
+        let note = self
+            .engine
+            .audition(patch, pitch, velocity, length, track)?;
+        Ok(json!({
+            "command": "patch audition", "patch": patch, "pitch": note.pitch,
+            "vel": note.velocity, "length": note.length,
+        }))
+    }
+
+    fn audition_kit(&mut self, kit: &str, pad: Option<Pitch>) -> Result<Value, RequestError> {
+        self.engine.audition_kit(kit, pad)?;
+        Ok(json!({"command":"kit audition", "kit":kit, "pad":pad}))
     }
 
     fn open(

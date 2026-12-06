@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
+use egui::{Color32, FontId, Painter, Pos2, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
 use ff_core::{Clip, Project, Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
 
 use super::{
     Selection, Timeline,
-    automation::ShownEnvelope,
+    automation::EnvelopePaint,
     clip_paint::ClipPainter,
     row,
     view::{Hit, View},
@@ -20,6 +20,7 @@ pub(crate) struct PaintState<'a> {
     pub(crate) project: &'a Project,
     pub(crate) palette: &'a Palette,
     pub(crate) motion: Option<&'a Motion>,
+    pub(crate) hover: Option<Pos2>,
 }
 
 impl Timeline {
@@ -38,6 +39,7 @@ impl Timeline {
         }
         let row_height = ui.spacing().interact_size.y;
         let view = self.view;
+        let automation = self.in_automation_mode();
         let painter = ui.painter().with_clip_rect(pane);
         let font = TextStyle::Monospace.resolve(ui.style());
         let ruler = row(pane, row_height, 0).intersect(pane);
@@ -55,35 +57,26 @@ impl Timeline {
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
-            let clip_painter = ClipPainter::new(
-                &painter,
-                &font,
-                view,
-                block,
-                colour,
-                state,
-                self.automation_mode,
-            );
+            let clip_painter =
+                ClipPainter::new(&painter, &font, view, block, colour, state, automation);
             for clip in &clips[first..] {
                 if clip.start().beats() >= last_beat {
                     break;
                 }
                 clip_painter.draw(clip);
-                if !self.automation_mode
-                    && let Some(motion) = state.motion
-                {
+                if !automation && let Some(motion) = state.motion {
                     draw_edit_outline(&painter, view, block, clip, motion, palette.cyan);
                 }
             }
-            if let Some(selection) = selection.filter(|selection| selection.lane == index) {
+            if !automation
+                && let Some(selection) = selection.filter(|selection| selection.lane == index)
+            {
                 let start = View::beat_of_bar(self.bar);
                 let bar = span_rect(view, lane, start, start + Ticks::BAR.beats());
                 if bar.is_positive() {
                     painter.rect_stroke(bar, 0, (1.0, palette.foreground), StrokeKind::Inside);
                 }
-                if !self.automation_mode
-                    && let Some(clip) = selection.clip
-                {
+                if let Some(clip) = selection.clip {
                     let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
                     if span.is_positive() {
                         painter.rect_stroke(
@@ -102,18 +95,24 @@ impl Timeline {
                 let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
                 painter.rect_stroke(span, 0, (1.0, palette.dark_foreground), StrokeKind::Inside);
             }
-            if self.automation_mode {
-                let name = self.shown_target(track);
-                let envelope = ShownEnvelope {
-                    name,
-                    target: state.project.resolve_automation_target(track, name),
-                    lane: track.automation().iter().find(|lane| lane.target() == name),
-                };
-                let painter = painter.with_clip_rect(lane);
-                envelope.draw(&painter, full_row, view, palette);
-                if state.status.armed.as_deref() == Some(track.id()) {
-                    envelope.readout(&painter, full_row, self.cursor_beat(), &font, palette);
-                }
+            if automation {
+                let envelope = self.envelope(state.project, track);
+                let armed = state.status.armed.as_deref() == Some(track.id());
+                let cursor = self.automation_cursor.filter(|_| armed);
+                envelope.draw(
+                    &painter.with_clip_rect(lane),
+                    full_row,
+                    view,
+                    EnvelopePaint {
+                        cursor,
+                        hover: state
+                            .hover
+                            .filter(|&point| lane.contains(point) && point.y < full_row.bottom()),
+                        preview: self.breakpoint_preview(track),
+                        font: &font,
+                        palette,
+                    },
+                );
             }
         }
         self.draw_foreground(&painter, pane, row_height, ruler, state);
@@ -125,8 +124,8 @@ impl Timeline {
         pane: Rect,
         row_height: f32,
         tracks: &'a [Arc<Track>],
-    ) -> Option<(usize, &'a Clip, egui::Pos2)> {
-        if self.automation_mode || self.drag.is_some() || !ui.rect_contains_pointer(pane) {
+    ) -> Option<(usize, &'a Clip, Pos2)> {
+        if self.in_automation_mode() || self.drag.is_some() || !ui.rect_contains_pointer(pane) {
             return None;
         }
         let point = ui.input(|input| input.pointer.hover_pos())?;
@@ -163,6 +162,12 @@ impl Timeline {
                     palette.muted
                 };
                 painter.rect_stroke(span, 0, (2.0, color), StrokeKind::Inside);
+            }
+        }
+        if let Some(beat) = self.automation_cursor {
+            let x = pane.left() + view.x_of(beat.beats());
+            if pane.x_range().contains(x) {
+                painter.vline(x, pane.y_range(), (1.0, palette.foreground));
             }
         }
         let head = pane.left() + view.x_of(transport.position);

@@ -515,6 +515,9 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     let mut document = Document::new(Project::new("realtime auditions"));
     edit(&mut document, "track add", &["one"]);
     edit(&mut document, "track add", &["two"]);
+    edit(&mut document, "kit new", &["beats"]);
+    edit(&mut document, "kit pad set", &["beats", "7", "warm-pad"]);
+    edit(&mut document, "kit pad set", &["beats", "127", "lead"]);
     let (mut engine, mut input) = engine::new(document.project(), 48_000);
     let audition = |input: &mut EngineInput, patch, beats| {
         input
@@ -535,7 +538,14 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     }
     assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
 
-    audition(&mut input, "warm-pad", 1.0);
+    input.audition_kit("beats", None).unwrap();
+    for _ in 0..51 {
+        process(&mut engine, &mut out);
+        input.reclaim();
+    }
+    input.audition_kit("beats", None).unwrap();
+    process(&mut engine, &mut out);
+    input.reclaim();
     process(&mut engine, &mut out);
     input.reclaim();
     audition(&mut input, "lead", 0.125);
@@ -552,6 +562,18 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     }
     assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
     input.reclaim();
+
+    input.audition_kit("beats", None).unwrap();
+    process(&mut engine, &mut out);
+    input.transport(TransportCommand::Stop);
+    for block in 0..200 {
+        process(&mut engine, &mut out);
+        input.reclaim();
+        assert!(input.status().position.abs() < f64::EPSILON);
+        if block >= 150 {
+            assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
+        }
+    }
 
     audition(&mut input, "keys", 1.0);
     process(&mut engine, &mut out);

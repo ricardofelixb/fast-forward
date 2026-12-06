@@ -173,7 +173,7 @@ decisions:
       timeline; Shift+arrows move things, Alt is the finer snap, `G` types a value, Delete removes, as for clips.
       Ctrl+Backspace is Live's own Delete Automation key and is free.
 references:
-  - specs/epics/e07-arrangement-automation/ableton-reference.md
+  - specs/epics/archive/e07-arrangement-automation/ableton-reference.md
   - https://www.ableton.com/en/live-manual/12/automation-and-editing-envelopes/
   - https://www.ableton.com/en/live-manual/12/clip-envelopes/
   - specs/epics/archive/e05-mixer-basics/scope.yaml

@@ -8,6 +8,10 @@ use crate::{
     patch::{check_name, choices, invalid},
 };
 
+mod kit_preview;
+
+pub use kit_preview::{KitHit, KitPreview};
+
 pub(crate) const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
@@ -84,6 +88,8 @@ pub enum PreviewPolicy {
         /// The reference pitch of the hit.
         pitch: Pitch,
     },
+    /// Use the fixed, tempo-independent `KitPreview` recipe.
+    Kit,
 }
 
 /// The fallback note for an audition without explicit note parameters.
@@ -98,32 +104,28 @@ pub struct PreviewNote {
 }
 
 impl PreviewPolicy {
-    /// Returns the default note in the absence of an override or track context.
-    pub fn default_note(self) -> PreviewNote {
-        let (pitch, length) = match self {
-            Self::Melodic => (Pitch::MIDDLE_C, Ticks::BEAT),
-            Self::FixedHit { pitch } => (pitch, Ticks::QUARTER_BEAT),
-        };
-        PreviewNote {
-            pitch,
-            velocity: 100,
-            length,
-        }
+    /// Returns the default patch note, or none for a pad-based preview.
+    pub fn default_note(self) -> Option<PreviewNote> {
+        self.note(None, None, None)
     }
 
-    /// Fills omitted audition parameters without changing explicit values.
+    /// Fills omitted patch audition parameters. Kits use a separate preview recipe.
     pub fn note(
         self,
         pitch: Option<Pitch>,
         velocity: Option<u8>,
         length: Option<Ticks>,
-    ) -> PreviewNote {
-        let fallback = self.default_note();
-        PreviewNote {
-            pitch: pitch.unwrap_or(fallback.pitch),
-            velocity: velocity.unwrap_or(fallback.velocity),
-            length: length.unwrap_or(fallback.length),
-        }
+    ) -> Option<PreviewNote> {
+        let (default_pitch, default_length) = match self {
+            Self::Melodic => (Pitch::MIDDLE_C, Ticks::BEAT),
+            Self::FixedHit { pitch } => (pitch, Ticks::QUARTER_BEAT),
+            Self::Kit => return None,
+        };
+        Some(PreviewNote {
+            pitch: pitch.unwrap_or(default_pitch),
+            velocity: velocity.unwrap_or(100),
+            length: length.unwrap_or(default_length),
+        })
     }
 }
 
@@ -142,7 +144,7 @@ pub enum CatalogPayload<'a> {
 pub struct CatalogEntry<'a> {
     /// Stable identity within the catalog.
     pub id: CatalogId<'a>,
-    /// Factory category, absent for project patches.
+    /// Sound category, absent for project patches.
     pub category: Option<&'static str>,
     /// Descriptive keywords for the sound.
     pub tags: &'static [&'static str],
@@ -153,6 +155,11 @@ pub struct CatalogEntry<'a> {
 }
 
 impl<'a> CatalogEntry<'a> {
+    /// Returns the name to show to a listener. Use `id.reference()` for playback or assignment.
+    pub fn display_name(self) -> &'a str {
+        self.id.name
+    }
+
     /// Returns the sound kind.
     pub fn kind(self) -> CatalogKind {
         match self.payload {
@@ -412,6 +419,26 @@ const FACTORY: &[FactoryPatch] = &[
     embedded_drum!("wood-fleck", 60, &["percussion", "wood", "knock"]),
     embedded_drum!("sand-stitch", 60, &["percussion", "shaker", "noise"]),
     embedded_drum!("bright-rivet", 60, &["percussion", "metal", "ping"]),
+    embedded_patch!("hit-studio-kick", "drum", &["kick", "short", "sine"]),
+    embedded_patch!("hit-studio-snare", "drum", &["snare", "dry", "noise"]),
+    embedded_patch!("hit-studio-closed-hat", "drum", &["hat", "short", "noise"]),
+    embedded_patch!("hit-studio-rim", "drum", &["rim", "bandpass"]),
+    embedded_patch!("hit-studio-clap", "drum", &["clap", "noise", "delay"]),
+    embedded_patch!("hit-studio-tom", "drum", &["tom", "triangle"]),
+    embedded_patch!("hit-studio-open-hat", "drum", &["hat", "long", "noise"]),
+    embedded_patch!("hit-boom-kick", "drum", &["kick", "sub", "pitch fall"]),
+    embedded_patch!("hit-boom-snare", "drum", &["snare", "soft", "sine"]),
+    embedded_patch!("hit-boom-closed-hat", "drum", &["hat", "soft", "bandpass"]),
+    embedded_patch!("hit-chip-kick", "drum", &["kick", "short", "square"]),
+    embedded_patch!("hit-chip-snare", "drum", &["snare", "stepped", "bright"]),
+    embedded_patch!("hit-chip-closed-hat", "drum", &["hat", "short", "square"]),
+    embedded_patch!("hit-velvet-kick", "drum", &["kick", "muted", "triangle"]),
+    embedded_patch!("hit-velvet-snare", "drum", &["snare", "brush", "lowpass"]),
+    embedded_patch!(
+        "hit-velvet-closed-hat",
+        "drum",
+        &["hat", "soft", "slow attack"]
+    ),
 ];
 
 /// The embedded read-only patch graphs in catalog order.
@@ -450,9 +477,9 @@ fn kit_entry(origin: CatalogOrigin, kit: &Kit) -> CatalogEntry<'_> {
             origin,
             name: kit.name(),
         },
-        category: (origin == CatalogOrigin::Factory).then_some("kit"),
-        tags: &[],
-        preview: PreviewPolicy::Melodic,
+        category: Some("drum"),
+        tags: &["percussion", "pads"],
+        preview: PreviewPolicy::Kit,
         payload: CatalogPayload::Kit(kit),
     }
 }

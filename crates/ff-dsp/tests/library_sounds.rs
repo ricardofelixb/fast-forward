@@ -158,7 +158,7 @@ fn original_drums_have_distinct_hits_and_repeat_from_reset() {
     for &(name, _, pitch) in DRUMS {
         let reference = format!("factory:{name}");
         let (patch, _, policy) = project.resolve_patch(&reference).unwrap();
-        let event = policy.note(None, None, None);
+        let event = policy.default_note().unwrap();
         assert_eq!(event.pitch.midi(), pitch, "{name}");
         assert_eq!(event.velocity, 100, "{name}");
         assert_eq!(event.length, gate, "{name}");
@@ -195,7 +195,7 @@ fn original_drums_have_distinct_hits_and_repeat_from_reset() {
             mixer.process(&mut samples);
             samples
         };
-        let again = policy.note(None, None, None);
+        let again = policy.default_note().unwrap();
         assert_eq!(event, again, "{name}");
         let first = preview(event);
         assert!(

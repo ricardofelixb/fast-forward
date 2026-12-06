@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput, Rect,
     RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track, TrackKind};
@@ -349,20 +349,14 @@ impl App {
             ctx.request_repaint();
         }
         if self.info_panel == Some(InfoPanel::Help) {
-            keys::show_help(&ctx, char_width, self.palette.accent());
-        } else if self.info_panel == Some(InfoPanel::Settings) {
-            // Keep the panes blocked for the whole frame that handles Escape.
-            if self.settings.show(
+            keys::show_help(
                 &ctx,
-                &self.handle,
-                &status,
-                generation,
-                &self.palette,
                 char_width,
-            ) {
-                self.info_panel = None;
-                ctx.request_repaint();
-            }
+                self.palette.accent(),
+                self.timeline.in_automation_mode(),
+            );
+        } else if self.info_panel == Some(InfoPanel::Settings) {
+            self.show_settings(&ctx, &status, generation, char_width);
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -376,6 +370,29 @@ impl App {
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn show_settings(&mut self, ctx: &Context, status: &Status, generation: u64, char_width: f32) {
+        // Keep the panes blocked for the whole frame that handles Escape.
+        if self.settings.show(
+            ctx,
+            status,
+            generation,
+            &self.palette,
+            char_width,
+            |command| {
+                match command {
+                    Command::TrackInput { .. } | Command::HumEnable => self
+                        .handle
+                        .execute_in_generation(command.into(), generation),
+                    _ => self.handle.execute(command.into()),
+                }
+                .result
+            },
+        ) {
+            self.info_panel = None;
+            ctx.request_repaint();
         }
     }
 
@@ -572,22 +589,7 @@ impl App {
                     },
                 );
                 self.apply_header_click(ui, header_click);
-                if self.pane_input_enabled() && lanes.is_positive() {
-                    let response = ui.interact(
-                        lanes,
-                        ui.scope_id().with("timeline"),
-                        Sense::click_and_drag(),
-                    );
-                    let result =
-                        self.timeline
-                            .pointer(&response, row_height, tracks, project.tempo());
-                    if !matches!(result, Ok(None)) {
-                        self.apply_timeline(result);
-                        ui.ctx().request_repaint();
-                    }
-                } else {
-                    self.timeline.cancel_drag();
-                }
+                let hover = self.timeline_pointer(ui, lanes, row_height, tracks, project);
                 self.timeline.draw(
                     ui,
                     lanes,
@@ -599,6 +601,7 @@ impl App {
                         project,
                         palette: &self.palette,
                         motion: self.motion.as_ref(),
+                        hover,
                     },
                 );
                 match self.focus {
@@ -607,6 +610,33 @@ impl App {
                     Focus::Roll | Focus::Mixer | Focus::Patch => {}
                 }
             });
+    }
+
+    fn timeline_pointer(
+        &mut self,
+        ui: &Ui,
+        lanes: Rect,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+        project: &Project,
+    ) -> Option<egui::Pos2> {
+        if !self.pane_input_enabled() || !lanes.is_positive() {
+            self.timeline.cancel_drag();
+            return None;
+        }
+        let response = ui.interact(
+            lanes,
+            ui.scope_id().with("timeline"),
+            Sense::click_and_drag(),
+        );
+        let result = self
+            .timeline
+            .pointer(&response, row_height, tracks, project);
+        if !matches!(result, Ok(None)) {
+            self.apply_timeline(result);
+            ui.ctx().request_repaint();
+        }
+        response.hover_pos()
     }
 
     fn track_window(
@@ -870,7 +900,9 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(key) = keys::timeline_pressed(ctx) {
+                while let Some(key) =
+                    keys::timeline_pressed(ctx, self.timeline.in_automation_mode())
+                {
                     let shortcut = match key {
                         keys::TimelineKey::Edit(shortcut) => shortcut,
                         keys::TimelineKey::Run(name, args) => {
@@ -1106,6 +1138,9 @@ impl App {
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
                         }
+                        AfterCommand::FollowBreakpoint(beat) => {
+                            self.timeline.follow_automation_cursor(beat);
+                        }
                         AfterCommand::SelectTrack(track) => {
                             self.select_track(&track);
                         }
@@ -1140,6 +1175,10 @@ impl App {
                             .into(),
                         );
                     }
+                    PointAction::EditAutomation(Ok(command)) => {
+                        self.execute(command.into());
+                    }
+                    PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
                     PointAction::AudioClip(id) => self.fail(format!("{id} is an audio clip.")),
                     PointAction::FocusRoll => self.open_roll(),
                 }

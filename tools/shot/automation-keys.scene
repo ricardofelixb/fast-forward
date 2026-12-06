@@ -1,0 +1,35 @@
+# Create a fade from 0 dB to -20 dB over eight bars without using an automation command.
+ff track add Lead
+key Tab
+key e
+key Return
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Return
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect has red 60

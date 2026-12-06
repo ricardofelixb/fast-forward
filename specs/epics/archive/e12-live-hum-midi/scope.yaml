@@ -26,7 +26,7 @@ success_criteria:
   - Loss cannot strand a voice. Neither audio callback allocates, frees, blocks or runs detection.
   - Both clients show actual state; opening the project, status or window does not enable capture.
 references:
-  - ../archive/e11-audio-input/capture-contract.md
-  - ../e09-drum-rack/e09s04-live-routing.md
+  - ../e11-audio-input/capture-contract.md
+  - ../../e09-drum-rack/e09s04-live-routing.md
   - fast-forward-448225 impact map, relevant dependents and uncovered paths in story specs
   - detector-options.md

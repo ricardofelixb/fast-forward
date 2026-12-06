@@ -12,12 +12,30 @@ use serde_json::json;
 
 const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
 
-// The widest name in the current view determines the padding, not the row's identity.
+// The picker can pad or shorten a name to fit the name column.
 fn row(label: &str) -> By<'_> {
     By::new().predicate(move |node| {
-        node.label()
-            .is_some_and(|text| text.split_whitespace().eq(label.split_whitespace()))
+        node.label().is_some_and(|text| {
+            let mut expected = label.split_whitespace();
+            text.split_whitespace().all(|shown| {
+                expected.next().is_some_and(|full| {
+                    shown == full
+                        || shown
+                            .strip_suffix('…')
+                            .is_some_and(|prefix| full.starts_with(prefix))
+                })
+            }) && expected.next().is_none()
+        })
     })
+}
+
+fn note_name(pitch: ff_core::Pitch) -> String {
+    let midi = pitch.midi();
+    let note = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ][usize::from(midi % 12)];
+    let octave = i16::from(midi / 12) - 1;
+    format!("{note}{octave}")
 }
 
 #[test]
@@ -100,6 +118,8 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     {
         if index != 0 {
             press(&mut ui, Key::ArrowDown);
+            let pitch = note_name(entry.preview.default_note().unwrap().pitch);
+            ui.get_by_label(&format!("Playing {} at {pitch}.", entry.id.reference()));
         }
         let current = if entry.id.name == "warm-pad" {
             "* "
@@ -287,7 +307,10 @@ fn navigation_clamps_and_repeats_without_wrapping() {
         press(&mut ui, key);
         ui.get(row(label));
         if let Some(patch) = patch {
-            ui.get_by_label_contains(&format!("Playing factory:{patch} at "));
+            let reference = format!("factory:{patch}");
+            let (_, _, preview) = project.resolve_patch(&reference).unwrap();
+            let pitch = note_name(preview.default_note().unwrap().pitch);
+            ui.get_by_label(&format!("Playing {reference} at {pitch}."));
         }
     }
     for (key, label, patch) in [
