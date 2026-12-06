@@ -112,6 +112,19 @@ fn scales_the_move_and_rounds_half_ticks_away_from_zero() {
 }
 
 #[test]
+fn rounds_half_ticks_away_from_zero_for_fractional_percentages() {
+    let mut doc = fixture();
+    edit(&mut doc, "note add", &["t1", "C4", "1.5625", "0.5"]);
+    edit(
+        &mut doc,
+        "note quantize",
+        &["n1", "--grid", "4", "--amount", "0.7"],
+    );
+    // 0.7 percent of 1500 ticks is 10.5 ticks toward zero.
+    assert_eq!(notes(&doc, "t1")[0].start(), ticks(1489));
+}
+
+#[test]
 fn quantizes_only_inside_the_first_pass_of_a_repeated_clip() {
     let mut doc = fixture();
     edit(&mut doc, "clip add", &["t1", "0", "4"]);
