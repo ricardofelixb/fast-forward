@@ -56,6 +56,9 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     ui.get_by_label("Settings");
     assert!(!handle.status().transport.playing);
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);
+    ui.get_by_label("Refresh inputs");
+    press(&mut ui, Key::Escape);
+    ui.get_by_label("Settings");
 
     click_second_track(&mut ui);
     ui.input_mut()

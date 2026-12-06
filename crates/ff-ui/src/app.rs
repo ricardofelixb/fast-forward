@@ -95,6 +95,7 @@ pub struct App {
     error: bool,
     overlay: Option<String>,
     info_panel: Option<InfoPanel>,
+    settings: settings::Settings,
     prompt: Prompt,
     roll: Roll,
     drawer: Drawer,
@@ -129,6 +130,7 @@ impl App {
             error: false,
             overlay: None,
             info_panel: None,
+            settings: settings::Settings::default(),
             prompt: Prompt::default(),
             roll: Roll::default(),
             drawer: Drawer::default(),
@@ -341,9 +343,11 @@ impl App {
         if self.info_panel == Some(InfoPanel::Help) {
             keys::show_help(&ctx, char_width, self.palette.accent());
         } else if self.info_panel == Some(InfoPanel::Settings) {
-            settings::show(&ctx, &status, &self.palette, char_width);
             // Keep the panes blocked for the whole frame that handles Escape.
-            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            if self
+                .settings
+                .show(&ctx, &self.handle, &status, &self.palette, char_width)
+            {
                 self.info_panel = None;
                 ctx.request_repaint();
             }
@@ -816,6 +820,8 @@ impl App {
             return true;
         }
         if keys::settings_pressed(ctx) {
+            ctx.memory_mut(|memory| memory.stop_text_input());
+            self.settings = settings::Settings::default();
             self.info_panel = Some(InfoPanel::Settings);
             return true;
         }
