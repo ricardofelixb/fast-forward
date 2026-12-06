@@ -1,4 +1,4 @@
-use ff_core::{Command, Project};
+use ff_core::{Command, Project, TrackKind};
 
 use super::{Mixer, Strip, send_level, strips};
 use crate::keys::MixerKey;
@@ -14,7 +14,9 @@ impl Mixer {
                 let strip = strips(project).nth(next)?;
                 self.selected = Some(strip.id().to_owned());
                 self.row = self.row.min(strip.last_row(project));
-                if let Strip::Track(track) = strip {
+                if let Strip::Track(track) = strip
+                    && track.kind() == TrackKind::Notes
+                {
                     return Some(Command::TrackArm {
                         track: track.id().to_owned(),
                     });
