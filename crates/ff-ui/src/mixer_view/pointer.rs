@@ -107,9 +107,6 @@ impl Mixer {
                     let Some(next) = control.step(value, direction) else {
                         break;
                     };
-                    if value == Some(next) {
-                        break;
-                    }
                     value = Some(next);
                     input.commands.extend(control.command(strip, value));
                 }
@@ -156,7 +153,7 @@ fn wheel(ui: &Ui) -> Vec<(f64, usize)> {
                 {
                     return None;
                 }
-                // 66 one-dB steps span the full gain range. A larger event cannot change the control further.
+                // Bound the work per raw event, even if a device reports a huge delta.
                 #[expect(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
