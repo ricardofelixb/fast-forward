@@ -11,7 +11,7 @@ tasks:
       crates/ff-core/tests/audio_clips.rs.
     verify: 'cargo nextest run -p ff-core --locked -E ''binary(audio_clips) | binary(registry)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       audio list query with ok, missing and unreadable rows and sorted used_by; save to another folder copies

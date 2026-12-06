@@ -374,6 +374,14 @@ commands! {
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; defaults to the file duration");
         seconds: f64, source_stem: String
     } => "audio import", Edit, "Import an audio file as a clip", "ff audio import ~/samples/loop.wav --track t2 --start 8";
+    AudioOffset {
+        clip: String => CLIP,
+        seconds: f64 => param("seconds", Float { min: -f64::MAX, max: None, unit: "s" }, true, None, Positional, "Start within the source file in seconds"),
+    } => "audio offset", Edit, "Set where an audio clip starts in its source file", "ff audio offset c4 0.35";
+    AudioGain {
+        clip: String => CLIP,
+        db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
+    } => "audio gain", Edit, "Set the gain of an audio clip", "ff audio gain c4 -4.5";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
@@ -691,7 +699,8 @@ impl Command {
             Self::TrackVolume { db, .. }
             | Self::MasterVolume { db }
             | Self::ReturnVolume { db, .. }
-            | Self::SendSet { db, .. } => check_volume(*db),
+            | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
+            Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
             Self::TrackPan { pan, .. } | Self::ReturnPan { pan, .. } if !PAN.contains(pan) => {
                 Err(pan_error())
             }
@@ -754,6 +763,7 @@ impl Command {
             | Self::CableRemove { .. }
             | Self::Blocks
             | Self::AudioInfo { .. }
+            | Self::AudioOffset { .. }
             | Self::PatchList
             | Self::PatchShow { .. }
             | Self::TrackRemove { .. }
@@ -898,18 +908,18 @@ fn tempo_error() -> CommandError {
     )
 }
 
-fn check_volume(db: f64) -> Result<(), CommandError> {
-    if VOLUME.contains(&db) {
+fn check_volume(db: f64, range: std::ops::RangeInclusive<f64>) -> Result<(), CommandError> {
+    if range.contains(&db) {
         Ok(())
     } else {
-        Err(volume_error())
+        Err(volume_error(*range.start(), *range.end()))
     }
 }
 
-fn volume_error() -> CommandError {
+fn volume_error(min: f64, max: f64) -> CommandError {
     CommandError::new(
         "invalid_volume",
-        "volume must be between -60 and 6 dB",
+        format!("volume must be between {min} and {max} dB"),
         "Pass a gain in that range.",
     )
 }
@@ -1075,7 +1085,14 @@ impl ParamSpec {
 
     fn invalid(&self, detail: &str) -> CommandError {
         let (code, message, hint) = match self.name {
-            "db" => return volume_error(),
+            "db" if let Float {
+                min,
+                max: Some(max),
+                ..
+            } = self.ty =>
+            {
+                return volume_error(min, max);
+            }
             "pan" => return pan_error(),
             "bpm" => return tempo_error(),
             "start" if matches!(self.ty, Beats) => (

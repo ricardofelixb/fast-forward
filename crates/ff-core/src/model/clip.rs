@@ -48,6 +48,30 @@ impl AudioClip {
         })
     }
 
+    pub(super) fn set_offset(&mut self, seconds: f64) -> Result<(), CommandError> {
+        if !(0.0..self.seconds).contains(&seconds) {
+            let message = if seconds >= self.seconds {
+                format!(
+                    "offset {seconds:?} is past the end of {} ({:.2} s).",
+                    self.file, self.seconds
+                )
+            } else {
+                "offset must be a nonnegative number of seconds.".into()
+            };
+            return Err(CommandError::new(
+                "invalid_offset",
+                message,
+                "Pass an offset from zero to just before the end of the file.",
+            ));
+        }
+        self.offset = seconds;
+        Ok(())
+    }
+
+    pub(super) fn set_gain(&mut self, db: f64) {
+        self.gain_db = db;
+    }
+
     /// Returns the path relative to the project folder.
     pub fn file(&self) -> &str {
         &self.file
