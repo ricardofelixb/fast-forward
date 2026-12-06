@@ -302,6 +302,27 @@ fn hum_settings_matches_the_session_during_a_take_without_opening_input() {
     assert_eq!(backend.inventory().opens, Vec::<String>::new());
 }
 
+#[test]
+fn opening_settings_keeps_diagnostics_collapsed() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track input", &["t1", "2"]);
+    execute(&handle, "input select", &[A]);
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    open_settings(&mut ui);
+    assert!(ui.query_by_label("44100 Hz").is_none());
+    ui.get_by_label("Input peak: silent");
+    click(&mut ui, "Details");
+    ui.get_by_label("44100 Hz");
+    assert_eq!(backend.inventory().lists, 0);
+    assert_eq!(backend.inventory().opens, [A]);
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+}
+
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {
     click(ui, "Input channel (or off)");
     ui.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::A);
