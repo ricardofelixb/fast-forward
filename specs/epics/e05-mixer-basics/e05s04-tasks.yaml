@@ -27,4 +27,4 @@ tasks:
       frees; run the spec's verification script. The whole gate passes.
     verify: cargo test -p ff-engine --test realtime && bash tools/check.sh
     risk: P0
-    status: failing
+    status: passing
