@@ -194,6 +194,9 @@ impl Track {
             if lane.points.is_empty() {
                 return Err(invalid("has no points"));
             }
+            if lane.target == "volume" && !lane.enabled {
+                return Err(invalid("must be enabled"));
+            }
             let mut previous = None;
             for point in &lane.points {
                 if point.beat < Ticks::ZERO {
