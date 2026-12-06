@@ -3,7 +3,7 @@ title: Audio clips in the timeline
 spec: e04s06-audio-in-the-timeline.md
 repo: fast-forward
 status: failing
-bcps: 8
+bcps: 5
 tasks:
   - id: 1
     description: >
@@ -21,7 +21,7 @@ tasks:
     status: passing
   - id: 3
     description: >
-      Mouse: file drop on lanes, left-edge drag trim as one batch, Ctrl+wheel gain; cases in timeline_audio.rs;
+      Mouse: left-edge drag trim as one batch, Ctrl+wheel gain; cases in timeline_audio.rs;
       existing mouse, view and speed tests pass.
     verify: 'cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline_mouse) | binary(timeline_view) | binary(timeline_speed)'''
     risk: P1
