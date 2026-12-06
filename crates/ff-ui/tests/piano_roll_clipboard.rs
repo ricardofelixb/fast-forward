@@ -9,9 +9,9 @@ use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
 };
-use ff_core::{Note, Ticks};
+use ff_core::{Command, Note, Ticks};
 use ff_engine::{SessionHandle, Status};
-use ff_ui::App;
+use ff_ui::{App, UiOptions};
 use roll::{execute, focus_roll, frame, notes_painted};
 
 fn phrase(handle: &SessionHandle) {
@@ -279,28 +279,76 @@ fn paste_into_another_tracks_clip_uses_the_roll_clipboard() {
 }
 
 #[test]
-fn the_open_prompt_requests_and_receives_text_paste_instead_of_pasting_notes() {
+fn a_native_paste_event_copies_notes_without_double_pasting_with_the_key() {
+    let handle = roll::session();
+    phrase(&handle);
+    let mut ui = selected_phrase(&handle);
+    advance(&mut ui, 4);
+    native_input(&mut ui, vec![Event::Paste("irrelevant text".into())]);
+    assert_eq!(handle.snapshot().tracks()[0].clips()[0].notes().len(), 4);
+    advance(&mut ui, 4);
+    native_input(
+        &mut ui,
+        vec![
+            raw_key(Key::V, Modifiers::CTRL),
+            Event::Paste("same shortcut".into()),
+        ],
+    );
+    assert_eq!(handle.snapshot().tracks()[0].clips()[0].notes().len(), 6);
+}
+
+#[test]
+fn the_open_prompt_receives_text_paste_instead_of_pasting_notes() {
     let handle = roll::session();
     phrase(&handle);
     let mut ui = selected_phrase(&handle);
     press(&mut ui, Modifiers::NONE, Key::Colon);
     let base = handle.status();
-    // A queued key release would overwrite the frame's viewport output.
-    ui.event(Event::Key {
-        key: Key::V,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::COMMAND,
-    });
-    ui.step();
-    assert!(
-        ui.output().viewport_output[&egui::ViewportId::ROOT]
-            .commands
-            .contains(&egui::ViewportCommand::RequestPaste)
-    );
-    ui.event(Event::Paste("tempo set 102".into()));
-    ui.step();
+    native_input(&mut ui, vec![Event::Paste("tempo set 102".into())]);
     ui.get(By::new().role(Role::TextInput).value("tempo set 102"));
     assert_eq!(handle.status(), base);
+}
+
+#[test]
+fn prompt_applies_copy_and_paste_before_submitting_the_command() {
+    let handle = roll::session();
+    let app_handle = handle.clone();
+    let mut ui = Harness::builder().build_ui_state(
+        move |ui, app: &mut Option<App>| {
+            app.get_or_insert_with(|| {
+                App::new(
+                    ui.ctx(),
+                    app_handle.clone(),
+                    UiOptions {
+                        parse_line: |line| {
+                            let args: Vec<_> = line.split_whitespace().collect();
+                            Ok(Command::parse_text("tempo set", &args[2..])?.into())
+                        },
+                    },
+                )
+            })
+            .show(ui);
+        },
+        None,
+    );
+    native_input(&mut ui, vec![raw_key(Key::Colon, Modifiers::NONE)]);
+    native_input(&mut ui, vec![Event::Text("2".into())]);
+    native_input(&mut ui, vec![raw_key(Key::A, Modifiers::COMMAND)]);
+    native_input(&mut ui, vec![raw_key(Key::C, Modifiers::COMMAND)]);
+    assert!(
+        ui.output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == "2"))
+    );
+    native_input(&mut ui, vec![Event::Text("tempo set 30".into())]);
+    native_input(
+        &mut ui,
+        vec![
+            raw_key(Key::V, Modifiers::COMMAND),
+            raw_key(Key::Enter, Modifiers::NONE),
+        ],
+    );
+    assert_eq!(handle.snapshot().tempo().to_bits(), 302.0_f64.to_bits());
 }
