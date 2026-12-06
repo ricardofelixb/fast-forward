@@ -101,6 +101,32 @@ impl Drop for Live {
 }
 
 #[test]
+fn automation_edits_and_queries_use_live_history() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    ok(run(root, &["track", "add", "lead"]));
+    for (beat, value) in [("0", "0"), ("32", "-60")] {
+        ok(run(
+            root,
+            &["automation", "set", "t1", "volume", beat, value],
+        ));
+    }
+    let at = || {
+        json_ok(run(
+            root,
+            &["automation", "list", "t1", "--at", "16", "--json"],
+        ))
+    };
+    let with_fade = at();
+    assert_eq!(with_fade["tracks"][0]["lanes"][0]["value"], -30.0);
+    ok(run(root, &["undo"]));
+    assert_eq!(at()["tracks"][0]["lanes"][0]["value"], 0.0);
+    ok(run(root, &["redo"]));
+    assert_eq!(at(), with_fade);
+}
+
+#[test]
 fn solo_confirmation_reports_the_committed_toggle_over_ipc() {
     let root = dirs();
     let root = root.path();
