@@ -11,8 +11,8 @@ mod roll;
 use std::{fs, path::PathBuf};
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Rect, Role,
-    Shape, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Role, Shape, pos2, vec2,
 };
 use egui_kittest::{
     Harness,
@@ -43,6 +43,20 @@ fn saved_session() -> (TempDir, SessionHandle) {
 
 fn press(ui: &mut Window, modifiers: Modifiers, key: Key) {
     ui.key_press_modifiers(modifiers, key);
+    ui.step();
+}
+
+fn click(ui: &mut Window, pos: Pos2) {
+    ui.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
     ui.step();
 }
 
@@ -213,22 +227,81 @@ fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
         .nth(1)
         .expect("second audio clip")
         .center();
-    ui.event(Event::PointerMoved(pos));
-    for pressed in [true, false] {
-        ui.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        ui.step();
-    }
+    click(&mut ui, pos);
     press(&mut ui, Modifiers::NONE, Key::G);
     ui.get(By::new().role(Role::TextInput).value("audio gain c2 0"));
     press(&mut ui, Modifiers::NONE, Key::Escape);
     press(&mut ui, Modifiers::NONE, Key::Delete);
     assert!(handle.snapshot().clip("c1").is_ok());
     assert!(handle.snapshot().clip("c2").is_err());
+}
+
+#[test]
+fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
+    let (dir, handle) = saved_session();
+    let path = fixture();
+    let file = path.to_str().unwrap();
+    execute(&handle, "audio import", &[file, "--length", "1"]);
+    execute(
+        &handle,
+        "audio import",
+        &[file, "--track", "t2", "--start", "1", "--length", "1"],
+    );
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    ui.get_by_label("Oscillator waveform");
+
+    let palette = Palette::default();
+    let ink = palette.track_colour("t2");
+    let clips: Vec<_> = audio_rects(&ui, palette.mix(ink, 0.28)).collect();
+    click(&mut ui, clips[0].center());
+    ui.get_by_label("Audio clip c1");
+    assert!(ui.query_by_label("Oscillator waveform").is_none());
+    click(&mut ui, clips[1].center());
+    ui.get_by_label("Audio clip c2");
+    let preview = ui.get_by_label("Audio waveform").rect();
+    assert!(waveform_lines(&ui, preview, ink) > 0);
+
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    for (index, label) in ["Increase gain", "Increase source start"]
+        .into_iter()
+        .enumerate()
+    {
+        let point = ui.get_by_label(label).rect().center();
+        click(&mut ui, point);
+        assert_eq!(handle.status().undo_depth, depth + index + 1);
+    }
+    let edited = handle.snapshot();
+    assert_eq!(edited.clip("c1").unwrap().1, before.clip("c1").unwrap().1);
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    ui.get_by_label("0.000 s");
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot(), before);
+    execute(&handle, "audio gain", &["c2", "1"]);
+    execute(&handle, "audio offset", &["c2", "0.01"]);
+    assert_eq!(handle.snapshot(), edited);
+
+    fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
+    execute(&handle, "audio gain", &["c2", "2"]);
+    ui.step();
+    ui.get_by_label("Missing media");
+    assert!(ui.query_by_label("Audio waveform").is_none());
+    ui.get_by_label("Increase gain");
+
+    let notes = ui.get_by_label_contains("t1 ").rect().center();
+    click(&mut ui, notes);
+    ui.get_by_label("Oscillator waveform");
+    assert!(ui.query_by_label("Audio clip c2").is_none());
+
+    // Move the timeline cursor past both clips before switching back to the audio track.
+    press(&mut ui, Modifiers::NONE, Key::Tab);
+    press(&mut ui, Modifiers::NONE, Key::ArrowRight);
+    let audio = ui.get_by_label_contains("t2 ").rect().center();
+    click(&mut ui, audio);
+    ui.get_by_label("No audio clip selected");
+    assert!(ui.query_by_label("Increase gain").is_none());
+    assert!(ui.query_by_label("Audio waveform").is_none());
 }
 
 #[test]

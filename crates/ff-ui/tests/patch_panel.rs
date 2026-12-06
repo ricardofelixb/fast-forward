@@ -348,21 +348,19 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
 }
 
 #[test]
-fn audio_track_graphs_do_not_offer_to_edit_a_factory_patch() {
+fn empty_audio_track_has_no_clip_or_instrument_controls() {
     let handle = session();
     execute(&handle, "track add", &["Audio", "--audio"]);
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
     let mut ui = frame(&handle);
     press(&mut ui, Key::ArrowDown);
     press(&mut ui, Key::I);
     ui.run();
-    ui.get_by_label("init (factory)");
-    let before = handle.snapshot();
-    let depth = handle.status().undo_depth;
-    let sine = ui.get_by_label("sine").rect().center();
-    pointer_button(&mut ui, sine, true);
-    pointer_button(&mut ui, sine, false);
-    ui.run();
-    assert!(ui.query_by_label_contains("copies it").is_none());
+    ui.get_by_label("No audio clip selected");
+    for label in ["Oscillator waveform", "Routing", "New kit", "Increase gain"] {
+        assert!(ui.query_by_label(label).is_none(), "unexpected {label}");
+    }
     assert_eq!(handle.snapshot(), before);
     assert_eq!(handle.status().undo_depth, depth);
 }
