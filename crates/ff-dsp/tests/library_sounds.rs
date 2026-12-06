@@ -88,7 +88,10 @@ fn original_keys_articulate_a_c_major_chord() {
         let audio = play(&format!("factory:{name}"), &[60, 64, 67]);
         assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
         let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
-        assert!(peak < 1.0, "{name} chord clips at {peak:.3}");
+        assert!(
+            peak < 1.0 - f32::EPSILON,
+            "{name} chord hits the hard ceiling at {peak:.3}"
+        );
         let onset = &audio[..SAMPLE_RATE as usize / 5]; // First 100 ms, stereo.
         let onset_rms = rms(onset.iter().copied().map(f64::from), onset.len());
         assert!(

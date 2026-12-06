@@ -9,7 +9,7 @@ tasks:
   description: Author and document the nine keys designs and run rendered comparisons.
   verify: cargo nextest run -p ff-dsp --locked --test library_sounds
   risk: P2
-  status: failing
+  status: passing
 - id: 2
   description: Author and document the nine pluck designs and run rendered comparisons.
   verify: cargo nextest run -p ff-dsp --locked --test library_sounds

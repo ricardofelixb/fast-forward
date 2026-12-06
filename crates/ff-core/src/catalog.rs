@@ -196,6 +196,17 @@ const fn patch(
     }
 }
 
+macro_rules! embedded_patch {
+    ($name:literal, $category:literal, $tags:expr) => {
+        patch(
+            $name,
+            $category,
+            $tags,
+            include_str!(concat!("../../../patches/", $name, ".json")),
+        )
+    };
+}
+
 const FACTORY: &[FactoryPatch] = &[
     patch(
         INIT_NAME,
@@ -341,6 +352,15 @@ const FACTORY: &[FactoryPatch] = &[
         &["space", "delay"],
         include_str!("../../../patches/echo-ribbon.json"),
     ),
+    embedded_patch!("chalk-tine", "keys", &["tine", "percussive"]),
+    embedded_patch!("muted-prism", "keys", &["muted", "filter envelope"]),
+    embedded_patch!("dry-reed", "keys", &["reed", "bandpass"]),
+    embedded_patch!("twin-chime", "keys", &["chime", "detuned", "reverb"]),
+    embedded_patch!("hollow-board", "keys", &["hollow", "sub"]),
+    embedded_patch!("low-glass", "keys", &["glass", "drive"]),
+    embedded_patch!("wavering-bell", "keys", &["vibrato", "bell"]),
+    embedded_patch!("trailing-felt", "keys", &["echo", "delay"]),
+    embedded_patch!("breathing-keys", "keys", &["breath", "noise", "reverb"]),
 ];
 
 /// The embedded read-only patch graphs in catalog order.

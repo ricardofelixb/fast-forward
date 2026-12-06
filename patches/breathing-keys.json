@@ -1,0 +1,17 @@
+{
+  "name": "breathing-keys",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "level": 0.85}},
+    {"id": "noise1", "kind": "noise", "params": {"level": 0.18}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 920, "resonance": 0.27}},
+    {"id": "lfo1", "kind": "lfo", "params": {"shape": "triangle", "rate": 1.85}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.045, "decay": 0.32, "sustain": 0.66, "release": 0.24}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.18}},
+    {"id": "reverb1", "kind": "reverb", "params": {"size": 0.58, "damp": 0.63, "mix": 0.28}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "noise1.out", "to": "filter1.in"}, {"from": "lfo1.out", "to": "filter1.cutoff", "amount": 11.0},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "reverb1.in"}, {"from": "reverb1.out", "to": "out.in"}
+  ]
+}

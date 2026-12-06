@@ -1,0 +1,14 @@
+{
+  "name": "twin-chime",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.71}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "octave": 1, "detune": 8, "level": 0.43}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.012, "decay": 0.85, "sustain": 0.27, "release": 0.26}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.84}},
+    {"id": "reverb1", "kind": "reverb", "params": {"size": 0.29, "damp": 0.41, "mix": 0.21}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "osc2.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "reverb1.in"}, {"from": "reverb1.out", "to": "out.in"}
+  ]
+}

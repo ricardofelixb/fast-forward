@@ -1,0 +1,14 @@
+{
+  "name": "hollow-board",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square", "level": 0.7}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "triangle", "octave": -1, "level": 0.42}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 730, "resonance": 0.47, "keytrack": 0.68}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.006, "decay": 0.28, "sustain": 0.47, "release": 0.158}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.57}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "osc2.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "chalk-tine",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine"}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "triangle", "octave": 2, "semi": 7, "level": 0.36}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.002, "decay": 0.064, "sustain": 0, "release": 0.026}},
+    {"id": "amp2", "kind": "amp", "params": {"gain": 0.83}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.004, "decay": 0.39, "sustain": 0.38, "release": 0.077}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.91}}
+  ],
+  "cables": [
+    {"from": "osc2.out", "to": "amp2.in"}, {"from": "env2.out", "to": "amp2.cv"},
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "amp2.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

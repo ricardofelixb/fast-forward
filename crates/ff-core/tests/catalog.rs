@@ -263,7 +263,7 @@ fn filter_search_case_folds_terms_for_ascii_metadata() {
     for (search, names) in [
         ("ſub-baß", &["sub-bass"][..]),
         (" ſUB-BAẞ\tſine ", &["sub-bass"]),
-        ("\u{212a}eys", &["keys"]),
+        ("\u{212a}eys sine triangle delay", &["keys"]),
         ("ınıt", &[]),
     ] {
         let matches = project
