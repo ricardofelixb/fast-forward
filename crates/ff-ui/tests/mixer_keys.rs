@@ -1,9 +1,9 @@
 //! Mixer shortcuts edit the live session through the same undo history as commands.
 #![forbid(unsafe_code)]
 
-use egui::{Event, Key, Modifiers, vec2};
+use egui::{Key, Modifiers, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use ff_core::Command;
+use ff_core::{BlockKind, Command};
 use ff_engine::{Session, SessionHandle, audio::AudioOptions};
 use ff_ui::{App, UiOptions, shortcut_commands};
 
@@ -51,14 +51,12 @@ fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
     ui.step();
 }
 
-fn repeat(ui: &mut Harness<'_, Option<App>>, key: Key) {
-    ui.event(Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: true,
-        modifiers: Modifiers::NONE,
-    });
+fn held(ui: &mut Harness<'_, Option<App>>, key: Key) {
+    ui.key_down(key);
+    ui.step();
+    ui.key_down(key);
+    ui.step();
+    ui.key_up(key);
     ui.step();
 }
 
@@ -74,13 +72,12 @@ fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
     assert!(handle.snapshot().tracks()[1].volume_db().abs() < f64::EPSILON);
 
     press(&mut ui, Key::ArrowDown);
-    press(&mut ui, Key::Equals);
-    repeat(&mut ui, Key::Equals);
+    held(&mut ui, Key::Equals);
     assert!((handle.snapshot().tracks()[1].pan() - 0.2).abs() < f64::EPSILON);
     press(&mut ui, Key::Num0);
     assert!(handle.snapshot().tracks()[1].pan().abs() < f64::EPSILON);
 
-    repeat(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::ArrowDown);
     press(&mut ui, Key::Equals);
     assert!((handle.snapshot().tracks()[1].sends()[0].level_db() + 12.0).abs() < f64::EPSILON);
     press(&mut ui, Key::Minus);
@@ -93,13 +90,11 @@ fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
 fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
     let (handle, mut ui) = mixer(330.0);
     let master = ui.get_by_label("master").rect();
-    press(&mut ui, Key::M);
-    repeat(&mut ui, Key::M);
+    held(&mut ui, Key::M);
     assert!(handle.snapshot().tracks()[0].muted());
     press(&mut ui, Key::S);
     assert!(handle.snapshot().tracks()[0].soloed());
-    press(&mut ui, Key::ArrowRight);
-    repeat(&mut ui, Key::ArrowRight);
+    held(&mut ui, Key::ArrowRight);
     ui.get_by_label("r1");
     press(&mut ui, Key::M);
     assert!(handle.snapshot().returns()[0].muted());
@@ -127,7 +122,7 @@ fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
     let snapshot = handle.snapshot();
     assert_eq!(snapshot.tracks().len(), 2);
     assert_eq!(snapshot.returns()[1].id(), "r2");
-    assert_eq!(snapshot.returns()[1].effects()[0].kind(), "reverb");
+    assert_eq!(snapshot.returns()[1].effects()[0].kind(), BlockKind::Reverb);
 }
 
 #[test]
