@@ -296,6 +296,15 @@ Input peaks work while playback is stopped. These commands don't record audio, c
 or edit the project. The choice lasts for the session and isn't saved or undoable. They don't accept
 `-p` or work in `ff batch`. `--no-audio` disables capture as well as playback output.
 
+Use `ff track input t1 2` to assign a track to channel 2, or `ff track input t1 off` to clear it.
+Either kind of track can use any channel from 1 to 65535, and tracks can share a channel. This is
+an undoable project edit and also works with `-p`. The project saves only the channel number, not
+the selected device. See assignments in `ff track list` or `ff state`.
+
+`ff input status` lists each track by ID with its assignment, availability and peak. Unassigned
+tracks are `off`; an assigned channel that the current input can't provide stays assigned and is
+`unavailable`. Track input peaks are measured before mute, solo, pan and volume.
+
 ### Play and record from a MIDI keyboard
 
 Start the session with the keyboard connected. `ff midi list` shows which inputs are connected.

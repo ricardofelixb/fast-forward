@@ -97,6 +97,7 @@ fn arg(param: &ParamSpec) -> Arg {
                 | ParamType::SongBeat
                 | ParamType::Float { .. }
                 | ParamType::Integer { .. }
+                | ParamType::InputChannel { .. }
                 | ParamType::Pitch
                 | ParamType::BlockValue
         ));
@@ -107,8 +108,17 @@ fn arg(param: &ParamSpec) -> Arg {
         Argument::Flag(label) => arg.long(param.name).value_name(label),
         Argument::Switch => arg.long(param.name).action(ArgAction::SetTrue),
         Argument::Rest => arg.num_args(1..),
-        Argument::Positional if matches!(param.ty, ParamType::OnOff) => arg.value_name("on|off"),
-        Argument::Positional => arg,
+        Argument::Positional => arg.value_name(value_label(param)),
+    }
+}
+
+pub(crate) fn value_label(param: &ParamSpec) -> &'static str {
+    if matches!(param.ty, ParamType::OnOff) {
+        "on|off"
+    } else if matches!(param.ty, ParamType::InputChannel { .. }) {
+        "channel|off"
+    } else {
+        param.name
     }
 }
 

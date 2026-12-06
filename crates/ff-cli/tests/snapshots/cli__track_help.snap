@@ -20,6 +20,7 @@ Commands:
   rename  Rename a track
   volume  Set track volume
   pan     Set track pan
+  input   Set a track's input channel
   mute    Set or toggle track mute
   solo    Set or toggle track solo
   list    List tracks
@@ -37,6 +38,7 @@ Examples:
   ff track rename t1 bass
   ff track volume t1 -6
   ff track pan t1 -0.3
+  ff track input t1 2
   ff track mute t1
   ff track solo t1
   ff track list

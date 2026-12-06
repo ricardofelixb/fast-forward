@@ -1,6 +1,8 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
-use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use std::num::NonZeroU16;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use crate::{CatalogKind, CatalogOrigin, CommandError, Pitch, Ticks};
@@ -131,6 +133,15 @@ pub enum ParamType {
         min: i64,
         /// Upper bound.
         max: i64,
+    },
+    /// A 1-based input channel number or `off`.
+    InputChannel {
+        /// Smallest channel number.
+        min: u16,
+        /// Largest channel number.
+        max: u16,
+        /// Accepted alternative to a channel number.
+        values: [&'static str; 1],
     },
     /// An on/off switch.
     OnOff,
@@ -501,6 +512,11 @@ commands! {
         track: String => TRACK,
         pan: f64 => param("pan", Float { min: *PAN.start(), max: Some(*PAN.end()), unit: "" }, true, None, Positional, "Stereo position from -1 to 1"),
     } => "track pan", Edit, "Set track pan", "ff track pan t1 -0.3";
+    TrackInput {
+        track: String => TRACK,
+        #[serde(serialize_with = "serialize_input_channel")]
+        channel: Option<NonZeroU16> => param("channel", ParamType::InputChannel { min: NonZeroU16::MIN.get(), max: NonZeroU16::MAX.get(), values: ["off"] }, true, None, Positional, "Input channel from 1 to 65535, or off"),
+    } => "track input", Edit, "Set a track's input channel", "ff track input t1 2";
     TrackMute {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
@@ -618,7 +634,7 @@ commands! {
     InputSelect { device_id: String => param("device_id", Text, true, None, Positional, "Host-qualified input device ID") }
         => "input select", Session, "Capture from one pinned audio input", "ff input select pipewire:alsa_input.usb-Mic";
     InputOff => "input off", Session, "Stop capturing audio input", "ff input off";
-    InputStatus => "input status", Query, "Show audio input state and channel peaks", "ff input status --json";
+    InputStatus => "input status", Query, "Show audio input state, track assignments and peaks", "ff input status --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -692,6 +708,21 @@ fn lookup(name: &str) -> Result<&'static CommandSpec, CommandError> {
         .iter()
         .find(|spec| spec.name == name)
         .ok_or_else(|| unknown_command(name))
+}
+
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde serialize_with borrows the field as declared"
+)]
+fn serialize_input_channel<S: Serializer>(
+    channel: &Option<NonZeroU16>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match channel {
+        Some(channel) => serializer.serialize_u16(channel.get()),
+        None => serializer.serialize_str("off"),
+    }
 }
 
 fn field<T: DeserializeOwned>(
@@ -933,6 +964,7 @@ impl Command {
             | Self::LoopOff
             | Self::LoopSet { .. }
             | Self::TrackPan { .. }
+            | Self::TrackInput { .. }
             | Self::ReturnAdd { .. }
             | Self::ReturnRemove { .. }
             | Self::ReturnPan { .. }
@@ -1218,6 +1250,7 @@ impl ParamSpec {
                         | ParamType::SongBeat
                         | Float { .. }
                         | Integer { .. }
+                        | ParamType::InputChannel { .. }
                         | ParamType::OneOf { .. }
                 ) =>
             {
@@ -1282,6 +1315,18 @@ impl ParamSpec {
                 .filter(|n| (min..=max).contains(n))
                 .map(Value::from)
                 .ok_or_else(|| self.invalid(&format!("expected an integer from {min} to {max}"))),
+            ParamType::InputChannel { min, max, values } => {
+                if values.contains(&text) {
+                    return Ok(Value::Null);
+                }
+                text.parse::<u16>()
+                    .ok()
+                    .filter(|n| (min..=max).contains(n))
+                    .map(Value::from)
+                    .ok_or_else(|| {
+                        self.invalid(&format!("expected an integer from {min} to {max} or off"))
+                    })
+            }
             OnOff => match text {
                 "on" => Ok(Value::Bool(true)),
                 "off" => Ok(Value::Bool(false)),

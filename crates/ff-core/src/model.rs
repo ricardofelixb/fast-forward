@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{num::NonZeroU16, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -175,6 +175,8 @@ pub struct Track {
     id: String,
     name: String,
     kind: TrackKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    input_channel: Option<NonZeroU16>,
     volume_db: f64,
     muted: bool,
     pan: f64,
@@ -200,6 +202,11 @@ impl Track {
     /// Returns the kind of clips this track holds.
     pub fn kind(&self) -> TrackKind {
         self.kind
+    }
+
+    /// Returns the assigned 1-based input channel, independent of the current device.
+    pub fn input_channel(&self) -> Option<NonZeroU16> {
+        self.input_channel
     }
 
     /// Returns this track's post-fader sends in project return order.

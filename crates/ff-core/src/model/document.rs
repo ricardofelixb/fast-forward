@@ -469,6 +469,10 @@ impl Project {
                 self.track_mut(&track)?.pan = pan;
                 changed
             }
+            Command::TrackInput { track, channel } => {
+                self.track_mut(&track)?.input_channel = channel;
+                changed
+            }
             Command::TrackMute { track, on } => {
                 let track = self.track_mut(&track)?;
                 track.muted = on.unwrap_or(!track.muted);
@@ -1314,6 +1318,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         name: name.unwrap_or_else(|| id.clone()),
         id,
         kind,
+        input_channel: None,
         volume_db: 0.0,
         muted: false,
         pan: 0.0,
