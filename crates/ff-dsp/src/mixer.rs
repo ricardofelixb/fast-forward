@@ -314,6 +314,7 @@ impl Mixer {
         let frame = self.frame;
         if let Change::Notes(index, notes) = &change.0
             && let Some(track) = self.tracks.get_mut(*index).and_then(Option::as_mut)
+            && let Some(live) = &mut track.live
         {
             let sounding = |serial| {
                 notes.latest_sounding_note_number(id(serial)?, |start| {
@@ -322,7 +323,7 @@ impl Mixer {
             };
             let end = |beat| frame_index(frame_at(beat));
             track.instrument.plain_mut().adopt(frame, sounding, end);
-            if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
+            if let Some(fade) = &mut live.fading {
                 fade.source.adopt(frame, sounding, end);
             }
         }
@@ -343,7 +344,12 @@ impl Mixer {
 
     /// Releases scheduled notes before a stop or playhead jump.
     pub fn release_live(&mut self) {
-        for track in self.tracks.iter_mut().flatten() {
+        for track in self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .filter(|track| track.live.is_some())
+        {
             track.instrument.plain_mut().release(self.frame);
         }
     }
@@ -371,7 +377,12 @@ impl Mixer {
 
     /// Retimes held gates after a tempo change without revisiting consumed notes.
     pub fn retime_live(&mut self, frame_at: impl Fn(f64) -> f64) {
-        for track in self.tracks.iter_mut().flatten() {
+        for track in self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .filter(|track| track.live.is_some())
+        {
             track
                 .instrument
                 .plain_mut()
