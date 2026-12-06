@@ -316,7 +316,11 @@ impl App {
         if self.drawer.open {
             match self.drawer.content {
                 DrawerContent::Roll => {
-                    self.draw_roll(ui, status, track.filter(|track| track.kind() == TrackKind::Notes));
+                    self.draw_roll(
+                        ui,
+                        status,
+                        track.filter(|track| track.kind() == TrackKind::Notes),
+                    );
                 }
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
