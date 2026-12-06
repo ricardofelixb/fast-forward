@@ -279,40 +279,16 @@ fn swapping_reciprocal_bands_stays_flat_during_the_fade() {
 
 #[test]
 fn small_bass_retune_preserves_the_sustained_note() {
-    const RATE: u32 = 48_000;
-    const HZ: f64 = 50.0;
     let mut bands = FLAT_BANDS;
     bands[1] = EqBand {
         kind: EqBandKind::Peak { q: 12.0 },
-        frequency_hz: HZ,
+        frequency_hz: 50.0,
         gain_db: 24.0,
     };
-    let settings = EqSettings::new(RATE, bands).unwrap();
-    let mut eq = Equalizer::new(settings);
-    let mut unchanged = Equalizer::new(settings);
-    let warmup = RATE * 2;
-    for i in 0..warmup {
-        let input = [0.4 * sine(i, RATE, HZ), 0.0];
-        eq.process(input);
-        unchanged.process(input);
-    }
+    let before = EqSettings::new(48_000, bands).unwrap();
     bands[1].frequency_hz = 50.01;
-    eq.set_settings(EqSettings::new(RATE, bands).unwrap());
-    let mut worst = (0.0_f32, 0.0_f32, 0.0_f32, 0);
-    for i in 0..RATE / 20 {
-        let input = [0.4 * sine(warmup + i, RATE, HZ), 0.0];
-        let [reference, _] = unchanged.process(input);
-        let [output, _] = eq.process(input);
-        let error = (output - reference).abs();
-        if error > worst.0 {
-            worst = (error, reference, output, i);
-        }
-    }
-    let (error, reference, output, frame) = worst;
-    assert!(
-        error < 0.01,
-        "bass retune: got {output} vs {reference} at frame {frame}"
-    );
+    let after = EqSettings::new(48_000, bands).unwrap();
+    assert_sustained_bass_edit(before, after, 0.01);
 }
 
 #[test]
@@ -353,27 +329,30 @@ fn modest_peak_gain_edit_preserves_the_sustained_note() {
 fn assert_sustained_bass_edit(before: EqSettings, after: EqSettings, limit: f32) {
     const RATE: u32 = 48_000;
     const WARMUP: u32 = RATE * 2;
+    const END: u32 = WARMUP + RATE * 3;
     let mut eq = Equalizer::new(before);
     let mut unchanged = Equalizer::new(before);
-    for i in 0..WARMUP {
+    let mut target = Equalizer::new(after);
+    for i in 0..END {
         let input = [0.4 * sine(i, RATE, 50.0), 0.0];
-        eq.process(input);
-        unchanged.process(input);
-    }
-    eq.set_settings(after);
-    let mut worst = (0.0_f32, 0.0_f32, 0.0_f32, 0);
-    for i in 0..RATE / 20 {
-        let input = [0.4 * sine(WARMUP + i, RATE, 50.0), 0.0];
-        let [expected, _] = unchanged.process(input);
+        if i == WARMUP {
+            eq.set_settings(after);
+        }
         let [actual, _] = eq.process(input);
-        assert!(actual.is_finite());
-        let error = (expected - actual).abs();
-        if error > worst.0 {
-            worst = (error, expected, actual, i);
+        let [old, _] = unchanged.process(input);
+        let [new, _] = target.process(input);
+        if (WARMUP..WARMUP + RATE / 20).contains(&i) {
+            let frame = i - WARMUP;
+            assert!(
+                (old - actual).abs() < limit,
+                "got {actual} vs {old} at frame {frame}"
+            );
+        }
+        // Check a full cycle once settled so ignoring the edit cannot pass.
+        if i >= END - RATE / 50 {
+            assert!((new - actual).abs() < 1e-5, "got {actual} vs settled {new}");
         }
     }
-    let (error, expected, actual, frame) = worst;
-    assert!(error < limit, "got {actual} vs {expected} at frame {frame}");
 }
 
 #[test]
