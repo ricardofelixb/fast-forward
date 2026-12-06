@@ -116,8 +116,9 @@ fn grid_lines_cross_only_track_rows_with_strong_lines_at_phrase_starts() {
     let second = ui.get_by_label_contains("t2 ").rect();
     let style = Palette::default().visuals();
     let muted = style.window_stroke.color;
+    let lanes = ruler.left_bottom();
     let dark_fills: Vec<_> = fills(&ui, style.faint_bg_color)
-        .filter(|rect| rect.left() >= ruler.left() && rect.top() >= ruler.bottom())
+        .filter(|rect| rect.left() >= lanes.x && rect.top() >= lanes.y)
         .collect();
     assert_eq!(dark_fills.len(), 1, "only the first track has a dark fill");
     assert!((dark_fills[0].bottom() - first.bottom()).abs() < 0.01);
@@ -212,7 +213,8 @@ fn beats_get_short_ticks_when_zoomed_in() {
             .map(|[top, _]| top.x)
             .collect::<Vec<_>>()
     };
-    assert!(beats(&ui).is_empty());
+    let no_ticks: [f32; 0] = [];
+    assert_eq!(beats(&ui), no_ticks);
     ui.key_press(Key::Tab);
     ui.step();
     zoom(&mut ui, Key::Equals);

@@ -35,18 +35,13 @@ impl Timeline {
         let font = TextStyle::Monospace.resolve(ui.style());
         let ruler = row(pane, row_height, 0).intersect(pane);
         draw_ruler(&painter, ruler, view, &font, transport, palette);
+        draw_grid(&painter, pane, row_height, tracks.len(), view, palette);
         let last_beat = view.beat_at(pane.width());
-        for index in 0..self.lane_count {
+        for (index, track) in tracks.iter().enumerate() {
             let lane = row(pane, row_height, index + 1).intersect(pane);
             if !lane.is_positive() {
                 break;
             }
-            if index % 2 == 0 {
-                painter.rect_filled(lane, 0, palette.dark_background);
-            }
-            let Some(track) = tracks.get(index) else {
-                continue;
-            };
             let block = lane.shrink2(vec2(0.0, 1.0));
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
@@ -99,7 +94,16 @@ impl Timeline {
         }
         let head = pane.left() + view.x_of(transport.position);
         if pane.x_range().contains(head) {
-            painter.vline(head, pane.y_range(), (1.0, palette.accent));
+            let color = if state.status.recording {
+                palette.red
+            } else if transport.playing {
+                palette.green
+            } else {
+                palette.accent
+            };
+            painter.vline(head, pane.y_range(), (1.0, color));
+            let cap = Rect::from_min_size(pos2(head - 3.5, ruler.top()), vec2(7.0, 5.0));
+            painter.with_clip_rect(ruler).rect_filled(cap, 0, color);
         }
     }
 }
@@ -242,6 +246,52 @@ fn span_rect(view: View, lane: Rect, start: f64, end: f64) -> Rect {
     .intersect(lane)
 }
 
+// Include the bar intersecting the left edge for any of its beats still in view.
+fn bars(view: View, rect: Rect) -> impl Iterator<Item = (u64, f32)> {
+    let first = View::bar_of(view.first_beat);
+    let last = View::bar_of(view.beat_at(rect.width()));
+    (first..=last)
+        .map(move |bar| (bar, rect.left() + view.x_of(View::beat_of_bar(bar))))
+        .take_while(move |&(_, x)| x < rect.right())
+}
+
+fn draw_grid(
+    painter: &Painter,
+    pane: Rect,
+    row_height: f32,
+    track_count: usize,
+    view: View,
+    palette: &Palette,
+) {
+    let rows = Rect::from_min_max(
+        row(pane, row_height, 0).left_bottom(),
+        row(pane, row_height, track_count).right_bottom(),
+    )
+    .intersect(pane);
+    if !rows.is_positive() {
+        return;
+    }
+    for index in (1..=track_count).step_by(2) {
+        let lane = row(pane, row_height, index).intersect(rows);
+        if !lane.is_positive() {
+            break;
+        }
+        painter.rect_filled(lane, 0, palette.dark_background);
+    }
+    let stride = u64::from(view.line_stride());
+    let faint = palette.muted.gamma_multiply(0.35);
+    for (bar, x) in bars(view, rows) {
+        if x >= rows.left() && (bar - 1).is_multiple_of(stride) {
+            let color = if (bar - 1).is_multiple_of(4) {
+                palette.muted
+            } else {
+                faint
+            };
+            painter.vline(x, rows.y_range(), (1.0, color));
+        }
+    }
+}
+
 fn draw_ruler(
     painter: &Painter,
     ruler: Rect,
@@ -252,45 +302,51 @@ fn draw_ruler(
 ) {
     let painter = painter.with_clip_rect(ruler);
     painter.rect_filled(ruler, 0, palette.dark_background);
-    let x_of = |beat| ruler.left() + view.x_of(beat);
     let region = transport.loop_region;
     if region.on {
-        let band = Rect::from_min_max(
-            pos2(x_of(region.start), ruler.top()),
-            pos2(x_of(region.end), ruler.bottom()),
-        )
-        .intersect(ruler);
+        let band = span_rect(view, ruler, region.start, region.end);
         if band.is_positive() {
             painter.rect_filled(band, 0, palette.selection);
             painter.hline(band.x_range(), band.bottom() - 1.0, (1.0, palette.accent));
         }
     }
 
-    let first_bar = View::bar_of(view.first_beat);
-    let bar_width = view.x_of(view.first_beat + Ticks::BAR.beats());
     let last_bar = View::bar_of(view.beat_at(ruler.width()));
-    let number_width = painter
-        .layout_no_wrap(last_bar.to_string(), font.clone(), palette.foreground)
-        .size()
-        .x;
-    let stride = [1, 2, 4]
-        .into_iter()
-        .find(|&stride| bar_width * stride as f32 >= number_width)
-        .unwrap_or(8);
-    for bar in first_bar..=last_bar {
-        let x = x_of(View::beat_of_bar(bar));
-        if x >= ruler.right() {
-            break;
-        }
+    let digits = last_bar.ilog10() + 1;
+    let glyph_width = painter.fonts_mut(|fonts| fonts.glyph_width(font, '0'));
+    let label_width = (digits + 2) as f32 * glyph_width;
+    let label_stride = u64::from(view.label_stride(label_width));
+    let line_stride = u64::from(view.line_stride());
+    let beat_width = view.x_of(view.first_beat + 1.0);
+    let tick = (1.0, palette.dark_foreground);
+    for (bar, x) in bars(view, ruler) {
         if x >= ruler.left() {
-            painter.vline(
-                x,
-                (ruler.bottom() - 4.0)..=ruler.bottom(),
-                (1.0, palette.foreground),
-            );
-            if (bar - 1).is_multiple_of(stride) {
-                let cell = Rect::from_min_max(pos2(x, ruler.top()), ruler.max);
+            if (bar - 1).is_multiple_of(label_stride) {
+                painter.vline(x, ruler.y_range(), tick);
+                let cell = Rect::from_min_max(pos2(x + 4.0, ruler.top()), ruler.max);
                 text_if_fits(&painter, cell, bar.to_string(), font, palette.foreground);
+            } else if (bar - 1).is_multiple_of(line_stride) {
+                painter.vline(x, ruler.bottom() - 4.0..=ruler.bottom(), tick);
+            }
+        }
+        if beat_width >= 12.0 {
+            for beat in 1..4 {
+                let x = x + beat_width * beat as f32;
+                if (ruler.left()..ruler.right()).contains(&x) {
+                    painter.vline(
+                        x,
+                        ruler.bottom() - 2.0..=ruler.bottom(),
+                        (1.0, palette.muted),
+                    );
+                }
+            }
+        }
+    }
+    if region.on {
+        for beat in [region.start, region.end] {
+            let x = ruler.left() + view.x_of(beat);
+            if ruler.x_range().contains(x) {
+                painter.vline(x, ruler.y_range(), (1.0, palette.accent));
             }
         }
     }

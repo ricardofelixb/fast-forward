@@ -96,10 +96,10 @@ impl View {
     pub fn label_stride(&self, label_width: f32) -> u32 {
         let bar_width = self.points_per_beat() * Ticks::BAR.beats();
         let mut stride = 1_u32;
-        while bar_width * f64::from(stride) < f64::from(label_width) {
-            let Some(next) = stride.checked_mul(4) else {
+        while let Some(next) = stride.checked_mul(4) {
+            if bar_width * f64::from(stride) >= f64::from(label_width) {
                 break;
-            };
+            }
             stride = next;
         }
         stride
