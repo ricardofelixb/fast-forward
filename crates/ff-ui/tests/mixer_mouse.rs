@@ -142,34 +142,46 @@ fn clicks_choose_and_arm_strips_and_toggle_their_flags() {
 }
 
 #[test]
-fn right_click_does_not_link_two_spaced_primary_clicks() {
+fn only_consecutive_primary_clicks_on_a_control_can_reset_it() {
     let handle = session();
     execute(&handle, "track volume", &["t1", "-10"]);
     let mut ui = mixer(&handle);
     let base = handle.status().undo_depth;
-    let pos = control(&ui, "-10.0 dB", 0);
-    point(&mut ui, pos);
-    for (time, button) in [
-        (1.0, PointerButton::Primary),
-        (1.35, PointerButton::Secondary),
-        (1.5, PointerButton::Primary),
+    let fader = control(&ui, "-10.0 dB", 0);
+    let track = ui.get_by_label_contains("t1 ").rect().center();
+    let primary = PointerButton::Primary;
+    for sequence in [
+        [
+            (1.0, fader, primary),
+            (1.35, fader, PointerButton::Secondary),
+            (1.5, fader, primary),
+        ],
+        [
+            (2.0, fader, primary),
+            (2.1, track, primary),
+            (2.2, fader, primary),
+        ],
     ] {
-        for (offset, pressed) in [(0.0, true), (0.01, false)] {
-            ui.input_mut().time = Some(time + offset);
-            ui.event(Event::PointerButton {
-                pos,
-                button,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-            ui.step();
+        for (time, pos, button) in sequence {
+            ui.input_mut().time = Some(time);
+            point(&mut ui, pos);
+            for (offset, pressed) in [(0.0, true), (0.01, false)] {
+                ui.input_mut().time = Some(time + offset);
+                ui.event(Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                ui.step();
+            }
         }
+        assert_eq!(handle.status().undo_depth, base);
+        assert_eq!(
+            handle.snapshot().tracks()[0].volume_db().to_bits(),
+            (-10.0_f64).to_bits()
+        );
     }
-    assert_eq!(handle.status().undo_depth, base);
-    assert_eq!(
-        handle.snapshot().tracks()[0].volume_db().to_bits(),
-        (-10.0_f64).to_bits()
-    );
 }
 
 #[test]
