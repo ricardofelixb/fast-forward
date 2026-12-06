@@ -225,9 +225,9 @@ fn wheel_pans_and_zooms_without_changing_the_track() {
     let before = handle.snapshot();
     let original = notes_painted(&ui).next().unwrap();
     point(&mut ui, original.left_center());
-    let mut scroll = |delta, modifiers| {
+    let mut scroll = |unit, delta, modifiers| {
         ui.event(Event::MouseWheel {
-            unit: MouseWheelUnit::Line,
+            unit,
             delta: vec2(0.0, delta),
             phase: TouchPhase::Move,
             source: MouseWheelSource::Wheel,
@@ -236,13 +236,47 @@ fn wheel_pans_and_zooms_without_changing_the_track() {
         ui.step();
         notes_painted(&ui).next().expect("the note stays in view")
     };
-    let vertical = scroll(1.0, Modifiers::NONE);
+    let vertical = scroll(MouseWheelUnit::Line, 1.0, Modifiers::NONE);
+    assert!((vertical.width() - original.width()).abs() < 0.01);
     assert!((vertical.top() - original.top() - original.height()).abs() < 0.01);
-    let zoomed = scroll(1.0, Modifiers::CTRL);
+    let zoomed = scroll(MouseWheelUnit::Line, 1.0, Modifiers::CTRL);
     assert!((zoomed.left() - original.left()).abs() < 0.01);
     assert!(zoomed.width() > original.width());
-    let panned = scroll(-1.0, Modifiers::SHIFT);
+    let panned = scroll(MouseWheelUnit::Line, -1.0, Modifiers::SHIFT);
     assert!(panned.left() < zoomed.left());
     assert!((panned.width() - zoomed.width()).abs() < 0.01);
+    assert!((panned.top() - zoomed.top()).abs() < 0.01);
+    let zoomed_out = scroll(MouseWheelUnit::Point, -20.0, Modifiers::CTRL);
+    assert!(zoomed_out.width() < panned.width());
+    assert!((zoomed_out.top() - panned.top()).abs() < 0.01);
+    assert_eq!(handle.snapshot(), before);
+}
+
+#[test]
+fn alt_wheel_resizes_the_pitch_rows_without_changing_time() {
+    let handle = session();
+    execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let before = handle.snapshot();
+    let original = notes_painted(&ui).next().unwrap();
+    point(&mut ui, original.center());
+    let mut scroll = |delta| {
+        ui.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, delta),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::ALT,
+        });
+        ui.run_steps(2);
+        notes_painted(&ui).next().expect("the note stays in view")
+    };
+    let taller = scroll(1.0);
+    assert!(taller.height() > original.height());
+    assert!((taller.left() - original.left()).abs() < 0.01);
+    assert!((taller.width() - original.width()).abs() < 0.01);
+    let shorter = scroll(-2.0);
+    assert!(shorter.height() < original.height());
     assert_eq!(handle.snapshot(), before);
 }

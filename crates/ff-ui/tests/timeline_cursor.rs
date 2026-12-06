@@ -257,6 +257,45 @@ fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
 }
 
 #[test]
+fn alt_wheel_resizes_track_headers_and_lanes_without_panning_or_editing() {
+    let handle = session();
+    for _ in 1..4 {
+        execute(&handle, "track add", &[]);
+    }
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let original = cursor(&ui);
+    let pointer = original.center();
+    let header = |ui: &Window, label| ui.get_by_label_contains(label).rect();
+    let scroll = |ui: &mut Window, unit, delta| {
+        wheel(ui, pointer, unit, vec2(0.0, delta), Modifiers::ALT);
+    };
+    scroll(&mut ui, MouseWheelUnit::Point, original.height());
+    let taller = cursor(&ui);
+    assert!(taller.height() > original.height());
+    assert!((taller.top() - original.top()).abs() < 0.01);
+    assert!((taller.width() - original.width()).abs() < 0.01);
+    let second = header(&ui, "t2 ");
+    assert!((second.top() - taller.bottom()).abs() < 0.01);
+    assert!((second.height() - taller.height()).abs() < 0.01);
+    click(&mut ui, pos2(pointer.x, second.bottom() - 2.0));
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert!((cursor(&ui).top() - second.top()).abs() < 0.01);
+
+    scroll(&mut ui, MouseWheelUnit::Line, 100.0);
+    let upper = header(&ui, "t2 ").height();
+    assert!(upper >= taller.height() && upper <= 2.0 * original.height() + 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, 100.0);
+    assert!((header(&ui, "t2 ").height() - upper).abs() < 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, -100.0);
+    let lower = header(&ui, "t2 ").height();
+    assert!(lower < original.height() && lower >= 0.5 * original.height() - 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, -100.0);
+    assert!((header(&ui, "t2 ").height() - lower).abs() < 0.01);
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
 fn wheel_scrolls_tracks_without_arming_and_j_reveals_the_newly_armed_track() {
     let handle = session();
     for _ in 1..14 {
