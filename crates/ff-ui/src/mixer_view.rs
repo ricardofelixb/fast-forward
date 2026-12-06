@@ -130,6 +130,9 @@ impl Mixer {
                 paint.draw(ui, Strip::Master(project.master()), master_width, focused && selected == master);
             });
         });
+        if !input.control_clicked && ui.input(|i| i.pointer.primary_clicked()) {
+            self.last_click = None;
+        }
         if !ui.input(|i| i.pointer.primary_down()) {
             self.cancel_drag();
         }
@@ -220,7 +223,6 @@ impl StripPaint<'_> {
             && pane.response.contains_pointer()
             && ui.input(|i| i.pointer.primary_clicked())
         {
-            self.mixer.last_click = None;
             self.mixer.choose(
                 strip,
                 selected_row.min(strip.last_row(self.project)),
@@ -262,7 +264,6 @@ impl StripPaint<'_> {
             .selectable(false)
             .sense(Sense::click());
         if ui.add(label).clicked_by(PointerButton::Primary) {
-            self.mixer.last_click = None;
             self.mixer.choose(
                 strip,
                 self.mixer.row.min(strip.last_row(self.project)),

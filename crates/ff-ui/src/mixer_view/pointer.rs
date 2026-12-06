@@ -8,6 +8,7 @@ use super::{Mixer, Strip, controls::Control, pan_label};
 
 #[derive(Default)]
 pub(crate) struct MixerInput {
+    pub(super) control_clicked: bool,
     pub(crate) focused: bool,
     pub(crate) commands: Vec<Command>,
 }
@@ -94,6 +95,7 @@ impl Mixer {
                 input.commands.extend(control.command(strip, value));
             }
         } else if response.clicked_by(PointerButton::Primary) {
+            input.control_clicked = true;
             self.choose(strip, row, input);
             if let Some(pos) = response.interact_pointer_pos()
                 && self.double_click(ui, id, pos)
