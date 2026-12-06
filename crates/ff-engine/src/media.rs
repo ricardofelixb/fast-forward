@@ -22,7 +22,9 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{CatalogEntry, CatalogId, CatalogOrigin, CommandError, Project, TrackKind};
+use ff_core::{
+    CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Project, TrackKind,
+};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -83,21 +85,33 @@ fn sampler_references<'a>(
     project: &'a Project,
     entries: impl Iterator<Item = CatalogEntry<'a>>,
 ) -> impl Iterator<Item = MediaUse<'a>> {
-    let factory_assignments: BTreeSet<_> = project
+    let mut factory_targets = BTreeSet::new();
+    for entry in project
         .tracks()
         .iter()
         .filter(|track| track.kind() == TrackKind::Notes)
-        .filter_map(|track| {
-            project
-                .resolve_sound(track.patch())
-                .ok()
-                .map(|entry| entry.id)
-        })
-        .filter(|id| id.origin == CatalogOrigin::Factory)
-        .collect();
+        .filter_map(|track| project.resolve_sound(track.patch()).ok())
+    {
+        match entry.payload {
+            CatalogPayload::Patch(_) if entry.id.origin == CatalogOrigin::Factory => {
+                factory_targets.insert(entry.id);
+            }
+            CatalogPayload::Kit(kit) => {
+                factory_targets.extend(
+                    kit.pads()
+                        .iter()
+                        .filter_map(|pad| project.resolve_pad(entry.id.origin, pad).ok())
+                        .map(|(_, id)| id)
+                        .filter(|id| id.origin == CatalogOrigin::Factory),
+                );
+            }
+            _ => {}
+        }
+    }
     entries
         .filter(move |entry| {
-            entry.id.origin == CatalogOrigin::Project || factory_assignments.contains(&entry.id)
+            // Unused project patches still own their media, including on Save As.
+            entry.id.origin == CatalogOrigin::Project || factory_targets.contains(&entry.id)
         })
         .filter_map(|entry| Some((entry.id, entry.patch()?)))
         .flat_map(|(id, patch)| {
@@ -522,6 +536,22 @@ mod tests {
             .unwrap();
         assert_eq!(
             files(assigned.project()),
+            ["audio/local.wav", "audio/factory.wav"]
+        );
+
+        let mut mapped = Document::new(document.project().clone());
+        for (name, args) in [
+            ("kit new", &["beats"][..]),
+            ("kit pad set", &["beats", "36", "factory:warm-pad"]),
+            ("kit pad set", &["beats", "38", "factory:warm-pad"]),
+            ("track patch", &["t1", "beats"]),
+        ] {
+            mapped
+                .execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        assert_eq!(
+            files(mapped.project()),
             ["audio/local.wav", "audio/factory.wav"]
         );
     }

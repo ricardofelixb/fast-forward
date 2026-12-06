@@ -115,6 +115,49 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
 }
 
 #[test]
+fn scoped_measure_uses_a_sample_reached_only_through_a_kit() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
+    for args in [
+        &["patch", "new", "pad"][..],
+        &["block", "add", "pad", "sampler"],
+        &[
+            "sample",
+            "set",
+            "pad",
+            "sampler1",
+            fixture.to_str().unwrap(),
+        ],
+        &["cable", "add", "pad", "sampler1.out", "out.in"],
+        &["kit", "new", "beats"],
+        &["kit", "pad", "set", "beats", "36", "pad", "--pitch", "C4"],
+        &["track", "add", "drums", "--patch", "beats"],
+        &["note", "add", "t1", "36", "0", "1"],
+        &["return", "add", "space", "--effect", "reverb"],
+        &["send", "set", "t1", "r1", "-6"],
+    ] {
+        let mut edit = ff(path, &["-p", "song.ffp"]);
+        edit.args(args);
+        ok(edit);
+    }
+    for (scope, id) in [("--track", "t1"), ("--return", "r1")] {
+        let measure = || {
+            serde_json::from_slice::<Value>(&ok(ff(
+                path,
+                &["-p", "song.ffp", "measure", scope, id, "--json"],
+            )))
+            .unwrap()
+        };
+        let first = measure();
+        assert!(first["peak_dbfs"].is_number());
+        assert_eq!(first["clipped_samples"], 0);
+        assert_eq!(measure(), first);
+    }
+}
+
+#[test]
 fn sample_set_rejects_invalid_targets_and_keeps_factory_references_intact() {
     let dir = tempdir().unwrap();
     let path = dir.path();
