@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one gate. CI runs these steps and nothing else; run it before every push.
+# CI runs the full gate on every pull request. Run the steps relevant to your changes locally.
 # Usage: tools/check.sh [step ...]   no arguments runs every step in order.
 set -euo pipefail
 cd "$(dirname "$0")/.."

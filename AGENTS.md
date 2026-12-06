@@ -1,6 +1,6 @@
 # Working on Fast Forward
 
-- Run `bash tools/check.sh` before every push. Change the gate, not the workflow, when adding a check.
+- CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run only the checks scoped to your changes. Change the gate, not the workflow, when adding a check.
 - Never weaken a lint, a rule in `deny.toml`, or a snapshot to make a check pass without explaining why in the pull request.
 - Suppress a lint only on the smallest item with `#[expect(lint, reason = "why")]`. Never use `#[allow]`.
 - Do not write `unsafe`. Keep `#![forbid(unsafe_code)]` in every crate root. Put a module with children in `name.rs` beside `name/`, not in `name/mod.rs`.
