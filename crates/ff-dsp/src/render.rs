@@ -186,9 +186,14 @@ impl Render {
         let pending =
             self.required_quiet != 0
                 && self.mixer.frame > self.quiet_start
-                && self.mixer.tracks.iter().flatten().any(|track| {
+                && (self.mixer.tracks.iter().flatten().any(|track| {
                     track.gain.iter().any(|&gain| gain != 0.0) && track.patch.pending()
-                });
+                }) || self
+                    .mixer
+                    .returns
+                    .iter()
+                    .flatten()
+                    .any(crate::ReturnMixer::pending));
         // Check for effect tails at the same point in time as the delayed audio.
         let pending = if let Some(delayed) = self.pending.pop_front() {
             self.pending.push_back(pending);

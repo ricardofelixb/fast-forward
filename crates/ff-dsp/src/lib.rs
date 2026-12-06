@@ -10,6 +10,7 @@ mod measure;
 mod mixer;
 mod ramp;
 mod render;
+mod returns;
 mod strip;
 mod voice;
 
@@ -24,6 +25,7 @@ use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, Retired, live_changes};
 pub use render::{Render, render};
+use returns::ReturnMixer;
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
@@ -33,6 +35,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 #[derive(Debug)]
 pub struct Mixer {
     tracks: Vec<Option<Box<TrackMixer>>>,
+    returns: Vec<Option<ReturnMixer>>,
     audition: AuditionSlot,
     master: Option<Master>,
     fade_frames: usize,
@@ -49,15 +52,22 @@ impl Mixer {
 
     fn at_rate(project: &Project, rate: u32, end: Option<f64>, solo: Option<&Track>) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
+        let returns = if solo.is_some() {
+            &[][..]
+        } else {
+            project.returns()
+        };
         let compile = |track: &Track| {
-            TrackMixer::new(
+            let mut mixer = TrackMixer::new(
                 track,
                 project.patch(track.patch()).ok(),
                 seconds_per_beat,
                 rate,
                 end,
                 strip::strip_gains(project, track, solo.is_some()),
-            )
+            );
+            mixer.sends = strip::send_gains(track, returns);
+            mixer
         };
         let tracks: Vec<_> = solo.map_or_else(
             || {
@@ -86,6 +96,10 @@ impl Mixer {
             .unwrap_or(0);
         Self {
             tracks,
+            returns: returns
+                .iter()
+                .map(|ret| Some(ReturnMixer::new(ret, rate)))
+                .collect(),
             audition: AuditionSlot::default(),
             master: solo.is_none().then(|| Master::new(project.master(), rate)),
             fade_frames: frames(0.01, rate).max(1),
@@ -110,9 +124,21 @@ impl Mixer {
             .iter_mut()
             .flatten()
             .fold([0.0; 2], |[l, r], track| {
-                let [a, b] = track.sample(self.frame);
-                [l + a, r + b]
+                let out = track.sample(self.frame);
+                for (ret, &gain) in self.returns.iter_mut().zip(&track.sends) {
+                    if gain != 0.0
+                        && let Some(ret) = ret
+                    {
+                        ret.add_input(out, gain);
+                    }
+                }
+                [l + out[0], r + out[1]]
             });
+        for ret in self.returns.iter_mut().flatten() {
+            let [left, right] = ret.process();
+            frame[0] += left;
+            frame[1] += right;
+        }
         self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
         self.master
@@ -127,6 +153,7 @@ struct TrackMixer {
     next: usize,
     patch: Box<CompiledPatch>,
     gain: Stereo,
+    sends: Box<[f32]>,
     last_end: Option<f64>,
     auto_end: usize,
     live: Option<LiveSchedule>,
@@ -196,6 +223,7 @@ impl TrackMixer {
             auto_end,
             live: None,
             gain,
+            sends: Box::default(),
         }
     }
 

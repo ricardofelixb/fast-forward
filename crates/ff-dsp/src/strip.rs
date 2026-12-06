@@ -1,6 +1,11 @@
-use std::f64::consts::{FRAC_PI_4, SQRT_2};
+use std::{
+    f64::consts::{FRAC_PI_4, SQRT_2},
+    sync::Arc,
+};
 
-use ff_core::{Project, Track};
+use ff_core::{Project, Return, Track};
+
+use crate::master::volume_gain;
 
 #[expect(
     clippy::cast_possible_truncation,
@@ -27,6 +32,19 @@ pub(crate) fn strip_gains(project: &Project, track: &Track, ignore_mute: bool) -
     }
     let volume = 10.0_f32.powf(track.volume_db() as f32 / 20.0);
     pan_gains(track.pan()).map(|gain| volume * gain)
+}
+
+pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
+    returns
+        .iter()
+        .map(|ret| {
+            track
+                .sends()
+                .iter()
+                .find(|send| send.return_id() == ret.id())
+                .map_or(0.0, |send| volume_gain(send.level_db()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
