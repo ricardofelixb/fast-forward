@@ -7,6 +7,7 @@ mod roll;
 use egui::{
     Color32, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Shape, TextStyle, TouchPhase, vec2,
 };
+use ff_ui::Palette;
 use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
@@ -81,4 +82,42 @@ fn keys_and_octave_labels_follow_the_grid_after_scrolling() {
     }
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(notes_painted(&ui).collect::<Vec<_>>(), [c, sharp]);
+}
+
+#[test]
+fn note_fills_mix_the_track_colour_without_changing_geometry() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    for (start, velocity) in [("0.5", "1"), ("1.5", "64"), ("2.5", "127")] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", "C4", start, "0.5", "--vel", velocity],
+        );
+    }
+    for theme in [
+        include_str!("../../../tools/shot/dark.toml"),
+        include_str!("../../../tools/shot/light.toml"),
+    ] {
+        let palette = Palette::parse(theme);
+        let mut ui = frame(&handle);
+        let ctx = ui.ctx.clone();
+        ui.state_mut()
+            .as_mut()
+            .unwrap()
+            .set_palette(&ctx, palette.clone());
+        focus_roll(&mut ui);
+        for (left, share) in [(40.0, 0.4), (120.0, 0.7), (200.0, 1.0)] {
+            let fill = palette.mix(palette.track_colour("t1"), share);
+            assert!(
+                ui.output().shapes.iter().any(|clipped| {
+                    matches!(&clipped.shape, Shape::Rect(note) if note.fill == fill
+                    && note.stroke.width > 0.0
+                    && (note.rect.width() - 40.0).abs() < 0.01
+                    && (note.rect.left() - clipped.clip_rect.left() - left).abs() < 0.01)
+                }),
+                "missing note at {left} with fill {fill:?}"
+            );
+        }
+    }
 }
