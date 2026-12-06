@@ -1,0 +1,6 @@
+# The current row resolves a qualified reference, but shows the patch name.
+ff track add Lead --patch factory:warm-pad
+ff clip add t1 0 4
+ff note add t1 C4 1 1
+key i
+key b

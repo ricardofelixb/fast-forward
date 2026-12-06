@@ -59,7 +59,7 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
     press(&mut ui, Key::Enter);
     assert_eq!(handle.status().undo_depth, 2);
 
-    press(&mut ui, Key::ArrowRight);
+    press(&mut ui, Key::ArrowLeft);
     ui.get_by_label_contains("y copies it to warm-pad-1");
     press(&mut ui, Key::Y);
     let project = handle.snapshot();
