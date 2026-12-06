@@ -726,6 +726,9 @@ impl Project {
             | Command::InputSelect { .. }
             | Command::InputOff
             | Command::InputStatus
+            | Command::HumEnable
+            | Command::HumDisable
+            | Command::HumStatus
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }

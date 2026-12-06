@@ -638,6 +638,9 @@ commands! {
         => "input select", Session, "Capture from one pinned audio input", "ff input select pipewire:alsa_input.usb-Mic";
     InputOff => "input off", Session, "Stop capturing audio input", "ff input off";
     InputStatus => "input status", Query, "Show audio input state, track assignments and peaks", "ff input status --json";
+    HumEnable => "hum enable", Session, "Monitor hummed notes from the armed track's assigned input", "ff hum enable";
+    HumDisable => "hum disable", Session, "Stop listening for hummed notes without closing the input", "ff hum disable";
+    HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "ff hum status --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -1016,6 +1019,9 @@ impl Command {
             | Self::InputSelect { .. }
             | Self::InputOff
             | Self::InputStatus
+            | Self::HumEnable
+            | Self::HumDisable
+            | Self::HumStatus
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }

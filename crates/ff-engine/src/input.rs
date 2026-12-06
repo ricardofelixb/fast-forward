@@ -18,6 +18,7 @@ mod peaks;
 
 pub(crate) use cpal::cpal_input;
 pub use feed::{InputErrors, InputReader, InputRoute, InputRouteState, InputSpan};
+pub(crate) use feed::{InputValidity, RecentInput};
 pub use peaks::InputSamples;
 
 /// An input with a concrete, host-qualified identifier.
@@ -385,8 +386,12 @@ impl Capture {
             .collect())
     }
 
+    pub(crate) fn is_selected(&self, id: &str) -> bool {
+        self.stream.is_some() && self.status.selected.as_deref() == Some(id)
+    }
+
     pub(crate) fn select(&mut self, id: String, project: &Project) -> Result<(), RequestError> {
-        if self.stream.is_some() && self.status.selected.as_ref() == Some(&id) {
+        if self.is_selected(&id) {
             return Ok(());
         }
         self.close();
@@ -496,7 +501,7 @@ impl Capture {
         }
     }
 
-    fn route(&self, track: String, project: &Project) -> InputRoute {
+    pub(crate) fn route(&self, track: String, project: &Project) -> InputRoute {
         let target = project.track(&track).ok();
         let channel = target.and_then(Track::input_channel);
         let device = feed::device_state(self.status.state, self.status.reason);

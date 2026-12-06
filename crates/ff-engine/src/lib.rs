@@ -14,7 +14,9 @@ mod recorder;
 mod session;
 mod transport;
 
-pub use session::{Session, SessionHandle, Status};
+pub use session::{
+    HumBindingChange, HumMode, HumReason, HumStatus, Session, SessionHandle, Status,
+};
 
 use ff_core::{Command, CommandError};
 use serde::{Deserialize, Serialize};

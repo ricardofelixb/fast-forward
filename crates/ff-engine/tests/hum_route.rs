@@ -69,8 +69,9 @@ fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
     assert!(lost["held_pitch"].is_null());
     assert_eq!(lost["exclusive_midi"], false);
     command(&session, "stop", &[]);
-    let notes = command(&session, "note list", &["t1"]);
-    assert_eq!(notes.as_array().unwrap().len(), 1, "{notes}");
+    let listed = command(&session, "note list", &["t1"]);
+    let notes = listed["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0]["pitch"], 69);
     let off = command(&session, "hum disable", &[]);
     assert_eq!(off["mode"], "off");

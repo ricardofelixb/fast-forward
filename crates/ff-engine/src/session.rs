@@ -22,6 +22,11 @@ use crate::{
     query,
 };
 
+mod hum;
+
+use hum::HumInput;
+pub use hum::{HumBindingChange, HumMode, HumReason, HumStatus};
+
 /// The running project's identity and edit history.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Status {
@@ -57,6 +62,9 @@ pub struct Status {
     /// The live capture selection and its latest channel levels.
     #[serde(default)]
     pub input: InputStatus,
+    /// Live hum binding and receive diagnostics.
+    #[serde(default)]
+    pub hum: HumStatus,
     /// Sorted project-relative paths that could not be loaded for playback.
     #[serde(default)]
     pub missing_audio: Vec<String>,
@@ -71,7 +79,9 @@ pub struct Session {
     saved_revision: u64,
     quit: bool,
     output: AudioOutput,
+    live_output: bool,
     input: Capture,
+    hum: HumInput,
     engine: EngineInput,
     midi: Option<Ports>,
     capture_error: Option<RequestError>,
@@ -125,6 +135,7 @@ impl Session {
             audio,
             no_midi,
             cpal_input(),
+            false,
             AudioOutput::open_with_audio,
         )
     }
@@ -146,6 +157,7 @@ impl Session {
             },
             true,
             backend,
+            true,
             |project, options, meters, path| {
                 AudioOutput::open_with_audio(
                     project,
@@ -165,6 +177,7 @@ impl Session {
         audio: AudioOptions,
         no_midi: bool,
         backend: impl InputBackend + 'static,
+        simulated_output: bool,
         open: impl FnOnce(
             &Project,
             AudioOptions,
@@ -192,8 +205,10 @@ impl Session {
             project_path,
             saved_revision: 0,
             quit: false,
+            live_output: !audio.no_audio && (simulated_output || output.status().is_some()),
             output,
             input: Capture::new(input_backend),
+            hum: HumInput::default(),
             engine,
             midi,
             capture_error: None,
@@ -220,9 +235,17 @@ impl Session {
                         session.publish(&published, &callbacks);
                     }
                     session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
-                    let poll = if session.engine.recording() { 1 } else { 10 };
+                    let poll = if session.engine.recording() {
+                        1
+                    } else if session.hum.active() {
+                        2
+                    } else {
+                        10
+                    };
                     let message = receive.recv_timeout(Duration::from_millis(poll));
-                    if session.input.poll(session.document.project()) {
+                    // Fence hum before capture closes a failed stream, even with no new samples.
+                    let hum_changed = session.hum.poll(&mut session.engine);
+                    if session.input.poll(session.document.project()) || hum_changed {
                         session.publish(&published, &callbacks);
                     }
                     match message {
@@ -282,6 +305,8 @@ impl Session {
         let path_changed = path != self.project_path;
         let opened = opening && reply.result.is_ok();
         if opened || edited {
+            self.hum
+                .project_changed(&mut self.engine, self.document.project(), opened);
             self.input.project_changed(self.document.project(), opened);
         }
         self.sync_engine(opened, edited, path_changed);
@@ -330,6 +355,7 @@ impl Session {
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
             input: self.input_status(),
+            hum: self.hum.status(),
             missing_audio: self.engine.missing_audio(),
         }
     }
@@ -403,13 +429,29 @@ impl Session {
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
             Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
+                if !self.input.is_selected(&device_id) {
+                    self.hum_lost(HumBindingChange::SelectionChanged);
+                }
                 self.input.select(device_id, self.document.project())?;
                 return Ok(json!(self.input_status()));
             }
             Request::Command(Command::InputOff) => {
+                self.hum_lost(HumBindingChange::SelectionChanged);
                 self.input.off(self.document.project());
                 return Ok(json!(self.input_status()));
             }
+            Request::Command(Command::HumEnable) => {
+                return Ok(json!(self.hum.enable(
+                    &mut self.engine,
+                    &self.input,
+                    self.document.project(),
+                    self.live_output
+                )?));
+            }
+            Request::Command(Command::HumDisable) => {
+                return Ok(json!(self.hum.disable(&mut self.engine)));
+            }
+            Request::Command(Command::HumStatus) => return Ok(json!(self.hum.status())),
             request => request,
         };
         if let Some(error) = self.capture_error.take() {
@@ -473,6 +515,7 @@ impl Session {
                 self.document.project().note_track(&track)?;
                 if self.engine.armed() != Some(&track) {
                     self.finish_recording()?;
+                    self.hum_lost(HumBindingChange::ArmChanged);
                     self.engine.arm(&track);
                 }
                 Ok(json!({"command":"track arm"}))
@@ -562,6 +605,10 @@ impl Session {
         self.saved_revision = 0;
         self.project_path = Some(file);
         Ok(json!({"command":"open"}))
+    }
+
+    fn hum_lost(&mut self, change: HumBindingChange) {
+        self.hum.lose(&mut self.engine, HumReason::Binding(change));
     }
 
     fn record(&mut self) -> Result<Value, RequestError> {
@@ -660,6 +707,8 @@ fn changes_live_status(request: &Request) -> bool {
                 | Command::Record
                 | Command::ClickOn
                 | Command::ClickOff
+                | Command::HumEnable
+                | Command::HumDisable
                 | Command::MidiConnect { .. }
                 | Command::MidiRescan
         )
