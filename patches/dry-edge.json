@@ -1,0 +1,17 @@
+{
+  "name": "dry-edge",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "level": 0.8}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.003, "decay": 0.22, "sustain": 0.48, "release": 0.049, "velocity": 0.48}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 2}},
+    {"id": "drive1", "kind": "drive", "params": {"amount": 1, "mix": 1}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "osc2.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "drive1.in"},
+    {"from": "drive1.out", "to": "out.in"}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "bent-glint",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square"}},
+    {"id": "filter1", "kind": "filter", "params": {"cutoff": 2280, "resonance": 0.29, "keytrack": 0.55}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.128, "sustain": 0, "release": 0.04, "velocity": 0}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.008, "decay": 0.39, "sustain": 0.64, "release": 0.095}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.92}}
+  ],
+  "cables": [
+    {"from": "env1.out", "to": "osc1.pitch", "amount": -5},
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "env1.out", "to": "filter1.cutoff", "amount": -8},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env2.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

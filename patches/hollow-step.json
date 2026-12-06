@@ -1,0 +1,13 @@
+{
+  "name": "hollow-step",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square"}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.003, "decay": 0.085, "sustain": 0, "release": 0.018}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.98}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

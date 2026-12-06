@@ -1,0 +1,17 @@
+{
+  "name": "twin-grain",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw", "detune": -11, "level": 0.75}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "saw", "detune": 17, "level": 0.60}},
+    {"id": "filter1", "kind": "filter", "params": {"cutoff": 660, "resonance": 0.2}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.016, "decay": 0.31, "sustain": 0.71, "release": 0.18}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.54}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "osc2.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

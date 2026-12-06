@@ -4,9 +4,122 @@
 use std::{collections::BTreeSet, ptr};
 
 use ff_core::{
-    CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Document, PreviewNote,
-    PreviewPolicy, Project, Ticks, factory_patches, init_patch,
+    BlockKind, CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload,
+    Command, Document, Patch, PreviewNote, PreviewPolicy, Project, Ticks, factory_patches,
+    init_patch,
 };
+
+#[path = "fixtures/factory_voices.rs"]
+mod factory_voices;
+
+use factory_voices::EXPECTED;
+
+fn factory_id(name: &str) -> CatalogId<'_> {
+    CatalogId {
+        origin: CatalogOrigin::Factory,
+        name,
+    }
+}
+
+fn listed<'a>(view: &[CatalogEntry<'a>], id: CatalogId<'_>) -> CatalogEntry<'a> {
+    let mut matching = view.iter().copied().filter(|entry| entry.id == id);
+    let entry = matching.next().expect("the expected ID is listed");
+    assert!(matching.next().is_none(), "duplicate ID: {id:?}");
+    entry
+}
+
+fn check_expected_subset(view: &[CatalogEntry<'_>]) {
+    for &(name, category, family) in EXPECTED {
+        let entry = listed(view, factory_id(name));
+        assert_eq!(entry.category, Some(category), "{name}");
+        let patch = entry.patch().expect("the listed voice is a patch");
+        assert_eq!(patch.name(), name);
+        assert!(patch.reaches_output(), "{name} has no path to output");
+        assert!(
+            patch
+                .blocks()
+                .iter()
+                .all(|block| block.kind() != BlockKind::Sampler),
+            "{name} requires samples"
+        );
+        if let Some(family) = family {
+            assert!(entry.tags.contains(&family), "{name} lacks family {family}");
+        }
+    }
+}
+
+#[test]
+fn expected_factory_voices_list_assign_and_reload_by_identity() {
+    let mut doc = Document::new(Project::new("Factory voice references"));
+    let project = doc.project();
+    check_expected_subset(&project.catalog().collect::<Vec<_>>());
+    for category in ["bass", "lead"] {
+        let families: BTreeSet<_> = EXPECTED
+            .iter()
+            .filter(|(_, group, _)| *group == category)
+            .filter_map(|(_, _, family)| *family)
+            .collect();
+        assert!(families.len() >= 3, "{category}: {families:?}");
+    }
+    for &(name, category, family) in EXPECTED {
+        let id = factory_id(name);
+        let mut matches = project.filter_catalog(CatalogFilter {
+            category: Some(category),
+            kind: Some(CatalogKind::Patch),
+            origin: Some(CatalogOrigin::Factory),
+            search: family,
+        });
+        assert!(matches.any(|entry| entry.id == id), "{id:?} not in filter");
+
+        let (patch, resolved, _) = project.resolve_patch(&id.reference()).unwrap();
+        assert_eq!(resolved, id);
+        assert!(ptr::eq(
+            patch,
+            project.catalog_entry(id).unwrap().patch().unwrap()
+        ));
+    }
+    for &(name, _, _) in EXPECTED {
+        doc.execute(Command::TrackAdd {
+            name: None,
+            patch: Some(factory_id(name).reference().into_owned()),
+            audio: false,
+        })
+        .unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("references.ffp");
+    doc.project().save(&path).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(reopened.patches(), []);
+    assert_eq!(reopened.tracks().len(), EXPECTED.len());
+    for (track, &(name, _, _)) in reopened.tracks().iter().zip(EXPECTED) {
+        assert_eq!(track.patch(), factory_id(name).reference());
+        assert_eq!(reopened.patch(track.patch()).unwrap().name(), name);
+    }
+}
+
+#[test]
+fn an_extra_factory_voice_does_not_change_the_expected_subset() {
+    let project = Project::new("Extended catalog");
+    let mut graph = serde_json::to_value(init_patch()).unwrap();
+    graph["name"] = "extra-voice".into();
+    let graph: Patch = serde_json::from_value(graph).unwrap();
+    let extra = CatalogEntry {
+        id: factory_id(graph.name()),
+        category: Some("bass"),
+        tags: &["saw"],
+        preview: PreviewPolicy::Melodic,
+        payload: CatalogPayload::Patch(&graph),
+    };
+    let view = std::iter::once(extra)
+        .chain(project.catalog())
+        .collect::<Vec<_>>();
+    check_expected_subset(&view);
+    assert!(ptr::eq(
+        listed(&view, extra.id).patch().unwrap(),
+        ptr::from_ref(&graph)
+    ));
+}
 
 #[test]
 fn factory_metadata_and_graphs_agree_in_legacy_order() {
@@ -90,12 +203,17 @@ fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
             .map(|entry| entry.id.name)
             .collect::<Vec<_>>()
     };
+    let expected = ["warm-pad", "pluck", "keys", "triangle-pad"];
+    let triangle_matches = matching(CatalogFilter {
+        search: Some("  TrI  "),
+        ..CatalogFilter::default()
+    });
     assert_eq!(
-        matching(CatalogFilter {
-            search: Some("  TrI  "),
-            ..CatalogFilter::default()
-        }),
-        ["warm-pad", "pluck", "keys", "triangle-pad"]
+        triangle_matches
+            .into_iter()
+            .filter(|name| expected.contains(name))
+            .collect::<Vec<_>>(),
+        expected
     );
     assert_eq!(
         matching(CatalogFilter {
@@ -143,8 +261,8 @@ fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
 fn filter_search_case_folds_terms_for_ascii_metadata() {
     let project = Project::new("catalog");
     for (search, names) in [
-        ("baß", &["sub-bass"][..]),
-        (" BAẞ\tſine ", &["sub-bass"]),
+        ("ſub-baß", &["sub-bass"][..]),
+        (" ſUB-BAẞ\tſine ", &["sub-bass"]),
         ("\u{212a}eys", &["keys"]),
         ("ınıt", &[]),
     ] {

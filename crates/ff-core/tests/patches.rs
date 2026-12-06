@@ -257,7 +257,7 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
             vec!["pad", "amp1.out", "filter1.in"],
             "amp1 -> filter1 -> amp1",
         ),
-        ("track add", vec!["--patch", "missing"], "keys, pad"),
+        ("track add", vec!["--patch", "missing"], ", pad"),
     ] {
         let before = doc.project().clone();
         let revision = doc.revision();

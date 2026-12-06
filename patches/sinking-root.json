@@ -1,0 +1,15 @@
+{
+  "name": "sinking-root",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle"}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.18, "sustain": 0, "release": 0.05, "velocity": 0}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.009, "decay": 0.28, "sustain": 0.58, "release": 0.15}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.96}}
+  ],
+  "cables": [
+    {"from": "env1.out", "to": "osc1.pitch", "amount": 11},
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env2.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}
