@@ -25,12 +25,12 @@ impl Trim {
         let Some(audio) = clip.audio() else {
             return Ok(None);
         };
-        let delta = start.beats() - clip.start().beats();
-        let length = Ticks::try_from(clip.length().beats() - delta)?;
-        let seconds = audio.offset() + delta * (60.0 / tempo);
+        let delta = start.checked_sub(clip.start())?;
+        let length = clip.length().checked_sub(delta)?;
+        let seconds = audio.offset() + delta.beats() * (60.0 / tempo);
         let error = if start < Ticks::ZERO || seconds < 0.0 {
             Some("past the start of the source or timeline")
-        } else if delta > 0.0 && length < minimum {
+        } else if delta > Ticks::ZERO && length < minimum {
             Some("below the minimum clip length")
         } else if seconds >= audio.seconds() {
             Some("past the end of the source")
