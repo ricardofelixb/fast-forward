@@ -18,11 +18,7 @@ fn row_alpha(ui: &Harness<'_, Option<App>>, track: &str) -> u8 {
             let Shape::Text(text) = &clipped.shape else {
                 return None;
             };
-            text.galley
-                .job
-                .text
-                .trim_start()
-                .starts_with(track)
+            (text.galley.text() == track)
                 .then_some(text.override_text_color.unwrap_or(text.fallback_color).a())
         })
         .expect("painted track row")
@@ -33,12 +29,12 @@ fn shows_pan_and_solo_and_dims_an_inaudible_track() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    let audible = row_alpha(&ui, "t2 ");
+    let audible = row_alpha(&ui, "t2");
     execute(&handle, "track pan", &["t1", "-0.3"]);
     execute(&handle, "track solo", &["t1"]);
     ui.step();
     ui.get_by_label_contains("30L S");
-    assert!(row_alpha(&ui, "t2 ") < audible);
+    assert!(row_alpha(&ui, "t2") < audible);
 }
 
 #[test]
@@ -52,19 +48,13 @@ fn long_track_names_leave_pan_and_solo_visible() {
     execute(&handle, "track pan", &["t1", "-0.3"]);
     execute(&handle, "track solo", &["t1"]);
     let ui = frame(&handle);
-    let painted = ui.output().shapes.iter().any(|clipped| {
-        let Shape::Text(text) = &clipped.shape else {
-            return false;
-        };
-        text.galley
-            .rows
-            .iter()
-            .any(|row| row.text().ends_with("30L S"))
-            && clipped
-                .clip_rect
-                .contains_rect(text.galley.rect.translate(text.pos.to_vec2()))
-    });
-    assert!(painted, "pan and solo should fit in the painted track row");
+    for label in ["30L", "S"] {
+        let painted = ui.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == label
+                && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
+        });
+        assert!(painted, "{label} should fit in the painted track row");
+    }
 }
 
 #[test]

@@ -1,9 +1,27 @@
 use std::sync::Arc;
 
-use egui::{Align, AtomExt as _, Button, Label, Layout, Rect, Ui, UiBuilder, pos2};
-use ff_core::{Project, Track};
+use egui::{
+    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, Sense, TextStyle, Ui,
+    WidgetInfo, pos2, text::LayoutJob, vec2,
+};
+use ff_core::{Command, Project, Track, TrackKind};
 
-use crate::{Palette, mixer_view::pan_label, timeline};
+use crate::{
+    Palette,
+    mixer_view::{flag_cell, pan_label},
+    timeline,
+};
+
+pub(crate) enum Click<'a> {
+    Select(&'a str),
+    Edit(Command),
+}
+
+pub(crate) struct Paint<'a> {
+    pub(crate) palette: &'a Palette,
+    pub(crate) char_width: f32,
+    pub(crate) recording: Option<&'a str>,
+}
 
 pub(crate) fn draw<'a>(
     ui: &mut Ui,
@@ -12,49 +30,174 @@ pub(crate) fn draw<'a>(
     project: &Project,
     selected_id: Option<&str>,
     header: &str,
-    palette: &Palette,
-) -> Option<&'a str> {
+    paint: &Paint<'_>,
+) -> Option<Click<'a>> {
     let row_height = ui.spacing().interact_size.y;
     ui.put(
         timeline::row(pane, row_height, 0),
         Label::new(header).truncate(),
     );
+    if project.tracks().is_empty() {
+        ui.put(
+            timeline::row(pane, row_height, 1),
+            Label::new(RichText::new("A adds a track").color(paint.palette.dark_foreground))
+                .truncate(),
+        );
+    }
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
-        let selected = selected_id == Some(track.id());
-        let mark = if selected { ">" } else { " " };
-        let mute = if track.muted() { " M" } else { "" };
-        let solo = if track.soloed() { " S" } else { "" };
-        let pan = pan_label(track.pan());
-        let name = format!(
-            "{mark} {} {}  [{}]",
-            track.id(),
-            track.name(),
-            track.patch()
-        );
-        let settings = format!("{:+.1} dB {pan}{mute}{solo}", track.volume_db());
         let row = timeline::row(pane, row_height, index + 1);
-        let audible = project.audible(track);
-        if ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(row)
-                    .layout(Layout::left_to_right(Align::Center).with_main_align(Align::Min)),
-                |ui| {
-                    if !audible {
-                        ui.multiply_opacity(0.5);
-                    }
-                    ui.add(
-                        Button::selectable(selected, (name.atom_shrink(true), settings))
-                            .min_size(row.size())
-                            .truncate(),
-                    )
-                },
+        if let Some(click) = paint.row(
+            ui,
+            row,
+            track,
+            selected_id == Some(track.id()),
+            project.audible(track),
+        ) {
+            clicked = Some(click);
+        }
+    }
+    clicked
+}
+
+impl Paint<'_> {
+    fn row<'a>(
+        &self,
+        ui: &Ui,
+        row: Rect,
+        track: &'a Track,
+        selected: bool,
+        audible: bool,
+    ) -> Option<Click<'a>> {
+        let palette = self.palette;
+        let id = track.id();
+        let recording = self.recording == Some(id);
+        let mark = if selected || recording { ">" } else { " " };
+        let name = if track.name() == id { "" } else { track.name() };
+        let instrument = match track.kind() {
+            TrackKind::Notes => track.patch(),
+            TrackKind::Audio => "audio",
+        };
+        let volume = format!("{:+.1} dB", track.volume_db());
+        let pan = pan_label(track.pan());
+        let response = ui.interact(
+            row,
+            ui.scope_id().with(("track header", id)),
+            Sense::click(),
+        );
+        response.widget_info(|| {
+            let separator = if name.is_empty() { "" } else { " " };
+            let mute = if track.muted() { " M" } else { "" };
+            let solo = if track.soloed() { " S" } else { "" };
+            WidgetInfo::selected(
+                Role::Button,
+                response.enabled(),
+                selected,
+                format!("{mark} {id}{separator}{name}  {instrument}  {volume}  {pan}{mute}{solo}"),
             )
-            .inner
-            .clicked()
-        {
-            clicked = Some(track.id());
+        });
+        self.background(ui, &response, id, selected, audible);
+        let columns = Columns::new(
+            row,
+            ui.text_style_height(&TextStyle::Monospace),
+            self.char_width,
+        );
+        let dim = if audible { 1.0 } else { 0.5 };
+        let mut text = ui.painter().with_clip_rect(row);
+        text.multiply_opacity(dim);
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let fg = palette.foreground;
+        if recording && columns.mark.is_positive() {
+            let square = Rect::from_center_size(columns.mark.center(), vec2(6.0, 6.0));
+            ui.painter()
+                .with_clip_rect(columns.mark)
+                .rect_filled(square, 0, palette.red);
+        } else {
+            paint_text(
+                &text,
+                columns.mark,
+                &font,
+                mark.trim(),
+                fg,
+                Align2::CENTER_CENTER,
+            );
+        }
+        for (rect, value, color, align) in [
+            (columns.id, id, fg, Align2::LEFT_CENTER),
+            (columns.name, name, fg, Align2::LEFT_CENTER),
+            (
+                columns.instrument,
+                instrument,
+                palette.dark_foreground,
+                Align2::LEFT_CENTER,
+            ),
+            (columns.volume, &volume, fg, Align2::RIGHT_CENTER),
+            (columns.pan, &pan, fg, Align2::RIGHT_CENTER),
+        ] {
+            paint_text(&text, rect, &font, value, color, align);
+        }
+        self.flag_click(ui, &response, &columns, track, dim)
+            .map(Click::Edit)
+            .or_else(|| response.clicked().then_some(Click::Select(id)))
+    }
+
+    fn flag_click(
+        &self,
+        ui: &Ui,
+        row: &Response,
+        columns: &Columns,
+        track: &Track,
+        dim: f32,
+    ) -> Option<Command> {
+        let palette = self.palette;
+        let id = track.id();
+        let flag = |rect: Rect, verb, letter, fill| {
+            rect.is_positive()
+                && flag_cell(
+                    ui,
+                    &ui.interact(rect, row.id.with(verb), Sense::click()),
+                    letter,
+                    &format!("{verb} {id}"),
+                    fill,
+                    palette,
+                    dim,
+                )
+        };
+        let mute = flag(
+            columns.mute,
+            "mute",
+            "M",
+            track.muted().then_some(palette.yellow),
+        );
+        let solo = flag(
+            columns.solo,
+            "solo",
+            "S",
+            track.soloed().then_some(palette.green),
+        );
+        if mute {
+            Some(Command::TrackMute {
+                track: id.into(),
+                on: None,
+            })
+        } else {
+            solo.then(|| Command::TrackSolo {
+                track: id.into(),
+                on: None,
+            })
+        }
+    }
+
+    fn background(&self, ui: &Ui, response: &Response, id: &str, selected: bool, audible: bool) {
+        let row = response.rect;
+        let palette = self.palette;
+        if selected || response.contains_pointer() && response.enabled() {
+            let fill = if selected {
+                palette.selection
+            } else {
+                palette.lighter_background
+            };
+            ui.painter().rect_filled(row, 0, fill);
         }
         let stripe = Rect::from_min_max(
             pos2(row.left(), row.top() + 1.0),
@@ -62,7 +205,7 @@ pub(crate) fn draw<'a>(
         )
         .intersect(row);
         if stripe.is_positive() {
-            let colour = palette.track_colour(track.id());
+            let colour = palette.track_colour(id);
             let fill = if audible {
                 colour
             } else {
@@ -71,5 +214,67 @@ pub(crate) fn draw<'a>(
             ui.painter().rect_filled(stripe, 0, fill);
         }
     }
-    clicked
+}
+
+struct Columns {
+    mark: Rect,
+    id: Rect,
+    name: Rect,
+    instrument: Rect,
+    volume: Rect,
+    pan: Rect,
+    mute: Rect,
+    solo: Rect,
+}
+
+impl Columns {
+    fn new(row: Rect, line_height: f32, cell: f32) -> Self {
+        let body = row.shrink2(vec2(8.0, 0.0));
+        let height = line_height.min(body.height() / 2.0);
+        let left = body.left();
+        let right = body.right();
+        let middle = body.center().y;
+        let top =
+            |a, b| Rect::from_min_max(pos2(a, middle - height), pos2(b, middle)).intersect(body);
+        let bottom =
+            |a, b| Rect::from_min_max(pos2(a, middle), pos2(b, middle + height)).intersect(body);
+        let start = left + cell;
+        let name = start + 4.0 * cell;
+        let mute = right - 6.0 * cell;
+        let volume = right - 13.0 * cell;
+        let pan = right - 5.0 * cell;
+        Self {
+            mark: top(left, start),
+            id: top(start, name),
+            name: top(name, mute - cell),
+            instrument: bottom(start, volume - cell),
+            volume: bottom(volume, pan),
+            pan: bottom(pan, right),
+            mute: top(mute, mute + 2.0 * cell),
+            solo: top(right - 3.0 * cell, right - cell),
+        }
+    }
+}
+
+fn paint_text(
+    painter: &Painter,
+    rect: Rect,
+    font: &FontId,
+    text: &str,
+    color: Color32,
+    align: Align2,
+) {
+    if !rect.is_positive() || text.is_empty() {
+        return;
+    }
+    let mut job = LayoutJob::simple_singleline(text.into(), font.clone(), Color32::PLACEHOLDER);
+    job.wrap.max_width = rect.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = painter.fonts_mut(|fonts| fonts.layout_job(job));
+    let pos = align.align_size_within_rect(galley.size(), rect).min;
+    // The glyph mesh can extend a fraction of a point past its advance.
+    painter
+        .with_clip_rect(rect.expand(1.0))
+        .galley(pos, galley, color);
 }

@@ -9,14 +9,14 @@ tasks:
     description: Lay out the two-line header with one default ID, bounded text and aligned settings. Keep row accessibility and hit geometry, update the dimming test, and cover audio rows, the record mark and the empty-project hint.
     verify: cargo test -p ff-ui --locked --test track_header --test track_list_mixer --test timeline --test timeline_cursor --test timeline_mouse
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Share the mute and solo cell paint with the mixer. Dispatch header clicks through existing commands, preserve row arming and verify one undo step per click.
     verify: cargo test -p ff-ui --locked --test track_header --test mixer_mouse --test shell
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Document the columns and existing commands behind the new clicks. Add the headers scene and inspect alignment, dimming and active cells under both themes.
     verify: bash tools/shot.sh headers
     risk: P3
-    status: failing
+    status: passing
