@@ -43,6 +43,7 @@ pub(crate) enum PatchAction {
     Row,
     Step(bool),
     Exact,
+    Routing,
 }
 
 // The first key moves toward the start, the second toward the end.
@@ -76,6 +77,13 @@ const PATCH_KEYS: &[PatchBinding] = &[
         Modifiers::NONE,
         PatchAction::Exact,
         ("Enter", "Type an exact value"),
+    ),
+    PatchBinding(
+        Key::R,
+        Key::R,
+        Modifiers::ALT,
+        PatchAction::Routing,
+        ("Alt+R", "Show / hide routing"),
     ),
 ];
 
@@ -887,13 +895,16 @@ pub(crate) fn patch_pressed(ctx: &Context) -> Option<(PatchAction, i8)> {
             key,
             pressed: true,
             modifiers,
+            repeat,
             ..
         } = event
         else {
             return None;
         };
         PATCH_KEYS.iter().find_map(|binding| {
-            if !modifiers.matches_exact(binding.2) {
+            if !modifiers.matches_exact(binding.2)
+                || (*repeat && matches!(binding.3, PatchAction::Routing))
+            {
                 return None;
             }
             if *key == binding.0 {

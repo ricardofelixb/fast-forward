@@ -1,0 +1,17 @@
+# A project-owned synth; the held note makes the envelope's activity visible.
+ff track add Keys
+ff patch new scene-synth --from init
+ff track patch t1 scene-synth
+ff block set scene-synth osc1.wave triangle
+ff block set scene-synth filter1.cutoff 1600
+ff block set scene-synth filter1.resonance 0.8
+ff clip add t1 0 8
+ff note add t1 C4 0 8
+ff loop set 0 8
+ff loop on
+key i
+key Tab
+key Tab
+ff play
+expect has selection
+expect has accent

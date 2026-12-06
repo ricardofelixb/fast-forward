@@ -4,9 +4,13 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
-use egui_kittest::kittest::Queryable;
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
+    TouchPhase, vec2,
+};
+use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
+use serde_json::json;
 
 #[test]
 fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
@@ -52,7 +56,7 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     ui.get_by_label_contains("rack-studio (factory)").click();
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:rack-studio");
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
     ui.get_by_label_contains("Play:");
     press(&mut ui, Key::ArrowRight);
     assert!(ui.query_by_label_contains("block set").is_none());
@@ -107,10 +111,10 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
 
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("CABLES");
+    ui.get_by_label("Routing");
 }
 
-fn submit(ui: &mut egui_kittest::Harness<'_>, text: &str) {
+fn submit(ui: &mut Harness<'_>, text: &str) {
     ui.input_mut().events.push(Event::Text(text.into()));
     press(ui, Key::Enter);
     ui.run();
@@ -128,7 +132,7 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     );
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
     press(&mut ui, Key::I);
     ui.get_by_label("pad");
     for label in [
@@ -152,7 +156,16 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
         "velocity: 1",
         "amp1 amp",
         "gain: 0.9",
-        "CABLES",
+    ] {
+        ui.get_by_label_contains(label);
+    }
+    assert!(
+        ui.query_by_label_contains("osc1.out → filter1.in")
+            .is_none()
+    );
+    ui.get_by_label("Routing").click();
+    ui.run();
+    for label in [
         "osc1.out → filter1.in",
         "filter1.out → amp1.in",
         "env1.out → amp1.cv",
@@ -161,6 +174,18 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     ] {
         ui.get_by_label_contains(label);
     }
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Tab);
+    ui.key_press_modifiers(Modifiers::ALT, Key::R);
+    ui.run();
+    assert!(
+        ui.query_by_label_contains("osc1.out → filter1.in")
+            .is_none()
+    );
+    ui.key_press_modifiers(Modifiers::ALT, Key::R);
+    ui.run();
+    ui.get_by_label_contains("osc1.out → filter1.in");
+    press(&mut ui, Key::Tab);
 
     execute(
         &handle.clone(),
@@ -173,5 +198,248 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     ui.get_by_label("init (factory)");
     ui.get_by_label_contains("cutoff: 20000 Hz");
     press(&mut ui, Key::I);
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
+}
+
+#[test]
+fn a_long_sampler_path_wraps_inside_the_sidebar() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("samples.ffp");
+    let reference = format!("{}/final-take.wav", "very-long-session-name-".repeat(7));
+    let sample = dir.path().join(&reference);
+    std::fs::create_dir(sample.parent().unwrap()).unwrap();
+    std::fs::write(
+        &sample,
+        include_bytes!("../../ff-engine/tests/fixtures/tone-mono.wav"),
+    )
+    .unwrap();
+    execute(&handle, "save", &[file.to_str().unwrap()]);
+    execute(&handle, "patch new", &["sampled"]);
+    execute(&handle, "block add", &["sampled", "sampler"]);
+    execute(
+        &handle,
+        "sample set",
+        &["sampled", "sampler1", sample.to_str().unwrap()],
+    );
+    execute(&handle, "track patch", &["t1", "sampled"]);
+
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(320.0, 760.0));
+    press(&mut ui, Key::I);
+    ui.run();
+    let (clip, text) = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            Shape::Text(text) if text.galley.text().trim() == format!("sample: {reference}") => {
+                Some((item.clip_rect, text))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(text.galley.rows.len() > 1, "the sample path did not wrap");
+    assert!(clip.contains_rect(text.galley.mesh_bounds.translate(text.pos.to_vec2())));
+}
+
+#[test]
+fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
+    let handle = session();
+    execute(&handle, "patch new", &["pad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
+    execute(&handle, "block set", &["pad", "osc1.wave", "triangle"]);
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(320.0, 760.0));
+    ui.step();
+    press(&mut ui, Key::I);
+    ui.run();
+    let depth = handle.status().undo_depth;
+    let plot = ui.get_by_label("Oscillator waveform").rect().center();
+    pointer_button(&mut ui, plot, true);
+    pointer_button(&mut ui, plot, false);
+    ui.run();
+    assert_eq!(
+        handle.snapshot().patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("saw"))
+    );
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    ui.get_by_label("sine").click();
+    ui.run();
+    let base = handle.snapshot();
+    assert_eq!(
+        base.patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("sine"))
+    );
+    press(&mut ui, Key::ArrowRight);
+    let before_drag = handle.snapshot();
+    assert_eq!(
+        before_drag.patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("square"))
+    );
+    let history = handle.status().undo_depth;
+
+    let graph = ui.get_by_label("Filter response").rect();
+    assert!(graph.left() > 0.0 && graph.right() <= 320.0);
+    let start = graph.center();
+    let end = start + vec2(-graph.width() * 0.2, -graph.height() * 0.25);
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    assert_eq!(handle.snapshot(), before_drag);
+    assert!(ui.query_by_label_contains("cutoff: 2000 Hz").is_none());
+    pointer_button(&mut ui, end, false);
+
+    let after_filter = handle.snapshot();
+    let filter = &after_filter.patch("pad").unwrap().blocks()[1];
+    assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 2000.0);
+    assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
+    assert_eq!(handle.status().undo_depth, history + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before_drag);
+    execute(&handle, "redo", &[]);
+    assert_eq!(handle.snapshot(), after_filter);
+    ui.run();
+
+    for (label, param, delta) in [
+        ("Attack handle", "attack", vec2(24.0, 0.0)),
+        ("Decay handle", "decay", vec2(14.0, 0.0)),
+        ("Sustain handle", "sustain", vec2(0.0, -10.0)),
+        ("Release handle", "release", vec2(10.0, 0.0)),
+    ] {
+        ui.run();
+        let before = handle.snapshot();
+        let depth = handle.status().undo_depth;
+        let start = ui.get_by_label(label).rect().center();
+        let end = start + delta;
+        pointer_button(&mut ui, start, true);
+        ui.event(Event::PointerMoved(end));
+        ui.step();
+        assert_eq!(handle.snapshot(), before);
+        pointer_button(&mut ui, end, false);
+        let after = handle.snapshot();
+        let old = &before.patch("pad").unwrap().blocks()[2];
+        let new = &after.patch("pad").unwrap().blocks()[2];
+        for name in ["attack", "decay", "sustain", "release"] {
+            if name == param {
+                assert!(
+                    new.value(name).unwrap().as_f64().unwrap()
+                        > old.value(name).unwrap().as_f64().unwrap()
+                );
+            } else {
+                assert_eq!(new.value(name), old.value(name));
+            }
+        }
+        assert_eq!(handle.status().undo_depth, depth + 1);
+    }
+    let after_envelope = handle.snapshot();
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("edited.ffp");
+    let path = file.to_str().unwrap();
+    execute(&handle, "save", &[path]);
+    execute(&handle, "undo", &[]);
+    execute(&handle, "open", &[path, "--discard"]);
+    assert_eq!(
+        handle.snapshot().patch("pad").unwrap(),
+        after_envelope.patch("pad").unwrap(),
+    );
+}
+
+#[test]
+fn audio_track_graphs_do_not_offer_to_edit_a_factory_patch() {
+    let handle = session();
+    execute(&handle, "track add", &["Audio", "--audio"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::I);
+    ui.run();
+    ui.get_by_label("init (factory)");
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let sine = ui.get_by_label("sine").rect().center();
+    pointer_button(&mut ui, sine, true);
+    pointer_button(&mut ui, sine, false);
+    ui.run();
+    assert!(ui.query_by_label_contains("copies it").is_none());
+    assert_eq!(handle.snapshot(), before);
+    assert_eq!(handle.status().undo_depth, depth);
+}
+
+#[test]
+fn factory_filter_drag_can_be_cancelled_or_copied_in_one_step() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let before = handle.snapshot();
+    let history = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.run();
+    let graph = ui.get_by_label("Filter response").rect();
+    let start = graph.center();
+    let end = start + vec2(-40.0, -15.0);
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    press(&mut ui, Key::Escape);
+    pointer_button(&mut ui, end, false);
+    ui.run();
+    assert!(ui.query_by_label_contains("copies it").is_none());
+    assert_eq!(handle.snapshot(), before);
+
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    pointer_button(&mut ui, end, false);
+    ui.run();
+    ui.get_by_label_contains("copies it");
+    assert_eq!(handle.snapshot(), before);
+    press(&mut ui, Key::Y);
+    let after = handle.snapshot();
+    assert_eq!(after.tracks()[1].patch(), before.tracks()[1].patch());
+    assert_eq!(after.patch("init").unwrap(), before.patch("init").unwrap());
+    let filter = &after.patch(after.tracks()[0].patch()).unwrap().blocks()[1];
+    assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 20_000.0);
+    assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
+    assert_eq!(handle.status().undo_depth, history + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before);
+}
+
+#[test]
+fn envelope_reports_playing_notes_only_for_the_audible_selected_track() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "note add", &["t1", "C4", "0", "16"]);
+    execute(&handle, "loop set", &["0", "16"]);
+    execute(&handle, "loop on", &[]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label("IDLE");
+    execute(&handle, "play", &[]);
+    ui.step();
+    ui.get_by_label("NOTE");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("IDLE");
+    press(&mut ui, Key::ArrowUp);
+    ui.get_by_label("NOTE");
+    execute(&handle, "track mute", &["t1"]);
+    ui.step();
+    ui.get_by_label("IDLE");
+    execute(&handle, "track mute", &["t1"]);
+    execute(&handle, "stop", &[]);
+    ui.step();
+    ui.get_by_label("IDLE");
+}
+
+fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {
+    ui.event(Event::PointerMoved(pos));
+    ui.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
 }
