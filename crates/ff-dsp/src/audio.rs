@@ -42,13 +42,15 @@ impl AudioPool {
             .clips()
             .iter()
             .filter_map(|clip| clip.audio())
-            .any(
-                |audio| match (before.get(audio.file()), self.get(audio.file())) {
-                    (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-                    (None, None) => false,
-                    _ => true,
-                },
-            )
+            .any(|audio| self.reference_changed(before, audio.file()))
+    }
+
+    pub(crate) fn reference_changed(&self, before: &Self, file: &str) -> bool {
+        match (before.get(file), self.get(file)) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (None, None) => false,
+            _ => true,
+        }
     }
 }
 

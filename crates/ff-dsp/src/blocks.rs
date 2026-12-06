@@ -6,10 +6,16 @@ mod filter;
 mod lfo;
 mod noise;
 mod osc;
+mod sampler;
+
+use std::sync::Arc;
 
 use ff_core::{Block, BlockKind, BlockParamType};
 
-use self::{amp::Amp, env::Env, filter::Filter, lfo::Lfo, noise::Noise, osc::Osc};
+use self::{
+    amp::Amp, env::Env, filter::Filter, lfo::Lfo, noise::Noise, osc::Osc, sampler::Sampler,
+};
+use crate::Pcm;
 
 /// Note context shared by all blocks in a voice.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +42,7 @@ enum Processor {
     Env(Env),
     Lfo(Lfo),
     Amp(Amp),
+    Sampler(Sampler),
 }
 
 impl BlockDsp {
@@ -44,10 +51,10 @@ impl BlockDsp {
     /// # Panics
     /// Panics if the block has invalid settings or the catalog and DSP disagree.
     pub fn new(block: &Block) -> Self {
-        Self::at_rate(block, crate::SAMPLE_RATE)
+        Self::at_rate(block, crate::SAMPLE_RATE, None)
     }
 
-    pub(crate) fn at_rate(block: &Block, rate: u32) -> Self {
+    pub(crate) fn at_rate(block: &Block, rate: u32, sample: Option<(usize, u32)>) -> Self {
         let specs = block.kind().spec().params;
         let used = std::cell::Cell::new(0_u64);
         let settings = |name: &str| {
@@ -99,7 +106,16 @@ impl BlockDsp {
             )),
             BlockKind::Lfo => Processor::Lfo(Lfo::new(wave("shape"), number("rate"), rate)),
             BlockKind::Amp => Processor::Amp(Amp(number("gain"))),
-            BlockKind::Sampler => return Self(Processor::Amp(Amp(0.0))),
+            BlockKind::Sampler => {
+                // The graph resolves the reference; drum playback is a separate mode.
+                drop(settings("sample"));
+                Processor::Sampler(Sampler::new(
+                    number("key"),
+                    settings("mode").as_str() == Some("drum"),
+                    rate,
+                    sample,
+                ))
+            }
             BlockKind::Drive | BlockKind::Delay | BlockKind::Reverb => {
                 unreachable!("track blocks do not run in a voice")
             }
@@ -140,6 +156,7 @@ impl BlockDsp {
             ],
             Processor::Lfo(l) => [l.rate, 0.0, l.wave[0], l.wave[1], l.wave[2], l.wave[3]],
             Processor::Amp(a) => [a.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Processor::Sampler(s) => [s.key, s.drum, 0.0, 0.0, 0.0, 0.0],
         }
     }
 
@@ -177,6 +194,7 @@ impl BlockDsp {
             }
             Processor::Lfo(l) => (l.rate, l.wave) = (a, [c, d, e, f]),
             Processor::Amp(amp) => amp.0 = a,
+            Processor::Sampler(sampler) => (sampler.key, sampler.drum) = (a, b),
         }
     }
 
@@ -186,7 +204,7 @@ impl BlockDsp {
             Processor::Osc(_) => &["pitch", "level"],
             Processor::Noise(_) => &["level"],
             Processor::Filter(_) => &["in", "cutoff", "resonance"],
-            Processor::Env(_) => &[],
+            Processor::Env(_) | Processor::Sampler(_) => &[],
             Processor::Lfo(_) => &["rate"],
             Processor::Amp(_) => &["in", "cv", "gain"],
         };
@@ -208,16 +226,27 @@ impl BlockDsp {
             | Processor::Filter(_)
             | Processor::Lfo(_)
             | Processor::Noise(_)
-            | Processor::Osc(_) => None,
+            | Processor::Osc(_)
+            | Processor::Sampler(_) => None,
         }
     }
 
-    /// Processes one sample. The caller supplies summed audio, CV and modulation inputs.
+    /// Processes one sample without a sample pool. The caller supplies summed audio,
+    /// CV and modulation inputs.
+    pub fn sample(&mut self, inputs: [f64; 3], note: NoteFrame) -> f32 {
+        self.sample_with(inputs, note, &[])
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         reason = "voice buffers store f32 audio"
     )]
-    pub fn sample(&mut self, [a, b, c]: [f64; 3], note: NoteFrame) -> f32 {
+    pub(crate) fn sample_with(
+        &mut self,
+        [a, b, c]: [f64; 3],
+        note: NoteFrame,
+        samples: &[Arc<Pcm>],
+    ) -> f32 {
         let sample = match &mut self.0 {
             Processor::Osc(osc) => osc.sample(note.midi, a, b),
             Processor::Noise(noise) => noise.sample(a),
@@ -225,6 +254,7 @@ impl BlockDsp {
             Processor::Env(env) => env.sample(note),
             Processor::Lfo(lfo) => lfo.sample(a),
             Processor::Amp(amp) => amp.sample(a, b, c),
+            Processor::Sampler(sampler) => sampler.sample(note.midi, samples),
         };
         sample.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
     }

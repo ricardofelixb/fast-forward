@@ -252,6 +252,7 @@ impl TrackMixer {
                 rate,
                 if live { Some(0.0) } else { end },
                 gain,
+                pool,
             )
         }
     }
@@ -263,8 +264,9 @@ impl TrackMixer {
         rate: u32,
         cutoff: Option<f64>,
         gain: Stereo,
+        pool: &AudioPool,
     ) -> Self {
-        let patch = Box::new(graph::build(patch, rate));
+        let patch = Box::new(graph::build(patch, rate, pool));
         let mut slots = [(0, 0); POLYPHONY];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
@@ -334,7 +336,7 @@ impl TrackMixer {
         Self {
             events: Vec::new(),
             next: 0,
-            patch: Box::new(graph::build(None, rate)),
+            patch: Box::new(graph::build(None, rate, pool)),
             gain,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),

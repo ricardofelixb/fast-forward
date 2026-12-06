@@ -59,7 +59,28 @@ impl Audition {
         length: usize,
         gain: f32,
     ) -> Self {
-        let mut patch = Box::new(graph::build(Some(patch), rate));
+        Self::with_audio(
+            patch,
+            rate,
+            pitch,
+            velocity,
+            length,
+            gain,
+            &AudioPool::default(),
+        )
+    }
+
+    /// Prepares one note and resolves its samples from the pool.
+    pub fn with_audio(
+        patch: &Patch,
+        rate: u32,
+        pitch: u8,
+        velocity: u8,
+        length: usize,
+        gain: f32,
+        pool: &AudioPool,
+    ) -> Self {
+        let mut patch = Box::new(graph::build(Some(patch), rate, pool));
         patch.start(0, NoteOn::keyboard(pitch, velocity, 0));
         Self {
             patch,
@@ -665,11 +686,15 @@ pub fn live_changes(
         let a = before.patch(old.patch()).ok();
         let b = after.patch(track.patch()).ok();
         match (a, b) {
-            (Some(a), Some(b)) if track.patch() == old.patch() && a == b => (),
             (Some(a), Some(b))
                 if track.patch() == old.patch()
-                    && a.cables() == b.cables()
-                    && same_blocks(a.blocks(), b.blocks()) =>
+                    && (a == b
+                        || (a.cables() == b.cables() && same_blocks(a.blocks(), b.blocks())))
+                    && a.blocks().iter().zip(b.blocks()).all(|(a, b)| {
+                        a.sample() == b.sample()
+                            && b.sample()
+                                .is_none_or(|file| !pool.reference_changed(old_pool, file))
+                    }) =>
             {
                 for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
                     if a != b {
@@ -677,13 +702,13 @@ pub fn live_changes(
                             let [a, b, c] = Effect::settings(b, rate);
                             [a, b, c, 0.0, 0.0, 0.0]
                         } else {
-                            BlockDsp::at_rate(b, rate).settings()
+                            BlockDsp::at_rate(b, rate, None).settings()
                         };
                         send(Change::Block(index, block, values));
                     }
                 }
             }
-            _ => send(Change::Patch(index, Box::new(graph::build(b, rate)))),
+            _ => send(Change::Patch(index, Box::new(graph::build(b, rate, pool)))),
         }
     }
     changes

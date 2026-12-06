@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use ff_core::{Note, Sounding, Track};
 
 use crate::{
+    Pcm,
     blocks::{BlockDsp, NoteFrame},
     graph::{Node, Route},
 };
@@ -236,6 +239,7 @@ impl Voice {
         frame: usize,
         nodes: &[Node],
         output: &[Route],
+        samples: &[Arc<Pcm>],
         fade: bool,
         voice_sum: &mut [f32],
     ) -> f32 {
@@ -257,7 +261,7 @@ impl Voice {
             let inputs = std::array::from_fn(|port| {
                 Route::sum(&node.inputs[port], &self.buffers, node.defaults[port])
             });
-            self.buffers[i + 1] = state.sample(inputs, context);
+            self.buffers[i + 1] = state.sample_with(inputs, context, samples);
         }
         let gain = if fade && frame >= note.end {
             VOICE_GAIN * (active.free - frame) as f64 / (active.free - note.end) as f64
