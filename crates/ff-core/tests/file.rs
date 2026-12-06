@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, Project};
+use ff_core::{Command, Document, FileError, Project};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -84,6 +84,81 @@ fn v2() -> Value {
         "returns": [],
         "next_id": {"track":3,"note":3,"clip":3,"return":1}
     })
+}
+
+fn project_with_lanes() -> Value {
+    let mut input = v2();
+    input["tracks"][0]["automation"] = json!([
+        {"target": "volume", "enabled": true, "points": [
+            {"beat": 0.0, "value": 0.0}, {"beat": 32.0, "value": -60.0}
+        ]},
+        {"target": "future", "enabled": true, "points": [{"beat": 1.0, "value": 440.0}]}
+    ]);
+    input["tracks"][1]["automation"] = json!([]);
+    input
+}
+
+#[test]
+fn automation_round_trips_and_is_required() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = project_with_lanes();
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for i in [0, 1] {
+        assert_eq!(
+            saved["tracks"][i]["automation"],
+            input["tracks"][i]["automation"]
+        );
+    }
+
+    input["tracks"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("automation");
+    fs::write(&path, input.to_string()).unwrap();
+    let error = Project::load(&path).unwrap_err();
+    assert!(matches!(error, FileError::Json(_)));
+    assert!(error.to_string().contains("missing field `automation`"));
+}
+
+#[test]
+fn malformed_lanes_name_the_track_and_target() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("bad.ffp");
+    let base = project_with_lanes();
+    let mut duplicate = base.clone();
+    duplicate["tracks"][0]["automation"][1]["target"] = json!("volume");
+    let mut invalid = vec![duplicate.to_string()];
+    for (path, replacement) in [
+        ("/points", json!([])),
+        ("/points/0/beat", json!(-1.0)),
+        ("/points/0/beat", json!(33.0)),
+        ("/points/1/beat", json!(0.0001)),
+        ("/points/0/value", json!(6.1)),
+        ("/points/0/value", json!(-60.1)),
+        ("/points/0/value", json!(null)),
+    ] {
+        let mut input = base.clone();
+        *input["tracks"][0]["automation"][0]
+            .pointer_mut(path)
+            .unwrap() = replacement;
+        invalid.push(input.to_string());
+    }
+    invalid.push(base.to_string().replace("\"value\":0.0", "\"value\":1e400"));
+    for input in invalid {
+        fs::write(&path, &input).unwrap();
+        let error = Project::load(&path).unwrap_err();
+        assert!(
+            matches!(error, FileError::Automation(_)),
+            "{input}: {error}"
+        );
+        assert!(error.to_string().contains("t1"));
+        assert!(error.to_string().contains("volume"));
+    }
 }
 
 #[test]
