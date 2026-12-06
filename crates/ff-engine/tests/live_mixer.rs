@@ -72,6 +72,32 @@ fn panning_a_held_note_fades_both_channels_over_ten_ms() {
 }
 
 #[test]
+fn muting_while_raising_the_fader_only_fades_down() {
+    let mut doc = song();
+    let (mut control, mut control_input) = engine::new(doc.project(), SAMPLE_RATE);
+    edit(&mut doc, "track volume", &["t1", "-60"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    control_input.transport(TransportCommand::Play);
+    drop(run(&mut engine, 12_000));
+    drop(run(&mut control, 12_000));
+
+    doc.execute_batch(vec![
+        Command::parse_text("track mute", &["t1", "on"]).unwrap(),
+        Command::parse_text("track volume", &["t1", "0"]).unwrap(),
+    ])
+    .unwrap();
+    input.update(doc.project());
+    let frames = usize::from(FADE) * 2;
+    check_fade(
+        &run(&mut engine, frames),
+        &run(&mut control, frames),
+        [0.001; 2],
+        [0.0; 2],
+    );
+}
+
+#[test]
 fn solo_overrides_mute_and_fades_unchanged_tracks_out_and_back_in() {
     let mut doc = song();
     edit(&mut doc, "track pan", &["t1", "-1"]);
