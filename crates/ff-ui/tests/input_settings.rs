@@ -268,6 +268,40 @@ fn stopped_settings_repaints_input_peaks_and_clears_them_on_loss() {
     assert_eq!(backend.inventory().opens, [A]);
 }
 
+#[test]
+fn hum_settings_matches_the_session_during_a_take_without_opening_input() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track input", &["t1", "2"]);
+    execute(&handle, "record", &[]);
+    let before = handle.status();
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
+    for _ in 0..3 {
+        ui.step();
+        ui.get_by_label("Hum to MIDI: Off");
+        ui.get_by_label("Armed track: t1, channel 2");
+        assert!(handle.status().recording);
+    }
+    ui.get_by_label("Enable Hum to MIDI").click();
+    ui.step();
+    press(&mut ui, Key::Escape);
+    ui.step();
+    assert!(ui.query_by_label("Settings").is_none());
+    assert!(handle.status().recording);
+    let hum = handle.execute(Command::HumStatus.into()).result.unwrap();
+    assert_eq!(hum["mode"], "off");
+    assert!(hum["held_pitch"].is_null());
+    execute(&handle, "stop", &[]);
+    let after = handle.status();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.undo_depth, before.undo_depth);
+    assert_eq!(backend.inventory().lists, 0);
+    assert!(backend.inventory().opens.is_empty());
+}
+
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {
     click(ui, "Input channel (or off)");
     ui.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::A);
