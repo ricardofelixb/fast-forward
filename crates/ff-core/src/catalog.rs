@@ -319,6 +319,31 @@ fn parse_reference(reference: &str) -> Option<(bool, &str)> {
     Some((qualified.is_some(), name))
 }
 
+// Catalog names, categories, and tags are lowercase ASCII. Only Unicode case
+// folds with entirely ASCII output can match them; keep other characters so a
+// term containing one still fails to match.
+fn fold_search_for_ascii_metadata(search: &str) -> String {
+    let mut folded = String::with_capacity(search.len());
+    for ch in search.chars() {
+        folded.push_str(match ch {
+            'ß' | 'ẞ' => "ss",
+            'ſ' => "s",
+            'K' => "k",
+            'ﬀ' => "ff",
+            'ﬁ' => "fi",
+            'ﬂ' => "fl",
+            'ﬃ' => "ffi",
+            'ﬄ' => "ffl",
+            'ﬅ' | 'ﬆ' => "st",
+            _ => {
+                folded.push(ch.to_ascii_lowercase());
+                continue;
+            }
+        });
+    }
+    folded
+}
+
 impl Project {
     fn project_entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         self.patches()
@@ -350,15 +375,18 @@ impl Project {
         &'a self,
         filter: CatalogFilter<'a>,
     ) -> impl Iterator<Item = CatalogEntry<'a>> {
-        let search = filter.search.unwrap_or_default().to_lowercase();
+        let search = fold_search_for_ascii_metadata(filter.search.unwrap_or_default());
         self.catalog().filter(move |entry| {
-            filter.category.is_none_or(|category| entry.category == Some(category))
+            filter
+                .category
+                .is_none_or(|category| entry.category == Some(category))
                 && filter.kind.is_none_or(|kind| entry.kind() == kind)
                 && filter.origin.is_none_or(|origin| entry.id.origin == origin)
-                // Validated names and the embedded category and tag labels are lowercase.
                 && search.split_whitespace().all(|term| {
                     entry.id.name.contains(term)
-                        || entry.category.is_some_and(|category| category.contains(term))
+                        || entry
+                            .category
+                            .is_some_and(|category| category.contains(term))
                         || entry.tags.iter().any(|tag| tag.contains(term))
                 })
         })
