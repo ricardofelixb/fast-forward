@@ -69,7 +69,7 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
     assert_eq!(text(list(&["--search", " \t\n ", "--json"])), all);
     assert_eq!(text(list(&["--json"])), all);
     for filters in [
-        &["--kind", "kit"][..],
+        &["--kind", "kit", "--category", "pad"][..],
         &["--search", "warm missing"],
         &["--category", "bass", "--search", "warm verb"],
         &["--origin", "project", "--search", "warm verb"],
@@ -89,27 +89,95 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
 }
 
 #[test]
-fn list_excludes_kits_even_when_the_project_contains_one() {
+fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
     let temp = tempfile::tempdir().unwrap();
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tools/shot/sound-shadow.ffp"
+    let dir = temp.path();
+    fs::write(
+        dir.join("song.ffp"),
+        include_bytes!("../../ff-core/tests/fixtures/kit-catalog.ffp"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| ff(dir, &[&["-p", "song.ffp"][..], args].concat());
+    let list = |flags: &[&str]| data(run(&[&["patch", "list", "--json"][..], flags].concat()));
+    let kits = list(&[
+        "--kind",
+        "kit",
+        "--category",
+        "drum",
+        "--search",
+        "PaDs percussion",
+    ]);
+    let rows = kits["patches"].as_array().unwrap();
+    assert_eq!(rows.first().unwrap()["id"], "factory:rack-studio");
+    assert_eq!(rows.first().unwrap()["reference"], "factory:rack-studio");
+    assert_eq!(rows.last().unwrap()["id"], "init");
+    assert_eq!(rows.last().unwrap()["origin"], "project");
+    assert!(
+        rows.iter()
+            .all(|row| row["kind"] == "kit" && row["preview"] == "kit")
     );
-    let list = |filters: &[&str]| {
-        data(ff(
-            temp.path(),
-            &[&["-p", fixture, "patch", "list", "--json"][..], filters].concat(),
-        ))
+
+    for _ in 0..3 {
+        text(run(&["track", "add", "Sound"]));
+    }
+    for (name, expected) in [
+        (
+            "rack-studio",
+            [
+                ("factory:rack-studio", "kit", "t1"),
+                ("rack-studio", "patch", "t2"),
+            ],
+        ),
+        (
+            "init",
+            [("factory:init", "patch", "t3"), ("init", "kit", "t4")],
+        ),
+    ] {
+        let listed = list(&["--search", name]);
+        let rows = listed["patches"].as_array().unwrap();
+        assert_eq!(rows.len(), expected.len());
+        for (row, (id, kind, track)) in rows.iter().zip(expected) {
+            assert_eq!(row["id"], id);
+            assert_eq!(row["kind"], kind);
+            text(run(&["track", "patch", track, row["id"].as_str().unwrap()]));
+        }
+    }
+    text(run(&["track", "add", "Audio", "--audio"]));
+    for id in ["factory:rack-studio", "init"] {
+        let rejection = run(&["track", "patch", "t5", id]);
+        assert!(!rejection.status.success());
+        assert!(
+            String::from_utf8(rejection.stderr)
+                .unwrap()
+                .contains("audio track")
+        );
+    }
+
+    let check_assignments = |expected: &[&str]| {
+        let state = data(run(&["state", "--json"]));
+        let listed = list(&[]);
+        let tracks = state["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), expected.len() + 1); // Includes the audio track.
+        for (track, id) in tracks.iter().zip(expected) {
+            assert_eq!(track["patch"], *id);
+            let row = listed["patches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == *id)
+                .unwrap();
+            assert_eq!(row["tracks"], json!([track["id"]]));
+        }
     };
-    assert_eq!(list(&["--kind", "kit"]), json!({"patches":[]}));
-    let rows = list(&["--origin", "project"]);
-    let ids = rows["patches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(ids, ["init"]);
+    check_assignments(&["factory:rack-studio", "rack-studio", "factory:init", "init"]);
+    text(run(&["patch", "rename", "rack-studio", "local-patch"]));
+    text(run(&["kit", "rename", "init", "local-kit"]));
+    check_assignments(&[
+        "factory:rack-studio",
+        "local-patch",
+        "factory:init",
+        "local-kit",
+    ]);
 }
 
 #[test]
