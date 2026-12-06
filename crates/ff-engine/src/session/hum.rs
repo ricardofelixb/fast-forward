@@ -180,7 +180,9 @@ impl Attachment {
     }
 
     fn dropped_frames(&self, route: &InputRoute) -> u64 {
-        self.discarded + route.dropped_frames.saturating_sub(self.initial_drops)
+        self.discarded
+            + self.reader.skipped_frames()
+            + route.dropped_frames.saturating_sub(self.initial_drops)
     }
 }
 

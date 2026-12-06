@@ -77,6 +77,7 @@ pub struct InputReader {
     released: bool,
     next: Option<(u64, u64)>,
     not_before: u64,
+    skipped: u64,
 }
 
 pub(crate) enum RecentInput {
@@ -131,20 +132,26 @@ impl InputReader {
         let mut shared = self.feed.0.try_lock().ok()?;
         let stream = shared.stream.as_mut()?;
         let generation = stream.errors.active()?.0;
-        let (first_frame, frames) = match stream.copy(generation, self.not_before, max_age, out)? {
-            Copied::Span(first, frames) => (first, frames),
-            Copied::Backlog(frames) => {
-                self.next = None;
-                return Some(RecentInput::Discarded(frames));
-            }
-        };
+        let (first_frame, frames) =
+            match stream.copy(generation, self.not_before, max_age, out, &mut self.skipped)? {
+                Copied::Span(first, frames) => (first, frames),
+                Copied::Backlog(frames) => {
+                    self.next = None;
+                    return Some(RecentInput::Discarded(frames));
+                }
+            };
         let span = InputSpan {
             generation,
             first_frame,
             frames,
             discontinuity: self.next != Some((generation, first_frame)),
         };
-        if stream.errors.active()?.0 != generation {
+        if stream
+            .errors
+            .active()
+            .is_none_or(|(current, _)| current != generation)
+        {
+            self.skipped += frames as u64;
             return None;
         }
         self.next = Some((generation, span.first_frame + span.frames as u64));
@@ -160,6 +167,10 @@ impl InputReader {
         self.not_before = stream.errors.0.position.load(Acquire);
         self.next = None;
         stream.discard()
+    }
+
+    pub(crate) fn skipped_frames(&self) -> u64 {
+        self.skipped
     }
 
     pub(crate) fn validity(&self) -> Option<InputValidity> {
@@ -227,6 +238,7 @@ impl Feed {
             released: false,
             next: None,
             not_before: 0,
+            skipped: 0,
         }
     }
 }
@@ -300,6 +312,7 @@ impl Receiver {
         not_before: u64,
         max_age: u64,
         out: &mut [f32],
+        skipped: &mut u64,
     ) -> Option<Copied> {
         let chunk = self.read.read_chunk(self.read.slots()).ok()?;
         let (head, tail) = chunk.as_slices();
@@ -311,6 +324,7 @@ impl Receiver {
         {
             stale += 1;
         }
+        *skipped += stale as u64;
         let Some(first) = queued.peek().filter(|frame| frame.generation == generation) else {
             chunk.commit(stale);
             return None;
