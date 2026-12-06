@@ -421,6 +421,8 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Value {
     }
     let patches: Vec<_> = project
         .filter_catalog(filter)
+        // Patch audition does not support kits yet.
+        .filter(|entry| entry.patch().is_some())
         .map(|entry| {
             let tracks = usage.remove(&entry.id).unwrap_or_default();
             json!({
