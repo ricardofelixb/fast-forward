@@ -1,0 +1,15 @@
+{
+  "name": "hit-dust-kick",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "level": 0.92}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 122, "resonance": 0.17}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.002, "decay": 0.139, "sustain": 0, "release": 0.048}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.11}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

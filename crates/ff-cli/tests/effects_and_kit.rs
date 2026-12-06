@@ -10,6 +10,9 @@ use hound::{SampleFormat, WavReader};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
+#[path = "support/live.rs"]
+mod live;
+
 fn ff(dir: &Path, args: &[&str]) -> Output {
     invoke(Path::new(env!("CARGO_BIN_EXE_ff")), dir, args)
 }
@@ -27,7 +30,10 @@ fn run(dir: &Path, args: &[&str]) -> Value {
 }
 
 fn run_at(bin: &Path, dir: &Path, args: &[&str]) -> Value {
-    let output = invoke(bin, dir, &[args, &["--json"]].concat());
+    json_ok(&invoke(bin, dir, &[args, &["--json"]].concat()), args)
+}
+
+fn json_ok(output: &Output, args: &[&str]) -> Value {
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -220,7 +226,16 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
     fs::copy(source, &bin).unwrap();
     run_at(&bin, dir, &["project", "new", "song.ffp"]);
     let edit = |args: &[&str]| run_at(&bin, dir, &[&["-p", "song.ffp"], args].concat());
-    let racks = ["rack-studio", "rack-boom", "rack-chip", "rack-velvet"];
+    let racks = [
+        "rack-studio",
+        "rack-boom",
+        "rack-chip",
+        "rack-velvet",
+        "rack-punch",
+        "rack-dust",
+        "rack-metal",
+        "rack-glass",
+    ];
     let listed = edit(&["kit", "list"]);
     for rack in racks {
         assert!(
@@ -266,11 +281,13 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
         }
         edit(&["note", "add", "t1", "42", beat, "0.24", "--vel", "80"]);
     }
+    let notes = edit(&["note", "list", "t1"]);
     for rack in racks {
         let id = format!("factory:{rack}");
         edit(&["track", "patch", "t1", &id]);
         let state = edit(&["state"]);
         assert_eq!(state["tracks"][0]["patch"], id);
+        assert_eq!(edit(&["note", "list", "t1"]), notes, "{rack}");
         assert_eq!(state["patches"], json!([]));
         assert!(state.get("kits").is_none());
         let measure = || edit(&["measure", "--to", "4", "--tail", "0"]);
@@ -280,6 +297,7 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
         assert_eq!(report["silent"], false);
         assert_eq!(report["clipped_samples"], 0);
         assert_eq!(report["limiter_reduction_db"], 0.0);
+        assert!(report["peak_dbfs"].as_f64().unwrap() < 0.0, "{rack}");
         for file in ["first.wav", "second.wav"] {
             let render = edit(&["render", file, "--to", "4", "--tail", "0"]);
             assert_eq!(render["clipped_samples"], 0);
@@ -290,4 +308,86 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
             "{rack}"
         );
     }
+}
+
+#[test]
+fn replacing_a_factory_snare_with_a_project_sample_changes_only_that_pad_until_undo() {
+    let temp = live::dirs();
+    let root = temp.path();
+    run(&root.join("server"), &["project", "new", "song.ffp"]);
+    let _live = live::Live::start(root);
+    let edit = |args: &[&str]| json_ok(&live::run(root, &[args, &["--json"]].concat()), args);
+    edit(&["open", "../server/song.ffp"]);
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ff-engine/tests/fixtures/tone-mono.wav"
+    );
+    for args in [
+        &["kit", "new", "custom", "--from", "factory:rack-dust"][..],
+        &["track", "add", "Drums", "--patch", "custom"],
+        &["tempo", "set", "120"],
+        &["master", "limiter", "off"],
+        &["patch", "new", "sampled-snare"],
+        &["block", "add", "sampled-snare", "sampler"],
+        &["sample", "set", "sampled-snare", "sampler1", fixture],
+        &["cable", "add", "sampled-snare", "sampler1.out", "out.in"],
+    ] {
+        edit(args);
+    }
+    let pads = ["36", "37", "38", "39", "42", "45", "46", "50"];
+    // Three seconds per hit, with a silent guard before the next one.
+    for (index, pad) in pads.iter().enumerate() {
+        edit(&["note", "add", "t1", pad, &(index * 6).to_string(), "1"]);
+    }
+    let notes = edit(&["note", "list", "t1"]);
+    let original = edit(&["kit", "show", "custom"]);
+    let render = || {
+        let report = edit(&[
+            "render", "pads.wav", "--to", "48", "--tail", "0", "--rate", "48000",
+        ]);
+        assert!(report["peak_dbfs"].as_f64().is_some_and(|peak| peak < 0.0));
+        WavReader::open(root.join("client/pads.wav"))
+            .unwrap()
+            .samples::<f32>()
+            .map(|sample| sample.expect("valid WAV"))
+            .collect::<Vec<_>>()
+    };
+    let before = render();
+    edit(&[
+        "kit",
+        "pad",
+        "set",
+        "custom",
+        "38",
+        "sampled-snare",
+        "--pitch",
+        "60",
+    ]);
+    assert_eq!(edit(&["note", "list", "t1"]), notes);
+    let after = render();
+    let slot = 48_000 * 3 * 2;
+    assert_eq!(before.len(), pads.len() * slot);
+    assert_eq!(after.len(), before.len());
+    for ((a, b), pad) in before
+        .chunks_exact(slot)
+        .zip(after.chunks_exact(slot))
+        .zip(pads)
+    {
+        for samples in [a, b] {
+            assert!(samples.iter().all(|sample| sample.is_finite()));
+            assert!(
+                samples.iter().any(|sample| sample.abs() > 0.01),
+                "silent pad {pad}"
+            );
+            assert!(
+                samples[slot - 48_000..].iter().all(|&sample| sample == 0.0),
+                "pad {pad} leaked into the next slot"
+            );
+        }
+        assert_eq!(a == b, pad != "38", "pad {pad}");
+    }
+    edit(&["undo"]);
+    assert_eq!(edit(&["kit", "show", "custom"]), original);
+    assert_eq!(edit(&["note", "list", "t1"]), notes);
+    assert_eq!(render(), before);
 }

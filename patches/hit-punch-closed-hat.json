@@ -1,0 +1,15 @@
+{
+  "name": "hit-punch-closed-hat",
+  "blocks": [
+    {"id": "noise1", "kind": "noise", "params": {"level": 0.94}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "highpass", "cutoff": 9210, "resonance": 0.27}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.029, "sustain": 0, "release": 0.016}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.13}}
+  ],
+  "cables": [
+    {"from": "noise1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

@@ -439,6 +439,22 @@ const FACTORY: &[FactoryPatch] = &[
         "drum",
         &["hat", "soft", "slow attack"]
     ),
+    embedded_patch!("hit-punch-kick", "drum", &["kick", "short", "drive"]),
+    embedded_patch!("hit-punch-snare", "drum", &["snare", "hard", "noise"]),
+    embedded_patch!("hit-punch-closed-hat", "drum", &["hat", "short", "bright"]),
+    embedded_patch!("hit-dust-kick", "drum", &["kick", "muted", "triangle"]),
+    embedded_patch!("hit-dust-snare", "drum", &["snare", "dark", "bandpass"]),
+    embedded_patch!("hit-dust-closed-hat", "drum", &["hat", "short", "bandpass"]),
+    embedded_patch!("hit-metal-kick", "drum", &["kick", "ring", "sine"]),
+    embedded_patch!("hit-metal-snare", "drum", &["snare", "ring", "noise"]),
+    embedded_patch!(
+        "hit-metal-closed-hat",
+        "drum",
+        &["hat", "metallic", "noise"]
+    ),
+    embedded_patch!("hit-glass-kick", "drum", &["kick", "light", "sine"]),
+    embedded_patch!("hit-glass-snare", "drum", &["snare", "pitched", "bright"]),
+    embedded_patch!("hit-glass-closed-hat", "drum", &["hat", "pitched", "long"]),
 ];
 
 /// The embedded read-only patch graphs in catalog order.
