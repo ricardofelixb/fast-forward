@@ -95,6 +95,20 @@ fn bar_labels_thin_without_touching_or_overlapping_at_any_zoom() {
 }
 
 #[test]
+fn bar_labels_stay_visible_in_a_short_window() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    let bar_numbers =
+        |ui: &Window| -> Vec<u64> { labels(ui).into_iter().map(|(bar, _)| bar).collect() };
+    let expected = bar_numbers(&ui);
+    assert!(expected.len() > 1);
+
+    ui.set_size(egui::vec2(940.0, 180.0));
+    ui.step();
+    assert_eq!(bar_numbers(&ui), expected);
+}
+
+#[test]
 fn bar_ticks_are_short_and_track_grid_emphasizes_the_labelled_bars() {
     let handle = session();
     execute(&handle, "track add", &[]);
