@@ -135,6 +135,17 @@ fn command_list_and_generated_help_match_the_registry() {
     assert!(leaf.contains(meta.example));
 }
 
+fn copy_tone(destination: &Path) {
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ff-engine/tests/fixtures/tone-mono.wav"
+        ),
+        destination,
+    )
+    .expect("copy the fixture recording");
+}
+
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
@@ -159,14 +170,7 @@ fn each_registry_example_runs_against_a_fixture() {
                     ("samples", "loop.wav")
                 };
                 fs::create_dir(dir.join(folder)).unwrap();
-                fs::copy(
-                    concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../ff-engine/tests/fixtures/tone-mono.wav"
-                    ),
-                    dir.join(folder).join(file),
-                )
-                .unwrap();
+                copy_tone(&dir.join(folder).join(file));
                 if matches!(spec.name, "audio offset" | "audio gain") {
                     for start in ["0", "4", "8"] {
                         edit(
@@ -187,14 +191,7 @@ fn each_registry_example_runs_against_a_fixture() {
             "sample set" => {
                 edit(dir, &["patch", "new", "pad"]);
                 edit(dir, &["block", "add", "pad", "sampler"]);
-                fs::copy(
-                    concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../ff-engine/tests/fixtures/tone-mono.wav"
-                    ),
-                    dir.join("choir.wav"),
-                )
-                .unwrap();
+                copy_tone(&dir.join("choir.wav"));
             }
             "automation remove" | "automation clear" => {
                 for beat in ["16", "32"] {

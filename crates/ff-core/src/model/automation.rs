@@ -17,9 +17,21 @@ pub struct Lane {
 /// A breakpoint at a song beat.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
+    #[serde(deserialize_with = "point_beat")]
     beat: Ticks,
     #[serde(deserialize_with = "point_value")]
     value: f64,
+}
+
+fn point_beat<'de, D: Deserializer<'de>>(input: D) -> Result<Ticks, D::Error> {
+    let beat = f64::deserialize(input)?;
+    // Keep negative beats invalid even when rounding would turn them into zero.
+    // The lane validator can then name the track and target in the error.
+    if beat < 0.0 {
+        Ok(Ticks::ZERO.minus(Ticks::ONE))
+    } else {
+        Ticks::try_from(beat).map_err(de::Error::custom)
+    }
 }
 
 fn point_value<'de, D: Deserializer<'de>>(input: D) -> Result<f64, D::Error> {
@@ -112,15 +124,16 @@ impl Track {
     ) -> Result<Option<Lane>, CommandError> {
         let index = self.lane_index(target)?;
         let points = &mut self.automation[index].points;
-        let point = points
-            .binary_search_by_key(&beat, Point::beat)
-            .map_err(|_| {
-                no_point(format!(
-                    "{} {target} has no point at beat {}",
-                    self.id,
-                    beat.beats()
-                ))
-            })?;
+        let point =
+            points
+                .binary_search_by_key(&beat, Point::beat)
+                .map_err(|_insertion_index| {
+                    no_point(format!(
+                        "{} {target} has no point at beat {}",
+                        self.id,
+                        beat.beats()
+                    ))
+                })?;
         points.remove(point);
         Ok(self.remaining_lane(index))
     }

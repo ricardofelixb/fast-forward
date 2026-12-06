@@ -67,6 +67,21 @@ fn mixer(project: &Project) -> Value {
     json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
 }
 
+fn track_list(project: &Project) -> Value {
+    let tracks: Vec<_> = project
+        .tracks()
+        .iter()
+        .map(|track| {
+            json!({
+                "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
+                "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
+                "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
+            })
+        })
+        .collect();
+    json!({"tracks": tracks})
+}
+
 fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) -> Result<Value> {
     let row = |track: &Track| {
         let lanes: Vec<_> = track
@@ -170,20 +185,7 @@ pub fn execute(
             command.validate()?;
             automation_list(project, track.as_deref(), *at)?
         }
-        Command::TrackList => {
-            let tracks: Vec<_> = project
-                .tracks()
-                .iter()
-                .map(|track| {
-                    json!({
-                        "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
-                        "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
-                        "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
-                    })
-                })
-                .collect();
-            json!({"tracks": tracks})
-        }
+        Command::TrackList => track_list(project),
         Command::ClipList { track } => {
             let folder = path.and_then(Path::parent);
             let missing = media::missing_audio(project, |file| {

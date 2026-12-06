@@ -1163,7 +1163,7 @@ impl ParamSpec {
             ParamType::SongBeat => {
                 let beat = text
                     .parse::<f64>()
-                    .map_err(|_| self.invalid("expected a number"))?;
+                    .map_err(|_parse| self.invalid("expected a number"))?;
                 if beat < 0.0 {
                     return Err(self.invalid("must not be negative"));
                 }

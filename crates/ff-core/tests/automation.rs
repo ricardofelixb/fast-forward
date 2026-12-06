@@ -80,7 +80,7 @@ fn removal_and_half_open_clear_leave_only_nonempty_lanes() {
         json!([{"beat": 32.0, "value": -60.0}])
     );
     assert_eq!(clear(&mut doc, &[]), json!({"track": "t1", "lane": null}));
-    assert!(doc.project().tracks()[0].automation().is_empty());
+    assert_eq!(doc.project().tracks()[0].automation(), []);
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn clip_and_base_edits_do_not_touch_lanes() {
             serde_json::to_value(&doc.project().tracks()[0].automation()[0]).unwrap(),
             fade["lane"]
         );
-        assert!(doc.project().tracks()[1].automation().is_empty());
+        assert_eq!(doc.project().tracks()[1].automation(), []);
     }
     let before = doc.project().clone();
     edit(&mut doc, "track remove", &["t1"]);
