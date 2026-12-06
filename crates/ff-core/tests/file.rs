@@ -329,6 +329,52 @@ fn automation_round_trips_and_is_required() {
 }
 
 #[test]
+fn saved_cutoff_range_is_checked_even_when_the_lane_is_unresolved() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    input["kits"] = json!([{"name": "drums", "pads": []}]);
+    input["tracks"][0]["automation"] = json!([
+        {"target": "filter1.cutoff", "enabled": false, "points": [{"beat": 1.0, "value": -5.0}]}
+    ]);
+    for patch in ["warm-pad", "drums"] {
+        input["tracks"][0]["patch"] = json!(patch);
+        for value in [-5.0, 20_001.0] {
+            input["tracks"][0]["automation"][0]["points"][0]["value"] = json!(value);
+            fs::write(&path, input.to_string()).unwrap();
+            let result = Project::load(&path);
+            let message = "t1 filter1.cutoff automation takes 20 to 20000 Hz";
+            assert!(
+                matches!(&result, Err(FileError::Automation(error)) if error == message),
+                "{patch} accepted {value} Hz or returned the wrong error: {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn valid_unresolved_cutoff_and_unknown_targets_round_trip_unchanged() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    input["kits"] = json!([{"name": "drums", "pads": []}]);
+    input["tracks"][0]["patch"] = json!("drums");
+    let lanes = json!([
+        {"target": "filter1.cutoff", "enabled": false, "points": [
+            {"beat": 1.0, "value": 20.0}, {"beat": 2.0, "value": 20000.0}
+        ]},
+        {"target": "future.filter.cutoff", "enabled": true, "points": [{"beat": 1.0, "value": -5.0}]}
+    ]);
+    input["tracks"][0]["automation"] = lanes.clone();
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["automation"], lanes);
+}
+
+#[test]
 fn malformed_lanes_name_the_track_and_target() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("bad.ffp");

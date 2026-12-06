@@ -2,11 +2,11 @@ use std::{
     cell::Cell,
     sync::{
         Arc,
-        atomic::{AtomicU8, AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicU32, AtomicUsize, Ordering},
     },
 };
 
-use super::InputFailure;
+use super::feed::Writer;
 
 /// The producer for a single capture stream. Only its data callback owns this.
 #[derive(Debug)]
@@ -14,6 +14,7 @@ pub struct InputSamples {
     shared: Arc<Slots>,
     back: usize,
     scratch: Box<[f32]>,
+    feed: Writer,
 }
 
 pub(super) struct Reader {
@@ -29,7 +30,7 @@ struct Slots {
 
 const NEW_BLOCK: usize = 4;
 
-pub(super) fn channel(channels: u16) -> (InputSamples, Reader) {
+pub(super) fn channel(channels: u16, feed: Writer) -> (InputSamples, Reader) {
     let channels = usize::from(channels);
     let shared = Arc::new(Slots {
         levels: std::array::from_fn(|_| (0..channels).map(|_| AtomicU32::new(0)).collect()),
@@ -40,6 +41,7 @@ pub(super) fn channel(channels: u16) -> (InputSamples, Reader) {
             shared: Arc::clone(&shared),
             back: 2,
             scratch: vec![0.0; channels].into_boxed_slice(),
+            feed,
         },
         Reader {
             shared,
@@ -68,6 +70,7 @@ impl InputSamples {
         if samples.len() < self.scratch.len() {
             return;
         }
+        self.feed.publish(samples, self.scratch.len(), &amplitude);
         self.scratch.fill(0.0);
         for frame in samples.chunks_exact(self.scratch.len()) {
             for (&value, peak) in frame.iter().zip(&mut self.scratch) {
@@ -109,38 +112,5 @@ impl Reader {
                 (amplitude > 0.0).then(|| 20.0 * amplitude.log10())
             })
             .collect()
-    }
-}
-
-/// Error signal for the same stream as an [`InputSamples`] producer.
-#[derive(Clone, Debug, Default)]
-pub struct InputErrors(Arc<AtomicU8>);
-
-impl InputErrors {
-    /// Signals a terminal stream error. An xrun is just a gap: the last complete
-    /// block remains available and the stream keeps running.
-    pub fn report(&self, failure: InputFailure) {
-        let code = match failure {
-            InputFailure::Xrun => return,
-            InputFailure::DeviceChanged => 1,
-            InputFailure::Disconnected => 2,
-            InputFailure::Invalidated => 3,
-            InputFailure::PermissionDenied => 4,
-            _ => 5,
-        };
-        let _first = self
-            .0
-            .compare_exchange(0, code, Ordering::Release, Ordering::Relaxed);
-    }
-
-    pub(super) fn failure(&self) -> Option<InputFailure> {
-        match self.0.load(Ordering::Acquire) {
-            0 => None,
-            1 => Some(InputFailure::DeviceChanged),
-            2 => Some(InputFailure::Disconnected),
-            3 => Some(InputFailure::Invalidated),
-            4 => Some(InputFailure::PermissionDenied),
-            _ => Some(InputFailure::Stream),
-        }
     }
 }

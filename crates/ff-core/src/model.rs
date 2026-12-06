@@ -14,7 +14,7 @@ mod returns;
 mod sounds;
 mod timing;
 mod walk;
-pub use automation::{Lane, Point};
+pub use automation::{AutomationScale, AutomationTarget, Lane, Point};
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};

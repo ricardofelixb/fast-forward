@@ -1,7 +1,7 @@
 id: e11
 slug: audio-input
 title: Audio interface input
-scope: specs/epics/e11-audio-input/scope.yaml
+scope: specs/epics/archive/e11-audio-input/scope.yaml
 status: planned
 bcps: 26
 implementation_order:

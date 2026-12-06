@@ -1,6 +1,6 @@
 //! Track automation over song time.
 
-use ff_core::{Command, Document, Project};
+use ff_core::{AutomationScale, Command, Document, Project};
 use serde_json::{Value, json};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) -> Value {
@@ -103,7 +103,7 @@ fn refusals_make_no_edit_or_undo_step() {
             "set",
             &["t1", "volume", "0", "NaN"],
             "invalid_value",
-            "volume automation takes -60 to 6 dB",
+            "expected a finite decimal",
         ),
         (
             "set",
@@ -148,7 +148,7 @@ fn refusals_make_no_edit_or_undo_step() {
         assert_eq!(error.code(), code, "{error}");
         assert!(error.message().contains(message), "{error}");
         if code == "unknown_target" {
-            assert!(error.hint().contains("volume"));
+            assert!(error.hint().contains("ff automation targets t1"));
         }
         assert_eq!(doc.project(), &before);
         assert_eq!(doc.history_depths(), history);
@@ -259,7 +259,7 @@ fn a_lane_holds_its_ends_and_interpolates_in_db() {
         (32.0, -60.0),
         (40.0, -60.0),
     ] {
-        assert_eq!(lanes[0].value_at(beat), expected);
-        assert_eq!(lanes[1].value_at(beat), 2.0);
+        assert_eq!(lanes[0].value_at(beat, AutomationScale::Linear), expected);
+        assert_eq!(lanes[1].value_at(beat, AutomationScale::Linear), 2.0);
     }
 }

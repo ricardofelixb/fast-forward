@@ -4,3 +4,5 @@ key b
 key Right
 key Escape
 key question
+# The Keys title bar adds more selection colour than the lone track row.
+expect has selection 20000

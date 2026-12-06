@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
-    input::{Capture, InputBackend, InputStatus, cpal_input},
+    input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
     midi::{MidiStatus, Ports},
@@ -91,6 +91,7 @@ enum Message {
     Execute(Request, Option<u64>, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
+    AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
 }
 
 /// A cloneable connection to the document owner.
@@ -221,7 +222,7 @@ impl Session {
                     session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
                     let poll = if session.engine.recording() { 1 } else { 10 };
                     let message = receive.recv_timeout(Duration::from_millis(poll));
-                    if session.input.poll() {
+                    if session.input.poll(session.document.project()) {
                         session.publish(&published, &callbacks);
                     }
                     match message {
@@ -229,31 +230,13 @@ impl Session {
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
                         }
+                        Ok(Message::AttachInput(track, respond)) => {
+                            let reader = session.input.attach(track, session.document.project());
+                            let _sent = respond.send(reader);
+                        }
                         Ok(Message::Execute(request, generation, respond)) => {
-                            let revision = session.document.revision();
-                            let saved = session.saved_revision;
-                            let path = session.project_path.clone();
-                            let opening =
-                                matches!(&request, Request::Command(Command::Open { .. }));
-                            let transport = changes_live_status(&request);
-                            let input_change = changes_input_status(&request);
-                            let reply = session.execute_reply(request, generation);
-                            let edited = revision != reply.revision;
-                            let path_changed = path != session.project_path;
-                            session.sync_engine(
-                                opening && reply.result.is_ok(),
-                                edited,
-                                path_changed,
-                            );
-                            if edited
-                                || saved != session.saved_revision
-                                || path_changed
-                                || ((opening || transport) && reply.result.is_ok())
-                                || input_change
-                                || session.quit
-                            {
-                                session.publish(&published, &callbacks);
-                            }
+                            let reply =
+                                session.handle_request(request, generation, &published, &callbacks);
                             let _sent = respond.send(reply);
                             if session.quit {
                                 break;
@@ -279,6 +262,40 @@ impl Session {
                 callback(&status);
             }
         }
+    }
+
+    fn handle_request(
+        &mut self,
+        request: Request,
+        generation: Option<u64>,
+        published: &RwLock<Snapshot>,
+        callbacks: &[Callback],
+    ) -> Reply {
+        let revision = self.document.revision();
+        let saved = self.saved_revision;
+        let path = self.project_path.clone();
+        let opening = matches!(&request, Request::Command(Command::Open { .. }));
+        let transport = changes_live_status(&request);
+        let input_change = changes_input_status(&request);
+        let reply = self.execute_reply(request, generation);
+        let edited = revision != reply.revision;
+        let path_changed = path != self.project_path;
+        let opened = opening && reply.result.is_ok();
+        if opened || edited {
+            self.input.project_changed(self.document.project(), opened);
+        }
+        self.sync_engine(opened, edited, path_changed);
+        if edited
+            || saved != self.saved_revision
+            || path_changed
+            || opened
+            || (transport && reply.result.is_ok())
+            || input_change
+            || self.quit
+        {
+            self.publish(published, callbacks);
+        }
+        reply
     }
 
     fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
@@ -386,11 +403,11 @@ impl Session {
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
             Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
-                self.input.select(device_id)?;
+                self.input.select(device_id, self.document.project())?;
                 return Ok(json!(self.input_status()));
             }
             Request::Command(Command::InputOff) => {
-                self.input.off();
+                self.input.off(self.document.project());
                 return Ok(json!(self.input_status()));
             }
             request => request,
@@ -749,11 +766,7 @@ impl SessionHandle {
             return reply;
         }
         Reply {
-            result: Err(RequestError::new(
-                "session_closed",
-                "the session has ended.",
-                "Start a session with ff serve.",
-            )),
+            result: Err(session_closed()),
             revision: self.view().status.revision,
             soloed: None,
             limiter: None,
@@ -809,6 +822,19 @@ impl SessionHandle {
         }
     }
 
+    /// Subscribes to the explicitly assigned mono input of one project track.
+    /// This control call does not open an input device.
+    ///
+    /// # Errors
+    /// Fails if the track is missing, a reader is already attached, or the session stopped.
+    pub fn attach_input(&self, track: &str) -> Result<InputReader, RequestError> {
+        let (send, receive) = mpsc::sync_channel(1);
+        self.send
+            .send(Message::AttachInput(track.into(), send))
+            .map_err(|_disconnected| session_closed())?;
+        receive.recv().map_err(|_disconnected| session_closed())?
+    }
+
     /// Returns the current project's status.
     pub fn status(&self) -> Status {
         let (send, receive) = mpsc::sync_channel(1);
@@ -826,7 +852,8 @@ impl SessionHandle {
     }
 
     /// Registers a callback for project revisions, status changes, and when stopped meters wake.
-    /// The callback runs on the owner thread and must not execute commands, read `status`, or panic.
+    /// The callback runs on the owner thread and must not execute commands, read `status`,
+    /// attach input, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
     }
@@ -837,6 +864,14 @@ impl SessionHandle {
             .expect("snapshot writer holds no user code")
             .clone()
     }
+}
+
+fn session_closed() -> RequestError {
+    RequestError::new(
+        "session_closed",
+        "the session has ended.",
+        "Start a session with ff serve.",
+    )
 }
 
 #[cfg(test)]
