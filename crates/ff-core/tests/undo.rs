@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ff_core::{Command, Document, Kind, Project, Ticks, registry};
+use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, registry};
 
 fn edit(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("fixture command parses")
@@ -19,6 +19,18 @@ fn fixture() -> Document {
         doc.execute(command).expect("fixture edit succeeds");
     }
     doc
+}
+
+fn prepared_audio_import() -> Command {
+    // The engine prepares imports before they reach the document.
+    Command::AudioImport {
+        file: "audio/loop.wav".into(),
+        track: None,
+        start: None,
+        length: Some(Ticks::BAR),
+        seconds: Some(2.0),
+        source_stem: Some("loop".into()),
+    }
 }
 
 #[test]
@@ -68,17 +80,18 @@ fn every_edit_round_trips_through_history() {
             }
             _ => {}
         }
+        let audio_clip = if matches!(spec.name, "audio offset" | "audio gain") {
+            let Outcome::AudioImport { clip, .. } = doc.execute(prepared_audio_import()).unwrap()
+            else {
+                panic!("audio import must return the new clip ID");
+            };
+            Some(clip)
+        } else {
+            None
+        };
         let before = doc.project().clone();
         let command = if spec.name == "audio import" {
-            // The engine prepares imports before they reach the document.
-            Command::AudioImport {
-                file: "audio/loop.wav".into(),
-                track: None,
-                start: None,
-                length: Some(Ticks::BAR),
-                seconds: Some(2.0),
-                source_stem: Some("loop".into()),
-            }
+            prepared_audio_import()
         } else {
             let example = spec.example.strip_prefix("ff ").unwrap();
             let mut words: Vec<_> = example
@@ -88,6 +101,8 @@ fn every_edit_round_trips_through_history() {
                 .collect();
             if spec.name == "patch import" {
                 words[0] = patch_file.to_str().unwrap();
+            } else if let Some(clip) = &audio_clip {
+                words[0] = clip;
             }
             edit(spec.name, &words)
         };
