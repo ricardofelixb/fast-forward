@@ -590,7 +590,7 @@ impl App {
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
         self.cursor_keys(ctx, status.armed.as_deref());
-        match keys::pressed(ctx) {
+        match keys::pressed(ctx, self.focus != Focus::Mixer) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
                 self.command(if enabled(status) { off } else { on }, &[]);
@@ -702,7 +702,15 @@ impl App {
                 }
             }
             Focus::Roll => self.roll_keys(ctx, armed),
-            Focus::Tracks | Focus::Mixer | Focus::Patch => {}
+            Focus::Mixer => {
+                while let Some(key) = keys::mixer_pressed(ctx) {
+                    let project = self.handle.snapshot();
+                    if let Some(command) = self.mixer.key(&project, key) {
+                        self.execute(command.into());
+                    }
+                }
+            }
+            Focus::Tracks | Focus::Patch => {}
         }
     }
 
@@ -733,7 +741,7 @@ impl App {
                     self.quit(false);
                 }
             }
-        } else if self.help && matches!(keys::pressed(ctx), Some(Action::Help)) {
+        } else if self.help && matches!(keys::pressed(ctx, false), Some(Action::Help)) {
             self.help = false;
         }
     }

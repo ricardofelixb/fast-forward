@@ -86,7 +86,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     .unwrap();
     let mut app = None;
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 700.0))
+        .with_size(vec2(940.0, 760.0))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);
@@ -114,6 +114,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Duplicate clip after its span",
         "Set loop to clip span",
         "Tracks / bars; Shift pans, Ctrl zooms",
+        "Select volume, pan or send",
+        "Toggle master limiter",
+        "Add a reverb return",
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();

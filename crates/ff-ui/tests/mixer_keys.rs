@@ -83,7 +83,7 @@ fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
     press(&mut ui, Key::Minus);
     assert!((handle.snapshot().tracks()[1].sends()[0].level_db() + 13.0).abs() < f64::EPSILON);
     press(&mut ui, Key::Num0);
-    assert!(handle.snapshot().tracks()[1].sends().is_empty());
+    assert_eq!(handle.snapshot().tracks()[1].sends(), []);
 }
 
 #[test]

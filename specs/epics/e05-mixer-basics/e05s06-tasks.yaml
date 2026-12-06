@@ -28,7 +28,7 @@ tasks:
       under that heading.
     verify: cargo test -p ff-ui --test mixer_keys --test timeline_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README.md window keys; run the spec's verification script. The whole gate passes.

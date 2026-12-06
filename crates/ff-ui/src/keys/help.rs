@@ -3,7 +3,9 @@ use egui::{
     TextStyle, Ui, Window, vec2,
 };
 
-use super::{Action, HelpRow, KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS};
+use super::{
+    Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS,
+};
 
 const TIMELINE_POINTER: &[HelpRow] = &[
     ("Lane click", "Point at bar and arm track"),
@@ -81,7 +83,7 @@ impl Section {
 }
 
 pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
-    let [general, tracks, timeline, roll, patch, picker] = [
+    let [general, tracks, timeline, roll, mixer, patch, picker] = [
         Section::new(
             "General / transport",
             KEYS.iter()
@@ -104,6 +106,14 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         ),
         Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
         Section::new(
+            "Mixer",
+            MIXER_KEYS
+                .iter()
+                .map(|row| row.2)
+                .chain([("Esc", "Close mixer")]),
+            char_width,
+        ),
+        Section::new(
             "Patch panel",
             PATCH_KEYS
                 .iter()
@@ -118,7 +128,11 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         ),
     ];
     let left = general.width.max(tracks.width).max(picker.width);
-    let right = roll.width.max(timeline.width).max(patch.width);
+    let right = roll
+        .width
+        .max(timeline.width)
+        .max(patch.width)
+        .max(mixer.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
     let bounds = ctx.content_rect().shrink(12.0);
@@ -154,14 +168,14 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
                     draw_column(ui, left, [&general, &tracks, &picker], accent);
-                    draw_column(ui, right, [&roll, &timeline, &patch], accent);
+                    draw_column(ui, right, [&roll, &timeline, &mixer, &patch], accent);
                 });
             } else {
                 let width = ui.available_width();
                 draw_column(
                     ui,
                     width,
-                    [&general, &tracks, &timeline, &roll, &patch, &picker],
+                    [&general, &tracks, &timeline, &roll, &mixer, &patch, &picker],
                     accent,
                 );
             }
