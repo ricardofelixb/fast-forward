@@ -4,7 +4,7 @@ Both detectors passed the accuracy and rejection gates. Fast Forward uses YIN as
 
 ## Fixtures and scoring
 
-The [test harness](../../../crates/ff-dsp/tests/hum_pitch.rs) generates mono `f32` PCM. It tests MIDI 36 through 84 and detunes each semitone by −20 and +20 cents, omitting only detunings outside the range. This gives 145 pitches per rate and timbre. Frequency is `440 * 2^((midi - 69) / 12)`. At sample `n`, phase `p` is `2π * hz * n / rate + 0.37` radians.
+The [test harness](../../../../crates/ff-dsp/tests/hum_pitch.rs) generates mono `f32` PCM. It tests MIDI 36 through 84 and detunes each semitone by −20 and +20 cents, omitting only detunings outside the range. This gives 145 pitches per rate and timbre. Frequency is `440 * 2^((midi - 69) / 12)`. At sample `n`, phase `p` is `2π * hz * n / rate + 0.37` radians.
 
 - Sine: `0.5 * sin(p)`.
 - Stack: `0.5 * (0.3 * sin(p) + 0.6 * sin(2p) + 0.1 * sin(3p))`.
