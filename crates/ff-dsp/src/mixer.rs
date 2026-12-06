@@ -14,6 +14,7 @@ use crate::{
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
+    instrument::Instrument,
     master::volume_gain,
     meter::Peak,
     ramp::Ramp,
@@ -31,7 +32,7 @@ pub(crate) struct LiveSchedule {
     base: f32,
     lane: Option<Arc<Lane>>,
     lane_fade: Option<Fading<LaneSource>>,
-    fading: Option<Fading<Box<CompiledPatch>>>,
+    fading: Option<Fading<Instrument>>,
 }
 
 #[derive(Debug)]
@@ -220,7 +221,7 @@ enum Change {
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
-    Patch(usize, Box<CompiledPatch>),
+    Patch(usize, Instrument),
     Layout(Layout),
     Sends(usize, Box<[f32]>),
     ReturnGain(usize, Stereo),
@@ -327,7 +328,6 @@ impl Mixer {
         {
             track
                 .instrument
-                .plain_mut()
                 .trigger(NoteOn::keyboard(pitch, velocity, frame), frame);
         }
     }
@@ -336,7 +336,7 @@ impl Mixer {
     pub fn release_keyboard(&mut self, track: &str, pitch: Option<u8>) {
         let frame = self.frame;
         if let Some(track) = self.live_track(|id| id == track) {
-            track.instrument.plain_mut().release_keyboard(pitch, frame);
+            track.instrument.release_keyboard(pitch, frame);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
                 fade.source.release_keyboard(pitch, frame);
             }
@@ -356,7 +356,7 @@ impl Mixer {
         let frame = self.frame;
         if let Some(track) = self.live_track(track_matches) {
             let end = frame_index(frame_at(end_beat)).max(frame.saturating_add(1));
-            track.instrument.plain_mut().trigger(
+            track.instrument.trigger(
                 NoteOn::preview(pitch, velocity, serial, frame, end, end_beat),
                 frame,
             );
@@ -373,7 +373,7 @@ impl Mixer {
         let frame = self.frame;
         if let Change::Notes(index, notes) = &change.0
             && let Some(track) = self.tracks.get_mut(*index).and_then(Option::as_mut)
-            && let Some(live) = &mut track.live
+            && track.live.is_some()
         {
             let sounding = |serial| {
                 notes.latest_sounding_note_number(id(serial)?, |start| {
@@ -381,10 +381,9 @@ impl Mixer {
                 })
             };
             let end = |beat| frame_index(frame_at(beat));
-            track.instrument.plain_mut().adopt(frame, sounding, end);
-            if let Some(fade) = &mut live.fading {
-                fade.source.adopt(frame, sounding, end);
-            }
+            track
+                .instrument
+                .each_graph(|graph| graph.adopt(frame, sounding, end));
         }
     }
 
@@ -401,15 +400,15 @@ impl Mixer {
             .map(Box::as_mut)
     }
 
-    /// Releases scheduled notes before a stop or playhead jump.
+    /// Releases live notes, including any fading instrument, before a transport jump.
     pub fn release_live(&mut self) {
-        for track in self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .filter(|track| track.live.is_some())
-        {
-            track.instrument.plain_mut().release(self.frame);
+        for track in self.tracks.iter_mut().flatten() {
+            if let Some(live) = &mut track.live {
+                track.instrument.release_live(self.frame);
+                if let Some(fade) = &mut live.fading {
+                    fade.source.release_live(self.frame);
+                }
+            }
         }
     }
 
@@ -478,10 +477,9 @@ impl Mixer {
             .flatten()
             .filter(|track| track.live.is_some())
         {
-            track
-                .instrument
-                .plain_mut()
-                .retime(self.frame, |beat| frame_index(frame_at(beat)));
+            track.instrument.each_graph(|graph| {
+                graph.retime(self.frame, |beat| frame_index(frame_at(beat)));
+            });
         }
     }
 
@@ -611,18 +609,16 @@ impl Mixer {
                     });
             }
             Change::Block(_, block, values) => {
-                track
-                    .instrument
-                    .plain_mut()
-                    .configure(block, values, self.fade_frames);
+                if let Instrument::Plain(graph) = &mut track.instrument {
+                    graph.configure(block, values, self.fade_frames);
+                }
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
                 live.position(self.frame, &frame_at);
-                track
-                    .instrument
-                    .plain_mut()
-                    .notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
+                track.instrument.each_graph(|graph| {
+                    graph.notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
+                });
                 return Some(Retired {
                     _data: Change::Notes(index, old),
                 });
@@ -639,7 +635,7 @@ impl Mixer {
                     });
                 }
                 live.fading = Some(Fading {
-                    source: mem::replace(track.instrument.plain_mut(), patch),
+                    source: mem::replace(&mut track.instrument, patch),
                     start: self.frame,
                     end: self.frame + self.fade_frames,
                 });
@@ -661,7 +657,7 @@ impl Mixer {
             })
     }
 
-    /// Takes one faded patch, if present, for destruction on the session thread.
+    /// Takes one faded instrument, if present, for destruction on the session thread.
     pub fn retired_patch(&mut self) -> Option<Retired> {
         for (index, track) in self.tracks.iter_mut().enumerate() {
             let Some(live) = track.as_mut().and_then(|track| track.live.as_mut()) else {
@@ -807,7 +803,6 @@ impl TrackMixer {
             live.next = live.track.after(live.next);
             // A tempo edit can round a previously due onset to an earlier frame.
             self.instrument
-                .plain_mut()
                 .trigger(note_on(note, frame, &frame_at), frame);
         }
     }
@@ -962,7 +957,10 @@ fn instrument_changes(
             if old_sound
                 .zip(sound)
                 .is_some_and(|(a, b)| unchanged_kit((before, a), (after, b), pools)) => {}
-        _ => send(Change::Patch(index, Box::new(graph::build(b, rate, pool)))),
+        _ => send(Change::Patch(
+            index,
+            Instrument::compile(after, track.patch(), rate, pool),
+        )),
     }
 }
 
@@ -989,7 +987,7 @@ fn unchanged_kit(
                     .blocks()
                     .iter()
                     .filter_map(Block::sample)
-                    .all(|file| pool.get(file).is_some() && !pool.reference_changed(old_pool, file))
+                    .all(|file| !pool.reference_changed(old_pool, file))
         })
 }
 

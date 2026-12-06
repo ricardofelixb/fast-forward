@@ -9,7 +9,7 @@ tasks:
   description: Route scheduling, keyboard and preview adoption through prepared maps. Exercise overlap, equal play pitches, recording, seek and wraps in headless engine tests.
   verify: cargo nextest run --locked -p ff-engine -E 'binary(live_notes) | binary(midi_input) | binary(midi_record) | binary(clip_loops)'
   risk: P0
-  status: failing
+  status: passing
 - id: 2
   description: Diff pad dependencies, transfer prepared replacements and reclaim off-thread. Extend live_edits and realtime tests with held keys, maximum load and rapid replacements.
   verify: cargo nextest run --locked -p ff-engine -E 'binary(live_edits) | binary(realtime)'

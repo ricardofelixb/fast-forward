@@ -271,12 +271,7 @@ impl TrackMixer {
         if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
-            let instrument = if live {
-                // Live graph edits still address one plain patch until kit live routing.
-                Instrument::plain(project.patch(track.patch()).ok(), rate, pool)
-            } else {
-                Instrument::compile(project, track.patch(), rate, pool)
-            };
+            let instrument = Instrument::compile(project, track.patch(), rate, pool);
             Self::notes(
                 track,
                 instrument,

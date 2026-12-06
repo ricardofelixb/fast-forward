@@ -256,7 +256,11 @@ fn kit_records_receive_pitch_even_when_the_key_is_unmapped() {
     take.midi.handle(&[0x80, 67, 0]);
     assert!(take.input.record());
     take.frames(256);
-    let pitches: Vec<_> = take.notes().iter().map(|note| note.pitch().midi()).collect();
+    let pitches: Vec<_> = take
+        .notes()
+        .iter()
+        .map(|note| note.pitch().midi())
+        .collect();
     assert_eq!(pitches, [61, 67]);
 }
 

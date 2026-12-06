@@ -52,11 +52,32 @@ impl Instrument {
         Self::Plain(Box::new(graph::build(patch, rate, pool)))
     }
 
-    pub(crate) fn plain_mut(&mut self) -> &mut Box<CompiledPatch> {
+    pub(crate) fn each_graph(&mut self, mut apply: impl FnMut(&mut CompiledPatch)) {
         match self {
-            Self::Plain(graph) => graph,
-            Self::Kit(_) => unreachable!("live playback currently prepares only plain graphs"),
+            Self::Plain(graph) => apply(graph),
+            Self::Kit(kit) => {
+                for pad in &mut kit.pads {
+                    apply(&mut pad.graph);
+                }
+            }
         }
+    }
+
+    pub(crate) fn trigger(&mut self, note: NoteOn, frame: usize) {
+        if let Some((graph, note)) = self.route(note) {
+            self.graph_mut(graph).trigger(note, frame);
+        }
+    }
+
+    pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize) {
+        self.each_graph(|graph| graph.release_keyboard(pitch, frame));
+    }
+
+    pub(crate) fn release_live(&mut self, frame: usize) {
+        self.each_graph(|graph| {
+            graph.release(frame);
+            graph.release_keyboard(None, frame);
+        });
     }
 
     pub(crate) fn graph_count(&self) -> usize {
@@ -70,7 +91,7 @@ impl Instrument {
         match self {
             Self::Plain(_) => Some((0, note)),
             Self::Kit(kit) => {
-                let pad = usize::from(kit.receive[usize::from(note.receive_pitch())]?);
+                let pad = usize::from((*kit.receive.get(usize::from(note.receive_pitch()))?)?);
                 Some((pad, note.with_play_pitch(kit.pads[pad].pitch)))
             }
         }
@@ -84,9 +105,13 @@ impl Instrument {
     }
 
     pub(crate) fn start(&mut self, graph: usize, slot: usize, note: NoteOn) {
+        self.graph_mut(graph).start(slot, note);
+    }
+
+    fn graph_mut(&mut self, graph: usize) -> &mut CompiledPatch {
         match self {
-            Self::Plain(patch) => patch.start(slot, note),
-            Self::Kit(kit) => kit.pads[graph].graph.start(slot, note),
+            Self::Plain(patch) => patch,
+            Self::Kit(kit) => &mut kit.pads[graph].graph,
         }
     }
 
