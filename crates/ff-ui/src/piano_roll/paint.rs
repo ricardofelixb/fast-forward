@@ -32,8 +32,8 @@ pub(super) fn draw(
         pos2(grid.left(), outer.top()),
         pos2(grid.right(), grid.top()),
     );
-    let rows = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.max);
-    draw_rows(ui, rows, view, &font, palette);
+    let gutter = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.left_bottom());
+    draw_rows(ui, grid, gutter, view, &font, palette);
     let painter = ui.painter().with_clip_rect(grid);
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
@@ -118,19 +118,22 @@ pub(super) fn draw(
     }
 }
 
-fn draw_rows(ui: &Ui, rows: Rect, view: View, font: &FontId, palette: &Palette) {
-    let painter = ui.painter().with_clip_rect(rows);
+fn draw_rows(ui: &Ui, grid: Rect, gutter: Rect, view: View, font: &FontId, palette: &Palette) {
+    let painter = ui.painter().with_clip_rect(grid);
+    let keys = ui.painter().with_clip_rect(gutter);
+    let cell = ui.fonts_mut(|fonts| fonts.glyph_width(font, 'M'));
+    let rows = grid.union(gutter);
     let hover = ui
         .input(|input| input.pointer.hover_pos())
         .filter(|pos| rows.contains(*pos));
     for pitch in (0..=view.top_pitch).rev() {
-        let top = rows.top() + view.y_of(pitch);
-        if top >= rows.bottom() {
+        let top = grid.top() + view.y_of(pitch);
+        if top >= grid.bottom() {
             break;
         }
         let row = Rect::from_min_max(
-            pos2(rows.left(), top),
-            pos2(rows.right(), top + view.row_height),
+            pos2(grid.left(), top),
+            pos2(grid.right(), top + view.row_height),
         );
         let step = pitch % 12;
         let black = matches!(step, 1 | 3 | 6 | 8 | 10);
@@ -144,9 +147,20 @@ fn draw_rows(ui: &Ui, rows: Rect, view: View, font: &FontId, palette: &Palette) 
             },
         );
         painter.hline(row.x_range(), top, (1.0, palette.lighter_background));
+
+        let key = row.with_min_x(gutter.left()).with_max_x(gutter.right());
+        keys.rect_filled(key, 0, palette.lighter_background);
+        if black {
+            keys.rect_filled(
+                key.with_max_x(key.right() - cell),
+                0,
+                palette.dark_background,
+            );
+        }
+        keys.hline(gutter.x_range(), top, (1.0, palette.muted));
         if step == 0 || hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom()) {
-            painter.text(
-                pos2(rows.left() + 4.0, row.center().y),
+            keys.text(
+                pos2(key.left() + 4.0, row.center().y),
                 Align2::LEFT_CENTER,
                 pitch_name(pitch),
                 font.clone(),
