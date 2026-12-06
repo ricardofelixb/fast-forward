@@ -1,0 +1,4 @@
+# The expanded factory list scrolls to its highlighted last row.
+ff track add Lead --patch factory:echo-ribbon
+key b
+key End
