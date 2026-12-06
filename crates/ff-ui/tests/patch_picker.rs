@@ -411,11 +411,8 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     press(&mut ui, Key::B);
     let description = ui.get_by_label("Choose instrument").rect();
     let tracks = ui.get_by_label("Tracks").rect();
-    let shortcut = ui
-        .query_all(By::new().label("B"))
-        .map(|key| key.rect())
-        .find(|rect| (rect.top() - description.top()).abs() < 1.0)
-        .unwrap();
+    let shortcut = ui.get_by_label("B").rect();
+    assert!((shortcut.top() - description.top()).abs() < 1.0);
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
     let category_help = ui.get_by_label("Browse categories or click one").rect();
@@ -426,9 +423,9 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     ui.get_by_label("Assign highlighted instrument");
     ui.get_by_label("Hear the highlighted patch");
     ui.get_by_label("Focus search");
-    ui.get_by_label("Down / Enter (search)");
-    ui.get_by_label("Return to results");
-    ui.get_by_label("Clear search or close picker");
+    ui.get_by_label("Down / Enter");
+    ui.get_by_label("Return from search to results");
+    ui.get_by_label("Close; Esc clears search first");
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 

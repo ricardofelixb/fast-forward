@@ -114,13 +114,9 @@ const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
         &[Key::Home],
         PickerAction::First,
-        Some(("Home", "First instrument")),
+        Some(("Home / End", "First / last instrument")),
     ),
-    PickerBinding(
-        &[Key::End],
-        PickerAction::Last,
-        Some(("End", "Last instrument")),
-    ),
+    PickerBinding(&[Key::End], PickerAction::Last, None),
     PickerBinding(
         &[Key::Enter],
         PickerAction::Choose,
@@ -139,13 +135,9 @@ const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
         &[Key::Escape],
         PickerAction::ClearOrClose,
-        Some(("Esc", "Clear search or close picker")),
+        Some(("Esc / B", "Close; Esc clears search first")),
     ),
-    PickerBinding(
-        &[Key::B],
-        PickerAction::Close,
-        Some(("B", "Close picker from results")),
-    ),
+    PickerBinding(&[Key::B], PickerAction::Close, None),
 ];
 
 const CTRL_SHIFT: Modifiers = Modifiers {
