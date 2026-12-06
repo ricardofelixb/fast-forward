@@ -138,13 +138,14 @@ fn automation_mode_keeps_pointer_gestures_read_only() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
-    for key in [Key::Tab, Key::E] {
-        ui.key_press(key);
-        ui.step();
-    }
+    ui.key_press(Key::Tab);
+    ui.step();
     let bar = bar_cursor(&ui);
     let inside = pos2(bar.center().x, lane_y(&ui, "t1"));
     let empty = inside + vec2(bar.width(), 0.0);
+    ui.key_press(Key::E);
+    ui.step();
+    ui.get_by_label("bar 1");
     let before = handle.status().undo_depth;
     begin_drag(&mut ui, inside, empty);
     release(&mut ui, empty);

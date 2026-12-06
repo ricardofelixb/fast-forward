@@ -68,7 +68,7 @@ fn line(ui: &Window, color: Color32, row: Rect) -> Option<&[Pos2]> {
         .iter()
         .find_map(|clipped| match &clipped.shape {
             Shape::Path(path)
-                if path.stroke == egui::epaint::PathStroke::new(1.0, color)
+                if path.stroke == egui::epaint::PathStroke::new(2.0, color)
                     && row.y_range().contains(path.points[0].y) =>
             {
                 Some(path.points.as_slice())

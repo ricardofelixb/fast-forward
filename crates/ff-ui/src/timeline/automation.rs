@@ -1,10 +1,17 @@
-//! Geometry and paint for a track envelope in song time.
+//! Editing and paint for a track envelope in song time.
 
-use egui::{FontId, Painter, Pos2, Rect, Shape, pos2, vec2};
-use ff_core::{AutomationScale, AutomationTarget, Lane as AutomationLane};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, StrokeKind, pos2, vec2};
+use ff_core::{
+    AutomationScale, AutomationTarget, Command, Lane as AutomationLane, Point, Project, Ticks,
+    Track, ValueError,
+};
 
-use super::view::View;
-use crate::Palette;
+use super::{
+    Timeline,
+    input::{AfterCommand, TimelineAction},
+    view::View,
+};
+use crate::{Palette, keys::AutomationEdit};
 
 struct ValueAxis {
     scale: AutomationScale,
@@ -66,7 +73,7 @@ fn scaled(scale: AutomationScale, value: f64) -> f64 {
 
 struct Envelope {
     ends: [Pos2; 2],
-    points: Vec<Pos2>,
+    points: Vec<(Ticks, Pos2)>,
 }
 
 impl Envelope {
@@ -89,48 +96,229 @@ impl Envelope {
             points: points[first..end]
                 .iter()
                 .map(|point| {
-                    pos2(
-                        row.left() + view.x_of(point.beat().beats()),
-                        axis.y(point.value()),
+                    let beat = point.beat();
+                    (
+                        beat,
+                        pos2(row.left() + view.x_of(beat.beats()), axis.y(point.value())),
                     )
                 })
                 .collect(),
         }
     }
 
-    fn draw(self, painter: &Painter, color: egui::Color32) {
+    fn draw(self, painter: &Painter, color: Color32, cursor: Option<Ticks>, foreground: Color32) {
         let [left, right] = self.ends;
         let line = std::iter::once(left)
             .chain(
                 self.points
                     .iter()
-                    .copied()
+                    .map(|&(_, point)| point)
                     .filter(|point| point.x > left.x && point.x < right.x),
             )
             .chain(std::iter::once(right))
             .collect();
-        painter.add(Shape::line(line, (1.0, color)));
-        for point in self.points {
-            painter.rect_filled(Rect::from_center_size(point, vec2(5.0, 5.0)), 0, color);
+        // Keep a solid core even when the envelope falls between pixel rows.
+        painter.add(Shape::line(line, (2.0, color)));
+        for (beat, point) in self.points {
+            let rect = Rect::from_center_size(point, vec2(5.0, 5.0));
+            painter.rect_filled(rect, 0, color);
+            if cursor == Some(beat) {
+                painter.rect_stroke(rect, 0, (1.0, foreground), StrokeKind::Outside);
+            }
         }
     }
 }
 
 pub(super) struct ShownEnvelope<'a> {
-    pub(super) name: &'a str,
-    pub(super) target: Option<AutomationTarget>,
-    pub(super) lane: Option<&'a AutomationLane>,
+    name: &'a str,
+    target: Option<AutomationTarget>,
+    lane: Option<&'a AutomationLane>,
+}
+
+impl Timeline {
+    pub(super) fn envelope<'a>(&'a self, project: &Project, track: &'a Track) -> ShownEnvelope<'a> {
+        let name = self.shown_target(track);
+        ShownEnvelope {
+            name,
+            target: project.resolve_automation_target(track, name),
+            lane: track.automation().iter().find(|lane| lane.target() == name),
+        }
+    }
+
+    pub(super) fn jump_point(&mut self, project: &Project, track: &Track, direction: i8) {
+        if let Some(beat) = self.automation_cursor
+            && let Some(next) = self.envelope(project, track).neighbor(beat, direction < 0)
+        {
+            self.follow_automation_cursor(next);
+        }
+    }
+
+    pub(super) fn automation_edit(
+        &self,
+        project: &Project,
+        track: &Track,
+        edit: AutomationEdit,
+    ) -> Result<TimelineAction, ValueError> {
+        let beat = self
+            .automation_cursor
+            .expect("automation edit bindings require an automation cursor");
+        self.envelope(project, track).edit(track.id(), beat, edit)
+    }
 }
 
 impl ShownEnvelope<'_> {
-    pub(super) fn draw(&self, painter: &Painter, row: Rect, view: View, palette: &Palette) {
+    fn neighbor(&self, beat: Ticks, before: bool) -> Option<Ticks> {
+        let points = self.lane?.points();
+        let index = if before {
+            points
+                .partition_point(|point| point.beat() < beat)
+                .checked_sub(1)?
+        } else {
+            points.partition_point(|point| point.beat() <= beat)
+        };
+        Some(points.get(index)?.beat())
+    }
+
+    fn value_at(&self, beat: f64, target: AutomationTarget) -> f64 {
+        self.lane
+            .map_or(target.base, |lane| lane.value_at(beat, target.scale))
+    }
+
+    fn moved_beat(&self, beat: Ticks, step: f64) -> Result<Ticks, ValueError> {
+        let start = beat.beats();
+        let neighbor = self.neighbor(beat, step < 0.0);
+        let end = if step < 0.0 {
+            let low = neighbor.map_or(0.0, |prev| prev.beats() + Ticks::ONE.beats());
+            (start + step).max(low)
+        } else {
+            let high = neighbor.map_or(f64::INFINITY, |next| next.beats() - Ticks::ONE.beats());
+            (start + step).min(high)
+        };
+        Ticks::try_from(end)
+    }
+
+    fn edit(
+        &self,
+        track: &str,
+        beat: Ticks,
+        edit: AutomationEdit,
+    ) -> Result<TimelineAction, ValueError> {
+        use AutomationEdit as E;
+        let refused = |message: &str| Ok(TimelineAction::Refused(message.into()));
+        let Some(control) = self.target else {
+            return Ok(TimelineAction::Refused(format!(
+                "{} is unresolved.",
+                self.name
+            )));
+        };
+        let point = self.lane.is_some_and(|lane| {
+            lane.points()
+                .binary_search_by_key(&beat, Point::beat)
+                .is_ok()
+        });
+        let track = track.to_owned();
+        let target = self.name.to_owned();
+        let command = match edit {
+            E::Add if !point => Command::AutomationSet {
+                track,
+                target,
+                beat,
+                value: self.value_at(beat.beats(), control),
+            },
+            E::Add => return refused("There is already a breakpoint here."),
+            E::StepValue(step) => {
+                let current = self.value_at(beat.beats(), control);
+                if (step < 0.0 && current <= control.min) || (step > 0.0 && current >= control.max)
+                {
+                    return refused("The breakpoint is at the value limit.");
+                }
+                let value = match control.scale {
+                    AutomationScale::Linear => current + step,
+                    AutomationScale::Exponential => current * 2.0_f64.powf(step / 12.0),
+                }
+                .clamp(control.min, control.max);
+                if point {
+                    Command::AutomationMove {
+                        track,
+                        target,
+                        beat,
+                        to: None,
+                        value: Some(value),
+                    }
+                } else {
+                    Command::AutomationSet {
+                        track,
+                        target,
+                        beat,
+                        value,
+                    }
+                }
+            }
+            E::MovePoint(step) if point => {
+                let to = self.moved_beat(beat, step)?;
+                if to == beat {
+                    return refused("The breakpoint cannot move farther.");
+                }
+                let command = Command::AutomationMove {
+                    track,
+                    target,
+                    beat,
+                    to: Some(to),
+                    value: None,
+                };
+                return Ok(TimelineAction::Run(
+                    command.into(),
+                    AfterCommand::FollowBreakpoint(to),
+                ));
+            }
+            E::Remove if point => Command::AutomationRemove {
+                track,
+                target,
+                beat,
+            },
+            E::MovePoint(_) | E::Remove => return refused("There is no breakpoint here."),
+            E::Clear if self.lane.is_some() => Command::AutomationClear {
+                track,
+                target,
+                from: None,
+                to: None,
+            },
+            E::Toggle if self.lane.is_some() => Command::AutomationEnable {
+                track,
+                target,
+                on: None,
+            },
+            E::Clear | E::Toggle => return refused("There is no automation lane here."),
+            E::ExactValue => {
+                return Ok(TimelineAction::Prompt(
+                    format!("automation set {track} {target} {}", beat.beats()),
+                    None,
+                ));
+            }
+        };
+        Ok(TimelineAction::run(command))
+    }
+
+    pub(super) fn draw(
+        &self,
+        painter: &Painter,
+        row: Rect,
+        view: View,
+        cursor: Option<Ticks>,
+        palette: &Palette,
+    ) {
         if let Some(target) = self.target {
             let color = if self.lane.is_some_and(AutomationLane::enabled) {
                 palette.red
             } else {
                 palette.muted
             };
-            Envelope::visible(row, view, target, self.lane).draw(painter, color);
+            Envelope::visible(row, view, target, self.lane).draw(
+                painter,
+                color,
+                cursor,
+                palette.foreground,
+            );
         }
     }
 
@@ -144,9 +332,7 @@ impl ShownEnvelope<'_> {
     ) {
         let name = self.name;
         let label = if let Some(target) = self.target {
-            let value = self
-                .lane
-                .map_or(target.base, |lane| lane.value_at(beat, target.scale));
+            let value = self.value_at(beat, target);
             let suffix = if self.lane.is_some_and(|lane| !lane.enabled()) {
                 " off"
             } else {

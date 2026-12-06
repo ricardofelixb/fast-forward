@@ -31,7 +31,7 @@ pub(crate) struct Timeline {
     lane_count: usize,
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
-    automation_mode: bool,
+    automation_cursor: Option<Ticks>,
     shown_targets: BTreeMap<String, String>,
 }
 
@@ -57,15 +57,26 @@ impl Default for Timeline {
             lane_count: MIN_LANES,
             drag: None,
             preview: None,
-            automation_mode: false,
+            automation_cursor: None,
             shown_targets: BTreeMap::new(),
         }
     }
 }
 
 impl Timeline {
+    pub(crate) fn in_automation_mode(&self) -> bool {
+        self.automation_cursor.is_some()
+    }
+
     pub(crate) fn leave_automation_mode(&mut self) {
-        self.automation_mode = false;
+        if let Some(cursor) = self.automation_cursor.take() {
+            self.follow_bar(View::bar_of(cursor.beats()), None);
+        }
+    }
+
+    pub(crate) fn follow_automation_cursor(&mut self, beat: Ticks) {
+        self.automation_cursor = Some(beat);
+        self.view.show_beat(beat.beats(), self.width);
     }
 
     fn shown_target(&self, track: &Track) -> &str {
@@ -103,7 +114,8 @@ impl Timeline {
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {
-        View::beat_of_bar(self.bar)
+        self.automation_cursor
+            .map_or_else(|| View::beat_of_bar(self.bar), Ticks::beats)
     }
 
     pub(crate) fn chosen_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
@@ -117,6 +129,9 @@ impl Timeline {
     }
 
     pub(crate) fn header(&self, chosen: Option<&Clip>) -> String {
+        if let Some(beat) = self.automation_cursor {
+            return format!("bar {}", View::bar_of(beat.beats()));
+        }
         let bar = self.bar;
         match chosen {
             Some(clip) => format!("bar {bar}  {}", clip_label(clip)),

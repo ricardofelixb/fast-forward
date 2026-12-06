@@ -882,7 +882,9 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(key) = keys::timeline_pressed(ctx) {
+                while let Some(key) =
+                    keys::timeline_pressed(ctx, self.timeline.in_automation_mode())
+                {
                     let shortcut = match key {
                         keys::TimelineKey::Edit(shortcut) => shortcut,
                         keys::TimelineKey::Run(name, args) => {
@@ -1117,6 +1119,9 @@ impl App {
                         AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
+                        }
+                        AfterCommand::FollowBreakpoint(beat) => {
+                            self.timeline.follow_automation_cursor(beat);
                         }
                         AfterCommand::SelectTrack(track) => {
                             self.select_track(&track);

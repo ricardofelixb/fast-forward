@@ -4,8 +4,8 @@ use egui::{
 };
 
 use super::{
-    Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS,
-    TRACK_KEYS,
+    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS,
+    PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS, TRACK_KEYS,
 };
 
 const TIMELINE_POINTER: &[HelpRow] = &[
@@ -88,8 +88,8 @@ impl Section {
     }
 }
 
-pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
-    let [general, tracks, timeline, roll, mixer, patch, picker] = [
+fn sections(char_width: f32) -> [Section; 8] {
+    [
         Section::new(
             "General / transport",
             KEYS.iter()
@@ -109,6 +109,19 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 .iter()
                 .map(|row| row.2)
                 .chain(TIMELINE_POINTER.iter().copied()),
+            char_width,
+        ),
+        Section::new(
+            "Automation",
+            AUTOMATION_MODE_KEYS
+                .iter()
+                .chain(AUTOMATION_KEYS)
+                .map(|row| row.2)
+                .chain([
+                    ("J / K", "Next / previous track"),
+                    ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo edit"),
+                    ("Esc", "Leave automation mode"),
+                ]),
             char_width,
         ),
         Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
@@ -136,9 +149,26 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 .chain([("Down / Enter", "Return from search to results")]),
             char_width,
         ),
-    ];
+    ]
+}
+
+pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
+    let [
+        general,
+        tracks,
+        timeline,
+        automation,
+        roll,
+        mixer,
+        patch,
+        picker,
+    ] = sections(char_width);
     let left = general.width.max(tracks.width).max(picker.width);
-    let right = roll.width.max(timeline.width).max(mixer.width);
+    let right = roll
+        .width
+        .max(timeline.width)
+        .max(automation.width)
+        .max(mixer.width);
     let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
     let margin = frame.total_margin().sum().x;
     let bounds = ctx.content_rect().shrink(12.0);
@@ -174,14 +204,23 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
                     draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
-                    draw_column(ui, right, [&roll, &timeline, &mixer], accent);
+                    draw_column(ui, right, [&roll, &timeline, &automation, &mixer], accent);
                 });
             } else {
                 let width = ui.available_width();
                 draw_column(
                     ui,
                     width,
-                    [&general, &tracks, &timeline, &roll, &mixer, &patch, &picker],
+                    [
+                        &general,
+                        &tracks,
+                        &timeline,
+                        &automation,
+                        &roll,
+                        &mixer,
+                        &patch,
+                        &picker,
+                    ],
                     accent,
                 );
             }

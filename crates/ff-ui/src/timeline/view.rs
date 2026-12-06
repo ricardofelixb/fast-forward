@@ -131,6 +131,14 @@ impl View {
             .clamp((end - visible).clamp(0.0, start), start);
     }
 
+    pub(super) fn show_beat(&mut self, beat: f64, width: f32) {
+        // Leave room for the point square beside the cursor, except at song start.
+        let inset = f64::from(4.0_f32.min(width / 2.0));
+        let left = (beat - (f64::from(width) - inset) / self.points_per_beat()).max(0.0);
+        let right = (beat - inset / self.points_per_beat()).max(0.0);
+        self.first_beat = self.first_beat.clamp(left, right);
+    }
+
     /// Hit test the ruler and visible tracks in pane coordinates.
     #[expect(
         clippy::cast_possible_truncation,
