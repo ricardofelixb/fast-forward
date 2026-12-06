@@ -110,11 +110,15 @@ const ROLES: [(u8, &str); 8] = [
     (50, "High Tom"),
 ];
 
-const FAMILIES: [(&str, [u8; 8]); 4] = [
+const FAMILIES: [(&str, [u8; 8]); 8] = [
     ("studio", [31, 82, 50, 60, 79, 43, 82, 50]),
     ("boom", [29, 82, 46, 60, 73, 43, 82, 50]),
     ("chip", [36, 82, 57, 60, 93, 43, 82, 50]),
     ("velvet", [32, 82, 48, 60, 78, 43, 82, 50]),
+    ("punch", [33, 82, 53, 60, 87, 43, 82, 50]),
+    ("dust", [30, 82, 45, 60, 74, 43, 82, 50]),
+    ("metal", [32, 82, 66, 60, 86, 43, 82, 50]),
+    ("glass", [38, 82, 72, 60, 91, 43, 82, 50]),
 ];
 
 #[test]
@@ -174,30 +178,56 @@ fn assert_held_bounds(audio: &[f32], pad: &str) {
 }
 
 #[test]
-fn every_registered_hit_graph_is_reachable_from_a_factory_rack() {
+fn factory_rack_catalog_contains_exactly_the_eight_kits_and_their_used_hits() {
     let project = Project::new("Reachability");
+    let mut names = BTreeSet::new();
     let mut used = BTreeSet::new();
+    let mut pads = 0;
     for entry in project.catalog() {
         if entry.id.origin == CatalogOrigin::Factory
             && let CatalogPayload::Kit(kit) = entry.payload
         {
+            assert!(names.insert(entry.id.reference().into_owned()));
+            pads += kit.pads().len();
             for pad in kit.pads() {
                 used.insert(project.resolve_pad(entry.id.origin, pad).unwrap().1.name);
             }
         }
     }
-    used.retain(|name| name.starts_with("hit-"));
-    let registered: Vec<_> = factory_patches()
+    assert_eq!(
+        names,
+        FAMILIES
+            .map(|(name, _)| format!("factory:rack-{name}"))
+            .into()
+    );
+    assert_eq!(pads, 64);
+    let registered: BTreeSet<_> = factory_patches()
         .iter()
         .map(ff_core::Patch::name)
         .filter(|name| name.starts_with("hit-"))
         .collect();
-    assert_eq!(
-        registered.len(),
-        used.len(),
-        "duplicate or unused support graph"
-    );
-    assert_eq!(registered.into_iter().collect::<BTreeSet<_>>(), used);
+    assert_eq!(registered, used);
+    assert!(used.len() <= 28);
+}
+
+#[test]
+fn factory_hits_do_not_duplicate_graphs_under_other_names() {
+    for graph in factory_patches()
+        .iter()
+        .filter(|graph| graph.name().starts_with("hit-"))
+    {
+        for other in factory_patches()
+            .iter()
+            .filter(|other| other.name() != graph.name())
+        {
+            assert!(
+                graph.blocks() != other.blocks() || graph.cables() != other.cables(),
+                "{} duplicates {}. Reference the same graph instead.",
+                graph.name(),
+                other.name()
+            );
+        }
+    }
 }
 
 #[test]
@@ -315,11 +345,16 @@ fn factory_previews_leave_headroom_and_signature_hits_contrast() {
             );
         }
     }
-    let [_, _, (_, chip), (_, velvet)] = families.as_slice() else {
-        panic!("four families")
+    let hat = |name| {
+        families
+            .iter()
+            .find(|(family, _)| *family == name)
+            .expect("tested kit")
+            .1[2]
+            .attack_ms
     };
     assert!(
-        velvet[2].attack_ms > chip[2].attack_ms,
+        hat("velvet") > hat("chip"),
         "Velvet hat should bloom later than Chip"
     );
 }
