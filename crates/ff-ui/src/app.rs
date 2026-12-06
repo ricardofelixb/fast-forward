@@ -101,6 +101,7 @@ pub struct App {
     patch_picker: Option<PatchPicker>,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
+    motion_enabled: bool,
 }
 
 impl App {
@@ -134,6 +135,7 @@ impl App {
             patch_picker: None,
             confirm_quit: false,
             appearance: None,
+            motion_enabled: false,
         };
         app.style(ctx);
         app
@@ -170,6 +172,7 @@ impl App {
                 }
                 Err(_) => paths.read(),
             };
+            self.motion_enabled = paths.motion_enabled();
             self.size = size;
             self.set_palette(ctx, palette);
         }
@@ -207,6 +210,7 @@ impl App {
                         restyle = true;
                     }
                     AppearanceChange::Fonts(fonts) => ctx.set_fonts(fonts),
+                    AppearanceChange::Motion(enabled) => self.motion_enabled = enabled,
                 }
             }
         }
