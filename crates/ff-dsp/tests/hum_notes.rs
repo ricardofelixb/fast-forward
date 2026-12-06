@@ -61,6 +61,27 @@ fn hum_note_stream_attacks_high_notes_within_40_ms() {
 }
 
 #[test]
+fn hum_note_stream_uses_the_fundamental_when_the_second_harmonic_dominates() {
+    for rate in [48_000, 32_000, 44_100, 96_000] {
+        let frames = rate as usize / 5;
+        for midi in [45, 36, 40, 48, 52, 55, 57, 59, 60, 72] {
+            let mut pcm = vec![0.0; frames];
+            pcm.extend(harmonic_tone(
+                rate,
+                3 * frames,
+                f64::from(midi),
+                -25.0,
+                3.0,
+                0.0,
+            ));
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(pitches(&edges), [(midi, 100)], "{rate} Hz: {edges:?}");
+            assert_delay(edges[0].frame, frames as u64, rate);
+        }
+    }
+}
+
+#[test]
 fn hum_note_edges_attack_on_second_full_hop() {
     let rate = 48_000;
     let detector = PitchDetector::new(rate).unwrap();

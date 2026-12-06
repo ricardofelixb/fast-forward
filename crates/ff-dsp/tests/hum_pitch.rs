@@ -14,7 +14,7 @@ use std::fs;
 use ff_dsp::PitchDetector;
 
 const RATES: [u32; 4] = [32_000, 44_100, 48_000, 96_000];
-const TIMBRES: [&str; 3] = ["sine", "stack", "stack + noise"];
+const TIMBRES: [&str; 4] = ["sine", "stack", "stack + noise", "dominant second"];
 const MIN_RMS: f64 = -60.0;
 const MIN_CLARITY: f64 = 0.75;
 const SEED: u32 = 41;
@@ -44,10 +44,14 @@ fn tone(rate: u32, frames: usize, hz: f64, timbre: &str) -> Vec<f32> {
     let mut pcm: Vec<_> = (0..frames)
         .map(|frame| {
             let phase = TAU * hz * frame as f64 / f64::from(rate) + 0.37;
-            if timbre == "sine" {
-                0.5 * phase.sin()
-            } else {
-                0.5 * (0.3 * phase.sin() + 0.6 * (2.0 * phase).sin() + 0.1 * (3.0 * phase).sin())
+            match timbre {
+                "sine" => 0.5 * phase.sin(),
+                "dominant second" => 0.15 * (phase.sin() + 3.0 * (2.0 * phase).sin()),
+                _ => {
+                    0.5 * (0.3 * phase.sin()
+                        + 0.6 * (2.0 * phase).sin()
+                        + 0.1 * (3.0 * phase).sin())
+                }
             }
         })
         .collect();
