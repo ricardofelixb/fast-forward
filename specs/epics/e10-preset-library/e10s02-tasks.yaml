@@ -14,4 +14,4 @@ tasks:
   description: Propagate identity through usage, UI, media and assignment; exercise save/reload and resolved playback.
   verify: cargo nextest run -p ff-core -p ff-engine --locked -E 'test(shadow)' && cargo nextest run -p ff-core --locked -E 'binary(file) | binary(patches)'
   risk: P0
-  status: failing
+  status: passing
