@@ -15,7 +15,7 @@ use egui_kittest::Harness;
 use ff_core::Command;
 use ff_engine::Request;
 use ff_ui::{App, Palette};
-use roll::{execute, frame, session};
+use roll::{execute, frame, frame_at_scale, session};
 
 type Window = Harness<'static, Option<App>>;
 
@@ -54,7 +54,7 @@ fn title(ui: &Window, strip: Rect) -> Option<&TextShape> {
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            Shape::Text(text) if strip.contains(text.pos) => Some(text),
+            Shape::Text(text) if strip.contains(text.pos + text.galley.size() / 2.0) => Some(text),
             _ => None,
         })
 }
@@ -140,6 +140,20 @@ fn paints_a_padded_title_and_three_notes_in_each_pass() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn paints_the_clip_title_at_fractional_display_scale() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "4", "16"]);
+    let ink = Palette::default().track_colour("t1");
+    for scale in [1.6667, 1.75] {
+        let ui = frame_at_scale(&handle, scale, |app| app);
+        let strip = fills(&ui, ink).next().expect("clip title strip");
+        let label = title(&ui, strip).unwrap_or_else(|| panic!("missing clip title at {scale}×"));
+        assert_eq!(label.galley.text(), "c1");
+        close(label.pos.y + label.galley.size().y / 2.0, strip.center().y);
     }
 }
 
