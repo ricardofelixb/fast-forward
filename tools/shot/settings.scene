@@ -1,0 +1,5 @@
+# The screenshot session starts without audio, so Settings shows the silent reason.
+ff track add Lead
+ff clip add t1 0 4
+key Tab
+key ctrl+comma

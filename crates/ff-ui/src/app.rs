@@ -75,6 +75,12 @@ enum Focus {
     Patch,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InfoPanel {
+    Help,
+    Settings,
+}
+
 /// The shell shared by the native runner and the display-free harness.
 #[derive(Debug)]
 pub struct App {
@@ -86,8 +92,7 @@ pub struct App {
     message: String,
     error: bool,
     overlay: Option<String>,
-    help: bool,
-    settings: bool,
+    info_panel: Option<InfoPanel>,
     prompt: Prompt,
     roll: Roll,
     drawer: Drawer,
@@ -121,8 +126,7 @@ impl App {
             message: String::new(),
             error: false,
             overlay: None,
-            help: false,
-            settings: false,
+            info_panel: None,
             prompt: Prompt::default(),
             roll: Roll::default(),
             drawer: Drawer::default(),
@@ -240,7 +244,9 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.settings = false;
+            if self.info_panel == Some(InfoPanel::Settings) {
+                self.info_panel = None;
+            }
             self.quit(false);
             if self.handle.is_quitting() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -327,8 +333,15 @@ impl App {
             self.picker_decision(decision);
             ctx.request_repaint();
         }
-        if self.help {
+        if self.info_panel == Some(InfoPanel::Help) {
             keys::show_help(&ctx, char_width, self.palette.accent());
+        } else if self.info_panel == Some(InfoPanel::Settings) {
+            settings::show(&ctx, &status, &self.palette, char_width);
+            // Keep the panes blocked for the whole frame that handles Escape.
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                self.info_panel = None;
+                ctx.request_repaint();
+            }
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -339,14 +352,6 @@ impl App {
                         .max_height(350.0)
                         .show(ui, |ui| ui.label(text));
                 });
-        }
-        if self.settings {
-            settings::show(&ctx, &status, &self.palette, char_width);
-            // Keep the panes blocked for the whole frame that handles Escape.
-            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-                self.settings = false;
-                ctx.request_repaint();
-            }
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -369,7 +374,7 @@ impl App {
                 .resizable(false)
                 .exact_size(char_width * patch_panel::WIDTH_CHARS + 16.0)
                 .show(ui, |ui| {
-                    if self.settings {
+                    if self.info_panel == Some(InfoPanel::Settings) {
                         ui.disable();
                     }
                     self.patch_panel.draw(
@@ -448,8 +453,7 @@ impl App {
         !(self.prompt.active
             || self.confirm_quit
             || self.overlay.is_some()
-            || self.help
-            || self.settings
+            || self.info_panel.is_some()
             || self.patch_panel.pending.is_some()
             || self.patch_picker.is_some())
     }
@@ -457,7 +461,7 @@ impl App {
     fn apply_header_click(&mut self, ui: &Ui, click: Option<track_list::Click<'_>>) {
         match click {
             Some(track_list::Click::Select(id))
-                if !self.settings
+                if self.info_panel != Some(InfoPanel::Settings)
                     && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none() =>
             {
@@ -670,11 +674,7 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if self.modal_or_drag_input(ctx, project, status) || self.settings {
-            return;
-        }
-        if keys::settings_pressed(ctx) {
-            self.settings = true;
+        if self.modal_or_drag_input(ctx, project, status) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -744,7 +744,7 @@ impl App {
             }
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
             Some(Action::Save) => self.save(status),
-            Some(Action::Help) => self.help = true,
+            Some(Action::Help) => self.info_panel = Some(InfoPanel::Help),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
                 if !self.patch_panel.visible && self.focus == Focus::Patch {
@@ -780,7 +780,11 @@ impl App {
         if escape && self.timeline.cancel_drag() {
             return true;
         }
-        if self.prompt.active || self.confirm_quit || self.overlay.is_some() || self.help {
+        if self.prompt.active
+            || self.confirm_quit
+            || self.overlay.is_some()
+            || self.info_panel == Some(InfoPanel::Help)
+        {
             self.overlay_input(ctx, status);
             return true;
         }
@@ -798,7 +802,19 @@ impl App {
             }
             return true;
         }
-        escape && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
+        if self.info_panel == Some(InfoPanel::Settings)
+            || escape
+                && (self.drawer.cancel_drag()
+                    || self.roll.cancel_drag()
+                    || self.mixer.cancel_drag())
+        {
+            return true;
+        }
+        if keys::settings_pressed(ctx) {
+            self.info_panel = Some(InfoPanel::Settings);
+            return true;
+        }
+        false
     }
 
     fn toggle_mixer(&mut self, armed: Option<&str>) {
@@ -889,7 +905,7 @@ impl App {
             self.prompt.active = false;
             self.confirm_quit = false;
             self.overlay = None;
-            self.help = false;
+            self.info_panel = None;
         } else if self.confirm_quit && !self.prompt.active {
             if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
                 self.confirm_quit = false;
@@ -900,8 +916,10 @@ impl App {
                     self.quit(false);
                 }
             }
-        } else if self.help && matches!(keys::pressed(ctx, false), Some(Action::Help)) {
-            self.help = false;
+        } else if self.info_panel == Some(InfoPanel::Help)
+            && matches!(keys::pressed(ctx, false), Some(Action::Help))
+        {
+            self.info_panel = None;
         }
     }
 

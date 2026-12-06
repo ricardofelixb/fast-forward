@@ -1,5 +1,7 @@
-use egui::{Context, Frame, Id, Modal, RichText, Stroke};
-use ff_engine::Status;
+use std::time::Duration;
+
+use egui::{Align, Context, Frame, Id, Label, Layout, Modal, RichText, Stroke, Ui, vec2};
+use ff_engine::{Status, audio::AudioStatus};
 
 use crate::Palette;
 
@@ -20,25 +22,50 @@ pub(crate) fn show(ctx: &Context, status: &Status, palette: &Palette, char_width
             ui.label(RichText::new("Settings").strong());
             ui.separator();
             ui.label(RichText::new("Audio output").color(palette.accent()));
-            if status.audio.is_none() {
-                let silent = status
-                    .audio_reason
-                    .as_deref()
-                    .map_or_else(|| "Silent".into(), |reason| format!("Silent: {reason}"));
-                ui.label(silent);
+            if let Some(output) = &status.audio {
+                show_output(ui, output, char_width);
+                // A callback error doesn't publish a session change to wake the window.
+                ctx.request_repaint_after(Duration::from_secs(1));
+            } else if let Some(reason) = &status.audio_reason {
+                ui.label(format!("Silent: {reason}"));
+            } else {
+                ui.label("Silent");
             }
             ui.add_space(6.0);
             ui.label(RichText::new("Esc close").color(palette.dark_foreground));
         });
 }
 
+fn show_output(ui: &mut Ui, output: &AudioStatus, char_width: f32) {
+    let rate = format!("{} Hz", output.rate);
+    let buffer = output.buffer.map(|frames| format!("{frames} frames"));
+    let errors = output.errors.to_string();
+    let label_width = (17.0 * char_width).min(ui.available_width() * 0.45);
+    for (label, value) in [
+        ("Host", output.host.as_str()),
+        ("Device", output.device.as_str()),
+        ("Sample rate", &rate),
+        ("Host buffer size", buffer.as_deref().unwrap_or("Unknown")),
+        ("Callback errors", &errors),
+    ] {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(label_width, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(label_width);
+                    ui.add(Label::new(label).wrap());
+                },
+            );
+            ui.add(Label::new(value).wrap());
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use ff_engine::{
-        Session,
-        audio::{AudioOptions, AudioStatus},
-    };
+    use ff_engine::{Session, audio::AudioOptions};
 
     use super::*;
 
