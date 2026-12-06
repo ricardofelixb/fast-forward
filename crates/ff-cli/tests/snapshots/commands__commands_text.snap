@@ -58,6 +58,7 @@ midi connect <port>   Connect one MIDI input
 midi rescan   Find and connect new MIDI inputs
 note add <track> <pitch> <start> <length> [--vel N]   Add a note
 note set <note> [--pitch P] [--start B] [--length B] [--vel N]   Change at least one note property
+note quantize <note>... --grid BEATS [--amount PERCENT]   Move note starts to the nearest grid line
 note remove <note>...   Remove notes by ID
 note clear <track> [--from B] [--to B]   Clear notes from a track
 note list <track> [--from B] [--to B]   List notes on a track

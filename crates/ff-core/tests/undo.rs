@@ -64,6 +64,10 @@ fn every_edit_round_trips_through_history() {
             "loop off" => {
                 doc.execute(edit("loop on", &[])).unwrap();
             }
+            "note quantize" => {
+                doc.execute(edit("note set", &["n1", "--start", "0.1"]))
+                    .unwrap();
+            }
             "track patch" => {
                 doc.execute(edit("track patch", &["t1", "pad"])).unwrap();
             }

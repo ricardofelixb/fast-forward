@@ -1417,6 +1417,50 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff note quantize n1 n2 --grid 0.25",
+      "group": "note",
+      "kind": "edit",
+      "name": "note quantize",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "One or more note IDs",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "note_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Grid spacing in beats, at least one tick",
+          "max": null,
+          "min": null,
+          "name": "grid",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": "100",
+          "help": "Percent of the way to the grid",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "amount",
+          "required": false,
+          "type": "float",
+          "unit": "percent",
+          "values": null
+        }
+      ],
+      "summary": "Move note starts to the nearest grid line",
+      "undoable": true
+    },
+    {
       "example": "ff note remove n1 n2",
       "group": "note",
       "kind": "edit",

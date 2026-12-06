@@ -1,0 +1,22 @@
+story_id: e08s06
+title: A velocity lane under the roll
+spec: e08s06-velocity-lane.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Write crates/ff-ui/tests/piano_roll_velocity.rs, then split the roll rect into grid and lane (four rows, divider, hidden when the grid would have under four rows), keep pointer presses in the lane out of the grid, and re-read geometry in the existing roll tests.
+    verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll --test piano_roll_clip --test piano_roll_keys --test piano_roll_mouse --test piano_roll_view --test piano_roll_keyboard
+    risk: P2
+    status: failing
+  - id: 2
+    description: Paint stems, the selected and hovered outlines and the gutter value inside the existing note loop, and add the V toggle with its help row. Extend the release speed test to run with the lane shown.
+    verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test shell && cargo test -p ff-ui --locked --release --test piano_roll_speed
+    risk: P2
+    status: failing
+  - id: 3
+    description: Add tools/shot/velocity.scene and the README text, and look at the roll and velocity pictures in both themes.
+    verify: bash tools/shot.sh roll velocity
+    risk: P3
+    status: failing

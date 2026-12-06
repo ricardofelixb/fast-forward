@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
     path::Path,
     sync::Arc,
@@ -13,7 +13,10 @@ use serde::Serialize;
 use super::{AudioClip, Clip, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
-use super::patches::default_patch;
+use super::{
+    patches::default_patch,
+    timing::{editable_range, nearest_grid, percent_ratio},
+};
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -464,6 +467,10 @@ impl Project {
                 vel,
             } => {
                 self.set_note(&note, pitch, start, length, vel)?;
+                changed
+            }
+            Command::NoteQuantize { note, grid, amount } => {
+                self.quantize_notes(&note, grid, amount)?;
                 changed
             }
             Command::NoteRemove { note } => {
@@ -930,11 +937,13 @@ impl Project {
             })
     }
 
-    fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {
-        let mut remove = BTreeSet::new();
+    fn unique_note_indices<'a>(
+        &self,
+        ids: &'a [String],
+    ) -> Result<BTreeMap<&'a String, (usize, usize, usize)>, CommandError> {
+        let mut notes = BTreeMap::new();
         for id in ids {
-            self.note_index(id)?;
-            if !remove.insert(id) {
+            if notes.insert(id, self.note_index(id)?).is_some() {
                 return Err(CommandError::new(
                     "invalid_argument",
                     format!("duplicate note ID {id:?}."),
@@ -942,12 +951,64 @@ impl Project {
                 ));
             }
         }
+        Ok(notes)
+    }
+
+    fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {
+        let remove = self.unique_note_indices(ids)?;
         for track in &mut self.tracks {
-            if track.stored_notes().any(|note| remove.contains(&note.id)) {
+            if track
+                .stored_notes()
+                .any(|note| remove.contains_key(&note.id))
+            {
                 for clip in &mut Arc::make_mut(track).clips {
-                    clip.notes.retain(|note| !remove.contains(&note.id));
+                    clip.notes.retain(|note| !remove.contains_key(&note.id));
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn quantize_notes(
+        &mut self,
+        ids: &[String],
+        grid: Ticks,
+        amount: f64,
+    ) -> Result<(), CommandError> {
+        let mut starts_by_clip = BTreeMap::<_, Vec<_>>::new();
+        let (numerator, denominator) = percent_ratio(amount);
+        // Resolve every start before editing any clip, so an error cannot leave partial changes.
+        for (id, (track, clip, index)) in self.unique_note_indices(ids)? {
+            let clips = &self.tracks[track].clips;
+            let range = editable_range(&clips[clip], clips.get(clip + 1).map(Clip::start));
+            let start = clips[clip].notes[index].start;
+            let target = nearest_grid(grid, start, range).unwrap_or(start);
+            let new_start = start.plus(target.minus(start).scale(numerator, denominator));
+            if new_start > Ticks::INPUT_LIMIT {
+                return Err(CommandError::new(
+                    "invalid_start",
+                    format!("quantizing note {id} would move it beyond the beat limit."),
+                    "Choose a smaller grid or amount.",
+                ));
+            }
+            // Even an unchanged start can need room after a neighbouring clip is removed.
+            starts_by_clip
+                .entry((track, clip))
+                .or_default()
+                .push((index, new_start));
+        }
+        for ((track, clip), starts) in starts_by_clip {
+            let clips = &mut Arc::make_mut(&mut self.tracks[track]).clips;
+            let next_start = clips.get(clip + 1).map(Clip::start);
+            let clip = &mut clips[clip];
+            let mut end = clip.window_end();
+            for (index, start) in starts {
+                let note = &mut clip.notes[index];
+                note.start = start;
+                end = end.max(note.end());
+            }
+            clip.length = clip.end_to_fit(end, next_start).minus(clip.start);
+            clip.notes.sort_unstable_by(Note::order);
         }
         Ok(())
     }
