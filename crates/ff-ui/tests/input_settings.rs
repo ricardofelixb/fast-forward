@@ -319,6 +319,54 @@ fn stopped_settings_repaints_input_peaks_and_clears_them_on_loss() {
 }
 
 #[test]
+fn hum_follows_the_clicked_or_keyboard_selected_note_track() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "track add", &["Kick", "--audio"]);
+    execute(&handle, "track input", &["t1", "1"]);
+    execute(&handle, "track input", &["t2", "2"]);
+    let mut ui = frame(&handle);
+    let hum = || handle.execute(Command::HumStatus.into()).result.unwrap();
+
+    click(&mut ui, "Hum t2: Off");
+    ui.get_by_label("Choose a microphone in Settings (Ctrl+,).");
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    assert_eq!(hum()["mode"], "off");
+    assert!(backend.inventory().opens.is_empty());
+
+    execute(&handle, "input select", &[A]);
+    press(&mut ui, Key::H);
+    ui.get_by_label("Hum t1: Listening");
+    assert_eq!(hum()["track"], "t1");
+
+    click(&mut ui, "Hum t2: Off");
+    ui.get_by_label("Hum t1: Off");
+    ui.get_by_label("Hum t2: Listening");
+    assert_eq!(hum()["track"], "t2");
+    assert_eq!(hum()["channel"], 2);
+
+    click(&mut ui, "Hum t2: Listening");
+    ui.get_by_label("Hum t2: Off");
+    assert_eq!(hum()["mode"], "off");
+
+    press(&mut ui, Key::Tab); // Tracks → Timeline
+    press(&mut ui, Key::H);
+    assert_eq!(hum()["track"], "t2");
+    assert_eq!(hum()["mode"], "active");
+    press(&mut ui, Key::H);
+    assert_eq!(hum()["mode"], "off");
+
+    assert!(ui.query_by_label_contains("Hum t3:").is_none());
+    ui.get_by_label_contains("Kick  audio").click();
+    ui.run();
+    press(&mut ui, Key::H);
+    assert_eq!(hum()["mode"], "off");
+}
+
+#[test]
 fn hum_settings_matches_the_session_during_a_take_without_opening_input() {
     let backend = Backend::default();
     backend.inventory().ids = vec![A];
