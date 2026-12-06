@@ -11,6 +11,7 @@ use crate::keys;
 #[derive(Debug, Default)]
 pub(crate) struct Prompt {
     pub(crate) active: bool,
+    pub(crate) generation: Option<u64>,
     line: String,
     history: Vec<String>,
     position: Option<usize>,
@@ -23,7 +24,8 @@ pub(crate) struct Prompt {
 }
 
 impl Prompt {
-    pub(crate) fn open(&mut self, prefix: &str, value: Option<&str>) {
+    pub(crate) fn open(&mut self, prefix: &str, value: Option<&str>, generation: Option<u64>) {
+        self.generation = generation;
         self.line = if prefix.is_empty() {
             String::new()
         } else {

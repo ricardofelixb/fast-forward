@@ -432,6 +432,10 @@ impl App {
                         self.focus == Focus::Patch,
                         &patch_panel::Frame {
                             status,
+                            handle: &self.handle,
+                            audio_clip: track
+                                .filter(|track| track.kind() == TrackKind::Audio)
+                                .and_then(|track| self.timeline.chosen_clip(track)),
                             generation,
                             peak,
                             motion: self.motion.is_some(),
@@ -721,7 +725,10 @@ impl App {
                     match result {
                         Ok(request) => {
                             let saving = matches!(&request, Request::Command(Command::Save { .. }));
-                            if self.execute(request).is_some() {
+                            if self
+                                .execute_with_message(request, None, self.prompt.generation)
+                                .is_some()
+                            {
                                 self.prompt.active = false;
                                 if self.confirm_quit && saving {
                                     self.quit(false);
@@ -1103,13 +1110,18 @@ impl App {
             patch_panel::Edit::Parameters(request, generation) => self
                 .execute_with_message(request, None, Some(generation))
                 .is_some(),
-            patch_panel::Edit::Prompt(prefix) => {
-                self.open_prompt(&prefix);
+            patch_panel::Edit::Prompt {
+                prefix,
+                value,
+                generation,
+            } => {
+                self.error = false;
+                self.prompt.open(&prefix, value.as_deref(), generation);
                 true
             }
             patch_panel::Edit::Form(form, value) => {
                 self.error = false;
-                self.prompt.open("", value.as_deref());
+                self.prompt.open("", value.as_deref(), None);
                 self.kit_form = Some(form);
                 true
             }
@@ -1135,7 +1147,7 @@ impl App {
 
     fn open_prompt(&mut self, prefix: &str) {
         self.error = false;
-        self.prompt.open(prefix, None);
+        self.prompt.open(prefix, None, None);
     }
 
     fn command(&mut self, name: &str, args: &[&str]) {
@@ -1312,7 +1324,7 @@ impl App {
             }
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
-                self.prompt.open(&prefix, value.as_deref());
+                self.prompt.open(&prefix, value.as_deref(), None);
             }
             Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
             Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),

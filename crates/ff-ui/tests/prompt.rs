@@ -1,6 +1,8 @@
 //! The command prompt shares the session and keeps unsuccessful input editable.
 #![forbid(unsafe_code)]
 
+use std::path::Path;
+
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
@@ -53,6 +55,10 @@ fn dirty_prompt() -> Harness<'static> {
         )
         .result
         .expect("add the track to rename");
+    window(handle)
+}
+
+fn window(handle: ff_engine::SessionHandle) -> Harness<'static> {
     let mut app = None;
     Harness::new_ui(move |ui| {
         app.get_or_insert_with(|| {
@@ -101,6 +107,77 @@ fn save_answer_does_not_type_its_letter_into_the_path() {
     type_key(&mut harness, Key::S, "s");
     harness.step();
     harness.get(By::new().role(Role::TextInput).value("save "));
+}
+
+#[test]
+fn audio_value_prompt_rejects_a_replaced_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original.ffp");
+    let replacement = dir.path().join("replacement.ffp");
+    let media =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-stereo.flac");
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let original = original.to_str().unwrap();
+    let replacement = replacement.to_str().unwrap();
+    for (name, args) in [
+        ("save", vec![original]),
+        ("audio import", vec![media.to_str().unwrap()]),
+        ("save", vec![]),
+        ("audio gain", vec!["c1", "3"]),
+        ("save", vec![replacement]),
+        ("open", vec![original]),
+    ] {
+        handle
+            .execute(Command::parse_text(name, &args).unwrap().into())
+            .result
+            .unwrap();
+    }
+
+    let mut ui = window(handle.clone());
+    ui.get_by_label_contains("t1 ").click();
+    ui.step();
+    ui.key_press(Key::I);
+    ui.step();
+    ui.get_by_label("+0.00 dB").click();
+    ui.run_steps(2);
+    ui.get(By::new().role(Role::TextInput).value("audio gain c1 0"));
+
+    handle
+        .execute(Command::parse_text("open", &[replacement]).unwrap().into())
+        .result
+        .unwrap();
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    ui.event(Event::Text("6".into()));
+    ui.step();
+    ui.key_press(Key::Enter);
+    ui.step();
+    assert_eq!(
+        handle.snapshot(),
+        before,
+        "the stale prompt edited the replacement project"
+    );
+    assert_eq!(handle.status().undo_depth, depth);
+    ui.get_by_label_contains("the project changed before the edit could be applied.");
+
+    ui.key_press(Key::Escape);
+    ui.step();
+    ui.get_by_label("+3.00 dB").click();
+    ui.run_steps(2);
+    ui.event(Event::Text("6".into()));
+    ui.step();
+    ui.key_press(Key::Enter);
+    ui.step();
+    ui.get_by_label("+6.00 dB");
+    assert_eq!(handle.status().undo_depth, depth + 1);
 }
 
 #[test]

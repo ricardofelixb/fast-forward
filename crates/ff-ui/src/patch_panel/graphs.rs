@@ -302,7 +302,13 @@ fn envelope(
     edit
 }
 
-fn canvas(ui: &mut Ui, height: f32, sense: Sense, label: &str, palette: &Palette) -> Response {
+pub(super) fn canvas(
+    ui: &mut Ui,
+    height: f32,
+    sense: Sense,
+    label: &str,
+    palette: &Palette,
+) -> Response {
     let (_, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
     if sense.senses_click() {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, response.enabled(), label));

@@ -1,0 +1,141 @@
+use egui::{Button, Frame as Surface, Grid, Label, Margin, RichText, Role, Sense, Ui, WidgetInfo};
+use ff_core::{AudioClip, Clip, Command, Track};
+
+use super::{Edit, Frame, graphs, heading};
+use crate::{
+    Palette,
+    timeline::audio::{Waveform, step_gain, step_offset},
+};
+
+pub(super) fn draw(
+    ui: &mut Ui,
+    tempo: f64,
+    track: &Track,
+    palette: &Palette,
+    frame: &Frame<'_>,
+) -> Option<Edit> {
+    Surface::new()
+        .inner_margin(Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            let Some((clip, audio)) = frame
+                .audio_clip
+                .and_then(|clip| Some((clip, clip.audio()?)))
+            else {
+                heading(ui, "Audio clip");
+                ui.label(RichText::new("No audio clip selected").color(palette.muted));
+                return None;
+            };
+            ui.push_id(clip.id(), |ui| {
+                heading(ui, format!("Audio clip {}", clip.id()));
+                ui.add(Label::new(RichText::new(audio.file()).color(palette.muted)).truncate())
+                    .on_hover_text(audio.file());
+                ui.add_space(4.0);
+                draw_waveform(
+                    ui,
+                    audio,
+                    clip.length().beats() * (60.0 / tempo),
+                    track,
+                    palette,
+                    frame,
+                );
+                ui.separator();
+                controls(ui, clip, audio, frame.generation)
+            })
+            .inner
+        })
+        .inner
+}
+
+fn draw_waveform(
+    ui: &mut Ui,
+    audio: &AudioClip,
+    pass_seconds: f64,
+    track: &Track,
+    palette: &Palette,
+    frame: &Frame<'_>,
+) {
+    let waveform = Waveform::load(audio, frame.status, frame.handle);
+    match waveform {
+        Waveform::Missing => {
+            ui.label(RichText::new("Missing media").color(palette.red));
+        }
+        Waveform::Unavailable => {
+            ui.label(RichText::new("Waveform unavailable").color(palette.muted));
+        }
+        Waveform::Cached(_) => {
+            let rect = graphs::canvas(ui, 76.0, Sense::hover(), "Audio waveform", palette).rect;
+            waveform.draw(
+                audio,
+                &ui.painter().with_clip_rect(rect),
+                rect,
+                palette.track_colour(track.id()),
+                |x| f64::from((x - rect.left()) / rect.width()) * pass_seconds,
+            );
+        }
+    }
+}
+
+fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Option<Edit> {
+    Grid::new("clip-controls")
+        .num_columns(4)
+        .min_col_width(0.0)
+        .show(ui, |ui| {
+            let gain = control(
+                ui,
+                "Gain",
+                format!("{:+.2} dB", audio.gain_db()),
+                [step_gain(clip, -1), step_gain(clip, 1)],
+                Edit::Prompt {
+                    prefix: format!("audio gain {}", clip.id()),
+                    value: Some(audio.gain_db().to_string()),
+                    generation: Some(generation),
+                },
+                generation,
+            );
+            let offset = control(
+                ui,
+                "Source start",
+                format!("{:.3} s", audio.offset()),
+                [step_offset(clip, -0.01), step_offset(clip, 0.01)],
+                Edit::Prompt {
+                    prefix: format!("audio offset {}", clip.id()),
+                    value: Some(audio.offset().to_string()),
+                    generation: Some(generation),
+                },
+                generation,
+            );
+            gain.or(offset)
+        })
+        .inner
+}
+
+fn control(
+    ui: &mut Ui,
+    label: &str,
+    value: String,
+    [decrease, increase]: [Option<Command>; 2],
+    exact: Edit,
+    generation: u64,
+) -> Option<Edit> {
+    ui.label(label);
+    let label = label.to_ascii_lowercase();
+    let down = nudge(ui, "−", &format!("Decrease {label}"), decrease);
+    let prompt = ui
+        .button(value)
+        .on_hover_text("Enter an exact value")
+        .clicked()
+        .then_some(exact);
+    let up = nudge(ui, "+", &format!("Increase {label}"), increase);
+    ui.end_row();
+    down.or(up)
+        .map(|command| Edit::Parameters(command.into(), generation))
+        .or(prompt)
+}
+
+fn nudge(ui: &mut Ui, text: &str, label: &str, command: Option<Command>) -> Option<Command> {
+    let response = ui
+        .add_enabled(command.is_some(), Button::new(text))
+        .on_hover_text(label);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, response.enabled(), label));
+    command.filter(|_| response.clicked())
+}

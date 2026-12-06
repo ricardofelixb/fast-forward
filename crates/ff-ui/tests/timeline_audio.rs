@@ -11,14 +11,14 @@ mod roll;
 use std::{fs, path::PathBuf};
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Rect, Role,
-    Shape, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Role, Shape, pos2, vec2,
 };
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
 };
-use ff_core::{Ticks, TrackKind};
+use ff_core::{Command, Ticks, TrackKind};
 use ff_engine::SessionHandle;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -46,9 +46,22 @@ fn press(ui: &mut Window, modifiers: Modifiers, key: Key) {
     ui.step();
 }
 
-fn wav_fixture(dir: &TempDir, seconds: u32) -> PathBuf {
-    let path = dir.path().join("long.wav");
-    let samples = 8000 * seconds;
+fn click(ui: &mut Window, pos: Pos2) {
+    ui.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
+    ui.step();
+}
+
+fn wav_fixture(dir: &TempDir, samples: u32) -> PathBuf {
+    let path = dir.path().join("source.wav");
     let mut wav = b"RIFF".to_vec();
     wav.extend((samples + 36).to_le_bytes());
     wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
@@ -213,22 +226,125 @@ fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
         .nth(1)
         .expect("second audio clip")
         .center();
-    ui.event(Event::PointerMoved(pos));
-    for pressed in [true, false] {
-        ui.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        ui.step();
-    }
+    click(&mut ui, pos);
     press(&mut ui, Modifiers::NONE, Key::G);
     ui.get(By::new().role(Role::TextInput).value("audio gain c2 0"));
     press(&mut ui, Modifiers::NONE, Key::Escape);
     press(&mut ui, Modifiers::NONE, Key::Delete);
     assert!(handle.snapshot().clip("c1").is_ok());
     assert!(handle.snapshot().clip("c2").is_err());
+}
+
+#[test]
+fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
+    let (dir, handle) = saved_session();
+    let path = fixture();
+    let file = path.to_str().unwrap();
+    execute(&handle, "audio import", &[file, "--length", "1"]);
+    execute(
+        &handle,
+        "audio import",
+        &[file, "--track", "t2", "--start", "1", "--length", "1"],
+    );
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    ui.get_by_label("Oscillator waveform");
+
+    let palette = Palette::default();
+    let ink = palette.track_colour("t2");
+    let clips: Vec<_> = audio_rects(&ui, palette.mix(ink, 0.28)).collect();
+    click(&mut ui, clips[0].center());
+    ui.get_by_label("Audio clip c1");
+    assert!(ui.query_by_label("Oscillator waveform").is_none());
+    click(&mut ui, clips[1].center());
+    ui.get_by_label("Audio clip c2");
+    let preview = ui.get_by_label("Audio waveform").rect();
+    assert!(waveform_lines(&ui, preview, ink) > 0);
+
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    for (label, command) in [
+        ("+0.00 dB", "audio gain c2 0"),
+        ("0.000 s", "audio offset c2 0"),
+    ] {
+        let point = ui.get_by_label(label).rect().center();
+        click(&mut ui, point);
+        ui.get(By::new().role(Role::TextInput).value(command));
+        press(&mut ui, Modifiers::NONE, Key::Escape);
+    }
+    assert_eq!(handle.status().undo_depth, depth);
+    for (index, label) in ["Increase gain", "Increase source start"]
+        .into_iter()
+        .enumerate()
+    {
+        let point = ui.get_by_label(label).rect().center();
+        click(&mut ui, point);
+        assert_eq!(handle.status().undo_depth, depth + index + 1);
+    }
+    let edited = handle.snapshot();
+    assert_eq!(edited.clip("c1").unwrap().1, before.clip("c1").unwrap().1);
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    ui.get_by_label("0.000 s");
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot(), before);
+    execute(&handle, "audio gain", &["c2", "1"]);
+    execute(&handle, "audio offset", &["c2", "0.01"]);
+    assert_eq!(handle.snapshot(), edited);
+
+    fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
+    execute(&handle, "audio gain", &["c2", "2"]);
+    ui.step();
+    ui.get_by_label("Missing media");
+    assert!(ui.query_by_label("Audio waveform").is_none());
+    ui.get_by_label("Increase gain");
+
+    let notes = ui.get_by_label_contains("t1 ").rect().center();
+    click(&mut ui, notes);
+    ui.get_by_label("Oscillator waveform");
+    assert!(ui.query_by_label("Audio clip c2").is_none());
+
+    // Move the timeline cursor past both clips before switching back to the audio track.
+    press(&mut ui, Modifiers::NONE, Key::Tab);
+    press(&mut ui, Modifiers::NONE, Key::ArrowRight);
+    let audio = ui.get_by_label_contains("t2 ").rect().center();
+    click(&mut ui, audio);
+    ui.get_by_label("No audio clip selected");
+    assert!(ui.query_by_label("Increase gain").is_none());
+    assert!(ui.query_by_label("Audio waveform").is_none());
+}
+
+#[test]
+fn source_start_steps_stop_before_the_end_of_a_short_file() {
+    let (dir, handle) = saved_session();
+    let path = wav_fixture(&dir, 800); // 0.100 s at 8 kHz.
+    execute(&handle, "audio import", &[path.to_str().unwrap()]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let body = audio_rect(&ui).center();
+    click(&mut ui, body);
+    let depth = handle.status().undo_depth;
+    for step in 1..=9 {
+        let plus = ui.get_by_label("Increase source start").rect().center();
+        click(&mut ui, plus);
+        ui.get_by_label(&format!("0.0{step}0 s"));
+        assert_eq!(handle.status().undo_depth, depth + step);
+    }
+
+    let before = handle.snapshot();
+    let endpoint = Command::parse_text("audio offset", &["c1", "0.1"]).unwrap();
+    assert_eq!(
+        handle.execute(endpoint.into()).result.unwrap_err().code,
+        "invalid_offset"
+    );
+    let plus = ui.get_by_label("Increase source start").rect().center();
+    click(&mut ui, plus);
+    assert_eq!(
+        handle.snapshot(),
+        before,
+        "the tenth step must not edit the clip"
+    );
+    assert_eq!(handle.status().undo_depth, depth + 9);
+    ui.get_by_label("0.090 s");
 }
 
 #[test]
@@ -240,7 +356,7 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
     execute(
         &handle,
         "audio import",
-        &[wav_fixture(&dir, 4).to_str().unwrap(), "--track", "t2"],
+        &[wav_fixture(&dir, 32_000).to_str().unwrap(), "--track", "t2"],
     );
     let depth = handle.status().undo_depth;
     let trim = Modifiers::ALT | Modifiers::SHIFT;
@@ -268,7 +384,7 @@ fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
         &handle,
         "audio import",
         &[
-            wav_fixture(&dir, 4).to_str().unwrap(),
+            wav_fixture(&dir, 32_000).to_str().unwrap(),
             "--track",
             "t2",
             "--start",
@@ -296,7 +412,7 @@ fn repeated_trims_round_trip_to_zero_source_offset_at_100_bpm() {
     execute(
         &handle,
         "audio import",
-        &[wav_fixture(&dir, 10).to_str().unwrap(), "--track", "t2"],
+        &[wav_fixture(&dir, 80_000).to_str().unwrap(), "--track", "t2"],
     );
     let length = handle.snapshot().clip("c1").unwrap().1.length().beats();
     let depth = handle.status().undo_depth;
@@ -318,7 +434,7 @@ fn left_edge_drags_preview_then_trim() {
     execute(
         &handle,
         "audio import",
-        &[wav_fixture(&dir, 4).to_str().unwrap()],
+        &[wav_fixture(&dir, 32_000).to_str().unwrap()],
     );
     let mut ui = frame(&handle);
     let clip = audio_rect(&ui);
@@ -355,7 +471,7 @@ fn ctrl_wheel_over_audio_zooms_without_editing_gain() {
     execute(
         &handle,
         "audio import",
-        &[wav_fixture(&dir, 4).to_str().unwrap(), "--start", "4"],
+        &[wav_fixture(&dir, 32_000).to_str().unwrap(), "--start", "4"],
     );
     let mut ui = frame(&handle);
     let before = audio_rect(&ui);
@@ -382,7 +498,7 @@ fn audio_gain_keys_step_the_selected_clip_with_one_undo_each() {
     execute(
         &handle,
         "audio import",
-        &[wav_fixture(&dir, 4).to_str().unwrap()],
+        &[wav_fixture(&dir, 32_000).to_str().unwrap()],
     );
     let mut ui = frame(&handle);
     let point = audio_rect(&ui).center();
