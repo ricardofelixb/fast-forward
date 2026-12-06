@@ -32,6 +32,31 @@ impl Coefficients {
         Self::shelf(gain, sin, cos, matches!(band.kind, EqBandKind::HighShelf))
     }
 
+    fn is_near(self, other: Self) -> bool {
+        // Keep warm starts local so a large retune cannot excite a new pole
+        // with the old response's history.
+        self.bilinear_terms()
+            .into_iter()
+            .zip(other.bilinear_terms())
+            .all(|(old, new)| (old - new).abs() <= 0.02 * old.min(new))
+    }
+
+    fn bilinear_terms(self) -> [f64; 6] {
+        // Compare in the bilinear basis, where the DC and Nyquist terms are
+        // explicit. A tiny change in raw coefficients can still move a pole
+        // a long way relative to its distance from DC or Nyquist.
+        let [b0, b1, b2] = self.b;
+        let [a1, a2] = self.a;
+        [
+            b0 + b1 + b2,
+            b0 - b2,
+            b0 - b1 + b2,
+            1.0 + a1 + a2,
+            1.0 - a2,
+            1.0 - a1 + a2,
+        ]
+    }
+
     fn shelf(gain: f64, sin: f64, cos: f64, high: bool) -> Self {
         // Reflect a low shelf around half Nyquist to get the high shelf.
         // The cookbook's S = 1 gives the steepest monotone slope.
@@ -67,8 +92,17 @@ impl Section {
         }
     }
 
-    pub(super) fn replacement(&self, coefficients: Option<Coefficients>) -> Option<Self> {
-        (self.coefficients != coefficients).then(|| Self::new(coefficients))
+    pub(super) fn matches(&self, coefficients: Option<Coefficients>) -> bool {
+        self.coefficients == coefficients
+    }
+
+    pub(super) fn retune(&self, coefficients: Option<Coefficients>) -> Option<Self> {
+        let compatible = self.matches(coefficients)
+            || matches!((self.coefficients, coefficients), (Some(old), Some(new)) if old.is_near(new));
+        compatible.then_some(Self {
+            coefficients,
+            state: self.state,
+        })
     }
 
     pub(super) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {

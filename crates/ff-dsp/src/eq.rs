@@ -193,7 +193,8 @@ impl Equalizer {
 
     /// Submits prepared settings without allocating or computing coefficients.
     /// The old and new cascades crossfade over 10 ms at the new settings' rate.
-    /// Unchanged bands keep their history. During a fade, only the latest edit is queued.
+    /// Nearby retunes keep filter history where the input path is still compatible.
+    /// During a fade, only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
@@ -226,9 +227,11 @@ impl Equalizer {
             }
             self.sections = fade.next;
             self.fade = None;
+            let output = process_cascade(&mut self.sections, input);
             if let Some(settings) = self.queued.take() {
                 self.set_settings(settings);
             }
+            return output;
         }
         process_cascade(&mut self.sections, input)
     }
@@ -250,12 +253,23 @@ struct Fade {
 impl Fade {
     fn new(active: &[Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
         // Blend only the complete responses so reciprocal bands keep cancelling.
-        let replacements: [_; BAND_COUNT] =
-            std::array::from_fn(|i| active[i].replacement(target.coefficients[i]));
-        if replacements.iter().all(Option::is_none) {
+        if active
+            .iter()
+            .zip(target.coefficients)
+            .all(|(section, coefficients)| section.matches(coefficients))
+        {
             return None;
         }
-        let next = std::array::from_fn(|i| replacements[i].unwrap_or(active[i]));
+        // Do not reuse state driven by a substantially different upstream band.
+        let mut compatible = true;
+        let next = std::array::from_fn(|i| {
+            let coefficients = target.coefficients[i];
+            if compatible && let Some(section) = active[i].retune(coefficients) {
+                return section;
+            }
+            compatible = false;
+            Section::new(coefficients)
+        });
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Some(Self {
