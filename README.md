@@ -394,6 +394,11 @@ the next clip on the same track, if there is one.
 its offbeats. Running swing again replaces the delay instead of stacking it. Delays use whole
 ticks and stay below half a step, so grids of one or two ticks stay straight.
 
+`ff note copy n1 n2 n3 --to 8 --clip c2`
+
+The earliest copy starts at beat 8 and the rest keep their spacing; omit `--clip` to copy into
+the source clip. If the destination clip repeats, every copy must start in its first pass.
+
 ### Play a recording across the keyboard
 
 On a saved project, make a sampler patch and set its root note:
