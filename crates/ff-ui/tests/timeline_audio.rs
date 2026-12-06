@@ -210,6 +210,35 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
 }
 
 #[test]
+fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
+    let (dir, handle) = saved_session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::Tab);
+    press(&mut ui, Modifiers::SHIFT, Key::A);
+    execute(&handle, "tempo set", &["120"]);
+    execute(
+        &handle,
+        "audio import",
+        &[
+            long_fixture(&dir).to_str().unwrap(),
+            "--track",
+            "t2",
+            "--start",
+            "8.001041666666667",
+        ],
+    );
+    execute(&handle, "audio offset", &["c1", "2"]);
+    for _ in 0..3 {
+        press(&mut ui, Modifiers::NONE, Key::ArrowRight);
+    }
+    assert_audio_span(&handle, 8.001_041_666_666_667, 8.0, 2.0);
+    let depth = handle.status().undo_depth;
+    press(&mut ui, Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft);
+    assert_audio_span(&handle, 4.001_041_666_666_667, 12.0, 0.0);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+}
+
+#[test]
 fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
     let (dir, handle) = saved_session();
     execute(
