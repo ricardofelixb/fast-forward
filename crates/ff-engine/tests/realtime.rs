@@ -146,69 +146,71 @@ fn callback_neither_allocates_nor_frees_with_hum_edges_saturation_and_reset() {
 
 #[test]
 fn callback_neither_allocates_nor_frees_when_replacing_sampler_pcm() {
-    assert_pcm_replacement(false);
-}
-
-#[test]
-fn callback_neither_allocates_nor_frees_when_replacing_kit_pcm() {
-    assert_pcm_replacement(true);
-}
-
-fn assert_pcm_replacement(kit: bool) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("song.ffp");
-    let fixture = |name| {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(name)
-    };
-    let mut doc = Document::new(Project::new("realtime sampler"));
-    edit(&mut doc, "patch new", &["pad"]);
-    edit(&mut doc, "block add", &["pad", "sampler"]);
-    edit(&mut doc, "cable add", &["pad", "sampler1.out", "out.in"]);
-    edit(
-        &mut doc,
-        "block set",
-        &["pad", "sampler1.sample", "sample.wav"],
-    );
-    let assignment = if kit {
-        edit(&mut doc, "kit new", &["beats"]);
-        edit(&mut doc, "kit pad set", &["beats", "60", "pad"]);
-        "beats"
-    } else {
-        "pad"
-    };
-    edit(&mut doc, "track add", &["lead", "--patch", assignment]);
-    std::fs::copy(fixture("tone-mono.wav"), path.with_file_name("sample.wav")).unwrap();
-    let (mut engine, mut input) =
-        LiveEngine::new_with_audio(doc.project(), 48_000, Arc::default(), Some(&path));
-    let mut midi = input.midi_router();
-    midi.handle(&[0x90, 60, 100]);
-    let mut out = [0.0; 256];
-    process(&mut engine, &mut out);
-    let first = out;
-    assert!(first.iter().any(|sample| sample.abs() > 0.01));
-
-    // Change the bytes but not the sampler's reference, forcing a pool-only rebuild.
-    std::fs::copy(
-        fixture("tone-stereo.ogg"),
-        path.with_file_name("sample.wav"),
-    )
-    .unwrap();
-    input.update(doc.project());
-    midi.handle(&[0x80, 60, 0]);
-    for _ in 0..8 {
+    for kit in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        let fixture = |name| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name)
+        };
+        let mut doc = Document::new(Project::new("realtime sampler"));
+        edit(&mut doc, "patch new", &["pad"]);
+        edit(&mut doc, "block add", &["pad", "sampler"]);
+        edit(&mut doc, "cable add", &["pad", "sampler1.out", "out.in"]);
+        edit(
+            &mut doc,
+            "block set",
+            &["pad", "sampler1.sample", "sample.wav"],
+        );
+        let assignment = if kit {
+            edit(&mut doc, "kit new", &["beats"]);
+            edit(&mut doc, "kit pad set", &["beats", "60", "pad"]);
+            "beats"
+        } else {
+            "pad"
+        };
+        edit(&mut doc, "track add", &["lead", "--patch", assignment]);
+        std::fs::copy(fixture("tone-mono.wav"), path.with_file_name("sample.wav")).unwrap();
+        let (mut engine, mut input) =
+            LiveEngine::new_with_audio(doc.project(), 48_000, Arc::default(), Some(&path));
+        let mut midi = input.midi_router();
+        midi.handle(&[0x90, 60, 100]);
+        let mut out = [0.0; 256];
         process(&mut engine, &mut out);
-        input.reclaim();
+        let first = out;
+        assert!(first.iter().any(|sample| sample.abs() > 0.01));
+
+        // Replace the bytes without changing the reference, faster than any fade.
+        for name in (0..8)
+            .flat_map(|_| ["tone-stereo.flac", "tone-mono.wav"])
+            .chain(["tone-stereo.ogg"])
+        {
+            std::fs::copy(fixture(name), path.with_file_name("sample.wav")).unwrap();
+            input.update(doc.project());
+        }
+        midi.handle(&[0x80, 60, 0]);
+        for _ in 0..8 {
+            process(&mut engine, &mut out);
+            input.reclaim();
+        }
+        assert!(out.iter().all(|sample| sample.abs() < 1e-9));
+        midi.handle(&[0x90, 60, 100]);
+        process(&mut engine, &mut out);
+        let (mut latest, mut latest_input) =
+            LiveEngine::new_with_audio(doc.project(), 48_000, Arc::default(), Some(&path));
+        let mut latest_midi = latest_input.midi_router();
+        latest_midi.handle(&[0x90, 60, 100]);
+        let mut expected = [0.0; 256];
+        process(&mut latest, &mut expected);
+        assert_eq!(out.map(f32::to_bits), expected.map(f32::to_bits));
+        assert!(out.iter().any(|sample| sample.abs() > 0.01));
+        assert!(
+            out.iter()
+                .zip(first)
+                .any(|(after, before)| (*after - before).abs() > 0.001)
+        );
     }
-    midi.handle(&[0x90, 60, 100]);
-    process(&mut engine, &mut out);
-    assert!(out.iter().any(|sample| sample.abs() > 0.01));
-    assert!(
-        out.iter()
-            .zip(first)
-            .any(|(after, before)| (*after - before).abs() > 0.001)
-    );
 }
 
 #[test]
@@ -261,6 +263,8 @@ fn full_kit_replacement_burst_has_bounded_callback_work() {
         );
         input.update(doc.project());
     }
+    edit(&mut doc, "kit pad remove", &["beats", "36"]);
+    input.update(doc.project());
     midi.handle(&[0x90, 36, 0]);
     input.transport(TransportCommand::Stop);
     for _ in 0..4 {
@@ -272,6 +276,15 @@ fn full_kit_replacement_burst_has_bounded_callback_work() {
         "waiting edits must not delay stop by hundreds of fades"
     );
     assert!(out.iter().all(|sample| sample.abs() < 1e-9));
+    midi.handle(&[0x90, 36, 100]);
+    process(&mut engine, &mut out);
+    assert!(
+        out.iter().all(|sample| sample.abs() < 1e-9),
+        "the last map removed pad 36"
+    );
+    midi.handle(&[0x90, 37, 100]);
+    process(&mut engine, &mut out);
+    assert!(out.iter().any(|sample| *sample > 0.001));
 }
 
 #[test]

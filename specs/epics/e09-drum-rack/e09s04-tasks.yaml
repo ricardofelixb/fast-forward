@@ -14,4 +14,4 @@ tasks:
   description: Diff pad dependencies, transfer prepared replacements and reclaim off-thread. Extend live_edits and realtime tests with held keys, maximum load and rapid replacements.
   verify: cargo nextest run --locked -p ff-engine -E 'binary(live_edits) | binary(realtime)'
   risk: P0
-  status: failing
+  status: passing

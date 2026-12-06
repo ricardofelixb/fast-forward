@@ -42,6 +42,7 @@ enum Message {
     Tempo(f64),
     Loop(Loop),
     Edit(LiveChange, Option<Commit>),
+    UpdateFence,
     Audition(Audition),
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
@@ -55,6 +56,25 @@ enum Message {
 struct Commit {
     serials: Range<u64>,
     first_id: u64,
+}
+
+#[derive(Debug)]
+struct Snapshot {
+    project: Project,
+    pool: AudioPool,
+}
+
+#[derive(Debug)]
+enum Pending {
+    Control(Message),
+    Update(Arc<Snapshot>, Option<(String, Commit)>),
+    Reset(Arc<Snapshot>),
+}
+
+#[derive(Debug, Default)]
+struct Prepared {
+    messages: VecDeque<Message>,
+    awaiting_fence: bool,
 }
 
 #[derive(Debug)]
@@ -83,6 +103,7 @@ enum Returned {
         _state: Audition,
     },
     AuditionStarted,
+    UpdateApplied,
     Project {
         _state: Box<State>,
         _lane_fades: Vec<(usize, usize)>,
@@ -121,15 +142,16 @@ pub struct LiveEngine {
 pub struct EngineInput {
     send: Producer<Message>,
     retired: Consumer<Returned>,
-    pending: VecDeque<Message>,
+    pending: VecDeque<Pending>,
+    prepared: Prepared,
     audition_waiting: Option<Audition>,
     audition_in_flight: bool,
     sequence: u64,
     rate: u32,
     playhead: Arc<Playhead>,
-    project: Project,
+    desired: Arc<Snapshot>,
+    sent: Arc<Snapshot>,
     audio_cache: AudioCache,
-    pool: AudioPool,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
     midi_epoch: Arc<AtomicU64>,
@@ -154,7 +176,10 @@ impl LiveEngine {
     ) -> (Self, EngineInput) {
         let mut audio_cache = AudioCache::default();
         audio_cache.set_project_path(path);
-        let pool = audio_cache.sync(project, rate);
+        let snapshot = Arc::new(Snapshot {
+            project: project.clone(),
+            pool: audio_cache.sync(project, rate),
+        });
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
@@ -167,7 +192,7 @@ impl LiveEngine {
                 retire,
                 playhead: Arc::clone(&playhead),
                 meters,
-                state: State::new(project, rate, &pool),
+                state: State::new(project, rate, &snapshot.pool),
                 applied: 0,
                 midi: None,
                 midi_epoch: Arc::clone(&midi_epoch),
@@ -181,14 +206,15 @@ impl LiveEngine {
                 send,
                 retired,
                 pending: VecDeque::new(),
+                prepared: Prepared::default(),
                 audition_waiting: None,
                 audition_in_flight: false,
                 sequence: 0,
                 rate,
                 playhead,
-                project: project.clone(),
+                desired: Arc::clone(&snapshot),
+                sent: snapshot,
                 audio_cache,
-                pool,
                 armed: first_track(project),
                 dropped,
                 midi_epoch,
@@ -302,6 +328,7 @@ impl LiveEngine {
                 }
                 Message::Loop(region) => self.state.transport.set_loop(region),
                 Message::Edit(change, commit) => self.apply_edit(change, commit),
+                Message::UpdateFence => self.retire(Returned::UpdateApplied),
                 Message::Audition(audition) => {
                     self.state.mixer.audition(audition);
                     self.retire(Returned::AuditionStarted);
@@ -596,13 +623,14 @@ impl EngineInput {
         length: Option<Ticks>,
         track: Option<&str>,
     ) -> Result<PreviewNote, CommandError> {
-        let (patch, _, preview) = self.project.resolve_patch(patch)?;
+        let project = &self.desired.project;
+        let (patch, _, preview) = project.resolve_patch(patch)?;
         let note = preview.note(pitch, velocity, length);
         let gain = track
-            .map(|id| self.project.track(id))
+            .map(|id| project.track(id))
             .transpose()?
             .map_or(1.0, |track| 10.0_f32.powf(track.volume_db() as f32 / 20.0));
-        let seconds = note.length.beats() * (60.0 / self.project.tempo());
+        let seconds = note.length.beats() * (60.0 / project.tempo());
         let frames = (seconds * f64::from(self.rate)).round() as usize;
         self.audition_waiting = Some(Audition::with_audio(
             patch,
@@ -611,7 +639,7 @@ impl EngineInput {
             note.velocity,
             frames,
             gain,
-            &self.pool,
+            &self.desired.pool,
         ));
         self.reclaim();
         Ok(note)
@@ -706,13 +734,10 @@ impl EngineInput {
     pub fn reset(&mut self, project: &Project) {
         self.audition_waiting = None;
         self.finish_recording();
-        self.pool = self.audio_cache.sync(project, self.rate);
-        self.push(Message::Reset(
-            Box::new(State::new(project, self.rate, &self.pool)),
-            open_lane_fades(&self.project, project),
-        ));
-        self.project = project.clone();
+        let snapshot = self.snapshot(project);
+        self.pending.push_back(Pending::Reset(snapshot));
         self.armed = first_track(project);
+        self.reclaim();
     }
 
     pub(crate) fn set_project_path(&mut self, path: Option<&Path>) {
@@ -724,32 +749,85 @@ impl EngineInput {
         self.update_with_commit(project, None);
     }
 
-    fn update_with_commit(&mut self, project: &Project, mut committed: Option<(&str, Commit)>) {
+    fn update_with_commit(&mut self, project: &Project, committed: Option<(&str, Commit)>) {
         if self
             .armed()
             .is_some_and(|id| project.note_track(id).is_err())
         {
             self.set_armed(None);
         }
-        if project.tempo().to_bits() != self.project.tempo().to_bits() {
-            self.push(Message::Tempo(project.tempo()));
+        let snapshot = self.snapshot(project);
+        // Supersede unheard edits, but not across controls, take commits or
+        // schedule changes (including delete/undo, which must release holds).
+        if committed.is_none()
+            && let Some(Pending::Update(tail, None)) = self.pending.back_mut()
+            && same_timeline(&tail.project, project)
+        {
+            *tail = snapshot;
+        } else {
+            self.pending.push_back(Pending::Update(
+                snapshot,
+                committed.map(|(track, commit)| (track.to_owned(), commit)),
+            ));
         }
-        if project.loop_region() != self.project.loop_region() {
-            self.push(Message::Loop(project.loop_region().into()));
-        }
-        let pool = self.audio_cache.sync(project, self.rate);
-        for change in live_changes(&self.project, project, self.rate, (&self.pool, &pool)) {
-            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(*track));
-            self.push(Message::Edit(change, commit.map(|(_, commit)| commit)));
-        }
-        if let Some((_, commit)) = committed {
-            self.push(Message::DiscardPreview(commit.serials));
-        }
-        self.pool = pool;
-        self.project = project.clone();
         if self.armed.is_none() {
             self.set_armed(first_track(project));
         }
+        self.reclaim();
+    }
+
+    fn snapshot(&mut self, project: &Project) -> Arc<Snapshot> {
+        self.desired = Arc::new(Snapshot {
+            project: project.clone(),
+            pool: self.audio_cache.sync(project, self.rate),
+        });
+        Arc::clone(&self.desired)
+    }
+
+    fn prepare_update(&mut self, snapshot: Arc<Snapshot>, mut committed: Option<(String, Commit)>) {
+        let before = &self.sent;
+        let project = &snapshot.project;
+        if project.tempo().to_bits() != before.project.tempo().to_bits() {
+            self.prepared
+                .messages
+                .push_back(Message::Tempo(project.tempo()));
+        }
+        if project.loop_region() != before.project.loop_region() {
+            self.prepared
+                .messages
+                .push_back(Message::Loop(project.loop_region().into()));
+        }
+        for change in live_changes(
+            &before.project,
+            project,
+            self.rate,
+            (&before.pool, &snapshot.pool),
+        ) {
+            self.prepared.awaiting_fence |= change.replaces_instrument();
+            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
+            self.prepared
+                .messages
+                .push_back(Message::Edit(change, commit.map(|(_, commit)| commit)));
+        }
+        if let Some((_, commit)) = committed {
+            self.prepared
+                .messages
+                .push_back(Message::DiscardPreview(commit.serials));
+        }
+        if self.prepared.awaiting_fence {
+            self.prepared.messages.push_back(Message::UpdateFence);
+        }
+        self.sent = snapshot;
+    }
+
+    fn prepare_reset(&mut self, snapshot: Arc<Snapshot>) {
+        self.prepared.messages.push_back(Message::Reset(
+            Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool)),
+            open_lane_fades(&self.sent.project, &snapshot.project),
+        ));
+        self.prepared.messages.push_back(Message::UpdateFence);
+        self.prepared.awaiting_fence = true;
+        self.sent = snapshot;
     }
 
     /// The track listening to the keyboard, if the project has one.
@@ -759,7 +837,7 @@ impl EngineInput {
 
     /// Routes the keyboard to a note track, returning false for other IDs.
     pub fn arm(&mut self, track: &str) -> bool {
-        if self.project.note_track(track).is_err() {
+        if self.desired.project.note_track(track).is_err() {
             return false;
         }
         self.set_armed(Some(Arc::from(track)));
@@ -813,36 +891,66 @@ impl EngineInput {
     }
 
     pub(crate) fn missing_audio(&self) -> Vec<String> {
-        media::missing_audio(&self.project, |file| self.pool.get(file).is_some())
-            .into_keys()
-            .map(str::to_owned)
-            .collect()
+        media::missing_audio(&self.desired.project, |file| {
+            self.desired.pool.get(file).is_some()
+        })
+        .into_keys()
+        .map(str::to_owned)
+        .collect()
     }
 
     /// Reads the position most recently published by the audio thread.
     pub fn status(&self) -> TransportStatus {
-        self.playhead.read(&self.project)
+        self.playhead.read(&self.desired.project)
     }
 
     /// Destroys data returned from the audio thread and forwards waiting controls.
     pub fn reclaim(&mut self) {
         while let Ok(returned) = self.retired.pop() {
-            if matches!(returned, Returned::AuditionStarted) {
-                self.audition_in_flight = false;
+            match returned {
+                Returned::AuditionStarted => self.audition_in_flight = false,
+                Returned::UpdateApplied => self.prepared.awaiting_fence = false,
+                _ => {}
             }
         }
         if self.send.is_abandoned() {
             self.pending.clear();
+            self.prepared.messages.clear();
             self.audition_waiting = None;
             return;
         }
-        while let Some(message) = self.pending.pop_front() {
+        while !self.send.is_full() {
+            let Some(message) = self.next_message() else {
+                break;
+            };
             if let Err(PushError::Full(message)) = self.send.push(message) {
-                self.pending.push_front(message);
+                self.prepared.messages.push_front(message);
                 return;
             }
         }
-        self.send_waiting_audition();
+        if self.pending.is_empty() && self.prepared.messages.is_empty() {
+            self.send_waiting_audition();
+        }
+    }
+
+    fn next_message(&mut self) -> Option<Message> {
+        loop {
+            if let Some(message) = self.prepared.messages.pop_front() {
+                return Some(message);
+            }
+            // Only one batch transferring track instruments can be outstanding.
+            // Waiting snapshots contain no compiled maps to retire or fade through.
+            if self.prepared.awaiting_fence
+                && !matches!(self.pending.front(), Some(Pending::Control(_)))
+            {
+                return None;
+            }
+            match self.pending.pop_front()? {
+                Pending::Control(message) => return Some(message),
+                Pending::Update(snapshot, committed) => self.prepare_update(snapshot, committed),
+                Pending::Reset(snapshot) => self.prepare_reset(snapshot),
+            }
+        }
     }
 
     fn send_waiting_audition(&mut self) {
@@ -860,9 +968,20 @@ impl EngineInput {
     }
 
     fn push(&mut self, message: Message) {
-        self.pending.push_back(message);
+        self.pending.push_back(Pending::Control(message));
         self.reclaim();
     }
+}
+
+fn same_timeline(before: &Project, after: &Project) -> bool {
+    before.tempo().to_bits() == after.tempo().to_bits()
+        && before.loop_region() == after.loop_region()
+        && before.tracks().len() == after.tracks().len()
+        && before
+            .tracks()
+            .iter()
+            .zip(after.tracks())
+            .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind() && a.clips() == b.clips())
 }
 
 fn first_track(project: &Project) -> Option<Arc<str>> {

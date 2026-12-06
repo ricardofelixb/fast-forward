@@ -243,6 +243,11 @@ pub struct Retired {
 }
 
 impl LiveChange {
+    /// Whether this edit transfers newly prepared track DSP state.
+    pub fn replaces_instrument(&self) -> bool {
+        matches!(self.0, Change::Patch(..) | Change::Layout(_))
+    }
+
     /// ID of the track whose note schedule this edit replaces, if any.
     pub fn notes_track(&self) -> Option<&str> {
         match &self.0 {
