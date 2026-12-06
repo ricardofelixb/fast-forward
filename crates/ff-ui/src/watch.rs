@@ -14,7 +14,7 @@ use notify::{
 
 use crate::{Palette, font};
 
-/// The three desktop files that affect appearance.
+/// The desktop files that affect appearance.
 #[derive(Clone, Debug)]
 pub struct AppearancePaths {
     /// The Omarchy palette.
@@ -23,6 +23,8 @@ pub struct AppearancePaths {
     pub shell: PathBuf,
     /// The fontconfig configuration.
     pub fonts: PathBuf,
+    /// The presence of this Omarchy toggle disables animations.
+    pub no_animations: PathBuf,
 }
 
 impl AppearancePaths {
@@ -32,7 +34,14 @@ impl AppearancePaths {
             colors: home.join(".local/state/omarchy/current/theme/colors.toml"),
             shell: home.join(".config/omarchy/shell.toml"),
             fonts: home.join(".config/fontconfig/fonts.conf"),
+            no_animations: home.join(".local/state/omarchy/toggles/hypr/no-animations.lua"),
         }
+    }
+
+    /// Read the effective motion preference, even without a watcher.
+    #[must_use]
+    pub fn motion_enabled(&self) -> bool {
+        !self.no_animations.exists()
     }
 
     pub(crate) fn read(&self) -> (Palette, f32) {
@@ -51,6 +60,8 @@ pub enum AppearanceChange {
     Size(f32),
     /// A replacement set of font files.
     Fonts(FontDefinitions),
+    /// Whether motion is enabled.
+    Motion(bool),
 }
 
 /// Owns the desktop file watcher. Dropping it stops updates.
@@ -58,9 +69,15 @@ pub enum AppearanceChange {
 pub struct AppearanceWatch {
     signal: mpsc::Sender<Option<notify::Result<Event>>>,
     worker: Option<thread::JoinHandle<()>>,
+    initial_motion: bool,
 }
 
 impl AppearanceWatch {
+    /// The starting preference from which the worker reports changes.
+    pub(crate) fn initial_motion(&self) -> bool {
+        self.initial_motion
+    }
+
     /// Arm the watches, return the initial palette and size, and deliver later changes.
     ///
     /// # Errors
@@ -80,6 +97,8 @@ impl AppearanceWatch {
         let mut palette = initial_palette.clone();
         let mut size = initial_size;
         let mut font_config = fs::read(&paths.fonts).ok();
+        let initial_motion = paths.motion_enabled();
+        let mut motion = initial_motion;
         let worker = thread::Builder::new()
             .name("ff-appearance".into())
             .spawn(move || {
@@ -121,6 +140,13 @@ impl AppearanceWatch {
                             changed(AppearanceChange::Fonts(font::matched_fonts()));
                         }
                     }
+                    if affects(&paths.no_animations) {
+                        let next = paths.motion_enabled();
+                        if next != motion {
+                            motion = next;
+                            changed(AppearanceChange::Motion(next));
+                        }
+                    }
                 }
             })
             .map_err(notify::Error::io)?;
@@ -128,6 +154,7 @@ impl AppearanceWatch {
             Self {
                 signal,
                 worker: Some(worker),
+                initial_motion,
             },
             initial_palette,
             initial_size,
@@ -150,7 +177,12 @@ fn rearm(
     watched: &mut BTreeSet<PathBuf>,
 ) -> bool {
     let mut next = BTreeSet::new();
-    for file in [&paths.colors, &paths.shell, &paths.fonts] {
+    for file in [
+        &paths.colors,
+        &paths.shell,
+        &paths.fonts,
+        &paths.no_animations,
+    ] {
         // Keep the directory above each watched parent armed to see it replaced.
         let depth = if file == &paths.colors { 3 } else { 2 };
         for dir in file.ancestors().skip(1).take(depth) {

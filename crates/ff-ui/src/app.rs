@@ -22,6 +22,7 @@ use crate::{
     keys::{self, Action},
     live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
+    motion::Motion,
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -101,6 +102,7 @@ pub struct App {
     patch_picker: Option<PatchPicker>,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
+    motion: Option<Motion>,
 }
 
 impl App {
@@ -134,6 +136,7 @@ impl App {
             patch_picker: None,
             confirm_quit: false,
             appearance: None,
+            motion: None,
         };
         app.style(ctx);
         app
@@ -153,6 +156,15 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// Enable the outside-edit and recording cues, or clear them immediately.
+    pub fn set_motion_enabled(&mut self, enabled: bool) {
+        if enabled {
+            self.motion.get_or_insert_with(Motion::default);
+        } else {
+            self.motion = None;
+        }
+    }
+
     fn follow_desktop(&mut self, ctx: &Context) {
         if let Some(home) = env::var_os("HOME") {
             let paths = AppearancePaths::in_home(Path::new(&home));
@@ -163,12 +175,13 @@ impl App {
                     repaint.request_repaint();
                 }
             });
-            let (palette, size) = match watch {
-                Ok((watch, palette, size)) => {
-                    self.appearance = Some((watch, receive));
-                    (palette, size)
-                }
-                Err(_) => paths.read(),
+            let (palette, size) = if let Ok((watch, palette, size)) = watch {
+                self.set_motion_enabled(watch.initial_motion());
+                self.appearance = Some((watch, receive));
+                (palette, size)
+            } else {
+                self.set_motion_enabled(paths.motion_enabled());
+                paths.read()
             };
             self.size = size;
             self.set_palette(ctx, palette);
@@ -195,19 +208,22 @@ impl App {
 
     fn update_appearance(&mut self, ctx: &Context) {
         let mut restyle = false;
-        if let Some((_, changes)) = &self.appearance {
-            for change in changes.try_iter() {
-                match change {
-                    AppearanceChange::Palette(palette) => {
-                        self.palette = palette;
-                        restyle = true;
-                    }
-                    AppearanceChange::Size(size) => {
-                        self.size = size;
-                        restyle = true;
-                    }
-                    AppearanceChange::Fonts(fonts) => ctx.set_fonts(fonts),
+        while let Some(change) = self
+            .appearance
+            .as_ref()
+            .and_then(|(_, changes)| changes.try_recv().ok())
+        {
+            match change {
+                AppearanceChange::Palette(palette) => {
+                    self.palette = palette;
+                    restyle = true;
                 }
+                AppearanceChange::Size(size) => {
+                    self.size = size;
+                    restyle = true;
+                }
+                AppearanceChange::Fonts(fonts) => ctx.set_fonts(fonts),
+                AppearanceChange::Motion(enabled) => self.set_motion_enabled(enabled),
             }
         }
         if restyle {
@@ -236,13 +252,23 @@ impl App {
 
     fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if let Some(motion) = &mut self.motion {
+            motion.frame(ctx.input(|input| input.time));
+        }
         let project = self.handle.snapshot();
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
         self.input(&ctx, &project, &status, body_height);
+        let before_status = self.motion.as_ref().map(|_| self.handle.snapshot());
         let status = self.handle.status();
         let project = self.handle.snapshot();
+        // If a publication raced the status read, let its wakeup deliver a matched pair.
+        if let Some(motion) = &mut self.motion
+            && before_status.is_some_and(|before| Arc::ptr_eq(&before, &project))
+        {
+            motion.observe(Arc::clone(&project), &status);
+        }
         let title = format!(
             "Fast Forward — {}{}",
             project.name(),
@@ -262,10 +288,19 @@ impl App {
             ctx.request_repaint_after(delay);
         }
 
+        let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
+            motion.recording_colour(&ctx, status.recording, &self.palette)
+        });
         Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
-                transport_bar::draw(ui, &status, &self.meter_frame, &self.palette);
+                transport_bar::draw_with_recording_colour(
+                    ui,
+                    &status,
+                    &self.meter_frame,
+                    &self.palette,
+                    recording_colour,
+                );
             });
         Panel::bottom("status")
             .exact_size(bar_height)
@@ -514,6 +549,7 @@ impl App {
                         status,
                         tempo: project.tempo(),
                         palette: &self.palette,
+                        motion: self.motion.as_ref(),
                     },
                 );
                 match self.focus {
@@ -1081,8 +1117,24 @@ impl App {
             &request,
             Request::Command(Command::TrackAdd { audio: true, .. } | Command::AudioImport { .. })
         );
-        match self.handle.execute(request).result {
+        if let Some(motion) = &mut self.motion {
+            let project = self.handle.snapshot();
+            if !motion.is_current(&project) {
+                let status = self.handle.status();
+                if Arc::ptr_eq(&project, &self.handle.snapshot()) {
+                    motion.observe(project, &status);
+                }
+            }
+        }
+        let reply = self.handle.execute(request);
+        match reply.result {
             Ok(value) => {
+                if let Some(motion) = &mut self.motion
+                    && (name == "open" || !motion.is_revision(reply.revision))
+                {
+                    let status = self.handle.status();
+                    motion.accept_local(self.handle.snapshot(), &status, name == "open");
+                }
                 self.error = false;
                 if adds_audio && let Some(track) = value["track"].as_str() {
                     self.select_audio_track(track);

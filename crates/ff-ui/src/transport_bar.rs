@@ -22,6 +22,16 @@ const METER_HEIGHT: f32 = 10.0;
 
 /// Draw one status row in a top panel without changing the session.
 pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette) {
+    draw_with_recording_colour(ui, status, meters, palette, palette.red);
+}
+
+pub(crate) fn draw_with_recording_colour(
+    ui: &mut Ui,
+    status: &Status,
+    meters: &MeterFrame,
+    palette: &Palette,
+    recording_colour: Color32,
+) {
     let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
     let mut left = ui.available_rect_before_wrap();
@@ -52,7 +62,7 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette
         cell,
         rest: left,
     };
-    row.transport(status, with_lamps, with_total, palette);
+    row.transport(status, with_lamps, with_total, palette, recording_colour);
     if with_total {
         row.session(status, palette);
     }
@@ -106,6 +116,7 @@ impl Row<'_> {
         with_lamps: bool,
         with_total: bool,
         palette: &Palette,
+        recording_colour: Color32,
     ) {
         let t = &status.transport;
         let (state, color) = if t.playing {
@@ -116,7 +127,7 @@ impl Row<'_> {
         self.text(4, "state", state.into(), color);
         self.take(1);
         if status.recording {
-            self.text(3, "recording", "REC".into(), palette.red);
+            self.text(3, "recording", "REC".into(), recording_colour);
         } else {
             self.take(3);
         }

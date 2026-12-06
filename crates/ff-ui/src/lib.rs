@@ -7,6 +7,7 @@ mod font;
 mod keys;
 pub mod live_meters;
 mod mixer_view;
+mod motion;
 mod patch_panel;
 mod patch_picker;
 pub mod piano_roll;

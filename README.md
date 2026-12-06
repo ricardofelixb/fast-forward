@@ -67,7 +67,9 @@ beats outside the clip's window.
 Press Esc in the roll to close it and return to the same clip in the timeline. If you're dragging,
 Esc cancels the drag first. Drag the drawer's top edge or press Alt+Up / Alt+Down to resize it. Fast
 Forward remembers the height, but always starts with the drawer closed.
-Edits from another `ff` client appear as they land. MIDI notes appear when the take or loop pass ends.
+Edits from another `ff` client appear as they land. New or changed clips in view flash a cyan outline.
+MIDI notes appear when the take or loop pass ends. The `REC` label pulses while recording. Both cues
+follow Omarchy's animation toggle: with animations off, clips don't flash and `REC` stays red.
 
 The top line shows playback and recording, four beat lamps, bar and beat, total beats, and tempo.
 Next come loop, click, and the armed track, then the project name. A `*` marks unsaved edits. Missing
