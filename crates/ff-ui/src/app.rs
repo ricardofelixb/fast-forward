@@ -3,6 +3,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
+    time::Duration,
 };
 
 use anyhow::Result;
@@ -11,14 +12,16 @@ use egui::{
     Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track};
+use ff_dsp::MeterReading;
 use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
 use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
-    drawer::Drawer,
+    drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
+    mixer_view::Mixer,
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -66,6 +69,7 @@ enum Focus {
     Tracks,
     Timeline,
     Roll,
+    Mixer,
     Patch,
 }
 
@@ -84,6 +88,7 @@ pub struct App {
     prompt: Prompt,
     roll: Roll,
     drawer: Drawer,
+    mixer: Mixer,
     timeline: Timeline,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
@@ -113,6 +118,7 @@ impl App {
             prompt: Prompt::default(),
             roll: Roll::default(),
             drawer: Drawer::default(),
+            mixer: Mixer::default(),
             timeline: Timeline::default(),
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
@@ -236,11 +242,17 @@ impl App {
         }
         if status.transport.playing {
             ctx.request_repaint();
+        } else if status.audio.is_some() {
+            // Live MIDI and auditions can move the meters with the transport stopped.
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
+        let meters = self.handle.meters();
 
         Panel::top("transport")
             .exact_size(bar_height)
-            .show(ui, |ui| transport_bar::draw(ui, &status, &self.palette));
+            .show(ui, |ui| {
+                transport_bar::draw(ui, &status, &meters, &self.palette);
+            });
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
@@ -248,7 +260,7 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
-        self.body(ui, &project, &status, track_width, char_width);
+        self.body(ui, &project, &status, &meters, track_width, char_width);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) =
                 picker.draw(&ctx, &project, &self.palette, char_width, body_height)
@@ -279,6 +291,7 @@ impl App {
         ui: &mut Ui,
         project: &Project,
         status: &Status,
+        meters: &MeterReading,
         track_width: f32,
         char_width: f32,
     ) {
@@ -303,7 +316,22 @@ impl App {
                 });
         }
         if self.drawer.open {
-            self.draw_roll(ui, status, track);
+            match self.drawer.content {
+                DrawerContent::Roll => self.draw_roll(ui, status, track),
+                DrawerContent::Mixer => {
+                    let enabled = self.pane_input_enabled();
+                    self.drawer.show(ui, &self.palette, enabled, |ui| {
+                        self.mixer.draw(
+                            ui,
+                            project,
+                            meters,
+                            &self.palette,
+                            char_width,
+                            self.focus == Focus::Mixer,
+                        );
+                    });
+                }
+            }
         }
         self.arrangement(ui, project, status, selected, track_width, char_width);
     }
@@ -311,34 +339,17 @@ impl App {
     fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
-        if !enabled {
-            self.drawer.cancel_drag();
-        }
-        let height = self
-            .drawer
-            .height(ui.ctx(), ui.available_height(), self.size + 6.0);
         let target = track.map(|track| self.roll_target(track));
-        let edit = Panel::bottom("roll")
-            .exact_size(height)
-            .show_separator_line(false)
-            .frame(
-                Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(8, 0))
-                    .fill(self.palette.background),
+        let edit = self.drawer.show(ui, &self.palette, enabled, |ui| {
+            self.roll.show(
+                ui,
+                target,
+                status,
+                &self.palette,
+                enabled,
+                &mut roll_focused,
             )
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.drawer.handle(ui, &self.palette, enabled, height);
-                self.roll.show(
-                    ui,
-                    target,
-                    status,
-                    &self.palette,
-                    enabled,
-                    &mut roll_focused,
-                )
-            })
-            .inner;
+        });
         if roll_focused {
             self.focus = Focus::Roll;
         }
@@ -450,7 +461,7 @@ impl App {
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
                     Focus::Timeline => piano_roll::outline(ui, lanes, &self.palette),
-                    Focus::Roll | Focus::Patch => {}
+                    Focus::Roll | Focus::Mixer | Focus::Patch => {}
                 }
             });
     }
@@ -579,7 +590,7 @@ impl App {
             .position(|track| Some(track.id()) == status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
         self.cursor_keys(ctx, status.armed.as_deref());
-        match keys::pressed(ctx) {
+        match keys::pressed(ctx, self.focus != Focus::Mixer) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
                 self.command(if enabled(status) { off } else { on }, &[]);
@@ -619,6 +630,7 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
+            Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => {
                 if let Some(track) = track {
                     self.patch_picker = Some(PatchPicker::new(track, project));
@@ -634,16 +646,39 @@ impl App {
                 self.drawer.open = false;
                 self.focus = Focus::Timeline;
             }
+            Some(Action::Escape) if self.focus == Focus::Mixer => {
+                self.drawer.open = false;
+                self.focus = Focus::Tracks;
+            }
             Some(Action::Escape) | None => {}
+        }
+    }
+
+    fn toggle_mixer(&mut self, armed: Option<&str>) {
+        if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
+            self.drawer.open = false;
+            if self.focus == Focus::Mixer {
+                self.focus = Focus::Tracks;
+            }
+        } else {
+            self.drawer.open = true;
+            self.drawer.content = DrawerContent::Mixer;
+            self.mixer.select_armed(armed);
+            self.focus = Focus::Mixer;
         }
     }
 
     fn next_pane(&mut self) {
         self.focus = match self.focus {
             Focus::Tracks => Focus::Timeline,
-            Focus::Timeline if self.drawer.open => Focus::Roll,
-            Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
-            Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
+            Focus::Timeline if self.drawer.open => match self.drawer.content {
+                DrawerContent::Roll => Focus::Roll,
+                DrawerContent::Mixer => Focus::Mixer,
+            },
+            Focus::Timeline | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
+                Focus::Patch
+            }
+            Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
         };
         if self.focus == Focus::Patch {
             self.patch_panel.reveal_cursor();
@@ -667,6 +702,14 @@ impl App {
                 }
             }
             Focus::Roll => self.roll_keys(ctx, armed),
+            Focus::Mixer => {
+                while let Some(key) = keys::mixer_pressed(ctx) {
+                    let project = self.handle.snapshot();
+                    if let Some(command) = self.mixer.key(&project, key) {
+                        self.execute(command.into());
+                    }
+                }
+            }
             Focus::Tracks | Focus::Patch => {}
         }
     }
@@ -698,7 +741,7 @@ impl App {
                     self.quit(false);
                 }
             }
-        } else if self.help && matches!(keys::pressed(ctx), Some(Action::Help)) {
+        } else if self.help && matches!(keys::pressed(ctx, false), Some(Action::Help)) {
             self.help = false;
         }
     }
@@ -861,6 +904,7 @@ impl App {
 
     fn open_roll(&mut self) {
         self.drawer.open = true;
+        self.drawer.content = DrawerContent::Roll;
         self.focus = Focus::Roll;
     }
 

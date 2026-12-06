@@ -18,6 +18,7 @@ pub(crate) enum Action {
     Save,
     Help,
     PatchPanel,
+    Mixer,
     PatchPicker,
     ResizeDrawer(i8),
     Escape,
@@ -188,21 +189,27 @@ const KEYS: &[Binding] = &[
         Action::PatchPanel,
     ),
     Binding(
+        &[Key::X],
+        Modifiers::NONE,
+        ("X", "Show / hide mixer"),
+        Action::Mixer,
+    ),
+    Binding(
         &[Key::ArrowUp],
         Modifiers::ALT,
-        ("Alt+Up", "Grow piano roll drawer"),
+        ("Alt+Up", "Grow drawer"),
         Action::ResizeDrawer(1),
     ),
     Binding(
         &[Key::ArrowDown],
         Modifiers::ALT,
-        ("Alt+Down", "Shrink piano roll drawer"),
+        ("Alt+Down", "Shrink drawer"),
         Action::ResizeDrawer(-1),
     ),
     Binding(
         &[Key::Escape],
         Modifiers::NONE,
-        ("Esc", "Dismiss, close roll or cancel drag"),
+        ("Esc", "Dismiss, close drawer, cancel"),
         Action::Escape,
     ),
     Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
@@ -372,13 +379,104 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
     ]
 };
 
-fn bindings() -> impl Iterator<Item = &'static Binding> {
-    KEYS.iter().chain(TRACK_KEYS)
+#[derive(Clone, Copy)]
+pub(crate) enum MixerKey {
+    Strip(i8),
+    Row(i8),
+    Step(f64),
+    Reset,
+    Mute,
+    Solo,
+    Limiter,
+    AddReturn,
+}
+
+type MixerBinding = (
+    Modifiers,
+    &'static [(Key, MixerKey)],
+    HelpRow,
+    &'static [&'static str],
+);
+
+const MIXER_KEYS: &[MixerBinding] = {
+    use MixerKey as M;
+    &[
+        (
+            Modifiers::NONE,
+            &[
+                (Key::ArrowLeft, M::Strip(-1)),
+                (Key::ArrowRight, M::Strip(1)),
+            ],
+            ("Left/Right", "Select strip and arm tracks"),
+            &["track arm"],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::ArrowUp, M::Row(-1)), (Key::ArrowDown, M::Row(1))],
+            ("Up/Down", "Select volume, pan or send"),
+            &[],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::Minus, M::Step(-1.0)), (Key::Equals, M::Step(1.0))],
+            ("- / =", "Step level or pan; add send"),
+            &[
+                "track volume",
+                "return volume",
+                "master volume",
+                "track pan",
+                "return pan",
+                "send set",
+            ],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::Num0, M::Reset)],
+            ("0", "Reset fader or remove send"),
+            &[
+                "track volume",
+                "return volume",
+                "master volume",
+                "track pan",
+                "return pan",
+                "send remove",
+            ],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::M, M::Mute)],
+            ("M", "Toggle mute"),
+            &["track mute", "return mute"],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::S, M::Solo)],
+            ("S", "Toggle track solo"),
+            &["track solo"],
+        ),
+        (
+            Modifiers::SHIFT,
+            &[(Key::L, M::Limiter)],
+            ("Shift+L", "Toggle master limiter"),
+            &["master limiter"],
+        ),
+        (
+            Modifiers::NONE,
+            &[(Key::A, M::AddReturn)],
+            ("A", "Add a reverb return"),
+            &["return add"],
+        ),
+    ]
+};
+
+fn bindings(include_tracks: bool) -> impl Iterator<Item = &'static Binding> {
+    KEYS.iter()
+        .chain(TRACK_KEYS.iter().filter(move |_| include_tracks))
 }
 
 /// The registry commands addressed by the key table.
 pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
-    bindings()
+    bindings(true)
         .flat_map(|binding| match binding.3 {
             Action::Run(name, _) | Action::Track(name) | Action::Prompt(name) => [name, ""],
             Action::Toggle(on, off, _) => [on, off],
@@ -389,12 +487,14 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Quit => ["quit", ""],
             Action::Help
             | Action::PatchPanel
+            | Action::Mixer
             | Action::PatchPicker
             | Action::ResizeDrawer(_)
             | Action::Escape => ["", ""],
         })
         .filter(|name| !name.is_empty())
         .chain(TIMELINE_KEYS.iter().flat_map(|row| row.3.iter().copied()))
+        .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
 }
@@ -489,7 +589,33 @@ pub(crate) fn patch_answer(ctx: &Context) -> Option<bool> {
     })
 }
 
-pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
+pub(crate) fn mixer_pressed(ctx: &Context) -> Option<MixerKey> {
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        MIXER_KEYS
+            .iter()
+            .filter(|row| modifiers.matches_exact(row.0))
+            .flat_map(|row| row.1)
+            .find_map(|(bound, action)| {
+                let repeats = matches!(
+                    action,
+                    MixerKey::Strip(_) | MixerKey::Row(_) | MixerKey::Step(_)
+                );
+                (key == bound && (!repeat || repeats)).then_some(*action)
+            })
+    })
+}
+
+pub(crate) fn pressed(ctx: &Context, include_tracks: bool) -> Option<Action> {
     take_shortcut(ctx, |event| {
         let (key, mut modifiers) = match event {
             Event::Key {
@@ -507,7 +633,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
         if matches!(key, Key::Colon | Key::Questionmark) {
             modifiers.shift = false;
         }
-        bindings()
+        bindings(include_tracks)
             .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
             .map(|b| b.3)
     })

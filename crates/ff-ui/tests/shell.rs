@@ -40,6 +40,8 @@ fn keyboard_and_other_clients_change_the_same_project() {
         app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
             .show(ui);
     });
+    let meter = harness.get_by_label("Master meter").rect();
+    assert!(meter.width() > 2.0 * meter.height() && meter.bottom() < 40.0);
     harness.get_by_label_contains("t1 ");
     harness.get_by_label_contains("t2 ");
     harness.key_press(Key::ArrowDown);
@@ -84,7 +86,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     .unwrap();
     let mut app = None;
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 600.0))
+        .with_size(vec2(940.0, 760.0))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);
@@ -112,6 +114,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Duplicate clip after its span",
         "Set loop to clip span",
         "Tracks / bars; Shift pans, Ctrl zooms",
+        "Select volume, pan or send",
+        "Toggle master limiter",
+        "Add a reverb return",
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();
@@ -150,6 +155,44 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.key_press(Key::Escape);
     ui.step();
     assert!(ui.query_by_label("Keys").is_none());
+}
+
+#[test]
+fn tab_reaches_the_mixer_only_while_it_is_open() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        handle
+            .execute(Command::parse_text("track add", &[]).unwrap().into())
+            .result
+            .unwrap();
+    }
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    for key in [Key::X, Key::Tab, Key::Tab, Key::Tab, Key::Escape] {
+        ui.key_press(key);
+        ui.step();
+    }
+    assert!(ui.query_by_label("Mixer").is_none());
+    ui.key_press(Key::ArrowDown);
+    ui.step();
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+
+    for key in [Key::Tab, Key::Tab, Key::ArrowUp] {
+        ui.key_press(key);
+        ui.step();
+    }
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
 }
 
 #[test]
