@@ -1,6 +1,9 @@
 //! Record across clip boundaries with a deterministic sample clock.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Clip, Command, Document, Project};
 use ff_engine::{
     live::{EngineInput, LiveEngine, TransportCommand},
@@ -34,7 +37,7 @@ struct Take {
 
 impl Take {
     fn new(document: Document) -> Self {
-        let (engine, mut input) = LiveEngine::new(document.project(), 48_000);
+        let (engine, mut input) = engine::new(document.project(), 48_000);
         let midi = input.midi_router();
         Self {
             document,

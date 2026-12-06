@@ -1,11 +1,13 @@
 //! MIDI messages and callback backpressure without a device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_engine::{
     Session,
     audio::AudioOptions,
-    live::LiveEngine,
     midi::{MidiNote, MidiRouter, parse},
 };
 
@@ -59,11 +61,11 @@ fn the_keyboard_skips_audio_tracks() {
     let mut doc = Document::new(Project::new("song"));
     doc.execute(Command::parse_text("track add", &["drums", "--audio"]).unwrap())
         .unwrap();
-    let (_engine, input) = LiveEngine::new(doc.project(), 48_000);
+    let (_engine, input) = engine::new(doc.project(), 48_000);
     assert_eq!(input.armed(), None);
     doc.execute(Command::parse_text("track add", &["lead"]).unwrap())
         .unwrap();
-    let (_engine, mut input) = LiveEngine::new(doc.project(), 48_000);
+    let (_engine, mut input) = engine::new(doc.project(), 48_000);
     assert_eq!(input.armed(), Some("t2"));
     assert!(!input.arm("t1"));
     assert_eq!(input.armed(), Some("t2"));

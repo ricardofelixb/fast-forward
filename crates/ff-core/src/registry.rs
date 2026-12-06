@@ -43,6 +43,7 @@ impl CommandSpec {
                 | "open"
                 | "quit"
                 | "status"
+                | "meters"
                 | "play"
                 | "stop"
                 | "seek"
@@ -503,6 +504,7 @@ commands! {
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
     Mixer => "mixer", Query, "Show master, track and return mixer settings", "ff mixer";
+    Meters => "meters", Session, "Show current track, return and master peaks", "ff meters --json";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";
@@ -546,6 +548,8 @@ commands! {
         => "project new", Session, "Create a project", "ff project new fresh.ffp";
     Measure {
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Measure one track even if muted; defaults to the mix"),
+        #[serde(rename = "return")]
+        ret: Option<String> => param("return", ParamType::ReturnId, false, None, Flag("R"), "Measure one return fed by audible tracks, without the master"),
         from: Option<Ticks> => AUDIO_FROM,
         to: Option<Ticks> => AUDIO_TO,
         tail: Option<f64> => AUDIO_TAIL,
@@ -673,11 +677,15 @@ impl Command {
 }
 
 impl Command {
+    /// Checks argument constraints on a command, including commands built directly.
+    ///
+    /// # Errors
+    /// Returns an error if argument values or combinations are invalid.
     #[expect(
         clippy::too_many_lines,
         reason = "list every command so new variants require an explicit validation decision"
     )]
-    pub(crate) fn validate(&self) -> Result<(), CommandError> {
+    pub fn validate(&self) -> Result<(), CommandError> {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
             Self::TrackVolume { db, .. }
@@ -719,6 +727,15 @@ impl Command {
             Self::Seek { beat } if *beat < Ticks::ZERO => {
                 Err(self.spec().arg_error("beat must not be negative"))
             }
+            Self::Measure {
+                track: Some(_),
+                ret: Some(_),
+                ..
+            } => Err(CommandError::new(
+                "cli_error",
+                "--track and --return cannot be used together.",
+                "Pass only one scope, or omit both to measure the mix.",
+            )),
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
@@ -765,6 +782,7 @@ impl Command {
             | Self::TrackArm { .. }
             | Self::State
             | Self::Mixer
+            | Self::Meters
             | Self::Commands
             | Self::Batch
             | Self::Undo

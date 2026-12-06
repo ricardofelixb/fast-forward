@@ -7,6 +7,7 @@ mod effects;
 mod graph;
 mod master;
 mod measure;
+mod meter;
 mod mixer;
 mod ramp;
 mod render;
@@ -16,16 +17,19 @@ mod voice;
 
 pub use audio::Pcm;
 use effects::Stereo;
-use ff_core::{Cursor, Patch, Project, Track};
+use ff_core::{Cursor, Patch, Project, Return, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use master::Master;
 pub use measure::{Measurement, measure};
+use meter::Peak;
+pub use meter::{METER_SLOTS, MeterBank, MeterReading, StripLevel};
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, Retired, live_changes};
 pub use render::{Render, render};
 use returns::ReturnMixer;
+use std::sync::Arc;
 use strip::Sends;
 use voice::NoteOn;
 
@@ -39,47 +43,61 @@ pub struct Mixer {
     returns: Vec<Option<ReturnMixer>>,
     audition: AuditionSlot,
     master: Option<Master>,
+    master_peak: Option<Peak>,
+    rate: u32,
+    return_only: bool,
     fade_frames: usize,
     frame: usize,
     last_end: Option<f64>,
     auto_end: usize,
 }
 
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    Mix,
+    Track(&'a Track),
+    Return(&'a Arc<Return>),
+}
+
 impl Mixer {
     /// Compiles the note schedule and allocates the voices before processing.
     pub fn new(project: &Project) -> Self {
-        Self::at_rate(project, SAMPLE_RATE, None, None)
+        Self::at_rate(project, SAMPLE_RATE, None, Scope::Mix)
     }
 
-    fn at_rate(project: &Project, rate: u32, end: Option<f64>, solo: Option<&Track>) -> Self {
+    fn at_rate(project: &Project, rate: u32, end: Option<f64>, scope: Scope<'_>) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
-        let returns = if solo.is_some() {
-            &[][..]
-        } else {
-            project.returns()
+        let returns = match scope {
+            Scope::Mix => project.returns(),
+            Scope::Track(_) => &[],
+            Scope::Return(ret) => std::slice::from_ref(ret),
         };
         let compile = |track: &Track| {
+            let sends = strip::send_gains(track, returns);
+            let gain = if matches!(scope, Scope::Return(_)) && sends[0] == 0.0 {
+                [0.0; 2]
+            } else {
+                strip::strip_gains(project, track, matches!(scope, Scope::Track(_)))
+            };
             let mut mixer = TrackMixer::new(
                 track,
                 project.patch(track.patch()).ok(),
                 seconds_per_beat,
                 rate,
                 end,
-                strip::strip_gains(project, track, solo.is_some()),
+                gain,
             );
-            mixer.sends = Sends::new(strip::send_gains(track, returns));
+            mixer.sends = Sends::new(sends);
             mixer
         };
-        let tracks: Vec<_> = solo.map_or_else(
-            || {
-                project
-                    .tracks()
-                    .iter()
-                    .map(|track| compile(track))
-                    .collect()
-            },
-            |track| vec![compile(track)],
-        );
+        let tracks: Vec<_> = match scope {
+            Scope::Track(track) => vec![compile(track)],
+            _ => project
+                .tracks()
+                .iter()
+                .map(|track| compile(track))
+                .collect(),
+        };
         let tracks: Vec<_> = tracks
             .into_iter()
             .map(|track| Some(Box::new(track)))
@@ -102,7 +120,10 @@ impl Mixer {
                 .map(|ret| Some(ReturnMixer::new(ret, rate)))
                 .collect(),
             audition: AuditionSlot::default(),
-            master: solo.is_none().then(|| Master::new(project.master(), rate)),
+            master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
+            master_peak: None,
+            rate,
+            return_only: matches!(scope, Scope::Return(_)),
             fade_frames: frames(0.01, rate).max(1),
             frame: 0,
             last_end,
@@ -120,12 +141,16 @@ impl Mixer {
     }
 
     fn next_frame(&mut self) -> Stereo {
-        let mut frame = self
+        let metered = self.master_peak.is_some();
+        let dry = self
             .tracks
             .iter_mut()
             .flatten()
             .fold([0.0; 2], |[l, r], track| {
                 let out = track.sample(self.frame);
+                if metered {
+                    track.peak.add(out);
+                }
                 for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
                     if gain != 0.0
                         && let Some(ret) = ret
@@ -135,16 +160,42 @@ impl Mixer {
                 }
                 [l + out[0], r + out[1]]
             });
+        let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
-            let [left, right] = ret.process();
-            frame[0] += left;
-            frame[1] += right;
+            let out = ret.process();
+            if metered {
+                ret.peak.add(out);
+            }
+            frame[0] += out[0];
+            frame[1] += out[1];
         }
         self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
-        self.master
+        let out = self
+            .master
             .as_mut()
-            .map_or(frame, |master| master.process(frame))
+            .map_or(frame, |master| master.process(frame));
+        if let Some(peak) = &mut self.master_peak {
+            peak.add(out);
+        }
+        out
+    }
+
+    /// Publishes the live buffer peaks and current limiter reduction to the bank.
+    /// Each bank must have only one publishing mixer at a time.
+    pub fn publish_meters(&mut self, bank: &MeterBank, frames: usize) {
+        let Some(master_peak) = &mut self.master_peak else {
+            return;
+        };
+        let decay = 10.0_f32.powf(-(frames as f32) / self.rate as f32);
+        let reduction = self.master.as_ref().map_or(0.0, Master::reduction_db);
+        let peaks = self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .map(|track| &mut track.peak)
+            .chain(self.returns.iter_mut().flatten().map(|ret| &mut ret.peak));
+        bank.publish(peaks, master_peak.finish(decay), reduction, decay);
     }
 }
 
@@ -155,6 +206,7 @@ struct TrackMixer {
     patch: Box<CompiledPatch>,
     gain: Stereo,
     sends: Sends,
+    peak: Peak,
     last_end: Option<f64>,
     auto_end: usize,
     live: Option<LiveSchedule>,
@@ -225,6 +277,7 @@ impl TrackMixer {
             live: None,
             gain,
             sends: Sends::default(),
+            peak: Peak::new(track.id(), 't'),
         }
     }
 

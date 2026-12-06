@@ -1,8 +1,11 @@
 //! Play the armed patch without an audio or MIDI device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
-use ff_engine::live::{LiveEngine, TransportCommand};
+use ff_engine::live::TransportCommand;
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
@@ -18,7 +21,7 @@ fn silent(block: &[f32]) -> bool {
 fn keys_sound_while_stopped_and_both_off_messages_release_them() {
     let mut project = Document::new(Project::new("live"));
     edit(&mut project, "track add", &["lead"]);
-    let (mut engine, mut input) = LiveEngine::new(project.project(), 48_000);
+    let (mut engine, mut input) = engine::new(project.project(), 48_000);
     let mut midi = input.midi_router();
     let mut block = [0.0; 512];
     for message in [&[0xb0, 64, 127][..], &[0xe0, 0, 64], &[0x90, 60], &[]] {
@@ -45,7 +48,7 @@ fn arming_moves_the_keyboard_and_releases_the_old_patch() {
     edit(&mut project, "track add", &["lead"]);
     edit(&mut project, "track add", &["bass", "--patch", "sub-bass"]);
     edit(&mut project, "track mute", &["t2", "on"]);
-    let (mut engine, mut input) = LiveEngine::new(project.project(), 48_000);
+    let (mut engine, mut input) = engine::new(project.project(), 48_000);
     let mut midi = input.midi_router();
     let mut block = [0.0; 512];
     input.transport(TransportCommand::Play);
@@ -81,7 +84,7 @@ fn arming_moves_the_keyboard_and_releases_the_old_patch() {
 fn disconnect_releases_only_keys_without_another_source() {
     let mut project = Document::new(Project::new("disconnect"));
     edit(&mut project, "track add", &["lead"]);
-    let (mut engine, mut input) = LiveEngine::new(project.project(), 48_000);
+    let (mut engine, mut input) = engine::new(project.project(), 48_000);
     let mut first = input.midi_router();
     let mut second = input.midi_router();
     let mut block = [0.0; 512];

@@ -180,6 +180,14 @@ impl Project {
         Ok(())
     }
 
+    /// Looks up a return by project ID.
+    ///
+    /// # Errors
+    /// Returns `unknown_return` if the ID is not in the project.
+    pub fn return_bus(&self, id: &str) -> Result<&Arc<Return>, CommandError> {
+        self.return_index(id).map(|index| &self.returns[index])
+    }
+
     fn return_index(&self, id: &str) -> Result<usize, CommandError> {
         self.returns
             .iter()

@@ -13,6 +13,7 @@ use std::{
 use anyhow::{Result, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ff_core::Project;
+use ff_dsp::MeterBank;
 use serde::{Deserialize, Serialize};
 
 use crate::live::{EngineInput, LiveEngine};
@@ -80,6 +81,14 @@ impl AudioOutput {
     /// # Errors
     /// Returns an error for an invalid buffer size or if the silent thread cannot start.
     pub fn open(project: &Project, options: AudioOptions) -> Result<(Self, EngineInput)> {
+        Self::open_with_meters(project, options, Arc::default())
+    }
+
+    pub(crate) fn open_with_meters(
+        project: &Project,
+        options: AudioOptions,
+        meters: Arc<MeterBank>,
+    ) -> Result<(Self, EngineInput)> {
         ensure!(
             (64..=2048).contains(&options.buffer),
             "buffer size must be between 64 and 2048 frames"
@@ -89,7 +98,7 @@ impl AudioOutput {
         } else {
             let default = cpal::default_host();
             let preferred = default.id();
-            if let Some(opened) = open_host(&default, project, options.buffer) {
+            if let Some(opened) = open_host(&default, project, options.buffer, &meters) {
                 return Ok(opened);
             }
             for id in cpal::available_hosts()
@@ -97,14 +106,14 @@ impl AudioOutput {
                 .filter(|id| *id != preferred)
             {
                 if let Ok(host) = cpal::host_from_id(id)
-                    && let Some(opened) = open_host(&host, project, options.buffer)
+                    && let Some(opened) = open_host(&host, project, options.buffer, &meters)
                 {
                     return Ok(opened);
                 }
             }
             "no default stereo output could be opened"
         };
-        let (engine, input) = LiveEngine::new(project, ff_dsp::SAMPLE_RATE);
+        let (engine, input) = LiveEngine::new(project, ff_dsp::SAMPLE_RATE, meters);
         let clock = SilentClock::start(engine, options.buffer)?;
         Ok((
             Self(Output::Silent {
@@ -145,6 +154,7 @@ fn open_host(
     host: &cpal::Host,
     project: &Project,
     buffer: u32,
+    meters: &Arc<MeterBank>,
 ) -> Option<(AudioOutput, EngineInput)> {
     let device = host.default_output_device()?;
     let rate = device.default_output_config().ok()?.sample_rate();
@@ -155,7 +165,7 @@ fn open_host(
             sample_rate: rate,
             buffer_size,
         };
-        let (mut engine, input) = LiveEngine::new(project, rate);
+        let (mut engine, input) = LiveEngine::new(project, rate, Arc::clone(meters));
         let errors = Arc::new(AtomicU64::new(0));
         let count = Arc::clone(&errors);
         if let Ok(stream) = device.build_output_stream(

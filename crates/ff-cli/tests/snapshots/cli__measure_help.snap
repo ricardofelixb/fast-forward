@@ -1,0 +1,28 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - measure
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Measure levels and brightness
+
+Usage: ff measure [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --track <T>       Measure one track even if muted; defaults to the mix
+      --json            Print JSON instead of text
+      --return <R>      Measure one return fed by audible tracks, without the master
+      --from <B>        First beat to keep; defaults to zero
+      --to <B>          End beat before the tail; defaults to the last note end
+      --tail <SECONDS>  Override the automatic release tail
+  -h, --help            Print help
+
+Example: ff measure --track t1
+
+----- stderr -----

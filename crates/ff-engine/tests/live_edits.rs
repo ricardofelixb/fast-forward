@@ -1,6 +1,9 @@
 //! Listen to edits and releases without using an audio device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_dsp::SAMPLE_RATE;
 use ff_engine::live::{LiveEngine, TransportCommand};
@@ -34,8 +37,8 @@ fn lowering_cutoff_darkens_a_held_note_in_ten_ms_without_a_click() {
     edit(&mut document, "patch new", &["live", "--from", "init"]);
     edit(&mut document, "track add", &["lead", "--patch", "live"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "8"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
-    let (mut control, mut control_input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(document.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     control_input.transport(TransportCommand::Play);
     let before = run(&mut engine, 12_000);
@@ -59,7 +62,7 @@ fn lowering_cutoff_darkens_a_held_note_in_ten_ms_without_a_click() {
 fn notes_added_ahead_start_on_time_and_removal_or_stop_releases_them() {
     let mut document = Document::new(Project::new("notes"));
     edit(&mut document, "track add", &["lead"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     assert!(
         run(&mut engine, 24_000)
@@ -105,7 +108,7 @@ fn moving_a_sounding_note_ahead_releases_it_before_the_new_start() {
     let mut document = Document::new(Project::new("moved note"));
     edit(&mut document, "track add", &["lead"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "4"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     drop(run(&mut engine, 24_000));
 
@@ -148,8 +151,8 @@ fn assigning_a_new_patch_fades_only_the_edited_track() {
     edit(&mut document, "track add", &["keys", "--patch", "keys"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "8"]);
     edit(&mut document, "note add", &["t2", "G3", "0", "8"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
-    let (mut control, mut control_input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(document.project(), SAMPLE_RATE);
     edit(&mut document, "track mute", &["t1"]);
     control_input.update(document.project());
     input.transport(TransportCommand::Play);

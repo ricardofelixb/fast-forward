@@ -16,6 +16,7 @@ Commands:
   blocks    List voice and track blocks and their parameters
   state     Show the project
   mixer     Show master, track and return mixer settings
+  meters    Show current track, return and master peaks
   commands  List commands and their parameters
   batch     Apply edits from JSON lines on stdin as one step
   undo      Undo the last edit

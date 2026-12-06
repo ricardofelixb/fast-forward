@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{Command, Document, Kind, Project};
+use ff_dsp::{METER_SLOTS, MeterBank, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -85,6 +86,7 @@ enum Message {
 pub struct SessionHandle {
     send: mpsc::Sender<Message>,
     snapshot: Arc<RwLock<Snapshot>>,
+    meters: Option<Arc<MeterBank>>,
 }
 
 impl Session {
@@ -105,11 +107,21 @@ impl Session {
         audio: AudioOptions,
         no_midi: bool,
     ) -> Result<SessionHandle> {
+        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_meters)
+    }
+
+    fn start_with_audio(
+        project_path: Option<PathBuf>,
+        audio: AudioOptions,
+        no_midi: bool,
+        open: impl FnOnce(&Project, AudioOptions, Arc<MeterBank>) -> Result<(AudioOutput, EngineInput)>,
+    ) -> Result<SessionHandle> {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
-        let (output, mut engine) = AudioOutput::open(&project, audio)?;
+        let meters = Arc::new(MeterBank::default());
+        let (output, mut engine) = open(&project, audio, Arc::clone(&meters))?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let mut session = Self {
             document: Document::new(project),
@@ -191,7 +203,11 @@ impl Session {
                     }
                 }
             })?;
-        Ok(SessionHandle { send, snapshot })
+        Ok(SessionHandle {
+            send,
+            snapshot,
+            meters: (!audio.no_audio).then_some(meters),
+        })
     }
 
     fn status(&self) -> Status {
@@ -483,6 +499,26 @@ pub(crate) fn load(path: &Path) -> Result<Project> {
     Project::load(path).with_context(|| format!("could not load {}", path.display()))
 }
 
+fn silent_meters(project: &Project) -> MeterReading {
+    let silent = |id: &str| StripLevel {
+        id: id.to_owned(),
+        left: 0.0,
+        right: 0.0,
+    };
+    MeterReading {
+        strips: project
+            .tracks()
+            .iter()
+            .map(|track| track.id())
+            .chain(project.returns().iter().map(|ret| ret.id()))
+            .take(METER_SLOTS)
+            .map(silent)
+            .collect(),
+        master: silent("master"),
+        reduction_db: 0.0,
+    }
+}
+
 impl SessionHandle {
     /// Executes edits on the owner thread and queries on the calling thread.
     pub fn execute(&self, request: Request) -> Reply {
@@ -495,6 +531,14 @@ impl SessionHandle {
                     limiter: None,
                     result: serde_json::to_value(status)
                         .map_err(|error| RequestError::from(anyhow::Error::from(error))),
+                };
+            }
+            if matches!(command, Command::Meters) {
+                return Reply {
+                    revision: self.view().status.revision,
+                    soloed: None,
+                    limiter: None,
+                    result: Ok(query::meters(&self.meters())),
                 };
             }
             if query::handles(command) {
@@ -536,6 +580,13 @@ impl SessionHandle {
         self.view().project
     }
 
+    /// Reads the most recent buffer peaks, or silent levels in a `--no-audio` session.
+    pub fn meters(&self) -> MeterReading {
+        self.meters
+            .as_ref()
+            .map_or_else(|| silent_meters(&self.snapshot()), |bank| bank.read())
+    }
+
     /// Returns the current project's status.
     pub fn status(&self) -> Status {
         let (send, receive) = mpsc::sync_channel(1);
@@ -563,5 +614,54 @@ impl SessionHandle {
             .read()
             .expect("snapshot writer holds no user code")
             .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AudioOptions, AudioOutput, Command, Request, Session, Value};
+
+    #[test]
+    fn playing_session_exposes_current_peaks_and_limiter_reduction() {
+        let session =
+            Session::start_with_audio(None, AudioOptions::default(), true, |p, options, meters| {
+                AudioOutput::open_with_meters(
+                    p,
+                    AudioOptions {
+                        no_audio: true,
+                        ..options
+                    },
+                    meters,
+                )
+            })
+            .unwrap();
+        for (name, args) in [
+            ("patch new", &["direct"][..]),
+            ("cable add", &["direct", "note.vel", "out.in"]),
+            ("track add", &["lead", "--patch", "direct"]),
+            ("track add", &["silent"]),
+            ("track volume", &["t1", "6"]),
+            ("note add", &["t1", "C4", "0", "8", "--vel", "127"]),
+            ("note add", &["t1", "E4", "0", "8", "--vel", "127"]),
+            ("note add", &["t1", "G4", "0", "8", "--vel", "127"]),
+            ("play", &[]),
+        ] {
+            session
+                .execute(Request::Command(Command::parse_text(name, args).unwrap()))
+                .result
+                .unwrap();
+        }
+        let reading = session.meters();
+        assert!(reading.strips[0].left > 1.0);
+        assert_eq!(reading.strips[1].left.to_bits(), 0);
+        assert!(reading.reduction_db < 0.0);
+        let json = session
+            .execute(Request::Command(Command::Meters))
+            .result
+            .unwrap();
+        assert_eq!(json["strips"][1]["peak_dbfs"], Value::Null);
+        let peak_dbfs = json["master"]["peak_dbfs"].as_f64().unwrap();
+        assert!((-6.0..=-1.0).contains(&peak_dbfs));
+        assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
     }
 }

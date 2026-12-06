@@ -1,0 +1,17 @@
+---
+source: crates/ff-cli/tests/meters.rs
+info:
+  program: ff
+  args:
+    - meters
+  env:
+    XDG_RUNTIME_DIR: .
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  -inf dB  L -inf  R -inf
+r1  -inf dB  L -inf  R -inf
+master  -inf dB  limiter 0.0 dB
+
+----- stderr -----

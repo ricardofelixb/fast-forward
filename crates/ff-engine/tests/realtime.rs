@@ -1,6 +1,11 @@
 //! Check both sides of the real-time allocation contract.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
+use std::sync::Arc;
+
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project, Ticks};
 use ff_engine::live::{EngineInput, LiveEngine, TransportCommand};
@@ -34,7 +39,7 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
     edit(&mut document, "track add", &["keys", "--patch", "keys"]);
     let layout = document.project().clone();
 
-    let (mut engine, mut input) = LiveEngine::new(&base, 48_000);
+    let (mut engine, mut input) = engine::new(&base, 48_000);
     let mut midi = input.midi_router();
     let mut out = [0.0; 128];
     input.click(true);
@@ -88,7 +93,7 @@ fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
     edit(&mut document, "note add", &["t1", "C4", "0", "2"]);
     edit(&mut document, "loop set", &["0", "4"]);
     edit(&mut document, "loop on", &[]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let (mut engine, mut input) = engine::new(document.project(), 48_000);
     input.transport(TransportCommand::Play);
     let mut out = [0.0; 128];
     // Each cycle takes 1,500 blocks; this offset puts wraps inside a block.
@@ -125,8 +130,9 @@ fn callback_neither_allocates_nor_frees_with_return_edits() {
     let mut document = Document::new(Project::new("realtime returns"));
     edit(&mut document, "track add", &["lead"]);
     edit(&mut document, "note add", &["t1", "C4", "0", "8"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
-    let (mut dry, mut dry_input) = LiveEngine::new(document.project(), 48_000);
+    let meters = Arc::new(ff_dsp::MeterBank::default());
+    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000, Arc::clone(&meters));
+    let (mut dry, mut dry_input) = engine::new(document.project(), 48_000);
     input.transport(TransportCommand::Play);
     dry_input.transport(TransportCommand::Play);
     let mut out = [0.0; 128];
@@ -152,6 +158,14 @@ fn callback_neither_allocates_nor_frees_with_return_edits() {
             dry.process(&mut reference);
             input.reclaim();
         }
+        let reading = meters.read();
+        assert_eq!(reading.strips[0].id, "t1");
+        if command == "return remove" {
+            assert_eq!(reading.strips.len(), 1);
+        } else {
+            assert_eq!(reading.strips.len(), 2);
+            assert_eq!(reading.strips[1].id, "r1");
+        }
         if index == 2 {
             assert_ne!(
                 out, reference,
@@ -167,7 +181,7 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     let mut document = Document::new(Project::new("realtime auditions"));
     edit(&mut document, "track add", &["one"]);
     edit(&mut document, "track add", &["two"]);
-    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let (mut engine, mut input) = engine::new(document.project(), 48_000);
     let audition = |input: &mut EngineInput, patch, beats| {
         input
             .audition(
