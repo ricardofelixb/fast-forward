@@ -14,7 +14,7 @@ tasks:
     description: Add the edit keys as single registry commands with limits and refusals, the G prompt, and the Automation group in the key tables and help.
     verify: cargo test -p ff-ui --locked --test automation_keys --test automation_view --test timeline_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add the keys-only scene, document the group in README.md, and inspect the dark and light captures for a clear cursor and outlined point.
     verify: bash tools/shot.sh automation automation-keys

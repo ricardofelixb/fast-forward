@@ -1108,6 +1108,9 @@ impl App {
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
                         }
+                        AfterCommand::FollowBreakpoint(beat) => {
+                            self.timeline.follow_automation_cursor(beat);
+                        }
                         AfterCommand::SelectTrack(track) => {
                             self.select_track(&track);
                         }

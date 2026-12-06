@@ -129,6 +129,9 @@ impl Timeline {
     }
 
     pub(crate) fn header(&self, chosen: Option<&Clip>) -> String {
+        if let Some(beat) = self.automation_cursor {
+            return format!("bar {}", View::bar_of(beat.beats()));
+        }
         let bar = self.bar;
         match chosen {
             Some(clip) => format!("bar {bar}  {}", clip_label(clip)),

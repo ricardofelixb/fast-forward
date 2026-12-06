@@ -34,6 +34,7 @@ pub(crate) enum AfterCommand {
         anchor: Option<ClipAnchor>,
     },
     SelectTrack(String),
+    FollowBreakpoint(Ticks),
     FollowClip {
         anchor: ClipAnchor,
         track: String,
@@ -171,7 +172,7 @@ impl Drag {
 }
 
 impl TimelineAction {
-    fn run(command: Command) -> Self {
+    pub(super) fn run(command: Command) -> Self {
         Self::Run(command.into(), AfterCommand::Stay)
     }
 }
@@ -228,6 +229,14 @@ impl Timeline {
                     self.next_target(project, track);
                 }
                 Ok(None)
+            }
+            Shortcut::Automation(edit) => {
+                let Some(track) = armed.and_then(|id| project.track(id).ok()) else {
+                    return Ok(Some(TimelineAction::Refused(
+                        "Arm a note track first.".into(),
+                    )));
+                };
+                self.automation_edit(project, track, edit).map(Some)
             }
             _ if self.in_automation_mode() => Ok(None),
             Shortcut::ImportAudio => {

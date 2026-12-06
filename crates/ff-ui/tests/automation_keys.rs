@@ -102,6 +102,7 @@ fn fade_edits_are_individually_undoable_and_redoable() {
         key(&mut ui, Key::ArrowRight);
     }
     key(&mut ui, Key::Enter);
+    assert!(has_text(&ui, "bar 9"));
     for expected in [-7.0, -8.0, -9.0] {
         key(&mut ui, Key::ArrowDown);
         let points = points(&handle, "t1", "volume");
@@ -117,7 +118,7 @@ fn fade_edits_are_individually_undoable_and_redoable() {
     press(&mut ui, Key::Z, Modifiers::CTRL);
     assert_eq!(points(&handle, "t1", "volume").len(), 1);
     press(&mut ui, Key::Z, Modifiers::CTRL);
-    assert!(points(&handle, "t1", "volume").is_empty());
+    assert_eq!(points(&handle, "t1", "volume"), []);
     assert_eq!(handle.status().undo_depth, depth);
     press(&mut ui, Key::Z, Modifiers::CTRL | Modifiers::SHIFT);
     near(points(&handle, "t1", "volume")[0].value(), -6.0);
@@ -272,7 +273,7 @@ fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
         points(&handle, "t2", "filter1.cutoff")[0].value(),
         400.0 * 2.0_f64.powf(1.0 / 12.0),
     );
-    assert!(points(&handle, "t1", "volume").is_empty());
+    assert_eq!(points(&handle, "t1", "volume"), []);
 
     let enabled = || handle.snapshot().track("t2").unwrap().automation()[0].enabled();
     key(&mut ui, Key::U);
@@ -285,7 +286,7 @@ fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
     key(&mut ui, Key::U);
     assert!(enabled());
     press(&mut ui, Key::Backspace, Modifiers::CTRL);
-    assert!(points(&handle, "t2", "filter1.cutoff").is_empty());
+    assert_eq!(points(&handle, "t2", "filter1.cutoff"), []);
     assert_eq!(handle.status().undo_depth, depth + 4);
     press(&mut ui, Key::Z, Modifiers::CTRL);
     assert_eq!(points(&handle, "t2", "filter1.cutoff").len(), 3);
@@ -295,14 +296,7 @@ fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
         assert_eq!(points(&handle, "t2", "filter1.cutoff").len(), remaining);
         key(&mut ui, Key::Period);
     }
-    assert!(
-        handle
-            .snapshot()
-            .track("t2")
-            .unwrap()
-            .automation()
-            .is_empty()
-    );
+    assert_eq!(handle.snapshot().track("t2").unwrap().automation(), []);
     let depth = handle.status().undo_depth;
     key(&mut ui, Key::U);
     press(&mut ui, Key::Backspace, Modifiers::CTRL);
@@ -334,5 +328,8 @@ fn unresolved_target_refuses_edits_and_help_lists_the_mode() {
     }
     key(&mut ui, Key::Questionmark);
     assert!(ui.query_by_label("Automation").is_some());
-    assert!(ui.query_by_label("Type an exact value").is_some());
+    assert!(
+        ui.query_by_label("Type an exact breakpoint value")
+            .is_some()
+    );
 }
