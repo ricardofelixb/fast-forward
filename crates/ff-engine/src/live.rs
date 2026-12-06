@@ -501,7 +501,7 @@ impl EngineInput {
     pub fn commit_recording(&mut self, document: &mut Document) -> Result<bool, CommandError> {
         let mut edited = false;
         while let Some(mut pass) = self.recorder.next_pass() {
-            let first_id = document.project().next_note_number();
+            let first_id = document.next_note_number();
             if let Err(error) = pass.commit(document) {
                 self.push(Message::DiscardPreview(pass.serials));
                 return Err(error);

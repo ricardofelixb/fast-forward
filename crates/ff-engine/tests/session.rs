@@ -150,6 +150,34 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
 }
 
 #[test]
+fn guarded_note_copy_rejects_an_edit_prepared_before_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let file = path.to_str().unwrap();
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &[]);
+    run("clip add", &["t1", "0", "4"]);
+    run("note add", &["t1", "C4", "0", "0.25"]);
+    run("save", &[file]);
+    run("open", &[]);
+    let (before, generation) = session.snapshot_with_generation();
+    let status = session.status();
+    run("open", &[]);
+    assert_eq!(session.status(), status);
+
+    let copy = || request("note copy", &["n1", "--to", "1", "--clip", "c1"]);
+    let reply = session.execute_in_generation(copy(), generation);
+    assert_eq!(reply.result.unwrap_err().code, "project_changed");
+    assert_eq!(session.snapshot(), before);
+    assert_eq!(session.status(), status);
+
+    let (_, current) = session.snapshot_with_generation();
+    let reply = session.execute_in_generation(copy(), current);
+    assert_eq!(reply.result.unwrap()["notes"], json!(["n2"]));
+}
+
+#[test]
 fn one_document_orders_edits_undo_and_redo() {
     let session = silent_session();
     let other = session.clone();

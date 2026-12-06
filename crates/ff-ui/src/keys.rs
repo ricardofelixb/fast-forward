@@ -744,6 +744,46 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
     .is_some()
 }
 
+pub(crate) fn forward_text_copy_or_cut(ctx: &Context) {
+    ctx.input_mut(|input| {
+        for event in &mut input.events {
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            *event = match key {
+                Key::Copy => Event::Copy,
+                Key::Cut => Event::Cut,
+                Key::C if modifiers.command_only() => Event::Copy,
+                Key::X if modifiers.command_only() => Event::Cut,
+                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
+                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
+                _ => continue,
+            };
+        }
+    });
+}
+
+pub(crate) fn paste_key(event: &Event) -> bool {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = *event
+    else {
+        return false;
+    };
+    key == Key::Paste
+        || (key == Key::V && (modifiers.command_only() || modifiers.matches_exact(Modifiers::CTRL)))
+        || (cfg!(windows) && key == Key::Insert && modifiers.shift)
+}
+
 pub(crate) fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {
     ctx.input_mut(|input| {
         let (index, action) = input

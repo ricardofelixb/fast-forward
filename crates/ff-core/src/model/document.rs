@@ -154,6 +154,8 @@ impl CommandError {
 #[derive(Debug)]
 pub struct Document {
     project: Project,
+    // Undo restores snapshots, but an abandoned branch's note IDs must not be reused.
+    next_note: u64,
     revision: u64,
     undo: VecDeque<Project>,
     redo: Vec<Project>,
@@ -163,6 +165,7 @@ impl Document {
     /// Wraps a project at revision zero.
     pub fn new(project: Project) -> Self {
         Self {
+            next_note: project.next_note_number(),
             project,
             revision: 0,
             undo: VecDeque::new(),
@@ -173,6 +176,11 @@ impl Document {
     /// Borrows the current project for reading.
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// Returns the number that will be assigned to the next added note, even after undo.
+    pub fn next_note_number(&self) -> u64 {
+        self.next_note
     }
 
     /// Returns the number of successful edit, undo and redo steps since opening.
@@ -201,9 +209,9 @@ impl Document {
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
         let command = cmd.spec().name;
-        let before = self.project.clone();
-        if let Some(outcome) = self.project.apply(cmd, LaneResponse::Include)? {
-            self.record_edit(before);
+        let mut staged = self.stage_edit();
+        if let Some(outcome) = staged.apply(cmd, LaneResponse::Include)? {
+            self.commit_edit(staged);
             Ok(outcome)
         } else {
             Ok(Outcome::Changed { command })
@@ -243,7 +251,7 @@ impl Document {
         cmds: impl IntoIterator<Item = (usize, Command)>,
         mut prepare: impl FnMut(&Project, &mut Command) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
-        let mut staged = self.project.clone();
+        let mut staged = self.stage_edit();
         let mut applied = 0;
         let mut changed = false;
         for (line, mut cmd) in cmds {
@@ -255,8 +263,7 @@ impl Document {
             applied += 1;
         }
         if changed {
-            let before = mem::replace(&mut self.project, staged);
-            self.record_edit(before);
+            self.commit_edit(staged);
         }
         Ok(Outcome::Batch { applied })
     }
@@ -287,7 +294,15 @@ impl Document {
         Ok(Outcome::Changed { command: "redo" })
     }
 
-    fn record_edit(&mut self, before: Project) {
+    fn stage_edit(&self) -> Project {
+        let mut staged = self.project.clone();
+        staged.next_id.note = self.next_note;
+        staged
+    }
+
+    fn commit_edit(&mut self, staged: Project) {
+        self.next_note = staged.next_note_number();
+        let before = mem::replace(&mut self.project, staged);
         if self.undo.len() == 500 {
             self.undo.pop_front();
         }

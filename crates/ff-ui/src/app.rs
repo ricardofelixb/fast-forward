@@ -7,8 +7,8 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput,
+    RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
@@ -48,6 +48,8 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
         viewport: ViewportBuilder::default()
             .with_app_id(APP_ID)
             .with_inner_size([940.0, 600.0]),
+        // egui-winit otherwise swallows Ctrl+V when its text clipboard is empty.
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     eframe::run_native(
@@ -276,6 +278,9 @@ impl App {
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
         self.input(&ctx, &project, &status, body_height);
+        // A focused roll already consumed note-copy shortcuts. Let widgets
+        // handle the remaining copy and cut shortcuts, including in overlays.
+        keys::forward_text_copy_or_cut(&ctx);
         let before_status = self.motion.as_ref().map(|_| self.handle.snapshot());
         let status = self.handle.status();
         let project = self.handle.snapshot();
@@ -444,7 +449,7 @@ impl App {
             self.focus = Focus::Roll;
         }
         if !matches!(edit, Ok(None)) {
-            self.apply_roll(track.map(|track| track.id()), edit);
+            self.apply_roll(track.map(|track| track.id()), edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -891,11 +896,12 @@ impl App {
 
     fn roll_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         while let Some(key) = piano_roll::pressed(ctx) {
-            let fresh = self.handle.snapshot();
+            let (fresh, generation) = self.handle.snapshot_with_generation();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
                 let target = self.roll_target(track);
-                let edit = self.roll.key(key, target);
-                self.apply_roll(Some(track.id()), edit);
+                let edit = self.roll.key(key, target, &fresh, generation);
+                let expected = matches!(key, piano_roll::KeyAction::Paste).then_some(generation);
+                self.apply_roll(Some(track.id()), edit, expected);
             }
         }
     }
@@ -1136,24 +1142,26 @@ impl App {
         }
     }
 
-    fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {
+    fn apply_roll(
+        &mut self,
+        track: Option<&str>,
+        edit: piano_roll::EditResult,
+        generation: Option<u64>,
+    ) {
         match edit {
             Ok(Some(piano_roll::Edit::Request {
                 request,
                 length,
                 message,
             })) => {
-                if let Some(reply) = self.execute(request) {
-                    if let Some(track) = track {
-                        self.roll.committed(track, length, &reply);
-                    }
-                    if let Some(message) = message {
-                        self.message = message;
-                    }
+                if let Some(reply) = self.execute_with_message(request, message, generation)
+                    && let Some(track) = track
+                {
+                    self.roll.committed(track, length, &reply);
                 }
             }
             Ok(Some(piano_roll::Edit::Message(message))) => {
-                self.message = message.into();
+                self.message = message;
                 self.error = false;
             }
             Ok(None) => {}
@@ -1162,6 +1170,15 @@ impl App {
     }
 
     fn execute(&mut self, request: Request) -> Option<Value> {
+        self.execute_with_message(request, None, None)
+    }
+
+    fn execute_with_message(
+        &mut self,
+        request: Request,
+        message: Option<String>,
+        generation: Option<u64>,
+    ) -> Option<Value> {
         let name = match &request {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
@@ -1179,7 +1196,11 @@ impl App {
                 }
             }
         }
-        let reply = self.handle.execute(request);
+        let reply = if let Some(generation) = generation {
+            self.handle.execute_in_generation(request, generation)
+        } else {
+            self.handle.execute(request)
+        };
         match reply.result {
             Ok(value) => {
                 if let Some(motion) = &mut self.motion
@@ -1192,7 +1213,9 @@ impl App {
                 if adds_audio && let Some(track) = value["track"].as_str() {
                     self.select_audio_track(track);
                 }
-                if name == "audio import"
+                if let Some(message) = message {
+                    self.message = message;
+                } else if name == "audio import"
                     && let (Some(track), Some(clip), Some(file), Some(seconds)) = (
                         value["track"].as_str(),
                         value["clip"].as_str(),
@@ -1243,7 +1266,12 @@ impl App {
                 Some(value)
             }
             Err(error) => {
-                self.fail(error.message);
+                if generation.is_some() && error.code == "project_changed" {
+                    self.message = "Nothing to paste.".into();
+                    self.error = false;
+                } else {
+                    self.fail(error.message);
+                }
                 None
             }
         }
@@ -1251,6 +1279,29 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
+        // If a backend delivers both forms in a frame, prefer the text event.
+        let mut pastes = input
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::Paste(_)))
+            .count();
+        if pastes > 0 {
+            input.events.retain(|event| {
+                if pastes > 0 && keys::paste_key(event) {
+                    pastes -= 1;
+                    return false;
+                }
+                true
+            });
+        }
+    }
+
+    fn output_hook(&mut self, _ctx: &Context, output: &mut egui::FullOutput) {
+        // Selectable labels emit CopyText after the widgets finish drawing.
+        self.prompt.capture_copy(&output.platform_output.commands);
+    }
+
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.logic(ctx);
     }

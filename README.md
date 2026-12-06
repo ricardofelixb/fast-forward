@@ -158,6 +158,8 @@ When the piano roll is focused, these keys edit notes:
 | `,` / `.` | Lower or raise velocity by 10 |
 | Delete, Backspace | Remove selected notes |
 | Ctrl+A | Select all notes in the clip |
+| Ctrl+C | Copy selected notes |
+| Ctrl+V | Paste at the cursor |
 | Ctrl+U | Quantize selection to grid |
 | G / Shift+G | More / less swing on selection |
 | Esc | Cancel a drag or close the drawer |
@@ -166,6 +168,7 @@ When the piano roll is focused, these keys edit notes:
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the cursor |
 | P, Shift+L | Seek to the cursor, set the loop range from selected notes |
 
+A paste is refused if any copied note would start past the first pass of a repeated clip.
 Swing snaps selected notes to the grid before delaying every other grid line.
 
 Click a note to select it or Shift+click to add to the selection. Double-click an empty cell to add a note.
