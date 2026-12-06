@@ -6,7 +6,7 @@ use crate::{
     patch::{check_name, choices, invalid},
 };
 
-const FACTORY_PREFIX: &str = "factory:";
+pub(crate) const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

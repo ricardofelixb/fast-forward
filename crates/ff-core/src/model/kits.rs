@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{Project, sounds::check_unique_names};
 use crate::{
     CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch, Pitch,
-    catalog::resolve_factory,
+    catalog::{FACTORY_PREFIX, resolve_factory},
     factory_patches,
     patch::{check_name, invalid},
 };
@@ -199,9 +199,9 @@ impl Project {
             pads.clone_from(&kit.pads);
             if id.origin == CatalogOrigin::Factory {
                 for pad in &mut pads {
-                    // A factory-local reference can be shadowed in a project copy.
+                    // Keep the factory target even if a project sound later shadows it.
                     let (_, target) = self.resolve_pad(id.origin, pad)?;
-                    pad.patch = self.sound_reference(target).into_owned();
+                    pad.patch = format!("{FACTORY_PREFIX}{}", target.name);
                 }
             }
         }
