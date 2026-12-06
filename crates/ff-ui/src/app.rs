@@ -320,7 +320,10 @@ impl App {
                 DrawerContent::Roll => self.draw_roll(ui, status, track),
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
-                    self.drawer.show(ui, &self.palette, enabled, |ui| {
+                    let input = self.drawer.show(ui, &self.palette, enabled, |ui| {
+                        if !enabled {
+                            ui.disable();
+                        }
                         self.mixer.draw(
                             ui,
                             project,
@@ -328,8 +331,18 @@ impl App {
                             &self.palette,
                             char_width,
                             self.focus == Focus::Mixer,
-                        );
+                        )
                     });
+                    if input.focused {
+                        self.focus = Focus::Mixer;
+                        for command in input.commands {
+                            if !matches!(&command, Command::TrackArm { track } if Some(track.as_str()) == armed)
+                            {
+                                self.execute(command.into());
+                            }
+                        }
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
         }
@@ -574,7 +587,7 @@ impl App {
             return;
         }
         if ctx.input(|input| input.key_pressed(Key::Escape))
-            && (self.drawer.cancel_drag() || self.roll.cancel_drag())
+            && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
         {
             return;
         }
@@ -657,6 +670,7 @@ impl App {
     fn toggle_mixer(&mut self, armed: Option<&str>) {
         if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
             self.drawer.open = false;
+            self.mixer.cancel_drag();
             if self.focus == Focus::Mixer {
                 self.focus = Focus::Tracks;
             }
