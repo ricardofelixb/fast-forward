@@ -175,14 +175,14 @@ impl App {
                     repaint.request_repaint();
                 }
             });
-            let (palette, size) = match watch {
-                Ok((watch, palette, size)) => {
-                    self.appearance = Some((watch, receive));
-                    (palette, size)
-                }
-                Err(_) => paths.read(),
+            let (palette, size) = if let Ok((watch, palette, size)) = watch {
+                self.set_motion_enabled(watch.initial_motion());
+                self.appearance = Some((watch, receive));
+                (palette, size)
+            } else {
+                self.set_motion_enabled(paths.motion_enabled());
+                paths.read()
             };
-            self.set_motion_enabled(paths.motion_enabled());
             self.size = size;
             self.set_palette(ctx, palette);
         }

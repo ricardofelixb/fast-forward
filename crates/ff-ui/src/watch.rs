@@ -69,9 +69,15 @@ pub enum AppearanceChange {
 pub struct AppearanceWatch {
     signal: mpsc::Sender<Option<notify::Result<Event>>>,
     worker: Option<thread::JoinHandle<()>>,
+    initial_motion: bool,
 }
 
 impl AppearanceWatch {
+    /// The starting preference from which the worker reports changes.
+    pub(crate) fn initial_motion(&self) -> bool {
+        self.initial_motion
+    }
+
     /// Arm the watches, return the initial palette and size, and deliver later changes.
     ///
     /// # Errors
@@ -91,7 +97,8 @@ impl AppearanceWatch {
         let mut palette = initial_palette.clone();
         let mut size = initial_size;
         let mut font_config = fs::read(&paths.fonts).ok();
-        let mut motion = paths.motion_enabled();
+        let initial_motion = paths.motion_enabled();
+        let mut motion = initial_motion;
         let worker = thread::Builder::new()
             .name("ff-appearance".into())
             .spawn(move || {
@@ -147,6 +154,7 @@ impl AppearanceWatch {
             Self {
                 signal,
                 worker: Some(worker),
+                initial_motion,
             },
             initial_palette,
             initial_size,
