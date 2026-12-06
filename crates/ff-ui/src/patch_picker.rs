@@ -8,8 +8,8 @@ use egui::{
     vec2,
 };
 use ff_core::{
-    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Project,
-    Track, TrackKind,
+    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note,
+    PreviewPolicy, Project, Track, TrackKind,
 };
 
 use crate::{
@@ -163,7 +163,7 @@ impl PatchPicker {
                     self.change_category(category, project, track, &mut entries)
                 }
                 PickerAction::Choose => self.choice(track, project),
-                PickerAction::Hear => self.audition(track),
+                PickerAction::Hear => self.audition(track, &entries),
                 PickerAction::Search => {
                     self.search_focused = true;
                     return None;
@@ -188,7 +188,7 @@ impl PatchPicker {
                         None
                     } else {
                         self.select(&entries, row);
-                        self.audition(track)
+                        self.audition(track, &entries)
                     }
                 }
             };
@@ -216,18 +216,24 @@ impl PatchPicker {
         if self.selected() == previous {
             None
         } else {
-            self.audition(track)
+            self.audition(track, entries)
         }
     }
 
-    fn audition(&self, track: &Track) -> Option<Decision> {
-        Some(Decision::Audition(Command::PatchAudition {
-            patch: self.selected()?.reference().into_owned(),
-            pitch: track
+    fn audition(&self, track: &Track, entries: &[CatalogEntry<'_>]) -> Option<Decision> {
+        let entry = entries.get(self.row)?;
+        let pitch = if entry.preview == PreviewPolicy::Melodic {
+            track
                 .clips()
                 .iter()
                 .find_map(|clip| clip.notes().first())
-                .map(Note::pitch),
+                .map(Note::pitch)
+        } else {
+            None
+        };
+        Some(Decision::Audition(Command::PatchAudition {
+            patch: entry.id.reference().into_owned(),
+            pitch,
             vel: None,
             length: None,
             track: Some(self.track.clone()),

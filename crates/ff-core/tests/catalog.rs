@@ -15,7 +15,15 @@ use ff_core::{
 #[path = "fixtures/factory_voices.rs"]
 mod factory_voices;
 
-use factory_voices::EXPECTED;
+use factory_voices::{DRUMS, MELODIC};
+
+fn expected() -> impl Iterator<Item = (&'static str, &'static str, Option<&'static str>)> {
+    MELODIC.iter().copied().chain(
+        DRUMS
+            .iter()
+            .map(|&(name, family, _)| (name, "drum", Some(family))),
+    )
+}
 
 fn factory_id(name: &str) -> CatalogId<'_> {
     CatalogId {
@@ -34,7 +42,7 @@ fn listed<'a>(view: &[CatalogEntry<'a>], id: CatalogId<'_>) -> CatalogEntry<'a> 
 fn check_expected_subset(view: &[CatalogEntry<'_>]) {
     let mut categories = BTreeMap::new();
     let mut ids = BTreeSet::new();
-    for &(name, category, family) in EXPECTED {
+    for (name, category, family) in expected() {
         assert!(ids.insert(name), "repeated expected name: {name}");
         let entry = listed(view, factory_id(name));
         let actual = entry.category.expect("factory voices have categories");
@@ -63,6 +71,7 @@ fn check_expected_subset(view: &[CatalogEntry<'_>]) {
             ("keys", 10),
             ("pluck", 10),
             ("pad", 10),
+            ("drum", 15),
         ])
     );
 }
@@ -72,15 +81,14 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     let mut doc = Document::new(Project::new("Factory voice references"));
     let project = doc.project();
     check_expected_subset(&project.catalog().collect::<Vec<_>>());
-    for category in ["bass", "lead", "keys", "pluck", "pad"] {
-        let families: BTreeSet<_> = EXPECTED
-            .iter()
+    for category in ["bass", "lead", "keys", "pluck", "pad", "drum"] {
+        let families: BTreeSet<_> = expected()
             .filter(|(_, group, _)| *group == category)
-            .filter_map(|(_, _, family)| *family)
+            .filter_map(|(_, _, family)| family)
             .collect();
         assert!(families.len() >= 3, "{category}: {families:?}");
     }
-    for &(name, category, family) in EXPECTED {
+    for (name, category, family) in expected() {
         let id = factory_id(name);
         let mut matches = project.filter_catalog(CatalogFilter {
             category: Some(category),
@@ -97,7 +105,7 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
             project.catalog_entry(id).unwrap().patch().unwrap()
         ));
     }
-    for &(name, _, _) in EXPECTED {
+    for (name, _, _) in expected() {
         doc.execute(Command::TrackAdd {
             name: None,
             patch: Some(factory_id(name).reference().into_owned()),
@@ -110,8 +118,8 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     doc.project().save(&path).unwrap();
     let reopened = Project::load(&path).unwrap();
     assert_eq!(reopened.patches(), []);
-    assert_eq!(reopened.tracks().len(), EXPECTED.len());
-    for (track, &(name, _, _)) in reopened.tracks().iter().zip(EXPECTED) {
+    assert_eq!(reopened.tracks().len(), expected().count());
+    for (track, (name, _, _)) in reopened.tracks().iter().zip(expected()) {
         assert_eq!(track.patch(), factory_id(name).reference());
         assert_eq!(reopened.patch(track.patch()).unwrap().name(), name);
     }
@@ -125,8 +133,8 @@ fn an_extra_factory_voice_does_not_change_the_expected_subset() {
     let graph: Patch = serde_json::from_value(graph).unwrap();
     let extra = CatalogEntry {
         id: factory_id(graph.name()),
-        category: Some("bass"),
-        tags: &["saw"],
+        category: Some("drum"),
+        tags: &["percussion"],
         preview: PreviewPolicy::Melodic,
         payload: CatalogPayload::Patch(&graph),
     };

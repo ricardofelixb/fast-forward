@@ -1,0 +1,18 @@
+{
+  "name": "deep-clay",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.83, "semi": -4}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "triangle", "level": 0.27, "octave": 1, "semi": -4}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.002, "decay": 0.177, "sustain": 0, "release": 0.082}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.78}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.061, "sustain": 0, "release": 0.021, "velocity": 0}}
+  ],
+  "cables": [
+    {"from": "env2.out", "to": "osc1.pitch", "amount": 17},
+    {"from": "env2.out", "to": "osc2.pitch", "amount": 8},
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "osc2.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

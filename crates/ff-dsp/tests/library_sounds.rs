@@ -2,14 +2,22 @@
 #![forbid(unsafe_code)]
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{SAMPLE_RATE, render};
+use ff_dsp::{Audition, Mixer, SAMPLE_RATE, render};
 
 #[path = "../../ff-core/tests/fixtures/factory_voices.rs"]
 mod factory_voices;
 
-use factory_voices::EXPECTED;
+use factory_voices::{DRUMS, MELODIC};
 
 fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
+    play_notes(
+        reference,
+        pitches,
+        Ticks::try_from(2.0).expect("two beats fit in ticks"),
+    )
+}
+
+fn play_notes(reference: &str, pitches: &[u8], length: Ticks) -> Vec<f32> {
     let mut doc = Document::new(Project::new("Factory voice"));
     for command in [
         Command::TempoSet { bpm: 120.0 },
@@ -28,7 +36,7 @@ fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
             track: "t1".into(),
             pitch: pitch.to_string().parse().expect("valid MIDI pitch"),
             start: Ticks::ZERO,
-            length: Ticks::try_from(2.0).expect("two beats fit in ticks"),
+            length,
             vel: 100,
         })
         .expect("the factory note is playable");
@@ -66,7 +74,7 @@ fn original_voices_have_usable_levels_and_distinct_renders() {
         ("pad", 60),
     ] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
-        for &(name, _, _) in EXPECTED
+        for &(name, _, _) in MELODIC
             .iter()
             .filter(|(_, group, family)| *group == category && family.is_some())
         {
@@ -87,7 +95,7 @@ fn original_voices_have_usable_levels_and_distinct_renders() {
 
 #[test]
 fn original_keys_articulate_a_c_major_chord() {
-    for &(name, _, _) in EXPECTED
+    for &(name, _, _) in MELODIC
         .iter()
         .filter(|(_, category, family)| *category == "keys" && family.is_some())
     {
@@ -114,7 +122,7 @@ fn rms_window_ms(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
 
 #[test]
 fn original_plucks_decay_while_the_note_is_held() {
-    for &(name, _, _) in EXPECTED
+    for &(name, _, _) in MELODIC
         .iter()
         .filter(|(_, category, family)| *category == "pluck" && family.is_some())
     {
@@ -128,7 +136,7 @@ fn original_plucks_decay_while_the_note_is_held() {
 
 #[test]
 fn original_pads_are_still_audible_late_in_the_hold() {
-    for &(name, _, _) in EXPECTED
+    for &(name, _, _) in MELODIC
         .iter()
         .filter(|(_, category, family)| *category == "pad" && family.is_some())
     {
@@ -138,6 +146,69 @@ fn original_pads_are_still_audible_late_in_the_hold() {
         assert!(late > 0.03, "{name} fades to {late:.3} RMS");
         assert!(late > early * 0.55, "{name} decays like a pluck");
     }
+}
+
+#[test]
+fn original_drums_have_distinct_hits_and_repeat_from_reset() {
+    let project = Project::new("Audition reset");
+    let gate = Ticks::try_from(0.25).unwrap();
+    let gate_frames = SAMPLE_RATE as usize / 8; // 0.25 beats at 120 BPM.
+    let hit_samples = SAMPLE_RATE as usize; // 500 ms of stereo audio, including onset.
+    let mut hits = Vec::<(&str, Vec<f32>)>::new();
+    for &(name, _, pitch) in DRUMS {
+        let reference = format!("factory:{name}");
+        let (patch, _, policy) = project.resolve_patch(&reference).unwrap();
+        let event = policy.default_note().unwrap();
+        assert_eq!(event.pitch.midi(), pitch, "{name}");
+        assert_eq!(event.velocity, 100, "{name}");
+        assert_eq!(event.length, gate, "{name}");
+
+        let song = play_notes(&reference, &[pitch], gate);
+        let hit = &song[..hit_samples];
+        assert!(song.iter().all(|x| x.is_finite()), "{name}");
+        let peak = hit.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        let dbfs = 20.0 * peak.log10();
+        assert!((-18.0..=-3.0).contains(&dbfs), "{name}: {dbfs:.2} dBFS");
+        let attack = rms_window_ms(hit, 0, 30);
+        let tail = rms_window_ms(hit, 400, 500);
+        assert!(attack > 0.02, "{name}: weak onset at {attack:.3} RMS");
+        assert!(
+            tail < attack * 0.1,
+            "{name}: lingering tail at {tail:.3} RMS"
+        );
+        for (other_name, other) in &hits {
+            assert!(distinct(hit, other), "{name} duplicates {other_name}");
+        }
+        hits.push((name, hit.to_vec()));
+
+        let preview = |note: ff_core::PreviewNote| {
+            let mut mixer = Mixer::new(&project);
+            mixer.audition(Audition::new(
+                patch,
+                SAMPLE_RATE,
+                note.pitch.midi(),
+                note.velocity,
+                gate_frames,
+                1.0,
+            ));
+            let mut samples = vec![0.0; hit_samples];
+            mixer.process(&mut samples);
+            samples
+        };
+        let again = policy.default_note().unwrap();
+        assert_eq!(event, again, "{name}");
+        let first = preview(event);
+        assert!(
+            rms_window_ms(&first, 0, 30) > 0.02,
+            "{name} preview is silent"
+        );
+        assert_eq!(first, preview(again), "{name} preview changed after reset");
+    }
+    let kick = play_notes("factory:sinking-hide", &[48], gate);
+    assert!(
+        distinct(&hits[0].1, &kick[..hit_samples]),
+        "kick note playback must stay pitched"
+    );
 }
 
 #[test]
