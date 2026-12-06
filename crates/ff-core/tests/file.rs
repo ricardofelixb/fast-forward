@@ -92,10 +92,12 @@ fn a_pre_growth_project_keeps_its_shadowing_patch() {
             vec!["factory:warm-pad", "osc1.semi", "0"],
             "factory patch",
         ),
-        ("patch new", vec!["warm-pad"], "factory patch"),
+        ("patch new", vec!["warm-pad"], "already exists"),
     ] {
-        let error_result = doc.execute(Command::parse_text(cmd, &args).unwrap());
-        assert!(error_result.unwrap_err().message().contains(error));
+        let failure = doc
+            .execute(Command::parse_text(cmd, &args).unwrap())
+            .unwrap_err();
+        assert!(failure.message().contains(error), "{failure}");
     }
     for (cmd, args) in [
         ("block set", vec!["warm-pad", "osc1.semi", "0"]),
