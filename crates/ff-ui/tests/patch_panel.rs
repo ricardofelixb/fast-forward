@@ -249,11 +249,22 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     execute(&handle, "patch new", &["pad", "--from", "init"]);
     execute(&handle, "track patch", &["t1", "pad"]);
     execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
+    execute(&handle, "block set", &["pad", "osc1.wave", "triangle"]);
     let mut ui = frame(&handle);
     ui.set_size(vec2(320.0, 760.0));
     ui.step();
     press(&mut ui, Key::I);
     ui.run();
+    let depth = handle.status().undo_depth;
+    let plot = ui.get_by_label("Oscillator waveform").rect().center();
+    pointer_button(&mut ui, plot, true);
+    pointer_button(&mut ui, plot, false);
+    ui.run();
+    assert_eq!(
+        handle.snapshot().patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("saw"))
+    );
+    assert_eq!(handle.status().undo_depth, depth + 1);
     ui.get_by_label("sine").click();
     ui.run();
     let base = handle.snapshot();
