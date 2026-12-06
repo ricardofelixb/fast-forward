@@ -128,6 +128,25 @@ fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
 }
 
 #[test]
+fn audio_info_resolves_relative_paths_on_the_client() {
+    let tmp = dirs();
+    let root = tmp.path();
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ff-engine/tests/fixtures/tone-mono.wav"
+        ),
+        root.join("client/tone.wav"),
+    )
+    .unwrap();
+    let _live = Live::start(root);
+    let info = json_ok(run(root, &["audio", "info", "tone.wav", "--json"]));
+    assert_eq!(info["file"], "tone.wav");
+    assert_eq!(info["format"], "wav");
+    assert_eq!(info["rate"], 44_100);
+}
+
+#[test]
 fn project_load_reports_a_missing_field_once() {
     let tmp = dirs();
     let root = tmp.path();

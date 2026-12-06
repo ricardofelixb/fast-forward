@@ -1,0 +1,131 @@
+epic: e04
+slug: audio-clips-and-sampler
+title: Audio clips and a sampler
+updated: 2026-12-05
+core_value: >
+  An agent or a player puts real recordings into a song: audio files on the timeline next to note clips, and
+  samples played from the keyboard or as a drum kit, all from `ff` commands with JSON replies and the same moves
+  in the window.
+summary: >
+  Audio tracks hold audio clips imported from WAV, FLAC, MP3 and Ogg Vorbis files. Imported files are copied
+  into an `audio/` folder beside the project and referenced by a relative path. Audio clips move, copy, loop,
+  trim and change gain like note clips; they are resampled to the session rate and play the same in `ff render`
+  and live. A missing file never stops a project from opening: it is listed by `ff audio list`, plays as silence
+  live and makes `ff render` and `ff measure` fail with `missing_audio`. A new `sampler` voice block plays one
+  sample across the keyboard, or in drum mode on one key, so a drum kit is a patch of sampler blocks; a factory
+  `drums` kit ships with eight samples. The timeline draws each audio clip's waveform.
+in_scope:
+  - item: "`ff audio info FILE` reads WAV, FLAC, MP3 and Ogg Vorbis files and reports format, channels, rate and length"
+    story: e04s01
+  - item: "Decoding and resampling to any session rate with pure-Rust libraries that pass deny.toml"
+    story: e04s01
+  - item: "Audio tracks (`ff track add NAME --audio`) that hold only audio clips; note tracks keep holding only note clips"
+    story: e04s02
+  - item: "`ff audio import FILE [--track T] [--start B] [--length B]` copies the file into `audio/` beside the project and adds an audio clip"
+    story: e04s03
+  - item: "`clip move`, `clip copy`, `clip length`, `clip loop` and `clip remove` work on audio clips"
+    story: e04s02
+  - item: "Audio clips play in `ff render`, `ff measure` and live playback, looped, offset and with gain, resampled to the session rate"
+    story: e04s04
+  - item: "Missing audio: silence live, `missing_audio` error from render and measure, `missing` in clip list and status"
+    story: e04s04
+  - item: "`ff audio offset CLIP SECONDS` (trim the start) and `ff audio gain CLIP DB`"
+    story: e04s05
+  - item: "`ff audio list` reports every referenced file and whether it is ok, missing or unreadable"
+    story: e04s05
+  - item: "`ff save NEW_FILE` in another folder copies the project's audio files along"
+    story: e04s05
+  - item: "Waveforms drawn in audio clips; keys, drag and drop, left-edge trim and wheel gain in the timeline"
+    story: e04s06
+  - item: "`sampler` voice block: one sample played across the keyboard by pitch; `ff sample set PATCH BLOCK FILE`"
+    story: e04s07
+  - item: "Drum mode on the sampler (one sample per key, plays to its end) and a factory `drums` kit with eight samples"
+    story: e04s08
+  - item: "Sampler blocks in the patch panel: sample name, missing marker, keyboard and drop to set a sample"
+    story: e04s09
+out_of_scope:
+  - item: Recording audio from inputs
+    why: User decision; a separate epic with input devices and latency handling.
+  - item: Time-stretch and warp (audio following tempo changes)
+    why: User decision. Audio plays at its own speed; a tempo change moves where clips start, not how fast they play.
+  - item: Plugin hosting
+    why: User decision.
+  - item: Automation, including clip gain envelopes
+    why: User decision. Clip gain is one value per clip.
+  - item: Pan, solo, sends, returns and the master limiter
+    why: Epic e05 (mixer basics), planned in parallel. Audio tracks go through the same track strip as note tracks.
+  - item: Effects on audio tracks
+    why: Track effects live in patches and audio tracks have no patch; e05's returns give audio tracks reverb and delay.
+  - item: Sample loop points, sustain loops, multisample zones and velocity layers
+    why: Lean scope. One sample per sampler block, played once; a kit is many blocks.
+  - item: Relinking missing files by command, and removing unused files from `audio/`
+    why: Lean scope. Put the file back at the listed path or import it again.
+  - item: Streaming from disk
+    why: Files are decoded into memory once; the 20-minute limit bounds memory.
+constraints:
+  - Libraries only; no code copied from other DAWs. Every new crate passes `cargo deny --locked check` without editing deny.toml.
+  - >
+    No migrations. The project file stays format version 2 and gains required fields in place: no serde default,
+    every field written on every save, and the story that adds a field updates the fixtures and inline test
+    projects in place (architecture.md §1).
+  - The audio callback never allocates, frees, locks or does I/O; decoded audio reaches it as prebuilt `Arc`s and leaves through the existing retire path.
+  - ff-dsp never reads files. Decoding lives in ff-engine.
+  - Output stays deterministic; project files store only relative audio paths, never absolute ones.
+  - Patches stay data; a sample is a block parameter holding a path or a factory name.
+  - Every action is an `ff` command with JSON output before it gets a key or a mouse gesture.
+success_criteria:
+  - "`ff audio info` reads the four formats; `ff audio import` of each adds a clip whose render is not silent."
+  - An audio clip at beat 4, looped twice, renders the same offline and live, at 44.1 and 48 kHz.
+  - A project whose audio file was deleted opens, lists the file as missing, and `ff render` fails with `missing_audio`.
+  - A sampler patch plays a sample a fifth higher one octave up; the factory `drums` kit plays a kick on C2 and a snare on D2.
+  - The window shows waveforms and does every audio command from the keyboard and the mouse.
+  - "`bash tools/check.sh` passes after every story."
+decisions:
+  - decision: "`Track.kind` and `Clip.audio` are required fields: no serde default, `\"audio\": null` written on note clips."
+    why: >
+      A default is a reader for old data, which the migration rule forbids; no `.ffp` file exists, and e03 removed
+      `default = \"once\"` on clip loops for the same reason. e05 follows the same rule, so whichever epic lands
+      second adds its fields to the other's test projects. `audio` stays an `Option` in Rust because a note clip
+      has none, but its key is required (`deserialize_with`), so a file missing it fails to load.
+  - decision: Separate audio tracks (`kind` = `notes` or `audio`) instead of mixing both clip kinds on one track.
+    why: >
+      A track then has one meaning: a patch played by notes, or a set of files. The piano roll, MIDI arming and
+      patch commands only apply to note tracks, so every refusal is a single kind check. It matches the
+      Ableton mental model without copying its UI.
+  - decision: Imported files are copied into `audio/` beside the `.ffp`, stored as a relative path with `/` separators.
+    why: >
+      An agent often writes a file to a temporary folder and imports it; a copy keeps the project whole when
+      that folder is cleaned up, and a relative path keeps the project folder movable. A file already inside the
+      project folder is referenced in place.
+  - decision: "`audio import` fails with `project_unsaved` until the project has a file."
+    why: There is no folder to copy into before the first save; refusing is simpler and clearer than a hidden temporary folder.
+  - decision: "`ff save` to another folder copies the referenced audio files to the new folder."
+    why: Keeps the relative paths valid after save-as without storing absolute paths.
+  - decision: "Missing files: the project still opens; live plays silence; `ff render` and `ff measure` fail with `missing_audio`."
+    why: >
+      A missing file must not lock the user out of the project, but a render that silently drops a part would
+      look like success to an agent.
+  - decision: "Decoders: hound (WAV, already used), claxon 0.4 (FLAC), nanomp3 0.2 (MP3), lewton 0.10 (Ogg Vorbis); resampler rubato 5.1."
+    why: >
+      symphonia 0.6.1 is MPL-2.0, which deny.toml does not allow, and the user ruled out weakening deny. The four
+      chosen crates are pure Rust, permissively licensed, have no RustSec advisories open, and pass
+      `cargo deny --locked check` and the duplicate-version ban as added (checked 2026-12-05 in a scratch copy).
+  - decision: Decode the whole file into memory at import or load, resample once per session rate, keep it in an engine-side cache.
+    why: Real-time playback then reads memory only. Files longer than 20 minutes are refused (`audio_too_long`) to bound memory.
+  - decision: Audio clip offset is in seconds; clip length stays in beats.
+    why: Without warp, audio runs in seconds while the arrangement runs in beats. Offset is a position in the file.
+  - decision: Audio clips have their own gain (`gain_db`, -60 to +12 dB); note clips have none.
+    why: Imported files vary widely in level; note clip level is the patch's and the note velocities' job.
+  - decision: The sampler is one block kind with `pitched` and `drum` modes; a drum kit is a patch of sampler blocks.
+    why: Keeps patches data and reuses the patch commands, the block catalog and the patch panel. No new kit file type.
+  - decision: The factory kit's samples are rendered by Fast Forward's own synth from a script in the repo.
+    why: >
+      Their licence and origin are then unquestionable and they can be regenerated. Users load recorded drums
+      with `ff sample set`; a recorded factory kit needs a licensed sample source and is a later decision.
+  - decision: Voices stay mono; the sampler sums a stereo sample to mono.
+    why: The voice graph is mono today; audio clips, which do not go through voices, keep stereo.
+references:
+  - specs/epics/e01-fast-forward-v1/architecture.md
+  - specs/epics/archive/e03-clips-and-timeline/architecture.md
+  - specs/epics/e05-mixer-basics/architecture.md
+  - specs/epics/e04-audio-clips-and-sampler/architecture.md

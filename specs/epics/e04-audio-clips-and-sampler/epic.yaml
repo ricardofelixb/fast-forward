@@ -1,0 +1,108 @@
+id: e04
+slug: audio-clips-and-sampler
+title: Audio clips and a sampler
+status: planned
+scope: specs/epics/e04-audio-clips-and-sampler/scope.yaml
+architecture: specs/epics/e04-audio-clips-and-sampler/architecture.md
+updated: 2026-12-05
+goal: >
+  Audio tracks hold audio clips imported from WAV, FLAC, MP3 and Ogg Vorbis files, copied into `audio/` beside the
+  project. They are arranged with the clip commands, trimmed and given gain, drawn with waveforms, resampled to the
+  session rate and heard the same live and in `ff render`; missing files are reported, never fatal. A `sampler`
+  voice block plays a sample across the keyboard or, in drum mode, on one key, and a factory `drums` kit ships with
+  eight samples. Every action is an `ff` command with JSON output and has a key or mouse equivalent in the window.
+bcps: 55
+# Waves for parallel implementation (each wave needs only earlier waves):
+#   1: e04s01, e04s02     2: e04s03     3: e04s04, e04s05
+#   4: e04s06, e04s07     5: e04s08, e04s09
+# e05 (mixer basics) can land before, between or after any of these; see architecture.md §9.
+stories:
+  - id: e04s01
+    title: Decode audio files
+    spec: e04s01-decode-audio-files.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: []
+    parallel_with: [e04s02]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-engine --locked -E 'binary(media)' && cargo nextest run -p ff-cli --locked -E 'binary(audio)'"
+  - id: e04s02
+    title: Audio tracks
+    spec: e04s02-audio-tracks.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: []
+    parallel_with: [e04s01]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-core --locked -E 'binary(audio_clips) | binary(file) | binary(clip_arrange) | binary(clip_loops)' && cargo nextest run -p ff-cli --locked -E 'binary(clips)'"
+  - id: e04s03
+    title: Import audio files
+    spec: e04s03-import-audio.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e04s01, e04s02]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-engine --locked -E 'binary(media)' && cargo nextest run -p ff-cli --locked -E 'binary(audio) | binary(live_session)'"
+  - id: e04s04
+    title: Hear audio clips
+    spec: e04s04-play-audio-clips.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e04s03]
+    parallel_with: [e04s05]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(audio_lane)' && cargo nextest run -p ff-engine --locked -E 'binary(audio_playback) | binary(realtime) | binary(transport)'"
+  - id: e04s05
+    title: Trim, gain and the project's audio files
+    spec: e04s05-trim-gain-and-files.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e04s03]
+    parallel_with: [e04s04]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked -E 'binary(audio_clips)' && cargo nextest run -p ff-cli --locked -E 'binary(audio)'"
+  - id: e04s06
+    title: Audio clips in the timeline
+    spec: e04s06-audio-in-the-timeline.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e04s04, e04s05]
+    parallel_with: [e04s07, e04s08]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-ui --locked -E 'binary(timeline_audio) | binary(timeline_keys) | binary(timeline_mouse)'"
+  - id: e04s07
+    title: The sampler block
+    spec: e04s07-sampler-block.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e04s04, e04s05]
+    parallel_with: [e04s06]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(sampler)' && cargo nextest run -p ff-engine --locked -E 'binary(audio_playback) | binary(realtime)'"
+  - id: e04s08
+    title: Drum mode and the factory kit
+    spec: e04s08-drum-kit.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e04s07]
+    parallel_with: [e04s06, e04s09]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(sampler) | binary(factory_kit)' && cargo nextest run -p ff-engine --locked -E 'binary(factory_drums)'"
+  - id: e04s09
+    title: Samples in the patch panel
+    spec: e04s09-samples-in-the-patch-panel.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e04s06, e04s07]
+    parallel_with: [e04s08]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-ui --locked -E 'binary(patch_panel) | binary(patch_nudge)'"

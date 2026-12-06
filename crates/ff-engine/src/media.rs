@@ -1,0 +1,267 @@
+//! Probe and decode audio files off the audio thread.
+
+mod lossless;
+mod ogg;
+mod rate;
+
+pub use rate::resample;
+
+use std::{
+    ffi::OsStr,
+    fmt::Display,
+    fs::File,
+    io::{self, BufRead, BufReader},
+    ops::ControlFlow,
+    path::Path,
+};
+
+use ff_core::CommandError;
+use ff_dsp::Pcm;
+use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
+use serde::{Deserialize, Serialize};
+
+const LIMIT_MINUTES: u64 = 20;
+
+/// Information about an audio file at its native sample rate.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AudioInfo {
+    /// File name without its directory.
+    pub file: String,
+    /// Format identifier: `wav`, `flac`, `mp3` or `ogg`.
+    pub format: String,
+    /// Number of channels in the source.
+    pub channels: u16,
+    /// Frames per second.
+    pub rate: u32,
+    /// Number of frames, including encoder padding in MP3 files.
+    pub frames: u64,
+    /// Duration in seconds.
+    pub seconds: f64,
+}
+
+/// An audio file could not be read or is outside the supported limits.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct MediaError(#[from] CommandError);
+
+impl From<MediaError> for CommandError {
+    fn from(error: MediaError) -> Self {
+        error.0
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Wav,
+    Flac,
+    Mp3,
+    Ogg,
+}
+
+impl Format {
+    fn detect(prefix: &[u8], path: &Path) -> Option<Self> {
+        if prefix.starts_with(b"RIFF") && prefix.get(8..12) == Some(b"WAVE") {
+            Some(Self::Wav)
+        } else if prefix.starts_with(b"fLaC") {
+            Some(Self::Flac)
+        } else if prefix.starts_with(b"OggS") {
+            Some(Self::Ogg)
+        } else if prefix.starts_with(b"ID3") || matches!(prefix, [0xff, 0xe0..=0xff, ..]) {
+            Some(Self::Mp3)
+        } else {
+            match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+                "wav" => Some(Self::Wav),
+                "flac" => Some(Self::Flac),
+                "mp3" => Some(Self::Mp3),
+                "ogg" | "oga" => Some(Self::Ogg),
+                _ => None,
+            }
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Wav => "wav",
+            Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+            Self::Ogg => "ogg",
+        }
+    }
+}
+
+type Reader = BufReader<File>;
+struct Source(String);
+
+impl Source {
+    fn open(path: &Path) -> Result<(Self, Format, Reader), MediaError> {
+        let name = path.file_name().unwrap_or_else(|| OsStr::new("<audio>"));
+        let source = Self(name.to_string_lossy().into_owned());
+        let file = File::open(path).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                CommandError::patch_file(Path::new(name), &error.to_string()).into()
+            } else {
+                source.unreadable(error)
+            }
+        })?;
+        let mut reader = BufReader::new(file);
+        let format = Format::detect(reader.fill_buf().map_err(|e| source.unreadable(e))?, path)
+            .ok_or_else(|| source.unsupported_format())?;
+        Ok((source, format, reader))
+    }
+
+    fn unsupported_format(&self) -> MediaError {
+        self.unsupported("is not a WAV, FLAC, MP3 or Ogg Vorbis file.")
+    }
+
+    fn unsupported(&self, detail: &str) -> MediaError {
+        CommandError::new(
+            "unsupported_audio",
+            format!("{} {detail}", self.0),
+            "Convert it to WAV or FLAC first.",
+        )
+        .into()
+    }
+
+    fn unreadable(&self, error: impl Display) -> MediaError {
+        CommandError::new(
+            "unreadable_audio",
+            format!("cannot read {}: {error}", self.0),
+            "Check that the audio file is intact and readable.",
+        )
+        .into()
+    }
+
+    fn layout(&self, channels: u16, rate: u32) -> Result<(), MediaError> {
+        if channels > 2 {
+            return Err(self.unsupported(&format!(
+                "has {channels} channels; Fast Forward reads mono and stereo."
+            )));
+        }
+        if channels == 0 || rate == 0 {
+            return Err(self.unreadable("invalid channel count or sample rate"));
+        }
+        Ok(())
+    }
+
+    fn length(&self, frames: u64, rate: u32) -> Result<(), MediaError> {
+        let minute = 60 * u64::from(rate);
+        if frames > LIMIT_MINUTES * minute {
+            let minutes = frames.div_ceil(minute);
+            return Err(CommandError::new(
+                "audio_too_long",
+                format!(
+                    "{} is {minutes} minutes long; the limit is {LIMIT_MINUTES} minutes.",
+                    self.0
+                ),
+                "Trim the file before importing it.",
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+/// Reads audio metadata without decoding samples when a header supplies the length.
+///
+/// # Errors
+/// Returns an error if the file cannot be read or exceeds a supported limit.
+pub fn probe(path: &Path) -> Result<AudioInfo, MediaError> {
+    read(path, None)
+}
+
+/// Decodes a file to stereo PCM at its native sample rate.
+///
+/// # Errors
+/// Returns an error if the file cannot be read or exceeds a supported limit.
+pub fn decode(path: &Path) -> Result<Pcm, MediaError> {
+    let mut frames = Vec::new();
+    let info = read(path, Some(&mut frames))?;
+    Ok(Pcm {
+        rate: info.rate,
+        frames: frames.into_boxed_slice(),
+    })
+}
+
+type LayoutAndLength = (u16, u32, u64);
+type Frames = Vec<[f32; 2]>;
+
+fn read(path: &Path, output: Option<&mut Frames>) -> Result<AudioInfo, MediaError> {
+    let (source, format, reader) = Source::open(path)?;
+    let (channels, rate, frames) = match format {
+        Format::Wav => lossless::wav(&source, reader, output)?,
+        Format::Flac => lossless::flac(&source, reader, output)?,
+        Format::Mp3 => read_mp3(&source, reader, output)?,
+        Format::Ogg => ogg::read(&source, reader, output)?,
+    };
+    Ok(AudioInfo {
+        file: source.0,
+        format: format.name().into(),
+        channels,
+        rate,
+        frames,
+        seconds: frames as f64 / f64::from(rate),
+    })
+}
+
+fn read_mp3(
+    source: &Source,
+    reader: Reader,
+    mut output: Option<&mut Frames>,
+) -> Result<LayoutAndLength, MediaError> {
+    let mut decoder = Decoder::new();
+    let mut samples = [0.0_f32; MAX_SAMPLES_PER_FRAME];
+    let mut layout = None;
+    let mut frames = 0;
+    let mut result = Ok(());
+    for_each_frame_reader(reader, |frame| {
+        if frame.layer != 3 {
+            result = Err(source.unsupported_format());
+            return ControlFlow::Break(());
+        }
+        if layout.is_none() && VbrTag::parse(frame.data).is_some() {
+            return ControlFlow::Continue(());
+        }
+        match decoder.decode(frame.data, &mut samples).1 {
+            Ok(info) => {
+                let current = (u16::from(info.channels.num()), info.sample_rate);
+                if *layout.get_or_insert(current) != current {
+                    result = Err(source.unreadable("MP3 changes channel count or sample rate"));
+                    return ControlFlow::Break(());
+                }
+                frames += info.samples_produced as u64;
+                result = source.length(frames, info.sample_rate);
+                if result.is_err() {
+                    return ControlFlow::Break(());
+                }
+                if let Some(output) = output.as_deref_mut() {
+                    let count = info.samples_produced * usize::from(current.0);
+                    extend_interleaved(output, &samples[..count], current.0);
+                }
+                ControlFlow::Continue(())
+            }
+            Err(DecodeError::ReservoirUnavailable(_)) => ControlFlow::Continue(()),
+            Err(error) => {
+                result = Err(source.unreadable(error));
+                ControlFlow::Break(())
+            }
+        }
+    })
+    .map_err(|e| source.unreadable(e))?;
+    result?;
+    let (channels, rate) = layout.ok_or_else(|| source.unreadable("no MP3 audio frames found"))?;
+    Ok((channels, rate, frames))
+}
+
+fn extend_interleaved(output: &mut Frames, samples: &[f32], channels: u16) {
+    let clip = |sample: f32| sample.clamp(-1.0, 1.0);
+    if channels == 1 {
+        output.extend(samples.iter().map(|&sample| [clip(sample); 2]));
+    } else {
+        let (stereo, _) = samples.as_chunks::<2>();
+        output.extend(
+            stereo
+                .iter()
+                .map(|&[left, right]| [clip(left), clip(right)]),
+        );
+    }
+}

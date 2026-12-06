@@ -4,15 +4,18 @@ use std::{io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    Command, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog, factory_patches,
-    registry,
+    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
+    factory_patches, registry,
 };
 use ff_dsp::{Measurement, Render, SAMPLE_RATE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use crate::query_wav::WavReport;
-use crate::query_wav::{self, Options};
+use crate::{
+    media,
+    query_wav::{self, Options},
+};
 
 /// Audio measurement for the requested range and mix or track.
 #[derive(Debug, Deserialize, Serialize)]
@@ -33,6 +36,7 @@ pub(crate) fn handles(command: &Command) -> bool {
         command,
         Command::Commands
             | Command::Blocks
+            | Command::AudioInfo { .. }
             | Command::ProjectNew { .. }
             | Command::State
             | Command::TrackList
@@ -59,6 +63,7 @@ pub fn execute(
     Ok(match command {
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
+        Command::AudioInfo { file } => audio_info(Path::new(file))?,
         Command::ProjectNew { file } => {
             create_project(Path::new(file))?;
             json!({"project": file})
@@ -146,6 +151,14 @@ pub fn execute(
         }
         other => bail!("{} does not run on a project snapshot.", other.spec().name),
     })
+}
+
+/// Reports native audio metadata without requiring a project.
+///
+/// # Errors
+/// Returns an error if the audio file cannot be read or is unsupported.
+pub fn audio_info(file: &Path) -> Result<Value> {
+    Ok(json!(media::probe(file).map_err(CommandError::from)?))
 }
 
 fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {

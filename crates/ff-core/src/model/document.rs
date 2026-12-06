@@ -61,7 +61,8 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    pub(crate) fn new(
+    /// Creates a command error with a machine-readable code and a corrective hint.
+    pub fn new(
         code: &'static str,
         message: impl Into<String>,
         hint: impl Into<Cow<'static, str>>,
@@ -71,6 +72,15 @@ impl CommandError {
             message: message.into(),
             hint: hint.into(),
         }
+    }
+
+    /// Reports a failed import using the existing patch file error code.
+    pub fn patch_file(file: &Path, message: &str) -> Self {
+        Self::new(
+            "patch_file",
+            format!("cannot import {}: {message}", file.display()),
+            "Pass a version 1 file created by ff patch export.",
+        )
     }
 
     /// Adds source-line context without changing the error code or hint.
@@ -394,6 +404,7 @@ impl Project {
             }
             Command::TrackList
             | Command::Blocks
+            | Command::AudioInfo { .. }
             | Command::PatchList
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }

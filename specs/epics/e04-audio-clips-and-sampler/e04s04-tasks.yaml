@@ -1,0 +1,36 @@
+story_id: e04s04
+title: Hear audio clips
+spec: e04s04-play-audio-clips.md
+repo: fast-forward
+status: failing
+bcps: 8
+tasks:
+  - id: 1
+    description: >
+      ff-dsp: AudioPool, AudioLane and passes in TrackMixer before the track gain, last_end, Render::with_audio and
+      Mixer::live_with with the old entry points kept; tests in crates/ff-dsp/tests/audio_lane.rs; every existing
+      ff-dsp test passes unchanged.
+    verify: cargo nextest run -p ff-dsp --locked
+    risk: P0
+    status: failing
+  - id: 2
+    description: >
+      Live: Change::Audio through live_changes with the pool, retired lanes, seek by binary search; AudioCache in
+      media.rs synced by LiveEngine::update; realtime.rs case shows no allocation in the callback.
+    verify: 'cargo nextest run -p ff-engine --locked -E ''binary(realtime) | binary(live_edits) | binary(live_clips) | binary(transport)'''
+    risk: P0
+    status: failing
+  - id: 3
+    description: >
+      render and measure build a pool at the render rate and fail with missing_audio; Status missing_audio, clip
+      list missing, transport bar text; tests in crates/ff-engine/tests/audio_playback.rs and
+      crates/ff-cli/tests/audio.rs.
+    verify: 'cargo nextest run -p ff-engine --locked -E ''binary(audio_playback)'' && cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(measure) | binary(notes_to_wav)'''
+    risk: P0
+    status: failing
+  - id: 4
+    description: >
+      Run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

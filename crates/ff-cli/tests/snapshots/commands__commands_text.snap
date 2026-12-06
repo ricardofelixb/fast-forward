@@ -25,6 +25,7 @@ seek <beat>   Move the playhead
 serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a headless live session
 measure [--track T] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
+audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables
 block set <patch> <parameter> <value>   Set a block parameter

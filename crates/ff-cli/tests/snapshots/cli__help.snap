@@ -30,6 +30,7 @@ Commands:
   serve     Start a headless live session
   measure   Measure levels and brightness
   render    Render a stereo WAV
+  audio     audio commands
   block     block commands
   cable     cable commands
   click     click commands

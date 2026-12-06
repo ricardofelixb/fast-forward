@@ -347,6 +347,9 @@ commands! {
     CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
         => "cable remove", Edit, "Disconnect two ports", "ff cable remove pad osc2.out filter1.in";
     Blocks => "blocks", Query, "List voice and track blocks and their parameters", "ff blocks";
+    AudioInfo {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+    } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
@@ -626,9 +629,8 @@ impl Command {
                 ..
             } => {
                 if pitch.is_none() && start.is_none() && length.is_none() && vel.is_none() {
-                    return Err(self
-                        .spec()
-                        .arg_error("pass at least one of --pitch, --start, --length or --vel"));
+                    let message = "pass at least one of --pitch, --start, --length or --vel";
+                    return Err(self.spec().arg_error(message));
                 }
                 check_note(*start, *length, *vel)
             }
@@ -661,6 +663,7 @@ impl Command {
             | Self::CableAdd { .. }
             | Self::CableRemove { .. }
             | Self::Blocks
+            | Self::AudioInfo { .. }
             | Self::PatchList
             | Self::PatchShow { .. }
             | Self::TrackRemove { .. }

@@ -23,13 +23,7 @@ impl Patch {
     /// # Errors
     /// Returns an error for unreadable, invalid, or unsupported patch files.
     pub fn load(path: &Path) -> Result<Self, CommandError> {
-        let file_error = |message| {
-            CommandError::new(
-                "patch_file",
-                format!("cannot import {}: {message}", path.display()),
-                "Pass a version 1 file created by ff patch export.",
-            )
-        };
+        let file_error = |message: String| CommandError::patch_file(path, &message);
         let data = fs::read(path).map_err(|err| file_error(err.to_string()))?;
         let file: PatchFile<String, Value> =
             serde_json::from_slice(&data).map_err(|err| file_error(err.to_string()))?;

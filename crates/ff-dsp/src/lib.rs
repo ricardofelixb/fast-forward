@@ -1,6 +1,7 @@
 //! Sound synthesis and offline rendering for Fast Forward.
 #![forbid(unsafe_code)]
 
+mod audio;
 pub mod blocks;
 mod effects;
 mod graph;
@@ -11,6 +12,7 @@ mod render;
 mod strip;
 mod voice;
 
+pub use audio::Pcm;
 use effects::Stereo;
 use ff_core::{Cursor, Patch, Project, Track};
 use graph::POLYPHONY;

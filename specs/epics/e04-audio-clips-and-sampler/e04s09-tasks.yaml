@@ -1,0 +1,20 @@
+story_id: e04s09
+title: Samples in the patch panel
+spec: e04s09-samples-in-the-patch-panel.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: >
+      Sample row text and missing colour, Enter opens the sample set prompt through the factory copy question, panel
+      file drop; cases in crates/ff-ui/tests/patch_panel.rs; nudge and picker tests pass.
+    verify: 'cargo nextest run -p ff-ui --locked -E ''binary(patch_panel) | binary(patch_nudge) | binary(patch_picker)'''
+    risk: P2
+    status: failing
+  - id: 2
+    description: >
+      README window keys; run the spec's verification script. The whole gate passes.
+    verify: bash tools/check.sh
+    risk: P2
+    status: failing

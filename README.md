@@ -250,6 +250,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
+| `audio info drums/kick.wav --json` | Inspect the format, channels, sample rate, and duration of a WAV, FLAC, MP3, or Ogg Vorbis file. No project needed. |
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed.

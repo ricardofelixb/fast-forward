@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use ff_core::{Argument, Note, ParamSpec, ParamType, Project};
 use ff_engine::{
     RequestError, Status,
+    media::AudioInfo,
     midi::MidiPortStatus,
     query::{MeasureReport, WavReport, command_catalog},
 };
@@ -96,6 +97,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
+        "audio info" => audio_info(&serde_json::from_value(data)?),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
@@ -136,6 +138,23 @@ fn pan_label(pan: f64) -> String {
     }
     let side = if pan.is_sign_negative() { 'L' } else { 'R' };
     format!("{:.0}{side}", (pan.abs() * 100.0).round())
+}
+
+fn audio_info(info: &AudioInfo) -> Result<()> {
+    let format = if info.format == "ogg" {
+        "Ogg Vorbis".to_owned()
+    } else {
+        info.format.to_ascii_uppercase()
+    };
+    let channels = if info.channels == 1 { "mono" } else { "stereo" };
+    writeln!(
+        io::stdout().lock(),
+        "{}  {format}  {channels}  {} Hz  {:.2} s",
+        info.file,
+        info.rate,
+        info.seconds
+    )?;
+    Ok(())
 }
 
 fn edited(outcome: &Value) -> Result<()> {
