@@ -215,7 +215,7 @@ fn shift_wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
         &mut ui,
         pointer,
         MouseWheelUnit::Line,
-        vec2(0.0, -4.0),
+        vec2(0.0, 4.0),
         Modifiers::CTRL,
     );
     let zoomed = cursor(&ui);
@@ -250,9 +250,10 @@ fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
         );
         cursor(&ui).width() - before
     };
-    let vertical = zoom(vec2(0.0, -40.0));
+    let vertical = zoom(vec2(0.0, 40.0));
     assert!(vertical > 0.0);
-    assert!((zoom(vec2(0.5, -40.0)) - vertical).abs() < 0.01);
+    assert!((zoom(vec2(0.5, 40.0)) - vertical).abs() < 0.01);
+    assert!(zoom(vec2(0.0, -40.0)) < 0.0);
 }
 
 #[test]
