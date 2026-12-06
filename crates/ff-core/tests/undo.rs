@@ -15,6 +15,7 @@ fn fixture() -> Document {
         edit("track add", &["bass"]),
         edit("note add", &["t1", "C4", "0", "1"]),
         edit("note add", &["t2", "C3", "1", "1"]),
+        edit("note add", &["t1", "G4", "0.25", "1"]),
     ] {
         doc.execute(command).expect("fixture edit succeeds");
     }
@@ -66,10 +67,6 @@ fn every_edit_round_trips_through_history() {
             }
             "note quantize" => {
                 doc.execute(edit("note set", &["n1", "--start", "0.1"]))
-                    .unwrap();
-            }
-            "note swing" => {
-                doc.execute(edit("note add", &["t1", "G4", "0.25", "1"]))
                     .unwrap();
             }
             "track patch" => {
