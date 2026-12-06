@@ -127,6 +127,7 @@ fn picker_and_panel_keep_shadowed_factory_patch_separate() {
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
 
     press(&mut ui, Key::B);
+    ui.run(); // Reopening from a one-row category must settle before the next click.
     ui.get_by_label("Project").click();
     ui.run();
     ui.get_by_label("Playing init at C4.");

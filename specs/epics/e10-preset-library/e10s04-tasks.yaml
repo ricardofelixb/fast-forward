@@ -14,4 +14,4 @@ tasks:
   description: Update help, modal regression tests and inspect both library captures.
   verify: cargo nextest run -p ff-ui --locked -E 'binary(patch_picker) | binary(patch_library)' && bash tools/shot.sh library && test -s target/shots/library-dark.png && test -s target/shots/library-light.png
   risk: P1
-  status: failing
+  status: passing

@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 
 use egui::{
-    Button, Context, Frame, Id, Label, Modal, PointerButton, ScrollArea, Stroke, TextStyle, Ui,
+    Button, Context, Frame, Id, Label, Modal, PointerButton, ScrollArea, Stroke, TextStyle,
+    TextWrapMode, Ui, WidgetText,
     scroll_area::{ScrollBarVisibility, ScrollSource},
     style::ScrollAnimation,
     vec2,
@@ -21,6 +22,7 @@ pub(crate) const AUDITION: &str = "patch audition";
 const WIDTH_CHARS: f32 = 48.0;
 const PADDING: i8 = 4;
 const BORDER: f32 = 1.0;
+const HINT: &str = "Left/Right category  Up/Down browse\nEnter choose  Space hear  Esc/B close";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Category {
@@ -248,13 +250,17 @@ impl PatchPicker {
             .inner_margin(PADDING);
         let id = Id::unique("instrument picker");
         let width = (WIDTH_CHARS * char_width).min(ctx.content_rect().width());
-        let inner_width = (width - 2.0 * (f32::from(PADDING) + BORDER)).max(0.0);
-        Modal::new(id)
+        let frame_space = 2.0 * (f32::from(PADDING) + BORDER);
+        let inner_width = (width - frame_space).max(0.0);
+        let previous_size = ctx.memory(|memory| memory.area_rect(id).map(|rect| rect.size()));
+        let modal = Modal::new(id)
             .area(Modal::default_area(id).default_width(width).fade_in(false))
             .frame(frame)
             .backdrop_color(palette.background.gamma_multiply(0.0))
             .show(ctx, |ui| {
                 ui.set_width(inner_width);
+                // A larger category must not inherit the previous list's height limit.
+                ui.set_max_height((body_height - frame_space).max(0.0));
                 let top = ui.cursor().top();
                 ui.add(
                     Label::new(format!("Instrument  {} {}", track.id(), track.name())).truncate(),
@@ -274,9 +280,15 @@ impl PatchPicker {
                     })
                     .inner;
                 let preview = self.change_category(category, project, track, &mut entries);
+                let hint = WidgetText::from(HINT).into_galley(
+                    ui,
+                    Some(TextWrapMode::Wrap),
+                    inner_width,
+                    TextStyle::Body,
+                );
                 let chrome = ui.cursor().top() - top
-                    + 2.0 * (f32::from(PADDING) + BORDER)
-                    + ui.text_style_height(&TextStyle::Body)
+                    + frame_space
+                    + hint.size().y
                     + ui.spacing().item_spacing.y;
                 let clicked = draw_rows(
                     ui,
@@ -286,15 +298,19 @@ impl PatchPicker {
                     char_width,
                     body_height - chrome,
                 );
-                ui.label("Enter choose  Space hear  Esc close");
+                ui.label(hint);
                 if let Some(index) = clicked {
                     self.select(&entries, index);
                     self.choice(track, project)
                 } else {
                     preview
                 }
-            })
-            .inner
+            });
+        // The centered area positions its contents using the previous frame's size.
+        if previous_size != Some(modal.response.rect.size()) {
+            ctx.request_repaint();
+        }
+        modal.inner
     }
 }
 
