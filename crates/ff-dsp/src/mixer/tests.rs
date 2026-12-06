@@ -103,11 +103,24 @@ fn sampler_kit_track() -> Document {
     Document::new(project(data))
 }
 
+fn pcm(value: f32) -> Arc<Pcm> {
+    Arc::new(Pcm {
+        rate: SAMPLE_RATE,
+        frames: Box::new([[value; 2]]),
+    })
+}
+
+fn kick_pool() -> AudioPool {
+    let mut pool = AudioPool::default();
+    pool.insert(SAMPLE.into(), pcm(0.5));
+    pool
+}
+
 #[test]
 fn changing_the_resolved_pad_patch_reloads_the_kit() {
     let mut doc = sampler_kit_track();
     let before = doc.project().clone();
-    let pool = AudioPool::default();
+    let pool = kick_pool();
     edit(&mut doc, "block set", &["kick", "sampler1.key", "48"]);
     assert!(reloads(&before, doc.project(), (&pool, &pool)));
 }
@@ -116,14 +129,7 @@ fn changing_the_resolved_pad_patch_reloads_the_kit() {
 fn changing_a_referenced_sample_reloads_the_kit() {
     let doc = sampler_kit_track();
     let project = doc.project();
-    let pcm = |value| {
-        Arc::new(Pcm {
-            rate: SAMPLE_RATE,
-            frames: Box::new([[value; 2]]),
-        })
-    };
-    let mut before = AudioPool::default();
-    before.insert(SAMPLE.into(), pcm(0.5));
+    let before = kick_pool();
     let empty = AudioPool::default();
     let mut after = before.clone();
     after.insert(SAMPLE.into(), pcm(1.0));
@@ -133,16 +139,17 @@ fn changing_a_referenced_sample_reloads_the_kit() {
 }
 
 #[test]
+fn missing_sample_in_both_pools_still_reloads_the_kit() {
+    let doc = sampler_kit_track();
+    let pool = AudioPool::default();
+    assert!(reloads(doc.project(), doc.project(), (&pool, &pool)));
+}
+
+#[test]
 fn unrelated_sample_media_does_not_reload_a_kit() {
     let doc = sampler_kit_track();
-    let before = AudioPool::default();
-    let mut after = AudioPool::default();
-    after.insert(
-        "audio/unrelated.wav".into(),
-        Arc::new(Pcm {
-            rate: SAMPLE_RATE,
-            frames: Box::new([[0.5; 2]]),
-        }),
-    );
+    let before = kick_pool();
+    let mut after = before.clone();
+    after.insert("audio/unrelated.wav".into(), pcm(0.5));
     assert!(!reloads(doc.project(), doc.project(), (&before, &after)));
 }
