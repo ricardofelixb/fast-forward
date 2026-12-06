@@ -116,6 +116,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Tracks / bars; Shift pans, Ctrl zooms",
         "Select volume, pan or send",
         "Toggle master limiter",
+        "Shift+R",
         "Add a reverb return",
         "Copy factory patch and edit / cancel",
     ] {

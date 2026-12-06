@@ -195,6 +195,12 @@ const KEYS: &[Binding] = &[
         Action::Mixer,
     ),
     Binding(
+        &[Key::A],
+        Modifiers::NONE,
+        ("A", "Add track"),
+        Action::Run("track add", &[]),
+    ),
+    Binding(
         &[Key::ArrowUp],
         Modifiers::ALT,
         ("Alt+Up", "Grow drawer"),
@@ -227,12 +233,6 @@ const TRACK_KEYS: &[Binding] = &[
         Modifiers::NONE,
         ("K / Up", "Previous track"),
         Action::Move(-1),
-    ),
-    Binding(
-        &[Key::A],
-        Modifiers::NONE,
-        ("A", "Add track"),
-        Action::Run("track add", &[]),
     ),
     Binding(
         &[Key::Delete],
@@ -461,9 +461,9 @@ const MIXER_KEYS: &[MixerBinding] = {
             &["master limiter"],
         ),
         (
-            Modifiers::NONE,
-            &[(Key::A, M::AddReturn)],
-            ("A", "Add a reverb return"),
+            Modifiers::SHIFT,
+            &[(Key::R, M::AddReturn)],
+            ("Shift+R", "Add a reverb return"),
             &["return add"],
         ),
     ]

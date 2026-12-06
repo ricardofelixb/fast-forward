@@ -148,7 +148,7 @@ master meter in the transport bar update during playback.
 | `0` | Reset volume to 0 dB or pan to centre, or remove the selected send |
 | M / S | Toggle mute on a track or return, or solo on a track |
 | Shift+L | Toggle the limiter on the master strip; plain L still toggles the loop |
-| A | Add a return with reverb |
+| Shift+R | Add a return with reverb; plain R still records |
 | Esc | Close the mixer and focus the track list |
 
 Use `return effect` commands in the `:` prompt to edit return effects.
