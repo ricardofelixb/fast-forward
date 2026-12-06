@@ -1,0 +1,57 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - blocks
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+Built-in source: note.vel; sink: out.in
+osc (voice): inputs none; outputs out
+  wave: saw [saw, sine, square, triangle]
+  octave: 0 octaves [-3..3]
+  semi: 0 semitones [-12..12]
+  detune: 0 ct [-100..100]
+  level: 1 [0..1]; modulation: unitless
+  pitch; modulation: semitones
+noise (voice): inputs none; outputs out
+  level: 1 [0..1]; modulation: unitless
+filter (voice): inputs in; outputs out
+  mode: lowpass [lowpass, highpass, bandpass]
+  cutoff: 2000 Hz [20..20000]; modulation: semitones
+  resonance: 0.1 [0..1]; modulation: unitless
+  keytrack: 0 [0..1]
+env (voice): inputs none; outputs out
+  attack: 0.005 s [0.001..10]
+  decay: 0.1 s [0.001..10]
+  sustain: 0.7 [0..1]
+  release: 0.15 s [0.001..20]
+  velocity: 1 [0..1]
+lfo (voice): inputs none; outputs out
+  shape: sine [sine, triangle, square, saw]
+  rate: 5 Hz [0.01..40]; modulation: Hz
+amp (voice): inputs in, cv; outputs out
+  gain: 1 [0..2]; modulation: unitless
+drive (track): inputs in; outputs out
+  amount: 0.3 [0..1]
+  mix: 1 [0..1]
+delay (track): inputs in; outputs out
+  time: 0.3 s [0.01..2]
+  feedback: 0.35 [0..0.95]
+  mix: 0.25 [0..1]
+reverb (track): inputs in; outputs out
+  size: 0.5 [0..1]
+  damp: 0.5 [0..1]
+  mix: 0.25 [0..1]
+sampler (voice): inputs none; outputs out
+  sample: ""
+  mode: pitched [pitched, drum]
+  key: 60 [0..127]
+
+----- stderr -----

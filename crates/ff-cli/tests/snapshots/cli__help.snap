@@ -45,6 +45,7 @@ Commands:
   patch     patch commands
   project   project commands
   return    return commands
+  sample    sample commands
   send      send commands
   tempo     tempo commands
   track     track commands

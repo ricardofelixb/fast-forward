@@ -6,7 +6,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{BlockKind, BlockParamType, CommandError, NOTE_VELOCITY, VOICE_OUTPUT, block_catalog};
+use crate::{
+    BlockKind, BlockParamType, CommandError, FACTORY_SAMPLES, NOTE_VELOCITY, Pitch, VOICE_OUTPUT,
+    block_catalog, model::valid_audio_path,
+};
 
 mod file;
 
@@ -74,6 +77,14 @@ impl Block {
                 .ty
                 .default_value()
         })
+    }
+
+    /// Returns this sampler's nonempty sample reference, if set.
+    pub fn sample(&self) -> Option<&str> {
+        self.params
+            .get("sample")?
+            .as_str()
+            .filter(|s| !s.is_empty())
     }
 
     pub(crate) fn new(
@@ -198,7 +209,7 @@ impl Patch {
         }
     }
 
-    fn block_index(&self, id: &str) -> Result<usize, CommandError> {
+    pub(crate) fn block_index(&self, id: &str) -> Result<usize, CommandError> {
         self.blocks
             .iter()
             .position(|block| block.id == id)
@@ -279,7 +290,18 @@ impl Block {
                     .ok_or_else(|| range(min, max))?,
             ),
             BlockParamType::Integer { min, max, .. } => {
+                let pitch = || {
+                    if self.kind == BlockKind::Sampler && name == "key" {
+                        text?
+                            .parse::<Pitch>()
+                            .ok()
+                            .map(|pitch| f64::from(pitch.midi()))
+                    } else {
+                        None
+                    }
+                };
                 let n = number()
+                    .or_else(pitch)
                     .filter(|n| n.is_finite() && n.fract() == 0.0)
                     .ok_or_else(|| {
                         invalid(format!("{name} must be an integer from {min} to {max}"))
@@ -299,12 +321,39 @@ impl Block {
                     invalid(format!("{name} must be one of {}", values.join(", ")))
                 })?)
             }
+            BlockParamType::Sample { .. } => Value::from(parse_sample(text)?),
             BlockParamType::Modulation => {
                 unreachable!("the editable lookup excludes modulation-only ports")
             }
         };
         Ok(value)
     }
+}
+
+fn parse_sample(text: Option<&str>) -> Result<&str, CommandError> {
+    if let Some(value) = text {
+        if let Some(name) = value.strip_prefix("factory:") {
+            if !FACTORY_SAMPLES.contains(&name) {
+                return Err(CommandError::new(
+                    "unknown_sample",
+                    format!(
+                        "no factory sample {name:?}. Samples: {}",
+                        choices(FACTORY_SAMPLES.iter().copied())
+                    ),
+                    "Use a listed factory sample or ff sample set PATCH BLOCK FILE.",
+                ));
+            }
+            return Ok(value);
+        }
+        if value.is_empty() || (valid_audio_path(value) && !value.contains('\\')) {
+            return Ok(value);
+        }
+    }
+    Err(CommandError::new(
+        "invalid_command",
+        "sample must be empty, a factory reference, or a relative path with / separators, no .. component and at most 255 bytes.",
+        "Use ff sample set PATCH BLOCK FILE to copy a sample into the project.",
+    ))
 }
 
 impl Patch {

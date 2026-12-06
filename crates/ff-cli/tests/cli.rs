@@ -44,6 +44,11 @@ fn audio_help() {
 }
 
 #[test]
+fn sample_set_help() {
+    assert_cmd_snapshot!(ff().args(["sample", "set", "--help"]));
+}
+
+#[test]
 fn audio_import_help() {
     assert_cmd_snapshot!(ff().args(["audio", "import", "--help"]));
 }

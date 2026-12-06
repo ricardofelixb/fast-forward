@@ -43,7 +43,7 @@ fn every_edit_round_trips_through_history() {
         .filter(|spec| spec.kind == Kind::Edit && spec.name != "batch")
     {
         let mut doc = fixture();
-        let patch_example = matches!(spec.parts().0, "block" | "cable")
+        let patch_example = matches!(spec.parts().0, "block" | "cable" | "sample")
             || matches!(spec.name, "patch rename" | "patch remove" | "track patch");
         if patch_example {
             doc.execute(edit("patch new", &["pad", "--from", "init"]))
@@ -70,6 +70,9 @@ fn every_edit_round_trips_through_history() {
             "cable remove" => {
                 doc.execute(edit("cable add", &["pad", "osc2.out", "filter1.in"]))
                     .unwrap();
+            }
+            "sample set" => {
+                doc.execute(edit("block add", &["pad", "sampler"])).unwrap();
             }
             "patch import" => {
                 doc.project()
@@ -101,6 +104,9 @@ fn every_edit_round_trips_through_history() {
                 .collect();
             if spec.name == "patch import" {
                 words[0] = patch_file.to_str().unwrap();
+            } else if spec.name == "sample set" {
+                // The engine supplies a project-relative path after copying the file.
+                words[2] = "audio/choir.wav";
             } else if let Some(clip) = &audio_clip {
                 words[0] = clip;
             }

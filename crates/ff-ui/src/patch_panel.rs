@@ -215,7 +215,10 @@ fn parameters(patch: &Patch) -> impl Iterator<Item = (&Block, &BlockParam)> {
 }
 
 fn editable(param: &BlockParam) -> bool {
-    !matches!(param.ty, BlockParamType::Modulation)
+    !matches!(
+        param.ty,
+        BlockParamType::Modulation | BlockParamType::Sample { .. }
+    )
 }
 
 fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Value> {
@@ -246,7 +249,7 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
                 .get(index.checked_add_signed(isize::from(delta))?)
                 .map(|&name| Value::from(name))
         }
-        BlockParamType::Modulation => None,
+        BlockParamType::Modulation | BlockParamType::Sample { .. } => None,
     }
 }
 

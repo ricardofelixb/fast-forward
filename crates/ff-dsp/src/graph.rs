@@ -1,9 +1,9 @@
-use std::{array, collections::BTreeMap};
+use std::{array, collections::BTreeMap, sync::Arc};
 
 use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, Sounding, Track, VOICE_OUTPUT};
 
 use crate::{
-    SAMPLE_RATE,
+    AudioPool, Pcm, SAMPLE_RATE,
     blocks::BlockDsp,
     effects::{Effect, Stereo},
     frames,
@@ -17,6 +17,7 @@ pub(crate) const POLYPHONY: usize = 16;
 #[derive(Debug)]
 pub struct CompiledPatch {
     nodes: Vec<Node>,
+    samples: Vec<Arc<Pcm>>,
     output: Vec<Route>,
     effects: Vec<TrackNode>,
     wet_output: Vec<Route>,
@@ -61,21 +62,30 @@ impl Route {
 
 /// Resolves cable endpoints, orders the blocks and allocates all 16 voices.
 pub fn compile(patch: &Patch) -> CompiledPatch {
-    build(Some(patch), SAMPLE_RATE)
+    build(Some(patch), SAMPLE_RATE, &AudioPool::default())
 }
 
-pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
+pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> CompiledPatch {
     let blocks = patch.map_or(&[][..], Patch::blocks);
     let cables = patch.map_or(&[][..], Patch::cables);
     let mut sources = BTreeMap::from([(NOTE_VELOCITY.to_owned(), 0)]);
     let mut nodes = Vec::new();
+    let mut samples = Vec::new();
     order(
         blocks,
         cables,
         "voice",
         &mut sources,
         |index, block, incoming| {
-            let template = BlockDsp::at_rate(block, rate);
+            let binding = block
+                .sample()
+                .and_then(|reference| pool.get(reference))
+                .map(|pcm| {
+                    let index = samples.len();
+                    samples.push(Arc::clone(pcm));
+                    (index, pcm.rate)
+                });
+            let template = BlockDsp::at_rate(block, rate, binding);
             let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
             for (port, route) in incoming {
                 let index = template
@@ -140,6 +150,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
     let voices = array::from_fn(|_| Voice::new(&nodes));
     CompiledPatch {
         nodes,
+        samples,
         output,
         voices,
         effects,
@@ -305,6 +316,7 @@ impl CompiledPatch {
                     frame,
                     &self.nodes,
                     &self.output,
+                    &self.samples,
                     self.fade,
                     &mut self.voice_sum,
                 )

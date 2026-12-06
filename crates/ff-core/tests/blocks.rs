@@ -1,7 +1,59 @@
 //! The public block catalog.
 use std::collections::BTreeSet;
 
-use ff_core::{BlockKind, BlockParamType, block_catalog};
+use ff_core::{BlockKind, BlockParamType, Command, Document, Project, block_catalog};
+use serde_json::json;
+
+#[test]
+fn sampler_catalog_and_saved_settings() {
+    let catalog = serde_json::to_value(block_catalog()).unwrap();
+    let sampler = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|spec| spec["kind"] == "sampler");
+    let sampler = sampler.expect("sampler is in the catalog");
+    assert_eq!(sampler["scope"], "voice");
+    assert_eq!(sampler["inputs"], json!([]));
+    assert_eq!(sampler["outputs"], json!(["out"]));
+    let params = sampler["params"].as_array().unwrap();
+    assert_eq!(params.len(), 3);
+    assert_eq!(params[0]["type"], "sample");
+    assert_eq!(params[0]["default"], "");
+    assert_eq!(params[1]["values"], json!(["pitched", "drum"]));
+    assert_eq!(params[2]["default"], 60);
+
+    let mut doc = Document::new(Project::new("song"));
+    for (name, args) in [
+        ("patch new", &["pad"][..]),
+        ("block add", &["pad", "sampler"]),
+        ("block set", &["pad", "sampler1.key", "C3"]),
+        ("block set", &["pad", "sampler1.mode", "drum"]),
+        ("block set", &["pad", "sampler1.sample", "audio/choir.wav"]),
+    ] {
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
+    }
+    for (param, value, code) in [
+        ("sample", "/abs.wav", "invalid_command"),
+        ("sample", "audio/../outside.wav", "invalid_command"),
+        ("sample", "factory:nope", "unknown_sample"),
+        ("key", "128", "invalid_patch"),
+    ] {
+        let cmd = Command::parse_text("block set", &["pad", &format!("sampler1.{param}"), value])
+            .unwrap();
+        assert_eq!(doc.execute(cmd).unwrap_err().code(), code);
+    }
+    let project = doc.project();
+    assert_eq!(
+        project.patch("pad").unwrap().blocks()[0].value("key"),
+        Some(json!(48))
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    project.save(&file).unwrap();
+    assert_eq!(*project, Project::load(&file).unwrap());
+}
 
 #[test]
 fn defaults_and_names_are_valid() {
@@ -21,6 +73,7 @@ fn defaults_and_names_are_valid() {
             BlockKind::Drive,
             BlockKind::Delay,
             BlockKind::Reverb,
+            BlockKind::Sampler,
         ]
     );
     assert_eq!(
@@ -42,6 +95,7 @@ fn defaults_and_names_are_valid() {
                     assert!((min..=max).contains(&default));
                 }
                 BlockParamType::Choice { default, values } => assert!(values.contains(&default)),
+                BlockParamType::Sample { default } => assert_eq!(default, ""),
                 BlockParamType::Modulation => assert!(param.modulation.is_some()),
             }
         }

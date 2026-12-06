@@ -1,0 +1,29 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - sample
+    - set
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Assign an audio file to a sampler block
+
+Usage: ff sample set [OPTIONS] <patch> <block> <file>
+
+Arguments:
+  <patch>  Patch name
+  <block>  Sampler block ID
+  <file>   Path of the audio file or factory sample reference
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Example: ff sample set pad sampler1 choir.wav
+
+----- stderr -----

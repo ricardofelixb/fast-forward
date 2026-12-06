@@ -2,7 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use super::Project;
 use crate::{
-    CommandError, Patch, factory_patches,
+    BlockKind, CommandError, Patch, factory_patches,
     patch::{INIT, check_name, choices, invalid},
 };
 
@@ -62,6 +62,22 @@ impl Project {
             self.patch(name)
                 .expect_err("the project patch lookup already found nothing")
         })
+    }
+
+    /// Checks that the target is a sampler in an editable project patch.
+    ///
+    /// # Errors
+    /// Returns an error for factory patches, missing patches or blocks, and non-samplers.
+    pub fn check_sampler(&self, patch: &str, block: &str) -> Result<(), CommandError> {
+        let patch = &self.patches[self.editable_patch(patch)?];
+        if patch.blocks()[patch.block_index(block)?].kind() != BlockKind::Sampler {
+            return Err(CommandError::new(
+                "invalid_command",
+                format!("{block} is not a sampler block."),
+                "Use a sampler block ID from ff patch show.",
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn patch_mut(&mut self, name: &str) -> Result<&mut Patch, CommandError> {

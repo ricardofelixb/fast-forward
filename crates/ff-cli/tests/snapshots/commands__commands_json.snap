@@ -2079,6 +2079,50 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff sample set pad sampler1 choir.wav",
+      "group": "sample",
+      "kind": "edit",
+      "name": "sample set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Sampler block ID",
+          "max": null,
+          "min": null,
+          "name": "block",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Path of the audio file or factory sample reference",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Assign an audio file to a sampler block",
+      "undoable": true
+    },
+    {
       "example": "ff send set t1 r1 -12",
       "group": "send",
       "kind": "edit",

@@ -100,6 +100,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "audio list" => audio_list(&data),
+        "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
@@ -175,6 +176,16 @@ fn audio_info(info: &AudioInfo) -> Result<()> {
         info.rate,
         info.seconds
     )?;
+    Ok(())
+}
+
+fn sample_set(data: &Value) -> Result<()> {
+    let patch = data["patch"].as_str().context("missing patch name")?;
+    let block = data["block"].as_str().context("missing sampler block")?;
+    let file = data["sample"]
+        .as_str()
+        .context("missing sample reference")?;
+    writeln!(io::stdout().lock(), "Set {patch}.{block} to {file}.")?;
     Ok(())
 }
 

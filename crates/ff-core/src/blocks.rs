@@ -23,6 +23,8 @@ pub enum BlockKind {
     Delay,
     /// Damped room reflections.
     Reverb,
+    /// One-shot playback of a recording.
+    Sampler,
 }
 
 /// The catalog entry for one block.
@@ -92,6 +94,11 @@ pub enum BlockParamType {
         /// Available values.
         values: &'static [&'static str],
     },
+    /// A sample reference.
+    Sample {
+        /// The default reference, empty for silence.
+        default: &'static str,
+    },
     /// A port with no editable base value.
     Modulation,
 }
@@ -102,7 +109,7 @@ impl BlockParamType {
         match self {
             Self::Float { default, .. } => Some(Value::from(default)),
             Self::Integer { default, .. } => Some(Value::from(default)),
-            Self::Choice { default, .. } => Some(Value::from(default)),
+            Self::Choice { default, .. } | Self::Sample { default } => Some(Value::from(default)),
             Self::Modulation => None,
         }
     }
@@ -112,6 +119,8 @@ impl BlockParamType {
 pub const NOTE_VELOCITY: &str = "note.vel";
 /// The sink that produces the voice signal.
 pub const VOICE_OUTPUT: &str = "out.in";
+/// Names of the embedded factory samples.
+pub const FACTORY_SAMPLES: &[&str] = &[];
 
 const fn spec(
     kind: BlockKind,
@@ -155,15 +164,17 @@ const fn number(
     }
 }
 
-const fn integer(name: &'static str, unit: &'static str, min: i32, max: i32) -> BlockParam {
+const fn integer(
+    name: &'static str,
+    unit: &'static str,
+    default: i32,
+    min: i32,
+    max: i32,
+) -> BlockParam {
     BlockParam {
         name,
         unit,
-        ty: BlockParamType::Integer {
-            default: 0,
-            min,
-            max,
-        },
+        ty: BlockParamType::Integer { default, min, max },
         modulation: None,
     }
 }
@@ -180,15 +191,15 @@ const fn choice(name: &'static str, values: &'static [&'static str]) -> BlockPar
     }
 }
 
-static CATALOG: [BlockSpec; 9] = [
+static CATALOG: [BlockSpec; 10] = [
     spec(
         BlockKind::Osc,
         "osc",
         &[],
         &[
             choice("wave", &["saw", "sine", "square", "triangle"]),
-            integer("octave", "octaves", -3, 3),
-            integer("semi", "semitones", -12, 12),
+            integer("octave", "octaves", 0, -3, 3),
+            integer("semi", "semitones", 0, -12, 12),
             number("detune", "ct", 0.0, -100.0, 100.0, None),
             number("level", "", 1.0, 0.0, 1.0, Some("")),
             BlockParam {
@@ -267,6 +278,21 @@ static CATALOG: [BlockSpec; 9] = [
             number("size", "", 0.5, 0.0, 1.0, None),
             number("damp", "", 0.5, 0.0, 1.0, None),
             number("mix", "", 0.25, 0.0, 1.0, None),
+        ],
+    ),
+    spec(
+        BlockKind::Sampler,
+        "sampler",
+        &[],
+        &[
+            BlockParam {
+                name: "sample",
+                unit: "",
+                ty: BlockParamType::Sample { default: "" },
+                modulation: None,
+            },
+            choice("mode", &["pitched", "drum"]),
+            integer("key", "", 60, 0, 127),
         ],
     ),
 ];

@@ -10,6 +10,7 @@ mod file;
 mod patches;
 mod returns;
 mod walk;
+pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;

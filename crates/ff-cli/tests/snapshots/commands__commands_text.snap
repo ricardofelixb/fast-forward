@@ -78,6 +78,7 @@ return mute <return> [on|off]   Set or toggle return mute
 return effect add <return> <kind> [--id ID]   Append an effect to a return
 return effect remove <return> <block>   Remove an effect from a return
 return effect set <return> <parameter> <value>   Set a return effect parameter
+sample set <patch> <block> <file>   Assign an audio file to a sampler block
 send set <track> <return> <db>   Add a post-fader send or change its gain
 send remove <track> <return>   Remove a track's send to a return
 tempo set <bpm>   Set the tempo

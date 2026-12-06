@@ -88,7 +88,7 @@ impl AudioClip {
     }
 }
 
-pub(super) fn valid_audio_path(file: &str) -> bool {
+pub(crate) fn valid_audio_path(file: &str) -> bool {
     !file.is_empty()
         && file.len() <= 255
         && !Path::new(file).components().any(|component| {

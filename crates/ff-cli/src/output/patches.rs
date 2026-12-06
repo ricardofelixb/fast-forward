@@ -150,7 +150,13 @@ fn setting(value: &Value, unit: &str) -> String {
                 .as_f64()
                 .map_or_else(|| value.to_string(), |n| n.to_string())
         },
-        str::to_owned,
+        |text| {
+            if text.is_empty() {
+                "\"\"".into()
+            } else {
+                text.to_owned()
+            }
+        },
     );
     if unit.is_empty() {
         value

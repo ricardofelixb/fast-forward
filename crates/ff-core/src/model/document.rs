@@ -46,6 +46,15 @@ pub enum Outcome {
         /// The source duration.
         seconds: f64,
     },
+    /// A sampler's recording was assigned.
+    SampleSet {
+        /// The project patch name.
+        patch: String,
+        /// The sampler block ID.
+        block: String,
+        /// The stored sample reference.
+        sample: String,
+    },
     /// A note was created.
     Note {
         /// The new note's ID.
@@ -505,6 +514,16 @@ impl Project {
             } => {
                 self.patch_mut(&patch)?.set_param(&parameter, &value)?;
                 changed
+            }
+            Command::SampleSet { patch, block, file } => {
+                self.check_sampler(&patch, &block)?;
+                self.patch_mut(&patch)?
+                    .set_param(&format!("{block}.sample"), &serde_json::json!(file))?;
+                Outcome::SampleSet {
+                    patch,
+                    block,
+                    sample: file,
+                }
             }
             Command::CableAdd {
                 patch,

@@ -10,8 +10,8 @@ mod values;
 
 pub use atomic_file::write_atomic;
 pub use blocks::{
-    BlockKind, BlockParam, BlockParamType, BlockSpec, Modulation, NOTE_VELOCITY, VOICE_OUTPUT,
-    block_catalog,
+    BlockKind, BlockParam, BlockParamType, BlockSpec, FACTORY_SAMPLES, Modulation, NOTE_VELOCITY,
+    VOICE_OUTPUT, block_catalog,
 };
 pub use model::{
     AudioClip, Clip, CommandError, Cursor, Document, FileError, LoopRegion, Master, Note, Outcome,
