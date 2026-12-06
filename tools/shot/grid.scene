@@ -1,14 +1,14 @@
-# Three tracks, phrase lines and a playhead inside the ruler at the widest zoom.
+# Three tracks, sparse bar labels, and a loop bracket at the widest zoom.
 ff track add Lead
 ff track add Bass
 ff track add Chords
 ff clip add t1 0 12
 ff clip add t2 12 12
 ff clip add t3 24 12
-ff loop set 8 16
+ff loop set 8 36
 ff loop on
 ff seek 24
-# Keep fewer than 100 bars on screen so the ruler labels every fourth bar.
+# Open the inspector. FF_SHOT_SIZE=1180x720 shows about 78 bars.
 key i
 key Tab
 key ctrl+minus

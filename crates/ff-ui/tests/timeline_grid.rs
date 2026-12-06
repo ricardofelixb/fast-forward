@@ -8,7 +8,7 @@
 )]
 mod roll;
 
-use egui::{Color32, Key, Modifiers, Pos2, Rect, Shape, pos2};
+use egui::{Color32, Key, Modifiers, Pos2, Rect, Shape};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -109,8 +109,9 @@ fn bar_ticks_are_short_and_track_grid_emphasizes_the_labelled_bars() {
     let second = ui.get_by_label_contains("t2 ").rect();
     let style = Palette::default().visuals();
     let muted = style.window_stroke.color;
+    let lanes = ruler.left_bottom();
     let dark_fills: Vec<_> = fills(&ui, style.faint_bg_color)
-        .filter(|rect| rect.left() >= ruler.left() && rect.top() >= ruler.bottom())
+        .filter(|rect| rect.left() >= lanes.x && rect.top() >= lanes.y)
         .collect();
     assert_eq!(dark_fills.len(), 1, "only the first track has a dark fill");
     assert!((dark_fills[0].bottom() - first.bottom()).abs() < 0.01);
@@ -226,8 +227,9 @@ fn loop_bracket_spans_the_actual_endpoints_only_while_enabled() {
             })
             .collect()
     };
+    let no_marks: [[Pos2; 2]; 0] = [];
     ui.step();
-    assert!(marks(&ui).is_empty());
+    assert_eq!(marks(&ui), no_marks);
     execute(&handle, "loop on", &[]);
     ui.step();
     let bracket = marks(&ui);
@@ -247,7 +249,7 @@ fn loop_bracket_spans_the_actual_endpoints_only_while_enabled() {
     }
     execute(&handle, "loop off", &[]);
     ui.step();
-    assert!(marks(&ui).is_empty());
+    assert_eq!(marks(&ui), no_marks);
 }
 
 #[test]
