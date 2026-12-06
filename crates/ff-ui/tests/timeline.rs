@@ -7,6 +7,8 @@
     reason = "these tests use the window fixture, not the piano roll's notes"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use std::fs;
 
@@ -14,6 +16,7 @@ use egui::{Color32, CornerRadius, Event, Key, Modifiers, PointerButton, Rect, Sh
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
+use track_colours::track_colour;
 
 fn outlined_pane(ui: &Harness<'_, Option<App>>) -> Rect {
     ui.output()
@@ -218,18 +221,21 @@ fn the_track_window_follows_the_selection_past_the_visible_rows() {
         "row {row:?} outside {tracks:?}"
     );
     assert_eq!(ui.query_all_by_label_contains("t1 ").count(), 0);
-    let blocks = first_passes(&ui);
+    let blocks = first_passes(&ui, &["t1", "t10"]);
     assert_eq!(blocks.len(), 1);
     assert!(row.y_range().contains(blocks[0].center().y));
 }
 
-fn first_passes(ui: &Harness<'_, Option<App>>) -> Vec<Rect> {
+fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
+    let colours: Vec<_> = ids.iter().map(|id| track_colour(id)).collect();
     ui.output()
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             Shape::Rect(rect)
-                if rect.fill == Palette::default().accent() && rect.stroke.is_empty() =>
+                if colours.contains(&rect.fill)
+                    && rect.stroke.is_empty()
+                    && rect.rect.width() > 3.0 =>
             {
                 assert_eq!(rect.corner_radius, CornerRadius::ZERO);
                 assert!(clipped.clip_rect.expand(0.5).contains_rect(rect.rect));
@@ -249,7 +255,7 @@ fn clip_blocks_align_with_their_tracks_and_follow_external_adds_and_moves() {
     execute(&handle, "clip add", &["t2", "4", "4"]);
     execute(&handle, "clip add", &["t2", "4000", "4"]);
     let mut ui = frame(&handle);
-    let original = first_passes(&ui);
+    let original = first_passes(&ui, &["t1", "t2"]);
     assert_eq!(original.len(), 3);
     for (block, label) in original.iter().zip(["t1 ", "t1 ", "t2 "]) {
         let row = ui.get_by_label_contains(label).rect();
@@ -258,13 +264,13 @@ fn clip_blocks_align_with_their_tracks_and_follow_external_adds_and_moves() {
     let other = handle.clone();
     execute(&other, "clip add", &["t2", "12", "4"]);
     ui.step();
-    let added = first_passes(&ui);
+    let added = first_passes(&ui, &["t1", "t2"]);
     assert_eq!(added.len(), 4);
     assert!(original.iter().all(|block| added.contains(block)));
 
     execute(&other, "clip move", &["c1", "8"]);
     ui.step();
-    let moved = first_passes(&ui);
+    let moved = first_passes(&ui, &["t1", "t2"]);
     assert_eq!(moved.len(), 4);
     assert!(!moved.contains(&original[0]));
     let expected = original[0].translate(egui::vec2(original[0].width(), 0.0));
@@ -277,7 +283,7 @@ fn external_loop_edits_paint_four_contiguous_passes_with_dimmer_repeats() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "4", "8"]);
     let mut ui = frame(&handle);
-    let first = first_passes(&ui)[0];
+    let first = first_passes(&ui, &["t1"])[0];
     execute(&handle.clone(), "clip loop", &["c1", "4"]);
     ui.step();
     let passes: Vec<_> = ui

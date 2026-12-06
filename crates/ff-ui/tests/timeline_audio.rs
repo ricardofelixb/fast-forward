@@ -7,6 +7,8 @@
     reason = "only the session command and frame helpers are needed"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use std::{fs, path::PathBuf};
 
@@ -23,6 +25,7 @@ use ff_engine::SessionHandle;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
 use tempfile::TempDir;
+use track_colours::track_colour;
 
 type Window = Harness<'static, Option<App>>;
 
@@ -60,20 +63,21 @@ fn wav_fixture(dir: &TempDir, seconds: u32) -> PathBuf {
     path
 }
 
-fn waveform_lines(ui: &Window, rect: Rect) -> usize {
-    let accent = Palette::default().accent();
+fn waveform_lines(ui: &Window, rect: Rect, id: &str) -> usize {
+    let colour = track_colour(id);
     ui.output()
         .shapes
         .iter()
         .filter(|clipped| {
             matches!(&clipped.shape, Shape::LineSegment { points: [a, b], stroke }
-            if clipped.clip_rect == rect && a.x.to_bits() == b.x.to_bits() && stroke.color == accent)
+            if clipped.clip_rect == rect && a.x.to_bits() == b.x.to_bits() && stroke.color == colour)
         })
         .count()
 }
 
-fn audio_rects(ui: &Window) -> impl Iterator<Item = Rect> + '_ {
-    let fill = Palette::default().accent().gamma_multiply(0.2);
+fn audio_rects<'a>(ui: &'a Window, id: &str) -> impl Iterator<Item = Rect> + 'a {
+    let palette = Palette::default();
+    let fill = palette.mix(palette.track_colour(id), 0.2);
     ui.output()
         .shapes
         .iter()
@@ -84,7 +88,7 @@ fn audio_rects(ui: &Window) -> impl Iterator<Item = Rect> + '_ {
 }
 
 fn audio_rect(ui: &Window) -> Rect {
-    audio_rects(ui).next().expect("low-alpha audio clip")
+    audio_rects(ui, "t2").next().expect("t2 audio clip body")
 }
 
 #[test]
@@ -98,7 +102,7 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
     let mut ui = frame(&handle);
     let rect = audio_rect(&ui);
     assert_eq!(
-        (waveform_lines(&ui, rect) as f32).to_bits(),
+        (waveform_lines(&ui, rect, "t2") as f32).to_bits(),
         rect.width().ceil().to_bits()
     );
 
@@ -109,7 +113,7 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
     let label = ui.output().shapes.iter().find(|clipped| {
         matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "missing")
     }).expect("missing clip label");
-    assert_eq!(waveform_lines(&ui, label.clip_rect), 0);
+    assert_eq!(waveform_lines(&ui, label.clip_rect, "t2"), 0);
 }
 
 #[test]
@@ -198,7 +202,10 @@ fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
         &[file, "--track", "t2", "--start", "1", "--length", "1"],
     );
     let mut ui = frame(&handle);
-    let pos = audio_rects(&ui).nth(1).expect("second audio clip").center();
+    let pos = audio_rects(&ui, "t2")
+        .nth(1)
+        .expect("second audio clip")
+        .center();
     ui.event(Event::PointerMoved(pos));
     for pressed in [true, false] {
         ui.event(Event::PointerButton {

@@ -1,0 +1,13 @@
+# Three note tracks in the arrangement, with the mixer closed.
+ff track add Lead
+ff track add Bass
+ff track add Keys
+ff clip add t1 4 12
+ff clip add t2 8 12
+ff clip add t3 12 12
+expect has blue 500
+expect has green 500
+expect has yellow 500
+expect lacks magenta
+expect lacks cyan
+expect lacks orange

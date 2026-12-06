@@ -36,8 +36,6 @@ impl Timeline {
         let ruler = row(pane, row_height, 0).intersect(pane);
         draw_ruler(&painter, ruler, view, &font, transport, palette);
         let last_beat = view.beat_at(pane.width());
-        let repeat_fill = palette.accent.gamma_multiply(0.55);
-        let label_color = palette.on_accent();
         for index in 0..self.lane_count {
             let lane = row(pane, row_height, index + 1).intersect(pane);
             if !lane.is_positive() {
@@ -52,24 +50,18 @@ impl Timeline {
             let block = lane.shrink2(vec2(0.0, 1.0));
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
+            let colour = palette.track_colour(track.id());
+            let repeat_fill = palette.mix(colour, 0.55);
+            let label_color = palette.on(colour);
             for clip in &clips[first..] {
                 if clip.start().beats() >= last_beat {
                     break;
                 }
-                if let Some(audio) = clip.audio() {
-                    draw_audio(&painter, block, view, &font, clip, audio, state);
+                if draw_audio(&painter, block, view, &font, clip, colour, state) {
                     continue;
                 }
                 for (rect, first_pass) in view.clip_rects(clip, block) {
-                    painter.rect_filled(
-                        rect,
-                        0,
-                        if first_pass {
-                            palette.accent
-                        } else {
-                            repeat_fill
-                        },
-                    );
+                    painter.rect_filled(rect, 0, if first_pass { colour } else { repeat_fill });
                     if first_pass {
                         text_if_fits(&painter, rect, clip_label(clip), &font, label_color);
                     } else if rect.left() > lane.left() {
@@ -118,9 +110,12 @@ fn draw_audio(
     view: View,
     font: &FontId,
     clip: &Clip,
-    audio: &AudioClip,
+    colour: Color32,
     state: PaintState<'_>,
-) {
+) -> bool {
+    let Some(audio) = clip.audio() else {
+        return false;
+    };
     let file = audio.file();
     let missing = state
         .status
@@ -149,13 +144,14 @@ fn draw_audio(
             palette.foreground,
         )
     };
+    let fill = palette.mix(colour, 0.2);
     for (index, (rect, start, first)) in view.clip_passes(clip, block).enumerate() {
         let painter = painter.with_clip_rect(rect);
         if missing {
             hatch(&painter, rect, palette.red);
         } else {
-            painter.rect_filled(rect, 0, palette.accent.gamma_multiply(0.2));
-            sound.draw(&painter, rect, view, block.left(), start, palette.accent);
+            painter.rect_filled(rect, 0, fill);
+            sound.draw(&painter, rect, view, block.left(), start, colour);
         }
         if index == 0 {
             painter.text(
@@ -169,6 +165,7 @@ fn draw_audio(
             painter.vline(rect.left(), rect.y_range(), (1.0, palette.background));
         }
     }
+    true
 }
 
 struct Waveform<'a> {

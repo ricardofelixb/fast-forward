@@ -240,6 +240,11 @@ impl StripPaint<'_> {
             outline(ui, row, self.palette);
             ui.scroll_to_rect(row, None);
         }
+        if let Strip::Track(track) = strip {
+            let line = Rect::from_min_size(rect.min, vec2(rect.width(), 2.0));
+            ui.painter()
+                .rect_filled(line, 0, self.palette.track_colour(track.id()));
+        }
     }
 
     fn flags(&mut self, ui: &mut Ui, strip: Strip<'_>) {

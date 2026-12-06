@@ -9,14 +9,14 @@ tasks:
     description: Add the palette keys and fallback, ID cycle, opaque mix and themed contrast. Preserve on_accent behaviour and cover theme parsing and reloads.
     verify: cargo test -p ff-ui --locked --test theme --test watch
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Apply the colour to note and audio clips, header stripes and mixer strips without changing hit regions. Update shape finders, add stable-colour and live-theme tests and keep the release paint bound.
     verify: cargo test -p ff-ui --locked --test track_colour --test timeline --test timeline_mouse --test timeline_audio --test mixer_mouse && cargo test -p ff-ui --locked --release --test timeline_speed
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Update the base scene and add the three-track scene. Document track colours and inspect both dark and light captures for aligned stripes and readable labels.
     verify: bash tools/shot.sh base colours
     risk: P3
-    status: failing
+    status: passing

@@ -7,12 +7,15 @@
     reason = "these tests use the timeline, not the roll fixture's notes"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Ticks;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
+use track_colours::track_colour;
 
 type Window = Harness<'static, Option<App>>;
 
@@ -193,7 +196,7 @@ fn body_drag_previews_then_moves_clip_and_notes_in_one_undo_step() {
         from.y
     ));
     assert!(ui.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == accent && rect.rect.contains(from))
+        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == track_colour("t1") && rect.rect.contains(from))
     }));
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
     assert_eq!(handle.status().undo_depth, base);

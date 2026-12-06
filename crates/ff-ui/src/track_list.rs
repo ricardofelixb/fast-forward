@@ -1,19 +1,20 @@
 use std::sync::Arc;
 
-use egui::{Align, AtomExt as _, Button, Label, Layout, Rect, Ui, UiBuilder};
+use egui::{Align, AtomExt as _, Button, Label, Layout, Rect, Ui, UiBuilder, pos2};
 use ff_core::{Project, Track};
 
-use crate::{mixer_view::pan_label, timeline};
+use crate::{Palette, mixer_view::pan_label, timeline};
 
 pub(crate) fn draw<'a>(
     ui: &mut Ui,
     pane: Rect,
-    row_height: f32,
     tracks: &'a [Arc<Track>],
     project: &Project,
     selected_id: Option<&str>,
     header: &str,
+    palette: &Palette,
 ) -> Option<&'a str> {
+    let row_height = ui.spacing().interact_size.y;
     ui.put(
         timeline::row(pane, row_height, 0),
         Label::new(header).truncate(),
@@ -33,13 +34,14 @@ pub(crate) fn draw<'a>(
         );
         let settings = format!("{:+.1} dB {pan}{mute}{solo}", track.volume_db());
         let row = timeline::row(pane, row_height, index + 1);
+        let audible = project.audible(track);
         if ui
             .scope_builder(
                 UiBuilder::new()
                     .max_rect(row)
                     .layout(Layout::left_to_right(Align::Center).with_main_align(Align::Min)),
                 |ui| {
-                    if !project.audible(track) {
+                    if !audible {
                         ui.multiply_opacity(0.5);
                     }
                     ui.add(
@@ -53,6 +55,20 @@ pub(crate) fn draw<'a>(
             .clicked()
         {
             clicked = Some(track.id());
+        }
+        let stripe = Rect::from_min_max(
+            pos2(row.left(), row.top() + 1.0),
+            pos2(row.left() + 3.0, row.bottom() - 1.0),
+        )
+        .intersect(row);
+        if stripe.is_positive() {
+            let colour = palette.track_colour(track.id());
+            let fill = if audible {
+                colour
+            } else {
+                palette.mix(colour, 0.4)
+            };
+            ui.painter().rect_filled(stripe, 0, fill);
         }
     }
     clicked

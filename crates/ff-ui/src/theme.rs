@@ -36,6 +36,7 @@ palette! {
     lighter_background: "#1f1f1f", foreground: "#e6e6e6", dark_foreground: "#8a8a8a",
     muted: "#4a4a4a", selection: "#333333", accent: "#FFD60A", red: "#ff5f57",
     yellow: "#FFD60A", green: "#5fd787", blue: "#5fafff",
+    orange: "#ff9f43", cyan: "#5fd7d7", magenta: "#d787d7",
 }
 
 impl Palette {
@@ -64,23 +65,56 @@ impl Palette {
         self.accent
     }
 
+    /// A stable theme color for the positive number at the end of a track ID.
+    pub fn track_colour(&self, track_id: &str) -> Color32 {
+        let prefix = track_id.trim_end_matches(|ch: char| ch.is_ascii_digit());
+        let slot = track_id
+            .strip_prefix(prefix)
+            .and_then(|suffix| suffix.parse::<u64>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|n| usize::try_from(n % 6).ok());
+        let colours = [
+            self.blue,
+            self.green,
+            self.yellow,
+            self.magenta,
+            self.cyan,
+            self.orange,
+        ];
+        slot.map_or(self.accent, |slot| colours[slot])
+    }
+
     /// The higher-contrast text color for an accent fill.
     pub fn on_accent(&self) -> Color32 {
-        let [r, g, b, _] = self.accent.to_srgba_unmultiplied();
-        let linear = |value: u8| {
-            let s = f32::from(value) / 255.0;
-            if s <= 0.04045 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-        if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) {
+        let luminance = luminance(self.accent);
+        if contrast(luminance, 0.0) >= contrast(luminance, 1.0) {
             Color32::BLACK
         } else {
             Color32::WHITE
         }
+    }
+
+    /// The higher-contrast theme text color for a fill, preferring foreground on ties.
+    pub fn on(&self, fill: Color32) -> Color32 {
+        let fill = luminance(fill);
+        if contrast(fill, luminance(self.foreground)) >= contrast(fill, luminance(self.background))
+        {
+            self.foreground
+        } else {
+            self.background
+        }
+    }
+
+    /// An opaque per-channel mix of the background and the given share of a color.
+    pub fn mix(&self, colour: Color32, share: f32) -> Color32 {
+        let [r, g, b, _] = colour.to_srgba_unmultiplied();
+        let share = if share.is_nan() {
+            0.0
+        } else {
+            share.clamp(0.0, 1.0)
+        };
+        self.background
+            .lerp_to_gamma(Color32::from_rgb(r, g, b), share)
     }
 
     /// The palette applied to sharp, flat egui widgets.
@@ -129,6 +163,23 @@ impl Palette {
         v.widgets.open = widget(self.selection, self.accent);
         v
     }
+}
+
+fn luminance(colour: Color32) -> f32 {
+    let [r, g, b, _] = colour.to_srgba_unmultiplied();
+    let linear = |value: u8| {
+        let s = f32::from(value) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 fn normalized(text: &str) -> String {
