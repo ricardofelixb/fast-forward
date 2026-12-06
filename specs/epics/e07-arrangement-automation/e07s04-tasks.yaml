@@ -14,7 +14,7 @@ tasks:
     description: Prove a lane that is off is silent offline and live, with the 10 ms move when switched while playing.
     verify: cargo test -p ff-dsp --locked --test automation_override && cargo test -p ff-engine --locked --test live_automation_override
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: Report the off status in automation list, accept the help snapshots and update AGENTS.md.
     verify: cargo test -p ff-cli --locked --test automation_override --test commands --test cli
