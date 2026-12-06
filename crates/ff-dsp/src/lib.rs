@@ -26,6 +26,7 @@ use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, Retired, live_changes};
 pub use render::{Render, render};
 use returns::ReturnMixer;
+use strip::Sends;
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
@@ -66,7 +67,7 @@ impl Mixer {
                 end,
                 strip::strip_gains(project, track, solo.is_some()),
             );
-            mixer.sends = strip::send_gains(track, returns);
+            mixer.sends = Sends::new(strip::send_gains(track, returns));
             mixer
         };
         let tracks: Vec<_> = solo.map_or_else(
@@ -125,7 +126,7 @@ impl Mixer {
             .flatten()
             .fold([0.0; 2], |[l, r], track| {
                 let out = track.sample(self.frame);
-                for (ret, &gain) in self.returns.iter_mut().zip(&track.sends) {
+                for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
                     if gain != 0.0
                         && let Some(ret) = ret
                     {
@@ -153,7 +154,7 @@ struct TrackMixer {
     next: usize,
     patch: Box<CompiledPatch>,
     gain: Stereo,
-    sends: Box<[f32]>,
+    sends: Sends,
     last_end: Option<f64>,
     auto_end: usize,
     live: Option<LiveSchedule>,
@@ -223,7 +224,7 @@ impl TrackMixer {
             auto_end,
             live: None,
             gain,
-            sends: Box::default(),
+            sends: Sends::default(),
         }
     }
 

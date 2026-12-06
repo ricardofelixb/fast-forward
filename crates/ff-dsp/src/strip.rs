@@ -47,6 +47,76 @@ pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
         .collect()
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Sends {
+    current: Box<[f32]>,
+    target: Option<Box<[f32]>>,
+    left: usize,
+}
+
+impl Sends {
+    pub(crate) fn new(current: Box<[f32]>) -> Self {
+        Self {
+            current,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn for_layout(target: Box<[f32]>) -> Self {
+        Self {
+            current: vec![0.0; target.len()].into_boxed_slice(),
+            target: Some(target),
+            left: 0,
+        }
+    }
+
+    pub(crate) fn remap(&mut self, old: &Self, previous: &[Option<usize>], fade: usize) {
+        let target = self
+            .target
+            .as_deref()
+            .expect("a prepared layout has send targets");
+        let old_target = old.target.as_deref().unwrap_or(&old.current);
+        let mut changed = false;
+        for ((current, &target), &index) in self.current.iter_mut().zip(target).zip(previous) {
+            let (level, goal) = index.map_or((0.0, 0.0), |i| (old.current[i], old_target[i]));
+            *current = level;
+            changed |= goal.to_bits() != target.to_bits();
+        }
+        self.left = if changed { fade } else { old.left };
+    }
+
+    pub(crate) fn set(&mut self, target: Box<[f32]>, fade: usize) -> Option<Box<[f32]>> {
+        self.left = fade;
+        self.target.replace(target)
+    }
+
+    pub(crate) fn step(&mut self) -> &[f32] {
+        if self.left > 0 {
+            let target = self
+                .target
+                .as_deref()
+                .expect("an active send fade has targets");
+            if self.left == 1 {
+                self.current.copy_from_slice(target);
+            } else {
+                for (gain, &target) in self.current.iter_mut().zip(target) {
+                    *gain += (target - *gain) / self.left as f32;
+                }
+            }
+            self.left -= 1;
+        }
+        &self.current
+    }
+
+    pub(crate) fn retired(&mut self) -> Option<Box<[f32]>> {
+        if self.left == 0 {
+            self.target.take()
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

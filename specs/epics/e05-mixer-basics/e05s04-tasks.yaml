@@ -20,7 +20,7 @@ tasks:
       LiveEngine::read_controls. Tests in crates/ff-engine/tests/live_returns.rs.
     verify: cargo test -p ff-engine --test live_returns --test live_edits --test live_mixer
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       The realtime allocation test gains the return and send changes during playback with zero allocations and

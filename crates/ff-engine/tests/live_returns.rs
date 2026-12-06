@@ -86,9 +86,9 @@ fn send_and_return_gain_edits_fade_over_ten_ms() {
         let actual = run(&mut engine, frames);
         let reference = run(&mut dry, frames);
         assert!(reference.iter().any(|sample| sample.abs() > 0.01));
-        for (i, (actual, dry)) in
-            (1_u16..).zip(actual.chunks_exact(2).zip(reference.chunks_exact(2)))
-        {
+        let (actual, _) = actual.as_chunks::<2>();
+        let (reference, _) = reference.as_chunks::<2>();
+        for (i, (actual, dry)) in (1_u16..).zip(actual.iter().zip(reference)) {
             let fraction = f32::from(i.saturating_sub(LOOKAHEAD).min(FADE)) / f32::from(FADE);
             for channel in 0..2 {
                 let gain = start[channel] + fraction * (end[channel] - start[channel]);

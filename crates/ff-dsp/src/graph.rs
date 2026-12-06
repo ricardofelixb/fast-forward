@@ -40,7 +40,6 @@ pub(crate) struct Node {
 #[derive(Debug)]
 struct TrackNode {
     index: usize,
-    settings: Ramp<3>,
     effect: Effect,
     inputs: Vec<Route>,
     audible: bool,
@@ -110,7 +109,6 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32) -> CompiledPatch {
         |index, block, incoming| {
             effects.push(TrackNode {
                 index,
-                settings: Ramp::new(Effect::settings(block, rate)),
                 effect: Effect::new(block, rate),
                 inputs: incoming.into_iter().map(|(_, route)| route).collect(),
                 audible: false,
@@ -271,7 +269,7 @@ impl CompiledPatch {
             node.settings.set(settings, frames);
         } else if let Some(node) = self.effects.iter_mut().find(|node| node.index == index) {
             let [a, b, c, ..] = settings;
-            node.settings.set([a, b, c], frames);
+            node.effect.configure([a, b, c], frames);
         }
     }
 
@@ -316,9 +314,6 @@ impl CompiledPatch {
             buffer.fill(mono);
         }
         for (i, node) in self.effects.iter_mut().enumerate() {
-            if let Some(settings) = node.settings.step() {
-                node.effect.configure(settings);
-            }
             if node.audible {
                 let input = stereo_sum(&node.inputs, &self.stereo, 0.0);
                 self.stereo[self.voice_sum.len() + i] = node.effect.process(input);

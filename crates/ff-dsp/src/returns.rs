@@ -5,6 +5,7 @@ use ff_core::Return;
 use crate::{
     effects::{Effect, Stereo},
     master::volume_gain,
+    ramp::Ramp,
     strip::pan_gains,
 };
 
@@ -12,7 +13,7 @@ use crate::{
 pub(crate) struct ReturnMixer {
     input: Stereo,
     effects: Vec<Effect>,
-    gain: Stereo,
+    gain: Ramp<2>,
 }
 
 pub(crate) fn return_gains(ret: &Return) -> Stereo {
@@ -33,7 +34,7 @@ impl ReturnMixer {
                 .iter()
                 .map(|block| Effect::new(block, rate))
                 .collect(),
-            gain: return_gains(ret),
+            gain: Ramp::new(return_gains(ret).map(f64::from)),
         }
     }
 
@@ -42,16 +43,31 @@ impl ReturnMixer {
         self.input[1] += right * gain;
     }
 
+    pub(crate) fn set_gain(&mut self, gain: Stereo, frames: usize) {
+        self.gain.set(gain.map(f64::from), frames);
+    }
+
+    pub(crate) fn configure(&mut self, block: usize, settings: [f64; 3], frames: usize) {
+        if let Some(effect) = self.effects.get_mut(block) {
+            effect.configure(settings, frames);
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "return gain is applied to f32 samples"
+    )]
     pub(crate) fn process(&mut self) -> Stereo {
-        let input = mem::take(&mut self.input);
-        let [left, right] = self
-            .effects
-            .iter_mut()
-            .fold(input, |frame, effect| effect.process(frame));
-        [left * self.gain[0], right * self.gain[1]]
+        let mut frame = mem::take(&mut self.input);
+        for effect in &mut self.effects {
+            frame = effect.process(frame);
+        }
+        self.gain.step();
+        let [left, right] = self.gain.value.map(|gain| gain as f32);
+        [frame[0] * left, frame[1] * right]
     }
 
     pub(crate) fn pending(&self) -> bool {
-        self.gain.iter().any(|&gain| gain != 0.0) && self.effects.iter().any(Effect::pending)
+        self.gain.value.iter().any(|&gain| gain != 0.0) && self.effects.iter().any(Effect::pending)
     }
 }

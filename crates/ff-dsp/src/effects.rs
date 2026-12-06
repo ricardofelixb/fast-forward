@@ -1,6 +1,6 @@
 use ff_core::{Block, BlockKind};
 
-use crate::frames;
+use crate::{frames, ramp::Ramp};
 
 pub(crate) const QUIET: f32 = 0.000_031_622_777; // -90 dBFS
 const CEILING: f32 = 1.0 - f32::EPSILON;
@@ -10,6 +10,7 @@ pub(crate) type Stereo = [f32; 2];
 pub(crate) struct Effect {
     mix: f32,
     processor: Processor,
+    settings: Ramp<3>,
 }
 
 #[derive(Debug)]
@@ -39,6 +40,7 @@ impl Effect {
         Self {
             mix: mix as f32,
             processor,
+            settings: Ramp::new([mix, a, b]),
         }
     }
 
@@ -61,11 +63,18 @@ impl Effect {
         [number("mix"), a, b]
     }
 
+    pub(crate) fn configure(&mut self, settings: [f64; 3], frames: usize) {
+        self.settings.set(settings, frames);
+        if let Processor::Reverb(reverb) = &mut self.processor {
+            reverb.resize(settings[1], frames);
+        }
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the effect mix and feedback are f32"
     )]
-    pub(crate) fn configure(&mut self, [mix, a, b]: [f64; 3]) {
+    fn apply(&mut self, [mix, a, b]: [f64; 3]) {
         self.mix = mix as f32;
         match &mut self.processor {
             Processor::Drive(amount) => *amount = a as f32,
@@ -73,12 +82,21 @@ impl Effect {
                 delay.line.delay = a;
                 delay.feedback = b as f32;
             }
-            Processor::Reverb(reverb) => reverb.configure(a, b as f32),
+            Processor::Reverb(reverb) => {
+                reverb.feedback = 0.65 + 0.2 * a as f32;
+                reverb.damp = 0.9 * b as f32;
+            }
         }
     }
 
     pub(crate) fn process(&mut self, dry: Stereo) -> Stereo {
+        if let Some(settings) = self.settings.step() {
+            self.apply(settings);
+        }
         if self.mix == 0.0 {
+            if let Processor::Reverb(reverb) = &mut self.processor {
+                reverb.step_resize();
+            }
             return dry;
         }
         let wet = match &mut self.processor {
@@ -121,11 +139,11 @@ impl<const N: usize> Line<N> {
         clippy::cast_sign_loss,
         reason = "validated delay fits the preallocated line"
     )]
-    fn read(&self) -> [f32; N] {
+    fn read(&self, delay: f64) -> [f32; N] {
         let len = self.buffer.len();
-        let index = (self.head + len - self.delay as usize) % len;
+        let index = (self.head + len - delay as usize) % len;
         let sample = self.buffer[index];
-        let fraction = self.delay.fract() as f32;
+        let fraction = delay.fract() as f32;
         if fraction == 0.0 {
             return sample;
         }
@@ -153,7 +171,7 @@ impl Delay {
         reason = "validated delay fits the preallocated line"
     )]
     fn process(&mut self, input: Stereo, mix: f32) -> Stereo {
-        let echo = self.line.read();
+        let echo = self.line.read(self.line.delay);
         let next = std::array::from_fn(|ch| {
             input[ch].clamp(-1.0, 1.0) * (1.0 - self.feedback) + echo[ch] * self.feedback
         });
@@ -175,6 +193,15 @@ struct Reverb {
     feedback: f32,
     damp: f32,
     rate: u32,
+    size: f64,
+    resize: Option<Resize>,
+    queued_size: Option<(f64, usize)>,
+}
+
+#[derive(Debug)]
+struct Resize {
+    delays: [[f64; 4]; 2],
+    blend: Ramp<1>,
 }
 
 impl Reverb {
@@ -186,16 +213,16 @@ impl Reverb {
         Self {
             lines: Self::TIMES.map(|channel| {
                 channel.map(|time| {
-                    Line::new(
-                        frames(time * (0.7 + size * 0.8), rate).max(1) as f64,
-                        frames(time * 1.5, rate) + 1,
-                    )
+                    Line::new(Self::delay(time, size, rate), frames(time * 1.5, rate) + 1)
                 })
             }),
             filtered: [[0.0; 4]; 2],
             feedback: 0.65 + 0.2 * size as f32,
             damp: 0.9 * damp,
             rate,
+            size,
+            resize: None,
+            queued_size: None,
         }
     }
 
@@ -204,21 +231,51 @@ impl Reverb {
         [0.0313, 0.0353, 0.0397, 0.0479],
     ];
 
-    #[expect(clippy::cast_possible_truncation, reason = "effect feedback is f32")]
-    fn configure(&mut self, size: f64, damp: f32) {
-        let size_changed = self.feedback.to_bits() != (0.65 + 0.2 * size as f32).to_bits();
-        self.feedback = 0.65 + 0.2 * size as f32;
-        self.damp = 0.9 * damp;
-        if size_changed {
-            for (channel, times) in self.lines.iter_mut().zip(Self::TIMES) {
-                for (line, time) in channel.iter_mut().zip(times) {
-                    line.delay = (time * (0.7 + size * 0.8) * f64::from(self.rate)).max(1.0);
-                }
-            }
+    fn delay(time: f64, size: f64, rate: u32) -> f64 {
+        frames(time * (0.7 + size * 0.8), rate).max(1) as f64
+    }
+
+    fn resize(&mut self, size: f64, frames: usize) {
+        if size.to_bits() == self.size.to_bits() {
+            self.queued_size = None;
+        } else if self.resize.is_some() {
+            // Finish the two-tap fade before starting another. Dropping either
+            // tap mid-fade would step the output.
+            self.queued_size = Some((size, frames));
+        } else {
+            let mut blend = Ramp::new([0.0]);
+            blend.set([1.0], frames);
+            let delays =
+                Self::TIMES.map(|channel| channel.map(|time| Self::delay(time, size, self.rate)));
+            self.resize = Some(Resize { delays, blend });
+            self.size = size;
         }
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "tap blend is applied to f32 samples"
+    )]
+    fn step_resize(&mut self) -> Option<([[f64; 4]; 2], f32)> {
+        let resize = self.resize.as_mut()?;
+        let [blend] = resize.blend.step()?;
+        if blend < 1.0 {
+            return Some((resize.delays, blend as f32));
+        }
+        for (channel, delays) in self.lines.iter_mut().zip(resize.delays) {
+            for (line, delay) in channel.iter_mut().zip(delays) {
+                line.delay = delay;
+            }
+        }
+        self.resize = None;
+        if let Some((size, frames)) = self.queued_size.take() {
+            self.resize(size, frames);
+        }
+        None
+    }
+
     fn process(&mut self, input: Stereo) -> Stereo {
+        let resize = self.step_resize();
         std::array::from_fn(|ch| {
             // Parallel combs with different lengths on each side. Low-pass the
             // feedback to absorb highs on each reflection, as room surfaces do.
@@ -226,8 +283,13 @@ impl Reverb {
             let wet: f32 = self.lines[ch]
                 .iter_mut()
                 .zip(&mut self.filtered[ch])
-                .map(|(line, low)| {
-                    let [echo] = line.read();
+                .enumerate()
+                .map(|(i, (line, low))| {
+                    let [mut echo] = line.read(line.delay);
+                    if let Some((delays, blend)) = &resize {
+                        let [target] = line.read(delays[ch][i]);
+                        echo += (target - echo) * blend;
+                    }
                     *low = echo * (1.0 - self.damp) + *low * self.damp;
                     line.write([input + self.feedback * *low]);
                     echo
