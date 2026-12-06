@@ -357,15 +357,20 @@ impl LiveEngine {
     }
 
     fn apply_transport(&mut self, command: TransportCommand, sequence: u64) {
-        if matches!(command, TransportCommand::Stop) {
+        let stopping = matches!(command, TransportCommand::Stop);
+        if stopping {
             self.state.mixer.release_audition();
         }
         let was_playing = self.state.transport.playing;
         let jumped = self.state.transport.command(command);
         if jumped {
             self.invalidate_hum(self.state.transport.beat());
-            self.clear_keys();
-            self.state.mixer.release_live(true);
+            // A stopped seek moves the automation read position without cutting monitored keys.
+            let release_keyboard = was_playing || stopping;
+            if release_keyboard {
+                self.clear_keys();
+            }
+            self.state.mixer.release_live(release_keyboard);
             if !was_playing || matches!(command, TransportCommand::Seek(_)) {
                 self.state.mixer.snap_lanes();
             }

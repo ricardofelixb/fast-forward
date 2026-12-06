@@ -406,7 +406,7 @@ impl Mixer {
     }
 
     /// Releases scheduled and preview notes on current and fading instruments.
-    /// Stop and seek also release held keyboard notes; loop wraps preserve them.
+    /// Stop and seeks during playback also release held keyboard notes.
     pub fn release_live(&mut self, include_keyboard: bool) {
         for track in self.tracks.iter_mut().flatten() {
             if let Some(live) = &mut track.live {
