@@ -79,6 +79,22 @@ fn prepare_kit_edit(doc: &mut Document, command: &str) {
     }
 }
 
+fn fixture_for_edit(command: &str) -> Document {
+    let mut doc = fixture();
+    let kind = match command.strip_prefix("track insert ") {
+        Some("move" | "remove" | "bypass" | "eq") => "eq",
+        Some("compressor") => "compressor",
+        _ => return doc,
+    };
+    doc.execute(edit("track insert add", &["t1", kind]))
+        .expect("fixture track accepts inserts");
+    if command == "track insert move" {
+        doc.execute(edit("track insert add", &["t1", "compressor"]))
+            .expect("fixture chain has a second position");
+    }
+    doc
+}
+
 #[test]
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
@@ -88,7 +104,7 @@ fn every_edit_round_trips_through_history() {
         .iter()
         .filter(|spec| spec.kind == Kind::Edit && spec.name != "batch")
     {
-        let mut doc = fixture();
+        let mut doc = fixture_for_edit(spec.name);
         let patch_example = matches!(spec.parts().0, "block" | "cable" | "sample")
             || matches!(spec.name, "patch rename" | "patch remove" | "track patch");
         if patch_example {

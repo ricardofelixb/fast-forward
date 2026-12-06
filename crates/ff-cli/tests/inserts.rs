@@ -210,7 +210,7 @@ fn invalid_saved_inserts_are_rejected_on_open() {
 }
 
 #[test]
-fn undone_insert_ids_are_not_reused_after_save() {
+fn undone_insert_ids_are_not_reused_in_a_live_session() {
     let root = support::dirs();
     let root = root.path();
     let mut server = support::Live::start(root);
@@ -224,11 +224,12 @@ fn undone_insert_ids_are_not_reused_after_save() {
         live(&["track", "insert", "list", "t1"])["inserts"],
         json!([])
     );
+    assert_eq!(live(&add)["insert"], "i2");
     live(&["save"]);
     live(&["quit"]);
     assert!(server.0.wait().unwrap().success());
     assert_eq!(
         run(&root.join("server"), &["-p", "Untitled.ffp"], &add)["insert"],
-        "i2"
+        "i3"
     );
 }

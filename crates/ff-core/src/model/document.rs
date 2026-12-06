@@ -161,8 +161,9 @@ impl CommandError {
 #[derive(Debug)]
 pub struct Document {
     project: Project,
-    // Undo restores snapshots, but an abandoned branch's note IDs must not be reused.
+    // Undo restores snapshots, but don't reuse abandoned note or insert IDs in this session.
     next_note: u64,
+    next_insert: u64,
     revision: u64,
     undo: VecDeque<Project>,
     redo: Vec<Project>,
@@ -173,6 +174,7 @@ impl Document {
     pub fn new(project: Project) -> Self {
         Self {
             next_note: project.next_note_number(),
+            next_insert: project.next_id.insert,
             project,
             revision: 0,
             undo: VecDeque::new(),
@@ -280,10 +282,9 @@ impl Document {
     /// # Errors
     /// Returns `nothing_to_undo` if there is no prior edit.
     pub fn undo(&mut self) -> Result<Outcome, CommandError> {
-        let mut previous = self.undo.pop_back().ok_or_else(|| {
+        let previous = self.undo.pop_back().ok_or_else(|| {
             CommandError::new("nothing_to_undo", "nothing to undo.", "Make an edit first.")
         })?;
-        previous.next_id.insert = self.project.next_id.insert;
         self.redo.push(mem::replace(&mut self.project, previous));
         self.revision += 1;
         Ok(Outcome::Changed { command: "undo" })
@@ -294,10 +295,9 @@ impl Document {
     /// # Errors
     /// Returns `nothing_to_redo` if there is no undone edit to restore.
     pub fn redo(&mut self) -> Result<Outcome, CommandError> {
-        let mut next = self.redo.pop().ok_or_else(|| {
+        let next = self.redo.pop().ok_or_else(|| {
             CommandError::new("nothing_to_redo", "nothing to redo.", "Undo an edit first.")
         })?;
-        next.next_id.insert = self.project.next_id.insert;
         self.undo.push_back(mem::replace(&mut self.project, next));
         self.revision += 1;
         Ok(Outcome::Changed { command: "redo" })
@@ -306,11 +306,13 @@ impl Document {
     fn stage_edit(&self) -> Project {
         let mut staged = self.project.clone();
         staged.next_id.note = self.next_note;
+        staged.next_id.insert = self.next_insert;
         staged
     }
 
     fn commit_edit(&mut self, staged: Project) {
         self.next_note = staged.next_note_number();
+        self.next_insert = staged.next_id.insert;
         let before = mem::replace(&mut self.project, staged);
         if self.undo.len() == 500 {
             self.undo.pop_front();
