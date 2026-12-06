@@ -2,7 +2,7 @@
 
 use egui::{
     Color32, FontId, Layout, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2,
-    vec2,
+    text::LayoutJob, vec2,
 };
 use ff_dsp::MeterReading;
 use ff_engine::Status;
@@ -11,6 +11,7 @@ use crate::{Palette, mixer_view::StereoMeter};
 
 const SEPARATOR: usize = 3;
 const STATE: usize = 8; // STOP or PLAY, space, REC
+const LAMPS: usize = 5; // Space and four beats
 const BAR_BEAT: usize = 6;
 const TOTAL: usize = 15; // Space, eight digits/punctuation, " beats"
 const TEMPO: usize = 10; // Space, five digits/punctuation, " BPM"
@@ -36,69 +37,24 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palet
     } else {
         0.0
     };
+    let lamp_width = cells(LAMPS, cell);
+    let with_lamps = spare - warning_width >= lamp_width;
+    let core = core + if with_lamps { lamp_width } else { 0.0 };
     let limiter_width = cells(LIMITER, cell);
-    let limiter = take_right(
-        &mut left,
-        if spare - warning_width >= limiter_width {
-            limiter_width
-        } else {
-            0.0
-        },
-    );
+    let with_limiter = left.width() - core - warning_width >= limiter_width;
+    let limiter = take_right(&mut left, if with_limiter { limiter_width } else { 0.0 });
     let warning = take_right(&mut left, warning_width);
 
-    let t = &status.transport;
-    let bar = (t.position / 4.0).floor() + 1.0;
-    let beat = t.position.rem_euclid(4.0).floor() + 1.0;
-    let loop_text = if t.loop_region.on {
-        let start = number(&format!("{:.2}", t.loop_region.start), 6);
-        let end = number(&format!("{:.2}", t.loop_region.end), 6);
-        format!("loop {start}–{end}")
-    } else {
-        "loop off".into()
-    };
-    let click = if status.click { "on " } else { "off" };
-    let armed = status.armed.as_deref().unwrap_or("–");
-    let settings = format!("{loop_text}  click {click}  arm {armed}");
-    let settings_cells = settings.chars().count();
     let with_total = left.width() >= core + cells(TOTAL, cell);
-    let with_settings =
-        with_total && left.width() >= core + cells(TOTAL + SEPARATOR + settings_cells, cell);
-
     let mut row = Row {
         ui,
         font,
         cell,
         rest: left,
     };
-    let (state, color) = if t.playing {
-        ("PLAY", palette.green)
-    } else {
-        ("STOP", palette.accent())
-    };
-    row.text(4, "state", state.into(), color);
-    row.take(1);
-    if status.recording {
-        row.text(3, "recording", "REC".into(), palette.red);
-    } else {
-        row.take(3);
-    }
-    row.separator(palette);
-    row.text(
-        BAR_BEAT,
-        "bar",
-        number(&format!("{bar:.0}.{beat:.0}"), BAR_BEAT),
-        palette.accent(),
-    );
+    row.transport(status, with_lamps, with_total, palette);
     if with_total {
-        let total = number(&format!("{:.2}", t.position), 8);
-        row.text(TOTAL, "beats", format!(" {total} beats"), palette.accent());
-    }
-    let tempo = number(&format!("{:.1}", t.tempo), 5);
-    row.text(TEMPO, "tempo", format!(" {tempo} BPM"), palette.foreground);
-    if with_settings {
-        row.separator(palette);
-        row.text(settings_cells, "settings", settings, palette.foreground);
+        row.session(status, palette);
     }
     row.rest = warning;
     if missing > 0 {
@@ -121,14 +77,19 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palet
             palette.yellow,
         );
     }
-    if meter.width() > 2.0 {
-        let slot = Rect::from_center_size(meter.center(), vec2(meter.width(), METER_HEIGHT));
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(slot).layout(Layout::default()));
-        ui.shrink_clip_rect(slot);
-        StereoMeter::new(Some(&meters.master))
-            .draw(&mut ui, slot.size(), false, palette)
-            .widget_info(|| WidgetInfo::labeled(Role::Meter, true, "Master meter"));
+    draw_meter(ui, meter, meters, palette);
+}
+
+fn draw_meter(ui: &mut Ui, meter: Rect, meters: &MeterReading, palette: &Palette) {
+    if meter.width() <= 2.0 {
+        return;
     }
+    let slot = Rect::from_center_size(meter.center(), vec2(meter.width(), METER_HEIGHT));
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(slot).layout(Layout::default()));
+    ui.shrink_clip_rect(slot);
+    StereoMeter::new(Some(&meters.master))
+        .draw(&mut ui, slot.size(), false, palette)
+        .widget_info(|| WidgetInfo::labeled(Role::Meter, true, "Master meter"));
 }
 
 struct Row<'a> {
@@ -139,6 +100,70 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
+    fn transport(
+        &mut self,
+        status: &Status,
+        with_lamps: bool,
+        with_total: bool,
+        palette: &Palette,
+    ) {
+        let t = &status.transport;
+        let (state, color) = if t.playing {
+            ("PLAY", palette.green)
+        } else {
+            ("STOP", palette.accent())
+        };
+        self.text(4, "state", state.into(), color);
+        self.take(1);
+        if status.recording {
+            self.text(3, "recording", "REC".into(), palette.red);
+        } else {
+            self.take(3);
+        }
+        let bar = (t.position / 4.0).floor() + 1.0;
+        let beat = t.position.rem_euclid(4.0).floor() + 1.0;
+        if with_lamps {
+            self.lamps(beat, status, palette);
+        }
+        self.separator(palette);
+        self.text(
+            BAR_BEAT,
+            "bar",
+            number(&format!("{bar:.0}.{beat:.0}"), BAR_BEAT),
+            palette.accent(),
+        );
+        if with_total {
+            let total = number(&format!("{:.2}", t.position), 8);
+            self.text(TOTAL, "beats", format!(" {total} beats"), palette.accent());
+        }
+        let tempo = number(&format!("{:.1}", t.tempo), 5);
+        self.text(TEMPO, "tempo", format!(" {tempo} BPM"), palette.foreground);
+    }
+
+    fn session(&mut self, status: &Status, palette: &Palette) {
+        let loop_region = status.transport.loop_region;
+        let loop_text = if loop_region.on {
+            let start = number(&format!("{:.2}", loop_region.start), 6);
+            let end = number(&format!("{:.2}", loop_region.end), 6);
+            format!("loop {start}–{end}")
+        } else {
+            "loop off".into()
+        };
+        let click = if status.click { "on " } else { "off" };
+        let armed = status.armed.as_deref().unwrap_or("–");
+        let settings = format!("{loop_text}  click {click}  arm {armed}");
+        let count = settings.chars().count();
+        if self.rest.width() < cells(SEPARATOR + count, self.cell) {
+            return;
+        }
+        self.separator(palette);
+        self.text(count, "settings", settings, palette.foreground);
+        if self.rest.width() >= cells(SEPARATOR + 2, self.cell) {
+            self.separator(palette);
+            self.project(&status.name, status.dirty, palette.foreground);
+        }
+    }
+
     fn take(&mut self, count: usize) -> Rect {
         let x = (self.rest.left() + cells(count, self.cell)).min(self.rest.right());
         let (slot, rest) = self.rest.split_left_right_at_x(x);
@@ -159,13 +184,57 @@ impl Row<'_> {
         }
     }
 
+    fn lamps(&mut self, beat: f64, status: &Status, palette: &Palette) {
+        self.take(1);
+        let side = self.cell * 0.75;
+        for index in 1..=4 {
+            let slot = self.take(1);
+            let color = if status.transport.playing && (f64::from(index) - beat).abs() < 0.5 {
+                if status.recording {
+                    palette.red
+                } else {
+                    palette.green
+                }
+            } else {
+                palette.selection
+            };
+            let square = Rect::from_center_size(slot.center(), vec2(side, side));
+            self.ui
+                .painter()
+                .with_clip_rect(slot)
+                .rect_filled(square, 0, color);
+        }
+    }
+
+    fn project(&self, name: &str, dirty: bool, color: Color32) {
+        let suffix = if dirty { "*" } else { "" };
+        let width = self.rest.width() - if dirty { self.cell } else { 0.0 };
+        let mut job = LayoutJob::simple_singleline(name.into(), self.font.clone(), color);
+        job.wrap.max_width = width;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = self.ui.fonts_mut(|fonts| fonts.layout_job(job));
+        // Use the glyphs that fit, including egui's ellipsis, before appending the mark.
+        let prefix = galley
+            .rows
+            .first()
+            .map_or_else(String::new, |row| row.text());
+        let text = format!("{prefix}{suffix}");
+        self.paint_text(self.rest, "project", text, color);
+    }
+
     fn text(&mut self, count: usize, id: &str, text: String, color: Color32) {
         let slot = self.take(count);
-        if slot.width() <= 0.0 {
+        self.paint_text(slot, id, text, color);
+    }
+
+    fn paint_text(&self, slot: Rect, id: &str, text: String, color: Color32) {
+        if slot.width() <= 0.0 || text.is_empty() {
             return;
         }
         let painter = self.ui.painter().with_clip_rect(slot);
-        let galley = painter.layout_no_wrap(text, self.font.clone(), color);
+        let job = LayoutJob::simple_singleline(text, self.font.clone(), color);
+        let galley = self.ui.fonts_mut(|fonts| fonts.layout_job(job));
         let pos = pos2(slot.left(), slot.center().y - galley.size().y * 0.5);
         let bounds = Rect::from_min_size(pos, galley.size()).intersect(slot);
         self.ui
@@ -176,12 +245,7 @@ impl Row<'_> {
 }
 
 fn cells(count: usize, cell: f32) -> f32 {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "the cell counts are single-row text lengths"
-    )]
-    let count = count as f32;
-    count * cell
+    count as f32 * cell
 }
 
 fn take_right(rect: &mut Rect, width: f32) -> Rect {

@@ -1,7 +1,7 @@
 //! The top line stays in its slots as the window and transport change.
 #![forbid(unsafe_code)]
 
-use egui::{Color32, FontId, Rect, Shape, epaint::TextShape, vec2};
+use egui::{Color32, FontId, Rect, Shape, TextStyle, epaint::TextShape, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_dsp::{MeterReading, StripLevel};
 use ff_engine::{
@@ -86,10 +86,13 @@ fn row() -> Harness<'static, Status> {
     };
     let palette = Palette::default();
     Harness::builder()
-        .with_size(vec2(1100.0, 44.0))
+        .allow_missing_glyphs()
+        .with_size(vec2(1280.0, 44.0))
         .build_ui_state(
             move |ui, status| {
-                ui.style_mut().override_font_id = Some(FontId::monospace(12.0));
+                ui.style_mut()
+                    .text_styles
+                    .insert(TextStyle::Body, FontId::monospace(12.0));
                 transport_bar::draw(ui, status, &meters, &palette);
             },
             status,
@@ -105,7 +108,7 @@ fn text<'a>(harness: &'a Harness<'_, Status>, label: &str) -> &'a TextShape {
             Shape::Text(text) if text.galley.text().trim() == label => Some(text),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("did not paint {label:?}"))
+        .expect("expected one painted status label")
 }
 
 fn color(text: &TextShape) -> Color32 {
@@ -221,9 +224,9 @@ fn groups_drop_whole_and_warning_and_limiter_fit_on_the_same_row() {
         Color32::from_rgb(0xff, 0xd6, 0x0a)
     );
     let mut seen = Vec::new();
-    for width in (64..=1104).rev().step_by(8) {
-        harness.set_size(vec2(f32::from(width as u16), 44.0)).step();
-        let visible = ["Night Shift", "click on", " beats"]
+    for width in (64_u16..=1280).rev().step_by(8) {
+        harness.set_size(vec2(f32::from(width), 44.0)).step();
+        let visible = ["*", "click on", " beats"]
             .map(|label| harness.query_by_label_contains(label).is_some());
         if seen.last() != Some(&visible) {
             seen.push(visible);
@@ -239,7 +242,7 @@ fn groups_drop_whole_and_warning_and_limiter_fit_on_the_same_row() {
                 };
                 assert_eq!(text.galley.rows.len(), 1, "{}", text.galley.text());
                 Some(text.visual_bounding_rect().intersect(shape.clip_rect))
-                    .filter(|rect| rect.is_positive())
+                    .filter(Rect::is_positive)
             })
             .collect();
         text_bounds.sort_by(|a, b| a.left().total_cmp(&b.left()));
