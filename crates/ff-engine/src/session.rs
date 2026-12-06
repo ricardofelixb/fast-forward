@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{Command, Document, Kind, Project};
-use ff_dsp::{METER_SLOTS, MeterBank, MeterReading, StripLevel};
+use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -546,6 +546,15 @@ pub(crate) fn load(path: &Path) -> Result<Project> {
     Project::load(path).with_context(|| format!("could not load {}", path.display()))
 }
 
+fn meter_ids(project: &Project) -> impl Iterator<Item = &str> {
+    project
+        .tracks()
+        .iter()
+        .map(|track| track.id())
+        .chain(project.returns().iter().map(|ret| ret.id()))
+        .take(METER_SLOTS)
+}
+
 fn silent_meters(project: &Project) -> MeterReading {
     let silent = |id: &str| StripLevel {
         id: id.to_owned(),
@@ -553,14 +562,7 @@ fn silent_meters(project: &Project) -> MeterReading {
         right: 0.0,
     };
     MeterReading {
-        strips: project
-            .tracks()
-            .iter()
-            .map(|track| track.id())
-            .chain(project.returns().iter().map(|ret| ret.id()))
-            .take(METER_SLOTS)
-            .map(silent)
-            .collect(),
+        strips: meter_ids(project).map(silent).collect(),
         master: silent("master"),
         reduction_db: 0.0,
     }
@@ -651,6 +653,23 @@ impl SessionHandle {
         self.meters
             .as_ref()
             .map_or_else(|| silent_meters(&self.snapshot()), |bank| bank.read())
+    }
+
+    /// Reads peaks into a reusable frame, clearing levels in a `--no-audio` session.
+    pub fn meters_into(&self, frame: &mut MeterFrame) {
+        if let Some(bank) = &self.meters {
+            bank.read_into(frame);
+        } else {
+            let view = self
+                .snapshot
+                .read()
+                .expect("snapshot writer holds no user code");
+            frame.set_levels(
+                meter_ids(&view.project).map(|id| (id, [0.0; 2])),
+                [0.0; 2],
+                0.0,
+            );
+        }
     }
 
     /// Returns the current project's status.

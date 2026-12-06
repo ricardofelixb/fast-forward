@@ -9,7 +9,7 @@ tasks:
     description: Add bounded in-place reads in DSP and the session, sharing the seqlock copy with the owning API. Test matching values, topology and silence with no device.
     verify: cargo test -p ff-dsp --locked --test meters && cargo test -p ff-engine --locked --lib --test meters
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: Sample once per draw and borrow the same frame in all consumers. Add keyed peak decay and stop the timer at rest without losing stopped-meter wakeups. Assert zero meter-path allocations with the existing allocation-counter dependency and test fixed-time repaint behaviour.
     verify: bash tools/check.sh deny && cargo test -p ff-ui --locked --lib --test meters_view --test shell --test mixer_view --test mixer_mouse
