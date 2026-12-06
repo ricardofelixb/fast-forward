@@ -4,9 +4,12 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
-use egui_kittest::kittest::Queryable;
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, vec2,
+};
+use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
+use serde_json::json;
 
 #[test]
 fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
@@ -52,7 +55,7 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     ui.get_by_label_contains("rack-studio (factory)").click();
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:rack-studio");
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
     ui.get_by_label_contains("Play:");
     press(&mut ui, Key::ArrowRight);
     assert!(ui.query_by_label_contains("block set").is_none());
@@ -107,10 +110,10 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
 
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("CABLES");
+    ui.get_by_label("Routing");
 }
 
-fn submit(ui: &mut egui_kittest::Harness<'_>, text: &str) {
+fn submit(ui: &mut Harness<'_>, text: &str) {
     ui.input_mut().events.push(Event::Text(text.into()));
     press(ui, Key::Enter);
     ui.run();
@@ -128,7 +131,7 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     );
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
     press(&mut ui, Key::I);
     ui.get_by_label("pad");
     for label in [
@@ -152,7 +155,16 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
         "velocity: 1",
         "amp1 amp",
         "gain: 0.9",
-        "CABLES",
+    ] {
+        ui.get_by_label_contains(label);
+    }
+    assert!(
+        ui.query_by_label_contains("osc1.out → filter1.in")
+            .is_none()
+    );
+    ui.get_by_label("Routing").click();
+    ui.run();
+    for label in [
         "osc1.out → filter1.in",
         "filter1.out → amp1.in",
         "env1.out → amp1.cv",
@@ -173,5 +185,89 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     ui.get_by_label("init (factory)");
     ui.get_by_label_contains("cutoff: 20000 Hz");
     press(&mut ui, Key::I);
-    assert!(ui.query_by_label("CABLES").is_none());
+    assert!(ui.query_by_label("Routing").is_none());
+}
+
+#[test]
+fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
+    let handle = session();
+    execute(&handle, "patch new", &["pad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(580.0, 760.0));
+    ui.step();
+    press(&mut ui, Key::I);
+    ui.run();
+    ui.get_by_label("sine").click();
+    ui.run();
+    let base = handle.snapshot();
+    assert_eq!(
+        base.patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("sine"))
+    );
+    press(&mut ui, Key::ArrowRight);
+    let before_drag = handle.snapshot();
+    assert_eq!(
+        before_drag.patch("pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("square"))
+    );
+    let history = handle.status().undo_depth;
+
+    let graph = ui.get_by_label("Filter response").rect();
+    assert!(graph.left() > 0.0 && graph.right() <= 580.0);
+    let start = graph.center();
+    let end = start + vec2(-graph.width() * 0.2, -graph.height() * 0.25);
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    assert_eq!(handle.snapshot(), before_drag);
+    assert!(ui.query_by_label_contains("cutoff: 2000 Hz").is_none());
+    pointer_button(&mut ui, end, false);
+
+    let after_filter = handle.snapshot();
+    let filter = &after_filter.patch("pad").unwrap().blocks()[1];
+    assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 2000.0);
+    assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
+    assert_eq!(handle.status().undo_depth, history + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before_drag);
+    execute(&handle, "redo", &[]);
+    assert_eq!(handle.snapshot(), after_filter);
+    ui.run();
+
+    let attack = ui.get_by_label("Attack handle").rect().center();
+    let end = attack + vec2(24.0, 0.0);
+    pointer_button(&mut ui, attack, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    assert_eq!(handle.snapshot(), after_filter);
+    pointer_button(&mut ui, end, false);
+    let after_envelope = handle.snapshot();
+    let env = &after_envelope.patch("pad").unwrap().blocks()[2];
+    assert!(env.value("attack").unwrap().as_f64().unwrap() > 0.005);
+    assert_eq!(env.value("decay"), Some(json!(0.1)));
+    assert_eq!(handle.status().undo_depth, history + 2);
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("edited.ffp");
+    let path = file.to_str().unwrap();
+    execute(&handle, "save", &[path]);
+    execute(&handle, "undo", &[]);
+    execute(&handle, "open", &[path, "--discard"]);
+    assert_eq!(
+        handle.snapshot().patch("pad").unwrap(),
+        after_envelope.patch("pad").unwrap(),
+    );
+}
+
+fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {
+    ui.event(Event::PointerMoved(pos));
+    ui.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
 }
