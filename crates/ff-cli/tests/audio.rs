@@ -69,8 +69,11 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
         ok(run(args));
     }
     let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
-    let read =
-        |args: &[&str]| serde_json::from_slice::<Value>(&ok(run(args).arg("--json"))).unwrap();
+    let read = |args: &[&str]| {
+        let mut command = run(args);
+        command.arg("--json");
+        serde_json::from_slice::<Value>(&ok(command)).unwrap()
+    };
     assert_eq!(
         read(&[
             "sample",
