@@ -11,7 +11,7 @@ pub(crate) fn draw<'a>(
     row_height: f32,
     tracks: &'a [Arc<Track>],
     project: &Project,
-    armed: Option<&str>,
+    selected_id: Option<&str>,
     header: &str,
 ) -> Option<&'a str> {
     ui.put(
@@ -20,7 +20,7 @@ pub(crate) fn draw<'a>(
     );
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
-        let selected = armed == Some(track.id());
+        let selected = selected_id == Some(track.id());
         let mark = if selected { ">" } else { " " };
         let mute = if track.muted() { " M" } else { "" };
         let solo = if track.soloed() { " S" } else { "" };

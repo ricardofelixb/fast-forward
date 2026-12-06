@@ -298,6 +298,10 @@ pub(crate) enum TimelineShortcut {
     Zoom(f64),
     Seek,
     Enter,
+    AddAudioTrack,
+    ImportAudio,
+    AudioGain,
+    TrimStart(i8),
     Remove,
     MoveClip(i8),
     MoveClipTrack(i8),
@@ -342,8 +346,39 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::Enter, S::Enter)],
-            ("Enter", "Open roll (add clip if empty)"),
+            ("Enter", "Open note roll (add clip if empty)"),
             &["clip add"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[(Key::A, S::AddAudioTrack)],
+            ("Shift+A", "Add audio track"),
+            &["track add"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::O, S::ImportAudio)],
+            ("O", "Import audio at bar cursor"),
+            &["audio import"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::G, S::AudioGain)],
+            ("G", "Set audio clip gain"),
+            &["audio gain"],
+        ),
+        TimelineBinding(
+            Modifiers {
+                alt: true,
+                shift: true,
+                ..Modifiers::NONE
+            },
+            &[
+                (Key::ArrowLeft, S::TrimStart(-1)),
+                (Key::ArrowRight, S::TrimStart(1)),
+            ],
+            ("Alt+Shift+Left/Right", "Trim audio clip start by one bar"),
+            &["clip move", "clip length", "audio offset"],
         ),
         TimelineBinding(
             Modifiers::SHIFT,

@@ -18,7 +18,7 @@ tasks:
       and shortcut_commands(); key cases in timeline_audio.rs and timeline_keys.rs.
     verify: 'cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline_keys)'' && cargo nextest run -p ff-core --locked -E ''binary(registry)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       Mouse: file drop on lanes, left-edge drag trim as one batch, Ctrl+wheel gain; cases in timeline_audio.rs;
