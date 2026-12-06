@@ -9,12 +9,12 @@ tasks:
     description: Write crates/ff-core/tests/note_copy.rs, then register note copy and apply it on a staged project (one source clip, offset from the earliest start, range check against the destination with no folding, growth of an unrepeated clip, fresh IDs in source order with the counter committed on success).
     verify: cargo test -p ff-core --locked --test note_copy --test registry --test commands
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: Add Outcome::Notes and prove undo, redo and a neighbouring clip copy never reuse an ID and that a failing batch line applies nothing.
     verify: cargo test -p ff-core --locked --test note_copy --test undo --test clip_arrange
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: Print "Copied N notes" in crates/ff-cli/src/output.rs, test text and JSON on disk and over a live session, re-accept the commands snapshots (only note copy added) and add the README example.
     verify: cargo test -p ff-cli --locked --test notes --test commands --test live_session

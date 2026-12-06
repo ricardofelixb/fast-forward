@@ -70,6 +70,11 @@ pub enum Outcome {
         /// The new note's ID.
         note: String,
     },
+    /// A selection of notes was copied.
+    Notes {
+        /// The copies' IDs in source note order.
+        notes: Vec<String>,
+    },
     /// The project tempo was set.
     Tempo {
         /// The new tempo in beats per minute.
@@ -533,6 +538,7 @@ impl Project {
                 })?;
                 changed
             }
+            Command::NoteCopy { note, to, clip } => self.copy_notes(&note, to, clip.as_deref())?,
             Command::NoteRemove { note } => {
                 self.remove_notes(&note)?;
                 changed
@@ -1013,6 +1019,80 @@ impl Project {
             }
         }
         Ok(notes)
+    }
+
+    fn copy_notes(
+        &mut self,
+        ids: &[String],
+        to: Ticks,
+        clip: Option<&str>,
+    ) -> Result<Outcome, CommandError> {
+        let mut sources: Vec<_> = self.unique_note_indices(ids)?.into_values().collect();
+        // Stored note indices are already ordered by start, pitch, then ID within a clip.
+        sources.sort_unstable();
+        let &(source_track, source_clip, first) = sources.first().expect("validated nonempty IDs");
+        if sources
+            .iter()
+            .any(|&(track, clip, _)| (track, clip) != (source_track, source_clip))
+        {
+            return Err(CommandError::new(
+                "invalid_argument",
+                "notes are in different clips.",
+                "Copy from one clip at a time.",
+            ));
+        }
+        let source = &self.tracks[source_track].clips[source_clip];
+        let (track, index) =
+            clip.map_or(Ok((source_track, source_clip)), |id| self.clip_index(id))?;
+        let clips = &self.note_track(self.tracks[track].id())?.clips;
+        let dest = &clips[index];
+        let next_start = clips.get(index + 1).map(Clip::start);
+        let (lo, hi) = editable_range(dest, next_start);
+        let offset = to.minus(source.notes[first].start);
+        let mut end = dest.window_end();
+        let mut counter = self.next_id.note;
+        let mut copies = Vec::with_capacity(sources.len());
+        let mut notes = Vec::with_capacity(sources.len());
+        for (_, _, index) in sources {
+            let mut copy = source.notes[index].clone();
+            copy.start = copy.start.plus(offset);
+            if copy.start < lo || hi.is_some_and(|hi| copy.start >= hi) {
+                let range = hi.map_or_else(
+                    || format!("from beat {} onward", lo.beats()),
+                    |hi| format!("beats [{}, {})", lo.beats(), hi.beats()),
+                );
+                return Err(CommandError::new(
+                    "outside_clip",
+                    format!(
+                        "copy of note {} cannot start at beat {}: clip {} accepts starts {range}.",
+                        copy.id,
+                        copy.start.beats(),
+                        dest.id
+                    ),
+                    "Paste inside the clip.",
+                ));
+            }
+            if copy.start > Ticks::INPUT_LIMIT {
+                return Err(CommandError::new(
+                    "invalid_start",
+                    format!(
+                        "copy of note {} would start beyond the beat limit.",
+                        copy.id
+                    ),
+                    "Choose an earlier start.",
+                ));
+            }
+            copy.id = next_id(&mut counter, 'n')?;
+            notes.push(copy.id.clone());
+            end = end.max(copy.end());
+            copies.push(copy);
+        }
+        let dest = &mut Arc::make_mut(&mut self.tracks[track]).clips[index];
+        dest.length = dest.end_to_fit(end, next_start).minus(dest.start);
+        dest.notes.extend(copies);
+        dest.notes.sort_unstable_by(Note::order);
+        self.next_id.note = counter;
+        Ok(Outcome::Notes { notes })
     }
 
     fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {

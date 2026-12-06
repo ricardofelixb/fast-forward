@@ -531,6 +531,11 @@ commands! {
         grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
         amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, true, None, Flag("PERCENT"), "Swing amount: 0 is straight, 100 is triplet feel"),
     } => "note swing", Edit, "Delay every second grid step for a swing feel", "ff note swing n1 n2 n3 --grid 0.25 --amount 60";
+    NoteCopy {
+        note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
+        to: Ticks => param("to", Beats, true, None, Flag("BEATS"), "Start of the earliest copy in beats"),
+        clip: Option<String> => param("clip", ClipId, false, None, Flag("CLIP"), "Destination clip; defaults to the source clip"),
+    } => "note copy", Edit, "Copy notes so the earliest starts at a beat", "ff note copy n1 n2 n3 --to 8";
     NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
         => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
@@ -785,6 +790,7 @@ impl Command {
             Self::NoteRemove { note }
             | Self::NoteQuantize { note, .. }
             | Self::NoteSwing { note, .. }
+            | Self::NoteCopy { note, .. }
                 if note.is_empty() =>
             {
                 Err(self.spec().arg_error("pass at least one note ID"))
@@ -887,6 +893,7 @@ impl Command {
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }
             | Self::NoteSwing { .. }
+            | Self::NoteCopy { .. }
             | Self::ClipRemove { .. }
             | Self::ClipList { .. }
             | Self::ClipLoop { .. }
