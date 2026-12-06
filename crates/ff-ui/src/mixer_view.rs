@@ -3,9 +3,8 @@ use egui::{
     ScrollArea, Sense, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
-use ff_dsp::MeterFrame;
 
-use crate::{Palette, keys::MixerKey, piano_roll::outline};
+use crate::{Palette, keys::MixerKey, live_meters::MeterView, piano_roll::outline};
 
 mod controls;
 mod meter;
@@ -94,7 +93,7 @@ impl Mixer {
         &mut self,
         ui: &mut Ui,
         project: &Project,
-        meters: &MeterFrame,
+        meters: MeterView<'_>,
         palette: &Palette,
         char_width: f32,
         focused: bool,
@@ -142,7 +141,7 @@ impl Mixer {
 
 struct StripPaint<'a> {
     project: &'a Project,
-    meters: &'a MeterFrame,
+    meters: MeterView<'a>,
     palette: &'a Palette,
     mixer: &'a mut Mixer,
     input: &'a mut MixerInput,
@@ -168,7 +167,7 @@ impl StripPaint<'_> {
                 };
                 text(ui, strip.id());
                 text(ui, name);
-                let meter = StereoMeter::new(self.meters.level(strip.id()));
+                let meter = self.meters.stereo(strip.id());
                 let height = ui.text_style_height(&TextStyle::Monospace) * 3.0;
                 meter.draw(ui, vec2(width * 0.32, height), true, self.palette);
                 text(ui, meter.peak_label());
@@ -341,6 +340,7 @@ pub(crate) fn pan_label(pan: f64) -> String {
 mod tests {
     use egui::Shape;
     use egui_kittest::{Harness, kittest::Queryable};
+    use ff_dsp::MeterFrame;
 
     use super::*;
 
@@ -364,7 +364,14 @@ mod tests {
         let project = project.project();
         let mut mixer = Mixer::default();
         let ui = Harness::new_ui(|ui| {
-            mixer.draw(ui, project, &meters, &palette, 8.0, true);
+            mixer.draw(
+                ui,
+                project,
+                MeterView::from_frame(&meters),
+                &palette,
+                8.0,
+                true,
+            );
         });
         ui.get_by_label("-6.0 dBFS");
         ui.get_by_label("-2.4 dB");

@@ -180,37 +180,9 @@ fn live_overs_clear_but_the_same_peaks_fall_in_both_masters_even_with_the_drawer
                 master: [2.0, amplitude(-18.0)],
             },
         );
-    let over = Band {
-        fill: Some(6.0),
-        mark: Mark::Over,
-    };
-    let right = Band {
-        fill: Some(-18.0),
-        mark: Mark::Peak(-18.0),
-    };
-    let silent = Band {
-        fill: None,
-        mark: Mark::Hidden,
-    };
-
     ui.key_press(Key::X);
     advance(&mut ui, 0.0);
-    assert_master(&ui, [over, right], true);
-    let header = ui.get_by_label_contains("t1 Lead").rect();
-    assert_bands(
-        &ui,
-        header.with_min_x(header.right() - 12.0),
-        true,
-        [right, over],
-    );
-    assert_bands(&ui, strip_meter(&ui, "Lead"), true, [right, over]);
-    let full = Band {
-        fill: Some(0.0),
-        mark: Mark::Peak(0.0),
-    };
-    assert_bands(&ui, strip_meter(&ui, "Room"), true, [full, silent]);
-    ui.get_by_label("0.0 dBFS");
-    assert_eq!(ui.query_all_by_label("6.0 dBFS").count(), 2);
+    assert_initial_levels(&ui);
 
     ui.state_mut().master = [0.0, amplitude(-30.0)];
     let left = |db| Band {
@@ -241,5 +213,37 @@ fn live_overs_clear_but_the_same_peaks_fall_in_both_masters_even_with_the_drawer
 
     ui.state_mut().master = [0.0; 2];
     advance(&mut ui, 2.0);
-    assert_master(&ui, [silent; 2], true);
+    assert_master(&ui, [SILENT; 2], true);
+}
+
+const SILENT: Band = Band {
+    fill: None,
+    mark: Mark::Hidden,
+};
+
+fn assert_initial_levels(ui: &Harness<'_, Reading>) {
+    let over = Band {
+        fill: Some(6.0),
+        mark: Mark::Over,
+    };
+    let right = Band {
+        fill: Some(-18.0),
+        mark: Mark::Peak(-18.0),
+    };
+    assert_master(ui, [over, right], true);
+    let header = ui.get_by_label_contains("t1 Lead").rect();
+    assert_bands(
+        ui,
+        header.with_min_x(header.right() - 12.0),
+        true,
+        [right, over],
+    );
+    assert_bands(ui, strip_meter(ui, "Lead"), true, [right, over]);
+    let full = Band {
+        fill: Some(0.0),
+        mark: Mark::Peak(0.0),
+    };
+    assert_bands(ui, strip_meter(ui, "Room"), true, [full, SILENT]);
+    ui.get_by_label("0.0 dBFS");
+    assert_eq!(ui.query_all_by_label("6.0 dBFS").count(), 2);
 }

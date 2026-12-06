@@ -303,7 +303,7 @@ impl App {
                 transport_bar::draw_with_recording_colour(
                     ui,
                     &status,
-                    &self.meter_frame,
+                    self.peak_marks.view(&self.meter_frame),
                     &self.palette,
                     recording_colour,
                 );
@@ -384,7 +384,7 @@ impl App {
                         self.mixer.draw(
                             ui,
                             project,
-                            &self.meter_frame,
+                            self.peak_marks.view(&self.meter_frame),
                             &self.palette,
                             char_width,
                             self.focus == Focus::Mixer,

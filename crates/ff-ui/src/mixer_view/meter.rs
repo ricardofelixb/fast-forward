@@ -1,17 +1,26 @@
-use egui::{Painter, Rect, Response, Sense, Ui, Vec2, pos2};
+use egui::{Painter, Rect, Response, Sense, Ui, Vec2};
 use ff_dsp::METER_FLOOR_DBFS;
 
 use crate::{Palette, live_meters::dbfs};
 
-pub(crate) struct StereoMeter([f32; 2]);
+pub(crate) struct StereoMeter {
+    levels: [f32; 2],
+    peaks: [f32; 2],
+    over: [bool; 2],
+}
 
 impl StereoMeter {
-    pub(crate) fn new(level: [f32; 2]) -> Self {
-        Self(level.map(dbfs))
+    pub(crate) fn new(sample: [f32; 2], peaks: Option<[f32; 2]>) -> Self {
+        let levels = sample.map(dbfs);
+        Self {
+            levels,
+            peaks: peaks.unwrap_or(levels),
+            over: sample.map(|level| level > 1.0),
+        }
     }
 
     pub(crate) fn peak_label(&self) -> String {
-        let peak = self.0[0].max(self.0[1]);
+        let peak = self.levels[0].max(self.levels[1]);
         if peak > METER_FLOOR_DBFS {
             format!("{peak:.1} dBFS")
         } else {
@@ -27,18 +36,11 @@ impl StereoMeter {
         palette: &Palette,
     ) -> Response {
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-        self.paint(ui.painter(), rect, vertical, palette, None);
+        self.paint(ui.painter(), rect, vertical, palette);
         response
     }
 
-    pub(crate) fn paint(
-        &self,
-        painter: &Painter,
-        rect: Rect,
-        vertical: bool,
-        palette: &Palette,
-        marks: Option<[f32; 2]>,
-    ) {
+    pub(crate) fn paint(&self, painter: &Painter, rect: Rect, vertical: bool, palette: &Palette) {
         let bands = if vertical {
             rect.split_left_right_at_x(rect.center().x)
         } else {
@@ -46,10 +48,18 @@ impl StereoMeter {
         };
         for (channel, band) in <[Rect; 2]>::from(bands).into_iter().enumerate() {
             let band = band.shrink(1.0);
-            let db = self.0[channel];
+            if !band.is_positive() {
+                continue;
+            }
+            let length = if vertical {
+                band.height()
+            } else {
+                band.width()
+            };
+            let db = self.levels[channel];
             painter.rect_filled(band, 0, palette.selection);
-            let fraction = scale(db);
-            if fraction > 0.0 {
+            let fill = scale(db) * length;
+            if fill > 0.0 {
                 let color = if db > -3.0 {
                     palette.red
                 } else if db >= -12.0 {
@@ -57,28 +67,37 @@ impl StereoMeter {
                 } else {
                     palette.green
                 };
-                let fill = if vertical {
-                    Rect::from_min_max(
-                        pos2(band.left(), band.bottom() - fraction * band.height()),
-                        band.max,
-                    )
-                } else {
-                    band.with_max_x(band.left() + fraction * band.width())
-                };
-                painter.rect_filled(fill, 0, color);
+                painter.rect_filled(band_range(band, vertical, 0.0, fill), 0, color);
             }
-            if let Some(mark) = marks
-                .map(|pair| pair[channel])
-                .filter(|db| *db > METER_FLOOR_DBFS)
-            {
-                let y = (band.bottom() - scale(mark) * band.height()).min(band.bottom() - 1.0);
-                painter.rect_filled(
-                    band.with_min_y(y).with_max_y(y + 1.0),
-                    0,
+            let peak = self.peaks[channel];
+            let (end, width, color) = if self.over[channel] {
+                (length, 2.0, palette.red)
+            } else if peak > METER_FLOOR_DBFS {
+                (
+                    (scale(peak) * length).max(1.0).min(length),
+                    1.0,
                     palette.foreground,
-                );
-            }
+                )
+            } else {
+                continue;
+            };
+            painter.rect_filled(
+                band_range(band, vertical, (end - width).max(0.0), end),
+                0,
+                color,
+            );
         }
+    }
+}
+
+// Distances along the band run from silence to full scale in either orientation.
+fn band_range(band: Rect, vertical: bool, start: f32, end: f32) -> Rect {
+    if vertical {
+        band.with_min_y(band.bottom() - end)
+            .with_max_y(band.bottom() - start)
+    } else {
+        band.with_min_x(band.left() + start)
+            .with_max_x(band.left() + end)
     }
 }
 
