@@ -61,6 +61,25 @@ fn hum_note_stream_attacks_high_notes_within_40_ms() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn hum_note_stream_holds_the_highest_note_through_vibrato() {
+    for rate in RATES {
+        let mut phase: f64 = 0.37;
+        let pcm: Vec<_> = (0..rate * 4 / 5)
+            .map(|frame| {
+                let seconds = f64::from(frame) / f64::from(rate);
+                let midi = 84.0 + 0.3 * (TAU * 5.5 * seconds).sin();
+                let sample = (0.5 * phase.sin()) as f32;
+                phase += TAU * hz(midi) / f64::from(rate);
+                sample
+            })
+            .collect();
+        let edges = replay(&pcm, rate, &[127]);
+        assert_eq!(pitches(&edges), [(84, 100)], "{rate} Hz: {edges:?}");
+    }
+}
+
+#[test]
 fn hum_note_stream_uses_the_fundamental_when_the_second_harmonic_dominates() {
     for rate in [48_000, 32_000, 44_100, 96_000] {
         let frames = rate as usize / 5;
