@@ -1,5 +1,5 @@
 use cpal::{
-    DeviceId, ErrorKind, SampleFormat, StreamConfig,
+    Device, DeviceId, ErrorKind, HostId, SampleFormat, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
@@ -8,25 +8,37 @@ use super::{InputBackend, InputConfig, InputDevice, InputFailure, InputFormat, O
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
-pub(crate) struct CpalInput;
+pub(crate) fn cpal_input() -> impl InputBackend {
+    PinnedInput(CpalInventory)
+}
 
-impl InputBackend for CpalInput {
+// Only host I/O is replaceable. Listing and selecting use the same policy in tests and production.
+trait Inventory: Send {
+    type Device;
+
+    fn hosts(&self) -> Vec<HostId>;
+    fn devices(
+        &self,
+        host: HostId,
+    ) -> Result<impl Iterator<Item = (DeviceId, Self::Device)>, InputFailure>;
+    fn name(&self, device: &Self::Device) -> Option<String>;
+    fn open(&mut self, device: Self::Device) -> Result<OpenedInput, InputFailure>;
+}
+
+struct PinnedInput<I>(I);
+
+impl<I: Inventory> InputBackend for PinnedInput<I> {
     fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
         let mut inputs = Vec::new();
-        for id in cpal::available_hosts() {
-            let host = cpal::host_from_id(id).map_err(|_backend| InputFailure::Inventory)?;
-            let devices = host
-                .input_devices()
+        for host in self.0.hosts() {
+            let devices = self
+                .0
+                .devices(host)
                 .map_err(|_backend| InputFailure::Inventory)?;
-            inputs.extend(devices.filter_map(|device| {
-                let id = device.id().ok()?;
-                pinned(&id).then(|| {
-                    let id = id.to_string();
-                    let name = device
-                        .description()
-                        .map_or_else(|_| id.clone(), |info| info.name().to_owned());
-                    InputDevice { id, name }
-                })
+            inputs.extend(devices.filter(|(id, _)| pinned(id)).map(|(id, device)| {
+                let id = id.to_string();
+                let name = self.0.name(&device).unwrap_or_else(|| id.clone());
+                InputDevice { id, name }
             }));
         }
         Ok(inputs)
@@ -37,13 +49,41 @@ impl InputBackend for CpalInput {
         if requested.to_string() != id || !pinned(&requested) {
             return Err(InputFailure::NotFound);
         }
-        let host = cpal::host_from_id(requested.host())
-            .map_err(|e| failure(e.kind(), InputFailure::NotFound))?;
         let device = unique(
-            host.input_devices()
-                .map_err(|e| failure(e.kind(), InputFailure::Inventory))?
-                .filter(|device| device.id().ok().as_ref() == Some(&requested)),
+            self.0
+                .devices(requested.host())?
+                .filter_map(|(id, device)| (id == requested).then_some(device)),
         )?;
+        self.0.open(device)
+    }
+}
+
+struct CpalInventory;
+
+impl Inventory for CpalInventory {
+    type Device = Device;
+
+    fn hosts(&self) -> Vec<HostId> {
+        cpal::available_hosts()
+    }
+
+    fn devices(
+        &self,
+        host: HostId,
+    ) -> Result<impl Iterator<Item = (DeviceId, Device)>, InputFailure> {
+        let host =
+            cpal::host_from_id(host).map_err(|e| failure(e.kind(), InputFailure::NotFound))?;
+        let devices = host
+            .input_devices()
+            .map_err(|e| failure(e.kind(), InputFailure::Inventory))?;
+        Ok(devices.filter_map(|device| device.id().ok().map(|id| (id, device))))
+    }
+
+    fn name(&self, device: &Device) -> Option<String> {
+        device.description().ok().map(|info| info.name().to_owned())
+    }
+
+    fn open(&mut self, device: Device) -> Result<OpenedInput, InputFailure> {
         let supported = device
             .default_input_config()
             .map_err(|e| failure(e.kind(), InputFailure::Config))?;

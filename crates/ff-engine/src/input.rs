@@ -12,7 +12,7 @@ use crate::RequestError;
 mod cpal;
 mod peaks;
 
-pub(crate) use cpal::CpalInput;
+pub(crate) use cpal::cpal_input;
 pub use peaks::{InputErrors, InputSamples};
 
 /// An input with a concrete, host-qualified identifier.

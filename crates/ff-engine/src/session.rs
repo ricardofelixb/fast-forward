@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
-    input::{Capture, CpalInput, InputBackend, InputStatus},
+    input::{Capture, InputBackend, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
     midi::{MidiStatus, Ports},
@@ -121,7 +121,7 @@ impl Session {
             project_path,
             audio,
             no_midi,
-            CpalInput,
+            cpal_input(),
             AudioOutput::open_with_audio,
         )
     }
@@ -800,10 +800,10 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use super::{Command, CpalInput, Request, Session, SessionHandle, Value};
+    use super::{Command, Request, Session, SessionHandle, Value, cpal_input};
 
     fn metered_session(path: Option<PathBuf>) -> SessionHandle {
-        Session::start_with_input(path, false, CpalInput)
+        Session::start_with_input(path, false, cpal_input())
             .expect("start session on the silent clock with live meters enabled")
     }
 
