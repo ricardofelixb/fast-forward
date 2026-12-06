@@ -56,6 +56,9 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     ui.get_by_label("Settings");
     assert!(!handle.status().transport.playing);
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);
+    ui.get_by_label("Refresh inputs");
+    press(&mut ui, Key::Escape);
+    ui.get_by_label("Settings");
 
     click_second_track(&mut ui);
     ui.input_mut()
@@ -77,7 +80,7 @@ fn settings_does_not_open_over_help_or_the_instrument_picker() {
     ui.run();
     ui.get_by_label("Keys");
     ui.get_by_label("Ctrl+,");
-    ui.get_by_label("Audio output settings");
+    ui.get_by_label("Audio input and output settings");
     assert!(ui.query_by_label("Settings").is_none());
     press(&mut ui, Key::Escape);
 

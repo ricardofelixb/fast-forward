@@ -3,11 +3,214 @@ use std::time::Duration;
 use egui::{
     Align, Context, Frame, Id, Label, Layout, Modal, RichText, ScrollArea, Stroke, Ui, vec2,
 };
-use ff_engine::{Status, audio::AudioStatus};
+use ff_core::Command;
+use ff_engine::{
+    SessionHandle, Status,
+    audio::AudioStatus,
+    input::{InputDevice, InputState, InputStatus},
+};
 
 use crate::Palette;
 
-pub(crate) fn show(ctx: &Context, status: &Status, palette: &Palette, char_width: f32) {
+mod track;
+
+use track::TrackRoute;
+
+#[derive(Debug, Default)]
+pub(crate) struct Settings {
+    devices: Option<Vec<InputDevice>>,
+    device_error: Option<String>,
+    track: TrackRoute,
+}
+
+#[derive(Debug)]
+enum DeviceAction {
+    Refresh,
+    Close,
+    Select(String),
+    Off,
+}
+
+impl Settings {
+    /// Draw Settings and return whether Escape dismissed it.
+    pub(crate) fn show(
+        &mut self,
+        ctx: &Context,
+        handle: &SessionHandle,
+        status: &Status,
+        generation: u64,
+        palette: &Palette,
+        char_width: f32,
+    ) -> bool {
+        let escape =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        self.track.update(generation, &status.input.tracks);
+        if !escape && status.input.state == InputState::Active {
+            // Input samples don't publish a session event. Terminal failures do.
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
+            if escape {
+                ui.disable();
+            }
+            ui.label(RichText::new("Settings").strong());
+            ui.separator();
+            let action = self.show_input(ui, &status.input, palette);
+            let channel_edit = ui
+                .add_enabled_ui(self.devices.is_none(), |ui| {
+                    self.track.show(ui, &status.input.tracks)
+                })
+                .inner;
+            ui.separator();
+            show_output_section(ui, status, palette, char_width);
+            ui.add_space(6.0);
+            let escape = if self.devices.is_some() {
+                "Esc cancel input picker"
+            } else if self.track.picking() {
+                "Esc cancel track picker"
+            } else {
+                "Esc close"
+            };
+            ui.label(RichText::new(escape).color(palette.dark_foreground));
+            (action, channel_edit)
+        });
+        if escape {
+            ctx.memory_mut(egui::Memory::stop_text_input);
+            ctx.request_repaint();
+            if self.devices.is_some() {
+                self.device_action(handle, DeviceAction::Close);
+            } else {
+                return !self.track.cancel_picker();
+            }
+        } else if let Some(action) = action {
+            self.track.cancel_picker();
+            self.device_action(handle, action);
+            ctx.request_repaint();
+        } else if let Some(command) = channel_edit {
+            let reply = handle.execute_in_generation(command.into(), generation);
+            self.track.finish_edit(reply.result.map(|_| ()));
+            ctx.request_repaint();
+        }
+        false
+    }
+
+    fn show_input(
+        &self,
+        ui: &mut Ui,
+        input: &InputStatus,
+        palette: &Palette,
+    ) -> Option<DeviceAction> {
+        ui.label(RichText::new("Audio input").color(palette.accent()));
+        ui.label(format!("Input: {}", input.state));
+        if let Some(reason) = input.reason {
+            ui.label(reason.to_string());
+        }
+        if let Some(id) = &input.selected {
+            ui.label(format!("Selected: {id}"));
+        }
+        if let Some(config) = input.config {
+            ui.horizontal_wrapped(|ui| {
+                if input.state != InputState::Active {
+                    ui.label("Last opened:");
+                }
+                ui.label(format!("{} Hz", config.sample_rate_hz));
+                ui.label(format!("{} channels", config.channels));
+            });
+        }
+        let Some(devices) = &self.devices else {
+            return ui
+                .button("Choose input")
+                .clicked()
+                .then_some(DeviceAction::Refresh);
+        };
+
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Refresh inputs").clicked() {
+                action = Some(DeviceAction::Refresh);
+            }
+            if ui.button("Off").clicked() {
+                action = Some(DeviceAction::Off);
+            }
+            if ui.button("Cancel").clicked() {
+                action = Some(DeviceAction::Close);
+            }
+        });
+        if devices.is_empty() {
+            ui.label("No input devices listed.");
+        }
+        for device in devices {
+            let clicked = ui
+                .push_id(&device.id, |ui| {
+                    ui.button(format!("{} [{}]", device.name, device.id))
+                })
+                .inner
+                .clicked();
+            if clicked {
+                action = Some(DeviceAction::Select(device.id.clone()));
+            }
+        }
+        if matches!(input.state, InputState::Lost | InputState::Error)
+            && let Some(id) = &input.selected
+            && !devices.iter().any(|device| device.id == *id)
+            && ui
+                .push_id(("retry input", id), |ui| ui.button(format!("Retry {id}")))
+                .inner
+                .clicked()
+        {
+            action = Some(DeviceAction::Select(id.clone()));
+        }
+        if let Some(error) = &self.device_error
+            && input
+                .reason
+                .is_none_or(|reason| reason.to_string() != *error)
+        {
+            ui.label(error);
+        }
+        action
+    }
+
+    fn device_action(&mut self, handle: &SessionHandle, action: DeviceAction) {
+        self.device_error = None;
+        let reply = match action {
+            DeviceAction::Close => {
+                self.devices = None;
+                return;
+            }
+            DeviceAction::Refresh => {
+                self.devices.get_or_insert_with(Vec::new);
+                match handle.execute(Command::InputList.into()).result {
+                    Ok(list) => match serde_json::from_value(list) {
+                        Ok(list) => self.devices = Some(list),
+                        Err(error) => {
+                            self.device_error = Some(format!("Invalid input list: {error}"));
+                        }
+                    },
+                    Err(error) => {
+                        self.devices = Some(Vec::new());
+                        self.device_error = Some(error.message);
+                    }
+                }
+                return;
+            }
+            DeviceAction::Select(device_id) => {
+                handle.execute(Command::InputSelect { device_id }.into())
+            }
+            DeviceAction::Off => handle.execute(Command::InputOff.into()),
+        };
+        match reply.result {
+            Ok(_) => self.devices = None,
+            Err(error) => self.device_error = Some(error.message),
+        }
+    }
+}
+
+fn modal<R>(
+    ctx: &Context,
+    palette: &Palette,
+    char_width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let frame = Frame::new()
         .fill(palette.background)
         .stroke(Stroke::new(1.0, palette.muted))
@@ -25,13 +228,13 @@ pub(crate) fn show(ctx: &Context, status: &Status, palette: &Palette, char_width
             ScrollArea::vertical()
                 .max_height((viewport.height() - margin.y).max(0.0))
                 .min_scrolled_height(0.0)
-                .show(ui, |ui| show_contents(ui, status, palette, char_width));
-        });
+                .show(ui, contents)
+                .inner
+        })
+        .inner
 }
 
-fn show_contents(ui: &mut Ui, status: &Status, palette: &Palette, char_width: f32) {
-    ui.label(RichText::new("Settings").strong());
-    ui.separator();
+fn show_output_section(ui: &mut Ui, status: &Status, palette: &Palette, char_width: f32) {
     ui.label(RichText::new("Audio output").color(palette.accent()));
     if let Some(output) = &status.audio {
         show_output(ui, output, char_width);
@@ -42,8 +245,6 @@ fn show_contents(ui: &mut Ui, status: &Status, palette: &Palette, char_width: f3
     } else {
         ui.label("Silent");
     }
-    ui.add_space(6.0);
-    ui.label(RichText::new("Esc close").color(palette.dark_foreground));
 }
 
 fn show_output(ui: &mut Ui, output: &AudioStatus, char_width: f32) {
@@ -80,8 +281,8 @@ mod tests {
 
     use super::*;
 
-    fn reported_output() -> Status {
-        let mut status = Session::start_with_options(
+    fn reported_output() -> (Settings, SessionHandle, Status) {
+        let handle = Session::start_with_options(
             None,
             AudioOptions {
                 no_audio: true,
@@ -89,8 +290,8 @@ mod tests {
             },
             true,
         )
-        .expect("start a device-free session")
-        .status();
+        .expect("start a device-free session");
+        let mut status = handle.status();
         status.audio_reason = None;
         status.audio = Some(AudioStatus {
             host: "ALSA".into(),
@@ -99,14 +300,16 @@ mod tests {
             buffer: Some(256),
             errors: 3,
         });
-        status
+        (Settings::default(), handle, status)
     }
 
     #[test]
     fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
         let mut ui = Harness::builder().build_ui_state(
-            move |ui, status| show(ui.ctx(), status, &palette, 8.0),
+            move |ui, (settings, handle, status)| {
+                settings.show(ui.ctx(), handle, status, 0, &palette, 8.0);
+            },
             reported_output(),
         );
         ui.run();
@@ -121,7 +324,8 @@ mod tests {
             ui.get_by_label(value);
         }
 
-        let output = ui.state_mut().audio.as_mut().unwrap();
+        let (_, _, status) = ui.state_mut();
+        let output = status.audio.as_mut().unwrap();
         output.buffer = None;
         output.errors = 4;
         ui.run();
@@ -136,7 +340,7 @@ mod tests {
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let palette = Palette::default();
         let mut ui = Harness::builder().with_size(size).build_ui_state(
-            move |ui, status| {
+            move |ui, (settings, handle, status)| {
                 let font = FontId::monospace(32.0);
                 ui.ctx().all_styles_mut(|style| {
                     for id in style.text_styles.values_mut() {
@@ -145,7 +349,7 @@ mod tests {
                     style.spacing.scroll.floating = false;
                 });
                 let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
-                show(ui.ctx(), status, &palette, char_width);
+                settings.show(ui.ctx(), handle, status, 0, &palette, char_width);
             },
             reported_output(),
         );
@@ -160,7 +364,7 @@ mod tests {
         ui.step();
         ui.event(Event::MouseWheel {
             unit: MouseWheelUnit::Point,
-            delta: vec2(0.0, -600.0),
+            delta: vec2(0.0, -1400.0),
             modifiers: Modifiers::NONE,
             source: MouseWheelSource::Wheel,
             phase: egui::TouchPhase::Move,
