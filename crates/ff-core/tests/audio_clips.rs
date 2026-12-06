@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path};
 
-use ff_core::{Command, CommandError, Document, Outcome, Project};
+use ff_core::{Command, CommandError, Document, Outcome, Project, Ticks};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -40,6 +40,65 @@ fn document_with_audio() -> Document {
     let path = dir.path().join("song.ffp");
     write(&path, &song());
     Document::new(Project::load(&path).expect("load test project"))
+}
+
+fn prepared_import(track: Option<&str>) -> Command {
+    Command::AudioImport {
+        file: "audio/kick.wav".into(),
+        seconds: Some(0.5),
+        track: track.map(str::to_owned),
+        start: None,
+        length: Some(Ticks::BAR),
+    }
+}
+
+#[test]
+fn audio_import_requires_preparation_and_undoes_track_and_clip_together() {
+    let mut doc = Document::new(Project::new("song"));
+    let error = edit(&mut doc, "audio import", &["kick.wav"]).unwrap_err();
+    assert_eq!(error.code(), "invalid_command");
+    assert!(
+        Command::parse_wire(json!({
+            "cmd": "audio import", "args": {"file": "kick.wav", "seconds": 0.5}
+        }))
+        .is_err()
+    );
+    assert_eq!(doc.history_depths(), (0, 0));
+
+    let result = doc.execute(prepared_import(None)).unwrap();
+    assert_eq!(
+        json!(result),
+        json!({"track":"t1","clip":"c1","file":"audio/kick.wav","seconds":0.5})
+    );
+    let track = doc.project().track("t1").unwrap();
+    assert_eq!(track.name(), "kick");
+    assert_eq!(json!(track)["kind"], "audio");
+    let clip = &track.clips()[0];
+    assert_eq!(clip.start(), Ticks::ZERO);
+    assert_eq!(clip.length(), Ticks::BAR);
+    assert_eq!(
+        json!(clip.audio()),
+        json!({"file":"audio/kick.wav","seconds":0.5,"offset":0.0,"gain_db":0.0})
+    );
+    doc.undo().unwrap();
+    assert!(doc.project().tracks().is_empty());
+    assert_eq!(doc.history_depths(), (0, 1));
+}
+
+#[test]
+fn audio_import_checks_track_kind_and_overlap_before_editing() {
+    let mut doc = document_with_audio();
+    let before = doc.project().clone();
+    for (track, error) in [("t1", "note_track"), ("t2", "clip_overlap")] {
+        assert_eq!(
+            doc.execute(prepared_import(Some(track)))
+                .unwrap_err()
+                .code(),
+            error
+        );
+    }
+    assert_eq!(doc.project(), &before);
+    assert_eq!(doc.history_depths(), (0, 0));
 }
 
 #[test]
