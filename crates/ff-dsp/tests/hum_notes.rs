@@ -82,6 +82,37 @@ fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
     assert_delay(edges[1].frame, release, rate);
 }
 
+#[test]
+fn hum_note_stream_bridges_short_dips_but_releases_on_a_stop() {
+    for rate in RATES {
+        let frames = |ms| rate as usize * ms / 1_000;
+        for midi in [36, 57, 72] {
+            for dip_ms in [60, 80, 120] {
+                let mut pcm = tone(rate, frames(203), f64::from(midi), -20.0);
+                pcm.resize(pcm.len() + frames(dip_ms), 0.0);
+                pcm.extend(tone(rate, frames(211), f64::from(midi), -20.0));
+                let stop = pcm.len() as u64;
+                pcm.resize(pcm.len() + frames(200), 0.0);
+                let edges = replay(&pcm, rate, &[127]);
+                assert_eq!(
+                    pitches(&edges),
+                    [(midi, 100), (midi, 0)],
+                    "{rate} Hz, MIDI {midi}, {dip_ms} ms dip: {edges:?}"
+                );
+                assert_release_delay(edges[1].frame, stop, rate);
+            }
+        }
+    }
+}
+
+fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
+    let allowed = stop..=stop + u64::from(rate) * 160 / 1_000;
+    assert!(
+        allowed.contains(&frame),
+        "{rate} Hz: {frame} outside {allowed:?}"
+    );
+}
+
 #[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn phrase(rate: u32, vibrato_ms: usize) -> (Vec<f32>, [u64; 5]) {
     let r = rate as usize;
