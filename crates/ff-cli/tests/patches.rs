@@ -69,7 +69,7 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
 }
 
 #[test]
-fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
+fn patch_list_counts_qualified_note_tracks_and_pads_separately() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     run(dir, &["project", "new", "song.ffp"]);
@@ -79,6 +79,8 @@ fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
     fs::write(&file, project.to_string()).unwrap();
     edit(dir, &["track", "add", "Local", "--patch", "init"]);
     edit(dir, &["track", "add", "Factory", "--patch", "factory:init"]);
+    edit(dir, &["track", "add", "Field", "--audio"]);
+    edit(dir, &["track", "add", "Second local", "--patch", "init"]);
 
     for (kit, note, reference) in [
         ("z-beats", "36", "init"),
@@ -93,16 +95,16 @@ fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
     }
     let list = data(&edit(dir, &["patch", "list", "--json"]));
     let rows = list["patches"].as_array().unwrap();
-    for (factory, track, reference, kits) in [
+    for (factory, tracks, reference, kits) in [
         (
             true,
-            "t2",
+            json!(["t2"]),
             "factory:init",
             json!([{"kit":"a-beats","note":42}]),
         ),
         (
             false,
-            "t1",
+            json!(["t1", "t4"]),
             "init",
             json!([
                 {"kit":"a-beats","note":40}, {"kit":"a-beats","note":41}, {"kit":"z-beats","note":36}
@@ -113,7 +115,7 @@ fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
             .iter()
             .find(|row| row["name"] == "init" && row["factory"] == factory)
             .unwrap();
-        assert_eq!(row["tracks"], json!([track]));
+        assert_eq!(row["tracks"], tracks);
         assert_eq!(row["reference"], reference);
         assert_eq!(row["kits"], kits);
     }
