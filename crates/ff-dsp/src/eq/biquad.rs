@@ -1,0 +1,91 @@
+use std::f64::consts::TAU;
+
+use super::{EqBand, EqBandKind};
+use crate::master::volume_gain_f64;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Coefficients {
+    b: [f64; 3],
+    a: [f64; 2],
+}
+
+impl Coefficients {
+    fn normalized(b: [f64; 3], [a0, a1, a2]: [f64; 3]) -> Self {
+        Self {
+            b: b.map(|b| b / a0),
+            a: [a1 / a0, a2 / a0],
+        }
+    }
+
+    // Audio EQ Cookbook biquads. Use f64 coefficients and state to resolve
+    // low frequencies at high rates without rounding the poles onto the unit circle.
+    pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
+        let gain = volume_gain_f64(band.gain_db / 2.0);
+        let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
+        if let EqBandKind::Peak { q } = band.kind {
+            let alpha = sin / (2.0 * q);
+            return Self::normalized(
+                [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
+                [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+            );
+        }
+        Self::shelf(gain, sin, cos, matches!(band.kind, EqBandKind::HighShelf))
+    }
+
+    fn shelf(gain: f64, sin: f64, cos: f64, high: bool) -> Self {
+        // Reflect a low shelf around half Nyquist to get the high shelf.
+        // The cookbook's S = 1 gives the steepest monotone slope.
+        let sign = if high { -1.0 } else { 1.0 };
+        let cos = sign * cos;
+        let plus = gain + 1.0;
+        let minus = gain - 1.0;
+        let beta = (2.0 * gain).sqrt() * sin;
+        let b = plus - minus * cos;
+        let a = plus + minus * cos;
+        Self::normalized(
+            [
+                gain * (b + beta),
+                sign * 2.0 * gain * (minus - plus * cos),
+                gain * (b - beta),
+            ],
+            [a + beta, sign * -2.0 * (minus + plus * cos), a - beta],
+        )
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Section {
+    coefficients: Option<Coefficients>,
+    state: [[f64; 2]; 2],
+}
+
+impl Section {
+    pub(super) const fn new(coefficients: Option<Coefficients>) -> Self {
+        Self {
+            coefficients,
+            state: [[0.0; 2]; 2],
+        }
+    }
+
+    pub(super) fn replacement(&self, coefficients: Option<Coefficients>) -> Option<Self> {
+        (self.coefficients != coefficients).then(|| Self::new(coefficients))
+    }
+
+    pub(super) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
+        let Some(Coefficients { b, a }) = self.coefficients else {
+            return input;
+        };
+        std::array::from_fn(|ch| {
+            let [s1, s2] = self.state[ch];
+            let x = input[ch];
+            let y = b[0] * x + s1;
+            self.state[ch] = [b[1] * x - a[0] * y + s2, b[2] * x - a[1] * y].map(flush_tiny);
+            y
+        })
+    }
+}
+
+fn flush_tiny(value: f64) -> f64 {
+    // Drop inaudible tails long before they become subnormal.
+    if value.abs() < 1e-100 { 0.0 } else { value }
+}
