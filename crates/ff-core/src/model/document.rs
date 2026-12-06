@@ -698,6 +698,7 @@ impl Project {
             | Command::KitShow { .. }
             | Command::PatchExport { .. }
             | Command::PatchAudition { .. }
+            | Command::KitAudition { .. }
             | Command::NoteList { .. }
             | Command::ClipList { .. }
             | Command::State

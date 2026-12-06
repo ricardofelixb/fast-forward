@@ -60,6 +60,7 @@ input status   Show audio input state, track assignments and peaks
 kit new <name> [--from KIT]   Create an empty kit or copy one
 kit list   List kits, their tracks and pads
 kit show <kit>   Show a kit's tracks and pad map
+kit audition <kit> [--pad NOTE]   Play a kit or one pad without changing the project
 kit rename <kit> <name>   Rename a kit and update its tracks
 kit remove <kit>   Remove an unassigned kit
 kit pad set <kit> <note> <patch> [--pitch P] [--label L]   Add a pad or replace its patch

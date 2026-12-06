@@ -12,6 +12,7 @@ use ff_engine::{
     Request, Session,
     audio::AudioOptions,
     live::{EngineInput, LiveEngine, TransportCommand},
+    media,
 };
 use serde_json::json;
 
@@ -126,7 +127,11 @@ fn kit_audition_leaves_session_state_and_offline_audio_unchanged() {
             .result
             .unwrap();
     }
-    assert_eq!(session.status(), before);
+    let mut after = session.status();
+    // The silent session still advances playback on its own callback clock.
+    assert!(after.transport.position >= before.transport.position);
+    after.transport.position = before.transport.position;
+    assert_eq!(after, before);
     assert!(Arc::ptr_eq(&snapshot, &session.snapshot()));
     assert_eq!(render(&session.snapshot(), None), offline);
     let error = session
@@ -200,6 +205,7 @@ fn kit_audition_matches_scheduled_notes_independent_of_tempo() {
         (&[36, 38, 42][..], [36, 38, 42]),
         (&[7, 65, 127][..], [7, 65, 127]),
         (&[7, 127][..], [7, 127, 7]),
+        (&[38, 65][..], [38, 38, 65]),
     ] {
         let mut document = Document::new(Project::new("kit"));
         document.execute(command("kit new", &["beats"])).unwrap();
@@ -274,6 +280,52 @@ fn kit_audition_matches_scheduled_notes_independent_of_tempo() {
             );
         }
     }
+}
+
+#[test]
+fn kit_audition_requires_media_only_for_the_pads_it_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kit.ffp");
+    let mut doc = Document::new(Project::new("kit"));
+    for cmd in [
+        command("patch new", &["sampled"]),
+        command("block add", &["sampled", "sampler"]),
+        command("cable add", &["sampled", "sampler1.out", "out.in"]),
+        command("kit new", &["beats"]),
+        command("kit pad set", &["beats", "36", "sampled"]),
+        command("kit pad set", &["beats", "38", "factory:init"]),
+    ] {
+        doc.execute(cmd).unwrap();
+    }
+    let mut sample = command(
+        "sample set",
+        &[
+            "sampled",
+            "sampler1",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/tone-stereo.flac"
+            ),
+        ],
+    );
+    media::prepare_for_project(&mut sample, Some(dir.path()), doc.project()).unwrap();
+    doc.execute(sample).unwrap();
+
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input
+        .audition_kit("beats", Some("36".parse().unwrap()))
+        .unwrap();
+    assert!(peak(&samples(&mut engine, 1_000)) > 0.01);
+
+    std::fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
+    let error = input.audition_kit("beats", None).unwrap_err();
+    assert_eq!(error.code(), "missing_audio");
+    assert!(error.message().contains("audio/tone-stereo.flac"));
+    input
+        .audition_kit("beats", Some("38".parse().unwrap()))
+        .unwrap();
+    assert!(peak(&samples(&mut engine, 1_000)[1_200..]) > 0.01);
 }
 
 #[test]

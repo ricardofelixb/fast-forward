@@ -1562,6 +1562,39 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff kit audition beats --pad C2",
+      "group": "kit",
+      "kind": "session",
+      "name": "kit audition",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Pad receive note or MIDI pitch; omit to hear a two-second phrase",
+          "max": null,
+          "min": null,
+          "name": "pad",
+          "required": false,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Play a kit or one pad without changing the project",
+      "undoable": false
+    },
+    {
       "example": "ff kit rename beats drums",
       "group": "kit",
       "kind": "edit",

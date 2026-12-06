@@ -566,12 +566,14 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     input.audition_kit("beats", None).unwrap();
     process(&mut engine, &mut out);
     input.transport(TransportCommand::Stop);
-    for _ in 0..200 {
+    for block in 0..200 {
         process(&mut engine, &mut out);
         input.reclaim();
         assert!(input.status().position.abs() < f64::EPSILON);
+        if block >= 150 {
+            assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
+        }
     }
-    assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
 
     audition(&mut input, "keys", 1.0);
     process(&mut engine, &mut out);

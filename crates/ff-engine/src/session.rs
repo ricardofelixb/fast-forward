@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Command, CommandError, Document, Kind, Project};
+use ff_core::{Command, CommandError, Document, Kind, Pitch, Project};
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -492,6 +492,7 @@ impl Session {
                     "vel": note.velocity, "length": note.length,
                 }))
             }
+            Command::KitAudition { kit, pad } => self.audition_kit(&kit, pad),
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
                 Ok(json!({"command":command.spec().name}))
@@ -543,6 +544,11 @@ impl Session {
                 "Pass an edit or session command.",
             )),
         }
+    }
+
+    fn audition_kit(&mut self, kit: &str, pad: Option<Pitch>) -> Result<Value, RequestError> {
+        self.engine.audition_kit(kit, pad)?;
+        Ok(json!({"command":"kit audition", "kit":kit, "pad":pad}))
     }
 
     fn open(

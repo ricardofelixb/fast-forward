@@ -398,7 +398,7 @@ impl TrackMixer {
             frames_per_beat,
         };
         let out = self.audio.as_mut().map_or_else(
-            || self.instrument.sample(frame, time),
+            || self.instrument.sample(frame, Some(time)),
             |audio| {
                 if playing {
                     audio.sample(project_frame)

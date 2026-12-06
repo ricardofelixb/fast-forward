@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CommandError, Document, Pitch, PreviewNote, Project, Ticks, TrackKind};
+use ff_core::{CommandError, Document, KitPreview, Pitch, PreviewNote, Project, Ticks, TrackKind};
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
 };
@@ -614,6 +614,9 @@ impl EngineInput {
     ///
     /// # Errors
     /// Returns a lookup error if the patch or optional track does not exist.
+    ///
+    /// # Panics
+    /// Panics if a patch is registered with a non-melodic preview policy.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -629,7 +632,9 @@ impl EngineInput {
     ) -> Result<PreviewNote, CommandError> {
         let project = &self.desired.project;
         let (patch, _, preview) = project.resolve_patch(patch)?;
-        let note = preview.note(pitch, velocity, length);
+        let note = preview
+            .note(pitch, velocity, length)
+            .expect("patch descriptors have a melodic preview policy");
         let gain = track
             .map(|id| project.track(id))
             .transpose()?
@@ -647,6 +652,33 @@ impl EngineInput {
         ));
         self.reclaim();
         Ok(note)
+    }
+
+    /// Compiles and queues one mapped pad hit, or the fixed whole-kit phrase.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown or empty kit, an unmapped pad, or unavailable media.
+    pub fn audition_kit(&mut self, kit: &str, selected: Option<Pitch>) -> Result<(), CommandError> {
+        let project = &self.desired.project;
+        let (kit, id) = project.resolve_kit(kit)?;
+        let preview = KitPreview::new(kit, selected)?;
+        let targets: Vec<_> = kit
+            .pads()
+            .iter()
+            .filter(|pad| preview.hits().any(|hit| hit.note == pad.note))
+            .map(|pad| project.pad_patch(id.origin, pad).map(|patch| (pad, patch)))
+            .collect::<Result<_, CommandError>>()?;
+        let pool = self
+            .audio_cache
+            .preview(targets.iter().map(|&(_, patch)| patch), self.rate)?;
+        self.audition_waiting = Some(Audition::kit(
+            preview,
+            targets.into_iter(),
+            self.rate,
+            &pool,
+        ));
+        self.reclaim();
+        Ok(())
     }
 
     /// Toggles recording. Returns false without an armed track or while a prior end is pending.

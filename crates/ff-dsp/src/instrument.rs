@@ -1,4 +1,4 @@
-use ff_core::{CatalogPayload, Project, Track};
+use ff_core::{CatalogPayload, Pad, Patch, Project, Track};
 
 use crate::{
     AudioPool, CompiledPatch, automation::AutomationFrame, effects::Stereo, graph, voice::NoteOn,
@@ -32,24 +32,35 @@ impl Instrument {
             CatalogPayload::Patch(patch) => {
                 Self::Plain(Box::new(graph::build_track(patch, track, rate, pool)))
             }
-            CatalogPayload::Kit(kit) => {
-                let mut receive = [None; 128];
-                let mut pads = Vec::with_capacity(kit.pads().len());
-                for pad in kit.pads() {
-                    let Ok(patch) = project.pad_patch(entry.id.origin, pad) else {
-                        continue;
-                    };
-                    receive[usize::from(pad.note.midi())] =
-                        Some(u8::try_from(pads.len()).expect("a kit has at most eight pads"));
-                    pads.push(PadGraph {
-                        pitch: pad.pitch.midi(),
-                        graph: graph::build(Some(patch), rate, pool),
-                    });
-                }
-                Self::Kit(Box::new(DrumKit { receive, pads }))
-            }
+            CatalogPayload::Kit(kit) => Self::kit(
+                kit.pads()
+                    .iter()
+                    .filter_map(|pad| Some((pad, project.pad_patch(entry.id.origin, pad).ok()?))),
+                rate,
+                pool,
+            ),
             _ => Self::silent(rate, pool),
         }
+    }
+
+    pub(crate) fn kit<'a>(
+        targets: impl Iterator<Item = (&'a Pad, &'a Patch)>,
+        rate: u32,
+        pool: &AudioPool,
+    ) -> Self {
+        let mut receive = [None; 128];
+        let pads = targets
+            .enumerate()
+            .map(|(index, (pad, patch))| {
+                receive[usize::from(pad.note.midi())] =
+                    Some(u8::try_from(index).expect("a kit has at most eight pads"));
+                PadGraph {
+                    pitch: pad.pitch.midi(),
+                    graph: graph::build(Some(patch), rate, pool),
+                }
+            })
+            .collect();
+        Self::Kit(Box::new(DrumKit { receive, pads }))
     }
 
     pub(crate) fn silent(rate: u32, pool: &AudioPool) -> Self {
@@ -121,13 +132,20 @@ impl Instrument {
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize, time: AutomationFrame) -> Stereo {
+    pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
         match self {
-            Self::Plain(patch) => patch.sample(frame, Some(time)),
+            Self::Plain(patch) => patch.sample(frame, time),
             Self::Kit(kit) => kit.pads.iter_mut().fold([0.0; 2], |[l, r], pad| {
                 let [a, b] = pad.graph.sample(frame, None);
                 [l + a, r + b]
             }),
+        }
+    }
+
+    pub(crate) fn voices_free(&self, frame: usize) -> bool {
+        match self {
+            Self::Plain(patch) => patch.voices_free(frame),
+            Self::Kit(kit) => kit.pads.iter().all(|pad| pad.graph.voices_free(frame)),
         }
     }
 
