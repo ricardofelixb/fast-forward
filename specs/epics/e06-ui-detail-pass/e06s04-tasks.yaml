@@ -9,7 +9,7 @@ tasks:
     description: Compute label and line strides from visible widths. Test thresholds including a synthetic stride-16 case, without extending the zoom range.
     verify: cargo test -p ff-ui --locked --test timeline_view
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Apply strides to ruler ticks and arrangement lines, and stop rows and grid at the last track. Paint beat ticks, loop-end marks and the state-coloured playhead and cap. Check geometry and unchanged hit regions and paint bound.
     verify: cargo test -p ff-ui --locked --test timeline_grid --test timeline --test timeline_cursor --test timeline_mouse && cargo test -p ff-ui --locked --release --test timeline_speed
