@@ -22,6 +22,7 @@ pub(crate) struct Roll {
     editors: BTreeMap<String, Editor>,
     active: Option<String>,
     copied: BTreeSet<String>,
+    load_generation: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -115,16 +116,17 @@ impl Roll {
         key: KeyAction,
         target: Target<'_>,
         project: &Project,
+        load_generation: u64,
     ) -> EditResult {
+        if self.load_generation != load_generation {
+            self.copied.clear();
+            self.load_generation = load_generation;
+        }
         let Some(editor) = self.editors.get_mut(target.track.id()) else {
             return Ok(None);
         };
         editor.sync(target);
         editor.keyboard(key, target, &mut self.copied, project)
-    }
-
-    pub(crate) fn clear_clipboard(&mut self) {
-        self.copied.clear();
     }
 
     pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {

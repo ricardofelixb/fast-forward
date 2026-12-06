@@ -446,7 +446,7 @@ impl App {
             self.focus = Focus::Roll;
         }
         if !matches!(edit, Ok(None)) {
-            self.apply_roll(track.map(|track| track.id()), edit);
+            self.apply_roll(track.map(|track| track.id()), edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -894,11 +894,12 @@ impl App {
 
     fn roll_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         while let Some(key) = piano_roll::pressed(ctx) {
-            let fresh = self.handle.snapshot();
+            let (fresh, generation) = self.handle.snapshot_with_generation();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
                 let target = self.roll_target(track);
-                let edit = self.roll.key(key, target, &fresh);
-                self.apply_roll(Some(track.id()), edit);
+                let edit = self.roll.key(key, target, &fresh, generation);
+                let expected = matches!(key, piano_roll::KeyAction::Paste).then_some(generation);
+                self.apply_roll(Some(track.id()), edit, expected);
             }
         }
     }
@@ -1139,14 +1140,19 @@ impl App {
         }
     }
 
-    fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {
+    fn apply_roll(
+        &mut self,
+        track: Option<&str>,
+        edit: piano_roll::EditResult,
+        generation: Option<u64>,
+    ) {
         match edit {
             Ok(Some(piano_roll::Edit::Request {
                 request,
                 length,
                 message,
             })) => {
-                if let Some(reply) = self.execute_with_message(request, message)
+                if let Some(reply) = self.execute_with_message(request, message, generation)
                     && let Some(track) = track
                 {
                     self.roll.committed(track, length, &reply);
@@ -1162,10 +1168,15 @@ impl App {
     }
 
     fn execute(&mut self, request: Request) -> Option<Value> {
-        self.execute_with_message(request, None)
+        self.execute_with_message(request, None, None)
     }
 
-    fn execute_with_message(&mut self, request: Request, message: Option<String>) -> Option<Value> {
+    fn execute_with_message(
+        &mut self,
+        request: Request,
+        message: Option<String>,
+        generation: Option<u64>,
+    ) -> Option<Value> {
         let name = match &request {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
@@ -1187,7 +1198,11 @@ impl App {
                 }
             }
         }
-        let reply = self.handle.execute(request);
+        let reply = if let Some(generation) = generation {
+            self.handle.execute_in_generation(request, generation)
+        } else {
+            self.handle.execute(request)
+        };
         match reply.result {
             Ok(value) => {
                 if let Some(motion) = &mut self.motion
@@ -1197,9 +1212,6 @@ impl App {
                     motion.accept_local(self.handle.snapshot(), &status, name == "open");
                 }
                 self.error = false;
-                if name == "open" {
-                    self.roll.clear_clipboard();
-                }
                 if adds_audio && let Some(track) = value["track"].as_str() {
                     self.select_audio_track(track);
                 }
@@ -1253,7 +1265,12 @@ impl App {
                 Some(value)
             }
             Err(error) => {
-                self.fail(error.message);
+                if generation.is_some() && error.code == "project_changed" {
+                    self.message = "Nothing to paste.".into();
+                    self.error = false;
+                } else {
+                    self.fail(error.message);
+                }
                 None
             }
         }

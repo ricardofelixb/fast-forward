@@ -225,6 +225,7 @@ fn undo_then_add_does_not_replace_a_copied_source() {
     let mut ui = selected_phrase(&handle);
     execute(&handle, "undo", &[]);
     execute(&handle, "note add", &["t1", "G4", "0.5", "0.25"]);
+    execute(&handle, "note set", &["n1", "--pitch", "D4"]);
     advance(&mut ui, 4);
     native_input(&mut ui, vec![raw_key(Key::V, Modifiers::CTRL)]);
     ui.get_by_label("Pasted 1 note.");
@@ -234,7 +235,7 @@ fn undo_then_add_does_not_replace_a_copied_source() {
         notes.iter().map(Note::id).collect::<Vec<_>>(),
         ["n1", "n3", "n4"]
     );
-    assert_eq!(notes[2].pitch(), notes[0].pitch());
+    assert_eq!(notes[2].pitch().midi(), 62);
 }
 
 #[test]
