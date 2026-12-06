@@ -3,6 +3,8 @@
 
 #[path = "hum_pitch/mcleod.rs"]
 mod mcleod;
+#[path = "hum_pitch/timing.rs"]
+mod timing;
 
 use std::env;
 use std::f64::consts::TAU;

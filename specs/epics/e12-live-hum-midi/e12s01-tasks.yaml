@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Ship the qualifying estimator; publish measurements and audit the unchanged dependency graph."
     verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_limits)' && bash tools/check.sh deny"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
