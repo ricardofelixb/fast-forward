@@ -1,14 +1,14 @@
 story_id: e12s05
 title: "Enable and inspect hum input in Settings"
 spec: e12s05-window.md
-status: failing
+status: passing
 bcps: 3
 verify: "cargo nextest run --locked -p ff-ui -E 'test(hum_settings)' && bash tools/shot.sh hum && test -s target/shots/hum-dark.png && test -s target/shots/hum-light.png"
 tasks:
   - id: 1
     description: "Connect Settings to shared commands/status and exercise external changes and keyboard focus."
     verify: "cargo nextest run --locked -p ff-ui -E 'test(hum_settings)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Add the no-device scene and inspect both palettes."
     verify: "bash tools/shot.sh hum && test -s target/shots/hum-dark.png && test -s target/shots/hum-light.png"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
