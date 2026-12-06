@@ -288,10 +288,19 @@ impl App {
             ctx.request_repaint_after(delay);
         }
 
+        let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
+            motion.recording_colour(&ctx, status.recording, &self.palette)
+        });
         Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
-                transport_bar::draw(ui, &status, &self.meter_frame, &self.palette);
+                transport_bar::draw_with_recording_colour(
+                    ui,
+                    &status,
+                    &self.meter_frame,
+                    &self.palette,
+                    recording_colour,
+                );
             });
         Panel::bottom("status")
             .exact_size(bar_height)

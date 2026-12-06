@@ -11,6 +11,8 @@ use egui::{Color32, Context};
 use ff_core::{Project, Track};
 use ff_engine::Status;
 
+use crate::Palette;
+
 const HOLD: f64 = 0.4;
 const FADE: f64 = 0.2;
 const ANIMATION_FRAME: Duration = Duration::from_millis(16);
@@ -20,6 +22,7 @@ pub(crate) struct Motion {
     baseline: Option<Baseline>,
     edits: BTreeMap<String, f64>,
     now: f64,
+    recording_since: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -115,6 +118,34 @@ impl Motion {
         for deleted in previous_clips.keys() {
             edits.remove(*deleted);
         }
+    }
+
+    pub(crate) fn recording_colour(
+        &mut self,
+        ctx: &Context,
+        recording: bool,
+        palette: &Palette,
+    ) -> Color32 {
+        if !recording {
+            self.recording_since = None;
+            return palette.red;
+        }
+        let start = *self.recording_since.get_or_insert(self.now);
+        let phase = (self.now - start) % 1.0;
+        let share = if phase < 0.3 {
+            ctx.request_repaint_after(Duration::from_secs_f64(0.3 - phase));
+            1.0
+        } else if phase < 0.5 {
+            ctx.request_repaint_after(ANIMATION_FRAME);
+            0.75 + 0.25 * remaining((phase - 0.3) / 0.2)
+        } else if phase < 0.8 {
+            ctx.request_repaint_after(Duration::from_secs_f64(0.8 - phase));
+            0.75
+        } else {
+            ctx.request_repaint_after(ANIMATION_FRAME);
+            1.0 - 0.25 * remaining((phase - 0.8) / 0.2)
+        };
+        palette.mix(palette.red, share)
     }
 
     /// Ask for another frame only when a cue is actually painted.
