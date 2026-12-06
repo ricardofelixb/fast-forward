@@ -1,0 +1,148 @@
+use std::sync::Arc;
+
+use ff_core::{Command, Document, Project, init_patch};
+use serde_json::{Value, json};
+
+use super::{AudioPool, Change, live_changes};
+use crate::{Pcm, SAMPLE_RATE};
+
+const SAMPLE: &str = "audio/kick.wav";
+
+fn kit_track() -> Document {
+    let mut data = serde_json::to_value(Project::new("kit edits")).expect("project serializes");
+    data["kits"] = json!([{
+        "name": "rack",
+        "pads": [{"note": 36, "label": "Kick", "patch": "init", "pitch": 60}]
+    }]);
+    let mut doc = Document::new(serde_json::from_value(data).expect("valid project with a kit"));
+    edit(&mut doc, "track add", &["drums", "--patch", "rack"]);
+    doc
+}
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) {
+    doc.execute(Command::parse_text(name, args).expect("valid test command"))
+        .expect("valid test edit");
+}
+
+fn project(data: Value) -> Project {
+    serde_json::from_value(data).expect("test project deserializes")
+}
+
+fn reloads(before: &Project, after: &Project, pools: (&AudioPool, &AudioPool)) -> bool {
+    live_changes(before, after, SAMPLE_RATE, pools)
+        .iter()
+        .any(|change| matches!(change.0, Change::Patch(0, _)))
+}
+
+#[test]
+fn volume_lane_edit_does_not_reload_a_kit() {
+    let mut doc = kit_track();
+    let before = doc.project().clone();
+    edit(&mut doc, "automation set", &["t1", "volume", "4", "-12"]);
+
+    let pool = AudioPool::default();
+    assert!(
+        !reloads(&before, doc.project(), (&pool, &pool)),
+        "volume lane edit emitted Change::Patch for the kit"
+    );
+}
+
+#[test]
+fn changing_the_kit_assignment_or_pad_mapping_reloads_the_track() {
+    let mut data = serde_json::to_value(kit_track().project()).unwrap();
+    let mut other = data["kits"][0].clone();
+    other["name"] = json!("other-rack");
+    data["kits"] = json!([data["kits"][0], other]);
+    let before = project(data.clone());
+    let pool = AudioPool::default();
+    for assignment in ["other-rack", "init"] {
+        let mut doc = Document::new(before.clone());
+        edit(&mut doc, "track patch", &["t1", assignment]);
+        assert!(
+            reloads(&before, doc.project(), (&pool, &pool)),
+            "{assignment}"
+        );
+    }
+    data["kits"][0]["pads"][0]["pitch"] = json!(61);
+    assert!(reloads(&before, &project(data), (&pool, &pool)));
+}
+
+#[test]
+fn changing_a_pad_patch_origin_reloads_even_with_the_same_graph() {
+    let doc = kit_track();
+    let before = doc.project();
+    let mut data = serde_json::to_value(before).unwrap();
+    data["patches"] = json!([init_patch()]);
+    let after = project(data);
+    assert_eq!(before.patch("init").unwrap(), after.patch("init").unwrap());
+    let pool = AudioPool::default();
+    assert!(reloads(before, &after, (&pool, &pool)));
+}
+
+#[test]
+fn unresolved_kit_or_pad_targets_still_reload() {
+    let data = serde_json::to_value(kit_track().project()).unwrap();
+    let pool = AudioPool::default();
+    // Project::load rejects these, but live_changes also accepts deserialized snapshots.
+    let mut missing_kit = data.clone();
+    missing_kit["tracks"][0]["patch"] = json!("missing");
+    let mut missing_pad = data;
+    missing_pad["kits"][0]["pads"][0]["patch"] = json!("missing");
+    for snapshot in [project(missing_kit), project(missing_pad)] {
+        assert!(reloads(&snapshot, &snapshot, (&pool, &pool)));
+    }
+}
+
+fn sampler_kit_track() -> Document {
+    let mut doc = kit_track();
+    edit(&mut doc, "patch new", &["kick"]);
+    edit(&mut doc, "block add", &["kick", "sampler"]);
+    edit(&mut doc, "block set", &["kick", "sampler1.sample", SAMPLE]);
+    let mut data = serde_json::to_value(doc.project()).expect("project serializes");
+    data["kits"][0]["pads"][0]["patch"] = json!("kick");
+    Document::new(project(data))
+}
+
+#[test]
+fn changing_the_resolved_pad_patch_reloads_the_kit() {
+    let mut doc = sampler_kit_track();
+    let before = doc.project().clone();
+    let pool = AudioPool::default();
+    edit(&mut doc, "block set", &["kick", "sampler1.key", "48"]);
+    assert!(reloads(&before, doc.project(), (&pool, &pool)));
+}
+
+#[test]
+fn changing_a_referenced_sample_reloads_the_kit() {
+    let doc = sampler_kit_track();
+    let project = doc.project();
+    let pcm = |value| {
+        Arc::new(Pcm {
+            rate: SAMPLE_RATE,
+            frames: Box::new([[value; 2]]),
+        })
+    };
+    let mut before = AudioPool::default();
+    before.insert(SAMPLE.into(), pcm(0.5));
+    let empty = AudioPool::default();
+    let mut after = before.clone();
+    after.insert(SAMPLE.into(), pcm(1.0));
+    for pools in [(&before, &after), (&before, &empty), (&empty, &before)] {
+        assert!(reloads(project, project, pools));
+    }
+}
+
+#[test]
+fn unrelated_sample_media_does_not_reload_a_kit() {
+    let doc = sampler_kit_track();
+    let before = AudioPool::default();
+    let mut after = AudioPool::default();
+    after.insert(
+        "audio/unrelated.wav".into(),
+        Arc::new(Pcm {
+            rate: SAMPLE_RATE,
+            frames: Box::new([[0.5; 2]]),
+        }),
+    );
+    assert!(!reloads(doc.project(), doc.project(), (&before, &after)));
+}

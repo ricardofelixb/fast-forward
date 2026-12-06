@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::{mem, sync::Arc};
 
 use ff_core::{Block, CatalogEntry, Cursor, Patch, Project, Sounding, Track, TrackKind};
