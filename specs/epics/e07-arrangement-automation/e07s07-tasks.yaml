@@ -14,9 +14,9 @@ tasks:
     description: Add the envelope geometry and paint lines, point squares, dimmed clips and the readout, and mark an automated volume in the track header, without changing rows or mode-off frames.
     verify: cargo test -p ff-ui --locked --test automation_view --test timeline --test timeline_clips --test track_header && cargo test -p ff-ui --locked --release --test timeline_speed
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add the automation scene, document the two keys in README.md, and inspect the dark and light captures for a sharp line over dimmed clips and a readable readout.
     verify: bash tools/shot.sh automation
     risk: P3
-    status: failing
+    status: passing
