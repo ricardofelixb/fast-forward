@@ -11,7 +11,6 @@ fn hz(midi: f64) -> f64 {
     440.0 * 2.0_f64.powf((midi - 69.0) / 12.0)
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn tone(rate: u32, frames: usize, midi: f64, dbfs: f64) -> Vec<f32> {
     harmonic_tone(rate, frames, midi, dbfs, 0.0, 0.0)
 }
@@ -132,6 +131,8 @@ fn hum_note_stream_attacks_after_a_breath() {
         (-45.0, 300, -40.0),
         (-30.0, 300, -26.0),
         (-50.0, 300, -45.0),
+        // Even a settled floor has to recover when the input gets much quieter.
+        (-25.0, 4_000, -45.0),
     ] {
         let mut pcm: Vec<_> = noise(frames(500), -70.0).collect();
         pcm.extend(noise(frames(breath_ms), breath_dbfs));
@@ -156,7 +157,7 @@ fn hum_note_stream_attacks_after_a_breath() {
 fn hum_note_stream_rejects_room_noise_even_with_a_periodic_component() {
     let rate = 48_000;
     let frames = rate as usize / 3;
-    let mut pcm: Vec<_> = noise(frames, -38.0).collect();
+    let mut pcm: Vec<_> = noise(2 * rate as usize, -38.0).collect();
     // A fan can settle into a steady pitch without getting louder.
     pcm.extend(
         tone(rate, frames, 57.0, -39.0)

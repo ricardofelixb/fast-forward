@@ -10,7 +10,12 @@ use crate::pitch::{MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, 
 mod tests;
 
 const NOISE_MARGIN_DB: f64 = 10.0;
+const MIN_NOISE_DBFS: f64 = -80.0;
 const MAX_ATTACK_DBFS: f64 = -24.0;
+// At 10 ms per hop, follow sustained increases over seconds, not inhalations.
+const NOISE_RISE: f64 = 0.005;
+const NOISE_FALL: f64 = 0.2;
+const NOISE_DROP_DB: f64 = 6.0;
 const HOLD_MARGIN_DB: f64 = 6.0;
 // Keep the held key through short breaks in voicing, but not a real pause.
 const RELEASE_HOPS: u8 = 14;
@@ -265,10 +270,7 @@ impl Notes {
             return;
         };
         let estimate = estimate.filter(|estimate| estimate.clarity >= MIN_CLARITY);
-        if estimate.is_none() {
-            // Unvoiced windows refine the floor without teaching it the level of a hum.
-            self.noise_dbfs += 0.1 * (input_dbfs.clamp(-80.0, MAX_ATTACK_DBFS) - self.noise_dbfs);
-        }
+        self.update_noise_floor(input_dbfs, estimate.is_some());
         let threshold_dbfs =
             (self.noise_dbfs + NOISE_MARGIN_DB).clamp(MIN_RMS_DBFS, MAX_ATTACK_DBFS);
         let signal = self.decide(input_dbfs, threshold_dbfs, estimate);
@@ -280,6 +282,20 @@ impl Notes {
             threshold_dbfs,
             signal,
         });
+    }
+
+    fn update_noise_floor(&mut self, level: f64, voiced: bool) {
+        if voiced {
+            // Periodicity near the floor can be room noise. A pitched window well
+            // below it indicates a stale floor. Leave headroom for the next hop.
+            if level <= self.noise_dbfs - NOISE_DROP_DB {
+                self.noise_dbfs = (level - NOISE_MARGIN_DB - NOISE_DROP_DB).max(MIN_NOISE_DBFS);
+            }
+            return;
+        }
+        let change = level.clamp(MIN_NOISE_DBFS, MAX_ATTACK_DBFS) - self.noise_dbfs;
+        let follow = if change > 0.0 { NOISE_RISE } else { NOISE_FALL };
+        self.noise_dbfs += follow * change;
     }
 
     fn miss(&mut self) {
