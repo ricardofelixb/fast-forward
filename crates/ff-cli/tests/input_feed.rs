@@ -109,13 +109,11 @@ fn input_status_reports_zero_diagnostics_before_any_capture() {
 fn error(root: &Path, args: &[&str]) -> Value {
     let output = live::run(root, args);
     assert_eq!(output.status.code(), Some(1), "{args:?}");
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout.as_slice(), b"");
     let value: Value = serde_json::from_slice(&output.stderr).expect("typed error JSON");
-    assert!(
-        !value["error"]["hint"]
-            .as_str()
-            .expect("actionable hint")
-            .is_empty()
+    assert_ne!(
+        value["error"]["hint"].as_str().expect("actionable hint"),
+        ""
     );
     value["error"]["code"].clone()
 }
