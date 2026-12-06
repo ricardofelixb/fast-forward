@@ -8,7 +8,7 @@ use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
     TouchPhase, pos2, vec2,
 };
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, focus_roll, frame, notes_painted, session};
 
@@ -112,6 +112,33 @@ fn edge_drag_resizes_and_box_drag_selects_only_enclosed_notes() {
         assert!((note.start().beats() - expected).abs() < f64::EPSILON);
     }
     assert_eq!(handle.status().undo_depth, base + 2);
+}
+
+#[test]
+fn double_click_still_draws_on_an_unmapped_kit_key() {
+    let handle = session();
+    execute(&handle, "kit new", &["key-rack"]);
+    execute(&handle, "kit pad set", &["key-rack", "C4", "init"]);
+    execute(&handle, "track patch", &["t1", "key-rack"]);
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1", "0.5", "--vel", "127"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let first = notes_painted(&ui).next().unwrap();
+    let pos = first.left_center() + vec2(2.375 * first.width(), first.height());
+    point(&mut ui, pos);
+    for _ in 0..2 {
+        button(&mut ui, pos, PointerButton::Primary, true);
+        button(&mut ui, pos, PointerButton::Primary, false);
+    }
+    ui.get_by_label_contains("No pad at B3");
+    let snapshot = handle.snapshot();
+    let note = &snapshot.tracks()[0].notes()[1];
+    assert_eq!(note.pitch().midi(), 59);
+    assert!((note.start().beats() - 2.0).abs() < f64::EPSILON);
 }
 
 #[test]
