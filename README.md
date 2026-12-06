@@ -297,7 +297,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `audio import drums/loop.wav --start 8` | Import a file as a clip on a new audio track. Use `--track t2` for an existing audio track or `--length 4` to override the clip length in beats. |
 | `audio offset c4 0.35` | Start the clip 0.35 seconds into its source file. The offset must be before the end of the file. Use `clip move` or `clip length` to adjust the clip on the timeline. |
 | `audio gain c4 -4.5` | Set one audio clip's gain, from -60 to +12 dB. |
-| `audio list --json` | List the project's audio files, their duration when readable, and the clips that use them. Each file is marked `ok`, `missing`, or `unreadable`. |
+| `audio list --json` | List the project's audio files, their duration when readable, and the clips or sampler blocks that use them. Each file is marked `ok`, `missing`, or `unreadable`. |
 | `save other/song.ffp` | Save the live project to another folder and copy its referenced audio there. Missing files are skipped; identical files are reused. A conflicting file stops the save without overwriting it. |
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
@@ -345,6 +345,24 @@ JSONL
 ```
 
 Use `ff batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
+
+### Play a recording across the keyboard
+
+On a saved project, make a sampler patch and set its root note:
+
+```sh
+ff patch new choir
+ff block add choir sampler
+ff sample set choir sampler1 ~/samples/choir-c4.wav
+ff block set choir sampler1.key C4
+ff cable add choir sampler1.out out.in
+ff track add choir --patch choir
+```
+
+Add `-p song.ffp` after `ff` to run these commands without a live session. `sample set`
+copies files outside the project folder into `audio/`. The sampler plays the recording once
+per note, sums stereo to mono, and plays faster and shorter above the root note. Use `ff audio
+list --json` to find its file under `choir.sampler1`, or `ff patch audition choir` to hear it live.
 
 ## Verification
 
