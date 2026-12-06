@@ -216,6 +216,26 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
 }
 
 #[test]
+fn b_picker_auditions_drums_at_the_reference_pitch_not_the_track_note() {
+    let handle = session();
+    execute(&handle, "track patch", &["t1", "factory:sinking-hide"]);
+    execute(&handle, "note add", &["t1", "C8", "0", "1"]);
+    let before = handle.status();
+    let project = handle.snapshot();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get(row("> * sinking-hide factory patch drum"));
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:sinking-hide at C2.");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing factory:blunt-foot at C2.");
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+    assert_eq!(handle.status().dirty, before.dirty);
+    assert!(std::sync::Arc::ptr_eq(&project, &handle.snapshot()));
+}
+
+#[test]
 fn browsing_an_empty_track_uses_c4() {
     let handle = session();
     let mut ui = frame(&handle);
@@ -267,7 +287,7 @@ fn navigation_clamps_and_repeats_without_wrapping() {
         press(&mut ui, key);
         ui.get(row(label));
         if let Some(patch) = patch {
-            ui.get_by_label(&format!("Playing factory:{patch} at C4."));
+            ui.get_by_label_contains(&format!("Playing factory:{patch} at "));
         }
     }
     for (key, label, patch) in [

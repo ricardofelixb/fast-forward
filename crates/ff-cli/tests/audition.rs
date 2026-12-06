@@ -44,6 +44,34 @@ fn error(output: Output) -> String {
     String::from_utf8(output.stderr).expect("CLI writes UTF-8")
 }
 
+fn serve(dir: &Path) -> Server {
+    let mut server = Server(
+        ff(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("start a device-free session"),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !run(dir, &["status", "--json"]).status.success() {
+        assert!(
+            server.0.try_wait().expect("check server").is_none(),
+            "serve exited before readiness"
+        );
+        assert!(Instant::now() < deadline, "serve did not start");
+        thread::sleep(Duration::from_millis(10));
+    }
+    server
+}
+
+fn json_output(dir: &Path, args: &[&str]) -> Value {
+    serde_json::from_slice(&ok(run(dir, args))).expect("JSON command result")
+}
+
+fn audition(dir: &Path, id: &str, flags: &[&str]) -> Value {
+    let args = [&["patch", "audition", id, "--json"][..], flags].concat();
+    json_output(dir, &args)
+}
+
 #[test]
 fn audition_requires_a_live_session_and_does_not_edit_it() {
     let temp = tempfile::tempdir().unwrap();
@@ -60,42 +88,23 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
     let mut project: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
     fs::write(file, project.to_string()).unwrap();
-    let mut server = Server(
-        ff(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"])
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !run(dir, &["status", "--json"]).status.success() {
-        assert!(
-            server.0.try_wait().unwrap().is_none(),
-            "serve exited before readiness"
-        );
-        assert!(Instant::now() < deadline, "serve did not start");
-        thread::sleep(Duration::from_millis(10));
-    }
+    let _server = serve(dir);
     ok(run(dir, &["track", "add", "lead"]));
-    let status = || -> Value {
-        serde_json::from_slice(&ok(run(dir, &["status", "--json"]))).expect("JSON status")
-    };
+    let status = || json_output(dir, &["status", "--json"]);
     let before = status();
     assert_eq!(
         ok(run(dir, &["patch", "audition", "warm-pad"])),
         b"Playing warm-pad.\n"
     );
-    let audition = |id, flags: &[&str]| -> Value {
-        let args = [&["patch", "audition", id, "--json"][..], flags].concat();
-        serde_json::from_slice(&ok(run(dir, &args))).expect("JSON audition result")
-    };
     for id in ["init", "factory:init"] {
         assert_eq!(
-            audition(id, &[]),
+            audition(dir, id, &[]),
             json!({"command":"patch audition", "patch":id, "pitch":60, "vel":100, "length":1.0})
         );
     }
     assert_eq!(
         audition(
+            dir,
             "factory:init",
             &["--pitch", "C3", "--vel", "42", "--length", "0.25"]
         ),
@@ -112,4 +121,38 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
         unknown.contains("init") && unknown.contains("warm-pad"),
         "{unknown}"
     );
+}
+
+#[test]
+fn drum_audition_repeats_its_default_hit_and_respects_explicit_options() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    ok(run(dir, &["project", "new", "song.ffp"]));
+    let _server = serve(dir);
+    ok(run(dir, &["track", "add", "melody"]));
+    ok(run(dir, &["note", "add", "t1", "C8", "0", "1"]));
+    let before = json_output(dir, &["status", "--json"]);
+    let project = json_output(dir, &["state", "--json"]);
+    let id = "factory:grain-snap";
+    let default = audition(dir, id, &["--track", "t1"]);
+    assert_eq!(
+        default,
+        json!({
+            "command":"patch audition", "patch":id, "pitch":38, "vel":100, "length":0.25
+        })
+    );
+    assert_eq!(default, audition(dir, id, &[]));
+    assert_eq!(
+        audition(dir, id, &["--track", "t1", "--pitch", "C5"]),
+        json!({"command":"patch audition", "patch":id, "pitch":72, "vel":100, "length":0.25})
+    );
+    assert_eq!(
+        audition(dir, id, &["--vel", "82", "--length", "0.5"]),
+        json!({"command":"patch audition", "patch":id, "pitch":38, "vel":82, "length":0.5})
+    );
+    assert_eq!(json_output(dir, &["state", "--json"]), project);
+    let after = json_output(dir, &["status", "--json"]);
+    for field in ["revision", "undo_depth", "redo_depth", "dirty"] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
 }
