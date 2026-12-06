@@ -658,6 +658,11 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
         if *key == Key::F && modifiers.matches_exact(Modifiers::CTRL) && !repeat {
             return Some(PickerAction::Search);
         }
+        // On some layouts the logical slash requires Shift.
+        let mut modifiers = *modifiers;
+        if *key == Key::Slash {
+            modifiers.shift = false;
+        }
         if !modifiers.matches_exact(Modifiers::NONE) {
             return None;
         }
