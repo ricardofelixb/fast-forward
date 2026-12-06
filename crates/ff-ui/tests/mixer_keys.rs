@@ -128,7 +128,7 @@ fn steps_pan_exactly_to_both_ends_of_its_range() {
 }
 
 #[test]
-fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
+fn toggles_mute_solo_and_limiter() {
     let (handle, mut ui) = mixer(330.0);
     let master = ui.get_by_label("master").rect();
     held(&mut ui, Key::M);
@@ -159,11 +159,31 @@ fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
     press(&mut ui, Key::L);
     assert!(handle.snapshot().loop_region().enabled());
     assert!(!handle.snapshot().master().limiter);
+}
+
+#[test]
+fn adds_tracks_with_a_and_returns_with_shift_r() {
+    let (handle, mut ui) = mixer(940.0);
     press(&mut ui, Key::A);
+    assert_eq!(handle.snapshot().tracks().len(), 3);
+    assert_eq!(handle.snapshot().returns().len(), 1);
+
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::R);
+    ui.step();
     let snapshot = handle.snapshot();
-    assert_eq!(snapshot.tracks().len(), 2);
+    assert_eq!(snapshot.tracks().len(), 3);
+    assert_eq!(snapshot.returns().len(), 2);
     assert_eq!(snapshot.returns()[1].id(), "r2");
     assert_eq!(snapshot.returns()[1].effects()[0].kind(), BlockKind::Reverb);
+    assert!(!handle.status().recording);
+
+    press(&mut ui, Key::R);
+    assert!(handle.status().recording);
+    assert_eq!(handle.snapshot().returns().len(), 2);
+
+    press(&mut ui, Key::X);
+    press(&mut ui, Key::A);
+    assert_eq!(handle.snapshot().tracks().len(), 4);
 }
 
 #[test]
