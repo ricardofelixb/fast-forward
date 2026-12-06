@@ -23,6 +23,26 @@ pub(crate) struct Roll {
     active: Option<String>,
     copied: BTreeSet<String>,
     load_generation: u64,
+    velocity_hidden: bool,
+}
+
+struct Layout {
+    outer: Rect,
+    grid: Rect,
+    lane: Option<Rect>,
+}
+
+impl Layout {
+    fn new(outer: Rect, gutter: f32, row_height: f32, show_lane: bool) -> Self {
+        let mut grid = Rect::from_min_max(outer.min + egui::vec2(gutter, row_height), outer.max);
+        let lane_height = 4.0 * row_height;
+        let lane = (show_lane && grid.height() >= 2.0 * lane_height + 1.0)
+            .then(|| outer.with_min_y(outer.bottom() - lane_height));
+        if let Some(lane) = lane {
+            grid = grid.with_max_y(lane.top() - 1.0);
+        }
+        Self { outer, grid, lane }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -122,6 +142,10 @@ impl Roll {
             self.copied.clear();
             self.load_generation = load_generation;
         }
+        if matches!(key, KeyAction::ToggleVelocityLane) {
+            self.velocity_hidden = !self.velocity_hidden;
+            return Ok(None);
+        }
         let Some(editor) = self.editors.get_mut(target.track.id()) else {
             return Ok(None);
         };
@@ -163,20 +187,16 @@ impl Roll {
         let (widget, rect) = ui.allocate_space(ui.available_size());
         let font = egui::TextStyle::Monospace.resolve(ui.style());
         let row_height = font.size + 6.0;
-        let mut grid =
-            Rect::from_min_max(rect.min + egui::vec2(font.size * 3.4, row_height), rect.max);
-        let lane_height = 4.0 * row_height;
-        let lane = (target.is_some() && grid.height() >= 2.0 * lane_height + 1.0)
-            .then(|| rect.with_min_y(rect.bottom() - lane_height));
-        let edit_area = if let Some(lane) = lane {
-            grid = grid.with_max_y(lane.top() - 1.0);
-            rect.with_max_y(grid.bottom())
-        } else {
-            rect
-        };
-        let response = ui.interact(edit_area, widget, sense);
+        let layout = Layout::new(
+            rect,
+            font.size * 3.4,
+            row_height,
+            target.is_some() && !self.velocity_hidden,
+        );
+        let grid = layout.grid;
+        let response = ui.interact(rect.with_max_y(grid.bottom()), widget, sense);
         // Give the lane its own hit target so egui's click radius cannot reach the grid.
-        let lane_response = lane.map(|lane| {
+        let lane_response = layout.lane.map(|lane| {
             ui.interact(
                 lane.with_min_y(grid.bottom()),
                 widget.with("velocity"),
@@ -232,7 +252,7 @@ impl Roll {
             }
             paint::draw(
                 ui,
-                (rect, grid),
+                layout,
                 editor,
                 target.clip,
                 status,
@@ -327,7 +347,7 @@ mod tests {
                     .iter()
                     .filter(|clipped| {
                         matches!(&clipped.shape, Shape::Rect(key) if key.fill == colour
-                    && key.stroke.is_empty())
+                    && key.stroke.is_empty() && key.rect.width() > 3.0)
                     })
                     .count(),
                 keys,

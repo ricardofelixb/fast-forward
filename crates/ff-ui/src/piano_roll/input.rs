@@ -56,6 +56,7 @@ pub(crate) enum KeyAction {
     Zoom(f64),
     Seek,
     Loop,
+    ToggleVelocityLane,
 }
 
 pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
@@ -119,6 +120,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             Key::Enter if !repeat => Some(KeyAction::Enter),
             Key::Comma => Some(KeyAction::Velocity(-10)),
             Key::Period => Some(KeyAction::Velocity(10)),
+            Key::V if !repeat => Some(KeyAction::ToggleVelocityLane),
             Key::Delete | Key::Backspace => Some(KeyAction::Remove),
             Key::OpenBracket => Some(KeyAction::Grid(-1)),
             Key::CloseBracket => Some(KeyAction::Grid(1)),
@@ -217,6 +219,7 @@ impl Editor {
             }
             KeyAction::Velocity(delta) => return self.change(notes, Change::Velocity(delta), None),
             KeyAction::Remove => return self.change(notes, Change::Remove, None),
+            KeyAction::ToggleVelocityLane => {} // Handled by Roll, not the track editor.
         }
         Ok(None)
     }

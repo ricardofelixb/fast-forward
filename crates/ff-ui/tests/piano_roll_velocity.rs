@@ -212,6 +212,13 @@ fn stems_follow_note_starts_in_time_but_not_in_pitch() {
     scroll(&mut ui, 1.0, Modifiers::NONE);
     assert!(grid_and_note(&ui).1.top() > note.top());
     assert_eq!(geometry(&ui), zoomed);
+    scroll(&mut ui, 12.0, Modifiers::NONE);
+    assert_eq!(
+        notes_painted(&ui).count(),
+        0,
+        "the note's pitch has scrolled out"
+    );
+    assert_eq!(stems(&ui).map(|stem| stem.rect).collect::<Vec<_>>(), zoomed);
 }
 
 #[test]
@@ -219,11 +226,11 @@ fn selected_stems_draw_last_and_win_a_hover_tie() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "16"]);
     execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "96"]);
-    execute(&handle, "note add", &["t1", "G4", "2", "1", "--vel", "127"]);
+    execute(&handle, "note add", &["t1", "D4", "2", "1", "--vel", "127"]);
     execute(
         &handle,
         "note add",
-        &["t1", "F4", "2.0625", "1", "--vel", "64"],
+        &["t1", "C#4", "2.0625", "1", "--vel", "64"],
     );
     let mut ui = frame(&handle);
     focus_roll(&mut ui);
@@ -235,7 +242,10 @@ fn selected_stems_draw_last_and_win_a_hover_tie() {
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            Shape::Rect(note) if note.fill == selected_fill => Some(note.rect),
+            Shape::Rect(note) if note.fill == selected_fill && note.rect.width() > 3.0 => {
+                assert!(clipped.clip_rect.contains(note.rect.center()));
+                Some(note.rect)
+            }
             _ => None,
         })
         .unwrap();

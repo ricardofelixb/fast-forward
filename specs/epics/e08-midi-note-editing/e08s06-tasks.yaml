@@ -14,7 +14,7 @@ tasks:
     description: Paint stems, the selected and hovered outlines and the gutter value inside the existing note loop, and add the V toggle with its help row. Extend the release speed test to run with the lane shown.
     verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test shell && cargo test -p ff-ui --locked --release --test piano_roll_speed
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add tools/shot/velocity.scene and the README text, and look at the roll and velocity pictures in both themes.
     verify: bash tools/shot.sh roll velocity

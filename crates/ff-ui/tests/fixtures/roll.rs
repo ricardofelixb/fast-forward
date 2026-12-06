@@ -75,7 +75,15 @@ pub(super) fn notes_painted<'a>(
         .shapes
         .iter()
         .filter_map(move |clipped| match &clipped.shape {
-            Shape::Rect(rect) if rect.fill == colour && rect.stroke.width > 0.0 => Some(rect.rect),
+            Shape::Rect(rect)
+                if rect.fill == colour
+                    && rect.stroke.width > 0.0
+                    // A selected stem is also outlined, but is 3 px wide and ends at its clip.
+                    && !((rect.rect.width() - 3.0).abs() < 0.01
+                        && (rect.rect.bottom() - clipped.clip_rect.bottom()).abs() < 0.01) =>
+            {
+                Some(rect.rect)
+            }
             _ => None,
         })
 }
