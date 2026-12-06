@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import pty
 import shlex
 import shutil
 import signal
@@ -12,6 +13,10 @@ import time
 
 
 def check_paths(repo, env, ff):
+    # Ubuntu 24.04's setpriv cannot configure Landlock. Do not depend on it.
+    setpriv = repo / 'bin/setpriv'
+    setpriv.write_text('#!/bin/sh\necho "setpriv: unrecognized option --landlock-access" >&2\nexit 1\n')
+    setpriv.chmod(0o700)
     original = repo / 'original.ffp'
     outside = repo.parent / 'outside.ffp'
     for project in (original, outside):
@@ -23,6 +28,8 @@ def check_paths(repo, env, ff):
         ('ff save original.ffp\nff open original.ffp\n', False),
         ('ff save ../outside.ffp\n', True),
         (f'ff save {outside}\n', True),
+        (f'ff -p {outside} track add Screenshot\n', True),
+        (f'ff open {outside} --discard\nff track add Screenshot\nff save\n', True),
     ):
         (repo / 'tools/shot/writes.scene').write_text('ff track add Screenshot\n' + steps)
         result = subprocess.run(['bash', 'tools/shot.sh', 'writes'], cwd=repo, env=env,
@@ -30,7 +37,8 @@ def check_paths(repo, env, ff):
         assert (original.read_bytes(), outside.read_bytes()) == before, steps
         assert result.returncode == int(rejected), result.stderr
         if rejected:
-            assert result.stderr.count(f'tools/shot/writes.scene:2: {steps.strip()}') == 2, result.stderr
+            last = steps.splitlines()[-1]
+            assert result.stderr.count(f'tools/shot/writes.scene:{1 + len(steps.splitlines())}: {last}') == 2, result.stderr
 
 
 def running(pid):
@@ -73,6 +81,50 @@ wait
         shot.wait(timeout=5)
 
 
+def check_settle(repo, env):
+    sleep = repo / 'bin/sleep'
+    sleep.write_text(f'''#!/usr/bin/env bash
+if [[ $1 == 0.4 ]]; then
+    echo "$BASHPID" > settling
+    set -- 60
+fi
+exec {shlex.quote(shutil.which('sleep'))} "$@"
+''')
+    sleep.chmod(0o700)
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.chdir(repo)
+        os.execvpe('bash', ['bash', 'tools/shot.sh', 'base'], env)
+    child = None
+    status = None
+    try:
+        for _ in range(200):
+            try:
+                child = int((repo / 'settling').read_text())
+                break
+            except (FileNotFoundError, ValueError):
+                time.sleep(0.05)
+        assert child and running(child), 'shot did not reach the settle delay'
+        children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
+        os.write(terminal, b'\x03')
+        for _ in range(100):
+            reaped, result = os.waitpid(pid, os.WNOHANG)
+            if reaped:
+                status = os.waitstatus_to_exitcode(result)
+                break
+            time.sleep(0.05)
+        assert status == 130, f'Ctrl+C during settle exited {status}, expected 130'
+        assert not any(running(member) for member in children)
+        assert not list(repo.glob('target/shots/*.png'))
+        assert not list(repo.parent.glob('ff-shot.*'))
+    finally:
+        os.close(terminal)
+        if status is None:
+            if running(pid):
+                os.kill(pid, signal.SIGTERM)
+            os.waitpid(pid, 0)
+
+
 def main():
     mode, binary = sys.argv[1:]
     ff = Path(binary).resolve(strict=True)
@@ -84,7 +136,11 @@ def main():
         bin_dir = repo / 'bin'
         bin_dir.mkdir()
         cargo = bin_dir / 'cargo'
-        cargo.write_text(f'#!/usr/bin/env bash\nmkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff\n')
+        sandbox = ff.with_name('ff-shot-sandbox')
+        cargo.write_text(f'''#!/usr/bin/env bash
+mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
+    ln -sf {shlex.quote(str(sandbox))} target/debug/ff-shot-sandbox
+''')
         cargo.chmod(0o700)
         runtime = repo / 'runtime'
         runtime.mkdir(mode=0o700)
@@ -94,6 +150,8 @@ def main():
             check_paths(repo, env, ff)
         elif mode == 'interrupt':
             check_interrupt(repo, env, cargo)
+        elif mode == 'settle':
+            check_settle(repo, env)
         else:
             raise ValueError(mode)
         print(f'{mode}: passed')
