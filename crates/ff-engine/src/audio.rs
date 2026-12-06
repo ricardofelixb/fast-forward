@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::live::{EngineInput, LiveEngine};
 
+#[cfg(test)]
+mod tests;
+
 /// Configuration for a live session's output.
 #[derive(Clone, Copy, Debug)]
 pub struct AudioOptions {
