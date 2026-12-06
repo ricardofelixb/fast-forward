@@ -337,7 +337,6 @@ fn malformed_lanes_name_the_track_and_target() {
     duplicate["tracks"][0]["automation"][1]["target"] = json!("volume");
     let mut invalid = vec![duplicate.to_string()];
     for (path, replacement) in [
-        ("/enabled", json!(false)),
         ("/points", json!([])),
         ("/points/0/beat", json!(-1.0)),
         ("/points/0/beat", json!(-0.0001)),

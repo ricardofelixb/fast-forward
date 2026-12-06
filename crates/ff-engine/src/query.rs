@@ -94,8 +94,9 @@ fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) ->
             .iter()
             .map(|lane| {
                 let volume = lane.target() == "volume";
+                let status = if lane.enabled() { "active" } else { "off" };
                 let mut data = json!({
-                    "target": lane.target(), "enabled": lane.enabled(), "status": "active",
+                    "target": lane.target(), "enabled": lane.enabled(), "status": status,
                     "unit": volume.then_some("dB"), "min": volume.then_some(VOLUME.start()),
                     "max": volume.then_some(VOLUME.end()), "scale": "linear",
                     "base": volume.then(|| track.volume_db()), "points": lane.points(),

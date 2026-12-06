@@ -35,6 +35,8 @@ audio list   List audio files used by the project
 automation set <track> <target> <beat> <value>   Set a breakpoint at a song beat
 automation remove <track> <target> <beat>   Remove a breakpoint
 automation clear <track> <target> [--from B] [--to B]   Clear a lane or a range of breakpoints
+automation move <track> <target> <beat> [--to B] [--value V]   Change a breakpoint's beat, value or both
+automation enable <track> <target> [on|off]   Set or toggle a lane without losing its breakpoints
 automation list [track] [--at B]   List track automation lanes
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables

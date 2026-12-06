@@ -193,7 +193,7 @@ fn each_registry_example_runs_against_a_fixture() {
                 edit(dir, &["block", "add", "pad", "sampler"]);
                 copy_tone(&dir.join("choir.wav"));
             }
-            "automation remove" | "automation clear" => {
+            "automation remove" | "automation clear" | "automation move" | "automation enable" => {
                 for beat in ["16", "32"] {
                     edit(dir, &["automation", "set", "t1", "volume", beat, "-12"]);
                 }
