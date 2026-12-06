@@ -62,6 +62,18 @@ fn import_copies_and_reuses_files_without_overwriting_collisions() {
     );
 }
 
+#[test]
+fn import_reports_an_audio_copy_error_when_a_file_blocks_the_audio_folder() {
+    let project = tempdir().unwrap();
+    let blocked = project.path().join("audio");
+    fs::write(&blocked, b"keep this file").unwrap();
+    let mut command = import(&fixture("tone-mono.wav"), None);
+    let error = prepare(&mut command, Some(project.path()), 120.0).unwrap_err();
+    assert_eq!(error.code(), "audio_copy_failed");
+    assert!(error.message().starts_with("cannot store tone-mono.wav: "));
+    assert_eq!(fs::read(blocked).unwrap(), b"keep this file");
+}
+
 #[cfg(unix)]
 #[test]
 fn import_refuses_to_copy_into_an_audio_directory_linked_outside_the_project() {
@@ -70,7 +82,7 @@ fn import_refuses_to_copy_into_an_audio_directory_linked_outside_the_project() {
     std::os::unix::fs::symlink(outside.path(), project.path().join("audio")).unwrap();
     let mut command = import(&fixture("tone-mono.wav"), None);
     let error = prepare(&mut command, Some(project.path()), 120.0).unwrap_err();
-    assert_eq!(error.code(), "patch_file");
+    assert_eq!(error.code(), "audio_copy_failed");
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
 
