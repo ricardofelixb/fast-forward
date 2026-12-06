@@ -39,6 +39,7 @@ Commands:
   click       click commands
   clip        clip commands
   input       input commands
+  kit         kit commands
   launcher    launcher commands
   loop        loop commands
   master      master commands

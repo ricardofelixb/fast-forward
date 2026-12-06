@@ -19,6 +19,49 @@ fn fixture() -> Document {
 }
 
 #[test]
+fn kits_validate_edits_and_protect_unused_pad_targets() {
+    let mut doc = fixture();
+    let edit = |name, args: &[&str]| Command::parse_text(name, args).unwrap();
+    doc.execute(edit("patch new", &["kick"])).unwrap();
+    doc.execute(edit("kit new", &["beats"])).unwrap();
+    for note in ["43", "42", "41", "40", "39", "38", "37", "36"] {
+        doc.execute(edit("kit pad set", &["beats", note, "kick"]))
+            .unwrap();
+    }
+    let before = doc.project().clone();
+    let pads = before.kits()[0].pads();
+    assert_eq!(
+        pads.iter().map(|pad| pad.note.midi()).collect::<Vec<_>>(),
+        (36..=43).collect::<Vec<_>>()
+    );
+    assert_eq!((&*pads[0].label, pads[0].pitch.midi()), ("kick", 60));
+    for (name, args, expected) in [
+        ("patch remove", &["kick"][..], "kit \"beats\" pad 36"),
+        ("kit pad set", &["beats", "44", "kick"], "at most 8 pads"),
+        (
+            "kit pad set",
+            &["beats", "36", "kick", "--label", ""],
+            "label must have 1 to 32 characters",
+        ),
+        ("kit pad set", &["beats", "36", "beats"], "not a patch"),
+        ("kit pad remove", &["beats", "44"], "44"),
+        ("kit new", &["copy", "--from", "init"], "not a kit"),
+        ("kit new", &["init"], "already exists"),
+    ] {
+        let error = doc.execute(edit(name, args)).unwrap_err();
+        assert!(error.message().contains(expected), "{error}");
+        assert_eq!(doc.project(), &before);
+    }
+    doc.execute(edit("patch rename", &["kick", "hit"])).unwrap();
+    assert!(
+        doc.project().kits()[0]
+            .pads()
+            .iter()
+            .all(|pad| pad.patch == "hit")
+    );
+}
+
+#[test]
 fn track_edits_and_loop_settings() {
     let mut doc = fixture();
     for (name, args) in [

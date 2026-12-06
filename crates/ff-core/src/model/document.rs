@@ -200,10 +200,14 @@ impl Document {
     /// # Errors
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        let command = cmd.spec().name;
         let before = self.project.clone();
-        let outcome = self.project.apply(cmd, LaneResponse::Include)?;
-        self.record_edit(before);
-        Ok(outcome)
+        if let Some(outcome) = self.project.apply(cmd, LaneResponse::Include)? {
+            self.record_edit(before);
+            Ok(outcome)
+        } else {
+            Ok(Outcome::Changed { command })
+        }
     }
 
     /// Applies all commands as one undo step. An empty batch is a no-op.
@@ -241,14 +245,16 @@ impl Document {
     ) -> Result<Outcome, CommandError> {
         let mut staged = self.project.clone();
         let mut applied = 0;
+        let mut changed = false;
         for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
-            prepare(&staged, &mut cmd)
+            let outcome = prepare(&staged, &mut cmd)
                 .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
+            changed |= outcome.is_some();
             applied += 1;
         }
-        if applied > 0 {
+        if changed {
             let before = mem::replace(&mut self.project, staged);
             self.record_edit(before);
         }
@@ -300,7 +306,7 @@ impl Project {
         &mut self,
         cmd: Command,
         lane_response: LaneResponse,
-    ) -> Result<Outcome, CommandError> {
+    ) -> Result<Option<Outcome>, CommandError> {
         cmd.validate()?;
         let command = cmd.spec().name;
         let changed = Outcome::Changed { command };
@@ -549,7 +555,17 @@ impl Project {
             }
             Command::TrackPatch { track, patch } => {
                 let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
-                self.resolve_sound(&patch)?;
+                let entry = self.resolve_sound(&patch)?;
+                let current = self.tracks[index].patch();
+                // An explicit factory reference is a storage choice even if the sound is unchanged.
+                if current == patch
+                    || (patch == entry.id.name
+                        && self
+                            .find_sound(current)
+                            .is_some_and(|old| old.id == entry.id))
+                {
+                    return Ok(None);
+                }
                 Arc::make_mut(&mut self.tracks[index]).patch = patch;
                 changed
             }
@@ -567,6 +583,32 @@ impl Project {
             }
             Command::PatchRename { name, new } => {
                 self.rename_patch(&name, new)?;
+                changed
+            }
+            Command::KitNew { name, from } => {
+                self.add_kit(name, from.as_deref())?;
+                changed
+            }
+            Command::KitRename { kit, name } => {
+                self.rename_kit(&kit, name)?;
+                changed
+            }
+            Command::KitRemove { kit } => {
+                self.remove_kit(&kit)?;
+                changed
+            }
+            Command::KitPadSet {
+                kit,
+                note,
+                patch,
+                pitch,
+                label,
+            } => {
+                self.set_pad(&kit, note, patch, pitch, label)?;
+                changed
+            }
+            Command::KitPadRemove { kit, note } => {
+                self.remove_pad(&kit, note)?;
                 changed
             }
             Command::BlockAdd { patch, kind, id } => {
@@ -614,6 +656,8 @@ impl Project {
             | Command::AudioList
             | Command::PatchList
             | Command::PatchShow { .. }
+            | Command::KitList
+            | Command::KitShow { .. }
             | Command::PatchExport { .. }
             | Command::PatchAudition { .. }
             | Command::NoteList { .. }
@@ -657,7 +701,7 @@ impl Project {
                 ));
             }
         };
-        Ok(outcome)
+        Ok(Some(outcome))
     }
 
     fn import_audio(

@@ -116,6 +116,8 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
+        "kit list" => patches::kits(data["kits"].take(), true),
+        "kit show" => patches::kits(data, false),
         "patch export" => {
             let file = data["file"]
                 .as_str()

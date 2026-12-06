@@ -1,0 +1,23 @@
+story_id: e12s04
+title: "Attach the selected input and control it from the CLI"
+spec: e12s04-routed-cli.md
+status: failing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_route)' && cargo nextest run --locked -p ff-cli -E 'test(hum_cli)' && cargo nextest run --locked -p ff-cli -E 'binary(commands)'"
+tasks:
+  - id: 1
+    description: "Consume the landed e11 reader; exercise opt-in, loss and both callbacks with fake devices."
+    verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_route)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [routed-cli]
+  - id: 2
+    description: "Publish live commands, diagnostics and optional hardware guide. Verify CLI snapshots and no implicit capture."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(hum_cli)' && cargo nextest run --locked -p ff-cli -E 'binary(commands)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [routed-cli]
