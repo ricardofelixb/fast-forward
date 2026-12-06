@@ -1,10 +1,51 @@
-//! Inspect source audio without loading a project or opening devices.
+//! Inspect and import source audio without opening devices.
 
-use std::{fs, process::Command};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+use ff_core::{Project, TrackKind};
 
 use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
 use tempfile::tempdir;
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ff-engine/tests/fixtures");
+
+fn ff(dir: &Path, args: &[&str]) -> Command {
+    let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
+    ff.current_dir(dir).env("XDG_RUNTIME_DIR", ".").args(args);
+    ff
+}
+
+fn ok(mut command: Command) -> Vec<u8> {
+    let output = command.output().expect("ff starts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn batch(dir: &Path, input: &str) -> Output {
+    let mut child = ff(dir, &["-p", "song.ffp", "batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ff starts");
+    child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(input.as_bytes())
+        .expect("write batch");
+    child.wait_with_output().expect("ff exits")
+}
 
 #[test]
 fn info_reads_relative_paths_without_a_project() {
@@ -12,19 +53,15 @@ fn info_reads_relative_paths_without_a_project() {
     let recordings = dir.path().join("recordings");
     fs::create_dir(&recordings).unwrap();
     fs::copy(
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../ff-engine/tests/fixtures/tone-stereo.flac"
-        ),
+        Path::new(FIXTURES).join("tone-stereo.flac"),
         recordings.join("tone-stereo.flac"),
     )
     .unwrap();
     let command = || {
-        let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
-        ff.current_dir(dir.path())
-            .env("XDG_RUNTIME_DIR", ".")
-            .args(["audio", "info", "recordings/tone-stereo.flac"]);
-        ff
+        ff(
+            dir.path(),
+            &["audio", "info", "recordings/tone-stereo.flac"],
+        )
     };
     let output = command().arg("--json").output().unwrap();
     assert!(
@@ -44,13 +81,189 @@ fn info_reads_relative_paths_without_a_project() {
 }
 
 #[test]
+fn imports_from_another_working_directory_and_adds_to_existing_audio_tracks() {
+    let tmp = tempdir().unwrap();
+    let client = tmp.path().join("client");
+    let project = tmp.path().join("project");
+    fs::create_dir(&client).unwrap();
+    fs::create_dir(&project).unwrap();
+    let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
+    fs::copy(&fixture, client.join("tone-stereo.flac")).unwrap();
+    ok(ff(&project, &["project", "new", "song.ffp"]));
+    let args = [
+        "-p",
+        "../project/song.ffp",
+        "audio",
+        "import",
+        "tone-stereo.flac",
+    ];
+    assert_cmd_snapshot!("audio_import_json", ff(&client, &args).arg("--json"));
+    assert_cmd_snapshot!(
+        "audio_import_text",
+        ff(&client, &args).args(["--track", "t1", "--start", "4", "--length", "2"])
+    );
+    fs::remove_file(client.join("tone-stereo.flac")).unwrap();
+    assert_eq!(
+        fs::read(project.join("audio/tone-stereo.flac")).unwrap(),
+        fs::read(fixture).unwrap()
+    );
+    let song = Project::load(&project.join("song.ffp")).unwrap();
+    assert_eq!(song.tracks().len(), 1);
+    let track = song.track("t1").unwrap();
+    assert_eq!(
+        (track.name(), track.kind()),
+        ("tone-stereo", TrackKind::Audio)
+    );
+    let clips = track.clips();
+    assert_eq!(clips.len(), 2);
+    assert_eq!(clips[0].id(), "c1");
+    assert_eq!(clips[0].length().beats().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(clips[1].id(), "c2");
+    assert_eq!(clips[1].start().beats().to_bits(), 4.0_f64.to_bits());
+    assert_eq!(clips[1].length().beats().to_bits(), 2.0_f64.to_bits());
+}
+
+#[test]
+fn names_tracks_after_the_source_even_when_the_copy_needs_a_suffix() {
+    let dir = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let file = source.path().join("loop.wav");
+    let args = ["-p", "song.ffp", "audio", "import", file.to_str().unwrap()];
+    ok(ff(dir.path(), &["project", "new", "song.ffp"]));
+    fs::copy(Path::new(FIXTURES).join("tone-mono.wav"), &file).unwrap();
+    ok(ff(dir.path(), &args));
+    fs::copy(Path::new(FIXTURES).join("tone-stereo.flac"), &file).unwrap();
+    ok(ff(dir.path(), &args));
+
+    let song = Project::load(&dir.path().join("song.ffp")).unwrap();
+    let track = song.track("t2").unwrap();
+    assert_eq!(track.clips()[0].audio().unwrap().file(), "audio/loop-2.wav");
+    assert_eq!(track.name(), "loop");
+}
+
+#[test]
+fn refuses_to_import_onto_a_note_track_without_copying_or_saving() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    ok(ff(path, &["-p", "song.ffp", "track", "add", "lead"]));
+    let song = path.join("song.ffp");
+    let before = fs::read(&song).unwrap();
+    let fixture = Path::new(FIXTURES).join("tone-mono.wav");
+    let output = ff(
+        path,
+        &[
+            "-p",
+            "song.ffp",
+            "audio",
+            "import",
+            fixture.to_str().unwrap(),
+            "--track",
+            "t1",
+            "--json",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "note_track");
+    assert_eq!(fs::read(song).unwrap(), before);
+    assert!(!path.join("audio").exists());
+}
+
+#[test]
+fn batch_checks_the_target_added_on_an_earlier_line_before_copying() {
+    let root = tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::copy(
+        Path::new(FIXTURES).join("tone-mono.wav"),
+        root.path().join("loop.wav"),
+    )
+    .unwrap();
+    ok(ff(&project, &["project", "new", "song.ffp"]));
+    let output = batch(
+        &project,
+        r#"{"cmd":"track add","args":{"name":"lead"}}
+{"cmd":"audio import","args":{"track":"t1","file":"../loop.wav"}}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "note_track");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("line 2 (audio import):")
+    );
+    assert!(!project.join("audio").exists());
+    assert_eq!(
+        Project::load(&project.join("song.ffp")).unwrap().tracks(),
+        []
+    );
+}
+
+#[test]
+fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
+    let root = tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::copy(
+        Path::new(FIXTURES).join("tone-mono.wav"),
+        root.path().join("loop.wav"),
+    )
+    .unwrap();
+    ok(ff(&project, &["project", "new", "song.ffp"]));
+    let song = project.join("song.ffp");
+    let before = fs::read(&song).unwrap();
+    let failed = batch(
+        &project,
+        r#"{"cmd":"audio import","args":{"file":"../loop.wav"}}
+{"cmd":"audio import","args":{"file":"missing.wav"}}
+"#,
+    );
+    assert_eq!(failed.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "patch_file");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("line 2 (audio import):")
+    );
+    assert_eq!(fs::read(&song).unwrap(), before);
+
+    let applied = batch(
+        &project,
+        r#"{"cmd":"track add","args":{"name":"drums","audio":true}}
+{"cmd":"audio import","args":{"track":"t1","file":"../loop.wav"}}
+{"cmd":"tempo set","args":{"bpm":90}}
+{"cmd":"audio import","args":{"track":"t1","file":"../loop.wav","start":4}}
+"#,
+    );
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&applied.stdout).unwrap(),
+        json!({"applied":4})
+    );
+    let saved = Project::load(&song).unwrap();
+    let clips = saved.track("t1").unwrap().clips();
+    assert_eq!(clips.len(), 2);
+    assert_eq!(clips[0].length().beats().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(clips[1].length().beats().to_bits(), 0.75_f64.to_bits());
+}
+
+#[test]
 fn unsupported_files_return_a_structured_error() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("kick.aiff"), b"not supported").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ff"))
-        .current_dir(dir.path())
-        .env("XDG_RUNTIME_DIR", ".")
-        .args(["audio", "info", "kick.aiff", "--json"])
+    let output = ff(dir.path(), &["audio", "info", "kick.aiff", "--json"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));

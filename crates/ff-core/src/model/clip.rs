@@ -1,3 +1,5 @@
+use std::path::{Component, Path};
+
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Note, Project, Track};
@@ -29,6 +31,23 @@ pub struct AudioClip {
 }
 
 impl AudioClip {
+    pub(super) fn imported(file: String, seconds: f64) -> Result<Self, CommandError> {
+        if !valid_audio_path(&file) || file.contains('\\') || !seconds.is_finite() || seconds <= 0.0
+        {
+            return Err(CommandError::new(
+                "invalid_command",
+                "audio import requires a project-relative path and positive duration.",
+                "Run ff audio import with the path of an audio file.",
+            ));
+        }
+        Ok(Self {
+            file,
+            seconds,
+            offset: 0.0,
+            gain_db: 0.0,
+        })
+    }
+
     /// Returns the path relative to the project folder.
     pub fn file(&self) -> &str {
         &self.file
@@ -50,6 +69,17 @@ impl AudioClip {
     }
 }
 
+pub(super) fn valid_audio_path(file: &str) -> bool {
+    !file.is_empty()
+        && file.len() <= 255
+        && !Path::new(file).components().any(|component| {
+            matches!(
+                component,
+                Component::Prefix(_) | Component::RootDir | Component::ParentDir
+            )
+        })
+}
+
 fn deserialize_audio<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<AudioClip>, D::Error> {
@@ -68,6 +98,22 @@ fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, 
 }
 
 impl Clip {
+    pub(super) const fn empty(
+        id: String,
+        start: Ticks,
+        length: Ticks,
+        audio: Option<AudioClip>,
+    ) -> Self {
+        Self {
+            id,
+            start,
+            length,
+            loops: 1,
+            audio,
+            notes: Vec::new(),
+        }
+    }
+
     /// Returns the project-wide clip ID.
     pub fn id(&self) -> &str {
         &self.id

@@ -11,7 +11,7 @@ tasks:
       project_unsaved, seconds and default length; cases in crates/ff-engine/tests/media.rs.
     verify: cargo nextest run -p ff-engine --locked -E 'binary(media)'
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       audio import registry entry and apply arm (new audio track when --track is absent, one undo step,
@@ -19,14 +19,14 @@ tasks:
       and batches; absolute_file; reply text.
     verify: cargo nextest run -p ff-core --locked -E 'binary(audio_clips)' && cargo nextest run -p ff-engine --locked -E 'binary(session)'
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Tests in crates/ff-cli/tests/audio.rs for -p, batch and live session cases; command and help snapshots
       reviewed and committed.
     verify: 'cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(live_session) | binary(commands) | binary(cli)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README and AGENTS.md on importing; run the spec's verification script. The whole gate passes.

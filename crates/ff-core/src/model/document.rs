@@ -10,7 +10,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{Clip, Note, Project, Track, TrackKind, clip::bar_end};
+use super::{AudioClip, Clip, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::patches::default_patch;
@@ -34,6 +34,17 @@ pub enum Outcome {
     Clip {
         /// The new clip's ID.
         clip: String,
+    },
+    /// An audio file was imported as a clip.
+    AudioImport {
+        /// The audio track's ID.
+        track: String,
+        /// The new clip's ID.
+        clip: String,
+        /// The project-relative media path.
+        file: String,
+        /// The source duration.
+        seconds: f64,
     },
     /// A note was created.
     Note {
@@ -188,12 +199,25 @@ impl Document {
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
     ) -> Result<Outcome, CommandError> {
+        self.execute_numbered_batch_with(cmds, |_, _| Ok(()))
+    }
+
+    /// Prepares each batch command against the staged project before applying it.
+    ///
+    /// # Errors
+    /// Reports the failed line and leaves the project and history untouched. Side effects
+    /// of `prepare` outside the document are not rolled back.
+    pub fn execute_numbered_batch_with(
+        &mut self,
+        cmds: impl IntoIterator<Item = (usize, Command)>,
+        mut prepare: impl FnMut(&Project, &mut Command) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
         let mut staged = self.project.clone();
         let mut applied = 0;
-        for (line, cmd) in cmds {
+        for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
-            staged
-                .apply(cmd)
+            prepare(&staged, &mut cmd)
+                .and_then(|()| staged.apply(cmd))
                 .map_err(|error| error.at_line(line, name))?;
             applied += 1;
         }
@@ -260,25 +284,43 @@ impl Project {
                     TrackKind::Notes
                 };
                 let track = next_id(&mut self.next_id.track, 't')?;
-                self.tracks.push(Arc::new(Track {
-                    id: track.clone(),
-                    name: name.unwrap_or_else(|| track.clone()),
-                    kind,
-                    volume_db: 0.0,
-                    muted: false,
-                    pan: 0.0,
-                    soloed: false,
-                    sends: Vec::new(),
-                    patch,
-                    clips: Vec::new(),
-                }));
+                self.tracks
+                    .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
                 Outcome::Track { track }
             }
             Command::ClipAdd {
                 track,
                 start,
                 length,
-            } => self.add_clip(&track, start, length)?,
+            } => {
+                let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
+                let clip = self.insert_clip(index, start, length, None)?;
+                Outcome::Clip { clip }
+            }
+            Command::AudioImport {
+                file,
+                track,
+                start,
+                length,
+                seconds,
+                source_stem,
+            } => {
+                let (Some(seconds), Some(length)) = (seconds, length) else {
+                    return Err(CommandError::new(
+                        "invalid_command",
+                        "audio import was not prepared.",
+                        "Run ff audio import with the path of an audio file.",
+                    ));
+                };
+                let audio = AudioClip::imported(file, seconds)?;
+                self.import_audio(
+                    track,
+                    source_stem,
+                    start.unwrap_or(Ticks::ZERO),
+                    length,
+                    audio,
+                )?
+            }
             Command::ClipRemove { clip } => {
                 self.remove_clips(&clip)?;
                 changed
@@ -514,25 +556,61 @@ impl Project {
         Ok(outcome)
     }
 
-    fn add_clip(&mut self, id: &str, start: Ticks, length: Ticks) -> Result<Outcome, CommandError> {
-        let index = self.track_index_of_kind(id, TrackKind::Notes)?;
+    fn import_audio(
+        &mut self,
+        track: Option<String>,
+        source_stem: Option<String>,
+        start: Ticks,
+        length: Ticks,
+        audio: AudioClip,
+    ) -> Result<Outcome, CommandError> {
+        let file = audio.file().to_owned();
+        let seconds = audio.seconds();
+        let (track, clip) = if let Some(track) = track {
+            let index = self.track_index_of_kind(&track, TrackKind::Audio)?;
+            let clip = self.insert_clip(index, start, length, Some(audio))?;
+            (track, clip)
+        } else {
+            let mut ids = self.next_id.clone();
+            let track = next_id(&mut ids.track, 't')?;
+            let clip = next_id(&mut ids.clip, 'c')?;
+            let mut added = empty_track(
+                track.clone(),
+                source_stem,
+                TrackKind::Audio,
+                default_patch(),
+            );
+            added
+                .clips
+                .push(Clip::empty(clip.clone(), start, length, Some(audio)));
+            self.tracks.push(Arc::new(added));
+            self.next_id = ids;
+            (track, clip)
+        };
+        Ok(Outcome::AudioImport {
+            track,
+            clip,
+            file,
+            seconds,
+        })
+    }
+
+    fn insert_clip(
+        &mut self,
+        index: usize,
+        start: Ticks,
+        length: Ticks,
+        audio: Option<AudioClip>,
+    ) -> Result<String, CommandError> {
         let track = &mut self.tracks[index];
         let mut next_clip = self.next_id.clip;
         let clip = next_id(&mut next_clip, 'c')?;
         let slot = track.clip_slot(format_args!("clip {clip}"), start, start.plus(length), None)?;
-        Arc::make_mut(track).clips.insert(
-            slot,
-            Clip {
-                id: clip.clone(),
-                start,
-                length,
-                loops: 1,
-                audio: None,
-                notes: Vec::new(),
-            },
-        );
+        Arc::make_mut(track)
+            .clips
+            .insert(slot, Clip::empty(clip.clone(), start, length, audio));
         self.next_id.clip = next_clip;
-        Ok(Outcome::Clip { clip })
+        Ok(clip)
     }
 
     fn move_clip(
@@ -850,6 +928,14 @@ impl Project {
         Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Notes)?])
     }
 
+    /// Finds an audio track by its stable identifier.
+    ///
+    /// # Errors
+    /// Returns an error if the track does not exist or holds notes.
+    pub fn audio_track(&self, id: &str) -> Result<&Track, CommandError> {
+        Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Audio)?])
+    }
+
     fn track_index_of_kind(&self, id: &str, kind: TrackKind) -> Result<usize, CommandError> {
         let index = self.track_index(id)?;
         match (self.tracks[index].kind, kind) {
@@ -889,6 +975,21 @@ impl Project {
                     "Pass an existing track ID, or add a track first.",
                 )
             })
+    }
+}
+
+fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String) -> Track {
+    Track {
+        name: name.unwrap_or_else(|| id.clone()),
+        id,
+        kind,
+        volume_db: 0.0,
+        muted: false,
+        pan: 0.0,
+        soloed: false,
+        sends: Vec::new(),
+        patch,
+        clips: Vec::new(),
     }
 }
 

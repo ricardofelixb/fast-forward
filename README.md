@@ -258,6 +258,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
 | `audio info drums/kick.wav --json` | Inspect the format, channels, sample rate, and duration of a WAV, FLAC, MP3, or Ogg Vorbis file. No project needed. |
+| `audio import drums/loop.wav --start 8` | Import a file as a clip on a new audio track. Use `--track t2` for an existing audio track or `--length 4` to override the clip length in beats. |
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed. Post-fader sends route several tracks to a shared effect
@@ -270,8 +271,10 @@ lookahead delay; renders remove it. The live metronome is added after the limite
 must include `"master": {"volume_db": 0.0, "limiter": true}` or equivalent settings.
 
 A track holds either note clips or audio clips. Its kind is fixed when you add it. Note commands,
-`clip add`, `track patch`, and `track arm` refuse audio tracks. You can arrange audio clips already
-in a project, but audio import and playback are not yet available.
+`clip add`, `track patch`, and `track arm` refuse audio tracks. Save a new session before importing.
+Fast Forward copies imported files to `audio/` beside the project unless they're already inside the
+project folder, and stores their relative paths. Undo removes the clip but keeps the copied file.
+You can arrange imported clips, but audio clip playback is not yet available.
 
 A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
 unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song

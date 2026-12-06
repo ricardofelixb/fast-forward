@@ -29,6 +29,11 @@ fn clip_help() {
 }
 
 #[test]
+fn audio_import_help() {
+    assert_cmd_snapshot!(ff().args(["audio", "import", "--help"]));
+}
+
+#[test]
 fn track_add_help() {
     assert_cmd_snapshot!(ff().args(["track", "add", "--help"]));
 }

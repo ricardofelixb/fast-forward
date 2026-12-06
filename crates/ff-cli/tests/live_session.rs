@@ -60,8 +60,14 @@ struct Live(Child);
 
 impl Live {
     fn start(root: &Path) -> Self {
+        Self::start_with_project(root, None)
+    }
+
+    fn start_with_project(root: &Path, project: Option<&str>) -> Self {
+        let mut command = ff(root, "server", &["serve", "--no-audio", "--no-midi"]);
+        command.args(project);
         let mut live = Self(
-            ff(root, "server", &["serve", "--no-audio", "--no-midi"])
+            command
                 .stdout(Stdio::piped())
                 .spawn()
                 .expect("serve starts"),
@@ -186,6 +192,57 @@ fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
     }
     drop(input);
     batch.wait_with_output()
+}
+
+#[test]
+fn live_import_resolves_client_paths_and_undo_keeps_the_media() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let client_path = root.join("client/loop.wav");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ff-engine/tests/fixtures/tone-mono.wav"
+        ),
+        &client_path,
+    )
+    .unwrap();
+    ok(ff(root, "server", &["project", "new", "song.ffp"])
+        .output()
+        .unwrap());
+    let _live = Live::start_with_project(root, Some("song.ffp"));
+    let imported = json_ok(run(root, &["audio", "import", "loop.wav", "--json"]));
+    assert_eq!(
+        imported,
+        serde_json::json!({"file":"audio/loop.wav", "track":"t1", "clip":"c1", "seconds":0.5})
+    );
+    fs::remove_file(client_path).unwrap();
+    assert_eq!(
+        json_ok(run(root, &["clip", "list", "--json"]))["clips"][0]["file"],
+        "audio/loop.wav"
+    );
+    ok(run(root, &["undo"]));
+    assert_eq!(
+        json_ok(run(root, &["track", "list", "--json"]))["tracks"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        json_ok(run(root, &["clip", "list", "--json"]))["clips"],
+        serde_json::json!([])
+    );
+    assert!(root.join("server/audio/loop.wav").is_file());
+}
+
+#[test]
+fn live_import_requires_a_saved_project() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let _live = Live::start(root);
+    let failed = run(root, &["audio", "import", "missing.wav", "--json"]);
+    assert_eq!(failed.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "project_unsaved");
+    assert!(!root.join("server/audio").exists());
 }
 
 #[test]

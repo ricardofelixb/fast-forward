@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ff_core::CommandError;
-use ff_engine::media::{decode, probe, resample};
+use ff_core::{Command, CommandError, Ticks};
+use ff_engine::media::{decode, prepare, probe, resample};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use tempfile::tempdir;
 
@@ -21,6 +21,122 @@ fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(name)
+}
+
+fn import(path: &Path, length: Option<Ticks>) -> Command {
+    Command::AudioImport {
+        file: path.display().to_string(),
+        track: None,
+        start: None,
+        length,
+        seconds: None,
+        source_stem: None,
+    }
+}
+
+#[test]
+fn import_copies_and_reuses_files_without_overwriting_collisions() {
+    let project = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let name = "tone-stereo.flac";
+    let path = source.path().join(name);
+    for (fixture_name, stored) in [
+        (name, "audio/tone-stereo.flac"),
+        (name, "audio/tone-stereo.flac"),
+        ("tone-mono.wav", "audio/tone-stereo-2.flac"),
+        ("tone-stereo.ogg", "audio/tone-stereo-3.flac"),
+        ("tone-mono.wav", "audio/tone-stereo-2.flac"),
+    ] {
+        fs::copy(fixture(fixture_name), &path).unwrap();
+        let mut command = import(&path, None);
+        prepare(&mut command, Some(project.path()), 120.0).unwrap();
+        assert!(matches!(command, Command::AudioImport { file, .. } if file == stored));
+        assert_eq!(
+            fs::read(project.path().join(stored)).unwrap(),
+            fs::read(&path).unwrap()
+        );
+    }
+    assert_eq!(
+        fs::read_dir(project.path().join("audio")).unwrap().count(),
+        3
+    );
+}
+
+#[test]
+fn import_reports_an_audio_copy_error_when_a_file_blocks_the_audio_folder() {
+    let project = tempdir().unwrap();
+    let blocked = project.path().join("audio");
+    fs::write(&blocked, b"keep this file").unwrap();
+    let mut command = import(&fixture("tone-mono.wav"), None);
+    let error = prepare(&mut command, Some(project.path()), 120.0).unwrap_err();
+    assert_eq!(error.code(), "audio_copy_failed");
+    assert!(error.message().starts_with("cannot store tone-mono.wav: "));
+    assert_eq!(fs::read(blocked).unwrap(), b"keep this file");
+}
+
+#[cfg(unix)]
+#[test]
+fn import_refuses_to_copy_into_an_audio_directory_linked_outside_the_project() {
+    let project = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join("audio")).unwrap();
+    let mut command = import(&fixture("tone-mono.wav"), None);
+    let error = prepare(&mut command, Some(project.path()), 120.0).unwrap_err();
+    assert_eq!(error.code(), "audio_copy_failed");
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn import_references_local_files_and_rounds_default_length_up() {
+    let project = tempdir().unwrap();
+    fs::create_dir(project.path().join("loops")).unwrap();
+    let path = project.path().join("loops/a.wav");
+    fs::copy(fixture("tone-mono.wav"), &path).unwrap();
+    let explicit = Ticks::try_from(4.0).unwrap();
+    for (tempo, length, expected) in [
+        (120.0, None, 1.0),
+        (100.0, None, 800.0 / 960.0),
+        (100.01, None, 801.0 / 960.0),
+        (120.0, Some(explicit), 4.0),
+    ] {
+        let mut command = import(&path, length);
+        prepare(&mut command, Some(project.path()), tempo).unwrap();
+        assert_eq!(
+            command,
+            Command::AudioImport {
+                file: "loops/a.wav".into(),
+                track: None,
+                start: None,
+                length: Some(Ticks::try_from(expected).unwrap()),
+                seconds: Some(0.5),
+                source_stem: Some("a".into()),
+            }
+        );
+    }
+    assert!(!project.path().join("audio").exists());
+}
+
+#[test]
+fn import_checks_for_a_saved_project_and_decodable_samples_before_copying() {
+    let project = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let path = source.path().join("truncated.wav");
+    let mut wav = fs::read(fixture("tone-mono.wav")).unwrap();
+    wav.truncate(wav.len() - 2);
+    fs::write(&path, wav).unwrap();
+    assert!(probe(&path).is_ok());
+    let mut command = import(&path, None);
+    assert_eq!(
+        prepare(&mut command, None, 120.0).unwrap_err().code(),
+        "project_unsaved"
+    );
+    assert_eq!(
+        prepare(&mut command, Some(project.path()), 120.0)
+            .unwrap_err()
+            .code(),
+        "unreadable_audio"
+    );
+    assert!(!project.path().join("audio").exists());
 }
 
 #[test]

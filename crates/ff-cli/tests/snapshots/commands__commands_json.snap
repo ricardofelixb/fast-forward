@@ -489,6 +489,61 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff audio import ~/samples/loop.wav --track t2 --start 8",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio import",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the audio file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Audio track; defaults to a new track",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "0",
+          "help": "Start in beats",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Length in beats; defaults to the file duration",
+          "max": null,
+          "min": null,
+          "name": "length",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Import an audio file as a clip",
+      "undoable": true
+    },
+    {
       "example": "ff block add pad osc --id osc2",
       "group": "block",
       "kind": "edit",

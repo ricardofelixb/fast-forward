@@ -7,6 +7,7 @@ use super::{Frames, LayoutAndLength, MediaError, Reader, Source};
 pub(super) fn wav(
     source: &Source,
     reader: Reader,
+    verify_samples: bool,
     output: Option<&mut Frames>,
 ) -> Result<LayoutAndLength, MediaError> {
     let mut wav = WavReader::new(reader).map_err(|e| source.unreadable(e))?;
@@ -17,7 +18,7 @@ pub(super) fn wav(
         return Err(source.unreadable("unsupported WAV sample precision"));
     }
     source.length(frames, spec.sample_rate)?;
-    if let Some(output) = output {
+    if verify_samples {
         if spec.sample_format == SampleFormat::Float {
             read_wave_samples(source, output, spec.channels, frames, wav.samples::<f32>())?;
         } else {
@@ -33,7 +34,7 @@ pub(super) fn wav(
 
 fn read_wave_samples(
     source: &Source,
-    output: &mut Frames,
+    mut output: Option<&mut Frames>,
     channels: u16,
     frames: u64,
     mut samples: impl Iterator<Item = hound::Result<f32>>,
@@ -51,7 +52,9 @@ fn read_wave_samples(
     for _ in 0..frames {
         let left = next()?;
         let right = if channels == 1 { left } else { next()? };
-        output.push([left, right]);
+        if let Some(output) = output.as_deref_mut() {
+            output.push([left, right]);
+        }
     }
     Ok(())
 }
@@ -59,6 +62,7 @@ fn read_wave_samples(
 pub(super) fn flac(
     source: &Source,
     reader: Reader,
+    verify_samples: bool,
     mut output: Option<&mut Frames>,
 ) -> Result<LayoutAndLength, MediaError> {
     let mut flac = claxon::FlacReader::new(reader).map_err(|e| source.unreadable(e))?;
@@ -68,7 +72,7 @@ pub(super) fn flac(
     source.layout(channels, rate)?;
     if let Some(frames) = spec.samples {
         source.length(frames, rate)?;
-        if output.is_none() {
+        if !verify_samples {
             return Ok((channels, rate, frames));
         }
     }

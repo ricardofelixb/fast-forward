@@ -1,13 +1,11 @@
-use std::{
-    collections::BTreeSet,
-    fs, io,
-    path::{Component, Path},
-    sync::Arc,
-};
+use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Clip, Note, Project, TrackKind, clip::INVALID_CLIP};
+use super::{
+    Clip, Note, Project, TrackKind,
+    clip::{INVALID_CLIP, valid_audio_path},
+};
 use crate::{
     Ticks, factory_patches,
     registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
@@ -217,16 +215,7 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
     if !clip.notes.is_empty() {
         return Err(invalid("holds notes on an audio track"));
     }
-    let file = audio.file();
-    if file.is_empty()
-        || file.len() > 255
-        || Path::new(file).components().any(|component| {
-            matches!(
-                component,
-                Component::Prefix(_) | Component::RootDir | Component::ParentDir
-            )
-        })
-    {
+    if !valid_audio_path(audio.file()) {
         return Err(invalid("has an invalid project-relative audio path"));
     }
     if audio.seconds() <= 0.0 {
