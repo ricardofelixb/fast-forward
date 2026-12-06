@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 use anyhow::{Context, Result, bail};
 use ff_core::{
     CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, Command, CommandError, FileError, Kind,
-    Kit, ParamSpec, ParamType, Project, Ticks, Track, VOLUME, block_catalog, registry,
+    Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -405,7 +405,9 @@ pub fn create_project(file: &Path) -> Result<()> {
 fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
     let mut tracks = BTreeMap::<_, Vec<_>>::new();
     for track in project.tracks() {
-        if let Ok(entry) = project.resolve_sound(track.patch()) {
+        if track.kind() == TrackKind::Notes
+            && let Ok(entry) = project.resolve_sound(track.patch())
+        {
             tracks.entry(entry.id).or_default().push(track.id());
         }
     }
