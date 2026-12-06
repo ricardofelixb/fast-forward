@@ -312,6 +312,25 @@ fn near_unity_shelf_edits_preserve_a_downstream_bass_peak() {
 }
 
 #[test]
+fn treble_shelf_edit_preserves_a_downstream_bass_peak() {
+    let mut bands = FLAT_BANDS;
+    bands[0] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 16_000.0,
+        gain_db: 0.0,
+    };
+    bands[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 50.0,
+        gain_db: 24.0,
+    };
+    let before = EqSettings::new(48_000, bands).unwrap();
+    bands[0].gain_db = 3.0;
+    let after = EqSettings::new(48_000, bands).unwrap();
+    assert_sustained_bass_edit(before, after, 0.001);
+}
+
+#[test]
 fn modest_peak_gain_edit_preserves_the_sustained_note() {
     let mut bands = FLAT_BANDS;
     bands[1] = EqBand {
