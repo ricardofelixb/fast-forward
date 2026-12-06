@@ -195,8 +195,9 @@ fn body_drag_previews_then_moves_clip_and_notes_in_one_undo_step() {
         bar.left() + 3.0 * bar.width(),
         from.y
     ));
+    let fill = Palette::default().mix(track_colour("t1"), 0.28);
     assert!(ui.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == track_colour("t1") && rect.rect.contains(from))
+        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == fill && rect.rect.contains(from))
     }));
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
     assert_eq!(handle.status().undo_depth, base);
