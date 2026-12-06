@@ -4,7 +4,7 @@ use egui::{
     style::ScrollAnimation,
     vec2,
 };
-use ff_core::{Command, Patch, Project, Track, factory_patches};
+use ff_core::{Command, Project, Track};
 
 use crate::{
     Palette,
@@ -47,16 +47,17 @@ impl PatchPicker {
     }
 
     fn sync(&mut self, project: &Project) {
-        let row = patches(project)
-            .position(|(patch, _)| patch.name() == self.name)
+        let row = project
+            .catalog()
+            .position(|entry| entry.id.name == self.name)
             .unwrap_or_else(|| self.row.min(last_row(project)));
         self.select(project, row);
     }
 
     fn select(&mut self, project: &Project, row: usize) {
         self.row = row;
-        let (patch, _) = patches(project).nth(row).expect("the cursor is in bounds");
-        patch.name().clone_into(&mut self.name);
+        let entry = project.catalog().nth(row).expect("the cursor is in bounds");
+        entry.id.name.clone_into(&mut self.name);
     }
 
     fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
@@ -152,11 +153,12 @@ impl PatchPicker {
                         + ui.text_style_height(&TextStyle::Body)
                         + ui.spacing().item_spacing.y);
                 let max_height = (body_height - chrome).max(row_height);
-                let longest = patches(project)
-                    .map(|(patch, _)| patch.name().len())
+                let longest = project
+                    .catalog()
+                    .map(|entry| entry.id.name.len())
                     .max()
                     .unwrap_or(0);
-                // Four mark columns, two separating spaces, and a seven-letter kind.
+                // Four mark columns, two separating spaces, and a seven-letter origin.
                 let name_width = (0..=longest)
                     .rev()
                     .find(|len| (len + 13) as f32 * char_width <= inner_width)
@@ -167,8 +169,9 @@ impl PatchPicker {
                     .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                     .scroll_source(ScrollSource::NONE)
                     .show(ui, |ui| {
-                        for (index, (patch, kind)) in patches(project).enumerate() {
-                            let name = patch.name();
+                        for (index, entry) in project.catalog().enumerate() {
+                            let name = entry.id.name;
+                            let origin = entry.id.origin.as_str();
                             let selected = index == self.row;
                             let cursor = if selected { '>' } else { ' ' };
                             let current = if name == track.patch() { '*' } else { ' ' };
@@ -176,9 +179,9 @@ impl PatchPicker {
                                 && let Some(prefix) =
                                     name_width.checked_sub(1).and_then(|len| name.get(..len))
                             {
-                                format!("{cursor} {current} {prefix}…  {kind}")
+                                format!("{cursor} {current} {prefix}…  {origin}")
                             } else {
-                                format!("{cursor} {current} {name:name_width$}  {kind}")
+                                format!("{cursor} {current} {name:name_width$}  {origin}")
                             };
                             let size = vec2(ui.available_width(), row_height);
                             let mut response = ui.add(
@@ -205,18 +208,6 @@ impl PatchPicker {
 }
 
 fn last_row(project: &Project) -> usize {
-    // The factory kit is never empty.
-    factory_patches().len() + project.patches().len() - 1
-}
-
-fn patches(project: &Project) -> impl Iterator<Item = (&Patch, &'static str)> {
-    factory_patches()
-        .iter()
-        .map(|patch| (patch, "factory"))
-        .chain(
-            project
-                .patches()
-                .iter()
-                .map(|patch| (patch.as_ref(), "project")),
-        )
+    // The catalog always contains init.
+    project.catalog().count() - 1
 }

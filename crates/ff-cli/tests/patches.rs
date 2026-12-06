@@ -5,6 +5,7 @@ use std::{
     process::{Command, Output},
 };
 
+use ff_core::{CatalogOrigin, Project};
 use hound::WavReader;
 use serde_json::Value;
 use tempfile::tempdir;
@@ -68,6 +69,33 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
 }
 
 #[test]
+fn patch_list_uses_catalog_order_and_preserves_origin_labels() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    for name in ["z-pad", "a-pad"] {
+        edit(dir, &["patch", "new", name]);
+    }
+    let project = Project::load(&dir.join("song.ffp")).unwrap();
+    let expected = project
+        .catalog()
+        .map(|entry| (entry.id.name, entry.id.origin == CatalogOrigin::Factory))
+        .collect::<Vec<_>>();
+    let list = data(&edit(dir, &["patch", "list", "--json"]));
+    let rows = list["patches"].as_array().unwrap();
+    let actual = rows
+        .iter()
+        .map(|row| {
+            (
+                row["name"].as_str().unwrap(),
+                row["factory"].as_bool().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn warm_pad_round_trips_and_renders() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
@@ -99,15 +127,8 @@ fn warm_pad_round_trips_and_renders() {
     assert!(text.contains("cutoff: 900 Hz"));
     let list = data(&edit(dir, &["patch", "list", "--json"]));
     let patches = list["patches"].as_array().unwrap();
-    assert_eq!(
-        patches
-            .iter()
-            .filter(|patch| patch["factory"] == true)
-            .count(),
-        6
-    );
-    assert_eq!(patches[0]["name"], "init");
-    assert_eq!(patches[6]["tracks"][0], "t1");
+    let assigned = patches.iter().find(|row| row["name"] == "pad").unwrap();
+    assert_eq!(assigned["tracks"][0], "t1");
     let state = data(&edit(dir, &["state", "--json"]));
     assert_eq!(state["tracks"][0]["patch"], "pad");
     assert_eq!(state["patches"][0]["name"], "pad");

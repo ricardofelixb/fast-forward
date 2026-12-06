@@ -2,7 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use super::Project;
 use crate::{
-    BlockKind, CommandError, Patch,
+    BlockKind, CatalogEntry, CatalogId, CatalogOrigin, CommandError, Patch,
     catalog::{INIT_NAME, factory_patch},
     patch::{check_name, choices, invalid},
 };
@@ -25,17 +25,20 @@ impl Project {
         if let Some(patch) = factory_patch(name) {
             return Ok(patch);
         }
-        self.project_patch_index(name)
-            .map(|index| self.patches[index].as_ref())
-            .ok_or_else(|| {
-                invalid(format!(
-                    "unknown patch {name:?}. Patches: {}",
-                    choices(
-                        self.catalog()
-                            .filter_map(|entry| entry.patch().map(Patch::name))
-                    )
-                ))
-            })
+        self.catalog_entry(CatalogId {
+            origin: CatalogOrigin::Project,
+            name,
+        })
+        .and_then(CatalogEntry::patch)
+        .ok_or_else(|| {
+            invalid(format!(
+                "unknown patch {name:?}. Patches: {}",
+                choices(
+                    self.catalog()
+                        .filter_map(|entry| entry.patch().map(Patch::name))
+                )
+            ))
+        })
     }
 
     fn project_patch_index(&self, name: &str) -> Option<usize> {

@@ -4,8 +4,8 @@ use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
-    factory_patches, registry,
+    CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks,
+    block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -361,23 +361,18 @@ pub fn create_project(file: &Path) -> Result<()> {
 }
 
 fn patch_list(project: &Project) -> Value {
-    let patches: Vec<_> = factory_patches()
-        .iter()
-        .map(|patch| (patch, true))
-        .chain(
-            project
-                .patches()
-                .iter()
-                .map(|patch| (patch.as_ref(), false)),
-        )
-        .map(|(patch, factory)| {
+    let patches: Vec<_> = project
+        .catalog()
+        .map(|entry| {
+            let name = entry.id.name;
+            let factory = entry.id.origin == CatalogOrigin::Factory;
             let tracks: Vec<_> = project
                 .tracks()
                 .iter()
-                .filter(|t| t.patch() == patch.name())
+                .filter(|t| t.patch() == name)
                 .map(|t| t.id())
                 .collect();
-            json!({"name": patch.name(), "factory": factory, "tracks": tracks})
+            json!({"name": name, "factory": factory, "tracks": tracks})
         })
         .collect();
     json!({"patches": patches})

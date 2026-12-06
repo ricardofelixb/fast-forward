@@ -219,11 +219,10 @@ fn find_entry<'a>(
     entries.find(|entry| entry.id == id)
 }
 
-fn patch_from<'a>(
-    entries: impl Iterator<Item = CatalogEntry<'a>>,
-    id: CatalogId<'_>,
-) -> Option<&'a Patch> {
-    find_entry(entries, id)?.patch()
+fn init_from(entries: impl Iterator<Item = CatalogEntry<'static>>) -> &'static Patch {
+    find_entry(entries, INIT)
+        .and_then(CatalogEntry::patch)
+        .expect("the factory catalog defines the init patch")
 }
 
 /// The embedded read-only default patch.
@@ -231,17 +230,18 @@ fn patch_from<'a>(
 /// # Panics
 /// Panics if the compiled-in catalog is missing the default patch.
 pub fn init_patch() -> &'static Patch {
-    patch_from(factory_entries(), INIT).expect("the factory catalog defines the init patch")
+    init_from(factory_entries())
 }
 
 pub(crate) fn factory_patch(name: &str) -> Option<&'static Patch> {
-    patch_from(
+    find_entry(
         factory_entries(),
         CatalogId {
             origin: CatalogOrigin::Factory,
             name,
         },
-    )
+    )?
+    .patch()
 }
 
 impl Project {
@@ -276,12 +276,12 @@ impl Project {
 mod tests {
     use std::ptr;
 
-    use super::{INIT, factory_entries, init_patch, patch_from};
+    use super::{INIT, factory_entries, init_from, init_patch};
 
     #[test]
     fn init_resolution_does_not_depend_on_table_order() {
         let mut shuffled = factory_entries().rev().peekable();
         assert_ne!(shuffled.peek().unwrap().id, INIT);
-        assert!(ptr::eq(patch_from(shuffled, INIT).unwrap(), init_patch()));
+        assert!(ptr::eq(init_from(shuffled), init_patch()));
     }
 }
