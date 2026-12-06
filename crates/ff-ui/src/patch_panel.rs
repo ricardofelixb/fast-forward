@@ -1,12 +1,14 @@
 use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
 use ff_core::{
-    Block, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin, Command, Patch, Project,
-    Track,
+    Block, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin, CatalogPayload, Command,
+    Kit, Patch, Project, Track, TrackKind,
 };
 use ff_engine::Request;
 use serde_json::Value;
 
-use crate::{Palette, keys::PatchAction, piano_roll};
+use crate::{Palette, keys::PatchAction, patch_picker::Mode, piano_roll};
+
+pub(crate) mod kit;
 
 pub(crate) const WIDTH_CHARS: f32 = 46.0;
 const BLOCK_SET: &str = "block set";
@@ -18,12 +20,17 @@ pub(crate) struct PatchPanel {
     pub(crate) pending: Option<FactoryEdit>,
     track: Option<String>,
     cursor: usize,
+    kit_reference: Option<String>,
     reveal: bool,
 }
 
 pub(crate) enum Edit {
     Set(Command),
     Prompt(String),
+    Form(kit::Form, Option<String>),
+    Pick(String, Mode),
+    Batch(Request, Option<&'static str>),
+    Error(String),
 }
 
 #[derive(Debug)]
@@ -68,17 +75,48 @@ impl PatchPanel {
         self.reveal = true;
     }
 
-    fn sync(&mut self, track: Option<&Track>, patch: Option<&Patch>) {
-        if self.track.as_deref() != track.map(Track::id) {
+    fn sync(&mut self, track: Option<&Track>, sound: Option<CatalogEntry<'_>>) {
+        let kit_reference = sound
+            .filter(|item| matches!(item.payload, CatalogPayload::Kit(_)))
+            .map(|item| item.id.reference());
+        if self.track.as_deref() != track.map(Track::id)
+            || self.kit_reference.as_deref() != kit_reference.as_deref()
+        {
             self.track = track.map(|t| t.id().to_owned());
+            self.kit_reference = kit_reference.map(std::borrow::Cow::into_owned);
             self.cursor = 0;
             self.reveal_cursor();
         }
-        let last = patch.map_or(0, |p| parameters(p).count().saturating_sub(1));
+        let count = match sound.map(|item| item.payload) {
+            Some(CatalogPayload::Patch(patch)) => parameters(patch).count(),
+            Some(CatalogPayload::Kit(kit)) => kit.pads().len(),
+            _ => 0,
+        };
+        let last = count.saturating_sub(1);
         if self.cursor > last {
             self.cursor = last;
             self.reveal_cursor();
         }
+    }
+
+    pub(crate) fn kit_key(
+        &mut self,
+        action: kit::Action,
+        project: &Project,
+        track: &Track,
+        kit: Option<&Kit>,
+    ) -> Option<Edit> {
+        self.sync(Some(track), project.resolve_sound(track.patch()).ok());
+        if let kit::Action::Move(delta) = action {
+            let last = kit?.pads().len().saturating_sub(1);
+            self.cursor = self
+                .cursor
+                .saturating_add_signed(isize::from(delta))
+                .min(last);
+            self.reveal_cursor();
+            return None;
+        }
+        kit::edit(action, project, track, self.cursor)
     }
 
     pub(crate) fn key(
@@ -90,7 +128,7 @@ impl PatchPanel {
     ) -> Option<Edit> {
         let item = project.resolve_sound(track.patch()).ok()?;
         let patch = item.patch()?;
-        self.sync(Some(track), Some(patch));
+        self.sync(Some(track), Some(item));
         self.reveal_cursor();
         if matches!(action, PatchAction::Row) {
             self.cursor = self
@@ -136,22 +174,44 @@ impl PatchPanel {
         track: Option<&Track>,
         palette: &Palette,
         focused: bool,
-    ) {
+    ) -> (bool, Option<Edit>) {
         let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
-        self.sync(track, sound.and_then(CatalogEntry::patch));
-        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+        self.sync(track, sound);
+        let is_kit = self.kit_reference.is_some();
+        let mut action = track
+            .filter(|track| track.kind() == TrackKind::Notes)
+            .and_then(|_| kit::toolbar(ui, is_kit));
+        let mut selected_pad = false;
+        let axes = if is_kit {
+            ScrollArea::vertical()
+        } else {
+            ScrollArea::both()
+        };
+        axes.auto_shrink(false).show(ui, |ui| {
             let Some(item) = sound else {
                 ui.label("No track selected");
+                return;
+            };
+            if let CatalogPayload::Kit(kit) = item.payload {
+                let (selected, pad_action) = kit::draw(
+                    ui,
+                    project,
+                    kit,
+                    item.id,
+                    &mut self.cursor,
+                    &mut self.reveal,
+                );
+                selected_pad = selected;
+                action = action.or(pad_action);
+                return;
+            }
+            let Some(patch) = item.patch() else {
                 return;
             };
             let origin = if item.id.origin == CatalogOrigin::Factory {
                 " (factory)"
             } else {
                 ""
-            };
-            let Some(patch) = item.patch() else {
-                heading(ui, format!("{} (kit){origin}", item.id.name));
-                return;
             };
             heading(ui, format!("{}{origin}", patch.name()));
             let mut index = 0;
@@ -195,6 +255,10 @@ impl PatchPanel {
         if focused {
             piano_roll::outline(ui, ui.max_rect(), palette);
         }
+        let edit = action
+            .zip(track)
+            .and_then(|(action, track)| kit::edit(action, project, track, self.cursor));
+        (selected_pad, edit)
     }
 }
 

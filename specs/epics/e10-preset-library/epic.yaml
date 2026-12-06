@@ -10,7 +10,7 @@ goal: >
   and the `ff patch` commands browse by category, search by typing, audition and assign from it with one shared
   matcher. Kits from e09 join the same catalog in the last story.
 bcps: 44
-# Coordination with e09 (rack model, kit playback, original kit maps; see specs/epics/e09-drum-rack/):
+# Coordination with e09 (rack model, kit playback, original kit maps; see specs/epics/archive/e09-drum-rack/):
 #   e10s01..e10s09 need nothing from e09 and ship with kind `patch` only.
 #   e10s10 is externally gated: start it only after e09's rack model and kit playback are merged to main.
 #   Contract: one catalog entry shape (name, kind patch|kit, category, origin, tags, preview) defined in e10s01.

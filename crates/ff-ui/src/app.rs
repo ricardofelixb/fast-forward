@@ -97,6 +97,7 @@ pub struct App {
     info_panel: Option<InfoPanel>,
     settings: settings::Settings,
     prompt: Prompt,
+    kit_form: Option<patch_panel::kit::Form>,
     roll: Roll,
     drawer: Drawer,
     mixer: Mixer,
@@ -132,6 +133,7 @@ impl App {
             info_panel: None,
             settings: settings::Settings::default(),
             prompt: Prompt::default(),
+            kit_form: None,
             roll: Roll::default(),
             drawer: Drawer::default(),
             mixer: Mixer::default(),
@@ -408,11 +410,12 @@ impl App {
         let selected = self.selected_index(project, armed);
         let track = selected.map(|index| &project.tracks()[index]);
         if self.patch_panel.visible {
-            Panel::right("patch")
+            let enabled = self.pane_input_enabled();
+            let response = Panel::right("patch")
                 .resizable(false)
                 .exact_size(char_width * patch_panel::WIDTH_CHARS + 16.0)
                 .show(ui, |ui| {
-                    if self.info_panel == Some(InfoPanel::Settings) {
+                    if !enabled {
                         ui.disable();
                     }
                     self.patch_panel.draw(
@@ -421,17 +424,24 @@ impl App {
                         track.map(AsRef::as_ref),
                         &self.palette,
                         self.focus == Focus::Patch,
-                    );
+                    )
                 });
+            let (selected_pad, edit) = response.inner;
+            if selected_pad || edit.is_some() {
+                self.focus = Focus::Patch;
+                ui.ctx().request_repaint();
+            }
+            if let Some(edit) = edit {
+                self.apply_patch_edit(edit);
+            }
         }
         if self.drawer.open {
             match self.drawer.content {
                 DrawerContent::Roll => {
-                    self.draw_roll(
-                        ui,
-                        status,
-                        track.filter(|track| track.kind() == TrackKind::Notes),
-                    );
+                    let target = track
+                        .filter(|track| track.kind() == TrackKind::Notes)
+                        .map(|track| self.roll_target(track, project));
+                    self.draw_roll(ui, status, target);
                 }
                 DrawerContent::Mixer => {
                     let enabled = self.pane_input_enabled();
@@ -464,10 +474,9 @@ impl App {
         self.arrangement(ui, project, status, selected, track_width, char_width);
     }
 
-    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
+    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, target: Option<piano_roll::Target<'_>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
-        let target = track.map(|track| self.roll_target(track));
         let edit = self.drawer.show(ui, &self.palette, enabled, |ui| {
             self.roll.show(
                 ui,
@@ -482,7 +491,7 @@ impl App {
             self.focus = Focus::Roll;
         }
         if !matches!(edit, Ok(None)) {
-            self.apply_roll(track.map(|track| track.id()), edit, None);
+            self.apply_roll(target.map(|target| target.track.id()), edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -674,12 +683,22 @@ impl App {
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
         ui.horizontal_centered(|ui| {
             if self.prompt.active {
-                ui.label(":");
+                let form = self.kit_form.as_ref();
+                let label = ui.label(form.map_or(":", patch_panel::kit::Form::title));
                 let width = ui.available_width() * if self.error { 0.5 } else { 1.0 };
-                if let Some(result) = self
-                    .prompt
-                    .draw(ui, width)
-                    .map(|line| prompt::parse(line, self.options.parse_line))
+                let line = self.prompt.draw(ui, width, form.map(|_| label.id));
+                if let (Some(form), Some(line)) = (form, line) {
+                    match form.submit(&self.handle.snapshot(), line) {
+                        Ok(edit) => {
+                            if self.apply_patch_edit(edit) {
+                                self.prompt.active = false;
+                                self.kit_form = None;
+                            }
+                        }
+                        Err(error) => self.fail(error),
+                    }
+                } else if let Some(result) =
+                    line.map(|line| prompt::parse(line, self.options.parse_line))
                 {
                     match result {
                         Ok(request) => {
@@ -945,7 +964,7 @@ impl App {
         while let Some(key) = piano_roll::pressed(ctx) {
             let (fresh, generation) = self.handle.snapshot_with_generation();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
-                let target = self.roll_target(track);
+                let target = self.roll_target(track, &fresh);
                 let edit = self.roll.key(key, target, &fresh, generation);
                 let expected = matches!(key, piano_roll::KeyAction::Paste).then_some(generation);
                 self.apply_roll(Some(track.id()), edit, expected);
@@ -956,6 +975,7 @@ impl App {
     fn overlay_input(&mut self, ctx: &Context, status: &Status) {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             self.prompt.active = false;
+            self.kit_form = None;
             self.confirm_quit = false;
             self.overlay = None;
             self.info_panel = None;
@@ -981,7 +1001,7 @@ impl App {
             .and_then(|id| project.track(id).ok())
             .filter(|track| track.kind() == TrackKind::Notes)
         {
-            self.patch_picker = Some(PatchPicker::new(track, project));
+            self.patch_picker = Some(PatchPicker::new(track, project, patch_picker::Mode::Browse));
         } else {
             self.fail("Add a track first (A).".into());
         }
@@ -990,8 +1010,8 @@ impl App {
     fn picker_decision(&mut self, decision: patch_picker::Decision) {
         match decision {
             patch_picker::Decision::Close => self.patch_picker = None,
-            patch_picker::Decision::TrackGone(id) => {
-                self.fail(format!("Track {id} is gone."));
+            patch_picker::Decision::Unavailable(message) => {
+                self.fail(message);
                 self.patch_picker = None;
             }
             patch_picker::Decision::Choose(command) => {
@@ -1015,29 +1035,69 @@ impl App {
     }
 
     fn patch_keys(&mut self, ctx: &Context) -> bool {
-        while let Some((action, delta)) = keys::patch_pressed(ctx) {
+        loop {
             let project = self.handle.snapshot();
             let armed = self.handle.status().armed;
-            let Some(track) = project
-                .tracks()
-                .iter()
-                .find(|track| Some(track.id()) == armed.as_deref())
+            let Some(track) = self
+                .selected_index(&project, armed.as_deref())
+                .map(|index| &project.tracks()[index])
+                .filter(|track| track.kind() == TrackKind::Notes)
             else {
-                continue;
+                return false;
             };
-            match self.patch_panel.key(action, delta, &project, track) {
-                Some(patch_panel::Edit::Set(command)) => {
-                    self.execute(command.into());
-                }
-                Some(patch_panel::Edit::Prompt(prefix)) => {
-                    self.open_prompt(&prefix);
-                    return true;
-                }
-                None if self.patch_panel.pending.is_some() => return true,
-                None => {}
+            let kit = project.resolve_kit(track.patch()).ok().map(|(kit, _)| kit);
+            let edit = if let Some(action) = keys::kit_pressed(ctx, kit.is_some()) {
+                self.patch_panel.kit_key(action, &project, track, kit)
+            } else if kit.is_none()
+                && let Some((action, delta)) = keys::patch_pressed(ctx)
+            {
+                self.patch_panel.key(action, delta, &project, track)
+            } else {
+                return false;
+            };
+            if let Some(edit) = edit {
+                self.apply_patch_edit(edit);
+            }
+            if self.prompt.active
+                || self.patch_picker.is_some()
+                || self.patch_panel.pending.is_some()
+            {
+                return true;
             }
         }
-        false
+    }
+
+    fn apply_patch_edit(&mut self, edit: patch_panel::Edit) -> bool {
+        match edit {
+            patch_panel::Edit::Set(command) => self.execute(command.into()).is_some(),
+            patch_panel::Edit::Prompt(prefix) => {
+                self.open_prompt(&prefix);
+                true
+            }
+            patch_panel::Edit::Form(form, value) => {
+                self.error = false;
+                self.prompt.open("", value.as_deref());
+                self.kit_form = Some(form);
+                true
+            }
+            patch_panel::Edit::Pick(track, mode) => {
+                let project = self.handle.snapshot();
+                if let Ok(track) = project.track(&track) {
+                    self.patch_picker = Some(PatchPicker::new(track, &project, mode));
+                    true
+                } else {
+                    self.fail(format!("Track {track} is gone. Select another track."));
+                    false
+                }
+            }
+            patch_panel::Edit::Batch(request, message) => self
+                .execute_with_message(request, message.map(str::to_owned), None)
+                .is_some(),
+            patch_panel::Edit::Error(message) => {
+                self.fail(message);
+                false
+            }
+        }
     }
 
     fn open_prompt(&mut self, prefix: &str) {
@@ -1194,10 +1254,15 @@ impl App {
         self.focus = Focus::Roll;
     }
 
-    fn roll_target<'a>(&self, track: &'a Arc<Track>) -> piano_roll::Target<'a> {
+    fn roll_target<'a>(
+        &self,
+        track: &'a Arc<Track>,
+        project: &'a Project,
+    ) -> piano_roll::Target<'a> {
         piano_roll::Target {
             track,
             clip: self.timeline.chosen_clip(track),
+            kit: project.resolve_kit(track.patch()).ok().map(|(kit, _)| kit),
             bar: self.timeline.cursor_beat(),
         }
     }
@@ -1297,13 +1362,8 @@ impl App {
                     && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
                 {
                     self.message = format!("Tempo set to {tempo} BPM.");
-                } else if name == "patch audition"
-                    && let Some(pitch) = value["pitch"]
-                        .as_u64()
-                        .and_then(|pitch| u8::try_from(pitch).ok())
-                    && let Some(patch) = value["patch"].as_str()
-                {
-                    self.message = format!("Playing {patch} at {}.", piano_roll::pitch_name(pitch));
+                } else if let Some(message) = audition_message(name, &value) {
+                    self.message = message;
                 } else if name == "save"
                     && let Some(copied @ 1..) = value["copied"].as_u64()
                 {
@@ -1335,6 +1395,28 @@ impl App {
                 None
             }
         }
+    }
+}
+
+fn audition_message(name: &str, value: &Value) -> Option<String> {
+    match name {
+        "kit audition" => {
+            let kit = value["kit"].as_str()?;
+            Some(if let Some(note) = value["pad"].as_u64() {
+                format!("Playing {kit}, pad {note}.")
+            } else {
+                format!("Playing {kit}.")
+            })
+        }
+        "patch audition" => {
+            let pitch = u8::try_from(value["pitch"].as_u64()?).ok()?;
+            let patch = value["patch"].as_str()?;
+            Some(format!(
+                "Playing {patch} at {}.",
+                piano_roll::pitch_name(pitch)
+            ))
+        }
+        _ => None,
     }
 }
 

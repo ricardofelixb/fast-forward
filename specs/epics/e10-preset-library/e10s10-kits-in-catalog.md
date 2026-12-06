@@ -6,7 +6,7 @@ Accepted limits: integration only. No kit definitions, copied pad maps, new drum
 
 ## 3. Context and dependents
 
-See `specs/epics/e09-drum-rack/e09s05-kit-preview.md` and the two four-kit stories. Consume e09's authoritative iterable and typed playable payloads, not a catalog of labels maintained by hand. The shared resolver feeds file validation, engine query/media/session, DSP, CLI list/assign/audition, ff-ui patch_picker and patch_panel. Pre-rack tests do not exercise a patch shadowing a kit, an unmapped preview pad, or a panel treating a kit as an editable patch graph.
+See `specs/epics/archive/e09-drum-rack/e09s05-kit-preview.md` and the two four-kit stories. Consume e09's authoritative iterable and typed playable payloads, not a catalog of labels maintained by hand. The shared resolver feeds file validation, engine query/media/session, DSP, CLI list/assign/audition, ff-ui patch_picker and patch_panel. Pre-rack tests do not exercise a patch shadowing a kit, an unmapped preview pad, or a panel treating a kit as an editable patch graph.
 
 ## 5. Requirements
 

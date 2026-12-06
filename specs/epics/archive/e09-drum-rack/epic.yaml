@@ -2,7 +2,7 @@ id: e09
 slug: drum-rack
 title: Drum rack on a note track
 status: planned
-scope: specs/epics/e09-drum-rack/scope.yaml
+scope: specs/epics/archive/e09-drum-rack/scope.yaml
 goal: Play a beat with interchangeable original kits and replace a single hit without touching a clip.
 bcps: 46
 stories:

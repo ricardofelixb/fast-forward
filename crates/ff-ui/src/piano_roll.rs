@@ -7,7 +7,7 @@ use std::{
 };
 
 use egui::{Rect, Sense, Ui, Vec2};
-use ff_core::{Clip, Note, Project, Ticks, Track};
+use ff_core::{Clip, Kit, Note, Project, Ticks, Track};
 use ff_engine::Status;
 use serde_json::Value;
 
@@ -49,6 +49,7 @@ impl Layout {
 pub(crate) struct Target<'a> {
     pub(crate) track: &'a Arc<Track>,
     pub(crate) clip: Option<&'a Clip>,
+    pub(crate) kit: Option<&'a Kit>,
     pub(crate) bar: f64,
 }
 
@@ -193,9 +194,14 @@ impl Roll {
         let (widget, rect) = ui.allocate_space(ui.available_size());
         let font = egui::TextStyle::Monospace.resolve(ui.style());
         let row_height = font.size + 6.0;
+        let gutter = if target.is_some_and(|target| target.kit.is_some()) {
+            (font.size * 10.5).min(rect.width() * 0.4)
+        } else {
+            font.size * 3.4
+        };
         let layout = Layout::new(
             rect,
-            font.size * 3.4,
+            gutter,
             row_height,
             target.is_some() && !self.velocity_hidden,
         );
@@ -262,19 +268,11 @@ impl Roll {
                     editor.press_stem(at, extend, grid, notes);
                 }
                 let lane_hover = lane_response.as_ref().and_then(egui::Response::hover_pos);
-                edit = editor.pointer(&response, lane_hover, grid, track, notes);
+                edit = editor.pointer(&response, lane_hover, grid, target);
             } else {
                 editor.drag = None;
             }
-            paint::draw(
-                ui,
-                layout,
-                editor,
-                target.clip,
-                status,
-                palette,
-                palette.track_colour(track),
-            );
+            paint::draw(ui, layout, editor, target, status, palette);
         }
         if *focused {
             outline(ui, rect, palette);
@@ -322,6 +320,7 @@ mod tests {
         let target = Target {
             track,
             clip: track.clips().first(),
+            kit: None,
             bar: 4.0,
         };
         let palette = Palette::default();

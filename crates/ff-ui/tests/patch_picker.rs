@@ -98,6 +98,71 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
 }
 
 #[test]
+fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rack-shadow.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut project: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    project["kits"] = json!([{ "name": "rack-studio", "pads": [] }]);
+    std::fs::write(&file, project.to_string()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    for origin in ["factory", "project"] {
+        ui.get_by_label("Assign kit").click();
+        ui.run();
+        ui.get_by_label_contains(&format!("rack-studio ({origin})"))
+            .click();
+        ui.run();
+        ui.get_by_label(&format!("rack-studio ({origin} kit)"));
+        let expected = if origin == "factory" {
+            "factory:rack-studio"
+        } else {
+            "rack-studio"
+        };
+        assert_eq!(handle.snapshot().tracks()[0].patch(), expected);
+    }
+
+    press(&mut ui, Key::Insert);
+    ui.input_mut().events.push(Event::Text("38".into()));
+    ui.key_press(Key::Enter);
+    ui.run_steps(8);
+    ui.get_by_label_contains("Target patch for MIDI 38");
+    assert!(
+        ui.query_by_label_contains("rack-studio (factory)")
+            .is_none()
+    );
+    ui.get_by_label_contains("init (factory)").click();
+    ui.run();
+    let before = handle.snapshot();
+    assert_eq!(before.kits()[0].pads()[0].patch, "factory:init");
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::End);
+    press(&mut ui, Key::Enter);
+    let after = handle.snapshot();
+    assert_eq!(after.kits()[0].pads()[0].patch, "init");
+    assert_eq!(after.tracks()[0].patch(), "rack-studio");
+
+    for (key, text) in [(Key::R, "F2"), (Key::L, "My snare")] {
+        press(&mut ui, key);
+        ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+        ui.step();
+        ui.input_mut().events.push(Event::Text(text.into()));
+        press(&mut ui, Key::Enter);
+    }
+    let after = handle.snapshot();
+    assert_eq!(after.kits()[0].pads()[0].pitch.midi(), 41);
+    assert_eq!(after.kits()[0].pads()[0].label, "My snare");
+    press(&mut ui, Key::Delete);
+    assert_eq!(handle.snapshot().kits()[0].pads(), []);
+}
+
+#[test]
 fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     let handle = session();
     execute(&handle, "track rename", &["t1", "lead"]);
@@ -236,7 +301,7 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
 }
 
 #[test]
-fn b_picker_auditions_drums_at_the_reference_pitch_not_the_track_note() {
+fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch() {
     let handle = session();
     execute(&handle, "track patch", &["t1", "factory:sinking-hide"]);
     execute(&handle, "note add", &["t1", "C8", "0", "1"]);
@@ -253,6 +318,56 @@ fn b_picker_auditions_drums_at_the_reference_pitch_not_the_track_note() {
     assert_eq!(handle.status().undo_depth, before.undo_depth);
     assert_eq!(handle.status().dirty, before.dirty);
     assert!(std::sync::Arc::ptr_eq(&project, &handle.snapshot()));
+
+    press(&mut ui, Key::Escape);
+    execute(&handle, "kit new", &["my-kit"]);
+    execute(
+        &handle,
+        "kit pad set",
+        &["my-kit", "D2", "factory:sinking-hide", "--pitch", "F3"],
+    );
+    execute(&handle, "track patch", &["t1", "my-kit"]);
+    let before = handle.status();
+    press(&mut ui, Key::I);
+    ui.get_by_label("Assign kit").click();
+    ui.run();
+    press(&mut ui, Key::Home);
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:rack-studio.");
+    press(&mut ui, Key::Escape);
+    press(&mut ui, Key::P);
+    ui.get_by_label("Playing my-kit, pad 38.");
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:sinking-hide at F3.");
+    press(&mut ui, Key::Escape);
+
+    press(&mut ui, Key::Insert);
+    ui.input_mut().events.push(Event::Text("39".into()));
+    ui.key_press(Key::Enter);
+    ui.run_steps(8);
+    ui.get_by_label_contains("Target patch for MIDI 39");
+    let project = handle.snapshot();
+    let drum_row = project
+        .catalog()
+        .filter(|entry| entry.patch().is_some())
+        .position(|entry| entry.id.reference() == "factory:sinking-hide")
+        .unwrap();
+    for _ in 0..drum_row {
+        press(&mut ui, Key::ArrowDown);
+    }
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:sinking-hide at C4.");
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+
+    press(&mut ui, Key::Enter);
+    let project = handle.snapshot();
+    let pad = &project.resolve_kit("my-kit").unwrap().0.pads()[1];
+    assert_eq!(pad.note.midi(), 39);
+    assert_eq!(pad.patch, "factory:sinking-hide");
+    assert_eq!(pad.pitch.midi(), 60);
 }
 
 #[test]

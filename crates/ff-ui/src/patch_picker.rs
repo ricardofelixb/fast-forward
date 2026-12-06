@@ -8,13 +8,14 @@ use egui::{
     vec2,
 };
 use ff_core::{
-    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note,
+    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Pitch,
     PreviewPolicy, Project, Track, TrackKind,
 };
 
 use crate::{
     Palette,
     keys::{self, PickerAction},
+    patch_panel::kit::PadSlot,
     prompt::Prompt,
 };
 
@@ -76,12 +77,27 @@ fn categories(project: &Project) -> Vec<Category> {
 }
 
 #[derive(Debug)]
+pub(crate) enum Mode {
+    Browse,
+    Kit,
+    Pad(PadSlot),
+}
+
+impl Mode {
+    fn browses(&self) -> bool {
+        matches!(self, Self::Browse)
+    }
+}
+
+#[derive(Debug)]
 pub(crate) struct PatchPicker {
     track: String,
+    mode: Mode,
     category: Category,
     query: String,
     search_focused: bool,
     row: usize,
+    reveal: bool,
     selected: Option<(CatalogOrigin, String)>,
 }
 
@@ -89,21 +105,20 @@ pub(crate) enum Decision {
     Choose(Command),
     Audition(Command),
     Close,
-    TrackGone(String),
+    Unavailable(String),
 }
 
 impl PatchPicker {
-    pub(crate) fn new(track: &Track, project: &Project) -> Self {
-        let selected = project
-            .resolve_sound(track.patch())
-            .ok()
-            .map(|entry| (entry.id.origin, entry.id.name.into()));
+    pub(crate) fn new(track: &Track, project: &Project, mode: Mode) -> Self {
+        let selected = Self::assigned(&mode, track, project).map(|id| (id.origin, id.name.into()));
         Self {
             track: track.id().into(),
+            mode,
             category: Category::All,
             query: String::new(),
             search_focused: false,
             row: 0,
+            reveal: true,
             selected,
         }
     }
@@ -118,8 +133,9 @@ impl PatchPicker {
     }
 
     fn select(&mut self, entries: &[CatalogEntry<'_>], row: usize) {
-        self.row = row;
         let id = entries.get(row).map(|entry| entry.id);
+        self.reveal |= row != self.row || id != self.selected();
+        self.row = row;
         if id != self.selected() {
             self.selected = id.map(|id| (id.origin, id.name.into()));
         }
@@ -132,26 +148,59 @@ impl PatchPicker {
         })
     }
 
-    fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
+    fn assigned<'a>(mode: &Mode, track: &Track, project: &'a Project) -> Option<CatalogId<'a>> {
+        if let Mode::Pad(slot) = mode {
+            let pad = slot.pad(project).ok()??;
+            let (_, id) = project.resolve_pad(CatalogOrigin::Project, pad).ok()?;
+            return Some(id);
+        }
         project
+            .resolve_sound(track.patch())
+            .ok()
+            .map(|entry| entry.id)
+    }
+
+    fn entries<'a>(&self, project: &'a Project) -> Vec<CatalogEntry<'a>> {
+        if self.mode.browses() {
+            return self.category.entries(project, &self.query).collect();
+        }
+        let kind = if matches!(self.mode, Mode::Kit) {
+            CatalogKind::Kit
+        } else {
+            CatalogKind::Patch
+        };
+        project
+            .catalog()
+            .filter(|entry| entry.kind() == kind)
+            .collect()
+    }
+
+    fn track<'a>(&self, project: &'a Project) -> Result<&'a Track, String> {
+        let track = project
             .track(&self.track)
             .ok()
             .filter(|track| track.kind() == TrackKind::Notes)
+            .ok_or_else(|| format!("Track {} is gone.", self.track))?;
+        if let Mode::Pad(slot) = &self.mode {
+            slot.pad(project)?;
+        }
+        Ok(track)
     }
 
     pub(crate) fn input(&mut self, ctx: &Context, project: &Project) -> Option<Decision> {
-        let Some(track) = self.track(project) else {
-            return Some(Decision::TrackGone(self.track.clone()));
+        let track = match self.track(project) {
+            Ok(track) => track,
+            Err(message) => return Some(Decision::Unavailable(message)),
         };
         // The search widget handles edits and focus exits before drawing the rows.
         if self.search_focused {
             return None;
         }
-        let mut entries: Vec<_> = self.category.entries(project, &self.query).collect();
+        let mut entries = self.entries(project);
         self.sync(&entries);
         while let Some(key) = keys::picker_pressed(ctx) {
             let decision = match key {
-                PickerAction::Category(delta) => {
+                PickerAction::Category(delta) if self.mode.browses() => {
                     let categories = categories(project);
                     let index = categories
                         .iter()
@@ -163,8 +212,8 @@ impl PatchPicker {
                     self.change_category(category, project, track, &mut entries)
                 }
                 PickerAction::Choose => self.choice(track, project),
-                PickerAction::Hear => self.audition(track, &entries),
-                PickerAction::Search => {
+                PickerAction::Hear => self.audition(track, project, &entries),
+                PickerAction::Search if self.mode.browses() => {
                     self.search_focused = true;
                     return None;
                 }
@@ -175,6 +224,7 @@ impl PatchPicker {
                     None
                 }
                 PickerAction::ClearOrClose | PickerAction::Close => Some(Decision::Close),
+                PickerAction::Category(_) | PickerAction::Search => None,
                 PickerAction::Move(_) | PickerAction::First | PickerAction::Last => {
                     let last = entries.len().saturating_sub(1);
                     let row = match key {
@@ -188,7 +238,11 @@ impl PatchPicker {
                         None
                     } else {
                         self.select(&entries, row);
-                        self.audition(track, &entries)
+                        if self.mode.browses() {
+                            self.audition(track, project, &entries)
+                        } else {
+                            None
+                        }
                     }
                 }
             };
@@ -216,23 +270,40 @@ impl PatchPicker {
         if self.selected() == previous {
             None
         } else {
-            self.audition(track, entries)
+            self.audition(track, project, entries)
         }
     }
 
-    fn audition(&self, track: &Track, entries: &[CatalogEntry<'_>]) -> Option<Decision> {
+    fn audition(
+        &self,
+        track: &Track,
+        project: &Project,
+        entries: &[CatalogEntry<'_>],
+    ) -> Option<Decision> {
         let entry = entries.get(self.row)?;
-        let pitch = if entry.preview == PreviewPolicy::Melodic {
-            track
+        let reference = entry.id.reference().into_owned();
+        let pitch = match &self.mode {
+            Mode::Kit => {
+                return Some(Decision::Audition(Command::KitAudition {
+                    kit: reference,
+                    pad: None,
+                }));
+            }
+            Mode::Pad(slot) => Some(
+                slot.pad(project)
+                    .ok()?
+                    .map_or(Pitch::MIDDLE_C, |pad| pad.pitch),
+            ),
+            Mode::Browse if entry.preview == PreviewPolicy::Melodic => track
                 .clips()
                 .iter()
                 .find_map(|clip| clip.notes().first())
-                .map(Note::pitch)
-        } else {
-            None
+                .map(Note::pitch),
+            // Let the engine use the fixed hit's reference pitch and duration.
+            Mode::Browse => None,
         };
         Some(Decision::Audition(Command::PatchAudition {
-            patch: entry.id.reference().into_owned(),
+            patch: reference,
             pitch,
             vel: None,
             length: None,
@@ -242,19 +313,17 @@ impl PatchPicker {
 
     fn choice(&self, track: &Track, project: &Project) -> Option<Decision> {
         let item = self.selected()?;
-        Some(
-            if project
-                .resolve_sound(track.patch())
-                .is_ok_and(|entry| entry.id == item)
-            {
-                Decision::Close
-            } else {
-                Decision::Choose(Command::TrackPatch {
-                    track: self.track.clone(),
-                    patch: item.reference().into_owned(),
-                })
+        if Self::assigned(&self.mode, track, project) == Some(item) {
+            return Some(Decision::Close);
+        }
+        let patch = item.reference().into_owned();
+        Some(Decision::Choose(match &self.mode {
+            Mode::Pad(slot) => slot.set(patch, None, None),
+            Mode::Browse | Mode::Kit => Command::TrackPatch {
+                track: self.track.clone(),
+                patch,
             },
-        )
+        }))
     }
 
     fn clear_query(&mut self) {
@@ -308,6 +377,22 @@ impl PatchPicker {
         false
     }
 
+    fn draw_categories(&self, ui: &mut Ui, project: &Project) -> Category {
+        ui.horizontal_wrapped(|ui| {
+            let mut category = self.category;
+            for item in categories(project) {
+                if ui
+                    .selectable_label(item == self.category, item.label())
+                    .clicked_by(PointerButton::Primary)
+                {
+                    category = item;
+                }
+            }
+            category
+        })
+        .inner
+    }
+
     pub(crate) fn draw(
         &mut self,
         ctx: &Context,
@@ -317,13 +402,11 @@ impl PatchPicker {
         body_height: f32,
         clipboard: &Prompt,
     ) -> Option<Decision> {
-        let Some(track) = self.track(project) else {
-            return Some(Decision::TrackGone(self.track.clone()));
+        let track = match self.track(project) {
+            Ok(track) => track,
+            Err(message) => return Some(Decision::Unavailable(message)),
         };
-        let assigned = project
-            .resolve_sound(track.patch())
-            .ok()
-            .map(|entry| entry.id);
+        let assigned = Self::assigned(&self.mode, track, project);
         let frame = Frame::new()
             .fill(palette.background)
             .stroke(Stroke::new(BORDER, palette.muted))
@@ -342,31 +425,28 @@ impl PatchPicker {
                 // A larger category must not inherit the previous list's height limit.
                 ui.set_max_height((body_height - frame_space).max(0.0));
                 let top = ui.cursor().top();
-                ui.add(
-                    Label::new(format!("Instrument  {} {}", track.id(), track.name())).truncate(),
-                );
-                let category = ui
-                    .horizontal_wrapped(|ui| {
-                        let mut category = self.category;
-                        for item in categories(project) {
-                            if ui
-                                .selectable_label(item == self.category, item.label())
-                                .clicked_by(PointerButton::Primary)
-                            {
-                                category = item;
-                            }
-                        }
-                        category
-                    })
-                    .inner;
-                if self.draw_search(ui, clipboard) {
+                let title = match &self.mode {
+                    Mode::Browse => "Instrument".into(),
+                    Mode::Kit => "Assign kit".into(),
+                    Mode::Pad(slot) => format!("Target patch for MIDI {}", slot.note.midi()),
+                };
+                ui.add(Label::new(format!("{title}  {} {}", track.id(), track.name())).truncate());
+                let simple = !self.mode.browses();
+                let category = if simple {
+                    self.category
+                } else {
+                    self.draw_categories(ui, project)
+                };
+                if !simple && self.draw_search(ui, clipboard) {
                     return Some(Decision::Close);
                 }
-                let mut entries: Vec<_> = self.category.entries(project, &self.query).collect();
+                let mut entries = self.entries(project);
                 self.sync(&entries);
                 let preview = self.change_category(category, project, track, &mut entries);
                 let hint = WidgetText::from(if self.search_focused {
                     SEARCH_HINT
+                } else if simple {
+                    "Up/Down select  Enter choose  Space hear\nEsc close"
                 } else {
                     HINT
                 })
@@ -382,7 +462,11 @@ impl PatchPicker {
                     + ui.spacing().item_spacing.y;
                 let clicked = if entries.is_empty() {
                     ui.label(if self.query.is_empty() {
-                        "No patches in this category."
+                        if matches!(self.mode, Mode::Kit) {
+                            "No kits available. Create a kit first."
+                        } else {
+                            "No patches in this category."
+                        }
                     } else {
                         "No matching sounds"
                     });
@@ -391,10 +475,11 @@ impl PatchPicker {
                     draw_rows(
                         ui,
                         &entries,
-                        self.row,
+                        (self.row, !simple || std::mem::take(&mut self.reveal)),
                         assigned,
                         char_width,
                         body_height - chrome,
+                        simple,
                     )
                 };
                 ui.label(hint);
@@ -416,10 +501,11 @@ impl PatchPicker {
 fn draw_rows(
     ui: &mut Ui,
     entries: &[CatalogEntry<'_>],
-    row: usize,
+    (row, reveal): (usize, bool),
     assigned: Option<CatalogId<'_>>,
     char_width: f32,
     max_height: f32,
+    simple: bool,
 ) -> Option<usize> {
     ui.spacing_mut().button_padding.x = 0.0;
     let row_height = ui.spacing().interact_size.y;
@@ -444,7 +530,11 @@ fn draw_rows(
         .max_height(max_height.max(row_height))
         .min_scrolled_height(0.0)
         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
-        .scroll_source(ScrollSource::NONE)
+        .scroll_source(if simple {
+            ScrollSource::MOUSE_WHEEL
+        } else {
+            ScrollSource::NONE
+        })
         .show(ui, |ui| {
             let mut clicked = None;
             for (index, entry) in entries.iter().enumerate() {
@@ -461,9 +551,13 @@ fn draw_rows(
                     Cow::Borrowed(name)
                 };
                 let category = entry.category.unwrap_or("—");
-                let label = format!(
-                    "{cursor} {current} {short_name:name_width$}  {origin}  patch  {category}"
-                );
+                let label = if simple {
+                    format!("{cursor} {current} {short_name} ({origin})")
+                } else {
+                    format!(
+                        "{cursor} {current} {short_name:name_width$}  {origin}  patch  {category}"
+                    )
+                };
                 let mut response = ui.add(
                     Button::selectable(selected, label)
                         .min_size(vec2(width, row_height))
@@ -472,7 +566,7 @@ fn draw_rows(
                 if name.len() > name_width {
                     response = response.on_hover_text(name);
                 }
-                if selected {
+                if selected && reveal {
                     response.scroll_to_me_animation(None, ScrollAnimation::none());
                 }
                 if response.clicked_by(PointerButton::Primary) {

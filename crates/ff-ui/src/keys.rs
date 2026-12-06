@@ -1,7 +1,7 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
-use crate::{patch_panel, patch_picker};
+use crate::{patch_panel, patch_panel::kit, patch_picker};
 
 mod help;
 pub(crate) use help::show_help;
@@ -810,6 +810,46 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
                     | PickerAction::Last
             );
             (binding.0.contains(key) && (!repeat || navigation)).then_some(binding.1)
+        })
+    })
+}
+
+pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
+    const PADS: &[(Key, kit::Action)] = &[
+        (Key::C, kit::Action::Copy),
+        (Key::ArrowUp, kit::Action::Move(-1)),
+        (Key::ArrowDown, kit::Action::Move(1)),
+        (Key::P, kit::Action::Preview),
+        (Key::Insert, kit::Action::Add),
+        (Key::Enter, kit::Action::Replace),
+        (Key::R, kit::Action::Pitch),
+        (Key::L, kit::Action::Label),
+        (Key::Delete, kit::Action::Clear),
+    ];
+    take_shortcut(ctx, |event| {
+        let Event::Key {
+            key,
+            modifiers,
+            repeat,
+            pressed: true,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        if !repeat && modifiers.matches_exact(Modifiers::SHIFT) {
+            return match key {
+                Key::N => Some(kit::Action::New),
+                Key::K => Some(kit::Action::Assign),
+                _ => None,
+            };
+        }
+        if !is_kit || !modifiers.matches_exact(Modifiers::NONE) {
+            return None;
+        }
+        PADS.iter().find_map(|&(binding, action)| {
+            (binding == *key && (!repeat || matches!(action, kit::Action::Move(_))))
+                .then_some(action)
         })
     })
 }

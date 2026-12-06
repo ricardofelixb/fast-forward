@@ -8,8 +8,48 @@ use egui::StrokeKind;
 use egui::{
     Color32, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Shape, TextStyle, TouchPhase, vec2,
 };
+use egui_kittest::kittest::Queryable;
 use ff_ui::Palette;
 use roll::{execute, focus_roll, frame, notes_painted, session};
+
+#[test]
+fn kit_labels_follow_chromatic_rows_and_unmapped_keys_still_accept_notes() {
+    let handle = session();
+    execute(&handle, "kit new", &["key-rack"]);
+    execute(
+        &handle,
+        "kit pad set",
+        &["key-rack", "C4", "init", "--label", "Kick"],
+    );
+    execute(&handle, "track patch", &["t1", "key-rack"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1", "--vel", "127"]);
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let note = notes_painted(&ui).next().unwrap();
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "C4 Kick"
+            && (text.pos.y + text.galley.rect.center().y - note.center().y).abs() < 1.0)
+    }));
+
+    ui.key_press(egui::Key::ArrowUp);
+    ui.step();
+    ui.key_press(egui::Key::Enter);
+    ui.step();
+    ui.get_by_label_contains("No pad at C#4");
+    let after = handle.snapshot();
+    assert!(
+        after.tracks()[0]
+            .notes()
+            .iter()
+            .any(|note| note.pitch().midi() == 61)
+    );
+    assert!(
+        after.tracks()[0]
+            .notes()
+            .iter()
+            .any(|note| note.pitch().midi() == 60)
+    );
+}
 
 #[test]
 fn keys_and_octave_labels_follow_the_grid_after_scrolling() {
