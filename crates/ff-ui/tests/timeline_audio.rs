@@ -119,7 +119,7 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
     );
 
     fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
-    execute(&handle, "clip length", &["c1", "8"]);
+    execute(&handle, "audio gain", &["c1", "1"]);
     ui.step();
     assert_eq!(handle.status().missing_audio, ["audio/tone-stereo.flac"]);
     let label = ui.output().shapes.iter().find(|clipped| {
