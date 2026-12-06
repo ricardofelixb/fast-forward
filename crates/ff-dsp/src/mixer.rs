@@ -1,6 +1,12 @@
+#[cfg(test)]
+mod tests;
+
 use std::{mem, sync::Arc};
 
-use ff_core::{Block, CatalogEntry, Cursor, Patch, Project, Sounding, Track, TrackKind};
+use ff_core::{
+    Block, CatalogEntry, CatalogOrigin, CatalogPayload, Cursor, Pad, Patch, Project, Sounding,
+    Track, TrackKind,
+};
 
 use crate::{
     AudioPool, CompiledPatch, Mixer, TrackMixer,
@@ -702,37 +708,95 @@ pub fn live_changes(
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
         }
-        let old_sound = before.resolve_sound(old.patch()).ok();
-        let sound = after.resolve_sound(track.patch()).ok();
-        let a = old_sound.and_then(CatalogEntry::patch);
-        let b = sound.and_then(CatalogEntry::patch);
-        match (a, b) {
-            (Some(a), Some(b))
-                if old_sound.map(|entry| entry.id) == sound.map(|entry| entry.id)
-                    && (a == b
-                        || (a.cables() == b.cables() && same_blocks(a.blocks(), b.blocks())))
-                    && a.blocks().iter().zip(b.blocks()).all(|(a, b)| {
-                        a.sample() == b.sample()
-                            && b.sample()
-                                .is_none_or(|file| !pool.reference_changed(old_pool, file))
-                    }) =>
-            {
-                for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
-                    if a != b {
-                        let values = if b.kind().spec().scope == "track" {
-                            let [a, b, c] = Effect::settings(b, rate);
-                            [a, b, c, 0.0, 0.0, 0.0]
-                        } else {
-                            BlockDsp::at_rate(b, rate, None).settings()
-                        };
-                        send(Change::Block(index, block, values));
-                    }
-                }
-            }
-            _ => send(Change::Patch(index, Box::new(graph::build(b, rate, pool)))),
-        }
+        instrument_changes((before, old), (after, track), index, rate, pools, &mut send);
     }
     changes
+}
+
+fn instrument_changes(
+    (before, old): (&Project, &Track),
+    (after, track): (&Project, &Track),
+    index: usize,
+    rate: u32,
+    pools: (&AudioPool, &AudioPool),
+    mut send: impl FnMut(Change),
+) {
+    let (old_pool, pool) = pools;
+    let old_sound = before.resolve_sound(old.patch()).ok();
+    let sound = after.resolve_sound(track.patch()).ok();
+    let a = old_sound.and_then(CatalogEntry::patch);
+    let b = sound.and_then(CatalogEntry::patch);
+    match (a, b) {
+        (Some(a), Some(b))
+            if old_sound.map(|entry| entry.id) == sound.map(|entry| entry.id)
+                && (a == b
+                    || (a.cables() == b.cables() && same_blocks(a.blocks(), b.blocks())))
+                && a.blocks().iter().zip(b.blocks()).all(|(a, b)| {
+                    a.sample() == b.sample()
+                        && b.sample()
+                            .is_none_or(|file| !pool.reference_changed(old_pool, file))
+                }) =>
+        {
+            for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
+                if a != b {
+                    let values = if b.kind().spec().scope == "track" {
+                        let [a, b, c] = Effect::settings(b, rate);
+                        [a, b, c, 0.0, 0.0, 0.0]
+                    } else {
+                        BlockDsp::at_rate(b, rate, None).settings()
+                    };
+                    send(Change::Block(index, block, values));
+                }
+            }
+        }
+        (None, None)
+            if old_sound
+                .zip(sound)
+                .is_some_and(|(a, b)| unchanged_kit((before, a), (after, b), pools)) => {}
+        _ => send(Change::Patch(index, Box::new(graph::build(b, rate, pool)))),
+    }
+}
+
+fn unchanged_kit(
+    (before, a): (&Project, CatalogEntry<'_>),
+    (after, b): (&Project, CatalogEntry<'_>),
+    (old_pool, pool): (&AudioPool, &AudioPool),
+) -> bool {
+    let (CatalogPayload::Kit(old_kit), CatalogPayload::Kit(kit)) = (a.payload, b.payload) else {
+        return false;
+    };
+    a.id == b.id
+        && old_kit == kit
+        && kit.pads().iter().all(|pad| {
+            let (Some((old_origin, old_patch)), Some((origin, patch))) = (
+                pad_source(before, a.id.origin, pad),
+                pad_source(after, b.id.origin, pad),
+            ) else {
+                return false;
+            };
+            old_origin == origin
+                && (std::ptr::eq(old_patch, patch) || old_patch == patch)
+                && patch
+                    .blocks()
+                    .iter()
+                    .filter_map(Block::sample)
+                    .all(|file| pool.get(file).is_some() && !pool.reference_changed(old_pool, file))
+        })
+}
+
+fn pad_source<'a>(
+    project: &'a Project,
+    origin: CatalogOrigin,
+    pad: &Pad,
+) -> Option<(CatalogOrigin, &'a Patch)> {
+    match origin {
+        CatalogOrigin::Factory => Some((origin, project.pad_patch(origin, pad).ok()?)),
+        CatalogOrigin::Project => {
+            // A bare pad reference can change origin when a project patch shadows a factory patch.
+            let entry = project.resolve_sound(&pad.patch).ok()?;
+            Some((entry.id.origin, entry.patch()?))
+        }
+    }
 }
 
 fn layout_changed(previous: &[Option<usize>], old_len: usize) -> bool {

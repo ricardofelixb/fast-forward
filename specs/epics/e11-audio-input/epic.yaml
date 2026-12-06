@@ -1,0 +1,52 @@
+id: e11
+slug: audio-input
+title: Audio interface input
+scope: specs/epics/e11-audio-input/scope.yaml
+status: planned
+bcps: 26
+implementation_order:
+- e11s01
+- e11s02
+- e11s03
+- e11s04
+downstream: e12 consumes capture-contract.md after e11s04. No e12 prerequisite.
+stories:
+- id: e11s01
+  title: Select a pinned input and read channel peaks
+  spec: e11s01-device.md
+  bcps: 8
+  risk: P0
+  status: failing
+  verify: cargo nextest run --locked -p ff-engine --test input_device && cargo nextest run --locked -p ff-cli --test input_device && cargo nextest run --locked -p ff-cli --test commands
+  depends_on: []
+  delta: MODIFIED
+- id: e11s02
+  title: "Keep each track\u2019s input channel with the project"
+  spec: e11s02-track-channel.md
+  bcps: 5
+  risk: P0
+  status: failing
+  verify: cargo nextest run --locked -p ff-core --test input_channel && cargo nextest run --locked -p ff-cli --test input_channel && cargo nextest run --locked -p ff-engine --test input_channel
+  depends_on:
+  - e11s01
+  delta: MODIFIED
+- id: e11s03
+  title: Choose and check the route in Ctrl+,
+  spec: e11s03-settings.md
+  bcps: 5
+  risk: P0
+  status: failing
+  verify: cargo nextest run --locked -p ff-ui --test input_settings && cargo nextest run --locked -p ff-ui --test settings && bash tools/shot.sh settings && test -s target/shots/settings-dark.png && test -s target/shots/settings-light.png
+  depends_on:
+  - e11s02
+  delta: MODIFIED
+- id: e11s04
+  title: Read one routed mono channel without blocking capture
+  spec: e11s04-mono-feed.md
+  bcps: 8
+  risk: P0
+  status: failing
+  verify: cargo nextest run --locked -p ff-engine --test input_feed && cargo nextest run --locked -p ff-engine --test input_realtime && cargo nextest run --locked -p ff-engine --test realtime && cargo nextest run --locked -p ff-cli --test input_feed
+  depends_on:
+  - e11s02
+  delta: ADDED

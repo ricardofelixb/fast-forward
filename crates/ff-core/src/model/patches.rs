@@ -3,7 +3,7 @@ use std::{path::Path, sync::Arc};
 use super::Project;
 use crate::{
     BlockKind, CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, CommandError,
-    Patch,
+    Patch, PreviewPolicy,
     catalog::INIT_NAME,
     patch::{check_name, invalid},
 };
@@ -23,19 +23,24 @@ impl Project {
     /// # Errors
     /// Returns an error if the reference is missing or resolves to a kit.
     pub fn patch(&self, name: &str) -> Result<&Patch, CommandError> {
-        self.resolved_patch(name).map(|(patch, _)| patch)
+        self.resolve_patch(name).map(|(patch, _, _)| patch)
     }
 
-    pub(super) fn resolved_patch(
+    /// Resolves a patch graph, its exact catalog identity and its preview policy.
+    ///
+    /// # Errors
+    /// Returns an error if the reference is missing or resolves to a kit.
+    pub fn resolve_patch(
         &self,
         name: &str,
-    ) -> Result<(&Patch, CatalogId<'_>), CommandError> {
+    ) -> Result<(&Patch, CatalogId<'_>, PreviewPolicy), CommandError> {
         match self.find_sound(name) {
             Some(CatalogEntry {
                 payload: CatalogPayload::Patch(patch),
                 id,
+                preview,
                 ..
-            }) => Ok((patch, id)),
+            }) => Ok((patch, id, preview)),
             Some(_) => Err(CommandError::new(
                 "invalid_command",
                 format!(
@@ -62,7 +67,7 @@ impl Project {
     }
 
     fn editable_patch(&self, name: &str) -> Result<usize, CommandError> {
-        let (patch, id) = self.resolved_patch(name)?;
+        let (patch, id, _) = self.resolve_patch(name)?;
         if id.origin == CatalogOrigin::Factory {
             return Err(factory_error(name));
         }

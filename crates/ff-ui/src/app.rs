@@ -1166,10 +1166,6 @@ impl App {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
         };
-        let audition_pitch = match &request {
-            Request::Command(Command::PatchAudition { pitch, .. }) => Some(pitch.midi()),
-            _ => None,
-        };
         let adds_audio = matches!(
             &request,
             Request::Command(Command::TrackAdd { audio: true, .. } | Command::AudioImport { .. })
@@ -1218,8 +1214,11 @@ impl App {
                     && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
                 {
                     self.message = format!("Tempo set to {tempo} BPM.");
-                } else if let Some(pitch) = audition_pitch
-                    && let Some(patch) = value.get("patch").and_then(Value::as_str)
+                } else if name == "patch audition"
+                    && let Some(pitch) = value["pitch"]
+                        .as_u64()
+                        .and_then(|pitch| u8::try_from(pitch).ok())
+                    && let Some(patch) = value["patch"].as_str()
                 {
                     self.message = format!("Playing {patch} at {}.", piano_roll::pitch_name(pitch));
                 } else if name == "save"

@@ -147,7 +147,9 @@ impl Project {
     ) -> Result<(&Patch, CatalogId<'_>), CommandError> {
         match origin {
             CatalogOrigin::Factory => factory_pad_patch(factory_kits(), &pad.patch),
-            CatalogOrigin::Project => self.resolved_patch(&pad.patch),
+            CatalogOrigin::Project => self
+                .resolve_patch(&pad.patch)
+                .map(|(patch, id, _)| (patch, id)),
         }
     }
 

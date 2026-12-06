@@ -6,7 +6,7 @@ use std::{path::Path, sync::mpsc};
 use allocation_counter::measure;
 use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
 use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn silent_session() -> SessionHandle {
     Session::start_with_options(
@@ -24,6 +24,13 @@ fn request(name: &str, args: &[&str]) -> Request {
     Command::parse_text(name, args)
         .expect("test command is valid")
         .into()
+}
+
+fn patch_usage(row: &Value) -> Value {
+    json!({
+        "id": row["id"], "name": row["name"], "factory": row["factory"],
+        "reference": row["reference"], "tracks": row["tracks"], "kits": row["kits"],
+    })
 }
 
 #[test]
@@ -81,19 +88,24 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
             run(command, args);
         }
         let list = run("patch list", &[]);
-        let rows = list["patches"].as_array().unwrap();
+        let rows: Vec<_> = list["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(patch_usage)
+            .collect();
         let factory_reference = if project_name == "warm-pad" {
             "factory:warm-pad"
         } else {
             "warm-pad"
         };
         assert!(rows.contains(&json!({
-            "name": "warm-pad", "factory": true, "reference": factory_reference,
-            "tracks": ["t2"], "kits": [],
+            "id": "factory:warm-pad", "name": "warm-pad", "factory": true,
+            "reference": factory_reference, "tracks": ["t2"], "kits": [],
         })));
         assert!(rows.contains(&json!({
-            "name": project_name, "factory": false, "reference": project_name,
-            "tracks": ["t1"], "kits": [],
+            "id": project_name, "name": project_name, "factory": false,
+            "reference": project_name, "tracks": ["t1"], "kits": [],
         })));
         assert_eq!(measure("t1"), local);
         assert_eq!(measure("t2"), factory);
@@ -122,14 +134,17 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
         .unwrap()
         .iter()
         .filter(|row| row["name"] == "init" || row["name"] == "warm-pad")
-        .cloned()
+        .map(patch_usage)
         .collect();
     assert_eq!(
         rows,
         [
-            json!({"name": "init", "factory": true, "reference": "init", "tracks": [], "kits": []}),
-            json!({"name": "warm-pad", "factory": true, "reference": "factory:warm-pad", "tracks": ["t2"], "kits": []}),
-            json!({"name": "warm-pad", "factory": false, "reference": "warm-pad", "tracks": ["t1", "t4"], "kits": []}),
+            json!({"id": "factory:init", "name": "init", "factory": true,
+                   "reference": "init", "tracks": [], "kits": []}),
+            json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true,
+                   "reference": "factory:warm-pad", "tracks": ["t2"], "kits": []}),
+            json!({"id": "warm-pad", "name": "warm-pad", "factory": false,
+                   "reference": "warm-pad", "tracks": ["t1", "t4"], "kits": []}),
         ]
     );
 }

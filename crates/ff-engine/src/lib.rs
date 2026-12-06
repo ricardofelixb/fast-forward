@@ -3,6 +3,7 @@
 
 pub mod audio;
 mod click;
+pub mod input;
 pub mod ipc;
 pub mod live;
 pub mod media;

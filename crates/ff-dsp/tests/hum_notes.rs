@@ -1,0 +1,279 @@
+//! Note edges from synthetic mono capture, without a device.
+#![forbid(unsafe_code)]
+
+use std::f64::consts::TAU;
+
+use ff_dsp::{HumNoteEdge, HumNoteStream, HumSpan, PitchDetector};
+
+const RATES: [u32; 4] = [32_000, 44_100, 48_000, 96_000];
+
+fn hz(midi: f64) -> f64 {
+    440.0 * 2.0_f64.powf((midi - 69.0) / 12.0)
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn tone(rate: u32, frames: usize, midi: f64, dbfs: f64) -> Vec<f32> {
+    let gain = 2.0_f64.sqrt() * 10.0_f64.powf(dbfs / 20.0);
+    let step = TAU * hz(midi) / f64::from(rate);
+    (0..frames)
+        .map(|frame| (gain * (step * frame as f64 + 0.37).sin()) as f32)
+        .collect()
+}
+
+fn span(samples: &[f32], rate: u32, generation: u64, first_frame: u64) -> HumSpan<'_> {
+    HumSpan {
+        generation,
+        first_frame,
+        rate,
+        discontinuity: false,
+        samples,
+    }
+}
+
+#[test]
+fn hum_note_edges_attack_on_second_full_hop() {
+    let rate = 48_000;
+    let detector = PitchDetector::new(rate).unwrap();
+    let decision = detector.window_frames() + detector.hop_frames();
+    let pcm = tone(rate, decision + 4 * detector.hop_frames(), 57.49, -41.0);
+    let mut stream = HumNoteStream::default();
+    let mut edges = Vec::new();
+    let start = 123;
+    stream.push(span(&pcm[..decision - 1], rate, 7, start), |edge| {
+        edges.push(edge);
+    });
+    assert_eq!(edges, []);
+    stream.push(
+        span(&pcm[decision - 1..], rate, 7, start + decision as u64 - 1),
+        |edge| edges.push(edge),
+    );
+    assert_eq!(
+        edges,
+        [HumNoteEdge {
+            generation: 7,
+            frame: start + decision as u64,
+            pitch: 57,
+            velocity: 100,
+        }]
+    );
+}
+
+#[test]
+fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
+    let rate = 48_000;
+    let frames = rate as usize / 5;
+    let mut pcm = tone(rate, frames, 57.0, -42.2);
+    let mut seed = 41_u32;
+    pcm.extend((0..frames).map(|_| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as f32 / 32_768.0 - 1.0
+    }));
+    pcm.extend(vec![0.0; frames]);
+    let attack = pcm.len() as u64;
+    pcm.extend(tone(rate, frames, 57.0, -41.8));
+    // These round to A#3 but still fall within the A3 hold band.
+    pcm.extend(tone(rate, frames, 57.60, -41.8));
+    pcm.extend(tone(rate, frames, 57.60, -47.8));
+    let release = pcm.len() as u64;
+    pcm.extend(tone(rate, frames, 57.60, -48.2));
+    let edges = replay(&pcm, rate, &[127]);
+    assert_eq!(pitches(&edges), [(57, 100), (57, 0)]);
+    assert_delay(edges[0].frame, attack, rate);
+    assert_delay(edges[1].frame, release, rate);
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn phrase(rate: u32, vibrato_ms: usize) -> (Vec<f32>, [u64; 5]) {
+    let r = rate as usize;
+    // 1 s of A3, then vibrato and a legato step to B3.
+    let step = r + r * vibrato_ms / 1_000;
+    let gap = step + r / 2;
+    let restart = gap + r / 5;
+    let end = restart + 2 * r / 5;
+    let mut phase: f64 = 0.37;
+    let pcm = (0..end + r / 5)
+        .map(|frame| {
+            if (gap..restart).contains(&frame) || frame >= end {
+                return 0.0;
+            }
+            let midi = if frame < r {
+                57.0
+            } else if frame < step {
+                let seconds = (frame - r) as f64 / f64::from(rate);
+                57.0 + 0.35 * (TAU * 5.0 * seconds).sin()
+            } else {
+                59.0
+            };
+            let sample = (0.5 * phase.sin()) as f32;
+            phase += TAU * hz(midi) / f64::from(rate);
+            sample
+        })
+        .collect();
+    (
+        pcm,
+        [0, step as u64, gap as u64, restart as u64, end as u64],
+    )
+}
+
+fn replay(pcm: &[f32], rate: u32, sizes: &[usize]) -> Vec<HumNoteEdge> {
+    let mut stream = HumNoteStream::default();
+    let mut edges = Vec::new();
+    let mut start = 0;
+    for &size in sizes.iter().cycle() {
+        let end = (start + size).min(pcm.len());
+        stream.push(span(&pcm[start..end], rate, 7, start as u64), |edge| {
+            edges.push(edge);
+        });
+        if end == pcm.len() {
+            break;
+        }
+        start = end;
+    }
+    edges
+}
+
+fn pitches(edges: &[HumNoteEdge]) -> Vec<(u8, u8)> {
+    edges
+        .iter()
+        .map(|edge| (edge.pitch, edge.velocity))
+        .collect()
+}
+
+fn assert_delay(frame: u64, source: u64, rate: u32) {
+    let allowed = source..=source + u64::from(rate / 10);
+    assert!(
+        allowed.contains(&frame),
+        "{rate} Hz: {frame} outside {allowed:?}"
+    );
+}
+
+#[test]
+fn hum_note_stream_phrase_edges_and_timing() {
+    for rate in RATES {
+        // Eight phases of the 200 ms vibrato, at two offsets within the analysis hop.
+        for vibrato_ms in (400..600).step_by(25) {
+            let (pcm, [attack, step, gap, restart, end]) = phrase(rate, vibrato_ms);
+            let edges = replay(&pcm, rate, &[pcm.len()]);
+            assert_eq!(
+                pitches(&edges),
+                [(57, 100), (57, 0), (59, 100), (59, 0), (59, 100), (59, 0)],
+                "{rate} Hz, {vibrato_ms} ms of vibrato: {edges:?}"
+            );
+            let detector = PitchDetector::new(rate).unwrap();
+            let window = detector.window_frames() as u64;
+            let hop = detector.hop_frames() as u64;
+            assert_eq!(edges[0].frame, window + hop);
+            assert_eq!(edges[1].frame, edges[2].frame);
+            for (edge, source) in edges.iter().zip([attack, step, step, gap, restart, end]) {
+                assert_eq!(edge.generation, 7);
+                assert_delay(edge.frame, source, rate);
+                assert_eq!((edge.frame - window) % hop, 0);
+            }
+            if vibrato_ms == 400 {
+                for sizes in [&[1][..], &[127], &[1024], &[2, 313, 2049, 1, 17, 801]] {
+                    assert_eq!(replay(&pcm, rate, sizes), edges, "{rate} Hz: {sizes:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
+    let old_rate = 48_000;
+    let old_start = 175;
+    let old_detector = PitchDetector::new(old_rate).unwrap();
+    let old_decision = old_detector.window_frames() + old_detector.hop_frames();
+    let old_pcm = tone(old_rate, old_decision + 17, 57.0, -20.0);
+    let old_end = old_start + old_pcm.len() as u64;
+    for (rate, generation, start, discontinuity) in [
+        (old_rate, 7, old_end + 11, false),
+        (old_rate, 8, old_end, false),
+        (old_rate, 8, 0, false),
+        (44_100, 7, old_end, false),
+        (old_rate, 7, old_end, true),
+    ] {
+        let mut stream = HumNoteStream::default();
+        let mut edges = Vec::new();
+        stream.push(span(&old_pcm, old_rate, 7, old_start), |edge| {
+            edges.push(edge);
+        });
+        assert_eq!(pitches(&edges), [(57, 100)]);
+        edges.clear();
+
+        let detector = PitchDetector::new(rate).unwrap();
+        let decision = detector.window_frames() + detector.hop_frames();
+        let pcm = tone(rate, decision, 59.0, -20.0);
+        stream.push(
+            HumSpan {
+                discontinuity,
+                ..span(&pcm[..decision - 1], rate, generation, start)
+            },
+            |edge| edges.push(edge),
+        );
+        assert_eq!(
+            edges,
+            [HumNoteEdge {
+                generation: 7,
+                frame: old_end,
+                pitch: 57,
+                velocity: 0
+            }]
+        );
+
+        let last_frame = start + decision as u64 - 1;
+        stream.push(
+            span(&pcm[decision - 1..], rate, generation, last_frame),
+            |edge| edges.push(edge),
+        );
+        assert_eq!(edges.len(), 2);
+        assert_eq!(
+            edges[1],
+            HumNoteEdge {
+                generation,
+                frame: last_frame + 1,
+                pitch: 59,
+                velocity: 100
+            }
+        );
+    }
+}
+
+#[test]
+fn hum_note_stream_explicit_reset_clears_pending_attack_and_held_note() {
+    let rate = 32_000;
+    let detector = PitchDetector::new(rate).unwrap();
+    let window = detector.window_frames();
+    let decision = window + detector.hop_frames();
+    let pcm = tone(rate, decision, 57.0, -20.0);
+    let mut stream = HumNoteStream::default();
+    let mut edges = Vec::new();
+
+    stream.push(span(&pcm[..window], rate, 7, 0), |edge| edges.push(edge));
+    assert_eq!(edges, []);
+    assert_eq!(stream.reset(), None);
+    // Keep the same frame sequence. Only the explicit reset distinguishes these spans.
+    stream.push(span(&pcm[..decision - 1], rate, 7, window as u64), |edge| {
+        edges.push(edge);
+    });
+    assert_eq!(edges, []);
+    let last = (window + decision - 1) as u64;
+    stream.push(span(&pcm[decision - 1..], rate, 7, last), |edge| {
+        edges.push(edge);
+    });
+    let attack = HumNoteEdge {
+        generation: 7,
+        frame: last + 1,
+        pitch: 57,
+        velocity: 100,
+    };
+    assert_eq!(edges, [attack]);
+    assert_eq!(
+        stream.reset(),
+        Some(HumNoteEdge {
+            velocity: 0,
+            ..attack
+        })
+    );
+    assert_eq!(stream.reset(), None);
+}

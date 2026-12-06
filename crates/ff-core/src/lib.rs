@@ -15,8 +15,8 @@ pub use blocks::{
     VOICE_OUTPUT, block_catalog,
 };
 pub use catalog::{
-    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, PreviewNote,
-    PreviewPolicy, factory_patches, init_patch,
+    CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload,
+    PreviewNote, PreviewPolicy, factory_patches, init_patch,
 };
 pub use model::{
     AudioClip, Clip, CommandError, Cursor, Document, FileError, Kit, Lane, LoopRegion, Master,

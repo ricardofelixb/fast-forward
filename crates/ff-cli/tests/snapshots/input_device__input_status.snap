@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/input_device.rs
+info:
+  program: ff
+  args:
+    - input
+    - status
+  env:
+    XDG_RUNTIME_DIR: /tmp/.tmpqoQalo/run
+---
+success: true
+exit_code: 0
+----- stdout -----
+Input: active, test:mic:b, 2 channels, 48000 Hz, f32.
+  Channel 1: -6.0 dBFS
+  Channel 2: -
+
+----- stderr -----

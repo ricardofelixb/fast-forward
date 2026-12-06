@@ -1,0 +1,30 @@
+feature_name: Audio interface input
+core_value: Choose a specific input, see whether the intended channel has signal, and give a future note detector that channel without playing or saving the microphone.
+summary: |
+  Device choice lasts for one live session. Start Off every time. Only the numbered channel on a track travels with the project. Opening settings or loading a project is not permission to capture.
+
+  The CLI and Ctrl+, use the same session state and project edits. A missing interface or channel is a visible broken route, not a reason to use another mic. e12 consumes the bounded mono feed defined in capture-contract.md; it does not open a second stream.
+in_scope:
+  - 'e11s01: Select, stop and inspect a pinned live input and its channel peaks from the CLI.'
+  - 'e11s02: Store a logical input channel on a track and resolve its live level.'
+  - 'e11s03: Select the device and track channel and read signal or route loss in Settings.'
+  - 'e11s04: Deliver the selected mono channel and discontinuities to a bounded in-process reader for e12.'
+out_of_scope:
+  - Raw monitoring and cross-device clock alignment would require a separate playback and latency design.
+  - Recording PCM to disk, plugin hosting and AI do not help verify routing.
+  - Pitch recognition, note scheduling implementation and note recording from audio belong to e12.
+  - No global preferences framework or remembered capture consent. Session choice suffices.
+constraints:
+  - Use existing workspace dependencies, safe Rust and allocation-free realtime paths.
+  - Hardware-independent CI. Never open a real microphone in automated tests or screenshot scenes.
+  - One story per PR, serial implementation in the shared folder. No dependency on e12.
+success_criteria:
+  - Startup, listing, loading, UI navigation and --no-audio do not start capture. A duplicate label or unplug cannot redirect it.
+  - Two tracks can retain different channels across save and reopen; neither contains machine identity.
+  - Both clients report the same route and peak independently of playback; both Settings palettes are inspected.
+  - Deterministic multirate, overflow and disconnect fixtures prove capture-contract.md without claiming hardware coverage.
+references:
+  - capture-contract.md
+  - hardware-check.md
+  - 'fast-forward-4bbbb1 impact map, reproduced per story'
+  - https://docs.rs/cpal/0.18.2/cpal/traits/index.html

@@ -50,6 +50,10 @@ clip move <clip> <start> [--track T]   Move a clip and its notes
 clip copy <clip> <start> [--track T]   Copy a clip and its notes with new IDs
 clip length <clip> <length>   Set a clip's length
 clip loop <clip> <count>   Set how many times a clip plays
+input list   List concrete audio inputs
+input select <device_id>   Capture from one pinned audio input
+input off   Stop capturing audio input
+input status   Show audio input state and channel peaks
 kit new <name> [--from KIT]   Create an empty kit or copy one
 kit list   List kits, their tracks and pads
 kit show <kit>   Show a kit's tracks and pad map
@@ -81,7 +85,7 @@ patch export <patch> <file>   Export one patch to a JSON file
 patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Play one note on a patch without changing the project
 patch remove <name>   Remove an unused patch
 patch rename <name> <new>   Rename a patch and update its tracks
-patch list   List available patches and the tracks and kit pads that use them
+patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches with their tracks and kit pads
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
 return add [name] [--effect KIND]   Add a shared effect return

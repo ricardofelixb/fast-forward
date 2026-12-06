@@ -654,7 +654,7 @@ impl Project {
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioList
-            | Command::PatchList
+            | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::KitList
             | Command::KitShow { .. }
@@ -683,6 +683,10 @@ impl Project {
             | Command::MidiList
             | Command::MidiConnect { .. }
             | Command::MidiRescan
+            | Command::InputList
+            | Command::InputSelect { .. }
+            | Command::InputOff
+            | Command::InputStatus
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }
