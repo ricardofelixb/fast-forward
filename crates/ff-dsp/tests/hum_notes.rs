@@ -13,10 +13,26 @@ fn hz(midi: f64) -> f64 {
 
 #[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn tone(rate: u32, frames: usize, midi: f64, dbfs: f64) -> Vec<f32> {
-    let gain = 2.0_f64.sqrt() * 10.0_f64.powf(dbfs / 20.0);
+    harmonic_tone(rate, frames, midi, dbfs, 0.0, 0.0)
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn harmonic_tone(
+    rate: u32,
+    frames: usize,
+    midi: f64,
+    dbfs: f64,
+    second: f64,
+    third: f64,
+) -> Vec<f32> {
+    let gain = (2.0 / (1.0 + second * second + third * third)).sqrt() * 10.0_f64.powf(dbfs / 20.0);
     let step = TAU * hz(midi) / f64::from(rate);
     (0..frames)
-        .map(|frame| (gain * (step * frame as f64 + 0.37).sin()) as f32)
+        .map(|frame| {
+            let phase = step * frame as f64 + 0.37;
+            (gain * (phase.sin() + second * (2.0 * phase).sin() + third * (3.0 * phase).sin()))
+                as f32
+        })
         .collect()
 }
 
@@ -103,6 +119,36 @@ fn hum_note_stream_starts_a_quiet_or_breathy_hum_over_a_low_floor() {
             );
             assert_delay(edges[0].frame, frames as u64, rate);
         }
+    }
+}
+
+#[test]
+fn hum_note_stream_attacks_after_a_breath() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    for (breath_dbfs, breath_ms, hum_dbfs) in [
+        (-40.0, 300, -35.0),
+        (-40.0, 150, -38.0),
+        (-45.0, 300, -40.0),
+        (-30.0, 300, -26.0),
+        (-50.0, 300, -45.0),
+    ] {
+        let mut pcm: Vec<_> = noise(frames(500), -70.0).collect();
+        pcm.extend(noise(frames(breath_ms), breath_dbfs));
+        let onset = pcm.len() as u64;
+        pcm.extend(
+            harmonic_tone(rate, frames(600), 57.0, hum_dbfs, 0.5, 0.25)
+                .into_iter()
+                .zip(noise(frames(600), -70.0))
+                .map(|(hum, floor)| hum + floor),
+        );
+        let edges = replay(&pcm, rate, &[127]);
+        assert_eq!(
+            pitches(&edges),
+            [(57, 100)],
+            "{breath_dbfs} dBFS breath for {breath_ms} ms then {hum_dbfs} dBFS hum: {edges:?}"
+        );
+        assert_delay(edges[0].frame, onset, rate);
     }
 }
 
