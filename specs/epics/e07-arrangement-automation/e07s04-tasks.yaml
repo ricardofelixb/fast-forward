@@ -19,4 +19,4 @@ tasks:
     description: Report the off status in automation list, accept the help snapshots and update AGENTS.md.
     verify: cargo test -p ff-cli --locked --test automation_override --test commands --test cli
     risk: P2
-    status: failing
+    status: passing

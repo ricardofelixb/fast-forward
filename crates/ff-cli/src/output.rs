@@ -106,7 +106,8 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "input select" | "input off" | "input status" => {
             input_status(&serde_json::from_value(data)?)
         }
-        "automation set" | "automation remove" | "automation clear" => automation_edit(&data),
+        "automation set" | "automation remove" | "automation clear" | "automation move"
+        | "automation enable" => automation_edit(&data),
         "automation list" => automation_list(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
@@ -253,7 +254,8 @@ fn automation_list(data: &Value) -> Result<()> {
             let value = lane["value"]
                 .as_f64()
                 .map_or_else(String::new, |value| format!(" = {value:.1}{unit}"));
-            writeln!(out, "{id}  {name}  {target}{value}")?;
+            let status = if lane["status"] == "off" { " off" } else { "" };
+            writeln!(out, "{id}  {name}  {target}{status}{value}")?;
             for point in lane["points"].as_array().context("missing lane points")? {
                 let beat = point["beat"].as_f64().context("missing point beat")?;
                 let value = point["value"].as_f64().context("missing point value")?;

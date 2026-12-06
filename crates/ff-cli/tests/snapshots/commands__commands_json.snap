@@ -795,6 +795,119 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff automation move t1 volume 32 --to 24 --value -48",
+      "group": "automation",
+      "kind": "edit",
+      "name": "automation move",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Control to automate (volume)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Breakpoint position in song beats",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New song beat",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New volume value in dB",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "value",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Change a breakpoint's beat, value or both",
+      "undoable": true
+    },
+    {
+      "example": "ff automation enable t1 volume off",
+      "group": "automation",
+      "kind": "edit",
+      "name": "automation enable",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Control to automate (volume)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle a lane without losing its breakpoints",
+      "undoable": true
+    },
+    {
       "example": "ff automation list t1 --at 16",
       "group": "automation",
       "kind": "query",
