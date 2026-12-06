@@ -11,6 +11,8 @@ use super::{
     input::{AfterCommand, TimelineAction},
 };
 
+const SOURCE_ROUNDOFF_SECONDS: f64 = 1e-9;
+
 pub(crate) fn step_gain(clip: &Clip, step: i8) -> Option<Command> {
     let current = clip.audio()?.gain_db();
     let db = (current + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
@@ -23,7 +25,13 @@ pub(crate) fn step_gain(clip: &Clip, step: i8) -> Option<Command> {
 pub(crate) fn step_offset(clip: &Clip, delta: f64) -> Option<Command> {
     let audio = clip.audio()?;
     let seconds = (audio.offset() + delta).max(0.0);
-    (seconds < audio.seconds() && (seconds - audio.offset()).abs() > 0.0)
+    // A forward step can land just below the file end due to floating-point residue.
+    let margin = if delta > 0.0 {
+        SOURCE_ROUNDOFF_SECONDS
+    } else {
+        0.0
+    };
+    (audio.seconds() - seconds > margin && (seconds - audio.offset()).abs() > 0.0)
         .then(|| offset(clip, seconds))
 }
 
@@ -114,7 +122,11 @@ impl Trim {
         let length = clip.length().checked_sub(delta)?;
         let seconds = audio.offset() + delta.beats() * (60.0 / tempo);
         // Repeated trims can leave sub-nanosecond residue when returning to zero.
-        let seconds = if seconds.abs() < 1e-9 { 0.0 } else { seconds };
+        let seconds = if seconds.abs() < SOURCE_ROUNDOFF_SECONDS {
+            0.0
+        } else {
+            seconds
+        };
         let error = if start < Ticks::ZERO || seconds < 0.0 {
             Some("past the start of the source or timeline")
         } else if delta > Ticks::ZERO && length < minimum {
