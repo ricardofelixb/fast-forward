@@ -74,6 +74,7 @@ fn row() -> Harness<'static, Status> {
         audio: None,
         audio_reason: None,
         input: ff_engine::input::InputStatus::default(),
+        hum: ff_engine::HumStatus::default(),
         missing_audio: vec!["audio/loop.wav".into()],
     };
     let mut meters = MeterFrame::default();
