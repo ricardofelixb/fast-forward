@@ -9,7 +9,7 @@ tasks:
     description: Give note and audio passes a shared strip and body, with padded, truncated titles. Fit waveforms into the body without changing sample mapping or missing-file paint. Adjust existing fill and waveform finders.
     verify: cargo test -p ff-ui --locked --test timeline --test timeline_mouse --test timeline_audio
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Paint bounded note previews. Preserve drag geometry and add selected and hover outlines in the specified order. Test clipping, pitch, repeats, labels and outlines and keep the release paint bound with populated clips.
     verify: cargo test -p ff-ui --locked --test timeline_clips --test timeline_cursor --test timeline_mouse && cargo test -p ff-ui --locked --release --test timeline_speed
