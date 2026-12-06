@@ -45,6 +45,19 @@ pub enum CatalogKind {
     Kit,
 }
 
+/// Optional facets and search text shared by sound browsers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CatalogFilter<'a> {
+    /// Exact catalog category.
+    pub category: Option<&'a str>,
+    /// Playable sound kind.
+    pub kind: Option<CatalogKind>,
+    /// Sound namespace.
+    pub origin: Option<CatalogOrigin>,
+    /// Whitespace-separated terms to match in any of name, category or tags.
+    pub search: Option<&'a str>,
+}
+
 /// How an entry should be previewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -73,6 +86,21 @@ impl PreviewPolicy {
                 velocity: 100,
                 length: Ticks::BEAT,
             },
+        }
+    }
+
+    /// Fills omitted audition parameters without changing explicit values.
+    pub fn note(
+        self,
+        pitch: Option<Pitch>,
+        velocity: Option<u8>,
+        length: Option<Ticks>,
+    ) -> PreviewNote {
+        let fallback = self.default_note();
+        PreviewNote {
+            pitch: pitch.unwrap_or(fallback.pitch),
+            velocity: velocity.unwrap_or(fallback.velocity),
+            length: length.unwrap_or(fallback.length),
         }
     }
 }
@@ -300,6 +328,25 @@ impl Project {
     /// Browses factory sounds first, then project patches and kits in creation order per kind.
     pub fn catalog(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         factory_entries(factory_kits()).chain(self.project_entries())
+    }
+
+    /// Matches all selected facets and all search terms, preserving catalog order.
+    pub fn filter_catalog<'a>(
+        &'a self,
+        filter: CatalogFilter<'a>,
+    ) -> impl Iterator<Item = CatalogEntry<'a>> {
+        let search = filter.search.unwrap_or_default().to_lowercase();
+        self.catalog().filter(move |entry| {
+            filter.category.is_none_or(|category| entry.category == Some(category))
+                && filter.kind.is_none_or(|kind| entry.kind() == kind)
+                && filter.origin.is_none_or(|origin| entry.id.origin == origin)
+                // Validated names and the embedded category and tag labels are lowercase.
+                && search.split_whitespace().all(|term| {
+                    entry.id.name.contains(term)
+                        || entry.category.is_some_and(|category| category.contains(term))
+                        || entry.tags.iter().any(|tag| tag.contains(term))
+                })
+        })
     }
 
     /// Looks up a sound by its exact origin and name.
