@@ -1,0 +1,17 @@
+story_id: e07s02
+title: A volume lane is heard in render and measure
+spec: e07s02-volume-offline.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Add the one frame-value function and use it for the per-frame gain of a track with an enabled volume lane in every render scope, keeping lane-free tracks sample-identical and the tail test right.
+    verify: cargo test -p ff-dsp --locked --test automation_volume --test render --test returns --test pan_solo
+    risk: P0
+    status: failing
+  - id: 2
+    description: Add the CLI measurement of a fade over eight repeats, the WAV agreement and the cleared-lane case.
+    verify: cargo test -p ff-cli --locked --test automation_measure --test measure
+    risk: P1
+    status: failing

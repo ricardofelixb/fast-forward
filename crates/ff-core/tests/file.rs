@@ -73,13 +73,13 @@ fn v2() -> Value {
         "loop": {"on":false,"start":0,"end":16},
         "master": {"volume_db": 0.0, "limiter": true},
         "tracks": [
-            {"id":"t1", "name":"lead", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "sends":[], "clips":[
+            {"id":"t1", "name":"lead", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "sends":[], "automation":[], "clips":[
                 {"id":"c1", "start":4, "length":16, "loops":1, "audio":null, "notes":[
                     {"id":"n2", "pitch":64, "start":17.5, "length":1, "vel":100},
                     {"id":"n1", "pitch":60, "start":5, "length":1, "vel":100}
                 ]}
             ]},
-            {"id":"t2", "name":"empty", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "sends":[], "clips":[]}
+            {"id":"t2", "name":"empty", "kind":"notes", "volume_db":0, "muted":false, "pan":0.0, "soloed":false, "sends":[], "automation":[], "clips":[]}
         ],
         "returns": [],
         "next_id": {"track":3,"note":3,"clip":3,"return":1}

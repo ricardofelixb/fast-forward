@@ -1,0 +1,22 @@
+story_id: e07s09
+title: Edit breakpoints with the mouse
+spec: e07s09-mouse-editing.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: Add the envelope hit test on the shared geometry and the click, double-click, select and right-click gestures as single registry commands, leaving mode-off pointer behaviour unchanged.
+    verify: cargo test -p ff-ui --locked --test automation_mouse --test timeline_mouse --test timeline_cursor
+    risk: P2
+    status: failing
+  - id: 2
+    description: Add the point drag with snapping, neighbour and range limits, the Shift fine value, the preview and readout, one command on release and Esc to cancel, plus the hover readout.
+    verify: cargo test -p ff-ui --locked --test automation_mouse --test automation_keys
+    risk: P2
+    status: failing
+  - id: 3
+    description: Add the pointer rows to the help overlay and README.md and check they render in the help test.
+    verify: cargo test -p ff-ui --locked --test automation_mouse --test automation_view
+    risk: P3
+    status: failing

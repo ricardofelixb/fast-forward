@@ -1,0 +1,22 @@
+story_id: e07s01
+title: Volume lanes are stored, edited and listed
+spec: e07s01-lanes-and-commands.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: Add Lane and Point to Track as a required field with value_at, file validation and FileError::Automation. Add "automation" to every inline project and accept the changed state snapshots.
+    verify: cargo test -p ff-core --locked --test automation --test file
+    risk: P0
+    status: passing
+  - id: 2
+    description: Add automation set, remove and clear to the registry and Project::apply with their refusal codes, one undo step each and atomic batches.
+    verify: cargo test -p ff-core --locked --test automation --test undo --test registry && cargo test -p ff-engine --locked --test session
+    risk: P0
+    status: failing
+  - id: 3
+    description: Add the automation list query with --at, its JSON and text output, the CLI tests for -p and batch, the accepted help snapshots and the AGENTS.md paragraph.
+    verify: cargo test -p ff-cli --locked --test automation --test commands --test cli
+    risk: P1
+    status: failing

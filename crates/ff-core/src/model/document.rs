@@ -1060,6 +1060,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         pan: 0.0,
         soloed: false,
         sends: Vec::new(),
+        automation: Vec::new(),
         patch,
         clips: Vec::new(),
     }
