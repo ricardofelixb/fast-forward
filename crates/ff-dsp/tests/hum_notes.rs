@@ -58,16 +58,61 @@ fn hum_note_edges_attack_on_second_full_hop() {
     );
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn noise(frames: usize, dbfs: f64) -> impl Iterator<Item = f32> {
+    let gain = (3.0_f64.sqrt() * 10.0_f64.powf(dbfs / 20.0)) as f32;
+    let mut seed = 41_u32;
+    (0..frames).map(move |_| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        gain * ((seed >> 16) as f32 / 32_768.0 - 1.0)
+    })
+}
+
+#[test]
+fn hum_note_stream_starts_a_quiet_or_breathy_hum_over_a_low_floor() {
+    for rate in RATES {
+        let frames = rate as usize / 4;
+        for breath_dbfs in [-70.0, -52.0] {
+            let mut pcm: Vec<_> = noise(frames, -70.0).collect();
+            pcm.extend(
+                tone(rate, frames, 57.0, -45.0)
+                    .into_iter()
+                    .zip(noise(frames, breath_dbfs))
+                    .map(|(voice, breath)| voice + breath),
+            );
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(
+                pitches(&edges),
+                [(57, 100)],
+                "{rate} Hz with breath at {breath_dbfs} dBFS: {edges:?}"
+            );
+            assert_delay(edges[0].frame, frames as u64, rate);
+        }
+    }
+}
+
+#[test]
+fn hum_note_stream_rejects_room_noise_even_with_a_periodic_component() {
+    let rate = 48_000;
+    let frames = rate as usize / 3;
+    let mut pcm: Vec<_> = noise(frames, -38.0).collect();
+    // A fan can settle into a steady pitch without getting louder.
+    pcm.extend(
+        tone(rate, frames, 57.0, -39.0)
+            .into_iter()
+            .zip(noise(frames, -55.0))
+            .map(|(fan, background)| fan + background),
+    );
+    let edges = replay(&pcm, rate, &[127]);
+    assert_eq!(edges, []);
+}
+
 #[test]
 fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
     let rate = 48_000;
     let frames = rate as usize / 5;
     let mut pcm = tone(rate, frames, 57.0, -42.2);
-    let mut seed = 41_u32;
-    pcm.extend((0..frames).map(|_| {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (seed >> 16) as f32 / 32_768.0 - 1.0
-    }));
+    pcm.extend(noise(frames, -4.8));
     pcm.extend(vec![0.0; frames]);
     let attack = pcm.len() as u64;
     pcm.extend(tone(rate, frames, 57.0, -41.8));
