@@ -64,6 +64,26 @@ fn typing_keeps_shortcuts_in_the_field_until_enter_moves_to_results() {
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
 }
 
+#[test]
+fn shifted_slash_focuses_search_without_inserting_text() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    assert!(!search_field(&ui, "").is_focused());
+    ui.input_mut().events.extend([
+        Event::Key {
+            key: Key::Slash,
+            physical_key: Some(Key::Num7),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        },
+        Event::Text("/".into()),
+    ]);
+    ui.step();
+    assert!(search_field(&ui, "").is_focused());
+}
+
 fn search_field<'h>(ui: &'h Harness<'_>, value: &'h str) -> egui_kittest::Node<'h> {
     ui.get(By::new().role(Role::TextInput).value(value))
 }
