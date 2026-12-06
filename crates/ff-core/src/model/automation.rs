@@ -94,26 +94,27 @@ impl Point {
 }
 
 impl Track {
-    pub(super) fn set_point(&mut self, target: String, beat: Ticks, value: f64) -> Lane {
+    pub(super) fn set_point(&mut self, target: String, beat: Ticks, value: f64) -> &Lane {
         let point = Point { beat, value };
-        if let Some(lane) = self
+        if let Some(index) = self
             .automation
-            .iter_mut()
-            .find(|lane| lane.target == target)
+            .iter()
+            .position(|lane| lane.target == target)
         {
+            let lane = &mut self.automation[index];
             match lane.points.binary_search_by_key(&beat, Point::beat) {
                 Ok(i) => lane.points[i] = point,
                 Err(i) => lane.points.insert(i, point),
             }
-            lane.clone()
+            lane
         } else {
-            let lane = Lane {
+            let index = self.automation.len();
+            self.automation.push(Lane {
                 target,
                 enabled: true,
                 points: vec![point],
-            };
-            self.automation.push(lane.clone());
-            lane
+            });
+            &self.automation[index]
         }
     }
 
@@ -121,7 +122,7 @@ impl Track {
         &mut self,
         target: &str,
         beat: Ticks,
-    ) -> Result<Option<Lane>, CommandError> {
+    ) -> Result<Option<&Lane>, CommandError> {
         let index = self.lane_index(target)?;
         let points = &mut self.automation[index].points;
         let point =
@@ -143,7 +144,7 @@ impl Track {
         target: &str,
         from: Option<Ticks>,
         to: Option<Ticks>,
-    ) -> Result<Option<Lane>, CommandError> {
+    ) -> Result<Option<&Lane>, CommandError> {
         let index = self.lane_index(target)?;
         let points = &mut self.automation[index].points;
         let start = from.map_or(0, |beat| points.partition_point(|point| point.beat < beat));
@@ -173,12 +174,12 @@ impl Track {
             })
     }
 
-    fn remaining_lane(&mut self, index: usize) -> Option<Lane> {
+    fn remaining_lane(&mut self, index: usize) -> Option<&Lane> {
         if self.automation[index].points.is_empty() {
             self.automation.remove(index);
             None
         } else {
-            Some(self.automation[index].clone())
+            Some(&self.automation[index])
         }
     }
 

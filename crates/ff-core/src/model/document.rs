@@ -84,6 +84,12 @@ pub enum Outcome {
     },
 }
 
+#[derive(Clone, Copy)]
+enum LaneResponse {
+    Include,
+    Skip,
+}
+
 /// An edit that was rejected without changing the project.
 #[derive(Debug, Serialize, thiserror::Error)]
 #[error("{message}")]
@@ -190,7 +196,7 @@ impl Document {
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
         let before = self.project.clone();
-        let outcome = self.project.apply(cmd)?;
+        let outcome = self.project.apply(cmd, LaneResponse::Include)?;
         self.record_edit(before);
         Ok(outcome)
     }
@@ -233,7 +239,7 @@ impl Document {
         for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
             prepare(&staged, &mut cmd)
-                .and_then(|()| staged.apply(cmd))
+                .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
             applied += 1;
         }
@@ -285,10 +291,20 @@ impl Project {
         clippy::too_many_lines,
         reason = "one exhaustive dispatch keeps all edits accounted for"
     )]
-    fn apply(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+    fn apply(
+        &mut self,
+        cmd: Command,
+        lane_response: LaneResponse,
+    ) -> Result<Outcome, CommandError> {
         cmd.validate()?;
-        let changed = Outcome::Changed {
-            command: cmd.spec().name,
+        let command = cmd.spec().name;
+        let changed = Outcome::Changed { command };
+        let automation_outcome = |track, lane: Option<&Lane>| match lane_response {
+            LaneResponse::Include => Outcome::Automation {
+                track,
+                lane: lane.cloned(),
+            },
+            LaneResponse::Skip => Outcome::Changed { command },
         };
         let outcome = match cmd {
             Command::TrackAdd { name, patch, audio } => {
@@ -311,10 +327,7 @@ impl Project {
                 value,
             } => {
                 let lane = self.track_mut(&track)?.set_point(target, beat, value);
-                Outcome::Automation {
-                    track,
-                    lane: Some(lane),
-                }
+                automation_outcome(track, Some(lane))
             }
             Command::AutomationRemove {
                 track,
@@ -322,7 +335,7 @@ impl Project {
                 beat,
             } => {
                 let lane = self.track_mut(&track)?.remove_point(&target, beat)?;
-                Outcome::Automation { track, lane }
+                automation_outcome(track, lane)
             }
             Command::AutomationClear {
                 track,
@@ -331,7 +344,7 @@ impl Project {
                 to,
             } => {
                 let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
-                Outcome::Automation { track, lane }
+                automation_outcome(track, lane)
             }
             Command::ClipAdd {
                 track,
