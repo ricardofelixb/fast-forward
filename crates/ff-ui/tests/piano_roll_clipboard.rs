@@ -4,7 +4,7 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Context, Event, Key, Modifiers, RawInput, Role};
+use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Role, vec2};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -79,6 +79,12 @@ fn native_input(ui: &mut Harness<'_, Option<App>>, events: Vec<Event>) {
     eframe::App::raw_input_hook(app, &Context::default(), &mut input);
     ui.input_mut().events = input.events;
     ui.step();
+    let mut output = ui.output().clone();
+    let app = ui
+        .state_mut()
+        .as_mut()
+        .expect("the first frame built the app");
+    eframe::App::output_hook(app, &Context::default(), &mut output);
 }
 
 fn selected_phrase(handle: &SessionHandle) -> Harness<'static, Option<App>> {
@@ -307,6 +313,45 @@ fn the_open_prompt_receives_text_paste_instead_of_pasting_notes() {
     native_input(&mut ui, vec![Event::Paste("tempo set 102".into())]);
     ui.get(By::new().role(Role::TextInput).value("tempo set 102"));
     assert_eq!(handle.status(), base);
+}
+
+#[test]
+fn copy_from_settings_pastes_into_the_prompt_even_when_the_roll_is_open() {
+    let handle = roll::session();
+    phrase(&handle);
+    let mut ui = selected_phrase(&handle);
+    native_input(&mut ui, vec![raw_key(Key::Comma, Modifiers::CTRL)]);
+    ui.run();
+    let heading = ui.get_by_label("Settings").rect();
+    let start = heading.left_center() + vec2(1.0, 0.0);
+    let end = heading.right_center() - vec2(1.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    native_input(
+        &mut ui,
+        vec![Event::PointerMoved(start), button(start, true)],
+    );
+    native_input(&mut ui, vec![Event::PointerMoved(end)]);
+    native_input(&mut ui, vec![button(end, false)]);
+    native_input(&mut ui, vec![raw_key(Key::C, Modifiers::COMMAND)]);
+    native_input(&mut ui, vec![raw_key(Key::Escape, Modifiers::NONE)]);
+    native_input(&mut ui, vec![raw_key(Key::Colon, Modifiers::NONE)]);
+    native_input(
+        &mut ui,
+        vec![
+            Event::Text("track add CHECK".into()),
+            raw_key(Key::V, Modifiers::COMMAND),
+        ],
+    );
+    ui.get(
+        By::new()
+            .role(Role::TextInput)
+            .value("track add CHECKSettings"),
+    );
 }
 
 #[test]
