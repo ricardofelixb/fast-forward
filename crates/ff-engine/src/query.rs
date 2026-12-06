@@ -1,6 +1,6 @@
 //! Commands that can run on an immutable project snapshot.
 
-use std::{io, path::Path};
+use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
@@ -29,6 +29,27 @@ pub struct MeasureReport {
     /// Measured levels and brightness.
     #[serde(flatten)]
     pub measurement: Measurement,
+}
+
+fn audio_list(project: &Project, dir: Option<&Path>) -> Value {
+    let files: Vec<_> = media::references(project)
+        .into_iter()
+        .map(|(file, used_by)| {
+            let (status, seconds) = dir.map_or(("missing", None), |dir| {
+                let path = dir.join(file);
+                match fs::metadata(&path) {
+                    Ok(meta) if meta.is_file() => match media::probe(&path) {
+                        Ok(info) => ("ok", Some(info.seconds)),
+                        Err(_) => ("unreadable", None),
+                    },
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => ("missing", None),
+                    _ => ("unreadable", None),
+                }
+            });
+            json!({"file": file, "status": status, "seconds": seconds, "used_by": used_by})
+        })
+        .collect();
+    json!({"files": files})
 }
 
 fn mixer(project: &Project) -> Value {
@@ -76,6 +97,7 @@ pub(crate) fn handles(command: &Command) -> bool {
         Command::Commands
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioList
             | Command::ProjectNew { .. }
             | Command::State
             | Command::Mixer
@@ -104,6 +126,7 @@ pub fn execute(
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
         Command::AudioInfo { file } => audio_info(Path::new(file))?,
+        Command::AudioList => audio_list(project, path.and_then(Path::parent)),
         Command::ProjectNew { file } => {
             create_project(Path::new(file))?;
             json!({"project": file})

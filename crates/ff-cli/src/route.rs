@@ -113,7 +113,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if let Some((track, ret, db)) = send {
         return output::sent(&track, &ret, db);
     }
-    if matches!(spec.name, "render" | "patch export")
+    if (matches!(spec.name, "render" | "patch export") || (!json && spec.name == "save"))
         && let Some(file) = original
     {
         result["file"] = Value::String(file);

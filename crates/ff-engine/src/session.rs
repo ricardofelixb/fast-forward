@@ -394,13 +394,14 @@ impl Session {
             }
             Command::Save { file } => {
                 let file = self.path(file)?;
-                self.document
-                    .project()
-                    .save(&file)
-                    .with_context(|| format!("could not save {}", file.display()))?;
+                let copied = media::save_with_audio(
+                    self.document.project(),
+                    self.project_path.as_deref(),
+                    &file,
+                )?;
                 self.saved_revision = self.document.revision();
                 self.project_path = Some(file);
-                Ok(json!({"command":"save"}))
+                Ok(json!({"command":"save", "copied": copied}))
             }
             Command::Open {
                 file,

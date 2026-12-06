@@ -924,6 +924,11 @@ impl App {
                     && let Some(patch) = value.get("patch").and_then(Value::as_str)
                 {
                     self.message = format!("Playing {patch} at {}.", piano_roll::pitch_name(pitch));
+                } else if name == "save"
+                    && let Some(copied @ 1..) = value["copied"].as_u64()
+                {
+                    let suffix = if copied == 1 { "" } else { "s" };
+                    self.message = format!("Saved project (copied {copied} audio file{suffix}).");
                 } else if let Some(command) = value.get("command").and_then(Value::as_str) {
                     self.message = format!("Applied {command}.");
                 } else if let Some(project) = value.get("project").and_then(Value::as_str) {

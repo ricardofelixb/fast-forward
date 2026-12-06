@@ -99,6 +99,8 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
+        "audio list" => audio_list(&data),
+        "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
@@ -192,6 +194,36 @@ fn audio_import(outcome: &Value) -> Result<()> {
     writeln!(
         io::stdout().lock(),
         "Added clip {clip} ({file}, {seconds:.2} s) to {track}."
+    )?;
+    Ok(())
+}
+
+fn audio_list(data: &Value) -> Result<()> {
+    let files = data["files"].as_array().context("missing audio files")?;
+    let mut out = io::stdout().lock();
+    for row in files {
+        let file = row["file"].as_str().context("missing audio filename")?;
+        let status = row["status"].as_str().context("missing audio status")?;
+        let duration = row["seconds"]
+            .as_f64()
+            .map_or_else(|| "-".to_owned(), |seconds| format!("{seconds:.2} s"));
+        let used_by = row["used_by"].as_array().context("missing audio users")?;
+        let ids: Vec<_> = used_by.iter().filter_map(Value::as_str).collect();
+        writeln!(out, "{file}  {status}  {duration}  {}", ids.join(", "))?;
+    }
+    Ok(())
+}
+
+fn saved(data: &Value, copied: u64) -> Result<()> {
+    let file = data["file"]
+        .as_str()
+        .and_then(|file| Path::new(file).file_name())
+        .context("missing save filename")?;
+    let suffix = if copied == 1 { "" } else { "s" };
+    writeln!(
+        io::stdout().lock(),
+        "Saved {} (copied {copied} audio file{suffix}).",
+        file.to_string_lossy()
     )?;
     Ok(())
 }

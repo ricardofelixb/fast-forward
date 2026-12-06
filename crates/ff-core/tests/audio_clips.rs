@@ -87,6 +87,77 @@ fn audio_import_requires_preparation_and_undoes_track_and_clip_together() {
 }
 
 #[test]
+fn clip_offset_and_gain_are_separate_undo_steps() {
+    let mut doc = Document::new(Project::new("song"));
+    doc.execute(prepared_import(None)).unwrap();
+    let initial = doc.project().clone();
+    edit(&mut doc, "audio offset", &["c1", "0.25"]).unwrap();
+    let trimmed = doc.project().clone();
+    assert_eq!(
+        json!(trimmed.tracks()[0].clips()[0].audio())["offset"],
+        0.25
+    );
+    edit(&mut doc, "audio gain", &["c1", "-6"]).unwrap();
+    let clip = json!(doc.project().tracks()[0].clips()[0]);
+    assert_eq!(clip["audio"]["offset"], 0.25);
+    assert_eq!(clip["audio"]["gain_db"], -6.0);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &trimmed);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &initial);
+}
+
+#[test]
+fn clip_offset_and_gain_reject_invalid_edits_without_touching_history() {
+    let mut doc = document_with_audio();
+    let initial = doc.project().clone();
+    for (command, clip, value, code, message) in [
+        ("audio offset", "c2", "-0.1", "invalid_offset", None),
+        (
+            "audio offset",
+            "c2",
+            "1.5",
+            "invalid_offset",
+            Some("offset 1.5 is past the end of audio/kick.wav (1.50 s)."),
+        ),
+        (
+            "audio gain",
+            "c2",
+            "13",
+            "invalid_volume",
+            Some("volume must be between -60 and 12 dB"),
+        ),
+        (
+            "audio offset",
+            "c1",
+            "0.25",
+            "note_clip",
+            Some("c1 is a note clip; it has no audio."),
+        ),
+        (
+            "audio gain",
+            "c1",
+            "-6",
+            "note_clip",
+            Some("c1 is a note clip; it has no audio."),
+        ),
+    ] {
+        let error = edit(&mut doc, command, &[clip, value]).unwrap_err();
+        assert_eq!(error.code(), code, "{command} {clip} {value}");
+        if let Some(message) = message {
+            assert_eq!(error.message(), message);
+        }
+    }
+    assert_eq!(doc.project(), &initial);
+    assert_eq!(doc.history_depths(), (0, 0));
+    edit(&mut doc, "audio gain", &["c2", "12"]).unwrap();
+    assert_eq!(
+        json!(doc.project().tracks()[1].clips()[0].audio())["gain_db"],
+        12.0
+    );
+}
+
+#[test]
 fn audio_import_checks_track_kind_and_overlap_before_editing() {
     let mut doc = document_with_audio();
     let before = doc.project().clone();

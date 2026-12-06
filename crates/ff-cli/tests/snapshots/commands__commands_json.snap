@@ -565,6 +565,82 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff audio offset c4 0.35",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio offset",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Start within the source file in seconds",
+          "max": null,
+          "min": 0.0,
+          "name": "seconds",
+          "required": true,
+          "type": "float",
+          "unit": "s",
+          "values": null
+        }
+      ],
+      "summary": "Set where an audio clip starts in its source file",
+      "undoable": true
+    },
+    {
+      "example": "ff audio gain c4 -4.5",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio gain",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Clip gain in decibels",
+          "max": 12.0,
+          "min": -60.0,
+          "name": "db",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Set the gain of an audio clip",
+      "undoable": true
+    },
+    {
+      "example": "ff audio list --json",
+      "group": "audio",
+      "kind": "query",
+      "name": "audio list",
+      "needs_app": false,
+      "params": [],
+      "summary": "List audio files used by the project",
+      "undoable": false
+    },
+    {
       "example": "ff block add pad osc --id osc2",
       "group": "block",
       "kind": "edit",

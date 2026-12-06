@@ -187,7 +187,7 @@ fn copy_into_project(
     }
 }
 
-fn same_bytes(input: &Path, target: &Path) -> io::Result<bool> {
+pub(super) fn same_bytes(input: &Path, target: &Path) -> io::Result<bool> {
     let left = File::open(input)?;
     let right = File::open(target)?;
     if left.metadata()?.len() != right.metadata()?.len() {

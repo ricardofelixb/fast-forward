@@ -1,0 +1,28 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - audio
+    - offset
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Set where an audio clip starts in its source file
+
+Usage: ff audio offset [OPTIONS] <clip> <seconds>
+
+Arguments:
+  <clip>     Clip ID
+  <seconds>  Start within the source file in seconds
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Example: ff audio offset c4 0.35
+
+----- stderr -----
