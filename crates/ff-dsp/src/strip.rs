@@ -1,6 +1,11 @@
-use std::f64::consts::{FRAC_PI_4, SQRT_2};
+use std::{
+    f64::consts::{FRAC_PI_4, SQRT_2},
+    sync::Arc,
+};
 
-use ff_core::{Project, Track};
+use ff_core::{Project, Return, Track};
+
+use crate::master::volume_gain;
 
 #[expect(
     clippy::cast_possible_truncation,
@@ -27,6 +32,89 @@ pub(crate) fn strip_gains(project: &Project, track: &Track, ignore_mute: bool) -
     }
     let volume = 10.0_f32.powf(track.volume_db() as f32 / 20.0);
     pan_gains(track.pan()).map(|gain| volume * gain)
+}
+
+pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
+    returns
+        .iter()
+        .map(|ret| {
+            track
+                .sends()
+                .iter()
+                .find(|send| send.return_id() == ret.id())
+                .map_or(0.0, |send| volume_gain(send.level_db()))
+        })
+        .collect()
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Sends {
+    current: Box<[f32]>,
+    target: Option<Box<[f32]>>,
+    left: usize,
+}
+
+impl Sends {
+    pub(crate) fn new(current: Box<[f32]>) -> Self {
+        Self {
+            current,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn for_layout(target: Box<[f32]>) -> Self {
+        Self {
+            current: vec![0.0; target.len()].into_boxed_slice(),
+            target: Some(target),
+            left: 0,
+        }
+    }
+
+    pub(crate) fn remap(&mut self, old: &Self, previous: &[Option<usize>], fade: usize) {
+        let target = self
+            .target
+            .as_deref()
+            .expect("a prepared layout has send targets");
+        let old_target = old.target.as_deref().unwrap_or(&old.current);
+        let mut changed = false;
+        for ((current, &target), &index) in self.current.iter_mut().zip(target).zip(previous) {
+            let (level, goal) = index.map_or((0.0, 0.0), |i| (old.current[i], old_target[i]));
+            *current = level;
+            changed |= goal.to_bits() != target.to_bits();
+        }
+        self.left = if changed { fade } else { old.left };
+    }
+
+    pub(crate) fn set(&mut self, target: Box<[f32]>, fade: usize) -> Option<Box<[f32]>> {
+        self.left = fade;
+        self.target.replace(target)
+    }
+
+    pub(crate) fn step(&mut self) -> &[f32] {
+        if self.left > 0 {
+            let target = self
+                .target
+                .as_deref()
+                .expect("an active send fade has targets");
+            if self.left == 1 {
+                self.current.copy_from_slice(target);
+            } else {
+                for (gain, &target) in self.current.iter_mut().zip(target) {
+                    *gain += (target - *gain) / self.left as f32;
+                }
+            }
+            self.left -= 1;
+        }
+        &self.current
+    }
+
+    pub(crate) fn retired(&mut self) -> Option<Box<[f32]>> {
+        if self.left == 0 {
+            self.target.take()
+        } else {
+            None
+        }
+    }
 }
 
 #[cfg(test)]

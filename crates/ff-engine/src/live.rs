@@ -167,8 +167,9 @@ impl LiveEngine {
 
     fn read_controls(&mut self) {
         while !self.retire.is_full() {
-            if let Some(patch) = self.state.mixer.retired_patch() {
-                self.retire(Returned::Edit { _state: patch });
+            let mixer = &mut self.state.mixer;
+            if let Some(edit) = mixer.retired_patch().or_else(|| mixer.retired_return()) {
+                self.retire(Returned::Edit { _state: edit });
             } else if let Some(audition) = self.state.mixer.retired_audition() {
                 self.retire(Returned::Audition { _state: audition });
             } else {

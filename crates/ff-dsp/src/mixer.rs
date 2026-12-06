@@ -1,6 +1,6 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Cursor, Patch, Project, Sounding, Track};
+use ff_core::{Block, Cursor, Patch, Project, Sounding, Track};
 
 use crate::{
     CompiledPatch, Mixer, TrackMixer,
@@ -9,7 +9,8 @@ use crate::{
     frames, graph,
     master::volume_gain,
     ramp::Ramp,
-    strip::strip_gains,
+    returns::{ReturnMixer, return_gains},
+    strip::{Sends, send_gains, strip_gains},
     voice::{NoteOn, end_beat},
 };
 
@@ -131,6 +132,13 @@ struct Layout {
     previous: Vec<Option<usize>>,
 }
 
+#[derive(Debug)]
+struct ReturnLayout {
+    slots: Vec<Option<ReturnMixer>>,
+    previous: Vec<Option<usize>>,
+    sends: Vec<Sends>,
+}
+
 /// An edit prepared on the session thread before it reaches the mixer.
 #[derive(Debug)]
 pub struct LiveChange(Change);
@@ -143,6 +151,10 @@ enum Change {
     Notes(usize, Arc<Track>),
     Patch(usize, Box<CompiledPatch>),
     Layout(Layout),
+    Sends(usize, Box<[f32]>),
+    ReturnGain(usize, Stereo),
+    ReturnBlock(usize, usize, [f64; 3]),
+    Returns(ReturnLayout),
 }
 
 /// Callback-owned data to be destroyed off the audio thread.
@@ -364,21 +376,72 @@ impl Mixer {
             }
             return None;
         }
-        let index = match &change.0 {
+        let index = match change.0 {
+            Change::Returns(layout) => return Some(self.change_return_layout(layout)),
+            Change::ReturnGain(index, gain) => {
+                if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
+                    ret.set_gain(gain, self.fade_frames);
+                }
+                return None;
+            }
+            Change::ReturnBlock(index, block, values) => {
+                if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
+                    ret.configure(block, values, self.fade_frames);
+                }
+                return None;
+            }
             Change::Gain(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
-            | Change::Patch(index, _) => *index,
+            | Change::Patch(index, _)
+            | Change::Sends(index, _) => index,
             Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
         };
+        self.change_track(index, change.0, frame_at)
+    }
+
+    fn change_return_layout(&mut self, mut layout: ReturnLayout) -> Retired {
+        for (slot, &previous) in layout.slots.iter_mut().zip(&layout.previous) {
+            if slot.is_none()
+                && let Some(previous) = previous
+            {
+                *slot = self.returns[previous].take();
+            }
+        }
+        for (track, sends) in self.tracks.iter_mut().zip(&mut layout.sends) {
+            if let Some(track) = track {
+                sends.remap(&track.sends, &layout.previous, self.fade_frames);
+                mem::swap(&mut track.sends, sends);
+            }
+        }
+        mem::swap(&mut self.returns, &mut layout.slots);
+        Retired {
+            _data: Change::Returns(layout),
+        }
+    }
+
+    fn change_track(
+        &mut self,
+        index: usize,
+        change: Change,
+        frame_at: impl Fn(f64) -> f64,
+    ) -> Option<Retired> {
         let Some(track) = self.tracks.get_mut(index).and_then(Option::as_mut) else {
-            return Some(Retired { _data: change.0 });
+            return Some(Retired { _data: change });
         };
         let Some(live) = &mut track.live else {
-            return Some(Retired { _data: change.0 });
+            return Some(Retired { _data: change });
         };
-        match change.0 {
+        match change {
             Change::Gain(_, gain) => live.gain.set(gain.map(f64::from), self.fade_frames),
+            Change::Sends(_, target) => {
+                return track
+                    .sends
+                    .set(target, self.fade_frames)
+                    .map(|old| Retired {
+                        _data: Change::Sends(index, old),
+                    });
+            }
             Change::Block(_, block, values) => {
                 track.patch.configure(block, values, self.fade_frames);
             }
@@ -404,9 +467,21 @@ impl Mixer {
                     end: self.frame + self.fade_frames,
                 });
             }
-            Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
+            _ => unreachable!("only track edits reach this method"),
         }
         None
+    }
+
+    /// Takes one completed send fade's target for destruction on the session thread.
+    pub fn retired_return(&mut self) -> Option<Retired> {
+        self.tracks
+            .iter_mut()
+            .enumerate()
+            .find_map(|(index, track)| {
+                track.as_mut()?.sends.retired().map(|target| Retired {
+                    _data: Change::Sends(index, target),
+                })
+            })
     }
 
     /// Takes one faded patch, if present, for destruction on the session thread.
@@ -497,9 +572,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
                 .position(|old| old.id() == track.id())
         })
         .collect();
-    if previous.len() != before.tracks().len()
-        || previous.iter().enumerate().any(|(i, old)| *old != Some(i))
-    {
+    if layout_changed(&previous, before.tracks().len()) {
         let slots = after
             .tracks()
             .iter()
@@ -516,6 +589,8 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
                     Some(0.0),
                     strip_gains(after, track, false),
                 );
+                // The return layout edit, if any, remaps from these slots.
+                mixer.sends = Sends::new(send_gains(track, before.returns()));
                 mixer.init_live(track);
                 Some(Box::new(mixer))
             })
@@ -525,6 +600,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
             previous: previous.clone(),
         }));
     }
+    let returns_changed = return_changes(before, after, rate, &mut send);
     // A solo can change the gain of tracks that were not edited. This also
     // covers removing the last soloed track in a layout change.
     let strip_changed = before.any_soloed() != after.any_soloed()
@@ -547,6 +623,9 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
                 send(Change::Gain(index, gain));
             }
         }
+        if !returns_changed && track.sends() != old.sends() {
+            send(Change::Sends(index, send_gains(track, after.returns())));
+        }
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
         }
@@ -557,11 +636,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
             (Some(a), Some(b))
                 if track.patch() == old.patch()
                     && a.cables() == b.cables()
-                    && a.blocks().len() == b.blocks().len()
-                    && a.blocks()
-                        .iter()
-                        .zip(b.blocks())
-                        .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind()) =>
+                    && same_blocks(a.blocks(), b.blocks()) =>
             {
                 for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
                     if a != b {
@@ -579,6 +654,71 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
         }
     }
     changes
+}
+
+fn layout_changed(previous: &[Option<usize>], old_len: usize) -> bool {
+    previous.len() != old_len || previous.iter().enumerate().any(|(i, old)| *old != Some(i))
+}
+
+fn same_blocks(before: &[Block], after: &[Block]) -> bool {
+    before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind())
+}
+
+fn return_changes(
+    before: &Project,
+    after: &Project,
+    rate: u32,
+    mut send: impl FnMut(Change),
+) -> bool {
+    let previous: Vec<_> = after
+        .returns()
+        .iter()
+        .map(|ret| before.returns().iter().position(|old| old.id() == ret.id()))
+        .collect();
+    let keep: Vec<_> = after
+        .returns()
+        .iter()
+        .zip(&previous)
+        .map(|(ret, &old)| {
+            old.filter(|&i| same_blocks(before.returns()[i].effects(), ret.effects()))
+        })
+        .collect();
+    let changed = layout_changed(&keep, before.returns().len());
+    if changed {
+        send(Change::Returns(ReturnLayout {
+            slots: after
+                .returns()
+                .iter()
+                .zip(&keep)
+                .map(|(ret, old)| old.is_none().then(|| ReturnMixer::new(ret, rate)))
+                .collect(),
+            previous,
+            sends: after
+                .tracks()
+                .iter()
+                .map(|track| Sends::for_layout(send_gains(track, after.returns())))
+                .collect(),
+        }));
+    }
+    for (index, (ret, old)) in after.returns().iter().zip(keep).enumerate() {
+        let Some(old) = old.map(|i| &before.returns()[i]) else {
+            continue;
+        };
+        let gain = return_gains(ret);
+        if gain.map(f32::to_bits) != return_gains(old).map(f32::to_bits) {
+            send(Change::ReturnGain(index, gain));
+        }
+        for (block, (a, b)) in old.effects().iter().zip(ret.effects()).enumerate() {
+            if a != b {
+                send(Change::ReturnBlock(index, block, Effect::settings(b, rate)));
+            }
+        }
+    }
+    changed
 }
 
 fn note_on(note: Sounding<'_>, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {

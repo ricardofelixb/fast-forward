@@ -12,7 +12,7 @@ tasks:
       crates/ff-dsp/tests/returns.rs cover every line under that heading.
     verify: cargo test -p ff-dsp --test returns && cargo test -p ff-dsp --test master --test pan_solo --test render
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       Live: Change::Sends, Change::ReturnGain, Change::ReturnBlock and Change::Returns(ReturnLayout) built in
@@ -20,11 +20,11 @@ tasks:
       LiveEngine::read_controls. Tests in crates/ff-engine/tests/live_returns.rs.
     verify: cargo test -p ff-engine --test live_returns --test live_edits --test live_mixer
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       The realtime allocation test gains the return and send changes during playback with zero allocations and
       frees; run the spec's verification script. The whole gate passes.
     verify: cargo test -p ff-engine --test realtime && bash tools/check.sh
     risk: P0
-    status: failing
+    status: passing
