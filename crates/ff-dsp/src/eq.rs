@@ -193,9 +193,9 @@ impl Equalizer {
 
     /// Submits prepared settings without allocating or computing coefficients.
     /// The old and new paths crossfade over 10 ms at the new settings' rate.
-    /// Bands after the last edit keep running on the blended signal. Nearby
-    /// retunes also keep history where the input path is still compatible.
-    /// During a fade, only the latest edit is queued.
+    /// Unchanged bands keep their history. Bands after the last edit run on
+    /// the blended signal. Nearby retunes keep history only where the input
+    /// path is still compatible. During a fade, only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
@@ -257,14 +257,17 @@ impl Fade {
             .zip(target.coefficients)
             .rposition(|(section, coefficients)| !section.matches(coefficients))?;
         let prefix_len = last_changed + 1;
-        // Do not reuse parallel state driven by a substantially different upstream band.
+        // An upstream change does not reset unchanged bands between edits.
+        // Retuned bands only inherit state while their upstream path is compatible.
         let mut compatible = true;
         let next = std::array::from_fn(|i| {
             if i >= prefix_len {
                 return Section::new(None);
             }
             let coefficients = target.coefficients[i];
-            if compatible && let Some(section) = active[i].retune(coefficients) {
+            if (compatible || active[i].matches(coefficients))
+                && let Some(section) = active[i].retune(coefficients)
+            {
                 return section;
             }
             compatible = false;
