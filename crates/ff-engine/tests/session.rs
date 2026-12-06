@@ -3,8 +3,9 @@
 
 use std::{path::Path, sync::mpsc};
 
-use ff_core::{Command, Project};
-use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions};
+use allocation_counter::measure;
+use ff_core::{Command, Document, Outcome, Project, Ticks};
+use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
 use serde_json::json;
 
 fn silent_session() -> SessionHandle {
@@ -51,6 +52,34 @@ fn one_document_orders_edits_undo_and_redo() {
     assert_eq!(session.snapshot().tracks()[0].notes()[0].id(), "n1");
     assert_eq!(session.status().revision, 4);
     assert_eq!(session.status().undo_depth, 2);
+}
+
+#[test]
+fn automation_batch_does_not_copy_the_growing_lane_for_each_edit() {
+    let mut doc = Document::new(Project::new("song"));
+    doc.execute(Command::parse_text("track add", &["lead"]).unwrap())
+        .unwrap();
+    let commands: Vec<_> = (0..10_000)
+        .map(|beat| Command::AutomationSet {
+            track: "t1".into(),
+            target: "volume".into(),
+            beat: Ticks::try_from(f64::from(beat)).unwrap(),
+            value: -12.0,
+        })
+        .enumerate()
+        .map(|(index, cmd)| (index + 1, cmd))
+        .collect();
+    let bytes = measure(|| {
+        let outcome = execute_batch(&mut doc, commands, None).unwrap();
+        assert!(matches!(outcome, Outcome::Batch { applied: 10_000 }));
+    })
+    .bytes_total;
+    assert_eq!(
+        doc.project().tracks()[0].automation()[0].points().len(),
+        10_000
+    );
+    // Allow for vector growth and staging, but not a full lane copy at each step.
+    assert!(bytes < 1_600_000, "batch allocated {bytes} bytes");
 }
 
 #[test]
