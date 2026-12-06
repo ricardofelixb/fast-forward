@@ -79,6 +79,23 @@ fn paste(ui: &mut Harness<'_>, text: &str) {
 }
 
 #[test]
+fn search_keeps_text_focus_when_the_window_loses_and_regains_focus() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    focus_search(&mut ui);
+    assert!(search_field(&ui, "").is_focused());
+    ui.input_mut().focused = false;
+    ui.event(Event::WindowFocused(false));
+    ui.step();
+    ui.input_mut().focused = true;
+    ui.input_mut().events.push(Event::WindowFocused(true));
+    type_key(&mut ui, Key::B, "b");
+    ui.step();
+    assert!(search_field(&ui, "b").is_focused());
+}
+
+#[test]
 fn search_intersects_words_in_the_current_category_and_keeps_a_matching_id() {
     let handle = session();
     for name in ["glow-pad", "glow-lead", "dust-pad", "glow-pad-2"] {
