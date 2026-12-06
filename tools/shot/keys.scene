@@ -1,0 +1,9 @@
+ff track add Lead
+# Wait for the add-track shortcut to create t2, then mute it once.
+key a
+wait track t2
+ff track mute t2
+# Focus the timeline and zoom out twice.
+key Tab
+key ctrl+minus
+key ctrl+minus

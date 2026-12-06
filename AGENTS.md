@@ -1,6 +1,7 @@
 # Working on Fast Forward
 
 - CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run only the checks scoped to your changes. Change the gate, not the workflow, when adding a check.
+- For any change to how the window looks, add or extend a scene, run `bash tools/shot.sh <scene>` and look at both pictures.
 - Never weaken a lint, a rule in `deny.toml`, or a snapshot to make a check pass without explaining why in the pull request.
 - Suppress a lint only on the smallest item with `#[expect(lint, reason = "why")]`. Never use `#[allow]`.
 - Do not write `unsafe`. Keep `#![forbid(unsafe_code)]` in every crate root. Put a module with children in `name.rs` beside `name/`, not in `name/mod.rs`.

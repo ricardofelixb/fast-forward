@@ -1,0 +1,127 @@
+id: e06
+slug: ui-detail-pass
+title: "UI detail pass: a window that feels finished and alive"
+status: planned
+scope: specs/epics/e06-ui-detail-pass/scope.yaml
+updated: 2026-12-05
+goal: >
+  Without changing the window's design, layout, keys or commands, every track gets a theme colour, clips show
+  their notes, the ruler and bar lines fit the zoom, empty rows are plain, track headers sit in columns with a live
+  meter, the piano roll has a keyboard strip, the top line reads in groups, and a few cues (playhead, recording,
+  hover, outside edits) make the window feel alive. Every story is checked in a headless screenshot of the real
+  window under a dark and a light theme.
+bcps: 37
+# Runs after e04 and e05. Other epics' stories this one builds on:
+#   e04s06 (audio in the timeline): timeline/paint.rs, transport_bar.rs, theme.rs  -> e06s02, e06s03, e06s04, e06s07
+#   e05s05 (meter bank, SessionHandle::meters())                                  -> e06s08
+#   e05s06 (mixer view, master meter in the transport bar)                        -> e06s07, e06s08, e06s09
+#   e05s07 (mixer mouse, pan and solo in the track list)                          -> e06s02, e06s05, e06s08, e06s09
+# e06s01 needs none of them and can start while they are in flight.
+#
+# Waves: 1: s01; 2: s02, s04, s07; 3: s03, s05, s06; 4: s08, s10; 5: s09.
+# The runner works in one folder, so stories run in id order unless they are given worktrees. The groups below
+# can be implemented independently. Apart from shared README edits, rebase these overlaps before merging:
+#   s02 and s04 split clip paint from grid and playhead paint in Timeline::draw; s08 and s10 both touch App's
+#   draw/repaint path, transport_bar.rs and lib.rs. Keep their meter and motion repaint conditions additive.
+parallel_groups:
+  - [e06s02, e06s04, e06s07]
+  - [e06s03, e06s05, e06s06]
+  - [e06s08, e06s10]
+stories:
+  - id: e06s01
+    title: A screenshot check for the window
+    spec: e06s01-screenshot-check.md
+    bcps: 3
+    risk: P2
+    status: planned
+    delta: ADDED
+    verify: "bash -n tools/shot.sh && bash tools/shot.sh base keys && test -s target/shots/base-dark.png && test -s target/shots/base-light.png && test -s target/shots/keys-dark.png && test -s target/shots/keys-light.png && { if bash tools/shot.sh nosuch; then exit 1; fi; }"
+  - id: e06s02
+    title: A colour for every track
+    spec: e06s02-track-colours.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e06s01, e04s06, e05s07]
+    parallel_with: [e06s04, e06s07]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test theme --test track_colour --test timeline --test timeline_mouse --test timeline_audio --test watch --test mixer_mouse && cargo test -p ff-ui --locked --release --test timeline_speed && bash tools/shot.sh base colours"
+  - id: e06s03
+    title: Clips with a title strip and their notes inside
+    spec: e06s03-clip-look.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e06s02, e04s06]
+    parallel_with: [e06s05, e06s06]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test timeline_clips --test timeline --test timeline_cursor --test timeline_mouse --test timeline_audio && cargo test -p ff-ui --locked --release --test timeline_speed && bash tools/shot.sh clips"
+  - id: e06s04
+    title: A ruler and bar lines that fit the zoom
+    spec: e06s04-ruler-and-lanes.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e06s01, e04s06]
+    parallel_with: [e06s02, e06s07]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test timeline_view --test timeline_grid --test timeline --test timeline_cursor --test timeline_mouse && cargo test -p ff-ui --locked --release --test timeline_speed && bash tools/shot.sh grid"
+  - id: e06s05
+    title: Track headers in aligned columns
+    spec: e06s05-track-headers.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e06s02, e05s07]
+    parallel_with: [e06s03, e06s06]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test track_header --test track_list_mixer --test mixer_mouse --test shell --test timeline --test timeline_cursor --test timeline_mouse && bash tools/shot.sh headers"
+  - id: e06s06
+    title: A keyboard strip and velocity shading in the piano roll
+    spec: e06s06-piano-roll-keyboard.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e06s02]
+    parallel_with: [e06s03, e06s05]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test piano_roll_keyboard --test piano_roll --test piano_roll_clip --test piano_roll_keys --test piano_roll_mouse --test piano_roll_view && cargo test -p ff-ui --locked --release --test piano_roll_speed && bash tools/shot.sh roll"
+  - id: e06s07
+    title: A status line in groups
+    spec: e06s07-status-line.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e06s01, e04s06, e05s06]
+    parallel_with: [e06s02, e06s04]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test status_line --test shell --test mixer_view && bash tools/shot.sh status"
+  - id: e06s08
+    title: Live meters in the track headers
+    spec: e06s08-header-meters.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e06s05, e05s05, e05s06, e05s07]
+    parallel_with: [e06s10]
+    delta: ADDED
+    verify: "bash tools/check.sh deny && cargo test -p ff-dsp --locked --test meters && cargo test -p ff-engine --locked --lib --test meters && cargo test -p ff-ui --locked --lib --test meters_view --test track_header --test track_list_mixer --test timeline_mouse --test shell --test mixer_view --test mixer_mouse && bash tools/shot.sh meters"
+  - id: e06s09
+    title: Peak marks on the master meter and the mixer strips
+    spec: e06s09-master-and-mixer-peaks.md
+    bcps: 2
+    risk: P3
+    status: planned
+    depends_on: [e06s07, e06s08, e05s07]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test meters_master --test mixer_view --test mixer_mouse --test status_line --test meters_view && bash tools/shot.sh master"
+  - id: e06s10
+    title: Motion that follows Omarchy
+    spec: e06s10-motion.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e06s03, e06s07]
+    parallel_with: [e06s08]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test motion --test watch --test timeline_clips --test timeline_cursor --test timeline_mouse --test status_line && bash tools/shot.sh motion"
