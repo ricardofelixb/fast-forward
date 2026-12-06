@@ -313,7 +313,7 @@ fn repeated_trims_round_trip_to_zero_source_offset_at_100_bpm() {
 }
 
 #[test]
-fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
+fn left_edge_drags_preview_then_trim() {
     let (dir, handle) = saved_session();
     execute(
         &handle,
@@ -347,42 +347,73 @@ fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
     ui.step();
     assert_audio_span(&handle, 4.0, 4.0, 2.0);
     assert_eq!(handle.status().undo_depth, depth + 1);
+}
 
-    let wheel = Event::MouseWheel {
+#[test]
+fn ctrl_wheel_over_audio_zooms_without_editing_gain() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 4).to_str().unwrap(), "--start", "4"],
+    );
+    let mut ui = frame(&handle);
+    let before = audio_rect(&ui);
+    let status = handle.status();
+    ui.hover_at(before.center());
+    ui.event(Event::MouseWheel {
         unit: MouseWheelUnit::Line,
         delta: vec2(0.0, 1.0),
         modifiers: Modifiers::CTRL,
-        source: MouseWheelSource::Unknown,
+        source: MouseWheelSource::Wheel,
         phase: egui::TouchPhase::Move,
-    };
-    ui.input_mut().events.extend([wheel.clone(), wheel]);
+    });
     ui.step();
-    let project = handle.snapshot();
-    assert_eq!(
-        project
+    let zoomed = audio_rect(&ui);
+    assert!(zoomed.width() > before.width());
+    assert!((zoomed.center().x - before.center().x).abs() < 0.01);
+    assert_eq!(handle.status().revision, status.revision);
+    assert_eq!(handle.status().undo_depth, status.undo_depth);
+}
+
+#[test]
+fn audio_gain_keys_step_the_selected_clip_with_one_undo_each() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 4).to_str().unwrap()],
+    );
+    let mut ui = frame(&handle);
+    let point = audio_rect(&ui).center();
+    ui.hover_at(point);
+    ui.drag_at(point);
+    ui.step();
+    ui.drop_at(point);
+    ui.run_steps(2);
+    let depth = handle.status().undo_depth;
+    let gain = || {
+        handle
+            .snapshot()
             .clip("c1")
             .unwrap()
             .1
             .audio()
             .unwrap()
             .gain_db()
-            .to_bits(),
-        2.0_f64.to_bits()
-    );
-    assert_eq!(handle.status().undo_depth, depth + 3);
+            .to_bits()
+    };
+    for (key, expected, undo_steps) in [
+        (Key::ArrowUp, 1.0_f64, 1),
+        (Key::ArrowDown, 0.0, 2),
+        (Key::ArrowDown, -1.0, 3),
+    ] {
+        press(&mut ui, Modifiers::CTRL, key);
+        assert_eq!(gain(), expected.to_bits());
+        assert_eq!(handle.status().undo_depth, depth + undo_steps);
+    }
     execute(&handle, "undo", &[]);
-    let project = handle.snapshot();
-    assert_eq!(
-        project
-            .clip("c1")
-            .unwrap()
-            .1
-            .audio()
-            .unwrap()
-            .gain_db()
-            .to_bits(),
-        1.0_f64.to_bits()
-    );
+    assert_eq!(gain(), 0.0_f64.to_bits());
 }
 
 fn assert_audio_span(handle: &SessionHandle, start: f64, length: f64, offset: f64) {
