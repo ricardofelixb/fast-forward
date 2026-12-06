@@ -9,9 +9,9 @@ tasks:
     description: Write crates/ff-core/tests/note_swing.rs, then add the slot rule to crates/ff-core/src/model/timing.rs (even steps on the line, odd steps late by a third of a step times the amount, nearest slot that fits the range) and register and apply note swing beside note quantize. Prove applying twice changes nothing and a new amount replaces the old.
     verify: cargo test -p ff-core --locked --test note_swing --test note_quantize --test registry --test commands
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: Add the CLI reply test, re-accept the commands snapshots (only note swing added) and add the README swing example.
     verify: cargo test -p ff-cli --locked --test notes --test commands
     risk: P3
-    status: failing
+    status: passing

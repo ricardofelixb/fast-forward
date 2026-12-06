@@ -15,7 +15,7 @@ use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::{
     patches::default_patch,
-    timing::{editable_range, nearest_grid, percent_ratio},
+    timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay},
 };
 
 /// The result of a successful edit.
@@ -519,7 +519,18 @@ impl Project {
                 changed
             }
             Command::NoteQuantize { note, grid, amount } => {
-                self.quantize_notes(&note, grid, amount)?;
+                let (numerator, denominator) = percent_ratio(amount);
+                self.move_note_starts(&note, "quantizing", |start, range| {
+                    let target = nearest_grid(grid, start, range).unwrap_or(start);
+                    start.plus(target.minus(start).scale(numerator, denominator))
+                })?;
+                changed
+            }
+            Command::NoteSwing { note, grid, amount } => {
+                let delay = swing_delay(grid, amount);
+                self.move_note_starts(&note, "swinging", |start, range| {
+                    nearest_swing(grid, start, range, delay).unwrap_or(start)
+                })?;
                 changed
             }
             Command::NoteRemove { note } => {
@@ -1019,25 +1030,22 @@ impl Project {
         Ok(())
     }
 
-    fn quantize_notes(
+    fn move_note_starts(
         &mut self,
         ids: &[String],
-        grid: Ticks,
-        amount: f64,
+        action: &str,
+        find_start: impl Fn(Ticks, (Ticks, Option<Ticks>)) -> Ticks,
     ) -> Result<(), CommandError> {
         let mut starts_by_clip = BTreeMap::<_, Vec<_>>::new();
-        let (numerator, denominator) = percent_ratio(amount);
         // Resolve every start before editing any clip, so an error cannot leave partial changes.
         for (id, (track, clip, index)) in self.unique_note_indices(ids)? {
             let clips = &self.tracks[track].clips;
             let range = editable_range(&clips[clip], clips.get(clip + 1).map(Clip::start));
-            let start = clips[clip].notes[index].start;
-            let target = nearest_grid(grid, start, range).unwrap_or(start);
-            let new_start = start.plus(target.minus(start).scale(numerator, denominator));
+            let new_start = find_start(clips[clip].notes[index].start, range);
             if new_start > Ticks::INPUT_LIMIT {
                 return Err(CommandError::new(
                     "invalid_start",
-                    format!("quantizing note {id} would move it beyond the beat limit."),
+                    format!("{action} note {id} would move it beyond the beat limit."),
                     "Choose a smaller grid or amount.",
                 ));
             }
