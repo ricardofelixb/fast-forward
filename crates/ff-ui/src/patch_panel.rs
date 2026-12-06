@@ -4,13 +4,14 @@ use egui::{
 };
 use ff_core::{
     Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin,
-    CatalogPayload, Command, Kit, Patch, Project, Track, TrackKind,
+    CatalogPayload, Clip, Command, Kit, Patch, Project, Track, TrackKind,
 };
-use ff_engine::Request;
+use ff_engine::{Request, SessionHandle};
 use serde_json::Value;
 
 use crate::{Palette, keys::PatchAction, patch_picker::Mode, piano_roll};
 
+mod audio;
 mod graphs;
 pub(crate) mod kit;
 
@@ -33,6 +34,8 @@ pub(crate) struct PatchPanel {
 
 pub(crate) struct Frame<'a> {
     pub(crate) status: &'a ff_engine::Status,
+    pub(crate) handle: &'a SessionHandle,
+    pub(crate) audio_clip: Option<&'a Clip>,
     pub(crate) generation: u64,
     pub(crate) peak: f32,
     pub(crate) motion: bool,
@@ -41,7 +44,7 @@ pub(crate) struct Frame<'a> {
 pub(crate) enum Edit {
     Set(Command),
     Parameters(Request, u64),
-    Prompt(String),
+    Prompt(String, Option<String>),
     Form(kit::Form, Option<String>),
     Pick(String, Mode),
     Batch(Request, Option<&'static str>),
@@ -173,12 +176,15 @@ impl PatchPanel {
         }
         let (block, param) = parameters(patch).nth(self.cursor)?;
         let PatchAction::Step(large) = action else {
-            return Some(Edit::Prompt(format!(
-                "{BLOCK_SET} {} {}.{}",
-                project.sound_reference(item.id),
-                block.id(),
-                param.name,
-            )));
+            return Some(Edit::Prompt(
+                format!(
+                    "{BLOCK_SET} {} {}.{}",
+                    project.sound_reference(item.id),
+                    block.id(),
+                    param.name,
+                ),
+                None,
+            ));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
         self.set_values(project, track, generation, block, vec![(param.name, value)])
@@ -235,51 +241,49 @@ impl PatchPanel {
         focused: bool,
         frame: &Frame<'_>,
     ) -> (bool, Option<Edit>) {
-        let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
+        let note_track = track.filter(|track| track.kind() == TrackKind::Notes);
+        let sound = note_track.and_then(|track| project.resolve_sound(track.patch()).ok());
         self.sync(track, sound);
         let stamp = (frame.generation, frame.status.revision);
         if self.stamp.replace(stamp) != Some(stamp) || !ui.is_enabled() {
             self.cancel_drag();
         }
         let is_kit = self.kit_reference.is_some();
-        let mut action = track
-            .filter(|track| track.kind() == TrackKind::Notes)
-            .and_then(|_| kit::toolbar(ui, is_kit));
+        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit));
         let mut selected = false;
         let mut edit = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let Some((track, item)) = track.zip(sound) else {
-                ui.label("No track selected");
-                return;
-            };
-            if let CatalogPayload::Kit(kit) = item.payload {
-                let (pad_selected, pad_action) = kit::draw(
-                    ui,
-                    project,
-                    kit,
-                    item.id,
-                    &mut self.cursor,
-                    &mut self.reveal,
-                );
-                selected = pad_selected;
-                action = action.or(pad_action);
-                return;
-            }
-            let activity = activity(project, track, frame);
-            let (graph_selected, change) = self.draw_patch(
-                ui,
-                item,
-                palette,
-                focused,
-                activity,
-                track.kind() == TrackKind::Notes,
-            );
-            selected = graph_selected;
-            if let Some((block, values)) = change {
-                edit = self.set_values(project, track, frame.generation, block, values);
-                if self.pending.is_some() {
-                    // A pointer edit queues confirmation after the status line was drawn.
-                    ui.ctx().request_repaint();
+            match (track, sound) {
+                (Some(track), _) if track.kind() == TrackKind::Audio => {
+                    edit = audio::draw(ui, project.tempo(), track, palette, frame);
+                }
+                (_, Some(item)) if let CatalogPayload::Kit(kit) = item.payload => {
+                    let (pad_selected, pad_action) = kit::draw(
+                        ui,
+                        project,
+                        kit,
+                        item.id,
+                        &mut self.cursor,
+                        &mut self.reveal,
+                    );
+                    selected = pad_selected;
+                    action = action.or(pad_action);
+                }
+                (Some(track), Some(item)) => {
+                    let activity = activity(project, track, frame);
+                    let (graph_selected, change) =
+                        self.draw_patch(ui, item, palette, focused, activity);
+                    selected = graph_selected;
+                    if let Some((block, values)) = change {
+                        edit = self.set_values(project, track, frame.generation, block, values);
+                        if self.pending.is_some() {
+                            // A pointer edit queues confirmation after the status line was drawn.
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
+                _ => {
+                    ui.label("No track selected");
                 }
             }
         });
@@ -304,7 +308,6 @@ impl PatchPanel {
         palette: &Palette,
         focused: bool,
         activity: graphs::Activity,
-        graphs_enabled: bool,
     ) -> (bool, Option<(&'a Block, graphs::Values)>) {
         let Some(patch) = item.patch() else {
             return (false, None);
@@ -327,9 +330,6 @@ impl PatchPanel {
                     block_heading(ui, block, palette, activity);
                     let graph = ui
                         .push_id(block.id(), |ui| {
-                            if !graphs_enabled {
-                                ui.disable();
-                            }
                             graphs::draw(ui, block, palette, activity, &mut self.drag)
                         })
                         .inner;

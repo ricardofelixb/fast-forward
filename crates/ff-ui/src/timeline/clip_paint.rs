@@ -3,10 +3,9 @@ use std::path::Path;
 use egui::{
     Align2, Color32, FontId, Painter, Rect, emath::GuiRounding as _, pos2, text::LayoutJob,
 };
-use ff_core::{AudioClip, Clip, Note};
-use ff_engine::media::Peaks;
+use ff_core::{Clip, Note};
 
-use super::{clip_label, paint::PaintState, view::View};
+use super::{audio::Waveform, clip_label, paint::PaintState, view::View};
 
 pub(super) struct ClipPainter<'a> {
     painter: &'a Painter,
@@ -62,23 +61,12 @@ impl<'a> ClipPainter<'a> {
 
     pub(super) fn draw(&self, clip: &Clip) {
         let audio = clip.audio();
-        if let Some(audio) = audio
-            && self
-                .state
-                .status
-                .missing_audio
-                .binary_search_by(|path| path.as_str().cmp(audio.file()))
-                .is_ok()
-        {
+        let sound = audio.map(|audio| Waveform::load(audio, self.state.status, self.state.handle));
+        if matches!(sound, Some(Waveform::Missing)) {
             self.draw_missing(clip);
             return;
         }
-        let peaks = audio.and_then(|audio| self.state.handle.peaks(audio.file()));
-        let sound = audio.map(|audio| Waveform {
-            audio,
-            peaks: peaks.as_deref(),
-            seconds_per_beat: 60.0 / self.state.project.tempo(),
-        });
+        let seconds_per_beat = 60.0 / self.state.project.tempo();
         let notes = clip.notes();
         let mut preview = None;
         for (rect, start, first) in self.view.clip_passes(clip, self.block) {
@@ -92,15 +80,10 @@ impl<'a> ClipPainter<'a> {
             self.painter.rect_filled(strip, 0, self.strips[pass]);
             if body.is_positive() {
                 self.painter.rect_filled(body, 0, self.bodies[pass]);
-                if let Some(sound) = &sound {
-                    sound.draw(
-                        &self.painter.with_clip_rect(body),
-                        body,
-                        self.view,
-                        self.block.left(),
-                        start,
-                        ink,
-                    );
+                if let Some((audio, sound)) = audio.zip(sound.as_ref()) {
+                    sound.draw(audio, &self.painter.with_clip_rect(body), body, ink, |x| {
+                        (self.view.beat_at(x - self.block.left()) - start) * seconds_per_beat
+                    });
                 } else if body.width() >= 8.0 && !notes.is_empty() {
                     preview.get_or_insert_with(|| NotePreview::new(notes)).draw(
                         &self.painter.with_clip_rect(body),
@@ -230,55 +213,6 @@ impl<'a> NotePreview<'a> {
             let pitch = f32::from(note.pitch().midi());
             let y = (self.middle - pitch).mul_add(pitch_step, body.center().y);
             painter.hline(left..=right, y, stroke);
-        }
-    }
-}
-
-struct Waveform<'a> {
-    audio: &'a AudioClip,
-    peaks: Option<&'a Peaks>,
-    seconds_per_beat: f64,
-}
-
-impl Waveform<'_> {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "display scale fits f32 and bucket indices are clamped to the waveform"
-    )]
-    fn draw(
-        &self,
-        painter: &Painter,
-        rect: Rect,
-        view: View,
-        origin: f32,
-        start: f64,
-        color: Color32,
-    ) {
-        let Some(peaks) = self.peaks else { return };
-        let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
-        let bucket = |x| {
-            ((view.beat_at(x - origin) - start) * self.seconds_per_beat + self.audio.offset())
-                * buckets_per_second
-        };
-        let scale = 10.0_f64.powf(self.audio.gain_db() / 20.0) as f32 / 127.0;
-        let y = |sample| {
-            rect.center().y - (f32::from(sample) * scale).clamp(-1.0, 1.0) * rect.height() / 2.0
-        };
-        for column in 0..rect.width().ceil() as u32 {
-            let x = rect.left() + column as f32;
-            let next = (x + 1.0).min(rect.right());
-            let from = bucket(x).floor() as usize;
-            let to = (bucket(next).ceil() as usize).min(peaks.min_max.len());
-            if from >= to {
-                break;
-            }
-            let [min, max] = peaks.min_max[from..to]
-                .iter()
-                .fold([127, -127], |[lo, hi], &[min, max]| {
-                    [lo.min(min), hi.max(max)]
-                });
-            painter.vline(f32::midpoint(x, next), y(max)..=y(min), (1.0, color));
         }
     }
 }

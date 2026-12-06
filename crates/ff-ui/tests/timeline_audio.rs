@@ -264,6 +264,16 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
 
     let before = handle.snapshot();
     let depth = handle.status().undo_depth;
+    for (label, command) in [
+        ("+0.00 dB", "audio gain c2 0"),
+        ("0.000 s", "audio offset c2 0"),
+    ] {
+        let point = ui.get_by_label(label).rect().center();
+        click(&mut ui, point);
+        ui.get(By::new().role(Role::TextInput).value(command));
+        press(&mut ui, Modifiers::NONE, Key::Escape);
+    }
+    assert_eq!(handle.status().undo_depth, depth);
     for (index, label) in ["Increase gain", "Increase source start"]
         .into_iter()
         .enumerate()

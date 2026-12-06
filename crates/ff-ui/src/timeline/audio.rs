@@ -1,12 +1,97 @@
-//! Map audio clip trims to atomic registry edits.
+//! Audio clip edits and the cached waveform shared by the timeline and sidebar.
 
-use ff_core::{Clip, Command, Ticks, ValueError};
-use ff_engine::Request;
+use std::sync::Arc;
+
+use egui::{Color32, Painter, Rect};
+use ff_core::{AudioClip, CLIP_GAIN, Clip, Command, Ticks, ValueError};
+use ff_engine::{Request, SessionHandle, Status, media::Peaks};
 
 use super::{
     ClipAnchor,
     input::{AfterCommand, TimelineAction},
 };
+
+pub(crate) fn step_gain(clip: &Clip, step: i8) -> Option<Command> {
+    let current = clip.audio()?.gain_db();
+    let db = (current + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
+    ((current - db).abs() >= f64::EPSILON).then(|| Command::AudioGain {
+        clip: clip.id().to_owned(),
+        db,
+    })
+}
+
+pub(crate) fn step_offset(clip: &Clip, delta: f64) -> Option<Command> {
+    let audio = clip.audio()?;
+    let seconds = (audio.offset() + delta).max(0.0);
+    (seconds < audio.seconds() && (seconds - audio.offset()).abs() > 0.0)
+        .then(|| offset(clip, seconds))
+}
+
+fn offset(clip: &Clip, seconds: f64) -> Command {
+    Command::AudioOffset {
+        clip: clip.id().to_owned(),
+        seconds,
+    }
+}
+
+pub(crate) enum Waveform {
+    Missing,
+    Unavailable,
+    Cached(Arc<Peaks>),
+}
+
+impl Waveform {
+    pub(crate) fn load(audio: &AudioClip, status: &Status, handle: &SessionHandle) -> Self {
+        if status
+            .missing_audio
+            .binary_search_by(|path| path.as_str().cmp(audio.file()))
+            .is_ok()
+        {
+            Self::Missing
+        } else {
+            handle
+                .peaks(audio.file())
+                .map_or(Self::Unavailable, Self::Cached)
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "display scale fits f32 and bucket indices are clamped to the waveform"
+    )]
+    pub(crate) fn draw(
+        &self,
+        audio: &AudioClip,
+        painter: &Painter,
+        rect: Rect,
+        color: Color32,
+        elapsed_at: impl Fn(f32) -> f64,
+    ) {
+        let Self::Cached(peaks) = self else { return };
+        let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
+        let bucket = |x| (elapsed_at(x) + audio.offset()) * buckets_per_second;
+        let scale = 10.0_f64.powf(audio.gain_db() / 20.0) as f32 / 127.0;
+        let y = |sample| {
+            rect.center().y - (f32::from(sample) * scale).clamp(-1.0, 1.0) * rect.height() / 2.0
+        };
+        for column in 0..rect.width().ceil() as u32 {
+            let x = rect.left() + column as f32;
+            let next = (x + 1.0).min(rect.right());
+            let from = bucket(x).floor() as usize;
+            let to = (bucket(next).ceil() as usize).min(peaks.min_max.len());
+            if from >= to {
+                break;
+            }
+            let [min, max] = peaks.min_max[from..to]
+                .iter()
+                .fold([127, -127], |[lo, hi], &[min, max]| {
+                    [lo.min(min), hi.max(max)]
+                });
+            painter.vline(f32::midpoint(x, next), y(max)..=y(min), (1.0, color));
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Trim {
@@ -76,14 +161,7 @@ impl Trim {
         } else {
             (movement, resize)
         };
-        let commands = [
-            first,
-            second,
-            Command::AudioOffset {
-                clip: id.clone(),
-                seconds: self.seconds,
-            },
-        ];
+        let commands = [first, second, offset(clip, self.seconds)];
         Some(TimelineAction::Run(
             Request::Batch((1..).zip(commands).collect()),
             AfterCommand::FollowClip {

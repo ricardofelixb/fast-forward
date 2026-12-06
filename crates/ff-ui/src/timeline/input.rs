@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
-use ff_core::{CLIP_GAIN, CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
+use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
 use ff_engine::Request;
 
 use super::{
     ClipAnchor, Timeline,
-    audio::Trim,
+    audio::{self, Trim},
     view::{ClipPart, Hit, Rows, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -330,7 +330,9 @@ impl Timeline {
                     )
                 }));
             }
-            Shortcut::StepAudioGain(step) => return Ok(step_audio_gain(clip, step)),
+            Shortcut::StepAudioGain(step) => {
+                return Ok(audio::step_gain(clip, step).map(TimelineAction::run));
+            }
             Shortcut::TrimStart(step) if clip.audio().is_some() => {
                 let start = offset_by_bars(clip.start(), step)?;
                 return Ok(Trim::at(clip, start, Ticks::BAR, tempo)?
@@ -605,17 +607,6 @@ fn first_copy_bar(clip: &Clip) -> u64 {
     } else {
         bar
     }
-}
-
-fn step_audio_gain(clip: &Clip, step: i8) -> Option<TimelineAction> {
-    let current = clip.audio()?.gain_db();
-    let db = (current + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
-    ((current - db).abs() >= f64::EPSILON).then(|| {
-        TimelineAction::run(Command::AudioGain {
-            clip: clip.id().to_owned(),
-            db,
-        })
-    })
 }
 
 fn audio_roll_refused(clip: &Clip) -> TimelineAction {
