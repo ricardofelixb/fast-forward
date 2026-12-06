@@ -4,8 +4,8 @@ use std::{
     fmt,
     path::Path,
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -68,11 +68,7 @@ impl fmt::Debug for AudioOutput {
 }
 
 enum Output {
-    Device {
-        stream: cpal::Stream,
-        info: AudioStatus,
-        errors: Arc<AtomicU64>,
-    },
+    Device(DeviceOutput),
     Silent {
         _clock: SilentClock,
         reason: &'static str,
@@ -94,10 +90,7 @@ impl AudioOutput {
         meters: Arc<MeterBank>,
         path: Option<&Path>,
     ) -> Result<(Self, EngineInput)> {
-        ensure!(
-            OUTPUT_BUFFER_FRAMES.contains(&options.buffer),
-            "buffer size must be between 32 and 2048 frames"
-        );
+        validate_buffer(options.buffer)?;
         let reason = if options.no_audio {
             "disabled by --no-audio"
         } else {
@@ -132,28 +125,40 @@ impl AudioOutput {
 
     /// Reads device metadata without running code in the audio callback.
     pub fn status(&self) -> Option<AudioStatus> {
-        let Output::Device {
-            stream,
-            info,
-            errors,
-        } = &self.0
-        else {
-            return None;
-        };
-        Some(AudioStatus {
-            buffer: stream.buffer_size().ok(),
-            errors: errors.load(Ordering::Relaxed),
-            ..info.clone()
-        })
+        match &self.0 {
+            Output::Device(device) => Some(device.status()),
+            Output::Silent { .. } => None,
+        }
     }
 
     /// Explains why a session has no output, if it runs silently.
     pub fn reason(&self) -> Option<&'static str> {
         match &self.0 {
             Output::Silent { reason, .. } => Some(reason),
-            Output::Device { .. } => None,
+            Output::Device(_) => None,
         }
     }
+
+    pub(crate) fn reopen(
+        &mut self,
+        buffer: u32,
+        save: impl FnOnce() -> Result<()>,
+    ) -> Result<AudioStatus> {
+        validate_buffer(buffer)?;
+        let Output::Device(device) = &mut self.0 else {
+            anyhow::bail!("no audio output stream is open");
+        };
+        device.reopen(buffer, save)?;
+        Ok(device.status())
+    }
+}
+
+fn validate_buffer(buffer: u32) -> Result<()> {
+    ensure!(
+        OUTPUT_BUFFER_FRAMES.contains(&buffer),
+        "buffer size must be between 32 and 2048 frames"
+    );
+    Ok(())
 }
 
 fn open_host(
@@ -165,44 +170,175 @@ fn open_host(
 ) -> Option<(AudioOutput, EngineInput)> {
     let device = host.default_output_device()?;
     let rate = device.default_output_config().ok()?.sample_rate();
-    let name = device.description().ok()?.name().to_owned();
-    for buffer_size in [cpal::BufferSize::Fixed(buffer), cpal::BufferSize::Default] {
+    let info = AudioStatus {
+        host: host.id().name().into(),
+        device: device.description().ok()?.name().to_owned(),
+        rate,
+        buffer: None,
+        errors: 0,
+    };
+    let (engine, input) = LiveEngine::new_with_audio(project, rate, Arc::clone(meters), path);
+    let output = DeviceOutput::start(info, engine, buffer, move |buffer_size, mut callback| {
         let config = cpal::StreamConfig {
             channels: 2,
             sample_rate: rate,
             buffer_size,
         };
-        let (mut engine, input) =
-            LiveEngine::new_with_audio(project, rate, Arc::clone(meters), path);
-        let errors = Arc::new(AtomicU64::new(0));
-        let count = Arc::clone(&errors);
-        if let Ok(stream) = device.build_output_stream(
+        let state = Arc::clone(&callback.state);
+        let stream = device.build_output_stream(
             config,
-            move |out: &mut [f32], _| engine.process(out),
+            move |out, _| callback.process(out),
             move |_| {
-                count.fetch_add(1, Ordering::Relaxed);
+                state.errors.fetch_add(1, Ordering::Relaxed);
             },
             None,
-        ) && stream.play().is_ok()
-        {
-            let info = AudioStatus {
-                host: host.id().name().into(),
-                device: name,
-                rate,
-                buffer: None,
-                errors: 0,
-            };
-            return Some((
-                AudioOutput(Output::Device {
-                    stream,
-                    info,
-                    errors,
-                }),
-                input,
-            ));
+        )?;
+        stream.play()?;
+        Ok(Box::new(stream))
+    })
+    .ok()?;
+    Some((AudioOutput(Output::Device(output)), input))
+}
+
+type OpenStream = dyn Fn(cpal::BufferSize, OutputCallback) -> Result<Box<dyn Send>> + Send;
+type EngineSlot = Arc<Mutex<Option<Box<LiveEngine>>>>;
+
+struct DeviceOutput {
+    running: RunningStream,
+    info: AudioStatus,
+    open: Box<OpenStream>,
+    engine: EngineSlot,
+}
+
+impl DeviceOutput {
+    fn start(
+        info: AudioStatus,
+        engine: LiveEngine,
+        buffer: u32,
+        open: impl Fn(cpal::BufferSize, OutputCallback) -> Result<Box<dyn Send>> + Send + 'static,
+    ) -> Result<Self> {
+        let engine = Arc::new(Mutex::new(Some(Box::new(engine))));
+        // At launch, audio on the host default is better than no audio at all.
+        let running = RunningStream::open(&open, &engine, cpal::BufferSize::Fixed(buffer))
+            .or_else(|_| RunningStream::open(&open, &engine, cpal::BufferSize::Default))?;
+        running.state.active.store(true, Ordering::Release);
+        Ok(Self {
+            running,
+            info,
+            open: Box::new(open),
+            engine,
+        })
+    }
+
+    fn reopen(&mut self, buffer: u32, save: impl FnOnce() -> Result<()>) -> Result<()> {
+        // On a live change the old stream is the fallback. Do not replace it with Default.
+        let next = RunningStream::open(&*self.open, &self.engine, cpal::BufferSize::Fixed(buffer))?;
+        next.wait_for_callback()?;
+        save()?;
+        drop(std::mem::replace(&mut self.running, next));
+        self.running.state.active.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    fn status(&self) -> AudioStatus {
+        AudioStatus {
+            buffer: self.running.state.buffer(),
+            errors: self.running.state.errors.load(Ordering::Relaxed),
+            ..self.info.clone()
         }
     }
-    None
+}
+
+struct RunningStream {
+    _stream: Box<dyn Send>,
+    state: Arc<CallbackState>,
+}
+
+#[derive(Default)]
+struct CallbackState {
+    active: AtomicBool,
+    frames: AtomicU32,
+    errors: AtomicU64,
+}
+
+impl CallbackState {
+    fn buffer(&self) -> Option<u32> {
+        let frames = self.frames.load(Ordering::Relaxed);
+        (frames > 0).then_some(frames)
+    }
+}
+
+impl RunningStream {
+    fn open(open: &OpenStream, slot: &EngineSlot, size: cpal::BufferSize) -> Result<Self> {
+        let state = Arc::new(CallbackState::default());
+        let stream = open(
+            size,
+            OutputCallback {
+                engine: None,
+                slot: Arc::clone(slot),
+                state: Arc::clone(&state),
+            },
+        )?;
+        Ok(Self {
+            _stream: stream,
+            state,
+        })
+    }
+
+    fn wait_for_callback(&self) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            ensure!(
+                self.state.errors.load(Ordering::Relaxed) == 0,
+                "the device reported an error starting the new output stream"
+            );
+            if self.state.buffer().is_some() {
+                return Ok(());
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "the new output stream did not start"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+struct OutputCallback {
+    engine: Option<Box<LiveEngine>>,
+    slot: EngineSlot,
+    state: Arc<CallbackState>,
+}
+
+impl OutputCallback {
+    fn process(&mut self, out: &mut [f32]) {
+        // PipeWire treats Fixed as node.latency, not a guarantee. Its reported size is
+        // seeded with the request until processing begins, so use actual callback frames.
+        if let Ok(frames @ 1..) = u32::try_from(out.len() / 2) {
+            self.state.frames.store(frames, Ordering::Relaxed);
+        }
+        if self.engine.is_none()
+            && self.state.active.load(Ordering::Acquire)
+            && let Ok(mut slot) = self.slot.try_lock()
+        {
+            self.engine = slot.take();
+        }
+        if let Some(engine) = &mut self.engine {
+            engine.process(out);
+        } else {
+            out.fill(0.0);
+        }
+    }
+}
+
+impl Drop for OutputCallback {
+    fn drop(&mut self) {
+        // The retired stream gives up the same engine, including transport and input state.
+        // Steady-state audio never takes this lock and a starting callback never blocks on it.
+        if let Some(engine) = self.engine.take() {
+            *self.slot.lock().expect("engine slot holds no user code") = Some(engine);
+        }
+    }
 }
 
 #[derive(Debug)]

@@ -30,6 +30,7 @@ fn refused_reopen_leaves_the_previous_stream_playing() {
         },
     )
     .unwrap();
+    input.transport(TransportCommand::Play);
     let tick = || {
         callback
             .lock()
@@ -39,7 +40,6 @@ fn refused_reopen_leaves_the_previous_stream_playing() {
             .process(&mut [0.0; 512]);
         input.status()
     };
-    input.transport(TransportCommand::Play);
     tick();
     let before = tick();
     let error = output.reopen(32, || panic!("refused buffer must not be saved"));
