@@ -46,10 +46,9 @@ fn press(ui: &mut Window, modifiers: Modifiers, key: Key) {
     ui.step();
 }
 
-// Four seconds of 8-bit mono PCM: wide enough to trim a bar at 120 BPM.
-fn long_fixture(dir: &TempDir) -> PathBuf {
+fn wav_fixture(dir: &TempDir, seconds: u32) -> PathBuf {
     let path = dir.path().join("long.wav");
-    let samples = 32_000_u32;
+    let samples = 8000 * seconds;
     let mut wav = b"RIFF".to_vec();
     wav.extend((samples + 36).to_le_bytes());
     wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
@@ -192,7 +191,7 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
     execute(
         &handle,
         "audio import",
-        &[long_fixture(&dir).to_str().unwrap(), "--track", "t2"],
+        &[wav_fixture(&dir, 4).to_str().unwrap(), "--track", "t2"],
     );
     let depth = handle.status().undo_depth;
     let trim = Modifiers::ALT | Modifiers::SHIFT;
@@ -220,7 +219,7 @@ fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
         &handle,
         "audio import",
         &[
-            long_fixture(&dir).to_str().unwrap(),
+            wav_fixture(&dir, 4).to_str().unwrap(),
             "--track",
             "t2",
             "--start",
@@ -239,12 +238,38 @@ fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
 }
 
 #[test]
+fn repeated_trims_round_trip_to_zero_source_offset_at_100_bpm() {
+    let (dir, handle) = saved_session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::Tab);
+    press(&mut ui, Modifiers::SHIFT, Key::A);
+    execute(&handle, "tempo set", &["100"]);
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 10).to_str().unwrap(), "--track", "t2"],
+    );
+    let length = handle.snapshot().clip("c1").unwrap().1.length().beats();
+    let depth = handle.status().undo_depth;
+    let trim = Modifiers::ALT | Modifiers::SHIFT;
+    for _ in 0..3 {
+        press(&mut ui, trim, Key::ArrowRight);
+    }
+    assert_eq!(handle.status().undo_depth, depth + 3);
+    for _ in 0..3 {
+        press(&mut ui, trim, Key::ArrowLeft);
+    }
+    assert_audio_span(&handle, 0.0, length, 0.0);
+    assert_eq!(handle.status().undo_depth, depth + 6);
+}
+
+#[test]
 fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
     let (dir, handle) = saved_session();
     execute(
         &handle,
         "audio import",
-        &[long_fixture(&dir).to_str().unwrap()],
+        &[wav_fixture(&dir, 4).to_str().unwrap()],
     );
     let mut ui = frame(&handle);
     let clip = audio_rect(&ui);
