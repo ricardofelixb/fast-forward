@@ -13,8 +13,7 @@ use std::time::{Duration, Instant};
 use egui::Shape;
 use ff_core::Command;
 use ff_engine::Request;
-use ff_ui::Palette;
-use roll::{execute, frame, session};
+use roll::{execute, frame, session, track_colour};
 
 #[test]
 fn dense_arrangement_frame_takes_under_four_milliseconds() {
@@ -46,9 +45,10 @@ fn dense_arrangement_frame_takes_under_four_milliseconds() {
 
     let mut ui = frame(&handle);
     ui.step();
-    let accent = Palette::default().accent();
+    let colours = ["t1", "t2", "t3", "t4", "t5", "t6"].map(track_colour);
     let visible = ui.output().shapes.iter().filter(|clipped| {
-        matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == accent && rect.stroke.is_empty())
+        matches!(&clipped.shape, Shape::Rect(rect)
+            if colours.contains(&rect.fill) && rect.stroke.is_empty() && rect.rect.width() > 3.0)
     });
     assert!(
         visible.count() > 100,

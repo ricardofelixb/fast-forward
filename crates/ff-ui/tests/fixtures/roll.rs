@@ -1,4 +1,4 @@
-use egui::{Key, Rect, Shape, vec2};
+use egui::{Color32, Key, Rect, Shape, vec2};
 use egui_kittest::Harness;
 use ff_core::Command;
 use ff_engine::{Session, SessionHandle, audio::AudioOptions};
@@ -55,6 +55,10 @@ pub(super) fn focus_roll(harness: &mut Harness<'_, Option<App>>) {
         harness.key_press(key);
         harness.step();
     }
+}
+
+pub(super) fn track_colour(id: &str) -> Color32 {
+    Palette::default().track_colour(id)
 }
 
 pub(super) fn notes_painted<'a>(

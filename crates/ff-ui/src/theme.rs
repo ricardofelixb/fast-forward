@@ -68,9 +68,9 @@ impl Palette {
     /// A stable theme color for the positive number at the end of a track ID.
     pub fn track_colour(&self, track_id: &str) -> Color32 {
         let prefix = track_id.trim_end_matches(|ch: char| ch.is_ascii_digit());
-        let slot = track_id[prefix.len()..]
-            .parse::<u64>()
-            .ok()
+        let slot = track_id
+            .strip_prefix(prefix)
+            .and_then(|suffix| suffix.parse::<u64>().ok())
             .and_then(|n| n.checked_sub(1))
             .and_then(|n| usize::try_from(n % 6).ok());
         let colours = [

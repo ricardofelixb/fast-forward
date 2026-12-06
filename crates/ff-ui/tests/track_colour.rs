@@ -35,10 +35,11 @@ fn assert_track(ui: &Window, id: &str, colour: Color32, stripe_colour: Color32) 
         Some((stripe, stripe_colour)),
         "header for {id}"
     );
+    let timeline_left = row.right();
     assert_eq!(
         fills(ui)
             .filter(|(rect, fill)| *fill == colour
-                && rect.left() >= row.right()
+                && rect.left() >= timeline_left
                 && row.y_range().contains(rect.center().y))
             .count(),
         1,
@@ -76,17 +77,17 @@ fn track_colours_follow_ids_when_tracks_are_removed_or_inaudible() {
 #[test]
 fn loop_passes_and_labels_follow_the_updated_theme_next_frame() {
     let handle = session();
-    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "8"]);
     execute(&handle, "clip loop", &["c1", "3"]);
     let mut ui = frame(&handle);
     let next = Palette::parse(
         "mode = 'light'\nblue = '#314159'\nforeground = '#242424'\nbackground = '#fafafa'",
     );
-    for palette in [Palette::default(), next.clone()] {
+    let check = |ui: &Window, palette: &Palette| {
         let colour = palette.track_colour("t1");
-        assert_track(&ui, "t1", colour, colour);
+        assert_track(ui, "t1", colour, colour);
         assert_eq!(
-            fills(&ui)
+            fills(ui)
                 .filter(|(_, fill)| *fill == palette.mix(colour, 0.55))
                 .count(),
             2,
@@ -96,13 +97,15 @@ fn loop_passes_and_labels_follow_the_updated_theme_next_frame() {
             matches!(&clipped.shape, Shape::Text(text)
                 if text.galley.text() == "c1 ×3" && text.fallback_color == palette.on(colour))
         }));
-        let ctx = ui.ctx.clone();
-        ui.state_mut()
-            .as_mut()
-            .unwrap()
-            .set_palette(&ctx, next.clone());
-        ui.step();
-    }
+    };
+    check(&ui, &Palette::default());
+    let ctx = ui.ctx.clone();
+    ui.state_mut()
+        .as_mut()
+        .unwrap()
+        .set_palette(&ctx, next.clone());
+    ui.step();
+    check(&ui, &next);
 }
 
 #[test]

@@ -38,11 +38,25 @@ fn track_colours_cycle_by_id_and_exclude_red() {
     for (palette, colours) in [
         (
             Palette::default(),
-            [0x5fafff, 0x5fd787, 0xffd60a, 0xd787d7, 0x5fd7d7, 0xff9f43],
+            [
+                0x005f_afff,
+                0x005f_d787,
+                0x00ff_d60a,
+                0x00d7_87d7,
+                0x005f_d7d7,
+                0x00ff_9f43,
+            ],
         ),
         (
             Palette::parse(include_str!("fixtures/colors.toml")),
-            [0x7daea3, 0xa9b665, 0xd8a657, 0xd3869b, 0x89b482, 0xe1875c],
+            [
+                0x007d_aea3,
+                0x00a9_b665,
+                0x00d8_a657,
+                0x00d3_869b,
+                0x0089_b482,
+                0x00e1_875c,
+            ],
         ),
     ] {
         for (index, hex) in colours.into_iter().enumerate() {

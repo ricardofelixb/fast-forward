@@ -142,6 +142,13 @@ impl App {
         self
     }
 
+    /// Replace the window's palette and apply it to the egui context.
+    pub fn set_palette(&mut self, ctx: &Context, palette: Palette) {
+        self.palette = palette;
+        self.style(ctx);
+        ctx.request_repaint();
+    }
+
     fn follow_desktop(&mut self, ctx: &Context) {
         if let Some(home) = env::var_os("HOME") {
             let paths = AppearancePaths::in_home(Path::new(&home));
@@ -159,9 +166,8 @@ impl App {
                 }
                 Err(_) => paths.read(),
             };
-            self.palette = palette;
             self.size = size;
-            self.style(ctx);
+            self.set_palette(ctx, palette);
         }
         ctx.set_fonts(font::matched_fonts());
     }
@@ -444,9 +450,15 @@ impl App {
                     });
                 let tracks = &tracks[visible];
                 let header = self.timeline.header(clip);
-                if let Some(id) =
-                    track_list::draw(ui, list, row_height, tracks, project, selected_id, &header)
-                    && self.patch_panel.pending.is_none()
+                if let Some(id) = track_list::draw(
+                    ui,
+                    list,
+                    tracks,
+                    project,
+                    selected_id,
+                    &header,
+                    &self.palette,
+                ) && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
                     self.focus = Focus::Tracks;
