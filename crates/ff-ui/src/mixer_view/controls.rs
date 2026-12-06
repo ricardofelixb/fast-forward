@@ -72,7 +72,8 @@ fn adjust(project: &Project, strip: Strip<'_>, row: usize, step: Option<f64>) ->
         }
         1 => {
             let current = strip.pan()?;
-            let pan = step.map_or(0.0, |delta| delta.mul_add(0.1, current));
+            // Step in tenths so starting on a tenth reaches the end stops exactly.
+            let pan = step.map_or(0.0, |delta| (current * 10.0 + delta) / 10.0);
             match strip {
                 Strip::Track(_) => Command::TrackPan { track: id(), pan },
                 Strip::Return(_) => Command::ReturnPan { ret: id(), pan },
