@@ -1,7 +1,12 @@
 //! MIDI messages and callback backpressure without a device.
 #![forbid(unsafe_code)]
 
-use ff_engine::midi::{MidiNote, MidiRouter, parse};
+use ff_core::{Command, Document, Project};
+use ff_engine::{
+    LiveEngine, Session,
+    audio::AudioOptions,
+    midi::{MidiNote, MidiRouter, parse},
+};
 
 #[test]
 fn accepts_only_complete_note_messages_on_any_channel() {
@@ -46,4 +51,40 @@ fn a_full_ring_counts_only_dropped_notes() {
     assert!(notes.pop().is_err());
     router.handle(&[0x80, 60, 0]);
     assert_eq!(notes.pop().unwrap().velocity, 0);
+}
+
+#[test]
+fn the_keyboard_skips_audio_tracks() {
+    let mut doc = Document::new(Project::new("song"));
+    doc.execute(Command::parse_text("track add", &["drums", "--audio"]).unwrap())
+        .unwrap();
+    let (engine, _input) = LiveEngine::new(doc.project(), 48_000);
+    assert_eq!(engine.armed(), None);
+    doc.execute(Command::parse_text("track add", &["lead"]).unwrap())
+        .unwrap();
+    let (mut engine, _input) = LiveEngine::new(doc.project(), 48_000);
+    assert_eq!(engine.armed(), Some("t2"));
+    assert!(!engine.arm("t1"));
+    assert_eq!(engine.armed(), Some("t2"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let session = Session::start_with_options(
+        Some(path),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let command = Command::parse_text("track arm", &["t1"]).unwrap();
+    let err = session.execute(command.into()).result.unwrap_err();
+    assert_eq!(err.code, "audio_track");
+    assert_eq!(err.message, "t1 is an audio track; it holds audio clips.");
+    assert_eq!(
+        err.hint,
+        "Use a note track, or ff track add NAME for a new one."
+    );
 }

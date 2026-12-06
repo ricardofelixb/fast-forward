@@ -1,4 +1,5 @@
 //! Audio and note clips share the project file format.
+#![forbid(unsafe_code)]
 
 use std::{fs, path::Path};
 
@@ -30,6 +31,13 @@ fn song() -> Value {
 
 fn write(path: &Path, project: &Value) {
     fs::write(path, project.to_string()).expect("write test project");
+}
+
+fn document_with_audio() -> Document {
+    let dir = tempdir().expect("test project directory");
+    let path = dir.path().join("song.ffp");
+    write(&path, &song());
+    Document::new(Project::load(&path).expect("load test project"))
 }
 
 #[test]
@@ -130,5 +138,120 @@ fn loading_rejects_audio_data_on_the_wrong_track_or_out_of_range() {
             error.starts_with("invalid project: clip c2 "),
             "{field}: {error}"
         );
+    }
+}
+
+#[test]
+fn adding_an_audio_track_is_undoable_and_disallows_a_patch() {
+    let mut doc = Document::new(Project::new("song"));
+    let result = edit(&mut doc, "track add", &["drums", "--audio"]).unwrap();
+    assert!(matches!(result, Outcome::Track { track } if track == "t1"));
+    assert_eq!(doc.project().tracks()[0].name(), "drums");
+    assert_eq!(json!(doc.project().tracks()[0])["kind"], "audio");
+    doc.undo().unwrap();
+    let error = edit(
+        &mut doc,
+        "track add",
+        &["drums", "--audio", "--patch", "keys"],
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "invalid_command");
+    assert_eq!(error.message(), "an audio track has no patch.");
+    assert!(doc.project().tracks().is_empty());
+    assert_eq!(doc.history_depths(), (0, 1));
+}
+
+#[test]
+fn note_edits_refuse_an_audio_track_without_changing_project_or_history() {
+    let mut doc = document_with_audio();
+    let before = doc.project().clone();
+    for (command, args) in [
+        ("clip add", &["t2", "8", "4"][..]),
+        ("note add", &["t2", "C4", "0", "1"]),
+        ("note clear", &["t2"]),
+        ("track patch", &["t2", "keys"]),
+    ] {
+        let err = edit(&mut doc, command, args).unwrap_err();
+        assert_eq!(err.code(), "audio_track", "{command}");
+        assert_eq!(err.message(), "t2 is an audio track; it holds audio clips.");
+        assert_eq!(
+            err.hint(),
+            "Use a note track, or ff track add NAME for a new one."
+        );
+    }
+    let Err(err) = doc.project().notes_in("t2", None, None) else {
+        panic!("note list accepted an audio track");
+    };
+    assert_eq!(err.code(), "audio_track");
+    assert_eq!(doc.project(), &before);
+    assert_eq!(doc.history_depths(), (0, 0));
+}
+
+#[test]
+fn moving_and_copying_clips_require_matching_track_kinds() {
+    let mut doc = document_with_audio();
+    let before = doc.project().clone();
+    for command in ["clip move", "clip copy"] {
+        let err = edit(&mut doc, command, &["c1", "8", "--track", "t2"]).unwrap_err();
+        assert_eq!(err.code(), "audio_track", "{command}");
+        let err = edit(&mut doc, command, &["c2", "8", "--track", "t1"]).unwrap_err();
+        assert_eq!(err.code(), "note_track", "{command}");
+        assert_eq!(err.message(), "t1 is a note track; it holds note clips.");
+        assert_eq!(
+            err.hint(),
+            "Use an audio track, or leave out --track to make one."
+        );
+    }
+    assert_eq!(doc.project(), &before);
+    assert_eq!(doc.history_depths(), (0, 0));
+}
+
+#[test]
+fn audio_clips_can_be_arranged_and_each_edit_undone() {
+    let mut doc = document_with_audio();
+    let before = doc.project().clone();
+    let result = edit(&mut doc, "clip copy", &["c2", "8"]).unwrap();
+    assert!(matches!(result, Outcome::Clip { clip } if clip == "c3"));
+    let track = doc.project().track("t2").unwrap();
+    assert_eq!(track.clips()[0].audio(), track.clips()[1].audio());
+    assert_eq!(json!(track.clips()[1].audio()), audio_value());
+    assert_eq!(
+        track.clips()[1].start().beats().to_bits(),
+        8.0_f64.to_bits()
+    );
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+    for (command, args, expected) in [
+        (
+            "clip move",
+            &["c2", "4"][..],
+            Some(json!({"start":4.0,"length":4.0,"loops":1})),
+        ),
+        (
+            "clip loop",
+            &["c2", "3"],
+            Some(json!({"start":0.0,"length":4.0,"loops":3})),
+        ),
+        (
+            "clip length",
+            &["c2", "2"],
+            Some(json!({"start":0.0,"length":2.0,"loops":1})),
+        ),
+        ("clip remove", &["c2"], None),
+    ] {
+        edit(&mut doc, command, args).unwrap();
+        let clips = doc.project().track("t2").unwrap().clips();
+        if let Some(expected) = expected {
+            let clip = json!(clips[0]);
+            for key in ["start", "length", "loops"] {
+                assert_eq!(clip[key], expected[key], "{command}");
+            }
+            assert_eq!(clip["audio"], audio_value());
+        } else {
+            assert!(clips.is_empty());
+        }
+        doc.undo().unwrap();
+        assert_eq!(doc.project(), &before);
+        assert_eq!(doc.history_depths(), (0, 1));
     }
 }
