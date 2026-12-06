@@ -3,6 +3,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
     ptr,
 };
 
@@ -122,6 +124,27 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     for (track, (name, _, _)) in reopened.tracks().iter().zip(expected()) {
         assert_eq!(track.patch(), factory_id(name).reference());
         assert_eq!(reopened.patch(track.patch()).unwrap().name(), name);
+    }
+}
+
+#[test]
+fn provenance_names_each_expected_factory_voice_once() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../patches/PROVENANCE.md");
+    let provenance =
+        fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let mut names = BTreeMap::new();
+    for (name, details) in provenance
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `")?.split_once("` |"))
+    {
+        assert!(
+            !details.trim_matches([' ', '|']).is_empty(),
+            "{name} has no design note"
+        );
+        *names.entry(name).or_insert(0) += 1;
+    }
+    for (name, _, _) in expected() {
+        assert_eq!(names.get(name), Some(&1), "design notes for factory:{name}");
     }
 }
 
