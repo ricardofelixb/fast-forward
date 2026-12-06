@@ -826,7 +826,7 @@ impl App {
             return true;
         }
         if keys::settings_pressed(ctx) {
-            ctx.memory_mut(|memory| memory.stop_text_input());
+            ctx.memory_mut(egui::Memory::stop_text_input);
             self.settings = settings::Settings::default();
             self.info_panel = Some(InfoPanel::Settings);
             return true;

@@ -75,7 +75,7 @@ impl Settings {
             (action, channel_edit)
         });
         if escape {
-            ctx.memory_mut(|memory| memory.stop_text_input());
+            ctx.memory_mut(egui::Memory::stop_text_input);
             ctx.request_repaint();
             if self.devices.is_some() {
                 self.device_action(handle, DeviceAction::Close);
@@ -153,7 +153,10 @@ impl Settings {
         if matches!(input.state, InputState::Lost | InputState::Error)
             && let Some(id) = &input.selected
             && !devices.iter().any(|device| device.id == *id)
-            && ui.button(format!("Retry {id}")).clicked()
+            && ui
+                .push_id(("retry input", id), |ui| ui.button(format!("Retry {id}")))
+                .inner
+                .clicked()
         {
             action = Some(DeviceAction::Select(id.clone()));
         }
@@ -180,7 +183,7 @@ impl Settings {
                     Ok(list) => match serde_json::from_value(list) {
                         Ok(list) => self.devices = Some(list),
                         Err(error) => {
-                            self.device_error = Some(format!("Invalid input list: {error}"))
+                            self.device_error = Some(format!("Invalid input list: {error}"));
                         }
                     },
                     Err(error) => {
@@ -278,8 +281,8 @@ mod tests {
 
     use super::*;
 
-    fn reported_output() -> Status {
-        let mut status = Session::start_with_options(
+    fn reported_output() -> (Settings, SessionHandle, Status) {
+        let handle = Session::start_with_options(
             None,
             AudioOptions {
                 no_audio: true,
@@ -287,8 +290,8 @@ mod tests {
             },
             true,
         )
-        .expect("start a device-free session")
-        .status();
+        .expect("start a device-free session");
+        let mut status = handle.status();
         status.audio_reason = None;
         status.audio = Some(AudioStatus {
             host: "ALSA".into(),
@@ -297,20 +300,16 @@ mod tests {
             buffer: Some(256),
             errors: 3,
         });
-        status
-    }
-
-    fn show(ctx: &Context, status: &Status, palette: &Palette, char_width: f32) {
-        modal(ctx, palette, char_width, |ui| {
-            show_output_section(ui, status, palette, char_width);
-        });
+        (Settings::default(), handle, status)
     }
 
     #[test]
     fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
         let mut ui = Harness::builder().build_ui_state(
-            move |ui, status| show(ui.ctx(), status, &palette, 8.0),
+            move |ui, (settings, handle, status)| {
+                settings.show(ui.ctx(), handle, status, 0, &palette, 8.0);
+            },
             reported_output(),
         );
         ui.run();
@@ -325,7 +324,8 @@ mod tests {
             ui.get_by_label(value);
         }
 
-        let output = ui.state_mut().audio.as_mut().unwrap();
+        let (_, _, status) = ui.state_mut();
+        let output = status.audio.as_mut().unwrap();
         output.buffer = None;
         output.errors = 4;
         ui.run();
@@ -340,7 +340,7 @@ mod tests {
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let palette = Palette::default();
         let mut ui = Harness::builder().with_size(size).build_ui_state(
-            move |ui, status| {
+            move |ui, (settings, handle, status)| {
                 let font = FontId::monospace(32.0);
                 ui.ctx().all_styles_mut(|style| {
                     for id in style.text_styles.values_mut() {
@@ -349,7 +349,7 @@ mod tests {
                     style.spacing.scroll.floating = false;
                 });
                 let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
-                show(ui.ctx(), status, &palette, char_width);
+                settings.show(ui.ctx(), handle, status, 0, &palette, char_width);
             },
             reported_output(),
         );
@@ -364,7 +364,7 @@ mod tests {
         ui.step();
         ui.event(Event::MouseWheel {
             unit: MouseWheelUnit::Point,
-            delta: vec2(0.0, -600.0),
+            delta: vec2(0.0, -1400.0),
             modifiers: Modifiers::NONE,
             source: MouseWheelSource::Wheel,
             phase: egui::TouchPhase::Move,

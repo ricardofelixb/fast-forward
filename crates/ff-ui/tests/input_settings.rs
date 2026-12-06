@@ -110,12 +110,12 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     click(&mut ui, "Choose input");
     ui.get_by_label("Microphone [fake:a]");
     ui.get_by_label("Microphone [fake:b]");
-    assert!(backend.inventory().opens.is_empty());
+    assert_eq!(backend.inventory().opens, Vec::<String>::new());
 
     backend.inventory().ids = vec![A, B];
     click(&mut ui, "Refresh inputs");
     assert_eq!(backend.inventory().lists, 2);
-    assert!(backend.inventory().opens.is_empty());
+    assert_eq!(backend.inventory().opens, Vec::<String>::new());
     click(&mut ui, "Microphone [fake:b]");
     let status = input_status(&handle);
     assert_eq!(status["selected"], B);
@@ -166,7 +166,7 @@ fn keyboard_focus_does_not_open_an_input_until_activation() {
     ui.get_by_label("Microphone [fake:b]").focus();
     ui.run();
     assert!(ui.get_by_label("Microphone [fake:b]").is_focused());
-    assert!(backend.inventory().opens.is_empty());
+    assert_eq!(backend.inventory().opens, Vec::<String>::new());
     press(&mut ui, Key::Space);
     ui.run();
     assert_eq!(backend.inventory().opens, [B]);
