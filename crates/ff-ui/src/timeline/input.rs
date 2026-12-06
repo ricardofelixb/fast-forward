@@ -22,6 +22,7 @@ pub(crate) enum TimelineAction {
 pub(crate) enum PointAction {
     Stay,
     Add(Ticks),
+    SetAutomation(Result<Command, &'static str>),
     AudioClip(String),
     FocusRoll,
 }
@@ -406,10 +407,10 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
-        tempo: f64,
+        project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if self.in_automation_mode() {
-            return self.click(response, row_height, tracks);
+            return self.automation_pointer(response, row_height, tracks, project);
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
@@ -429,7 +430,7 @@ impl Timeline {
             });
         }
         if self.drag.is_some() {
-            return Ok(self.drag_pointer(response, row_height, tracks, tempo));
+            return Ok(self.drag_pointer(response, row_height, tracks, project.tempo()));
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
@@ -568,13 +569,6 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                if self.in_automation_mode() {
-                    self.follow_automation_cursor(Ticks::try_from(View::beat_of_bar(self.bar))?);
-                    return Ok(Some(TimelineAction::Point {
-                        track: tracks[index].id().to_owned(),
-                        next: PointAction::Stay,
-                    }));
-                }
                 let double = response.double_clicked_by(PointerButton::Primary);
                 let clip = clip.map(|(clip, _)| clip);
                 self.clip_anchor =
@@ -604,11 +598,9 @@ impl Timeline {
             Some(Hit::Lane {
                 clip: Some((clip, _)),
                 ..
-            }) if !self.in_automation_mode() && response.secondary_clicked() => {
-                TimelineAction::run(Command::ClipRemove {
-                    clip: vec![clip.id().to_owned()],
-                })
-            }
+            }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
+                clip: vec![clip.id().to_owned()],
+            }),
             _ => return Ok(None),
         };
         Ok(Some(action))
@@ -672,7 +664,7 @@ fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {
     Ticks::try_from(ticks.beats() + f64::from(step) * Ticks::BAR.beats())
 }
 
-fn seek(bar: u64) -> Result<Command, ValueError> {
+pub(super) fn seek(bar: u64) -> Result<Command, ValueError> {
     Ok(Command::Seek {
         beat: Ticks::try_from(View::beat_of_bar(bar))?,
     })

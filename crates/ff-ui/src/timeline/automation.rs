@@ -1,6 +1,10 @@
 //! Editing and paint for a track envelope in song time.
 
-use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, StrokeKind, pos2, vec2};
+use std::sync::Arc;
+
+use egui::{
+    Color32, FontId, Painter, PointerButton, Pos2, Rect, Response, Shape, StrokeKind, pos2, vec2,
+};
 use ff_core::{
     AutomationScale, AutomationTarget, Command, Lane as AutomationLane, Point, Project, Ticks,
     Track, ValueError,
@@ -8,8 +12,9 @@ use ff_core::{
 
 use super::{
     Timeline,
-    input::{AfterCommand, TimelineAction},
-    view::View,
+    input::{AfterCommand, PointAction, TimelineAction, seek},
+    row,
+    view::{Hit, View},
 };
 use crate::{Palette, keys::AutomationEdit};
 
@@ -42,13 +47,6 @@ impl ValueAxis {
         egui::lerp(self.bottom..=self.top, fraction.clamp(0.0, 1.0) as f32)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "inverse axis is shared with point editing in e07s09"
-        )
-    )]
     fn value(&self, y: f32) -> f64 {
         let span = self.bottom - self.top;
         let fraction = if span > 0.0 {
@@ -69,6 +67,12 @@ fn scaled(scale: AutomationScale, value: f64) -> f64 {
         AutomationScale::Linear => value,
         AutomationScale::Exponential => value.ln(),
     }
+}
+
+enum EnvelopeHit {
+    Point(Ticks),
+    Line,
+    Empty,
 }
 
 struct Envelope {
@@ -106,19 +110,45 @@ impl Envelope {
         }
     }
 
-    fn draw(self, painter: &Painter, color: Color32, cursor: Option<Ticks>, foreground: Color32) {
+    fn line(&self) -> impl Iterator<Item = Pos2> {
         let [left, right] = self.ends;
-        let line = std::iter::once(left)
+        std::iter::once(left)
             .chain(
                 self.points
                     .iter()
                     .map(|&(_, point)| point)
-                    .filter(|point| point.x > left.x && point.x < right.x),
+                    .filter(move |point| point.x > left.x && point.x < right.x),
             )
             .chain(std::iter::once(right))
-            .collect();
+    }
+
+    fn hit(&self, pointer: Pos2) -> EnvelopeHit {
+        const SLOP: f32 = 4.0;
+        if let Some(&(beat, _)) = self
+            .points
+            .iter()
+            .filter(|(_, center)| {
+                (pointer.x - center.x).abs() <= SLOP && (pointer.y - center.y).abs() <= SLOP
+            })
+            .min_by(|(_, a), (_, b)| a.distance_sq(pointer).total_cmp(&b.distance_sq(pointer)))
+        {
+            return EnvelopeHit::Point(beat);
+        }
+        for (left, right) in self.line().zip(self.line().skip(1)) {
+            if left.x < right.x && (left.x..=right.x).contains(&pointer.x) {
+                let fraction = (pointer.x - left.x) / (right.x - left.x);
+                let y = egui::lerp(left.y..=right.y, fraction);
+                if (pointer.y - y).abs() <= SLOP {
+                    return EnvelopeHit::Line;
+                }
+            }
+        }
+        EnvelopeHit::Empty
+    }
+
+    fn draw(self, painter: &Painter, color: Color32, cursor: Option<Ticks>, foreground: Color32) {
         // Keep a solid core even when the envelope falls between pixel rows.
-        painter.add(Shape::line(line, (2.0, color)));
+        painter.add(Shape::line(self.line().collect(), (2.0, color)));
         for (beat, point) in self.points {
             let rect = Rect::from_center_size(point, vec2(5.0, 5.0));
             painter.rect_filled(rect, 0, color);
@@ -145,6 +175,67 @@ impl Timeline {
         }
     }
 
+    pub(super) fn automation_pointer(
+        &mut self,
+        response: &Response,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+        project: &Project,
+    ) -> Result<Option<TimelineAction>, ValueError> {
+        let primary = response.clicked_by(PointerButton::Primary);
+        if !primary && !response.secondary_clicked() {
+            return Ok(None);
+        }
+        let Some(pointer) = response.interact_pointer_pos() else {
+            return Ok(None);
+        };
+        let pane = response.rect;
+        let (index, beat) = match self.view.hit_test(pane, row_height, tracks, pointer) {
+            Some(Hit::Ruler { bar }) if primary => {
+                return Ok(Some(TimelineAction::run(seek(bar)?)));
+            }
+            Some(Hit::Lane { index, beat, .. }) => (index, beat),
+            _ => return Ok(None),
+        };
+        let track = &tracks[index];
+        let envelope = self.envelope(project, track);
+        let Some(target) = envelope.target else {
+            return Ok(None);
+        };
+        let lane = row(pane, row_height, index + 1);
+        let hit = Envelope::visible(lane, self.view, target, envelope.lane).hit(pointer);
+        if !primary {
+            return Ok(match hit {
+                EnvelopeHit::Point(beat) => {
+                    Some(envelope.edit(track.id(), beat, AutomationEdit::Remove)?)
+                }
+                _ => None,
+            });
+        }
+        let alt = response.ctx.input(|input| input.modifiers.alt);
+        let beat = match hit {
+            EnvelopeHit::Point(beat) => beat,
+            _ => Ticks::try_from(snap_beat(beat, alt))?,
+        };
+        let value = match hit {
+            EnvelopeHit::Line => Some(envelope.value_at(beat.beats(), target)),
+            EnvelopeHit::Empty if response.double_clicked_by(PointerButton::Primary) => Some(
+                ValueAxis::new(lane, target)
+                    .value(pointer.y)
+                    .clamp(target.min, target.max),
+            ),
+            _ => None,
+        };
+        let next = value.map_or(PointAction::Stay, |value| {
+            PointAction::SetAutomation(envelope.add_point(track.id(), beat, value))
+        });
+        self.follow_automation_cursor(beat);
+        Ok(Some(TimelineAction::Point {
+            track: track.id().to_owned(),
+            next,
+        }))
+    }
+
     pub(super) fn jump_point(&mut self, project: &Project, track: &Track, direction: i8) {
         if let Some(beat) = self.automation_cursor
             && let Some(next) = self.envelope(project, track).neighbor(beat, direction < 0)
@@ -166,7 +257,30 @@ impl Timeline {
     }
 }
 
+fn snap_beat(beat: f64, alt: bool) -> f64 {
+    let step = if alt { 1.0 } else { Ticks::BAR.beats() };
+    (beat / step).round() * step
+}
+
 impl ShownEnvelope<'_> {
+    fn point(&self, beat: Ticks) -> Option<Point> {
+        let points = self.lane?.points();
+        let index = points.binary_search_by_key(&beat, Point::beat).ok()?;
+        Some(points[index])
+    }
+
+    fn add_point(&self, track: &str, beat: Ticks, value: f64) -> Result<Command, &'static str> {
+        if self.point(beat).is_some() {
+            return Err("There is already a breakpoint here.");
+        }
+        Ok(Command::AutomationSet {
+            track: track.to_owned(),
+            target: self.name.to_owned(),
+            beat,
+            value,
+        })
+    }
+
     fn neighbor(&self, beat: Ticks, before: bool) -> Option<Ticks> {
         let points = self.lane?.points();
         let index = if before {
@@ -211,21 +325,14 @@ impl ShownEnvelope<'_> {
                 self.name
             )));
         };
-        let point = self.lane.is_some_and(|lane| {
-            lane.points()
-                .binary_search_by_key(&beat, Point::beat)
-                .is_ok()
-        });
+        let point = self.point(beat).is_some();
         let track = track.to_owned();
         let target = self.name.to_owned();
         let command = match edit {
-            E::Add if !point => Command::AutomationSet {
-                track,
-                target,
-                beat,
-                value: self.value_at(beat.beats(), control),
+            E::Add => match self.add_point(&track, beat, self.value_at(beat.beats(), control)) {
+                Ok(command) => command,
+                Err(message) => return refused(message),
             },
-            E::Add => return refused("There is already a breakpoint here."),
             E::StepValue(step) => {
                 let current = self.value_at(beat.beats(), control);
                 if (step < 0.0 && current <= control.min) || (step > 0.0 && current >= control.max)

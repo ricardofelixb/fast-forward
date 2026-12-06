@@ -590,9 +590,9 @@ impl App {
                         ui.scope_id().with("timeline"),
                         Sense::click_and_drag(),
                     );
-                    let result =
-                        self.timeline
-                            .pointer(&response, row_height, tracks, project.tempo());
+                    let result = self
+                        .timeline
+                        .pointer(&response, row_height, tracks, project);
                     if !matches!(result, Ok(None)) {
                         self.apply_timeline(result);
                         ui.ctx().request_repaint();
@@ -1157,6 +1157,10 @@ impl App {
                             .into(),
                         );
                     }
+                    PointAction::SetAutomation(Ok(command)) => {
+                        self.execute(command.into());
+                    }
+                    PointAction::SetAutomation(Err(message)) => self.fail(message.into()),
                     PointAction::AudioClip(id) => self.fail(format!("{id} is an audio clip.")),
                     PointAction::FocusRoll => self.open_roll(),
                 }
