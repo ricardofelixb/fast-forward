@@ -684,6 +684,11 @@ commands! {
         from: Option<Ticks> => param("from", ParamType::SongBeat, false, None, Flag("B"), "Include points at this beat or later"),
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "Exclude points at this beat or later"),
     } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "ff automation clear t1 volume --from 8 --to 24";
+    AutomationEnable {
+        track: String => TRACK,
+        target: String => AUTOMATION_TARGET,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "automation enable", Edit, "Set or toggle a lane without losing its breakpoints", "ff automation enable t1 volume off";
     AutomationList {
         track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
         at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
@@ -929,6 +934,7 @@ impl Command {
                 check_automation_target(target)?;
                 check_song_beats([*from, *to].into_iter().flatten())
             }
+            Self::AutomationEnable { target, .. } => check_automation_target(target),
             Self::AutomationList { at, .. } => check_song_beats(*at),
             Self::TrackPatch { .. }
             | Self::PatchNew { .. }

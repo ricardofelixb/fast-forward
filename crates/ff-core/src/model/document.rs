@@ -372,6 +372,10 @@ impl Project {
                 let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
                 automation_outcome(track, lane)
             }
+            Command::AutomationEnable { track, target, on } => {
+                let lane = self.track_mut(&track)?.enable_lane(&target, on)?;
+                automation_outcome(track, Some(lane))
+            }
             Command::ClipAdd {
                 track,
                 start,

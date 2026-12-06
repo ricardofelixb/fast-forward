@@ -161,6 +161,17 @@ impl Track {
         Ok(self.remaining_lane(index))
     }
 
+    pub(super) fn enable_lane(
+        &mut self,
+        target: &str,
+        on: Option<bool>,
+    ) -> Result<&Lane, CommandError> {
+        let index = self.lane_index(target)?;
+        let lane = &mut self.automation[index];
+        lane.enabled = on.unwrap_or(!lane.enabled);
+        Ok(lane)
+    }
+
     fn lane_index(&self, target: &str) -> Result<usize, CommandError> {
         self.automation
             .iter()
@@ -194,9 +205,6 @@ impl Track {
             }
             if lane.points.is_empty() {
                 return Err(invalid("has no points"));
-            }
-            if lane.target == "volume" && !lane.enabled {
-                return Err(invalid("must be enabled"));
             }
             let mut previous = None;
             for point in &lane.points {
