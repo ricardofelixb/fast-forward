@@ -261,6 +261,10 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `play`, `stop`, `seek 8` | Control the running session's playhead. |
 | `audio info drums/kick.wav --json` | Inspect the format, channels, sample rate, and duration of a WAV, FLAC, MP3, or Ogg Vorbis file. No project needed. |
 | `audio import drums/loop.wav --start 8` | Import a file as a clip on a new audio track. Use `--track t2` for an existing audio track or `--length 4` to override the clip length in beats. |
+| `audio offset c4 0.35` | Start the clip 0.35 seconds into its source file. The offset must be before the end of the file. Use `clip move` or `clip length` to adjust the clip on the timeline. |
+| `audio gain c4 -4.5` | Set one audio clip's gain, from -60 to +12 dB. |
+| `audio list --json` | List the project's audio files, their duration when readable, and the clips that use them. Each file is marked `ok`, `missing`, or `unreadable`. |
+| `save other/song.ffp` | Save the live project to another folder and copy its referenced audio there. Missing files are skipped; identical files are reused. A conflicting file stops the save without overwriting it. |
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed. Post-fader sends route several tracks to a shared effect
