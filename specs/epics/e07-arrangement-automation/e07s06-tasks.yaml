@@ -14,7 +14,7 @@ tasks:
     description: Apply the override live at the transport's project frame, resolve the block off the audio thread on lane and patch changes with the 10 ms move, and prove the callback neither allocates nor frees.
     verify: cargo test -p ff-engine --locked --test live_automation_filter --test realtime --test live_edits --test live_clips
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: Add the CLI sweep measurement with the shared-patch and patch-show comparisons and the AGENTS.md example.
     verify: cargo test -p ff-cli --locked --test automation_sweep

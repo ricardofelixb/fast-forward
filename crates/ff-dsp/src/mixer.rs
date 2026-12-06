@@ -11,7 +11,7 @@ use ff_core::{
 use crate::{
     AudioPool, CompiledPatch, Mixer, TrackMixer,
     audio::AudioLane,
-    automation::AutomationFrame,
+    automation::{AutomationFrame, cutoff_lane},
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
@@ -219,6 +219,7 @@ enum Change {
     Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
     Block(usize, usize, [f64; 6]),
+    Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
     Patch(usize, Box<CompiledPatch>),
@@ -425,13 +426,14 @@ impl Mixer {
 
     /// Jumps directly to the lane value at the next project frame.
     pub fn snap_lanes(&mut self) {
-        for live in self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .filter_map(|track| track.live.as_mut())
-        {
-            live.lane_fade = None;
+        for track in self.tracks.iter_mut().flatten() {
+            if let Some(live) = &mut track.live {
+                live.lane_fade = None;
+                track.instrument.plain_mut().snap_cutoffs();
+                if let Some(fade) = &mut live.fading {
+                    fade.source.snap_cutoffs();
+                }
+            }
         }
     }
 
@@ -549,6 +551,7 @@ impl Mixer {
             Change::Strip(index, _)
             | Change::Lane(index, _)
             | Change::Block(index, ..)
+            | Change::Cutoff(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
             | Change::Patch(index, _)
@@ -616,6 +619,21 @@ impl Mixer {
                     .instrument
                     .plain_mut()
                     .configure(block, values, self.fade_frames);
+            }
+            Change::Cutoff(_, block, mut lane) => {
+                let time = AutomationFrame {
+                    project_frame,
+                    frames_per_beat: self.frames_per_beat,
+                };
+                track.instrument.plain_mut().change_cutoff(
+                    block,
+                    &mut lane,
+                    time,
+                    self.fade_frames,
+                );
+                return lane.map(|lane| Retired {
+                    _data: Change::Cutoff(index, block, Some(lane)),
+                });
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
@@ -961,13 +979,27 @@ fn instrument_changes(
                     };
                     send(Change::Block(index, block, values));
                 }
+                let lane = cutoff_lane(track, b);
+                if lane != cutoff_lane(old, a) {
+                    send(Change::Cutoff(
+                        index,
+                        block,
+                        lane.map(|lane| Arc::new(lane.clone())),
+                    ));
+                }
             }
         }
         (None, None)
             if old_sound
                 .zip(sound)
                 .is_some_and(|(a, b)| unchanged_kit((before, a), (after, b), pools)) => {}
-        _ => send(Change::Patch(index, Box::new(graph::build(b, rate, pool)))),
+        _ => {
+            let graph = b.map_or_else(
+                || graph::build(None, rate, pool),
+                |patch| graph::build_track(patch, track, rate, pool),
+            );
+            send(Change::Patch(index, Box::new(graph)));
+        }
     }
 }
 
