@@ -142,7 +142,7 @@ impl Mixer {
 
     fn next_frame(&mut self) -> Stereo {
         let metered = self.master_peak.is_some();
-        let mut frame = self
+        let dry = self
             .tracks
             .iter_mut()
             .flatten()
@@ -160,9 +160,7 @@ impl Mixer {
                 }
                 [l + out[0], r + out[1]]
             });
-        if self.return_only {
-            frame = [0.0; 2];
-        }
+        let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
             let out = ret.process();
             if metered {

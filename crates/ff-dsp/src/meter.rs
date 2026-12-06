@@ -67,7 +67,7 @@ impl MeterBank {
     pub fn read(&self) -> MeterReading {
         let (strips, master, reduction_db) = loop {
             let sequence = self.sequence.load(Acquire);
-            if sequence % 2 == 0 {
+            if sequence.is_multiple_of(2) {
                 let mut strips = [(0, [0.0; 2]); METER_SLOTS];
                 for (raw, slot) in strips.iter_mut().zip(&self.strips) {
                     *raw = (slot.key.load(Relaxed), load(&slot.levels));
