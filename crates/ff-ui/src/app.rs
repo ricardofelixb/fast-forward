@@ -240,13 +240,12 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        let meters = self.handle.meters();
         if status.transport.playing {
             ctx.request_repaint();
-        } else if status.audio.is_some() {
-            // Live MIDI and auditions can move the meters with the transport stopped.
+        } else if meters.active() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
-        let meters = self.handle.meters();
 
         Panel::top("transport")
             .exact_size(bar_height)

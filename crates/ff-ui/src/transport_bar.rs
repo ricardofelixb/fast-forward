@@ -2,10 +2,7 @@ use egui::{RichText, Role, Ui, WidgetInfo, vec2};
 use ff_dsp::MeterReading;
 use ff_engine::Status;
 
-use crate::{
-    Palette,
-    mixer_view::{StereoMeter, reduction},
-};
+use crate::{Palette, mixer_view::StereoMeter};
 
 pub(crate) fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palette) {
     let t = &status.transport;
@@ -42,7 +39,7 @@ pub(crate) fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette:
         StereoMeter::new(Some(&meters.master))
             .draw(ui, vec2(48.0, 10.0), false, palette)
             .widget_info(|| WidgetInfo::labeled(Role::Meter, true, "Master meter"));
-        if let Some(db) = reduction(meters) {
+        if let Some(db) = meters.visible_reduction() {
             ui.label(RichText::new(format!("LIM {db:.1}")).color(palette.yellow));
         }
     });

@@ -149,10 +149,12 @@ impl Session {
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
         let (send, receive) = mpsc::channel();
+        let published_meters = Arc::clone(&meters);
         thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
                 let mut callbacks: Vec<Callback> = Vec::new();
+                let mut meters_active = false;
                 loop {
                     session.engine.reclaim();
                     if let Some(midi) = &mut session.midi {
@@ -165,6 +167,7 @@ impl Session {
                     if revision != session.document.revision() {
                         session.publish(&published, &callbacks);
                     }
+                    session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
                     let poll = if session.engine.recording() { 1 } else { 10 };
                     match receive.recv_timeout(Duration::from_millis(poll)) {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
@@ -222,6 +225,16 @@ impl Session {
             snapshot,
             meters: (!audio.no_audio).then_some(meters),
         })
+    }
+
+    fn notify_meter_onset(&self, bank: &MeterBank, active: &mut bool, callbacks: &[Callback]) {
+        let was_active = std::mem::replace(active, bank.active());
+        if *active && !was_active && !callbacks.is_empty() && !self.engine.status().playing {
+            let status = self.status();
+            for callback in callbacks {
+                callback(&status);
+            }
+        }
     }
 
     fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
@@ -639,7 +652,7 @@ impl SessionHandle {
         self.view().quitting
     }
 
-    /// Registers a callback after any project revision or status change.
+    /// Registers a callback for project revisions, status changes, and when stopped meters wake.
     /// The callback runs on the owner thread and must not execute commands, read `status`, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));

@@ -12,7 +12,7 @@ mod meter;
 mod pointer;
 use controls::Control;
 pub(crate) use controls::step_pan;
-pub(crate) use meter::{StereoMeter, reduction};
+pub(crate) use meter::StereoMeter;
 use pointer::{Drag, MixerInput};
 
 const STRIP_CHARS: f32 = 12.0;
@@ -219,7 +219,7 @@ impl StripPaint<'_> {
                         }
                     }
                 } else if matches!(strip, Strip::Master(_))
-                    && let Some(db) = reduction(self.meters)
+                    && let Some(db) = self.meters.visible_reduction()
                 {
                     text(ui, format!("{db:.1} dB"));
                 }
