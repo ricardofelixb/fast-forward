@@ -507,6 +507,7 @@ impl Project {
             Command::TrackRemove { track } => {
                 let index = self.track_index(&track)?;
                 self.tracks.remove(index);
+                self.clear_insert_detectors(&track);
                 changed
             }
             Command::InsertAdd { track, kind } => {
@@ -527,6 +528,38 @@ impl Project {
             }
             Command::InsertBypass { track, insert, on } => {
                 self.track_mut(&track)?.bypass_insert(&insert, on)?;
+                changed
+            }
+            Command::InsertEq {
+                track,
+                insert,
+                band,
+                shape,
+                frequency_hz,
+                gain_db,
+                q,
+            } => {
+                self.track_mut(&track)?
+                    .edit_eq(&insert, band, shape, frequency_hz, gain_db, q)?;
+                changed
+            }
+            Command::InsertCompressor {
+                track,
+                insert,
+                threshold_db,
+                ratio,
+                attack_ms,
+                release_ms,
+                makeup_db,
+                detector,
+            } => {
+                self.edit_compressor(&track, &insert, detector, |settings| {
+                    settings.threshold_db = threshold_db.unwrap_or(settings.threshold_db);
+                    settings.ratio = ratio.unwrap_or(settings.ratio);
+                    settings.attack_ms = attack_ms.unwrap_or(settings.attack_ms);
+                    settings.release_ms = release_ms.unwrap_or(settings.release_ms);
+                    settings.makeup_db = makeup_db.unwrap_or(settings.makeup_db);
+                })?;
                 changed
             }
             Command::TrackRename { track, name } => {

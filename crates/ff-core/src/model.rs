@@ -8,7 +8,7 @@ mod automation;
 mod clip;
 mod document;
 mod file;
-mod inserts;
+pub(crate) mod inserts;
 mod kits;
 mod patches;
 mod returns;
@@ -20,7 +20,10 @@ pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
-pub use inserts::{Insert, InsertKind};
+pub use inserts::{
+    CompressorSettings, DetectorSource, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape, Insert,
+    InsertEffect, InsertKind,
+};
 pub(crate) use kits::factory_kits;
 pub use kits::{Kit, Pad};
 pub use returns::{Return, Send};
@@ -142,6 +145,10 @@ const fn first_id() -> u64 {
     1
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde passes field checks by reference"
+)]
 const fn is_first_id(id: &u64) -> bool {
     *id == first_id()
 }

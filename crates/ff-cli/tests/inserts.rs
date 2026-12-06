@@ -24,10 +24,10 @@ fn ff(dir: &Path, mode: &[&str], args: &[&str]) -> Command {
 }
 
 fn run(dir: &Path, mode: &[&str], args: &[&str]) -> Value {
-    ok(args, ff(dir, mode, args).output().expect("ff starts"))
+    ok(args, &ff(dir, mode, args).output().expect("ff starts"))
 }
 
-fn ok(args: &[&str], output: Output) -> Value {
+fn ok(args: &[&str], output: &Output) -> Value {
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -69,7 +69,7 @@ fn legacy_project_adds_and_reopens_ordered_inserts_on_both_track_kinds() {
     assert_eq!(add("t1", "eq")["insert"], "i4");
 }
 
-fn error(output: Output) -> Value {
+fn error(output: &Output) -> Value {
     assert!(!output.status.success());
     serde_json::from_slice::<Value>(&output.stderr).expect("ff writes an error")["error"].clone()
 }
@@ -81,7 +81,7 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
     let dir = root.join("server");
     let mut server = support::Live::start(root);
     let client = |args: &[&str]| support::run(root, &[args, &["--json"]].concat());
-    let live = |args: &[&str]| ok(args, client(args));
+    let live = |args: &[&str]| ok(args, &client(args));
     let batch = |commands: &[Value]| {
         let mut child = support::ff(root, "client", &["batch", "--json"])
             .stdin(Stdio::piped())
@@ -112,12 +112,15 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
     assert_eq!(defaults.0["inserts"][0]["bands"][0]["kind"], "low_shelf");
     assert_eq!(defaults.1["inserts"][0]["detector"], "internal");
     for invalid in ["t2", "t9"] {
-        let failure = error(batch(&[eq.clone(), compressor(invalid)]));
+        let failure = error(&batch(&[eq.clone(), compressor(invalid)]));
         assert_eq!(failure["code"], "invalid_detector");
         assert!(failure["message"].as_str().unwrap().contains("line 2"));
         assert_eq!((list("t1"), list("t2")), defaults);
     }
-    assert_eq!(ok(&["batch"], batch(&[eq, compressor("t1")]))["applied"], 2);
+    assert_eq!(
+        ok(&["batch"], &batch(&[eq, compressor("t1")]))["applied"],
+        2
+    );
     let edited = (list("t1"), list("t2"));
     assert_eq!(
         edited.0["inserts"][0]["bands"][1],

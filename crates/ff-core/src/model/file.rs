@@ -155,6 +155,7 @@ impl Project {
         self.validate_sounds()?;
         for track in &self.tracks {
             self.validate_automation(track)?;
+            self.validate_inserts(track)?;
         }
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
