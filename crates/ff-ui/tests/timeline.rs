@@ -227,7 +227,6 @@ fn the_track_window_follows_the_selection_past_the_visible_rows() {
 }
 
 fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
-    // Title strips sit below the top of their paint area, unlike the playhead cap.
     let colours: Vec<_> = ids.iter().map(|id| track_colour(id)).collect();
     ui.output()
         .shapes

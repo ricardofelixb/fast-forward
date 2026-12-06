@@ -92,22 +92,17 @@ impl View {
         bar.saturating_sub(1) as f64 * Ticks::BAR.beats()
     }
 
-    /// Choose the smallest power-of-four stride that fits the padded label width.
+    /// Choose the smallest power-of-two stride that fits the padded label width.
     pub fn label_stride(&self, label_width: f32) -> u32 {
         let bar_width = self.points_per_beat() * Ticks::BAR.beats();
         let mut stride = 1_u32;
-        while let Some(next) = stride.checked_mul(4) {
+        while let Some(next) = stride.checked_mul(2) {
             if bar_width * f64::from(stride) >= f64::from(label_width) {
                 break;
             }
             stride = next;
         }
         stride
-    }
-
-    /// Choose a power-of-four stride with at least six points between lines.
-    pub fn line_stride(&self) -> u32 {
-        self.label_stride(6.0)
     }
 
     /// Zoom around a local x coordinate, without scrolling before the song start.

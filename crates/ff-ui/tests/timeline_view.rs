@@ -24,15 +24,14 @@ fn one_cell_per_beat_and_four_beats_per_bar() {
 }
 
 #[test]
-fn grid_strides_choose_the_first_power_of_four_that_fits() {
+fn label_strides_double_when_the_padded_width_no_longer_fits() {
     let view = View::new(8.0);
     let bar = view.x_of(View::beat_of_bar(2));
-    for (width, stride) in [(bar, 1), (bar + 1.0, 4), (4.0 * bar + 1.0, 16)] {
-        assert_eq!(view.label_stride(width), stride);
-        assert!(f64::from(bar) * f64::from(stride) >= f64::from(width));
+    assert_eq!(view.label_stride(bar), 1);
+    for stride in [2, 4, 8, 16] {
+        let previous_spacing = bar * (stride / 2) as f32;
+        assert_eq!(view.label_stride(previous_spacing + 1.0), stride);
     }
-    assert_eq!(View::new(1.5).line_stride(), 1);
-    assert_eq!(View::new(1.25).line_stride(), 4);
 }
 
 #[test]

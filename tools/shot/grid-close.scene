@@ -1,0 +1,14 @@
+# Show every bar label and the beat ticks at a close zoom, with the loop off.
+ff track add Lead
+ff track add Bass
+ff track add Chords
+ff clip add t1 0 12
+ff clip add t2 12 12
+ff clip add t3 24 12
+ff loop set 8 36
+ff seek 24
+key i
+key Tab
+key ctrl+equal
+expect has dark_background 300
+expect has accent
