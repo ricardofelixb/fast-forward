@@ -102,6 +102,33 @@ exec {shlex.quote(shutil.which(name))} "$@"
     assert not list(repo.parent.glob('ff-shot.*'))
 
 
+def check_input_effect(repo, env, ff):
+    # Let wtype report success before delivering the first key to the real window.
+    wtype = repo / 'bin/wtype'
+    real_wtype = shlex.quote(shutil.which('wtype'))
+    wtype.write_text(f'''#!/usr/bin/env bash
+if [[ ${{*: -2}} == '-k a' ]]; then
+    (sleep 1; exec {real_wtype} "$@") &
+    exit 0
+fi
+exec {real_wtype} "$@"
+''')
+    grim = repo / 'bin/grim'
+    grim.write_text(f'''#!/usr/bin/env bash
+{shlex.quote(str(ff))} track list --json >> tracks.jsonl || exit 1
+exec {shlex.quote(shutil.which('grim'))} "$@"
+''')
+    for tool in (wtype, grim):
+        tool.chmod(0o700)
+    result = subprocess.run(['bash', 'tools/shot.sh', 'keys'], cwd=repo, env=env,
+                            capture_output=True, text=True, timeout=40)
+    assert result.returncode == 0, result.stderr
+    states = (repo / 'tracks.jsonl').read_text().splitlines()
+    assert [[(track['id'], track['muted']) for track in json.loads(line)['tracks']]
+            for line in states] == [[('t1', False), ('t2', True)]] * 2
+    assert not list(repo.parent.glob('ff-shot.*'))
+
+
 def check_window_exit(repo, env):
     (repo / 'tools/shot/window-exit.scene').write_text(
         'ff quit --force\nwait 1\nff open --no-audio --no-midi\n')
@@ -172,11 +199,28 @@ echo "$BASHPID" > startup
 sleep 2
 printf '%s\\n' "$path"
 ''')
+    elif stage == 'cleanup':
+        tool = repo / 'bin/rm'
+        tool.write_text(f'''#!/usr/bin/env bash
+if [[ ! -e cleanup && ${{*: -1}} == "$TMPDIR"/ff-shot.* ]]; then
+    echo "$BASHPID" > cleanup
+    sleep 2
+fi
+exec {shlex.quote(shutil.which('rm'))} "$@"
+''')
     else:
+        delay = '0.1' if stage == 'display' else '0.4'
+        if stage == 'display':
+            sway = repo / 'bin/sway'
+            sway.write_text(f'''#!/usr/bin/env bash
+{shlex.quote(shutil.which('sleep'))} 0.25
+exec {shlex.quote(shutil.which('sway'))} "$@"
+''')
+            sway.chmod(0o700)
         tool = repo / 'bin/sleep'
         tool.write_text(f'''#!/usr/bin/env bash
-if [[ $1 == 0.4 ]]; then
-    echo "$BASHPID" > settle
+if [[ $1 == {delay} && ! -e {stage} ]]; then
+    echo "$BASHPID" > {stage}
     set -- 60
 fi
 exec {shlex.quote(shutil.which('sleep'))} "$@"
@@ -185,7 +229,7 @@ exec {shlex.quote(shutil.which('sleep'))} "$@"
     pid, terminal = pty.fork()
     if pid == 0:
         os.chdir(repo)
-        os.execvpe('bash', ['bash', 'tools/shot.sh', 'base'], env)
+        os.execvpe('bash', ['bash', 'tools/shot.sh', 'base', 'keys'], env)
     child = None
     status = None
     try:
@@ -207,7 +251,8 @@ exec {shlex.quote(shutil.which('sleep'))} "$@"
             time.sleep(0.05)
         assert status == 130, f'Ctrl+C during {stage} exited {status}, expected 130'
         assert not any(running(member) for member in children)
-        assert not list(repo.glob('target/shots/*.png'))
+        pictures = {path.name for path in repo.glob('target/shots/*.png')}
+        assert pictures == ({'base-dark.png'} if stage == 'cleanup' else set()), pictures
         assert not list(repo.parent.glob('ff-shot.*')), f'Ctrl+C during {stage} left scratch behind'
     finally:
         os.close(terminal)
@@ -244,11 +289,13 @@ mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
             check_arguments(repo, env, ff)
         elif mode == 'focus':
             check_focus(repo, env)
+        elif mode == 'input-effect':
+            check_input_effect(repo, env, ff)
         elif mode == 'window-exit':
             check_window_exit(repo, env)
         elif mode == 'interrupt':
             check_interrupt(repo, env, cargo)
-        elif mode in ('startup', 'settle'):
+        elif mode in ('startup', 'display', 'settle', 'cleanup'):
             check_window_interrupt(repo, env, mode)
         else:
             raise ValueError(mode)
