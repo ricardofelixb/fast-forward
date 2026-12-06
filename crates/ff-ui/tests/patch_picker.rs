@@ -341,8 +341,33 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     press(&mut ui, Key::Enter);
     press(&mut ui, Key::Space);
     ui.get_by_label("Playing factory:sinking-hide at F3.");
+    press(&mut ui, Key::Escape);
+
+    press(&mut ui, Key::Insert);
+    ui.input_mut().events.push(Event::Text("39".into()));
+    ui.key_press(Key::Enter);
+    ui.run_steps(8);
+    ui.get_by_label_contains("Target patch for MIDI 39");
+    let project = handle.snapshot();
+    let drum_row = project
+        .catalog()
+        .filter(|entry| entry.patch().is_some())
+        .position(|entry| entry.id.reference() == "factory:sinking-hide")
+        .unwrap();
+    for _ in 0..drum_row {
+        press(&mut ui, Key::ArrowDown);
+    }
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:sinking-hide at C4.");
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
+
+    press(&mut ui, Key::Enter);
+    let project = handle.snapshot();
+    let pad = &project.resolve_kit("my-kit").unwrap().0.pads()[1];
+    assert_eq!(pad.note.midi(), 39);
+    assert_eq!(pad.patch, "factory:sinking-hide");
+    assert_eq!(pad.pitch.midi(), 60);
 }
 
 #[test]
