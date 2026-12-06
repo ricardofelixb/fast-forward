@@ -1,0 +1,17 @@
+story_id: e10s10
+title: Kits in the catalog (after e09)
+spec: e10s10-kits-in-catalog.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+- id: 1
+  description: Confirm the external gate, adapt the authoritative kit definitions to the catalog and test identity/lookup.
+  verify: cargo nextest run -p ff-core --locked -E 'test(kit_catalog)'
+  risk: P1
+  status: failing
+- id: 2
+  description: Exercise kit assignment, preview, filtered browsing and outside-checkout rendering across both clients.
+  verify: cargo nextest run -p ff-core -p ff-engine -p ff-dsp -p ff-cli -p ff-ui --locked -E 'test(kit_catalog)' && bash tools/installed-library.sh --with-kits
+  risk: P1
+  status: failing

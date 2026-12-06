@@ -1,6 +1,7 @@
 use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
 use ff_core::{
-    Block, BlockParam, BlockParamType, Cable, Command, Patch, Project, Track, factory_patches,
+    Block, BlockParam, BlockParamType, Cable, CatalogId, CatalogOrigin, Command, Patch, Project,
+    Track,
 };
 use ff_engine::Request;
 use serde_json::Value;
@@ -106,18 +107,10 @@ impl PatchPanel {
             )));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
-        if is_factory(patch) {
-            let patches = project.patches();
-            let kit = factory_patches();
-            let copy = (1..=patches.len() + kit.len() + 1)
+        if is_factory(project, patch) {
+            let copy = (1..=project.catalog().count() + 1)
                 .map(|n| format!("{}-{n}", patch.name()))
-                .find(|name| {
-                    !patches
-                        .iter()
-                        .map(AsRef::as_ref)
-                        .chain(kit)
-                        .any(|p| p.name() == name)
-                })?;
+                .find(|name| !project.catalog().any(|entry| entry.id.name == name))?;
             self.pending = Some(FactoryEdit {
                 source: patch.name().into(),
                 copy,
@@ -155,7 +148,11 @@ impl PatchPanel {
                 format!(
                     "{}{}",
                     patch.name(),
-                    if is_factory(patch) { " (factory)" } else { "" },
+                    if is_factory(project, patch) {
+                        " (factory)"
+                    } else {
+                        ""
+                    },
                 ),
             );
             let mut index = 0;
@@ -253,8 +250,13 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
     }
 }
 
-fn is_factory(patch: &Patch) -> bool {
-    factory_patches().iter().any(|p| p.name() == patch.name())
+fn is_factory(project: &Project, patch: &Patch) -> bool {
+    project
+        .catalog_entry(CatalogId {
+            origin: CatalogOrigin::Factory,
+            name: patch.name(),
+        })
+        .is_some()
 }
 
 fn heading(ui: &mut Ui, text: impl Into<RichText>) {

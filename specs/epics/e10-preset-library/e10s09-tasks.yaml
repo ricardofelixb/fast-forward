@@ -1,0 +1,17 @@
+story_id: e10s09
+title: Provenance, guide and the installed-binary check
+spec: e10s09-provenance-and-install.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+- id: 1
+  description: Consolidate design notes and update README examples and identity explanation; validate membership.
+  verify: cargo nextest run -p ff-core --locked -E 'test(provenance)'
+  risk: P2
+  status: failing
+- id: 2
+  description: Write and run the isolated installation and per-member render smoke test.
+  verify: bash tools/installed-library.sh && test -s patches/PROVENANCE.md && grep -q 'This repository has no licence yet.' README.md && cargo nextest run -p ff-core --locked -E 'test(provenance)'
+  risk: P2
+  status: failing

@@ -5,7 +5,7 @@
 mod patch;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, pos2, vec2};
-use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use patch::{execute, frame, press, session};
 
 const HINT: &str = "Enter choose  Space hear  Esc close";
@@ -22,18 +22,20 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     ui.get_by_label("Instrument  t1 lead");
     ui.get_by_label(HINT);
 
-    let mut previous_y = 0.0;
-    for label in [
-        "    init      factory",
-        "> * warm-pad  factory",
-        "    sub-bass  factory",
-        "    pluck     factory",
-        "    lead      factory",
-        "    keys      factory",
-        "    z-pad     project",
-        "    a-pad     project",
-    ] {
-        let y = ui.get_by_label(label).rect().center().y;
+    let project = handle.snapshot();
+    let mut previous_y = f32::NEG_INFINITY;
+    for entry in project.catalog() {
+        // Search by the two row fields while allowing name padding to grow with the catalog.
+        let name = entry.id.name;
+        let prefix = if name == "warm-pad" { "> * " } else { "    " };
+        let row_prefix = format!("{prefix}{name} ");
+        let row = ui.get_by_label_contains(&row_prefix);
+        let label = row.accesskit_node().label().unwrap();
+        assert_eq!(
+            label.split_whitespace().last(),
+            Some(entry.id.origin.as_str())
+        );
+        let y = row.rect().center().y;
         assert!(y > previous_y, "{label} is out of order");
         previous_y = y;
     }

@@ -22,7 +22,7 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{CommandError, Project, TrackKind, factory_patches};
+use ff_core::{CatalogEntry, CatalogOrigin, CommandError, Project, TrackKind};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -74,17 +74,16 @@ fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&st
             .iter()
             .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
     });
-    let factory = factory_patches().iter().filter(|patch| {
-        project
-            .tracks()
-            .iter()
-            .any(|track| track.kind() == TrackKind::Notes && track.patch() == patch.name())
-    });
     let samplers = project
-        .patches()
-        .iter()
-        .map(Arc::as_ref)
-        .chain(factory)
+        .catalog()
+        .filter(|entry| {
+            entry.id.origin == CatalogOrigin::Project
+                || project
+                    .tracks()
+                    .iter()
+                    .any(|track| track.kind() == TrackKind::Notes && track.patch() == entry.id.name)
+        })
+        .filter_map(CatalogEntry::patch)
         .flat_map(|patch| {
             patch.blocks().iter().filter_map(move |block| {
                 let file = block

@@ -1,0 +1,122 @@
+id: e10
+slug: preset-library
+title: "Preset library: a catalog of original sounds with browsing and search"
+status: planned
+scope: specs/epics/e10-preset-library/scope.yaml
+updated: 2026-12-06
+goal: >
+  One catalog in ff-core holds every sound's name, kind, category, origin, tags and preview. It grows from six
+  factory patches to 66 original ones (bass, lead, keys, pluck, pad and synthesized drum sounds), and the picker
+  and the `ff patch` commands browse by category, search by typing, audition and assign from it with one shared
+  matcher. Kits from e09 join the same catalog in the last story.
+bcps: 44
+# Coordination with e09 (rack model, kit playback, original kit maps; see specs/epics/e09-drum-rack/):
+#   e10s01..e10s09 need nothing from e09 and ship with kind `patch` only.
+#   e10s10 is externally gated: start it only after e09's rack model and kit playback are merged to main.
+#   Contract: one catalog entry shape (name, kind patch|kit, category, origin, tags, preview) defined in e10s01.
+#   Adapt the e09s05 playable descriptors; consume e09s06/s07 maps directly. Reuse whichever common resolver lands first.
+#
+# s02 establishes address semantics before CLI consumers. s03 and sound design can proceed independently.
+# The runner works in one folder, so stories run in id order unless they are given worktrees. Overlaps to rebase
+# when run in parallel: the sound stories (s06, s07, s08) all append rows to the catalog table and re-accept the
+# catalog and `patch list` snapshots, so they stay in id order among themselves; s04 and s05 both edit
+# patch_picker.rs and keys.rs and stay in order.
+parallel_groups:
+  - [e10s04, e10s06]
+  - [e10s05, e10s07]
+stories:
+  - id: e10s01
+    title: One catalog for every sound
+    spec: e10s01-catalog.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-core --locked -E 'binary(catalog)' && cargo nextest run -p ff-cli -p ff-ui -p ff-engine -p ff-dsp --locked -E 'binary(patches) | binary(patch_picker) | binary(factory_kit) | binary(media)'"
+  - id: e10s02
+    title: Old projects keep loading as the library grows
+    spec: e10s02-old-projects.md
+    bcps: 3
+    risk: P0
+    status: planned
+    depends_on: [e10s01]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-core -p ff-engine --locked -E 'test(shadow)' && cargo nextest run -p ff-core --locked -E 'binary(file) | binary(patches)'"
+  - id: e10s03
+    title: Filter and search sounds from the command line
+    spec: e10s03-cli-search.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e10s02]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-core --locked -E 'test(filter)' && cargo nextest run -p ff-cli --locked -E 'binary(library) | binary(commands) | binary(audition) | binary(patches)'"
+  - id: e10s04
+    title: Browse the picker by category
+    spec: e10s04-picker-categories.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e10s03]
+    parallel_with: [e10s06]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-ui --locked -E 'binary(patch_picker) | binary(patch_library)' && bash tools/shot.sh library && test -s target/shots/library-dark.png && test -s target/shots/library-light.png"
+  - id: e10s05
+    title: Search the picker by typing
+    spec: e10s05-picker-search.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e10s04]
+    parallel_with: [e10s07]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-ui --locked -E 'binary(patch_search) | binary(patch_picker) | binary(patch_library)' && bash tools/shot.sh library-search library-empty && test -s target/shots/library-search-dark.png && test -s target/shots/library-empty-light.png"
+  - id: e10s06
+    title: Original bass and lead sounds
+    spec: e10s06-bass-and-lead.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e10s02]
+    parallel_with: [e10s04]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(factory_kit) | binary(library_sounds)' && cargo nextest run -p ff-core --locked -E 'binary(catalog)'"
+  - id: e10s07
+    title: Original keys, pluck and pad sounds
+    spec: e10s07-keys-pluck-pad.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e10s06]
+    parallel_with: [e10s05]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(factory_kit) | binary(library_sounds)' && cargo nextest run -p ff-core --locked -E 'binary(catalog)'"
+  - id: e10s08
+    title: Original drum sounds with a fixed preview hit
+    spec: e10s08-drum-sounds.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e10s03, e10s05, e10s07]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked -E 'binary(library_sounds)' && cargo nextest run -p ff-ui -p ff-cli -p ff-core --locked -E 'test(drum) | binary(catalog)'"
+  - id: e10s09
+    title: Provenance, guide and the installed-binary check
+    spec: e10s09-provenance-and-install.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e10s08]
+    delta: ADDED
+    verify: "bash tools/installed-library.sh && test -s patches/PROVENANCE.md && grep -q 'This repository has no licence yet.' README.md && cargo nextest run -p ff-core --locked -E 'test(provenance)'"
+  - id: e10s10
+    title: Kits in the catalog (after e09)
+    spec: e10s10-kits-in-catalog.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e10s09]
+    external_gate: "e09s01-s07 merged on main: model, edits, offline/live playback, preview descriptors and eight original maps"
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-core -p ff-engine -p ff-dsp -p ff-cli -p ff-ui --locked -E 'test(kit_catalog)' && bash tools/installed-library.sh --with-kits"
