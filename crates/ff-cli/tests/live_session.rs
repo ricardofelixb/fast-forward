@@ -204,20 +204,64 @@ fn live_mixer_shows_returns_and_undoes_sends() {
     assert_eq!(after["tracks"][0]["sends"], serde_json::json!([]));
 }
 
-fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
+fn apply_batch(root: &Path, lines: &str) -> std::io::Result<Output> {
     let mut batch = ff(root, "client", &["batch", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
-    let mut input = batch.stdin.take().expect("child stdin was piped");
-    for beat in 1..=10 {
-        writeln!(
-            input,
-            r#"{{"cmd":"note add","args":{{"track":"t1","pitch":"E4","start":{beat},"length":1}}}}"#
-        )?;
-    }
-    drop(input);
+    batch
+        .stdin
+        .take()
+        .expect("child stdin was piped")
+        .write_all(lines.as_bytes())?;
     batch.wait_with_output()
+}
+
+fn apply_note_batch(root: &Path) -> std::io::Result<Output> {
+    let lines = (1..=10)
+        .map(|beat| {
+            serde_json::json!({"cmd":"note add","args":{
+                "track":"t1","pitch":"E4","start":beat,"length":1
+            }})
+            .to_string()
+        })
+        .collect::<Vec<_>>();
+    apply_batch(root, &lines.join("\n"))
+}
+
+#[test]
+fn live_kit_batch_is_one_undo_and_a_bad_last_edit_is_atomic() {
+    let root = dirs();
+    let root = root.path();
+    let _live = Live::start(root);
+    let state = || ok(run(root, &["state", "--json"]));
+    let status = || json_ok(run(root, &["status", "--json"]));
+    let before = state();
+    let edits = r#"
+{"cmd":"kit new","args":{"name":"beats"}}
+{"cmd":"kit pad set","args":{"kit":"beats","note":36,"patch":"init"}}
+{"cmd":"track add","args":{"name":"drums","patch":"beats"}}
+{"cmd":"track add","args":{"name":"accents","patch":"beats"}}
+"#;
+    assert_eq!(json_ok(apply_batch(root, edits).unwrap())["applied"], 4);
+    let show = json_ok(run(root, &["kit", "show", "beats", "--json"]));
+    assert_eq!(show["tracks"], serde_json::json!(["t1", "t2"]));
+    assert_eq!(show["pads"][0]["note"], 36);
+    let after = state();
+    ok(run(root, &["undo"]));
+    assert_eq!(state(), before);
+    ok(run(root, &["redo"]));
+    assert_eq!(state(), after);
+    let before_failure = status();
+    let bad = r#"
+{"cmd":"kit new","args":{"name":"copy","from":"beats"}}
+{"cmd":"track patch","args":{"track":"t2","patch":"copy"}}
+{"cmd":"kit pad remove","args":{"kit":"copy","note":38}}
+"#;
+    fails(apply_batch(root, bad).unwrap(), "no pad at MIDI note 38");
+    assert_eq!(state(), after);
+    assert_eq!(status()["revision"], before_failure["revision"]);
 }
 
 #[test]
