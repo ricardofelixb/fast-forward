@@ -4,14 +4,20 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    sync::{Arc, Mutex, MutexGuard, mpsc},
+    time::Duration,
+};
 
-use egui::{Event, Key, Modifiers};
+use egui::{Event, Key, Modifiers, ViewportId};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Command;
 use ff_engine::{
     Session, SessionHandle,
-    input::{InputBackend, InputConfig, InputDevice, InputFailure, InputFormat, OpenedInput},
+    input::{
+        InputBackend, InputConfig, InputDevice, InputErrors, InputFailure, InputFormat,
+        InputSamples, InputState, OpenedInput,
+    },
 };
 use patch::{execute, frame, press, session};
 use serde_json::Value;
@@ -24,6 +30,7 @@ struct Inventory {
     ids: Vec<&'static str>,
     opens: Vec<String>,
     lists: usize,
+    callbacks: Option<(InputSamples, InputErrors)>,
 }
 
 #[derive(Clone, Default)]
@@ -61,8 +68,9 @@ impl InputBackend for Backend {
                 channels: 2,
                 format: InputFormat::F32,
             },
-            |mut samples, _| {
+            |mut samples, errors| {
                 samples.f32(&[0.0; 2]);
+                inventory.callbacks = Some((samples, errors));
                 Ok(())
             },
         )
@@ -211,6 +219,53 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     assert_eq!(status["tracks"][1]["track"], "t3");
     assert_eq!(status["tracks"][1]["channel"], 1);
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+}
+
+#[test]
+fn stopped_settings_repaints_input_peaks_and_clears_them_on_loss() {
+    let backend = Backend::default();
+    backend.inventory().ids = vec![A];
+    let handle = Session::start_with_input(None, false, backend.clone()).unwrap();
+    execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track input", &["t1", "2"]);
+    execute(&handle, "input select", &[A]);
+    let (lost, notice) = mpsc::channel();
+    handle.subscribe(move |status| {
+        if status.input.state == InputState::Lost {
+            let _sent = lost.send(());
+        }
+    });
+    let mut ui = frame(&handle);
+    open_settings(&mut ui);
+    assert!(
+        ui.output().viewport_output[&ViewportId::ROOT].repaint_delay <= Duration::from_millis(50),
+        "active input should schedule a repaint without transport or UI activity"
+    );
+    ui.get_by_label("Input peak: silent");
+    ui.get_by_label("Silent: disabled by --no-audio");
+
+    let (mut samples, errors) = backend.inventory().callbacks.take().unwrap();
+    samples.f32(&[1.0, 0.5]);
+    ui.run();
+    ui.get_by_label("Input peak: -6.0 dBFS");
+    samples.f32(&[1.0, 0.0]);
+    ui.run();
+    ui.get_by_label("Input peak: silent");
+    samples.f32(&[1.0, 0.5]);
+    ui.run();
+    ui.get_by_label("Input peak: -6.0 dBFS");
+
+    errors.report(InputFailure::Disconnected);
+    notice.recv_timeout(Duration::from_secs(2)).unwrap();
+    ui.run();
+    ui.get_by_label("Input: lost");
+    ui.get_by_label("The input device disconnected.");
+    ui.get_by_label("Channel 2: unavailable");
+    ui.get_by_label("Input peak: unavailable");
+    assert!(ui.query_by_label("Input peak: -6.0 dBFS").is_none());
+    assert!(!handle.status().transport.playing);
+    assert!(input_status(&handle)["tracks"][0]["peak_dbfs"].is_null());
+    assert_eq!(backend.inventory().opens, [A]);
 }
 
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {
