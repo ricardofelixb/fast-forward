@@ -1,9 +1,9 @@
 use std::{path::Path, sync::Arc};
 
-use super::Project;
+use super::{Project, ResolvedSound, Sound, SoundOrigin};
 use crate::{
-    BlockKind, CommandError, Patch, factory_patches,
-    patch::{INIT, check_name, choices, invalid},
+    BlockKind, CommandError, Patch,
+    patch::{INIT, check_name, invalid},
 };
 
 pub(super) fn default_patch() -> String {
@@ -16,52 +16,47 @@ impl Project {
         &self.patches
     }
 
-    /// Looks up a project or factory patch.
+    /// Looks up a graph using the common sound resolver.
     ///
     /// # Errors
-    /// Returns an error listing available patches if the name is missing.
+    /// Returns an error if the reference is missing or resolves to a kit.
     pub fn patch(&self, name: &str) -> Result<&Patch, CommandError> {
-        if let Some(patch) = factory_patch(name) {
-            return Ok(patch);
-        }
-        self.project_patch_index(name)
-            .map(|index| self.patches[index].as_ref())
-            .ok_or_else(|| {
-                invalid(format!(
-                    "unknown patch {name:?}. Patches: {}",
-                    choices(
-                        factory_patches()
-                            .iter()
-                            .map(Patch::name)
-                            .chain(self.patches.iter().map(|patch| patch.name()))
-                    )
-                ))
-            })
+        self.resolved_patch(name).map(|(patch, _)| patch)
     }
 
-    fn project_patch_index(&self, name: &str) -> Option<usize> {
-        self.patches.iter().position(|patch| patch.name() == name)
+    fn resolved_patch(&self, name: &str) -> Result<(&Patch, SoundOrigin), CommandError> {
+        match self.find_sound(name) {
+            Some(ResolvedSound {
+                sound: Sound::Patch(patch),
+                origin,
+            }) => Ok((patch, origin)),
+            Some(_) => Err(invalid(format!("{name:?} is a kit, not a patch"))),
+            None => Err(self.unknown_sound(name, "patch")),
+        }
     }
 
     fn vacant_patch(&self, name: &str) -> Result<(), CommandError> {
         check_name("patch name", name)?;
-        if factory_patch(name).is_some() {
-            return Err(factory_error(name));
+        match self.find_sound(name) {
+            Some(ResolvedSound {
+                sound: Sound::Patch(_),
+                origin: SoundOrigin::Factory,
+            }) => Err(factory_error(name)),
+            Some(_) => Err(invalid(format!("sound {name:?} already exists"))),
+            None => Ok(()),
         }
-        if self.project_patch_index(name).is_some() {
-            return Err(invalid(format!("patch {name:?} already exists")));
-        }
-        Ok(())
     }
 
     fn editable_patch(&self, name: &str) -> Result<usize, CommandError> {
-        if factory_patch(name).is_some() {
+        let (patch, origin) = self.resolved_patch(name)?;
+        if origin == SoundOrigin::Factory {
             return Err(factory_error(name));
         }
-        self.project_patch_index(name).ok_or_else(|| {
-            self.patch(name)
-                .expect_err("the project patch lookup already found nothing")
-        })
+        Ok(self
+            .patches
+            .iter()
+            .position(|item| std::ptr::eq(item.as_ref(), patch))
+            .expect("the resolver found a project patch"))
     }
 
     /// Checks that the target is a sampler in an editable project patch.
@@ -112,8 +107,7 @@ impl Project {
             patch.name = name;
         }
         check_name("patch name", patch.name())?;
-        if factory_patch(patch.name()).is_some() || self.project_patch_index(patch.name()).is_some()
-        {
+        if self.find_sound(patch.name()).is_some() {
             return Err(CommandError::new(
                 "patch_exists",
                 format!(
@@ -154,10 +148,6 @@ impl Project {
         self.patches.remove(index);
         Ok(())
     }
-}
-
-fn factory_patch(name: &str) -> Option<&'static Patch> {
-    factory_patches().iter().find(|patch| patch.name() == name)
 }
 
 fn factory_error(name: &str) -> CommandError {

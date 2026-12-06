@@ -7,14 +7,18 @@ use crate::{Patch, Pitch, Ticks};
 mod clip;
 mod document;
 mod file;
+mod kits;
 mod patches;
 mod returns;
+mod sounds;
 mod walk;
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
 pub use file::FileError;
+pub use kits::{Kit, Pad, factory_kits};
 pub use returns::{Return, Send};
+pub use sounds::{ResolvedSound, Sound, SoundOrigin};
 pub use walk::{Cursor, Sounding};
 
 /// A song and its tracks in creation order.
@@ -29,6 +33,8 @@ pub struct Project {
     returns: Vec<Arc<Return>>,
     #[serde(default)]
     patches: Vec<Arc<Patch>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kits: Vec<Arc<Kit>>,
     next_id: NextId,
 }
 
@@ -50,6 +56,7 @@ impl Project {
             tracks: Vec::new(),
             returns: Vec::new(),
             patches: Vec::new(),
+            kits: Vec::new(),
             next_id: NextId {
                 track: 1,
                 note: 1,
@@ -153,7 +160,7 @@ impl LoopRegion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
-    /// A track that plays stored notes through a patch.
+    /// A track that plays stored notes through a patch or kit.
     Notes,
     /// A track that plays audio files.
     Audio,
@@ -216,7 +223,7 @@ impl Track {
         self.soloed
     }
 
-    /// Returns the name of the assigned patch.
+    /// Returns the reference to the assigned patch or kit.
     pub fn patch(&self) -> &str {
         &self.patch
     }

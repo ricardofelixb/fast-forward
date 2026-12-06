@@ -1,0 +1,17 @@
+story_id: e09s08
+title: Edit the sound under a piano-roll key
+spec: e09s08-rack-inspector.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Add kit inspector, create/copy-and-assign, target selection and preview using typed commands. Extend panel and picker key/mouse tests.
+  verify: cargo nextest run --locked -p ff-ui -E 'binary(patch_panel) | binary(patch_picker)'
+  risk: P1
+  status: failing
+- id: 2
+  description: Label mapped piano-roll keys without altering note input, add rack.scene, capture and inspect both themes.
+  verify: cargo nextest run --locked -p ff-ui -E 'binary(piano_roll_keyboard) | binary(piano_roll_mouse)' && bash tools/shot.sh rack
+  risk: P1
+  status: failing

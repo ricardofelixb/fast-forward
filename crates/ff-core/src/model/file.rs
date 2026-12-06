@@ -7,7 +7,7 @@ use super::{
     clip::{INVALID_CLIP, valid_audio_path},
 };
 use crate::{
-    Ticks, factory_patches,
+    Ticks,
     registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
@@ -147,25 +147,27 @@ impl Project {
         {
             return Err(FileError::Data("next ID counters must be positive"));
         }
-        let mut patches: BTreeSet<_> = factory_patches().iter().map(crate::Patch::name).collect();
+        let mut names = BTreeSet::new();
         for patch in &self.patches {
-            if !patches.insert(patch.name()) {
+            if !names.insert(patch.name()) {
                 return Err(FileError::Patch(format!(
-                    "duplicate or reserved patch name {:?}",
+                    "duplicate patch name {:?}",
                     patch.name()
                 )));
             }
         }
-        let (mut tracks, mut clips, mut notes) =
-            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        for track in &mut self.tracks {
-            if !patches.contains(track.patch()) {
+        for track in &self.tracks {
+            if self.find_sound(track.patch()).is_none() {
                 return Err(FileError::Patch(format!(
                     "{} references missing patch {:?}",
                     track.id(),
                     track.patch()
                 )));
             }
+        }
+        let (mut tracks, mut clips, mut notes) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        for track in &mut self.tracks {
             let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
             if !VOLUME.contains(&track.volume_db) {

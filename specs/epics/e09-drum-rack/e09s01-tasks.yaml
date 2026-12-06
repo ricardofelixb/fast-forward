@@ -1,0 +1,17 @@
+story_id: e09s01
+title: Load a project with reusable kits
+spec: e09s01-kit-definitions.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Implement the common typed sound resolver and preserve old project-first meanings. Extend patches.rs with qualified factory and wrong-kind cases.
+  verify: cargo nextest run --locked -p ff-core -E 'binary(patches)'
+  risk: P0
+  status: passing
+- id: 2
+  description: Persist and validate the bounded map in model and file loading. Cover pad-only users, rename and delete with shadowing in file.rs and patches.rs.
+  verify: cargo nextest run --locked -p ff-core -E 'binary(file) | binary(patches)'
+  risk: P0
+  status: failing

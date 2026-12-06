@@ -1,0 +1,17 @@
+story_id: e09s02
+title: Author and share a beat map from ff
+spec: e09s02-edit-kits.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Add typed registry, document edits and atomic kit-copy semantics. Exercise registry wire parsing, usage, shared edits and undo.
+  verify: cargo nextest run --locked -p ff-core -E 'binary(registry) | binary(edits) | binary(undo)'
+  risk: P0
+  status: failing
+- id: 2
+  description: Dispatch queries through ff-engine, render deterministic CLI output and document commands. Extend patches, commands and live_session tests with disk and IPC workflows.
+  verify: cargo nextest run --locked -p ff-cli -E 'binary(patches) | binary(commands) | binary(live_session)'
+  risk: P0
+  status: failing

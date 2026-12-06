@@ -14,8 +14,9 @@ pub use blocks::{
     VOICE_OUTPUT, block_catalog,
 };
 pub use model::{
-    AudioClip, Clip, CommandError, Cursor, Document, FileError, LoopRegion, Master, Note, Outcome,
-    Project, Return, Send, Sounding, Track, TrackKind,
+    AudioClip, Clip, CommandError, Cursor, Document, FileError, Kit, LoopRegion, Master, Note,
+    Outcome, Pad, Project, ResolvedSound, Return, Send, Sound, SoundOrigin, Sounding, Track,
+    TrackKind, factory_kits,
 };
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
 pub use registry::{

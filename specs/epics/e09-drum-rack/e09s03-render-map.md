@@ -1,0 +1,12 @@
+# e09s03: Render the mapped beat, including project samples
+
+MODIFIED: Before, TrackMixer compiles `project.patch(track.patch())` and offline events allocate slots against that graph's release. After, compile the resolved track instrument off the audio thread. Use the existing CompiledPatch for plain tracks or at most eight pad graphs, with a fixed 128-entry receive index. Each pad owns graph state, even when two target references match. Sum outputs through the track strip, sends and master exactly once. Keep graph effects and stereo output. This instrument boundary lets render, live playback and preview share dispatch without another oscillator, sampler or scheduler.
+
+Route cursor notes by receive pitch; preserve event identity, sample onset/end, velocity, pass and deterministic seed, changing only the pitch heard by the graph. Missing note allocates no slot. Reuse graph voice/release policy per pad (16 slots; first free, otherwise oldest with deterministic ties). Schedule overlapping clip notes independently; note end addresses its instance, not every voice playing that pitch. Account for pad tails in duration, ranges and track/return measurements. Do not change melodic track results.
+
+Impact: ff-dsp lib.rs TrackMixer/events, graph.rs, voice.rs, render.rs and engine query_wav.rs. In engine media.rs `audio_references` scans every project patch but only directly assigned factory patches. Traverse resolved pad targets for media/cache/missing-file queries and Save As/bundle without dropping unused project patch references; deduplicate files and preserve deterministic usage. No decode, reference lookup or filesystem calls in DSP. New coverage: sample reachable only via a pad, two receive notes sharing a play pitch and scoped render.
+
+Accepted limits: existing pitched sampler gate and release apply. No one-shot override or choke. Bounds per active instrument: eight graphs, up to 128 preallocated voice slots; no graph per clip note.
+
+## 17. Acceptance
+Compare isolated mapped hits with a plain track playing the same target pitch, velocity and note ID, including synthetic test PCM. Check unmapped silence, simultaneous and repeated notes, deterministic steals above cap, repeated clips, effects/tails, ranged vs sliced render and repeatable `measure` with zero clipped samples in the reference beat. Save As a project with a sampler used only by a kit; remove original media, reopen copy and render identically. Missing media gives the normal diagnostic.

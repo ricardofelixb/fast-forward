@@ -1,0 +1,12 @@
+# e09s05: Hear a map before assigning it
+
+ADDED: `kit audition KIT [--pad NOTE]` is a typed live-only session command. A selected pad plays one hit at velocity 100 for 120 ms through its mapped graph. Report an unmapped pad, empty kit or missing media rather than falling back to a melodic C4. Whole-kit audition is a deterministic two-second phrase, independent of transport and project tempo. For factory layout trigger 36 at 0/1000 ms, 38 at 500/1500 and 42 every 250 ms, hats at velocity 80 and drums 100. For sparse project kits substitute first, second and third populated receive notes in order for missing roles, wrapping if necessary. Deduplicate coincident hits on the same note, using highest velocity. Keep tails under the existing bounded audition replacement/stop lifecycle. Do not modify document, arm, recording, clip selection, transport or saved measure/render.
+
+Expose the authoritative ordered definitions plus typed playable identity, origin, kind `kit`, display name, category `drum`, tags and preview recipe to consumers in ff-core. Stable factory reference survives project shadowing; pass the reference, never a label, to preview/assign. Expose ordinary support patches as ordinary sounds. e10 can adapt this iterable to its common rows and invoke this preview on selection without duplicating entries or parsing kit names. If e10 has landed, use its common descriptor/registration point; otherwise publish from the existing definitions. Do not implement catalog search, filters, a second list of IDs or a browser here.
+
+Impact: registry/session gate, engine live.rs and session.rs, ff-dsp mixer.rs AuditionSlot, ff-cli output. Existing audition assumes one compiled graph/one pitch. Add tests for multi-pad activation and note-offs, replacement by plain audition, empty project, no-audio sessions following existing audition policy and collision-safe choice.
+
+Accepted limits: fixed rhythm, no user-editable preview clips. At most one current and one fading audition, prepared off-thread.
+
+## 17. Acceptance
+Compare preview with the expected headless scheduled phrase, including selected-pad-only audio and arbitrary sparse keys. Retrigger, replace and cancel previews without allocation or freeing in the callback. Assert unchanged state/revision/undo/transport and offline bytes before/after. Enumerate unique stable descriptors and preview every populated factory definition through the same API as project kits.
