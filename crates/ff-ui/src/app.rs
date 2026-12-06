@@ -483,6 +483,8 @@ impl App {
                         palette: &self.palette,
                         char_width,
                         recording: status.armed.as_deref().filter(|_| status.recording),
+                        meter_frame: &self.meter_frame,
+                        peak_marks: &self.peak_marks,
                     },
                 );
                 self.apply_header_click(ui, header_click);

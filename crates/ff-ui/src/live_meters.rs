@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
+use egui::{Painter, Rect};
 use ff_dsp::{METER_FLOOR_DBFS, METER_SLOTS, MeterFrame, MeterKey};
+
+use crate::{Palette, mixer_view::StereoMeter};
 
 const FLOOR: [f32; 2] = [METER_FLOOR_DBFS; 2];
 const DECAY_DB_PER_SECOND: f64 = 40.0;
@@ -56,6 +59,29 @@ impl LiveMeters {
         } else {
             MeterKey::from_id(id).map_or(FLOOR, |key| self.strip_peak(key))
         }
+    }
+
+    /// Paints a track's stereo fills and falling peaks in its header slot.
+    pub fn draw_header(
+        &self,
+        painter: &Painter,
+        slot: Rect,
+        frame: &MeterFrame,
+        id: &str,
+        palette: &Palette,
+    ) {
+        if slot.width() <= 4.0 || slot.height() < 3.0 {
+            return;
+        }
+        // Separate the wells from the row even when the row uses the same selection color.
+        painter.rect_filled(slot, 0, palette.background);
+        StereoMeter::new(frame.level(id)).paint(
+            painter,
+            slot,
+            true,
+            palette,
+            Some(self.peak_dbfs(id)),
+        );
     }
 
     fn strip_peak(&self, key: MeterKey) -> [f32; 2] {

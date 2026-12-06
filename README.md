@@ -167,6 +167,9 @@ The keyboard strip labels each C and outlines the pitch under the pointer. It do
 select notes. During playback, keys light for scheduled notes in the displayed clip, including
 repeats. Notes use the track's colour; quieter notes blend further into the background.
 
+The right edge of each track header shows left and right levels, even with the mixer closed.
+The bars show current levels and the thin peak marks fall back as the sound fades.
+
 Press X to open and focus the mixer in the drawer, replacing the piano roll if it is open. Press X
 again to close the mixer, or Enter on a clip in the timeline to bring back the roll. The mixer shows
 tracks and returns in order with the master pinned on the right. Its stereo peak meters and the

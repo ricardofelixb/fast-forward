@@ -134,6 +134,12 @@ fn live_and_no_audio_sampling_lookup_and_decay_do_not_allocate() {
     assert_eq!(allocations.count_total, 0);
 }
 
+const SELECTION: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+const FOREGROUND: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
+const GREEN: Color32 = Color32::from_rgb(0x5f, 0xd7, 0x87);
+const YELLOW: Color32 = Color32::from_rgb(0xff, 0xd6, 0x0a);
+const RED: Color32 = Color32::from_rgb(0xff, 0x5f, 0x57);
+
 fn fills<T>(harness: &Harness<'_, T>, within: Rect, color: Color32) -> Vec<Rect> {
     harness
         .output()
@@ -169,16 +175,13 @@ fn headers_paint_independent_fills_and_a_falling_mark_inside_each_well() {
     let live = Harness::new_ui(|ui| {
         meters.draw_header(ui.painter(), slot, &frame, "t1", &palette);
     });
-    let wells = fills(&live, slot, palette.selection);
+    let wells = fills(&live, slot, SELECTION);
     assert_eq!(wells.len(), 2);
     assert!(wells[0].right() < wells[1].left());
     assert_eq!(wells[0].size(), wells[1].size());
-    let marks = fills(&live, slot, palette.foreground);
+    let marks = fills(&live, slot, FOREGROUND);
     assert_eq!(marks.len(), 2);
-    for (channel, (color, fraction)) in [(palette.green, 0.6), (palette.yellow, 0.9)]
-        .into_iter()
-        .enumerate()
-    {
+    for (channel, (color, fraction)) in [(GREEN, 0.6), (YELLOW, 0.9)].into_iter().enumerate() {
         let well = wells[channel];
         let bars = fills(&live, slot, color);
         assert_eq!(bars.len(), 1);
@@ -190,17 +193,17 @@ fn headers_paint_independent_fills_and_a_falling_mark_inside_each_well() {
         assert!((mark.height() - 1.0).abs() < 1e-4);
         assert!(mark.top() <= bar.top());
     }
-    assert!(marks[0].bottom() < fills(&live, slot, palette.green)[0].top());
+    assert!(marks[0].bottom() < fills(&live, slot, GREEN)[0].top());
 
     for (id, red) in [("t2", 1), ("t99", 0)] {
         let harness = Harness::new_ui(|ui| {
             meters.draw_header(ui.painter(), slot, &frame, id, &palette);
         });
-        assert_eq!(fills(&harness, slot, palette.selection).len(), 2);
-        assert_eq!(fills(&harness, slot, palette.red).len(), red);
-        assert_eq!(fills(&harness, slot, palette.foreground).len(), red);
-        assert!(fills(&harness, slot, palette.green).is_empty());
-        assert!(fills(&harness, slot, palette.yellow).is_empty());
+        assert_eq!(fills(&harness, slot, SELECTION).len(), 2);
+        assert_eq!(fills(&harness, slot, RED).len(), red);
+        assert_eq!(fills(&harness, slot, FOREGROUND).len(), red);
+        assert_eq!(fills(&harness, slot, GREEN), []);
+        assert_eq!(fills(&harness, slot, YELLOW), []);
     }
 }
 
@@ -236,7 +239,7 @@ fn a_stopped_silent_window_does_not_schedule_meter_repaints() {
             .get_by_label_contains(&format!("{id} {name}"))
             .rect();
         let meter = row.with_min_x(row.right() - 12.0);
-        let wells = fills(&harness, meter, Palette::default().selection);
+        let wells = fills(&harness, meter, SELECTION);
         assert_eq!(wells.len(), 2);
         assert!(wells[0].right() < wells[1].left());
         for flag in ["mute", "solo"] {

@@ -5,9 +5,11 @@ use egui::{
     WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_core::{Command, Project, Track, TrackKind};
+use ff_dsp::MeterFrame;
 
 use crate::{
     Palette,
+    live_meters::LiveMeters,
     mixer_view::{flag_cell, pan_label},
     timeline,
 };
@@ -21,6 +23,8 @@ pub(crate) struct Paint<'a> {
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
     pub(crate) recording: Option<&'a str>,
+    pub(crate) meter_frame: &'a MeterFrame,
+    pub(crate) peak_marks: &'a LiveMeters,
 }
 
 pub(crate) fn draw<'a>(
@@ -97,8 +101,11 @@ impl Paint<'_> {
             )
         });
         self.background(ui, &response, id, selected, audible);
+        let (labels, meter) = row.split_left_right_at_x((row.right() - 12.0).max(row.left()));
+        self.peak_marks
+            .draw_header(ui.painter(), meter, self.meter_frame, id, palette);
         let columns = Columns::new(
-            row,
+            labels,
             ui.text_style_height(&TextStyle::Monospace),
             self.char_width,
         );

@@ -19,4 +19,4 @@ tasks:
     description: Paint the header pairs within the reserved space, document them, and verify shapes, channel values, colours and existing header hit regions. Inspect the resting wells in both fixture themes.
     verify: cargo test -p ff-ui --locked --test meters_view --test track_header --test track_list_mixer --test timeline_mouse && bash tools/shot.sh meters
     risk: P2
-    status: failing
+    status: passing
