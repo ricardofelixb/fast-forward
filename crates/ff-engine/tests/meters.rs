@@ -6,10 +6,9 @@ use std::sync::Arc;
 use ff_core::{Command, Document, Project};
 use ff_dsp::{MeterBank, SAMPLE_RATE};
 use ff_engine::{
-    Request,
+    Request, Session,
     audio::AudioOptions,
     live::{LiveEngine, TransportCommand},
-    session::Session,
 };
 
 #[test]

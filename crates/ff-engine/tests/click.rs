@@ -1,14 +1,17 @@
 //! The click follows the live sample clock and is not part of a render.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
-use ff_engine::live::{LiveEngine, TransportCommand};
+use ff_engine::live::TransportCommand;
 
 #[test]
 fn clicks_begin_on_beats_and_the_first_of_every_four_is_accented() {
     let mut document = Document::new(Project::new("click"));
     document.execute(Command::TempoSet { bpm: 120.0 }).unwrap();
-    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let (mut engine, mut input) = engine::new(document.project(), 48_000);
     input.click(true);
     let mut stopped = [1.0; 512];
     engine.process(&mut stopped);
@@ -51,7 +54,7 @@ fn click_does_not_change_the_offline_render() {
             .unwrap();
     }
     let before = ff_dsp::render(document.project(), Some(0.0));
-    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let (mut engine, mut input) = engine::new(document.project(), 48_000);
     input.click(true);
     input.transport(TransportCommand::Play);
     engine.process(&mut [0.0; 512]);

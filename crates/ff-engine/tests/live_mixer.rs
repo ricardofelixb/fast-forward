@@ -1,6 +1,9 @@
 //! Stereo strip edits do not restart voices or jump to the new gain.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use std::f32::consts::SQRT_2;
 
 use ff_core::{Command, Document, Project};
@@ -51,8 +54,8 @@ fn check_fade(audio: &[f32], reference: &[f32], start: [f32; 2], target: [f32; 2
 #[test]
 fn panning_a_held_note_fades_both_channels_over_ten_ms() {
     let mut doc = song();
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
-    let (mut control, mut control_input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     control_input.transport(TransportCommand::Play);
     assert_eq!(run(&mut engine, 12_000), run(&mut control, 12_000));
@@ -75,9 +78,9 @@ fn solo_overrides_mute_and_fades_unchanged_tracks_out_and_back_in() {
     edit(&mut doc, "track add", &["bass"]);
     edit(&mut doc, "track pan", &["t2", "1"]);
     edit(&mut doc, "note add", &["t2", "G3", "0", "8"]);
-    let (mut control, mut control_input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(doc.project(), SAMPLE_RATE);
     edit(&mut doc, "track mute", &["t2", "on"]);
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     control_input.transport(TransportCommand::Play);
     drop(run(&mut engine, 12_000));

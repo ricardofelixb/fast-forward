@@ -1,6 +1,9 @@
 //! Looped clips in the live scheduler, without an audio device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{SAMPLE_RATE, render};
 use ff_engine::live::{LiveEngine, TransportCommand};
@@ -59,7 +62,7 @@ fn mixed_clips_match_the_offline_render_bit_for_bit() {
     }
     let project = doc.project();
     let offline = render(project, Some(1.0));
-    let (mut engine, mut input) = LiveEngine::new(project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(project, SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     let live = play(&mut engine, offline.len() / 2 + LOOKAHEAD_FRAMES);
     same_samples(&live[LOOKAHEAD_FRAMES * 2..], &offline);
@@ -70,7 +73,7 @@ fn seeking_to_pass_three_plays_the_same_phrase() {
     let doc = phrase("0.5");
     let project = doc.project();
     let offline = render(project, Some(1.0));
-    let (mut engine, mut input) = LiveEngine::new(project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(project, SAMPLE_RATE);
     input.transport(TransportCommand::Seek(Ticks::try_from(8.0).unwrap()));
     input.transport(TransportCommand::Play);
     assert!(audible(&offline[..PASS_FRAMES * 2]));
@@ -83,7 +86,7 @@ fn song_loop_wraps_over_two_clip_passes() {
     let mut doc = phrase("0.5");
     edit(&mut doc, "loop set", &["4", "12"]);
     edit(&mut doc, "loop on", &[]);
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     // Drop the lead-in and the first complete cycle.
     drop(play(&mut engine, PASS_FRAMES * 3));
@@ -97,7 +100,7 @@ fn song_loop_wraps_over_two_clip_passes() {
 #[test]
 fn lowering_the_count_releases_the_voice_in_the_removed_pass() {
     let mut doc = phrase("3.5");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Seek(Ticks::try_from(8.0).unwrap()));
     input.transport(TransportCommand::Play);
     assert!(audible(&play(&mut engine, 6_000)));
@@ -116,8 +119,8 @@ fn lowering_the_count_releases_the_voice_in_the_removed_pass() {
 #[test]
 fn raising_the_count_leaves_the_sounding_voice_alone_and_plays_the_extra_pass() {
     let mut doc = phrase("3");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
-    let (mut control, mut control_input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(doc.project(), SAMPLE_RATE);
     for input in [&mut input, &mut control_input] {
         input.transport(TransportCommand::Seek(Ticks::try_from(12.0).unwrap()));
         input.transport(TransportCommand::Play);

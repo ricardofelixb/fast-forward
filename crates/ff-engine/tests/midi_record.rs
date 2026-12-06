@@ -1,6 +1,9 @@
 //! Exercise transport, MIDI capture and undo with a deterministic sample clock.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Note, Project};
 use ff_engine::{
     live::{EngineInput, LiveEngine, TransportCommand},
@@ -36,7 +39,7 @@ impl Take {
                     .expect("loop set");
             }
         }
-        let (engine, mut input) = LiveEngine::new(document.project(), 48_000);
+        let (engine, mut input) = engine::new(document.project(), 48_000);
         let midi = input.midi_router();
         Self {
             document,

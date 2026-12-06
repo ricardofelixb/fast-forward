@@ -1,9 +1,12 @@
 //! Sample-accurate playback without an audio device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_dsp::{SAMPLE_RATE, render};
-use ff_engine::live::{LiveEngine, TransportCommand};
+use ff_engine::live::TransportCommand;
 
 fn song(commands: &[(&str, &[&str])]) -> Project {
     let mut document = Document::new(Project::new("transport"));
@@ -18,7 +21,7 @@ fn song(commands: &[(&str, &[&str])]) -> Project {
 #[test]
 fn tempo_changes_leave_the_playhead_in_beats() {
     let mut project = song(&[]);
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     let mut buffer = vec![0.0; SAMPLE_RATE as usize * 2];
     input.transport(TransportCommand::Play);
     engine.process(&mut buffer);
@@ -41,8 +44,8 @@ fn tempo_changes_do_not_replay_or_skip_an_onset_at_the_callback_boundary() {
             ("note add", &["t1", "C4", start, "8"]),
         ];
         let project = song(&commands);
-        let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
-        let (mut control, mut control_input) = LiveEngine::new(&project, SAMPLE_RATE);
+        let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+        let (mut control, mut control_input) = engine::new(&project, SAMPLE_RATE);
         let mut before = vec![0.0; boundary * 2];
         input.transport(TransportCommand::Play);
         control_input.transport(TransportCommand::Play);
@@ -74,7 +77,7 @@ fn loop_restarts_the_note_on_the_same_sample_each_time() {
         ("loop set", &["0", "4"]),
         ("loop on", &[]),
     ]);
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     let cycle = SAMPLE_RATE as usize * 4;
     let mut buffer = vec![0.0; cycle * 3];
@@ -89,7 +92,7 @@ fn loop_restarts_the_note_on_the_same_sample_each_time() {
 #[test]
 fn stopped_frames_do_not_expire_the_loop_before_play() {
     let project = song(&[("loop set", &["2", "3"]), ("loop on", &[])]);
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     engine.process(&mut vec![0.0; SAMPLE_RATE as usize * 4]);
 
     input.transport(TransportCommand::Play);
@@ -108,7 +111,7 @@ fn playback_from_zero_matches_offline_render() {
         ("note add", &["t2", "E3", "8", "8"]),
     ]);
     let offline = render(&project, Some(8.0));
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     let lookahead_samples = 48 * 2;
     let mut buffer = vec![0.0; lookahead_samples + offline.len()];

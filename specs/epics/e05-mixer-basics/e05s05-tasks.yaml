@@ -20,7 +20,7 @@ tasks:
       publishes meters every buffer across a layout change with zero allocations.
     verify: cargo test -p ff-engine --test meters --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       The meters Session command and measure --return in the registry, session routing and query.rs; text

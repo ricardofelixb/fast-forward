@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{Command, Document, Kind, Project};
+use ff_dsp::{METER_SLOTS, MeterBank, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -85,6 +86,7 @@ enum Message {
 pub struct SessionHandle {
     send: mpsc::Sender<Message>,
     snapshot: Arc<RwLock<Snapshot>>,
+    meters: Option<Arc<MeterBank>>,
 }
 
 impl Session {
@@ -109,7 +111,9 @@ impl Session {
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
-        let (output, mut engine) = AudioOutput::open(&project, audio)?;
+        let meters = Arc::new(MeterBank::default());
+        let (output, mut engine) =
+            AudioOutput::open_with_meters(&project, audio, Arc::clone(&meters))?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let mut session = Self {
             document: Document::new(project),
@@ -191,7 +195,11 @@ impl Session {
                     }
                 }
             })?;
-        Ok(SessionHandle { send, snapshot })
+        Ok(SessionHandle {
+            send,
+            snapshot,
+            meters: (!audio.no_audio).then_some(meters),
+        })
     }
 
     fn status(&self) -> Status {
@@ -483,6 +491,26 @@ pub(crate) fn load(path: &Path) -> Result<Project> {
     Project::load(path).with_context(|| format!("could not load {}", path.display()))
 }
 
+fn silent_meters(project: &Project) -> MeterReading {
+    let silent = |id: &str| StripLevel {
+        id: id.to_owned(),
+        left: 0.0,
+        right: 0.0,
+    };
+    MeterReading {
+        strips: project
+            .tracks()
+            .iter()
+            .map(|track| track.id())
+            .chain(project.returns().iter().map(|ret| ret.id()))
+            .take(METER_SLOTS)
+            .map(silent)
+            .collect(),
+        master: silent("master"),
+        reduction_db: 0.0,
+    }
+}
+
 impl SessionHandle {
     /// Executes edits on the owner thread and queries on the calling thread.
     pub fn execute(&self, request: Request) -> Reply {
@@ -534,6 +562,13 @@ impl SessionHandle {
     /// Returns a stable view of the current project.
     pub fn snapshot(&self) -> Arc<Project> {
         self.view().project
+    }
+
+    /// Reads the most recent buffer peaks, or silent levels in a `--no-audio` session.
+    pub fn meters(&self) -> MeterReading {
+        self.meters
+            .as_ref()
+            .map_or_else(|| silent_meters(&self.snapshot()), |bank| bank.read())
     }
 
     /// Returns the current project's status.

@@ -1,6 +1,9 @@
 //! Patch auditions through a silent session and the device-independent callback.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use std::{
     str::FromStr,
     sync::{Arc, mpsc},
@@ -100,7 +103,7 @@ fn a_session_audition_neither_edits_nor_publishes() {
 
 #[test]
 fn an_audition_sounds_stopped_without_moving_the_transport() {
-    let (mut engine, mut input) = LiveEngine::new(&Project::new("empty"), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&Project::new("empty"), SAMPLE_RATE);
     let before = input.status();
     assert!(!before.playing);
     preview(&mut input, "lead", 1.0, None).unwrap();
@@ -121,7 +124,7 @@ fn an_audition_uses_track_gain_even_if_muted() {
         document.execute(command(name, args)).unwrap();
     }
     let play = |track| {
-        let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+        let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
         preview(&mut input, "lead", 1.0, track).unwrap();
         peak(&samples(&mut engine, 4_800))
     };
@@ -134,8 +137,8 @@ fn an_audition_uses_track_gain_even_if_muted() {
 #[test]
 fn stop_shortens_an_audition_during_playback() {
     let project = Project::new("empty");
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
-    let (mut control, mut control_input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+    let (mut control, mut control_input) = engine::new(&project, SAMPLE_RATE);
     for input in [&mut input, &mut control_input] {
         input.transport(TransportCommand::Play);
         preview(input, "lead", 10.0, None).unwrap();
@@ -154,7 +157,7 @@ fn stop_shortens_an_audition_during_playback() {
 #[test]
 fn invalid_auditions_do_not_sound() {
     let project = Project::new("empty");
-    let (mut engine, mut input) = LiveEngine::new(&project, SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     let unknown_patch = preview(&mut input, "nope", 1.0, None).unwrap_err();
     assert_eq!(
         unknown_patch.message(),
@@ -182,7 +185,7 @@ fn a_burst_keeps_only_the_latest_waiting_audition_and_does_not_hold_up_mute() {
     document
         .execute(command("note add", &["t1", "C2", "0", "4"]))
         .unwrap();
-    let (mut engine, mut input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     for _ in 0..29 {
         preview(&mut input, "warm-pad", 1.0, None).unwrap();
@@ -197,7 +200,7 @@ fn a_burst_keeps_only_the_latest_waiting_audition_and_does_not_hold_up_mute() {
     input.reclaim();
     samples(&mut engine, 480);
     input.reclaim();
-    let (mut reference, mut reference_input) = LiveEngine::new(document.project(), SAMPLE_RATE);
+    let (mut reference, mut reference_input) = engine::new(document.project(), SAMPLE_RATE);
     preview(&mut reference_input, "lead", 1.0, None).unwrap();
     samples(&mut reference, 480);
     let lookahead_frames = 48;

@@ -1,6 +1,9 @@
 //! Clip edits reconcile live audio without an audio device.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_dsp::{SAMPLE_RATE, render};
 use ff_engine::live::{LiveEngine, TransportCommand};
@@ -49,7 +52,7 @@ fn assert_matches_render(engine: &mut LiveEngine, offline: &[f32], from: usize) 
 #[test]
 fn moving_an_upcoming_clip_matches_the_edited_offline_render() {
     let mut doc = phrase("4", "5");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     drop(play(&mut engine, 2 * BEAT));
 
@@ -62,7 +65,7 @@ fn moving_an_upcoming_clip_matches_the_edited_offline_render() {
 fn moving_a_held_clip_releases_it_and_replays_with_the_destination_patch() {
     for args in [&["c1", "8"][..], &["c1", "8", "--track", "t2"][..]] {
         let mut doc = phrase("0", "1");
-        let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+        let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
         input.transport(TransportCommand::Play);
         assert!(
             play(&mut engine, 2 * BEAT)
@@ -90,7 +93,7 @@ fn moving_a_held_clip_releases_it_and_replays_with_the_destination_patch() {
 #[test]
 fn lengthening_a_clip_does_not_retrigger_a_held_note() {
     let mut doc = phrase("0", "1");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     drop(play(&mut engine, 2 * BEAT));
 
@@ -104,7 +107,7 @@ fn lengthening_a_clip_does_not_retrigger_a_held_note() {
 #[test]
 fn moving_a_held_note_to_the_playhead_does_not_start_a_second_voice() {
     let mut doc = phrase("0", "1");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     drop(play(&mut engine, 2 * BEAT));
     let before = render(doc.project(), None);

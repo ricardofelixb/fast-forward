@@ -1,6 +1,9 @@
 //! Return routing and edits while the transport is playing.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_dsp::{SAMPLE_RATE, render};
 use ff_engine::live::{EngineInput, LiveEngine, TransportCommand};
@@ -22,7 +25,7 @@ fn song() -> Document {
 }
 
 fn play(doc: &Document) -> (LiveEngine, EngineInput) {
-    let (engine, mut input) = LiveEngine::new(doc.project(), SAMPLE_RATE);
+    let (engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     (engine, input)
 }

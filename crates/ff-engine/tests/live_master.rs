@@ -1,6 +1,9 @@
 //! Master edits take effect without restarting the live mixer.
 #![forbid(unsafe_code)]
 
+#[path = "support/engine.rs"]
+mod engine;
+
 use ff_core::{Command, Document, Project};
 use ff_engine::live::{LiveEngine, TransportCommand};
 
@@ -36,7 +39,7 @@ fn run(engine: &mut LiveEngine, frames: usize) -> Vec<f32> {
 #[test]
 fn master_volume_fades_over_ten_ms_after_the_lookahead() {
     let mut doc = steady_note("64", "0");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), RATE);
     input.transport(TransportCommand::Play);
     let source = run(&mut engine, 240)[478];
     assert!(source > 0.1 && source < 0.8);
@@ -61,13 +64,13 @@ fn bypass_releases_gradually_during_limiting() {
             &["t1", pitch, "0", "8", "--vel", "127"],
         );
     }
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), RATE);
+    let (mut engine, mut input) = engine::new(doc.project(), RATE);
     input.transport(TransportCommand::Play);
     let limited = f64::from(run(&mut engine, 240)[478]);
     let ceiling = 10.0_f64.powf(-1.0 / 20.0);
     assert!((limited - ceiling).abs() < 1e-6);
     edit(&mut doc, "master limiter", &["off"]);
-    let (mut control, mut control_input) = LiveEngine::new(doc.project(), RATE);
+    let (mut control, mut control_input) = engine::new(doc.project(), RATE);
     control_input.transport(TransportCommand::Play);
     let raw = f64::from(run(&mut control, 240)[478]);
     assert!(raw > 1.0);

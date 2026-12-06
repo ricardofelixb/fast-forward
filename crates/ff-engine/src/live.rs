@@ -13,7 +13,7 @@ use std::{
 };
 
 use ff_core::{CommandError, Document, Pitch, Project, Ticks, TrackKind};
-use ff_dsp::{Audition, LiveChange, Mixer, Retired, live_changes};
+use ff_dsp::{Audition, LiveChange, MeterBank, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
@@ -78,6 +78,7 @@ pub struct LiveEngine {
     receive: Consumer<Message>,
     retire: Producer<Returned>,
     playhead: Arc<Playhead>,
+    meters: Arc<MeterBank>,
     state: State,
     applied: u64,
     midi: Option<Box<Source>>,
@@ -108,7 +109,7 @@ pub struct EngineInput {
 
 impl LiveEngine {
     /// Allocates the callback state and its control channel before playback.
-    pub fn new(project: &Project, rate: u32) -> (Self, EngineInput) {
+    pub fn new(project: &Project, rate: u32, meters: Arc<MeterBank>) -> (Self, EngineInput) {
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
@@ -119,6 +120,7 @@ impl LiveEngine {
                 receive,
                 retire,
                 playhead: Arc::clone(&playhead),
+                meters,
                 state: State::new(project, rate),
                 applied: 0,
                 midi: None,
@@ -150,8 +152,9 @@ impl LiveEngine {
     pub fn process(&mut self, out: &mut [f32]) {
         self.read_controls();
         let (stereo, remainder) = out.as_chunks_mut::<2>();
+        let frames = stereo.len();
         self.wrap();
-        self.read_midi(stereo.len());
+        self.read_midi(frames);
         for frame in stereo {
             if self.state.transport.playing {
                 self.schedule();
@@ -162,6 +165,7 @@ impl LiveEngine {
             self.wrap();
         }
         remainder.fill(0.0);
+        self.state.mixer.publish_meters(&self.meters, frames);
         self.playhead.publish(&self.state.transport, self.applied);
     }
 
