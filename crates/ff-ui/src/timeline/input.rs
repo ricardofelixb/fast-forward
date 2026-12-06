@@ -568,9 +568,11 @@ impl Timeline {
             Some(Hit::Lane {
                 clip: Some((clip, _)),
                 ..
-            }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
-                clip: vec![clip.id().to_owned()],
-            }),
+            }) if !self.automation_mode && response.secondary_clicked() => {
+                TimelineAction::run(Command::ClipRemove {
+                    clip: vec![clip.id().to_owned()],
+                })
+            }
             _ => return Ok(None),
         };
         Ok(Some(action))
