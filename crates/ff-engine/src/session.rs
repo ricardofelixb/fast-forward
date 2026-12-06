@@ -656,6 +656,9 @@ impl SessionHandle {
     }
 
     /// Reads peaks into a reusable frame, clearing levels in a `--no-audio` session.
+    ///
+    /// # Panics
+    /// Panics if the session thread poisoned the project snapshot lock.
     pub fn meters_into(&self, frame: &mut MeterFrame) {
         if let Some(bank) = &self.meters {
             bank.read_into(frame);
