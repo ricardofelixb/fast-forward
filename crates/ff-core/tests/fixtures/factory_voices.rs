@@ -1,54 +1,27 @@
-// An expected subset, not a second registry. A family marks an original library voice.
-pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
-    ("init", "basic", None),
-    ("warm-pad", "pad", None),
-    ("sub-bass", "bass", None),
-    ("pluck", "pluck", None),
-    ("lead", "lead", None),
-    ("keys", "keys", None),
-    ("reed-bass", "bass", Some("hollow")),
-    ("sinking-root", "bass", Some("motion")),
-    ("felt-sub", "bass", Some("sine")),
-    ("bitten-low", "bass", Some("driven")),
-    ("twin-grain", "bass", Some("detuned")),
-    ("hollow-step", "bass", Some("hollow")),
-    ("round-knock", "bass", Some("percussive")),
-    ("slow-throat", "bass", Some("motion")),
-    ("restless-floor", "bass", Some("motion")),
-    ("narrow-beam", "lead", Some("thin")),
-    ("curled-wire", "lead", Some("motion")),
-    ("split-flare", "lead", Some("detuned")),
-    ("dry-edge", "lead", Some("driven")),
-    ("soft-spire", "lead", Some("rounded")),
-    ("pulse-thread", "lead", Some("motion")),
-    ("dusk-whistle", "lead", Some("sine")),
-    ("bent-glint", "lead", Some("motion")),
-    ("echo-ribbon", "lead", Some("space")),
-    ("chalk-tine", "keys", Some("tine")),
-    ("muted-prism", "keys", Some("muted")),
-    ("dry-reed", "keys", Some("reed")),
-    ("twin-chime", "keys", Some("chime")),
-    ("hollow-board", "keys", Some("hollow")),
-    ("low-glass", "keys", Some("glass")),
-    ("wavering-bell", "keys", Some("vibrato")),
-    ("trailing-felt", "keys", Some("echo")),
-    ("breathing-keys", "keys", Some("breath")),
-    ("pin-drop", "pluck", Some("ping")),
-    ("clipped-string", "pluck", Some("string")),
-    ("cork-tick", "pluck", Some("noise")),
-    ("paired-wire", "pluck", Some("detuned")),
-    ("amber-tooth", "pluck", Some("drive")),
-    ("hollow-pin", "pluck", Some("hollow")),
-    ("skipping-thread", "pluck", Some("echo")),
-    ("drifting-pick", "pluck", Some("pitch fall")),
-    ("fading-spark", "pluck", Some("reverb")),
-    ("veiled-sine", "pad", Some("sine")),
-    ("muted-bank", "pad", Some("filtered")),
-    ("quiet-reed", "pad", Some("reed")),
-    ("split-horizon", "pad", Some("layered")),
-    ("velvet-stack", "pad", Some("detuned")),
-    ("hollow-cloud", "pad", Some("bandpass")),
-    ("slow-orbit", "pad", Some("tremolo")),
-    ("shifting-mist", "pad", Some("filter motion")),
-    ("trailing-glow", "pad", Some("delay")),
-];
+// The installed-library smoke test reads this same expected subset.
+// A family marks a voice added in the library expansion.
+pub(super) struct Voice {
+    pub name: &'static str,
+    pub category: &'static str,
+    pub family: Option<&'static str>,
+    pub pitch: u8,
+}
+
+pub(super) fn voices() -> impl Iterator<Item = Voice> {
+    include_str!("factory_voices.tsv")
+        .lines()
+        .skip(1)
+        .map(|row| {
+            let [name, category, family, pitch] =
+                <[_; 4]>::try_from(row.split('\t').collect::<Vec<_>>())
+                    .expect("each factory test fixture row has four columns");
+            Voice {
+                name,
+                category,
+                family: (!family.is_empty()).then_some(family),
+                pitch: pitch
+                    .parse()
+                    .expect("the factory test pitch is a MIDI number"),
+            }
+        })
+}

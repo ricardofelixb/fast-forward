@@ -83,6 +83,11 @@ pub struct CatalogFilter<'a> {
 pub enum PreviewPolicy {
     /// Use a melodic pitch from context, or fall back to the default note.
     Melodic,
+    /// Preview a drum at its reference pitch, ignoring the track melody.
+    FixedHit {
+        /// The reference pitch of the hit.
+        pitch: Pitch,
+    },
     /// Use the fixed, tempo-independent `KitPreview` recipe.
     Kit,
 }
@@ -99,26 +104,28 @@ pub struct PreviewNote {
 }
 
 impl PreviewPolicy {
-    /// Returns the default melodic note, or none for a pad-based preview.
+    /// Returns the default patch note, or none for a pad-based preview.
     pub fn default_note(self) -> Option<PreviewNote> {
         self.note(None, None, None)
     }
 
-    /// Fills omitted melodic audition parameters. Kits do not use a melodic note.
+    /// Fills omitted patch audition parameters. Kits use a separate preview recipe.
     pub fn note(
         self,
         pitch: Option<Pitch>,
         velocity: Option<u8>,
         length: Option<Ticks>,
     ) -> Option<PreviewNote> {
-        match self {
-            Self::Melodic => Some(PreviewNote {
-                pitch: pitch.unwrap_or(Pitch::MIDDLE_C),
-                velocity: velocity.unwrap_or(100),
-                length: length.unwrap_or(Ticks::BEAT),
-            }),
-            Self::Kit => None,
-        }
+        let (default_pitch, default_length) = match self {
+            Self::Melodic => (Pitch::MIDDLE_C, Ticks::BEAT),
+            Self::FixedHit { pitch } => (pitch, Ticks::QUARTER_BEAT),
+            Self::Kit => return None,
+        };
+        Some(PreviewNote {
+            pitch: pitch.unwrap_or(default_pitch),
+            velocity: velocity.unwrap_or(100),
+            length: length.unwrap_or(default_length),
+        })
     }
 }
 
@@ -211,6 +218,17 @@ macro_rules! embedded_patch {
             $tags,
             include_str!(concat!("../../../patches/", $name, ".json")),
         )
+    };
+}
+
+macro_rules! embedded_drum {
+    ($name:literal, $pitch:literal, $tags:expr) => {
+        FactoryPatch {
+            preview: PreviewPolicy::FixedHit {
+                pitch: Pitch::from_midi($pitch),
+            },
+            ..embedded_patch!($name, "drum", $tags)
+        }
     };
 }
 
@@ -386,6 +404,21 @@ const FACTORY: &[FactoryPatch] = &[
     embedded_patch!("slow-orbit", "pad", &["tremolo", "lfo", "reverb"]),
     embedded_patch!("shifting-mist", "pad", &["filter motion", "noise"]),
     embedded_patch!("trailing-glow", "pad", &["delay", "reverb", "swell"]),
+    embedded_drum!("sinking-hide", 36, &["kick", "sine", "pitch fall"]),
+    embedded_drum!("blunt-foot", 36, &["kick", "drive", "thump"]),
+    embedded_drum!("ticking-root", 36, &["kick", "click", "sub"]),
+    embedded_drum!("grain-snap", 38, &["snare", "noise", "crack"]),
+    embedded_drum!("taut-shell", 38, &["snare", "ring", "body"]),
+    embedded_drum!("brushed-rim", 38, &["snare", "brush", "soft"]),
+    embedded_drum!("tight-fizz", 42, &["hat", "closed", "highpass"]),
+    embedded_drum!("tilted-spray", 42, &["hat", "bandpass", "filter motion"]),
+    embedded_drum!("hanging-silk", 42, &["hat", "open", "release"]),
+    embedded_drum!("deep-clay", 45, &["tom", "low", "pitch fall"]),
+    embedded_drum!("twin-skin", 45, &["tom", "dual", "resonant"]),
+    embedded_drum!("dry-cup", 45, &["tom", "short", "hollow"]),
+    embedded_drum!("wood-fleck", 60, &["percussion", "wood", "knock"]),
+    embedded_drum!("sand-stitch", 60, &["percussion", "shaker", "noise"]),
+    embedded_drum!("bright-rivet", 60, &["percussion", "metal", "ping"]),
     embedded_patch!("hit-studio-kick", "drum", &["kick", "short", "sine"]),
     embedded_patch!("hit-studio-snare", "drum", &["snare", "dry", "noise"]),
     embedded_patch!("hit-studio-closed-hat", "drum", &["hat", "short", "noise"]),

@@ -1,0 +1,23 @@
+{
+  "name": "taut-shell",
+  "blocks": [
+    {"id": "noise1", "kind": "noise", "params": {"level": 0.96}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "bandpass", "cutoff": 1950, "resonance": 0.46}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.068, "sustain": 0, "release": 0.022}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.7}},
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.84, "octave": 1, "semi": 5}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "level": 0.39, "octave": 2, "semi": 4, "detune": 37}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.119, "sustain": 0, "release": 0.045}},
+    {"id": "amp2", "kind": "amp", "params": {"gain": 0.63}}
+  ],
+  "cables": [
+    {"from": "noise1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"},
+    {"from": "osc1.out", "to": "amp2.in"},
+    {"from": "osc2.out", "to": "amp2.in"},
+    {"from": "env2.out", "to": "amp2.cv"},
+    {"from": "amp2.out", "to": "out.in"}
+  ]
+}

@@ -276,11 +276,32 @@ and `batch` are not available at the prompt.
 
 ### Choose an instrument
 
-Press B outside the mixer to browse patches for the armed track. The picker starts on the current patch (`*`)
-and lists factory patches before project patches. Move the highlight with Up / K or Down / J, or jump to
-the first or last patch with Home or End. Moving the highlight plays a note on that patch; press Space to
-hear it again. Press Enter or click a row to assign it. Esc or B closes the picker without changing the
-patch. Ctrl+Z undoes a choice.
+Press B outside the mixer to browse patches for the armed note track. The picker starts on the
+current patch (`*`). Use Left and Right to change category, Up / K and Down / J to move through
+results, or Home and End to jump to either end. Press `/` or Ctrl+F, or click the search field,
+to filter the current category by name, category or tags. Each search term must match, regardless
+of case. Press Down or Enter in the search field to return focus to the results without assigning.
+Esc clears the search if it has text, or closes the picker otherwise. B closes the picker when
+the results have focus.
+
+Moving the highlight auditions the sound; Space plays it again. Neither edits the project.
+Press Enter with the results focused, or click a row, to assign the sound. Ctrl+Z undoes an assignment.
+Melodic previews use the track's first note if it has one, or C4 otherwise. Drum previews use
+MIDI 36 for kick, 38 for snare, 42 for hat, 45 for tom and 60 for percussion, at velocity 100
+with a quarter-beat gate. Drum patches still play notes at their written pitches.
+
+For a live session, the same distinction applies in the CLI:
+
+```bash
+ff patch list --json
+ff patch audition factory:sinking-hide
+ff track patch t1 factory:sinking-hide
+ff undo
+```
+
+A bare name resolves to a project sound first if the project and factory library contain the same
+name. Use the `factory:<name>` ID to select the factory sound explicitly. For sound designs and
+credits, see [Factory voice provenance](patches/PROVENANCE.md).
 
 ## Edit a live project
 
@@ -583,6 +604,8 @@ list --json` to find its file under `choir.sampler1`, or `ff patch audition choi
 CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run only the checks scoped to your changes.
 To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash tools/check.sh` if the mise tools aren't on your `PATH`.
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
+For factory voice changes, `bash tools/installed-library.sh` uses Python 3 to check that a fresh installation
+lists, assigns and renders the expected 66 voices from an empty directory without a server or audio devices.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
 all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`, `grim`, `wtype` and ImageMagick's
