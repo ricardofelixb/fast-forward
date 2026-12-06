@@ -4,6 +4,7 @@
 mod audio;
 mod automation;
 pub mod blocks;
+mod compressor;
 mod effects;
 mod graph;
 mod hum;
@@ -22,6 +23,7 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use automation::AutomationFrame;
+pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
 use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
