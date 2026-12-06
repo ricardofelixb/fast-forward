@@ -208,8 +208,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     assert!(roll.top() > general.bottom() && (roll.left() - general.left()).abs() < 1.0);
     assert!(ui.get_by_label("Show fewer").rect().right() <= 390.0);
 
-    ui.hover_at(ui.get_by_label("Play / stop").rect().center());
-    ui.event(down());
+    ui.key_press(Key::End);
     ui.run_steps(4);
     let last = ui
         .get_by_label("Copy factory patch and edit / cancel")
