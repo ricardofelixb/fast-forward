@@ -243,6 +243,41 @@ fn live_changes_fade_to_the_latest_curve_at_the_new_rate() {
 }
 
 #[test]
+fn swapping_reciprocal_bands_stays_flat_during_the_fade() {
+    const RATE: u32 = 48_000;
+    let mut bands = FLAT_BANDS;
+    bands[0] = EqBand {
+        kind: EqBandKind::Peak { q: 1.0 },
+        frequency_hz: 12_000.0,
+        gain_db: 24.0,
+    };
+    bands[1] = EqBand {
+        gain_db: -24.0,
+        ..bands[0]
+    };
+    let mut eq = Equalizer::new(EqSettings::new(RATE, bands).unwrap());
+    for i in 0..RATE / 10 {
+        eq.process([sine(i, RATE, 12_000.0), 0.0]);
+    }
+    bands.swap(0, 1);
+    eq.set_settings(EqSettings::new(RATE, bands).unwrap());
+    let mut worst = (0.0_f32, 0.0_f32, 0.0_f32);
+    for i in 0..RATE / 100 {
+        let input = sine(i, RATE, 12_000.0);
+        let [output, _] = eq.process([input, 0.0]);
+        let error = (output - input).abs();
+        if error > worst.0 {
+            worst = (error, input, output);
+        }
+    }
+    let (error, input, output) = worst;
+    assert!(
+        error < 1e-6,
+        "reciprocal EQs should cancel; got {output} for {input}"
+    );
+}
+
+#[test]
 fn flat_eq_passes_stereo_samples_bit_for_bit() {
     for rate in RATES {
         for settings in [
