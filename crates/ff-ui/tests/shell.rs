@@ -95,8 +95,8 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.run_steps(4);
 
     let general = ui.get_by_label("General / transport").rect();
-    let roll = ui.get_by_label("Piano roll").rect();
-    assert!(roll.left() > general.right() && (roll.top() - general.top()).abs() < 1.0);
+    let tracks = ui.get_by_label("Tracks").rect();
+    assert!(tracks.left() > general.right() && (tracks.top() - general.top()).abs() < 1.0);
     let undo = ui.get_by_label("Undo").rect();
     let redo = ui.get_by_label("Redo").rect();
     let chord = ui.get_by_label("Ctrl+Shift+Z").rect();
@@ -112,7 +112,11 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Timeline",
         "Move bar cursor",
         "Seek to bar cursor",
-        "Open roll (add clip if empty)",
+        "Open note roll (add clip if empty)",
+        "Add audio track",
+        "Import audio at bar cursor",
+        "Set audio clip gain",
+        "Trim audio clip start by one bar",
         "Resize drawer or drag top edge",
         "Duplicate clip after its span",
         "Set loop to clip span",
