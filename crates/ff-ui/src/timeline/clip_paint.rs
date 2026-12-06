@@ -38,7 +38,7 @@ impl<'a> ClipPainter<'a> {
             font,
             view,
             block,
-            strip_bottom: (block.top() + strip_height).min(block.bottom()),
+            strip_bottom: block.top() + strip_height,
             strips: [colour, palette.mix(colour, 0.55)],
             bodies: [palette.mix(colour, 0.28), palette.mix(colour, 0.16)],
             label_colour: palette.on(colour),
@@ -68,7 +68,7 @@ impl<'a> ClipPainter<'a> {
         let notes = clip.notes();
         let mut preview = None;
         for (rect, start, first) in self.view.clip_passes(clip, self.block) {
-            let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom);
+            let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom.min(rect.bottom()));
             let pass = usize::from(!first);
             let ink = self.strips[pass];
             self.painter.rect_filled(strip, 0, ink);
@@ -94,7 +94,8 @@ impl<'a> ClipPainter<'a> {
                     );
                 }
             }
-            if first && strip.width() > 8.0 {
+            // Check for a full strip, not a galley height rounded on a different grid.
+            if first && self.strip_bottom <= rect.bottom() && strip.width() > 8.0 {
                 let title = audio.map_or_else(
                     || clip_label(clip),
                     |audio| {
@@ -121,7 +122,6 @@ impl<'a> ClipPainter<'a> {
         let galley = self.painter.fonts_mut(|fonts| fonts.layout_job(job));
         let size = galley.size();
         if size.x <= strip.width() - 8.0
-            && size.y <= strip.height() + 0.01
             && (!galley.elided || galley.rows.first().is_some_and(|row| row.glyphs.len() >= 4))
         {
             self.painter.with_clip_rect(strip).galley(
