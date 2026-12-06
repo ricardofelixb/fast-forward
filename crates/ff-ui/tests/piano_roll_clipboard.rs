@@ -4,7 +4,7 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Event, Key, Modifiers, Role};
+use egui::{Context, Event, Key, Modifiers, RawInput, Role};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -55,6 +55,30 @@ fn copying_in_the_roll_does_not_edit_the_session_or_toggle_the_click() {
     ui.step();
     ui.get_by_label("Copied 2 notes.");
     assert_eq!(handle.status(), base);
+}
+
+fn raw_key(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn native_input(ui: &mut Harness<'_, Option<App>>, events: Vec<Event>) {
+    let mut input = RawInput {
+        events,
+        ..Default::default()
+    };
+    let app = ui
+        .state_mut()
+        .as_mut()
+        .expect("the first frame built the app");
+    eframe::App::raw_input_hook(app, &Context::default(), &mut input);
+    ui.input_mut().events = input.events;
+    ui.step();
 }
 
 fn selected_phrase(handle: &SessionHandle) -> Harness<'static, Option<App>> {
@@ -159,6 +183,58 @@ fn paste_skips_deleted_notes_and_does_nothing_when_all_sources_are_gone() {
     press(&mut ui, Modifiers::CTRL, Key::V);
     ui.get_by_label("Nothing to paste.");
     assert_eq!(handle.status(), base);
+}
+
+#[test]
+fn opening_a_project_from_another_client_invalidates_the_copied_ids() {
+    let a = roll::session();
+    phrase(&a);
+    let b = roll::session();
+    execute(&b, "clip add", &["t1", "0", "4"]);
+    execute(&b, "note add", &["t1", "G4", "0", "0.25"]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("other.ffp");
+    execute(&b, "save", &[path.to_str().unwrap()]);
+    let mut ui = selected_phrase(&a);
+
+    execute(&a, "open", &[path.to_str().unwrap(), "--discard"]);
+    let base = a.status();
+    native_input(&mut ui, vec![raw_key(Key::V, Modifiers::CTRL)]);
+    assert_eq!(a.status(), base);
+    ui.get_by_label("Nothing to paste.");
+
+    native_input(
+        &mut ui,
+        vec![
+            raw_key(Key::A, Modifiers::CTRL),
+            Event::Copy,
+            raw_key(Key::V, Modifiers::CTRL),
+        ],
+    );
+    ui.get_by_label("Pasted 1 note.");
+    let snapshot = a.snapshot();
+    let notes = snapshot.tracks()[0].clips()[0].notes();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|note| note.pitch().midi() == 67));
+}
+
+#[test]
+fn undo_then_add_does_not_replace_a_copied_source() {
+    let handle = roll::session();
+    phrase(&handle);
+    let mut ui = selected_phrase(&handle);
+    execute(&handle, "undo", &[]);
+    execute(&handle, "note add", &["t1", "G4", "0.5", "0.25"]);
+    advance(&mut ui, 4);
+    native_input(&mut ui, vec![raw_key(Key::V, Modifiers::CTRL)]);
+    ui.get_by_label("Pasted 1 note.");
+    let snapshot = handle.snapshot();
+    let notes = snapshot.tracks()[0].clips()[0].notes();
+    assert_eq!(
+        notes.iter().map(Note::id).collect::<Vec<_>>(),
+        ["n1", "n3", "n4"]
+    );
+    assert_eq!(notes[2].pitch(), notes[0].pitch());
 }
 
 #[test]
