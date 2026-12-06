@@ -25,7 +25,7 @@ fn command(name: &str, args: &[&str]) -> Command {
 fn import(doc: &mut Document, dir: &Path, filename: &str, start: &str) {
     let source = format!("{FIXTURES}{filename}");
     let mut cmd = command("audio import", &[&source, "--start", start]);
-    media::prepare(&mut cmd, Some(dir), doc.project().tempo()).expect("copy fixture");
+    media::prepare_for_project(&mut cmd, Some(dir), doc.project()).expect("copy fixture");
     doc.execute(cmd).expect("add audio clip");
 }
 

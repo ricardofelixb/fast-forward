@@ -648,12 +648,17 @@ impl SessionHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{AudioOptions, AudioOutput, Command, Request, Session, Value};
+    use std::{
+        path::PathBuf,
+        thread,
+        time::{Duration, Instant},
+    };
 
-    #[test]
-    fn playing_session_exposes_current_peaks_and_limiter_reduction() {
-        let session = Session::start_with_audio(
-            None,
+    use super::{AudioOptions, AudioOutput, Command, Request, Session, SessionHandle, Value};
+
+    fn metered_session(path: Option<PathBuf>) -> SessionHandle {
+        Session::start_with_audio(
+            path,
             AudioOptions::default(),
             true,
             |p, options, meters, path| {
@@ -668,7 +673,12 @@ mod tests {
                 )
             },
         )
-        .unwrap();
+        .expect("start session on the silent clock with live meters enabled")
+    }
+
+    #[test]
+    fn playing_session_exposes_current_peaks_and_limiter_reduction() {
+        let session = metered_session(None);
         for (name, args) in [
             ("patch new", &["direct"][..]),
             ("cable add", &["direct", "note.vel", "out.in"]),
@@ -697,5 +707,50 @@ mod tests {
         let peak_dbfs = json["master"]["peak_dbfs"].as_f64().unwrap();
         assert!((-6.0..=-1.0).contains(&peak_dbfs));
         assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
+    }
+
+    #[test]
+    fn audio_clip_send_is_audible_in_the_return_and_visible_in_meters() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        ff_core::Project::new("audio send").save(&path).unwrap();
+        let session = metered_session(Some(path));
+        let run = |name, args: &[&str]| {
+            session
+                .execute(Request::Command(
+                    Command::parse_text(name, args).expect("valid command"),
+                ))
+                .result
+                .expect("command succeeds")
+        };
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/tone-stereo.flac"
+        );
+        // Leave room for the live pan and send ramps to settle before the clip.
+        run("audio import", &[source, "--start", "0.125"]);
+        run("track pan", &["t1", "1"]);
+        run("return add", &["wet"]);
+        run("send set", &["t1", "r1", "-6"]);
+        run("play", &[]);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let levels = loop {
+            let levels = run("meters", &[]);
+            if levels["strips"][0]["right_dbfs"].is_number() || Instant::now() >= deadline {
+                break levels;
+            }
+            thread::sleep(Duration::from_millis(1));
+        };
+        let track = &levels["strips"][0];
+        let ret = &levels["strips"][1];
+        assert_eq!(track["id"], "t1");
+        assert_eq!(ret["id"], "r1");
+        let peak = |row: &Value| row["right_dbfs"].as_f64().expect("audible channel");
+        assert!(peak(track) > -12.0);
+        assert!((peak(track) - peak(ret) - 6.0).abs() < 0.2, "{levels}");
+        assert_eq!(track["left_dbfs"], Value::Null);
+        assert_eq!(ret["left_dbfs"], Value::Null);
+        let offline = run("measure", &["--return", "r1"]);
+        assert!(offline["peak_dbfs"].as_f64().unwrap() > -18.0);
     }
 }
