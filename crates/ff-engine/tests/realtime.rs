@@ -177,6 +177,54 @@ fn callback_neither_allocates_nor_frees_with_return_edits() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_when_audio_seeks_wraps_and_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    std::fs::write(
+        dir.path().join("tone.flac"),
+        include_bytes!("fixtures/tone-stereo.flac"),
+    )
+    .unwrap();
+    let mut document = Document::new(Project::new("realtime audio"));
+    document
+        .execute(Command::AudioImport {
+            file: "tone.flac".into(),
+            seconds: Some(0.5),
+            source_stem: Some("tone".into()),
+            track: None,
+            start: None,
+            length: Some("1".parse().unwrap()),
+        })
+        .unwrap();
+    edit(&mut document, "clip loop", &["c1", "3"]);
+    edit(&mut document, "loop set", &["0", "2"]);
+    edit(&mut document, "loop on", &[]);
+    let meters = Arc::new(ff_dsp::MeterBank::default());
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(document.project(), 48_000, Arc::clone(&meters), Some(&path));
+    let mut out = [0.0; 512];
+    input.transport(TransportCommand::Play);
+    process(&mut engine, &mut out);
+    assert!(out.iter().any(|sample| sample.abs() > 0.1));
+    let reading = meters.read();
+    assert_eq!(reading.strips[0].id, "t1");
+    assert!(reading.strips[0].left > 0.1);
+    assert!(reading.master.left > 0.1);
+    input.transport(TransportCommand::Seek("1.997".parse().unwrap()));
+    process(&mut engine, &mut out);
+    assert!(
+        input.status().position < 0.01,
+        "wrapped during the callback"
+    );
+    assert!(out.iter().any(|sample| sample.abs() > 0.1));
+    edit(&mut document, "clip move", &["c1", "1"]);
+    input.update(document.project());
+    process(&mut engine, &mut out);
+    assert!(out[128..].iter().all(|sample| sample.abs() < f32::EPSILON));
+    input.reclaim();
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     let mut document = Document::new(Project::new("realtime auditions"));
     edit(&mut document, "track add", &["one"]);

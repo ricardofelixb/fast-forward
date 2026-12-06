@@ -52,6 +52,9 @@ pub struct Status {
     /// Why no device is open, when running silently.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_reason: Option<String>,
+    /// Sorted project-relative paths that could not be loaded for playback.
+    #[serde(default)]
+    pub missing_audio: Vec<String>,
 }
 
 /// Starts the thread that owns the live project.
@@ -107,21 +110,31 @@ impl Session {
         audio: AudioOptions,
         no_midi: bool,
     ) -> Result<SessionHandle> {
-        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_meters)
+        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_audio)
     }
 
     fn start_with_audio(
         project_path: Option<PathBuf>,
         audio: AudioOptions,
         no_midi: bool,
-        open: impl FnOnce(&Project, AudioOptions, Arc<MeterBank>) -> Result<(AudioOutput, EngineInput)>,
+        open: impl FnOnce(
+            &Project,
+            AudioOptions,
+            Arc<MeterBank>,
+            Option<&Path>,
+        ) -> Result<(AudioOutput, EngineInput)>,
     ) -> Result<SessionHandle> {
         let project_path = project_path.map(std::path::absolute).transpose()?;
         let project = project_path
             .as_deref()
             .map_or_else(|| Ok(Project::new("Untitled")), load)?;
         let meters = Arc::new(MeterBank::default());
-        let (output, mut engine) = open(&project, audio, Arc::clone(&meters))?;
+        let (output, mut engine) = open(
+            &project,
+            audio,
+            Arc::clone(&meters),
+            project_path.as_deref(),
+        )?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let mut session = Self {
             document: Document::new(project),
@@ -180,14 +193,15 @@ impl Session {
                             );
                             let reply = session.execute_reply(request);
                             let edited = revision != reply.revision;
-                            if opening && reply.result.is_ok() {
-                                session.engine.reset(session.document.project());
-                            } else if edited {
-                                session.engine.update(session.document.project());
-                            }
+                            let path_changed = path != session.project_path;
+                            session.sync_engine(
+                                opening && reply.result.is_ok(),
+                                edited,
+                                path_changed,
+                            );
                             if edited
                                 || saved != session.saved_revision
-                                || path != session.project_path
+                                || path_changed
                                 || ((opening || transport) && reply.result.is_ok())
                                 || session.quit
                             {
@@ -210,6 +224,17 @@ impl Session {
         })
     }
 
+    fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
+        if path_changed {
+            self.engine.set_project_path(self.project_path.as_deref());
+        }
+        if opened {
+            self.engine.reset(self.document.project());
+        } else if edited || path_changed {
+            self.engine.update(self.document.project());
+        }
+    }
+
     fn status(&self) -> Status {
         let (undo_depth, redo_depth) = self.document.history_depths();
         Status {
@@ -230,6 +255,7 @@ impl Session {
             }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
+            missing_audio: self.engine.missing_audio(),
         }
     }
 
@@ -543,17 +569,26 @@ impl SessionHandle {
             }
             if query::handles(command) {
                 let view = self.view();
-                return Reply {
-                    revision: view.status.revision,
-                    soloed: None,
-                    limiter: None,
-                    result: query::execute(
+                let result = if let Command::ClipList { track } = command {
+                    query::clip_list(&view.project, track.as_deref(), |file| {
+                        view.status
+                            .missing_audio
+                            .binary_search_by(|item| item.as_str().cmp(file))
+                            .is_ok()
+                    })
+                } else {
+                    query::execute(
                         &view.project,
                         view.status.project_path.as_deref(),
                         view.status.revision,
                         command,
                     )
-                    .map_err(RequestError::from),
+                };
+                return Reply {
+                    revision: view.status.revision,
+                    soloed: None,
+                    limiter: None,
+                    result: result.map_err(RequestError::from),
                 };
             }
         }
@@ -619,22 +654,37 @@ impl SessionHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{AudioOptions, AudioOutput, Command, Request, Session, Value};
+    use std::{
+        path::PathBuf,
+        thread,
+        time::{Duration, Instant},
+    };
 
-    #[test]
-    fn playing_session_exposes_current_peaks_and_limiter_reduction() {
-        let session =
-            Session::start_with_audio(None, AudioOptions::default(), true, |p, options, meters| {
-                AudioOutput::open_with_meters(
+    use super::{AudioOptions, AudioOutput, Command, Request, Session, SessionHandle, Value};
+
+    fn metered_session(path: Option<PathBuf>) -> SessionHandle {
+        Session::start_with_audio(
+            path,
+            AudioOptions::default(),
+            true,
+            |p, options, meters, path| {
+                AudioOutput::open_with_audio(
                     p,
                     AudioOptions {
                         no_audio: true,
                         ..options
                     },
                     meters,
+                    path,
                 )
-            })
-            .unwrap();
+            },
+        )
+        .expect("start session on the silent clock with live meters enabled")
+    }
+
+    #[test]
+    fn playing_session_exposes_current_peaks_and_limiter_reduction() {
+        let session = metered_session(None);
         for (name, args) in [
             ("patch new", &["direct"][..]),
             ("cable add", &["direct", "note.vel", "out.in"]),
@@ -663,5 +713,50 @@ mod tests {
         let peak_dbfs = json["master"]["peak_dbfs"].as_f64().unwrap();
         assert!((-6.0..=-1.0).contains(&peak_dbfs));
         assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
+    }
+
+    #[test]
+    fn audio_clip_send_is_audible_in_the_return_and_visible_in_meters() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        ff_core::Project::new("audio send").save(&path).unwrap();
+        let session = metered_session(Some(path));
+        let run = |name, args: &[&str]| {
+            session
+                .execute(Request::Command(
+                    Command::parse_text(name, args).expect("valid command"),
+                ))
+                .result
+                .expect("command succeeds")
+        };
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/tone-stereo.flac"
+        );
+        // Leave room for the live pan and send ramps to settle before the clip.
+        run("audio import", &[source, "--start", "0.125"]);
+        run("track pan", &["t1", "1"]);
+        run("return add", &["wet"]);
+        run("send set", &["t1", "r1", "-6"]);
+        run("play", &[]);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let levels = loop {
+            let levels = run("meters", &[]);
+            if levels["strips"][0]["right_dbfs"].is_number() || Instant::now() >= deadline {
+                break levels;
+            }
+            thread::sleep(Duration::from_millis(1));
+        };
+        let track = &levels["strips"][0];
+        let ret = &levels["strips"][1];
+        assert_eq!(track["id"], "t1");
+        assert_eq!(ret["id"], "r1");
+        let peak = |row: &Value| row["right_dbfs"].as_f64().expect("audible channel");
+        assert!(peak(track) > -12.0);
+        assert!((peak(track) - peak(ret) - 6.0).abs() < 0.2, "{levels}");
+        assert_eq!(track["left_dbfs"], Value::Null);
+        assert_eq!(ret["left_dbfs"], Value::Null);
+        let offline = run("measure", &["--return", "r1"]);
+        assert!(offline["peak_dbfs"].as_f64().unwrap() > -18.0);
     }
 }

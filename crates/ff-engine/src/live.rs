@@ -4,6 +4,7 @@ use std::{
     collections::VecDeque,
     mem,
     ops::Range,
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -13,12 +14,13 @@ use std::{
 };
 
 use ff_core::{CommandError, Document, Pitch, Project, Ticks, TrackKind};
-use ff_dsp::{Audition, LiveChange, MeterBank, Mixer, Retired, live_changes};
+use ff_dsp::{AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
+    media::{self, AudioCache},
     midi::{MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
@@ -53,10 +55,10 @@ struct State {
 }
 
 impl State {
-    fn new(project: &Project, rate: u32) -> Self {
+    fn new(project: &Project, rate: u32, pool: &AudioPool) -> Self {
         Self {
             transport: Transport::new(project, rate),
-            mixer: Mixer::live(project, rate),
+            mixer: Mixer::live_with(project, rate, pool),
             armed: first_track(project),
         }
     }
@@ -100,6 +102,8 @@ pub struct EngineInput {
     rate: u32,
     playhead: Arc<Playhead>,
     project: Project,
+    audio_cache: AudioCache,
+    pool: AudioPool,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
     recorder: Recorder,
@@ -110,6 +114,19 @@ pub struct EngineInput {
 impl LiveEngine {
     /// Allocates the callback state and its control channel before playback.
     pub fn new(project: &Project, rate: u32, meters: Arc<MeterBank>) -> (Self, EngineInput) {
+        Self::new_with_audio(project, rate, meters, None)
+    }
+
+    /// Prepares a live engine, resolving audio references beside the project file.
+    pub fn new_with_audio(
+        project: &Project,
+        rate: u32,
+        meters: Arc<MeterBank>,
+        path: Option<&Path>,
+    ) -> (Self, EngineInput) {
+        let mut audio_cache = AudioCache::default();
+        audio_cache.set_project_path(path);
+        let pool = audio_cache.sync(project, rate);
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
         let playhead = Arc::new(Playhead::default());
@@ -121,7 +138,7 @@ impl LiveEngine {
                 retire,
                 playhead: Arc::clone(&playhead),
                 meters,
-                state: State::new(project, rate),
+                state: State::new(project, rate, &pool),
                 applied: 0,
                 midi: None,
                 held: [0; 128],
@@ -139,6 +156,8 @@ impl LiveEngine {
                 rate,
                 playhead,
                 project: project.clone(),
+                audio_cache,
+                pool,
                 armed: first_track(project),
                 dropped,
                 recorder,
@@ -156,10 +175,13 @@ impl LiveEngine {
         self.wrap();
         self.read_midi(frames);
         for frame in stereo {
-            if self.state.transport.playing {
+            let project_frame = if self.state.transport.playing {
                 self.schedule();
-            }
-            self.state.mixer.process(frame);
+                Some(self.state.transport.project_frame())
+            } else {
+                None
+            };
+            *frame = self.state.mixer.next_live_frame(project_frame);
             self.click.mix(&self.state.transport, frame);
             self.state.transport.advance();
             self.wrap();
@@ -198,9 +220,13 @@ impl LiveEngine {
                         self.state.mixer.release_audition();
                     }
                     let was_playing = self.state.transport.playing;
-                    if self.state.transport.command(command) {
+                    let jumped = self.state.transport.command(command);
+                    if jumped {
                         self.state.mixer.release_live();
                         self.click.silence();
+                    }
+                    if jumped || !was_playing {
+                        self.restart_audio();
                     }
                     if !was_playing || !matches!(command, TransportCommand::Play) {
                         self.click.sync(&self.state.transport);
@@ -217,6 +243,7 @@ impl LiveEngine {
                     if active {
                         if !self.state.transport.playing {
                             self.click.sync(&self.state.transport);
+                            self.restart_audio();
                         }
                         self.state.transport.command(TransportCommand::Play);
                         self.capture.active = true;
@@ -353,12 +380,19 @@ impl LiveEngine {
         self.capture.position(clock, self.state.transport.frame);
     }
 
+    fn restart_audio(&mut self) {
+        self.state
+            .mixer
+            .restart_audio(self.state.transport.project_frame());
+    }
+
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
             self.capture.wrap(end, self.state.armed.as_deref());
             self.click.sync(&self.state.transport);
             self.state.mixer.release_live();
             self.reposition();
+            self.restart_audio();
         }
     }
 }
@@ -501,9 +535,16 @@ impl EngineInput {
     pub fn reset(&mut self, project: &Project) {
         self.audition_waiting = None;
         self.finish_recording();
-        self.push(Message::Reset(Box::new(State::new(project, self.rate))));
+        self.pool = self.audio_cache.sync(project, self.rate);
+        self.push(Message::Reset(Box::new(State::new(
+            project, self.rate, &self.pool,
+        ))));
         self.project = project.clone();
         self.armed = first_track(project);
+    }
+
+    pub(crate) fn set_project_path(&mut self, path: Option<&Path>) {
+        self.audio_cache.set_project_path(path);
     }
 
     /// Queues changes since the previous project snapshot.
@@ -524,13 +565,15 @@ impl EngineInput {
         if project.loop_region() != self.project.loop_region() {
             self.push(Message::Loop(project.loop_region().into()));
         }
-        for change in live_changes(&self.project, project, self.rate) {
+        let pool = self.audio_cache.sync(project, self.rate);
+        for change in live_changes(&self.project, project, self.rate, (&self.pool, &pool)) {
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(*track));
             self.push(Message::Edit(change, commit.map(|(_, commit)| commit)));
         }
         if let Some((_, commit)) = committed {
             self.push(Message::DiscardPreview(commit.serials));
         }
+        self.pool = pool;
         self.project = project.clone();
         if self.armed.is_none() {
             self.set_armed(first_track(project));
@@ -568,6 +611,13 @@ impl EngineInput {
 
     pub(crate) fn dropped_midi(&self) -> u64 {
         self.dropped.load(Relaxed)
+    }
+
+    pub(crate) fn missing_audio(&self) -> Vec<String> {
+        media::missing_audio(&self.project, |file| self.pool.get(file).is_some())
+            .into_keys()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Reads the position most recently published by the audio thread.

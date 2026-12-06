@@ -123,6 +123,18 @@ impl Transport {
         transport
     }
 
+    // Round the anchor once in project coordinates, just as the offline mixer does.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rounded project frames saturate at usize bounds"
+    )]
+    pub(crate) fn project_frame(&self) -> usize {
+        let anchor =
+            (self.clock.beat * self.clock.seconds_per_beat * self.clock.rate).round() as usize;
+        anchor.saturating_add(self.frame - self.clock.origin)
+    }
+
     pub(crate) fn beat(&self) -> f64 {
         self.clock.beat
             + (self.frame - self.clock.origin) as f64

@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use ff_core::{CommandError, Project, Ticks};
 
 use crate::{
-    Master, Mixer, SAMPLE_RATE, Scope,
+    AudioPool, Master, Mixer, SAMPLE_RATE, Scope,
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
@@ -43,7 +43,15 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Self {
-        Self::build(project, Scope::Mix, from, to, tail, rate)
+        Self::build(
+            project,
+            Scope::Mix,
+            from,
+            to,
+            tail,
+            rate,
+            &AudioPool::default(),
+        )
     }
 
     /// Renders one track with its patch and gain, even when muted.
@@ -62,14 +70,15 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Result<Self, CommandError> {
-        Ok(Self::build(
+        Self::with_audio(
             project,
-            Scope::Track(project.track(track)?),
+            &AudioPool::default(),
+            Some(track),
             from,
             to,
             tail,
             rate,
-        ))
+        )
     }
 
     /// Renders one return with its audible sends, without the master bus.
@@ -88,6 +97,25 @@ impl Render {
         tail: Option<f64>,
         rate: u32,
     ) -> Result<Self, CommandError> {
+        Self::return_with_audio(project, &AudioPool::default(), ret, from, to, tail, rate)
+    }
+
+    /// Renders the wet signal of one return, including sends from audio clips.
+    ///
+    /// # Errors
+    /// Returns an error if `ret` is not a project return ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn return_with_audio(
+        project: &Project,
+        pool: &AudioPool,
+        ret: &str,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
         Ok(Self::build(
             project,
             Scope::Return(project.return_bus(ret)?),
@@ -95,7 +123,31 @@ impl Render {
             to,
             tail,
             rate,
+            pool,
         ))
+    }
+
+    /// Renders notes and audio clips, optionally soloing one track.
+    ///
+    /// # Errors
+    /// Returns an error if `track` is supplied and is not a project track ID.
+    ///
+    /// # Panics
+    /// Panics if `rate` is not 44100, 48000 or 96000 Hz.
+    pub fn with_audio(
+        project: &Project,
+        pool: &AudioPool,
+        track: Option<&str>,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+        rate: u32,
+    ) -> Result<Self, CommandError> {
+        let scope = track
+            .map(|id| project.track(id).map(Scope::Track))
+            .transpose()?
+            .unwrap_or(Scope::Mix);
+        Ok(Self::build(project, scope, from, to, tail, rate, pool))
     }
 
     fn build(
@@ -105,6 +157,7 @@ impl Render {
         to: Option<Ticks>,
         tail: Option<f64>,
         rate: u32,
+        pool: &AudioPool,
     ) -> Self {
         assert!(
             matches!(rate, 44_100 | 48_000 | 96_000),
@@ -112,7 +165,7 @@ impl Render {
         );
         let seconds_per_beat = 60.0 / project.tempo();
         let cutoff = to.map(|beat| beat.beats() * seconds_per_beat);
-        let mixer = Mixer::at_rate(project, rate, cutoff, scope);
+        let mixer = Mixer::at_rate(project, rate, cutoff, scope, pool, false);
         let end = cutoff.or(mixer.last_end);
         let first_beat = from.beats();
         let last_beat = to.map_or_else(

@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{MeterBank, Mixer, Render, SAMPLE_RATE, live_changes, render};
+use ff_dsp::{AudioPool, MeterBank, Mixer, Render, SAMPLE_RATE, live_changes, render};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid meter command"))
@@ -64,7 +64,8 @@ fn a_silent_strip_falls_twenty_db_per_second_then_reaches_zero() {
     mixer.publish_meters(&bank, audio.len() / 2);
     let before = doc.project().clone();
     edit(&mut doc, "track mute", &["t1", "on"]);
-    for change in live_changes(&before, doc.project(), SAMPLE_RATE) {
+    let pool = AudioPool::default();
+    for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
         let _retired = mixer.change(change, |_| 0.0);
     }
     mixer.process(&mut audio);
@@ -110,7 +111,8 @@ fn moving_strips_keep_their_own_levels_and_vacated_slots_disappear() {
     assert!(peak > 0.0);
     let before = doc.project().clone();
     edit(&mut doc, "track remove", &["t1"]);
-    for change in live_changes(&before, doc.project(), SAMPLE_RATE) {
+    let pool = AudioPool::default();
+    for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
         let _retired = mixer.change(change, |_| 0.0);
     }
     mixer.publish_meters(&bank, 0);

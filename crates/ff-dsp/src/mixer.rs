@@ -1,9 +1,10 @@
 use std::{mem, sync::Arc};
 
-use ff_core::{Block, Cursor, Patch, Project, Sounding, Track};
+use ff_core::{Block, Cursor, Patch, Project, Sounding, Track, TrackKind};
 
 use crate::{
-    CompiledPatch, Mixer, TrackMixer,
+    AudioPool, CompiledPatch, Mixer, TrackMixer,
+    audio::AudioLane,
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
@@ -150,6 +151,7 @@ enum Change {
     Gain(usize, Stereo),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
+    Audio(usize, Box<AudioLane>),
     Patch(usize, Box<CompiledPatch>),
     Layout(Layout),
     Sends(usize, Box<[f32]>),
@@ -223,7 +225,12 @@ impl Mixer {
 
     /// Prepares the mixer for an externally clocked live transport.
     pub fn live(project: &Project, rate: u32) -> Self {
-        let mut mixer = Self::at_rate(project, rate, Some(0.0), crate::Scope::Mix);
+        Self::live_with(project, rate, &AudioPool::default())
+    }
+
+    /// Prepares a live mixer with PCM already resampled to the device rate.
+    pub fn live_with(project: &Project, rate: u32, pool: &AudioPool) -> Self {
+        let mut mixer = Self::at_rate(project, rate, None, crate::Scope::Mix, pool, true);
         mixer.master_peak = Some(Peak::default());
         for (voice, track) in mixer.tracks.iter_mut().flatten().zip(project.tracks()) {
             voice.init_live(track);
@@ -328,6 +335,18 @@ impl Mixer {
         }
     }
 
+    /// Repositions audio clips at a transport jump and fades in any pass already in progress.
+    pub fn restart_audio(&mut self, frame: usize) {
+        for lane in self
+            .tracks
+            .iter_mut()
+            .flatten()
+            .filter_map(|track| track.audio.as_mut())
+        {
+            lane.restart(frame);
+        }
+    }
+
     /// Retimes held gates after a tempo change without revisiting consumed notes.
     pub fn retime_live(&mut self, frame_at: impl Fn(f64) -> f64) {
         for track in self.tracks.iter_mut().flatten() {
@@ -395,6 +414,7 @@ impl Mixer {
             Change::Gain(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
+            | Change::Audio(index, _)
             | Change::Patch(index, _)
             | Change::Sends(index, _) => index,
             Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
@@ -457,6 +477,11 @@ impl Mixer {
                     .notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
                 return Some(Retired {
                     _data: Change::Notes(index, old),
+                });
+            }
+            Change::Audio(_, lane) => {
+                return track.audio.replace(lane).map(|old| Retired {
+                    _data: Change::Audio(index, old),
                 });
             }
             Change::Patch(_, patch) => {
@@ -526,10 +551,14 @@ impl TrackMixer {
         clippy::cast_possible_truncation,
         reason = "track gain is applied to f32 samples"
     )]
-    pub(crate) fn sample_live(&mut self, frame: usize) -> Stereo {
+    pub(crate) fn sample_live(&mut self, frame: usize, project_frame: Option<usize>) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
         if let Some(gain) = live.gain.step() {
             self.gain = gain.map(|value| value as f32);
+        }
+        if let Some(audio) = self.audio.as_mut() {
+            let [l, r] = project_frame.map_or([0.0; 2], |frame| audio.sample(frame));
+            return [l * self.gain[0], r * self.gain[1]];
         }
         let [mut l, mut r] = self.patch.sample(frame);
         if let Some(fade) = &mut live.fading
@@ -557,7 +586,15 @@ impl TrackMixer {
 }
 
 /// Compiles only changes between two snapshots, keeping unaffected tracks and voices in place.
-pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveChange> {
+pub fn live_changes(
+    before: &Project,
+    after: &Project,
+    rate: u32,
+    pools: (&AudioPool, &AudioPool),
+) -> Vec<LiveChange> {
+    let (old_pool, pool) = pools;
+    let seconds_per_beat = 60.0 / after.tempo();
+    let retimed = before.tempo().to_bits() != after.tempo().to_bits();
     let mut changes = Vec::new();
     let mut send = |message| changes.push(LiveChange(message));
     if before.master() != after.master() {
@@ -573,7 +610,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
             before
                 .tracks()
                 .iter()
-                .position(|old| old.id() == track.id())
+                .position(|old| old.id() == track.id() && old.kind() == track.kind())
         })
         .collect();
     if layout_changed(&previous, before.tracks().len()) {
@@ -585,14 +622,8 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
                 if old.is_some() {
                     return None;
                 }
-                let mut mixer = TrackMixer::new(
-                    track,
-                    after.patch(track.patch()).ok(),
-                    60.0 / after.tempo(),
-                    rate,
-                    Some(0.0),
-                    strip_gains(after, track, false),
-                );
+                let gain = strip_gains(after, track, false);
+                let mut mixer = TrackMixer::compile(after, track, rate, None, gain, pool, true);
                 // The return layout edit, if any, remaps from these slots.
                 mixer.sends = Sends::new(send_gains(track, before.returns()));
                 mixer.init_live(track);
@@ -605,18 +636,7 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
         }));
     }
     let returns_changed = return_changes(before, after, rate, &mut send);
-    // A solo can change the gain of tracks that were not edited. This also
-    // covers removing the last soloed track in a layout change.
-    let strip_changed = before.any_soloed() != after.any_soloed()
-        || after.tracks().iter().zip(&previous).any(|(track, old)| {
-            old.is_some_and(|i| {
-                let old = &before.tracks()[i];
-                track.muted() != old.muted()
-                    || track.soloed() != old.soloed()
-                    || track.volume_db().to_bits() != old.volume_db().to_bits()
-                    || track.pan().to_bits() != old.pan().to_bits()
-            })
-        });
+    let strip_changed = strips_changed(before, after, &previous);
     for (index, (track, old)) in after.tracks().iter().zip(previous).enumerate() {
         let Some(old) = old.map(|i| &before.tracks()[i]) else {
             continue;
@@ -629,6 +649,15 @@ pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveCha
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
+        }
+        if track.kind() == TrackKind::Audio {
+            if retimed || track.clips() != old.clips() || pool.changed(old_pool, track) {
+                send(Change::Audio(
+                    index,
+                    Box::new(AudioLane::new(track, seconds_per_beat, rate, None, pool)),
+                ));
+            }
+            continue;
         }
         if !Arc::ptr_eq(track, old) && track.clips() != old.clips() {
             send(Change::Notes(index, Arc::clone(track)));
@@ -723,6 +752,20 @@ fn return_changes(
         }
     }
     changed
+}
+
+fn strips_changed(before: &Project, after: &Project, previous: &[Option<usize>]) -> bool {
+    // Adding or removing a solo can also affect tracks that were not edited.
+    before.any_soloed() != after.any_soloed()
+        || after.tracks().iter().zip(previous).any(|(track, old)| {
+            old.is_some_and(|i| {
+                let old = &before.tracks()[i];
+                track.muted() != old.muted()
+                    || track.soloed() != old.soloed()
+                    || track.volume_db().to_bits() != old.volume_db().to_bits()
+                    || track.pan().to_bits() != old.pan().to_bits()
+            })
+        })
 }
 
 fn note_on(note: Sounding<'_>, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {

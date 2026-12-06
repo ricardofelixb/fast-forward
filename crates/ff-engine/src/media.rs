@@ -9,20 +9,115 @@ pub use import::{execute_batch, prepare_for_project};
 pub use rate::resample;
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fmt::Display,
-    fs::File,
+    fs::{self, File},
     io::{self, BufRead, BufReader},
     ops::ControlFlow,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
 };
 
-use ff_core::CommandError;
-use ff_dsp::Pcm;
+use ff_core::{AudioClip, CommandError, Project};
+use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
 
 const LIMIT_MINUTES: u64 = 20;
+
+fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip)> {
+    project.tracks().iter().flat_map(|track| {
+        track
+            .clips()
+            .iter()
+            .filter_map(|clip| Some((clip.id(), clip.audio()?)))
+    })
+}
+
+pub(crate) fn missing_audio(
+    project: &Project,
+    mut available: impl FnMut(&str) -> bool,
+) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut files = BTreeMap::<_, BTreeSet<_>>::new();
+    for (id, audio) in audio_references(project) {
+        files.entry(audio.file()).or_default().insert(id);
+    }
+    files.retain(|file, _| !available(file));
+    files
+}
+
+fn file_metadata(path: &Path) -> Option<fs::Metadata> {
+    fs::metadata(path).ok().filter(fs::Metadata::is_file)
+}
+
+pub(crate) fn decodable(path: &Path) -> bool {
+    file_metadata(path).is_some() && decode(path).is_ok()
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct AudioCache {
+    folder: Option<PathBuf>,
+    entries: BTreeMap<String, CachedAudio>,
+}
+
+#[derive(Debug)]
+struct CachedAudio {
+    stamp: (Option<SystemTime>, u64),
+    native: Option<Arc<Pcm>>,
+    rates: BTreeMap<u32, Arc<Pcm>>,
+}
+
+impl AudioCache {
+    pub(crate) fn set_project_path(&mut self, path: Option<&Path>) {
+        let folder = path.and_then(Path::parent);
+        if folder != self.folder.as_deref() {
+            self.entries.clear();
+            self.folder = folder.map(Path::to_owned);
+        }
+    }
+
+    pub(crate) fn sync(&mut self, project: &Project, rate: u32) -> AudioPool {
+        let mut pool = AudioPool::default();
+        let Some(folder) = &self.folder else {
+            return pool;
+        };
+        let files: BTreeSet<_> = audio_references(project)
+            .map(|(_, audio)| audio.file())
+            .collect();
+        self.entries.retain(|file, _| files.contains(file.as_str()));
+        for file in files {
+            let path = folder.join(file);
+            let Some(metadata) = file_metadata(&path) else {
+                self.entries.remove(file);
+                continue;
+            };
+            let stamp = (metadata.modified().ok(), metadata.len());
+            let load = || CachedAudio {
+                stamp,
+                native: decode(&path).ok().map(Arc::new),
+                rates: BTreeMap::new(),
+            };
+            let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
+            if entry.stamp != stamp {
+                *entry = load();
+            }
+            if let Some(native) = &entry.native {
+                let pcm = if native.rate == rate {
+                    native
+                } else {
+                    entry
+                        .rates
+                        .entry(rate)
+                        .or_insert_with(|| Arc::new(resample(native, rate)))
+                };
+                pool.insert(file.to_owned(), Arc::clone(pcm));
+            }
+        }
+        pool
+    }
+}
 
 /// Information about an audio file at its native sample rate.
 #[derive(Debug, Deserialize, Serialize)]
