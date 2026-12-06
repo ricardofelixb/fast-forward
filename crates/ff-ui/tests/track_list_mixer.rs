@@ -42,6 +42,32 @@ fn shows_pan_and_solo_and_dims_an_inaudible_track() {
 }
 
 #[test]
+fn long_track_names_leave_pan_and_solo_visible() {
+    let handle = session();
+    execute(
+        &handle,
+        "track rename",
+        &["t1", "Acoustic Guitar Left Double"],
+    );
+    execute(&handle, "track pan", &["t1", "-0.3"]);
+    execute(&handle, "track solo", &["t1"]);
+    let ui = frame(&handle);
+    let painted = ui.output().shapes.iter().any(|clipped| {
+        let Shape::Text(text) = &clipped.shape else {
+            return false;
+        };
+        text.galley
+            .rows
+            .iter()
+            .any(|row| row.text().ends_with("30L S"))
+            && clipped
+                .clip_rect
+                .contains_rect(text.galley.rect.translate(text.pos.to_vec2()))
+    });
+    assert!(painted, "pan and solo should fit in the painted track row");
+}
+
+#[test]
 fn solos_and_pans_the_armed_track_with_one_undo_step_per_key() {
     let handle = session();
     execute(&handle, "track add", &[]);
