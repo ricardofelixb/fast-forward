@@ -31,3 +31,60 @@ pub(crate) fn show(ctx: &Context, status: &Status, palette: &Palette, char_width
             ui.label(RichText::new("Esc close").color(palette.dark_foreground));
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::{Harness, kittest::Queryable};
+    use ff_engine::{
+        Session,
+        audio::{AudioOptions, AudioStatus},
+    };
+
+    use super::*;
+
+    #[test]
+    fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
+        let mut status = Session::start_with_options(
+            None,
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+        )
+        .expect("start a device-free session")
+        .status();
+        status.audio_reason = None;
+        status.audio = Some(AudioStatus {
+            host: "ALSA".into(),
+            device: "Studio interface".into(),
+            rate: 48_000,
+            buffer: Some(256),
+            errors: 3,
+        });
+        let palette = Palette::default();
+        let mut ui = Harness::builder().build_ui_state(
+            move |ui, status| show(ui.ctx(), status, &palette, 8.0),
+            status,
+        );
+        ui.run();
+        for (label, value) in [
+            ("Host", "ALSA"),
+            ("Device", "Studio interface"),
+            ("Sample rate", "48000 Hz"),
+            ("Host buffer size", "256 frames"),
+            ("Callback errors", "3"),
+        ] {
+            ui.get_by_label(label);
+            ui.get_by_label(value);
+        }
+
+        let output = ui.state_mut().audio.as_mut().unwrap();
+        output.buffer = None;
+        output.errors = 4;
+        ui.run();
+        ui.get_by_label("Unknown");
+        ui.get_by_label("4");
+        assert!(ui.query_by_label("256 frames").is_none());
+    }
+}
