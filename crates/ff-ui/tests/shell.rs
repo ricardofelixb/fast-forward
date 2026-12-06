@@ -133,6 +133,12 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.key_press(Key::Questionmark);
     ui.run_steps(4);
 
+    ui.get_by_label("Tracks");
+    assert!(ui.query_by_label("Piano roll").is_none());
+    assert!(ui.get_by_label("Show all").is_focused());
+    ui.key_press(Key::Enter);
+    ui.run_steps(4);
+
     let general = ui.get_by_label("General / transport").rect();
     let roll = ui.get_by_label("Piano roll").rect();
     assert!(roll.left() > general.right() && (roll.top() - general.top()).abs() < 1.0);
