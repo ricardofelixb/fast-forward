@@ -30,14 +30,15 @@ fn wait(session: &SessionHandle, ready: impl Fn(&Value) -> bool) -> Value {
     }
 }
 
-fn sing(fake: &FakeInput, channel: usize) {
+fn sing(fake: &FakeInput, stream: usize, channel: usize, rate: usize) {
+    let frames = rate / 100;
+    let mut pcm = vec![0.0; 2 * frames];
     for block in 0..16 {
-        let mut pcm = [0; 882];
-        for (frame, pair) in pcm.chunks_exact_mut(2).enumerate() {
-            let t = (block * 441 + frame) as f32 / 44_100.0;
-            pair[channel] = (20_000.0 * (t * 440.0 * std::f32::consts::TAU).sin()) as i16;
+        for (frame, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let t = (block * frames + frame) as f32 / rate as f32;
+            pair[channel] = 0.6 * (t * 440.0 * std::f32::consts::TAU).sin();
         }
-        fake.samples(0, |input| input.i16(&pcm));
+        fake.samples(stream, |input| input.f32(&pcm));
         thread::sleep(Duration::from_millis(8));
     }
 }
@@ -59,9 +60,9 @@ fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
     assert_eq!(enabled["exclusive_midi"], true);
     assert_eq!(command(&session, "hum enable", &[]), enabled);
     command(&session, "record", &[]);
-    sing(&fake, 0);
+    sing(&fake, 0, 0, 44_100);
     assert!(status(&session)["held_pitch"].is_null());
-    sing(&fake, 1);
+    sing(&fake, 0, 1, 44_100);
     wait(&session, |s| s["held_pitch"] == 69);
     fake.report(0, InputFailure::Disconnected);
     let lost = wait(&session, |s| s["mode"] == "lost");
@@ -73,7 +74,99 @@ fn hum_route_records_only_the_selected_channel_and_releases_on_control_loss() {
     let notes = listed["notes"].as_array().unwrap();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0]["pitch"], 69);
+    command(&session, "undo", &[]);
+    assert_eq!(
+        command(&session, "note list", &["t1"])["notes"],
+        serde_json::json!([])
+    );
     let off = command(&session, "hum disable", &[]);
     assert_eq!(off["mode"], "off");
     assert_eq!(command(&session, "hum disable", &[]), off);
+    assert_eq!(fake.open_count(), 1);
+}
+
+#[test]
+fn hum_route_discards_backlog_without_rebinding_and_requires_opt_in_after_edits() {
+    let (fake, session) = FakeInput::session();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let file = path.to_str().unwrap();
+    command(&session, "track add", &["voice"]);
+    command(&session, "track add", &["other"]);
+    command(&session, "track input", &["t1", "2"]);
+    command(&session, "track input", &["t2", "1"]);
+    command(&session, "save", &[file]);
+    command(&session, "open", &[file]);
+    let saved = std::fs::read(&path).unwrap();
+    let before = session.status();
+    for _ in 0..3 {
+        assert_eq!(status(&session)["mode"], "off");
+    }
+    assert!(fake.is_empty());
+
+    select(&session);
+    let queued = vec![12_000; 2 * 12000];
+    let enabled = command(&session, "hum enable", &[]);
+    sing(&fake, 0, 1, 44_100);
+    let held = wait(&session, |s| s["held_pitch"] == 69);
+    let already_dropped = held["dropped_frames"].as_u64().unwrap();
+    fake.samples(0, |input| input.i16(&queued));
+    let after = wait(&session, |s| {
+        s["dropped_frames"].as_u64().unwrap() >= already_dropped + 12000
+            && s["held_pitch"].is_null()
+    });
+    assert_eq!(after["generation"], enabled["generation"]);
+    assert_eq!(after["mode"], "active");
+
+    sing(&fake, 0, 1, 44_100);
+    wait(&session, |s| s["held_pitch"] == 69);
+    fake.report(0, InputFailure::Xrun); // No new block is needed to release.
+    let old = enabled["generation"].as_u64().unwrap();
+    wait(&session, |s| {
+        s["generation"].as_u64().unwrap() > old && s["held_pitch"].is_null()
+    });
+    fake.samples(0, |input| input.i16(&queued));
+    command(&session, "input select", &[fake::HIGH_RATE]);
+    assert_eq!(fake.open_count(), 2);
+    assert_eq!(status(&session)["reason"], "selection_changed");
+    let high = command(&session, "hum enable", &[]);
+    assert_eq!(high["sample_rate_hz"], 96_000);
+    assert_eq!(high["channel"], 2);
+    assert!(high["generation"].as_u64().unwrap() > old);
+    fake.samples(0, |input| input.i16(&queued));
+    assert!(status(&session)["held_pitch"].is_null());
+    sing(&fake, 1, 1, 96_000);
+    let held = wait(&session, |s| s["held_pitch"] == 69);
+    let already_dropped = held["dropped_frames"].as_u64().unwrap();
+    // At 96 kHz, the 8192-frame ring alone is less than 100 ms. Include the dropped tail.
+    fake.samples(1, |input| input.i16(&queued));
+    wait(&session, |s| {
+        s["dropped_frames"].as_u64().unwrap() >= already_dropped + 12000
+            && s["held_pitch"].is_null()
+    });
+
+    command(&session, "track arm", &["t2"]);
+    assert_eq!(status(&session)["reason"], "arm_changed");
+    let new_arm = command(&session, "hum enable", &[]);
+    assert_eq!(new_arm["track"], "t2");
+    assert_eq!(new_arm["channel"], 1);
+    command(&session, "track input", &["t2", "2"]);
+    assert_eq!(status(&session)["reason"], "channel_changed");
+    assert_eq!(command(&session, "hum enable", &[])["channel"], 2);
+    command(&session, "open", &[file, "--discard"]);
+    assert_eq!(status(&session)["reason"], "project_replaced");
+    assert_eq!(command(&session, "hum enable", &[])["track"], "t1");
+    assert_eq!(command(&session, "hum disable", &[])["mode"], "off");
+    assert_eq!(
+        session.status().input.selected.as_deref(),
+        Some(fake::HIGH_RATE)
+    );
+    assert_eq!(fake.open_count(), 2);
+    assert_eq!(session.status().undo_depth, before.undo_depth);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "only the saved project"
+    );
 }

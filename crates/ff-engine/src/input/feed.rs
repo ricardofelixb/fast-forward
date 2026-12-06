@@ -489,6 +489,9 @@ impl InputErrors {
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn device_state(state: InputState, reason: Option<InputFailure>) -> InputRouteState {
     match (state, reason) {
         (InputState::Active, _) => InputRouteState::Active,

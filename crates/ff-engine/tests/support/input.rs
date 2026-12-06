@@ -10,6 +10,7 @@ use ff_engine::{
 };
 
 pub(crate) const ID: &str = "fake:stereo";
+pub(crate) const HIGH_RATE: &str = "fake:high-rate";
 
 type Callbacks = Vec<(InputSamples, InputErrors)>;
 
@@ -35,7 +36,11 @@ impl FakeInput {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.callbacks.lock().expect("fake input lock").is_empty()
+        self.open_count() == 0
+    }
+
+    pub(crate) fn open_count(&self) -> usize {
+        self.callbacks.lock().expect("fake input lock").len()
     }
 
     pub(crate) fn samples(&self, stream: usize, callback: impl FnOnce(&mut InputSamples)) {
@@ -51,20 +56,25 @@ impl FakeInput {
 
 impl InputBackend for FakeInput {
     fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
-        Ok(vec![InputDevice {
-            id: ID.into(),
-            name: "Stereo".into(),
-        }])
+        Ok([(ID, "Stereo"), (HIGH_RATE, "Stereo at 96 kHz")]
+            .into_iter()
+            .map(|(id, name)| InputDevice {
+                id: id.into(),
+                name: name.into(),
+            })
+            .collect())
     }
 
     fn open(&mut self, id: &str) -> Result<OpenedInput, InputFailure> {
-        if id != ID {
-            return Err(InputFailure::NotFound);
-        }
+        let sample_rate_hz = match id {
+            ID => 44_100,
+            HIGH_RATE => 96_000,
+            _ => return Err(InputFailure::NotFound),
+        };
         OpenedInput::start(
             InputConfig {
                 channels: 2,
-                sample_rate_hz: 44_100,
+                sample_rate_hz,
                 format: self.format,
             },
             |mut samples, errors| {
