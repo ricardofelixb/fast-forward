@@ -31,6 +31,21 @@ pub struct MeasureReport {
     pub measurement: Measurement,
 }
 
+fn mixer(project: &Project) -> Value {
+    let tracks: Vec<_> = project
+        .tracks()
+        .iter()
+        .map(|track| {
+            json!({
+                "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
+                "pan": track.pan(), "muted": track.muted(), "soloed": track.soloed(),
+                "audible": project.audible(track), "sends": track.sends(),
+            })
+        })
+        .collect();
+    json!({"tracks": tracks, "returns": project.returns()})
+}
+
 pub(crate) fn handles(command: &Command) -> bool {
     matches!(
         command,
@@ -74,20 +89,7 @@ pub fn execute(
             project.write_json(&mut json, Some(revision))?;
             serde_json::from_slice(&json)?
         }
-        Command::Mixer => {
-            let tracks: Vec<_> = project
-                .tracks()
-                .iter()
-                .map(|track| {
-                    json!({
-                        "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
-                        "pan": track.pan(), "muted": track.muted(), "soloed": track.soloed(),
-                        "audible": project.audible(track), "sends": track.sends(),
-                    })
-                })
-                .collect();
-            json!({"tracks": tracks, "returns": project.returns()})
-        }
+        Command::Mixer => mixer(project),
         Command::TrackList => {
             let tracks: Vec<_> = project
                 .tracks()

@@ -239,7 +239,7 @@ impl Project {
     pub(super) fn normalize_returns(&mut self) -> Result<(), FileError> {
         let mut order = BTreeMap::new();
         for (index, ret) in self.returns.iter().enumerate() {
-            if !id_number(&ret.id, 'r').is_some_and(|id| id < self.next_id.ret) {
+            if id_number(&ret.id, 'r').is_none_or(|id| id >= self.next_id.ret) {
                 return Err(FileError::Mixer(format!("invalid return ID {}", ret.id)));
             }
             if order.insert(ret.id.as_str(), index).is_some() {

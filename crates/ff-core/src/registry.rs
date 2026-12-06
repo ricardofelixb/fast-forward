@@ -492,7 +492,7 @@ commands! {
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
-    Mixer => "mixer", Query, "Show track and return mixer settings", "ff mixer --json";
+    Mixer => "mixer", Query, "Show track and return mixer settings", "ff mixer";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";
@@ -663,6 +663,10 @@ impl Command {
 }
 
 impl Command {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "list every command so new variants require an explicit validation decision"
+    )]
     pub(crate) fn validate(&self) -> Result<(), CommandError> {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),

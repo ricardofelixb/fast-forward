@@ -122,7 +122,7 @@ fn return_ids_and_initial_wet_effect_survive_history() {
         2
     );
     doc.undo().unwrap();
-    assert!(doc.project().returns().is_empty());
+    assert_eq!(doc.project().returns(), []);
     doc.redo().unwrap();
     assert_eq!(doc.project(), &created);
     assert_eq!(edit(&mut doc, "return add", &[]), json!({"return": "r2"}));

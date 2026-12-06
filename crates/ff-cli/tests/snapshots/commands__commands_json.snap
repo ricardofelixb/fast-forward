@@ -32,7 +32,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff mixer --json",
+      "example": "ff mixer",
       "group": "",
       "kind": "query",
       "name": "mixer",

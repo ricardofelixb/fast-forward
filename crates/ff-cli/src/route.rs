@@ -77,9 +77,10 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     } else {
         None
     };
-    let send = match &command {
-        Command::SendSet { track, ret, db } if !json => Some((track.clone(), ret.clone(), *db)),
-        _ => None,
+    let send = if !json && let Command::SendSet { track, ret, db } = &command {
+        Some((track.clone(), ret.clone(), *db))
+    } else {
+        None
     };
     let (mut result, toggle) = if let Some(file) = project {
         if spec.needs_app() {
