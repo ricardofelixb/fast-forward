@@ -10,7 +10,10 @@ mod roll;
 
 use std::{fs, path::PathBuf};
 
-use egui::{Key, Modifiers, Rect, Role, Shape};
+use egui::{
+    DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Rect, Role, Shape, pos2,
+    vec2,
+};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -70,6 +73,19 @@ fn waveform_lines(ui: &Window, rect: Rect) -> usize {
         .count()
 }
 
+fn audio_rect(ui: &Window) -> Rect {
+    ui.output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Rect(shape) if shape.fill == Palette::default().accent().gamma_multiply(0.2) => {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .expect("low-alpha audio clip")
+}
+
 #[test]
 fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
     let (dir, handle) = saved_session();
@@ -79,17 +95,7 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
         &[fixture().to_str().unwrap(), "--length", "1"],
     );
     let mut ui = frame(&handle);
-    let rect = ui
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            Shape::Rect(shape) if shape.fill == Palette::default().accent().gamma_multiply(0.2) => {
-                Some(shape.rect)
-            }
-            _ => None,
-        })
-        .expect("low-alpha audio clip");
+    let rect = audio_rect(&ui);
     assert_eq!(
         (waveform_lines(&ui, rect) as f32).to_bits(),
         rect.width().ceil().to_bits()
@@ -168,6 +174,129 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
     assert_eq!(handle.status().undo_depth, depth + 1);
     press(&mut ui, Modifiers::CTRL, Key::Z);
     assert_audio_span(&handle, 0.0, 8.0, 0.0);
+}
+
+#[test]
+fn files_drop_end_to_end_on_an_audio_lane_or_on_new_tracks() {
+    for on_audio in [false, true] {
+        let (dir, handle) = saved_session();
+        if on_audio {
+            execute(&handle, "track add", &["--audio"]);
+        }
+        let depth = handle.status().undo_depth;
+        let mut ui = frame(&handle);
+        let row = ui.get_by_label_contains("t1 t1").rect();
+        let cursor = ui
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Rect(shape)
+                    if shape.stroke.color == Palette::default().visuals().text_color() =>
+                {
+                    Some(shape.rect)
+                }
+                _ => None,
+            })
+            .expect("bar cursor");
+        let first = fixture();
+        let second = long_fixture(&dir);
+        ui.input_mut().events.push(Event::PointerMoved(pos2(
+            cursor.center().x + 2.0 * cursor.width(),
+            row.center().y + row.height(),
+        )));
+        ui.input_mut()
+            .dropped_files
+            .extend([first, second].map(|path| DroppedFile {
+                path: Some(path),
+                ..Default::default()
+            }));
+        ui.step();
+
+        let project = handle.snapshot();
+        let (first_track, first) = project.clip("c1").unwrap();
+        let (second_track, second) = project.clip("c2").unwrap();
+        assert_eq!(first_track.id(), "t2");
+        assert_eq!(second_track.id(), if on_audio { "t2" } else { "t3" });
+        assert_eq!(first.start(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(second.start(), first.end());
+        assert_eq!(handle.status().undo_depth, depth + 1);
+        execute(&handle, "undo", &[]);
+        assert!(handle.snapshot().clip("c1").is_err());
+        assert!(handle.snapshot().clip("c2").is_err());
+    }
+}
+
+#[test]
+fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[long_fixture(&dir).to_str().unwrap()],
+    );
+    let mut ui = frame(&handle);
+    let clip = audio_rect(&ui);
+    let from = pos2(clip.left() + 2.0, clip.center().y);
+    let to = from + vec2(clip.width() / 2.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let depth = handle.status().undo_depth;
+    for event in [
+        Event::PointerMoved(from),
+        button(from, true),
+        Event::PointerMoved(to),
+    ] {
+        ui.event(event);
+        ui.step();
+    }
+    assert_audio_span(&handle, 0.0, 8.0, 0.0);
+    assert!(ui.output().shapes.iter().any(|clipped| matches!(&clipped.shape,
+        Shape::Rect(shape) if (shape.rect.left() - clip.center().x).abs() < 0.5 && (shape.rect.right() - clip.right()).abs() < 0.5
+    )), "trimming previews the shortened span");
+    ui.event(button(to, false));
+    ui.step();
+    assert_audio_span(&handle, 4.0, 4.0, 2.0);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+
+    let wheel = Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, 1.0),
+        modifiers: Modifiers::CTRL,
+        phase: egui::TouchPhase::Move,
+    };
+    ui.input_mut().events.extend([wheel.clone(), wheel]);
+    ui.step();
+    let project = handle.snapshot();
+    assert_eq!(
+        project
+            .clip("c1")
+            .unwrap()
+            .1
+            .audio()
+            .unwrap()
+            .gain_db()
+            .to_bits(),
+        2.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, depth + 3);
+    execute(&handle, "undo", &[]);
+    let project = handle.snapshot();
+    assert_eq!(
+        project
+            .clip("c1")
+            .unwrap()
+            .1
+            .audio()
+            .unwrap()
+            .gain_db()
+            .to_bits(),
+        1.0_f64.to_bits()
+    );
 }
 
 fn assert_audio_span(handle: &SessionHandle, start: f64, length: f64, offset: f64) {
