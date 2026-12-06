@@ -10,6 +10,7 @@ mod master;
 mod measure;
 mod meter;
 mod mixer;
+mod pitch;
 mod ramp;
 mod render;
 mod returns;
@@ -31,6 +32,7 @@ pub use meter::{
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, Retired, live_changes, open_lane_fades};
+pub use pitch::{PitchDetector, PitchEstimate};
 pub use render::{Render, render};
 use returns::ReturnMixer;
 use std::sync::Arc;

@@ -1,0 +1,23 @@
+story_id: e12s01
+title: "Estimate the fundamental at the capture rate"
+spec: e12s01-synthetic-pitch.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_matrix)' && cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_limits)' && bash tools/check.sh deny"
+tasks:
+  - id: 1
+    description: "Generate original multirate fixtures and compare both candidate estimators with scored results."
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_matrix)'"
+    status: passing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [synthetic-pitch]
+  - id: 2
+    description: "Ship the qualifying estimator; publish measurements and audit the unchanged dependency graph."
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(hum_pitch_limits)' && bash tools/check.sh deny"
+    status: passing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [synthetic-pitch]
