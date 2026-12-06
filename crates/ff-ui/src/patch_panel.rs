@@ -265,12 +265,15 @@ impl PatchPanel {
                 action = action.or(pad_action);
                 return;
             }
-            let Some(patch) = item.patch() else {
-                return;
-            };
             let activity = activity(project, track, frame);
-            let (graph_selected, change) =
-                self.draw_patch(ui, patch, palette, focused, activity, item.id.origin);
+            let (graph_selected, change) = self.draw_patch(
+                ui,
+                item,
+                palette,
+                focused,
+                activity,
+                track.kind() == TrackKind::Notes,
+            );
             selected = graph_selected;
             if let Some((block, values)) = change {
                 edit = self.set_values(project, track, frame.generation, block, values);
@@ -297,19 +300,22 @@ impl PatchPanel {
     fn draw_patch<'a>(
         &mut self,
         ui: &mut Ui,
-        patch: &'a Patch,
+        item: CatalogEntry<'a>,
         palette: &Palette,
         focused: bool,
         activity: graphs::Activity,
-        origin: CatalogOrigin,
+        graphs_enabled: bool,
     ) -> (bool, Option<(&'a Block, graphs::Values)>) {
+        let Some(patch) = item.patch() else {
+            return (false, None);
+        };
         let mut selected = false;
         let mut change = None;
         Surface::new()
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
-                let suffix = if origin == CatalogOrigin::Factory {
+                let suffix = if item.id.origin == CatalogOrigin::Factory {
                     " (factory)"
                 } else {
                     ""
@@ -321,6 +327,9 @@ impl PatchPanel {
                     block_heading(ui, block, palette, activity);
                     let graph = ui
                         .push_id(block.id(), |ui| {
+                            if !graphs_enabled {
+                                ui.disable();
+                            }
                             graphs::draw(ui, block, palette, activity, &mut self.drag)
                         })
                         .inner;
