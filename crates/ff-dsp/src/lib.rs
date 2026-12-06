@@ -19,7 +19,7 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use effects::Stereo;
-use ff_core::{Cursor, Patch, Project, Return, Track, TrackKind};
+use ff_core::{Cursor, Lane, Patch, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use master::Master;
@@ -34,7 +34,7 @@ pub use mixer::{Audition, LiveChange, Retired, live_changes, open_lane_fades};
 pub use render::{Render, render};
 use returns::ReturnMixer;
 use std::sync::Arc;
-use strip::{Sends, VolumeLane};
+use strip::{Sends, apply_volume, automated_gain, volume_lane};
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.
@@ -96,11 +96,11 @@ impl Mixer {
             let audible = (matches!(scope, Scope::Track(_)) || project.audible(track))
                 && (!matches!(scope, Scope::Return(_)) || sends[0] != 0.0);
             let volume_lane = if !live && audible {
-                VolumeLane::for_track(track, frames_per_beat)
+                volume_lane(track).cloned()
             } else {
                 None
             };
-            let gain = if !audible {
+            let gain = if live || !audible {
                 [0.0; 2]
             } else if volume_lane.is_some() {
                 strip::pan_gains(track.pan())
@@ -235,7 +235,7 @@ struct TrackMixer {
     patch: Box<CompiledPatch>,
     // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
-    volume_lane: Option<VolumeLane>,
+    volume_lane: Option<Lane>,
     sends: Sends,
     peak: Peak,
     last_end: Option<f64>,
@@ -403,7 +403,11 @@ impl TrackMixer {
             },
         );
         if let Some(lane) = &self.volume_lane {
-            lane.apply(out, self.gain, project_frame)
+            apply_volume(
+                out,
+                self.gain,
+                automated_gain(lane, project_frame, frames_per_beat),
+            )
         } else {
             [out[0] * self.gain[0], out[1] * self.gain[1]]
         }

@@ -269,22 +269,7 @@ impl LiveEngine {
                     }
                     self.applied = sequence;
                 }
-                Message::Reset(mut state, lane_fades) => {
-                    self.clear_keys();
-                    state.mixer.fade_open_lanes(
-                        &self.state.mixer,
-                        self.state.transport.project_frame(),
-                        &lane_fades,
-                    );
-                    mem::swap(&mut self.state, &mut *state);
-                    self.capture.discard_previews();
-                    self.click.silence();
-                    self.click.sync(&self.state.transport);
-                    self.retire(Returned::Project {
-                        _state: state,
-                        _lane_fades: lane_fades,
-                    });
-                }
+                Message::Reset(state, lane_fades) => self.reset(state, lane_fades),
                 Message::Midi(mut source) => {
                     source.next = self.midi.take();
                     self.midi = Some(source);
@@ -312,6 +297,23 @@ impl LiveEngine {
                 Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
+    }
+
+    fn reset(&mut self, mut state: Box<State>, lane_fades: Vec<(usize, usize)>) {
+        self.clear_keys();
+        state.mixer.fade_open_lanes(
+            &self.state.mixer,
+            self.state.transport.project_frame(),
+            &lane_fades,
+        );
+        mem::swap(&mut self.state, &mut *state);
+        self.capture.discard_previews();
+        self.click.silence();
+        self.click.sync(&self.state.transport);
+        self.retire(Returned::Project {
+            _state: state,
+            _lane_fades: lane_fades,
+        });
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {

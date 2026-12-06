@@ -646,7 +646,7 @@ impl TrackMixer {
             next: track.seek(|_| false),
             pan: Ramp::new(audible_pan(project, track).map(f64::from)),
             base: Ramp::new([f64::from(base_gain(track))]),
-            lane: prepared_lane(volume_lane(track)),
+            lane: prepared_lane(track),
             lane_fade: None,
             fading: None,
         });
@@ -767,8 +767,8 @@ pub fn live_changes(
         if track.volume_db().to_bits() != old.volume_db().to_bits() {
             send(Change::Volume(index, base_gain(track)));
         }
-        if let Some(lane) = changed_lane(old, track) {
-            send(Change::Lane(index, prepared_lane(lane)));
+        if lane_changed(old, track) {
+            send(Change::Lane(index, prepared_lane(track)));
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
@@ -822,7 +822,7 @@ pub fn open_lane_fades(before: &Project, after: &Project) -> Vec<(usize, usize)>
         .enumerate()
         .filter_map(|(index, old)| {
             let old = old?;
-            changed_lane(&before.tracks()[old], &after.tracks()[index]).map(|_| (index, old))
+            lane_changed(&before.tracks()[old], &after.tracks()[index]).then_some((index, old))
         })
         .collect()
 }
@@ -839,17 +839,12 @@ fn previous_tracks<'a>(
     })
 }
 
-// The outer option signals a change; the inner one is empty when removing a lane.
-fn changed_lane<'a>(old: &Arc<Track>, track: &'a Arc<Track>) -> Option<Option<&'a Lane>> {
-    if Arc::ptr_eq(old, track) {
-        return None;
-    }
-    let lane = volume_lane(track);
-    (volume_lane(old) != lane).then_some(lane)
+fn lane_changed(old: &Arc<Track>, track: &Arc<Track>) -> bool {
+    !Arc::ptr_eq(old, track) && volume_lane(old) != volume_lane(track)
 }
 
-fn prepared_lane(lane: Option<&Lane>) -> Option<Arc<Lane>> {
-    lane.map(|lane| Arc::new(lane.clone()))
+fn prepared_lane(track: &Track) -> Option<Arc<Lane>> {
+    volume_lane(track).map(|lane| Arc::new(lane.clone()))
 }
 
 fn layout_changed(previous: &[Option<usize>], old_len: usize) -> bool {

@@ -61,29 +61,6 @@ pub(crate) fn apply_volume(out: Stereo, pan: Stereo, volume: f64) -> Stereo {
     ]
 }
 
-#[derive(Debug)]
-pub(crate) struct VolumeLane {
-    lane: Lane,
-    frames_per_beat: f64,
-}
-
-impl VolumeLane {
-    pub(crate) fn for_track(track: &Track, frames_per_beat: f64) -> Option<Self> {
-        Some(Self {
-            lane: volume_lane(track)?.clone(),
-            frames_per_beat,
-        })
-    }
-
-    pub(crate) fn apply(&self, out: Stereo, pan: Stereo, frame: usize) -> Stereo {
-        apply_volume(
-            out,
-            pan,
-            automated_gain(&self.lane, frame, self.frames_per_beat),
-        )
-    }
-}
-
 pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
     returns
         .iter()
