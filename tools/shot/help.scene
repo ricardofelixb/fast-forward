@@ -1,2 +1,6 @@
-# Capture the Keys overlay with the new piano-roll timing rows visible.
+# Browse a picker category, then show its shortcut alongside the piano-roll keys.
+ff track add Lead
+key b
+key Right
+key Escape
 key question

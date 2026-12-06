@@ -415,8 +415,11 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!((shortcut.top() - description.top()).abs() < 1.0);
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
-    ui.get_by_label("Left / Right");
-    ui.get_by_label("Browse categories or click one");
+    let category_help = ui.get_by_label("Browse categories or click one").rect();
+    assert!(
+        ui.query_all(By::new().label("Left / Right"))
+            .any(|keys| (keys.rect().top() - category_help.top()).abs() < 1.0)
+    );
     ui.get_by_label("Assign highlighted instrument");
     ui.get_by_label("Hear the highlighted patch");
     assert!(ui.query_by_label(HINT).is_none());
