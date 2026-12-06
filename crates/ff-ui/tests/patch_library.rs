@@ -160,5 +160,5 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     ui.get_by_label("All").click();
     ui.run();
     assert_order(&ui, &handle, CatalogFilter::default(), &[]);
-    ui.get_by_label_contains(">   z-pad");
+    ui.get_by_label_contains(">   project-kit");
 }

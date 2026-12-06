@@ -473,8 +473,6 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, Com
     }
     let patches: Vec<_> = project
         .filter_catalog(filter)
-        // Patch audition does not support kits yet.
-        .filter(|entry| entry.patch().is_some())
         .map(|entry| {
             let mut pads = users.remove(&entry.id).unwrap_or_default();
             pads.sort_unstable();
