@@ -410,23 +410,27 @@ impl App {
                     .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
                 self.timeline.layout(lanes, char_width, lane_count);
 
-                let scroll = if self.pane_input_enabled()
+                let tracks = project.tracks();
+                let selected_id = selected.map(|index| tracks[index].id());
+                let size = (ui.ctx().content_rect().size(), lane_count);
+                let mut visible = self.track_window(size, selected_id, selected, tracks.len(), 0.0);
+                if self.pane_input_enabled()
                     && row_height > 0.0
                     && ui.rect_contains_pointer(list.union(lanes))
                 {
-                    self.timeline.wheel(ui, lanes, row_height)
-                } else {
-                    0.0
-                };
-                let tracks = project.tracks();
-                let selected_id = selected.map(|index| tracks[index].id());
-                let visible = self.track_window(
-                    (ui.ctx().content_rect().size(), lane_count),
-                    selected_id,
-                    selected,
-                    tracks.len(),
-                    scroll,
-                );
+                    let (scroll, gains) =
+                        self.timeline
+                            .wheel(ui, lanes, row_height, &tracks[visible.clone()]);
+                    if scroll != 0.0 {
+                        visible =
+                            self.track_window(size, selected_id, selected, tracks.len(), scroll);
+                    }
+                    for command in gains {
+                        if self.execute(command.into()).is_none() {
+                            break;
+                        }
+                    }
+                }
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
                 let selection = selected
                     .filter(|index| visible.contains(index))
@@ -451,7 +455,16 @@ impl App {
                         ui.scope_id().with("timeline"),
                         Sense::click_and_drag(),
                     );
-                    let result = self.timeline.pointer(&response, row_height, tracks);
+                    let dropped =
+                        self.timeline
+                            .drop_files(ui, lanes, row_height, tracks, project.tempo());
+                    let result = if dropped.is_some() {
+                        self.timeline.cancel_drag();
+                        Ok(dropped)
+                    } else {
+                        self.timeline
+                            .pointer(&response, row_height, tracks, project.tempo())
+                    };
                     if !matches!(result, Ok(None)) {
                         self.apply_timeline(result);
                         ui.ctx().request_repaint();

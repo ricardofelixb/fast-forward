@@ -8,9 +8,11 @@ use ff_core::{Clip, Ticks, Track};
 /// The part of the full clip span under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipPart {
-    /// Inside the span, away from the end.
+    /// Inside the span, away from a draggable edge.
     Body,
-    /// Within half a cell of the end of the last pass.
+    /// At the beginning of an audio clip's first pass.
+    LeftEdge,
+    /// At the end of the last pass.
     RightEdge,
 }
 
@@ -111,12 +113,25 @@ impl View {
             .clamp((end - visible).clamp(0.0, start), start);
     }
 
-    /// Hit test the ruler and visible tracks in pane coordinates.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "pane containment bounds the nonnegative row coordinate"
     )]
+    pub(super) fn row_and_beat(
+        self,
+        pane: Rect,
+        row_height: f32,
+        point: Pos2,
+    ) -> Option<(usize, f64)> {
+        if row_height <= 0.0 || !pane.is_positive() || !pane.contains(point) {
+            return None;
+        }
+        let row = ((point.y - pane.top()) / row_height) as usize;
+        Some((row, self.beat_at(point.x - pane.left())))
+    }
+
+    /// Hit test the ruler and visible tracks in pane coordinates.
     pub fn hit_test(
         self,
         pane: Rect,
@@ -124,12 +139,8 @@ impl View {
         tracks: &[Arc<Track>],
         point: Pos2,
     ) -> Option<Hit<'_>> {
-        if !pane.is_positive() || !pane.contains(point) {
-            return None;
-        }
+        let (row, beat) = self.row_and_beat(pane, row_height, point)?;
         let x = point.x - pane.left();
-        let beat = self.beat_at(x);
-        let row = ((point.y - pane.top()) / row_height) as usize;
         let Some(index) = row.checked_sub(1) else {
             return Some(Hit::Ruler {
                 bar: Self::bar_of(beat),
@@ -137,7 +148,17 @@ impl View {
         };
         let track = tracks.get(index)?;
         let clip = clip_at(track, beat).map(|clip| {
-            let part = if self.x_of(clip.end().beats()) - x <= self.cell_width / 2.0 {
+            let left = self.x_of(clip.start().beats());
+            let right = self.x_of(clip.end().beats());
+            let audio = clip.audio().is_some();
+            let edge = if audio {
+                6.0_f32.min((right - left) / 3.0)
+            } else {
+                self.cell_width / 2.0
+            };
+            let part = if audio && left >= 0.0 && x - left <= edge {
+                ClipPart::LeftEdge
+            } else if right - x <= edge {
                 ClipPart::RightEdge
             } else {
                 ClipPart::Body

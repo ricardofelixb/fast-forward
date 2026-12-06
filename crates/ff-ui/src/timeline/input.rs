@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
-use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
+use ff_core::{CLIP_GAIN, CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
 use ff_engine::Request;
 
 use super::{
     ClipAnchor, Timeline,
+    audio::Trim,
     view::{ClipPart, Hit, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -54,6 +55,7 @@ pub(super) struct Preview {
     length: Ticks,
     pub(super) end: f64,
     pub(super) allowed: bool,
+    trim: Option<Trim>,
 }
 
 impl Drag {
@@ -69,6 +71,7 @@ impl Drag {
         target: Option<usize>,
         beat: f64,
         alt: bool,
+        tempo: f64,
     ) -> Option<Preview> {
         let (source, clip) = self.source(tracks)?;
         let step = if alt { 1.0 } else { Ticks::BAR.beats() };
@@ -76,12 +79,20 @@ impl Drag {
         let delta = beat - self.grab;
         let mut start = clip.start();
         let mut length = clip.length();
+        let mut trim = None;
         let lane = match self.part {
             ClipPart::Body => {
                 if delta.abs() >= f64::EPSILON {
                     start = Ticks::try_from(snap(start.beats() + delta)).ok()?;
                 }
                 target?
+            }
+            ClipPart::LeftEdge => {
+                start = Ticks::try_from(clip.start().beats() + snap(delta)).ok()?;
+                let change = Trim::at(clip, start, Ticks::try_from(step).ok()?, tempo).ok()??;
+                length = change.length;
+                trim = Some(change);
+                source
             }
             ClipPart::RightEdge => {
                 if delta.abs() >= f64::EPSILON {
@@ -111,16 +122,25 @@ impl Drag {
             start,
             length,
             end,
-            allowed: start >= Ticks::ZERO && !overlaps,
+            allowed: start >= Ticks::ZERO
+                && !overlaps
+                && trim.as_ref().is_none_or(Trim::allowed)
+                && tracks[lane].kind() == tracks[source].kind(),
+            trim,
         })
     }
 
     fn finish(self, tracks: &[Arc<Track>], preview: Preview) -> Option<TimelineAction> {
         let track = tracks[preview.lane].id();
+        let (_, clip) = self.source(tracks)?;
+        if let Some(trim) = preview.trim {
+            return (preview.allowed || !trim.allowed())
+                .then(|| trim.action(clip, track, preview.start))
+                .flatten();
+        }
         if !preview.allowed {
             return None;
         }
-        let (_, clip) = self.source(tracks)?;
         if self.part == ClipPart::RightEdge {
             return (preview.length != clip.length()).then(|| {
                 TimelineAction::run(Command::ClipLength {
@@ -285,7 +305,8 @@ impl Timeline {
             }
             Shortcut::TrimStart(step) if clip.audio().is_some() => {
                 let start = offset_by_bars(clip.start(), step)?;
-                return trim_start(clip, track.id(), start, Ticks::BAR, tempo);
+                return Ok(Trim::at(clip, start, Ticks::BAR, tempo)?
+                    .and_then(|trim| trim.action(clip, track.id(), start)));
             }
             Shortcut::Resize(step) if step > 0 || clip.length() > Ticks::BAR => {
                 TimelineAction::run(Command::ClipLength {
@@ -337,6 +358,7 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
+        tempo: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
@@ -356,11 +378,11 @@ impl Timeline {
             });
         }
         if self.drag.is_some() {
-            return Ok(self.drag_pointer(response, row_height, tracks));
+            return Ok(self.drag_pointer(response, row_height, tracks, tempo));
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
-                clip: Some((_, ClipPart::RightEdge)),
+                clip: Some((_, ClipPart::LeftEdge | ClipPart::RightEdge)),
                 ..
             }) = self.view.hit_test(response.rect, row_height, tracks, point)
         {
@@ -374,12 +396,13 @@ impl Timeline {
         response: &Response,
         row_height: f32,
         tracks: &[Arc<Track>],
+        tempo: f64,
     ) -> Option<TimelineAction> {
         let drag = self.drag.as_ref()?;
         let (alt, down) = response
             .ctx
             .input(|input| (input.modifiers.alt, input.pointer.primary_down()));
-        if drag.part == ClipPart::RightEdge {
+        if drag.part != ClipPart::Body {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         self.preview = response.interact_pointer_pos().and_then(|point| {
@@ -388,7 +411,7 @@ impl Timeline {
                 _ => None,
             };
             let beat = self.view.beat_at(point.x - response.rect.left());
-            drag.preview(tracks, target, beat, alt)
+            drag.preview(tracks, target, beat, alt, tempo)
         });
         if response.drag_stopped_by(PointerButton::Primary) {
             return self.drag.take()?.finish(tracks, self.preview.take()?);
@@ -400,17 +423,24 @@ impl Timeline {
     }
 
     // Apply time gestures here and return any vertical scroll in track rows.
-    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, row_height: f32) -> f64 {
+    pub(crate) fn wheel(
+        &mut self,
+        ui: &Ui,
+        pane: Rect,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+    ) -> (f64, Vec<Command>) {
         ui.input(|input| {
             let Some(point) = input.pointer.hover_pos() else {
-                return 0.0;
+                return (0.0, Vec::new());
             };
             if self.drag.is_some() || input.pointer.primary_down() {
-                return 0.0;
+                return (0.0, Vec::new());
             }
             let x = (point.x - pane.left()).max(0.0);
-            let row_height = f64::from(row_height);
             let mut rows = 0.0;
+            let mut gains = Vec::new();
+            let mut last_gain = None;
             for event in &input.events {
                 let Event::MouseWheel {
                     unit,
@@ -421,6 +451,23 @@ impl Timeline {
                 else {
                     continue;
                 };
+                if modifiers.matches_exact(egui::Modifiers::CTRL)
+                    && let Some(Hit::Lane {
+                        clip: Some((clip, _)),
+                        ..
+                    }) = self.view.hit_test(pane, row_height, tracks, point)
+                    && let Some(audio) = clip.audio()
+                {
+                    let db = last_gain
+                        .filter(|(id, _)| *id == clip.id())
+                        .map_or(audio.gain_db(), |(_, db)| db);
+                    last_gain = Some((
+                        clip.id(),
+                        gain_notches(clip.id(), db, *unit, delta.y, &mut gains),
+                    ));
+                    continue;
+                }
+                let row_height = f64::from(row_height);
                 let vertical = delta.y.abs() >= delta.x.abs();
                 if vertical && !modifiers.ctrl && !modifiers.shift {
                     rows -= f64::from(delta.y)
@@ -448,7 +495,7 @@ impl Timeline {
                     self.view.scroll(-points);
                 }
             }
-            rows
+            (rows, gains)
         })
     }
 
@@ -521,59 +568,36 @@ fn audio_roll_refused(clip: &Clip) -> TimelineAction {
     TimelineAction::Refused(format!("{} is an audio clip.", clip.id()))
 }
 
-fn trim_start(
-    clip: &Clip,
-    track: &str,
-    start: Ticks,
-    minimum: Ticks,
-    tempo: f64,
-) -> Result<Option<TimelineAction>, ValueError> {
-    let Some(audio) = clip.audio() else {
-        return Ok(None);
-    };
-    if start == clip.start() {
-        return Ok(None);
+fn gain_notches(
+    clip: &str,
+    mut db: f64,
+    unit: MouseWheelUnit,
+    delta: f32,
+    commands: &mut Vec<Command>,
+) -> f64 {
+    if !delta.is_finite() || delta == 0.0 {
+        return db;
     }
-    let delta = start.beats() - clip.start().beats();
-    let length = Ticks::try_from(clip.length().beats() - delta)?;
-    let seconds = audio.offset() + delta * (60.0 / tempo);
-    if start < Ticks::ZERO || seconds < 0.0 || (delta > 0.0 && length < minimum) {
-        return Ok(Some(TimelineAction::Refused(format!(
-            "Cannot trim {} past its start or minimum length.",
-            clip.id()
-        ))));
-    }
-    let clip_id = clip.id().to_owned();
-    let movement = Command::ClipMove {
-        clip: clip_id.clone(),
-        start,
-        track: None,
-    };
-    let resize = Command::ClipLength {
-        clip: clip_id.clone(),
-        length,
-    };
-    // Shrink before moving right, or move left before growing, to avoid transient overlap.
-    let (first, second) = if delta > 0.0 {
-        (resize, movement)
+    let step = f64::from(delta.signum());
+    // Line events carry a notch count; point and page events have no such count.
+    let mut notches = if unit == MouseWheelUnit::Line {
+        delta.abs().round().max(1.0)
     } else {
-        (movement, resize)
+        1.0
     };
-    let commands = [
-        first,
-        second,
-        Command::AudioOffset {
-            clip: clip_id.clone(),
-            seconds,
-        },
-    ];
-    Ok(Some(TimelineAction::Run(
-        Request::Batch((1..).zip(commands).collect()),
-        AfterCommand::FollowClip {
-            anchor: ClipAnchor { id: clip_id, start },
-            track: track.to_owned(),
-        },
-    )))
+    while notches > 0.0 {
+        let next = (db + step).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
+        if (db - next).abs() < f64::EPSILON {
+            break;
+        }
+        db = next;
+        commands.push(Command::AudioGain {
+            clip: clip.to_owned(),
+            db,
+        });
+        notches -= 1.0;
+    }
+    db
 }
 
 fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {

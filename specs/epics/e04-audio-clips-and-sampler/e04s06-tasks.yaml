@@ -25,7 +25,7 @@ tasks:
       existing mouse, view and speed tests pass.
     verify: 'cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline_mouse) | binary(timeline_view) | binary(timeline_speed)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       README window keys; run the spec's verification script. The whole gate passes.
