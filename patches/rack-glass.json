@@ -1,0 +1,13 @@
+{
+  "name": "rack-glass",
+  "pads": [
+    {"note": 36, "label": "Kick", "patch": "hit-glass-kick", "pitch": 38},
+    {"note": 37, "label": "Rim", "patch": "hit-studio-rim", "pitch": 82},
+    {"note": 38, "label": "Snare", "patch": "hit-glass-snare", "pitch": 72},
+    {"note": 39, "label": "Clap", "patch": "hit-studio-clap", "pitch": 60},
+    {"note": 42, "label": "Closed Hat", "patch": "hit-glass-closed-hat", "pitch": 91},
+    {"note": 45, "label": "Low Tom", "patch": "hit-studio-tom", "pitch": 43},
+    {"note": 46, "label": "Open Hat", "patch": "hit-studio-open-hat", "pitch": 82},
+    {"note": 50, "label": "High Tom", "patch": "hit-studio-tom", "pitch": 50}
+  ]
+}

@@ -30,10 +30,10 @@ fn run(dir: &Path, args: &[&str]) -> Value {
 }
 
 fn run_at(bin: &Path, dir: &Path, args: &[&str]) -> Value {
-    json_ok(invoke(bin, dir, &[args, &["--json"]].concat()), args)
+    json_ok(&invoke(bin, dir, &[args, &["--json"]].concat()), args)
 }
 
-fn json_ok(output: Output, args: &[&str]) -> Value {
+fn json_ok(output: &Output, args: &[&str]) -> Value {
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -316,7 +316,7 @@ fn replacing_a_factory_snare_with_a_project_sample_changes_only_that_pad_until_u
     let root = temp.path();
     run(&root.join("server"), &["project", "new", "song.ffp"]);
     let _live = live::Live::start(root);
-    let edit = |args: &[&str]| json_ok(live::run(root, &[args, &["--json"]].concat()), args);
+    let edit = |args: &[&str]| json_ok(&live::run(root, &[args, &["--json"]].concat()), args);
     edit(&["open", "../server/song.ffp"]);
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),

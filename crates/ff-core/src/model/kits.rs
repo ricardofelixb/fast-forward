@@ -99,6 +99,10 @@ pub(crate) fn factory_kits() -> &'static [Kit] {
             include_str!("../../../../patches/rack-boom.json"),
             include_str!("../../../../patches/rack-chip.json"),
             include_str!("../../../../patches/rack-velvet.json"),
+            include_str!("../../../../patches/rack-punch.json"),
+            include_str!("../../../../patches/rack-dust.json"),
+            include_str!("../../../../patches/rack-metal.json"),
+            include_str!("../../../../patches/rack-glass.json"),
             #[cfg(test)]
             r#"{"name":"stub-rack","pads":[{"note":36,"label":"Kick","patch":"init","pitch":60}]}"#,
         ];

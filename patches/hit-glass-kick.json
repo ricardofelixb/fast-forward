@@ -1,0 +1,15 @@
+{
+  "name": "hit-glass-kick",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.73}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.011, "sustain": 0, "release": 0.01, "velocity": 0}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.003, "decay": 0.096, "sustain": 0, "release": 0.036}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.82}}
+  ],
+  "cables": [
+    {"from": "env2.out", "to": "osc1.pitch", "amount": 8},
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}
