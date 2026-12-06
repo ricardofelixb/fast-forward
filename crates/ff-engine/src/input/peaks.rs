@@ -65,6 +65,9 @@ impl InputSamples {
     }
 
     fn publish<T: Copy>(&mut self, samples: &[T], amplitude: impl Fn(T) -> f32) {
+        if samples.len() < self.scratch.len() {
+            return;
+        }
         self.scratch.fill(0.0);
         for frame in samples.chunks_exact(self.scratch.len()) {
             for (&value, peak) in frame.iter().zip(&mut self.scratch) {
@@ -88,8 +91,12 @@ impl InputSamples {
 }
 
 impl Reader {
+    pub(super) fn has_block(&self) -> bool {
+        self.shared.middle.load(Ordering::Acquire) & NEW_BLOCK != 0
+    }
+
     pub(super) fn dbfs(&self) -> Vec<Option<f32>> {
-        if self.shared.middle.load(Ordering::Acquire) & NEW_BLOCK != 0 {
+        if self.has_block() {
             // Only this reader can clear NEW_BLOCK. The previous front slot cannot
             // be written by the producer until ownership is released by this swap.
             let next = self.shared.middle.swap(self.front.get(), Ordering::AcqRel);

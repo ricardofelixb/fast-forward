@@ -340,7 +340,7 @@ fn play_without_a_complete_frame_times_out_and_drops_the_stream() {
     assert_eq!(input.state, InputState::Error);
     assert_eq!(input.selected.as_deref(), Some(SECOND));
     assert!(input.config.is_none());
-    assert!(input.peaks_dbfs.is_empty());
+    assert_eq!(input.peaks_dbfs, Vec::<Option<f32>>::new());
     assert_eq!(
         backend.script().calls,
         ["open fake:b (default 0)", "play fake:b", "drop fake:b"]

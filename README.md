@@ -281,8 +281,9 @@ ff input off
 
 All four commands support text and `--json`. `ff status` also includes the input summary. In JSON,
 `peaks_dbfs[0]` is channel 1, and `null` means no level. Check `state`: an `active` input can be silent,
-while `lost` or `error` means capture is unavailable. If the device disconnects, plug it in and select
-it again; Fast Forward never switches to another input or reconnects on its own.
+while `lost` or `error` means capture is unavailable. Selection fails if more than one input reports
+the same ID or if the stream doesn't deliver samples within 500 ms. If the device disconnects, plug
+it in and select it again; Fast Forward never switches to another input or reconnects on its own.
 
 Input peaks work while playback is stopped. These commands don't record audio, change the OS default,
 or edit the project. The choice lasts for the session and isn't saved or undoable. They don't accept

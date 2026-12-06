@@ -1,6 +1,9 @@
 //! Session-owned audio input, separate from playback and project edits.
 
-use std::fmt;
+use std::{
+    fmt, thread,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +96,9 @@ pub enum InputFailure {
     /// No concrete input matches the requested ID.
     #[error("Pinned input device not found.")]
     NotFound,
+    /// More than one input reports the requested ID.
+    #[error("More than one input has this device ID.")]
+    Ambiguous,
     /// The OS denied access to the input.
     #[error("Permission to use the input was denied.")]
     PermissionDenied,
@@ -108,6 +114,9 @@ pub enum InputFailure {
     /// Starting the input stream failed.
     #[error("Could not start the input stream.")]
     Play,
+    /// Starting the stream did not deliver a complete frame before the deadline.
+    #[error("The input stream did not deliver samples within 500 ms.")]
+    StartTimeout,
     /// The original route cannot be guaranteed.
     #[error("The input route changed.")]
     DeviceChanged,
@@ -131,11 +140,13 @@ impl InputFailure {
             Self::Disabled => "input_disabled",
             Self::Inventory => "input_inventory",
             Self::NotFound => "input_not_found",
+            Self::Ambiguous => "input_ambiguous",
             Self::PermissionDenied => "input_permission_denied",
             Self::Config => "input_config",
             Self::UnsupportedFormat => "input_unsupported_format",
             Self::Build => "input_build",
             Self::Play => "input_play",
+            Self::StartTimeout => "input_start_timeout",
             Self::DeviceChanged => "input_device_changed",
             Self::Disconnected => "input_disconnected",
             Self::Invalidated => "input_invalidated",
@@ -176,13 +187,13 @@ pub struct InputStatus {
 
 /// Device I/O used by the owner thread. Construction must not probe or open a device.
 pub trait InputBackend: Send {
-    /// Enumerates concrete inputs without opening streams.
+    /// Enumerates concrete inputs without opening streams. The session hides duplicate IDs.
     ///
     /// # Errors
     /// Returns an inventory failure if inputs could not be enumerated.
     fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure>;
 
-    /// Resolves and starts exactly the supplied device, without fallback.
+    /// Resolves and starts exactly the supplied device, without fallback. Reject ambiguous IDs.
     ///
     /// # Errors
     /// Returns the failure to resolve, configure, build, or start the stream.
@@ -229,6 +240,25 @@ impl OpenedInput {
             errors,
         })
     }
+
+    fn await_first_block(self) -> Result<Self, InputFailure> {
+        // Some backends enqueue activation: a successful play() is not proof of capture.
+        // Only the owner waits. Neither the input callback nor the output engine waits here.
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            if let Some(failure) = self.errors.failure() {
+                return Err(failure);
+            }
+            if self.peaks.has_block() {
+                return Ok(self);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(InputFailure::StartTimeout);
+            }
+            thread::sleep(remaining.min(Duration::from_millis(2)));
+        }
+    }
 }
 
 pub(crate) struct Capture {
@@ -265,20 +295,27 @@ impl Capture {
             .ok_or_else(|| InputFailure::Disabled.request_error())?;
         let mut devices = backend.list().map_err(InputFailure::request_error)?;
         devices.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(devices)
+        Ok(devices
+            .chunk_by(|a, b| a.id == b.id)
+            .filter_map(|group| match group {
+                [device] => Some(device.clone()),
+                _ => None,
+            })
+            .collect())
     }
 
     pub(crate) fn select(&mut self, id: String) -> Result<(), RequestError> {
-        let backend = self
-            .backend
-            .as_mut()
-            .ok_or_else(|| InputFailure::Disabled.request_error())?;
         if self.stream.is_some() && self.status.selected.as_ref() == Some(&id) {
             return Ok(());
         }
         // Discard the old stream and its private callback state before any new open.
         self.stream = None;
-        let opened = backend.open(&id);
+        let opened = self
+            .backend
+            .as_mut()
+            .ok_or(InputFailure::Disabled)
+            .and_then(|backend| backend.open(&id))
+            .and_then(OpenedInput::await_first_block);
         self.status = InputStatus {
             selected: Some(id),
             ..InputStatus::default()
@@ -291,7 +328,7 @@ impl Capture {
                 Ok(())
             }
             Err(failure) => {
-                self.status.state = InputState::Error;
+                self.status.state = failure.state();
                 self.status.reason = Some(failure);
                 Err(failure.request_error())
             }

@@ -36,12 +36,11 @@ impl InputBackend for CpalInput {
         }
         let host = cpal::host_from_id(requested.host())
             .map_err(|e| failure(e.kind(), InputFailure::NotFound))?;
-        let device = host
-            .device_by_id(&requested)
-            .ok_or(InputFailure::NotFound)?;
-        if device.id().ok().as_ref() != Some(&requested) {
-            return Err(InputFailure::NotFound);
-        }
+        let device = unique(
+            host.input_devices()
+                .map_err(|e| failure(e.kind(), InputFailure::Inventory))?
+                .filter(|device| device.id().ok().as_ref() == Some(&requested)),
+        )?;
         let supported = device
             .default_input_config()
             .map_err(|e| failure(e.kind(), InputFailure::Config))?;
@@ -91,6 +90,16 @@ impl InputBackend for CpalInput {
             Ok(stream)
         })
     }
+}
+
+// `device_by_id` would accept the first match. Open the unique handle from the
+// fresh inventory instead, so a second lookup cannot resolve to another device.
+fn unique<T>(mut matches: impl Iterator<Item = T>) -> Result<T, InputFailure> {
+    let device = matches.next().ok_or(InputFailure::NotFound)?;
+    if matches.next().is_some() {
+        return Err(InputFailure::Ambiguous);
+    }
+    Ok(device)
 }
 
 fn failure(kind: ErrorKind, otherwise: InputFailure) -> InputFailure {
