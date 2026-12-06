@@ -11,6 +11,7 @@ use ff_engine::live::{LiveEngine, TransportCommand};
 
 const SAMPLE_RATE: u32 = 48_000;
 const FADE: u16 = 480; // 10 ms at 48 kHz.
+const LOOKAHEAD: u16 = 48; // 1 ms of live master lookahead.
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -37,7 +38,7 @@ fn check_fade(audio: &[f32], reference: &[f32], start: [f32; 2], target: [f32; 2
     // Comparing each sample against the unchanged voice and the expected ramp
     // also catches a gain step at the edit boundary or a voice restart.
     for (i, (actual, source)) in (1_u16..).zip(audio.as_chunks::<2>().0.iter().zip(reference)) {
-        let step = i.saturating_sub(48); // 1 ms of live master lookahead.
+        let step = i.saturating_sub(LOOKAHEAD);
         let fraction = f32::from(step.min(FADE)) / f32::from(FADE);
         for channel in 0..2 {
             let gain = start[channel] + (target[channel] - start[channel]) * fraction;
@@ -88,13 +89,28 @@ fn muting_while_raising_the_fader_only_fades_down() {
     ])
     .unwrap();
     input.update(doc.project());
-    let frames = usize::from(FADE) * 2;
+    let half = usize::from(FADE / 2);
     check_fade(
-        &run(&mut engine, frames),
-        &run(&mut control, frames),
+        &run(&mut engine, half),
+        &run(&mut control, half),
         [0.001; 2],
         [0.0; 2],
     );
+
+    edit(&mut doc, "automation set", &["t1", "volume", "0", "-60"]);
+    input.update(doc.project());
+    let frames = usize::from(FADE) * 2;
+    let actual = run(&mut engine, frames);
+    let reference = run(&mut control, frames);
+    let edited = usize::from(LOOKAHEAD) * 2;
+    for (sample, dry) in actual[edited..].iter().zip(&reference[edited..]) {
+        assert!(
+            sample.abs() <= dry.abs() * 0.0005 + 1e-8,
+            "gain rose above the midpoint of the mute fade: {sample} from {dry}"
+        );
+    }
+    let silent = (half + usize::from(LOOKAHEAD)) * 2;
+    assert!(actual[silent..].iter().all(|sample| sample.abs() < 1e-8));
 }
 
 #[test]
