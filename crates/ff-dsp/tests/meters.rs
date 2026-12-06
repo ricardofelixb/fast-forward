@@ -2,7 +2,24 @@
 #![forbid(unsafe_code)]
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{AudioPool, MeterBank, Mixer, Render, SAMPLE_RATE, live_changes, render};
+use ff_dsp::{AudioPool, MeterBank, MeterFrame, Mixer, Render, SAMPLE_RATE, live_changes, render};
+
+fn compare_paths(bank: &MeterBank, frame: &mut MeterFrame) {
+    bank.read_into(frame);
+    let reading = bank.read();
+    assert_eq!(frame.strips().count(), reading.strips.len());
+    for strip in reading.strips.iter().chain([&reading.master]) {
+        assert_eq!(
+            frame.level(&strip.id).map(f32::to_bits),
+            [strip.left.to_bits(), strip.right.to_bits()]
+        );
+    }
+    assert_eq!(
+        frame.visible_reduction().map(f32::to_bits),
+        reading.visible_reduction().map(f32::to_bits)
+    );
+    assert_eq!(frame.active(), reading.active());
+}
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid meter command"))
@@ -20,6 +37,7 @@ fn song() -> Document {
 #[test]
 fn live_peaks_follow_the_fader_pan_and_post_limiter_output() {
     let mut doc = song();
+    let mut frame = MeterFrame::default();
     edit(&mut doc, "master volume", &["-3"]);
     for pan in ["0", "-1"] {
         edit(&mut doc, "track pan", &["t1", pan]);
@@ -29,6 +47,7 @@ fn live_peaks_follow_the_fader_pan_and_post_limiter_output() {
         mixer.process(&mut audio);
         let bank = MeterBank::default();
         mixer.publish_meters(&bank, audio.len() / 2);
+        compare_paths(&bank, &mut frame);
         let reading = bank.read();
         let strip = &reading.strips[0];
         let peak = |channel| {
@@ -97,13 +116,21 @@ fn moving_strips_keep_their_own_levels_and_vacated_slots_disappear() {
     for _ in 1..=3 {
         edit(&mut doc, "return add", &["room"]);
     }
+    edit(&mut doc, "send set", &["t1", "r1", "-6"]);
     let bank = MeterBank::default();
+    let mut frame = MeterFrame::default();
     let mut mixer = Mixer::live(doc.project(), SAMPLE_RATE);
     mixer.keyboard("t1", 60, 100);
     mixer.keyboard("t12", 60, 60);
     mixer.process(&mut [0.0; 2048]);
     mixer.publish_meters(&bank, 1024);
+    compare_paths(&bank, &mut frame);
     let reading = bank.read();
+    assert!(frame.level("r1")[0] > 0.0);
+    assert_ne!(
+        frame.level("t1").map(f32::to_bits),
+        frame.level("r1").map(f32::to_bits)
+    );
     assert_eq!(reading.strips[0].id, "t1");
     assert_eq!(reading.strips[11].id, "t12");
     assert_eq!(reading.strips[14].id, "r3");
@@ -116,6 +143,8 @@ fn moving_strips_keep_their_own_levels_and_vacated_slots_disappear() {
         let _retired = mixer.change(change, |_| 0.0);
     }
     mixer.publish_meters(&bank, 0);
+    compare_paths(&bank, &mut frame);
+    assert_eq!(frame.level("t1").map(f32::to_bits), [0; 2]);
     let reading = bank.read();
     assert_eq!(reading.strips.len(), 14);
     assert_eq!(reading.strips[0].id, "t2");

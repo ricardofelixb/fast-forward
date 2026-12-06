@@ -1,0 +1,8 @@
+# Three silent stereo wells, with the mixer drawer closed.
+ff track add Lead
+ff track add Bass
+ff track add Drums --audio
+expect has selection 300
+expect has blue 75
+expect has green 75
+expect has yellow 75

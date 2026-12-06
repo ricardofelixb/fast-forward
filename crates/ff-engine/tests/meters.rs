@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ff_core::{Command, Document, Project};
-use ff_dsp::{MeterBank, SAMPLE_RATE};
+use ff_dsp::{MeterBank, MeterFrame, SAMPLE_RATE};
 use ff_engine::{
     Request, Session,
     audio::AudioOptions,
@@ -65,7 +65,14 @@ fn explicitly_silent_sessions_list_current_strips_without_levels() {
             .result
             .unwrap();
     }
+    let mut frame = MeterFrame::default();
+    frame.set_levels([("t1", [1.0; 2]), ("r99", [1.0; 2])], [1.0; 2], -2.4);
+    session.meters_into(&mut frame);
     let reading = session.meters();
+    assert!(!frame.active());
+    assert_eq!(frame.strips().count(), reading.strips.len());
+    assert_eq!(frame.level("r99").map(f32::to_bits), [0; 2]);
+    assert_eq!(frame.visible_reduction(), None);
     assert_eq!(
         reading
             .strips
@@ -77,6 +84,7 @@ fn explicitly_silent_sessions_list_current_strips_without_levels() {
     assert_eq!(reading.master.id, "master");
     assert_eq!(reading.reduction_db.to_bits(), 0);
     for strip in reading.strips.iter().chain([&reading.master]) {
+        assert_eq!(frame.level(&strip.id).map(f32::to_bits), [0; 2]);
         assert_eq!(strip.left.to_bits(), 0);
         assert_eq!(strip.right.to_bits(), 0);
     }

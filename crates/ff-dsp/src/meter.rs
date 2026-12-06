@@ -54,6 +54,99 @@ impl MeterReading {
     }
 }
 
+/// A compact track or return ID from the meter bank.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeterKey(u32);
+
+impl MeterKey {
+    /// Encodes an existing track or return ID for meter lookup.
+    pub fn from_id(id: &str) -> Option<Self> {
+        let kind = match id.as_bytes().first()? {
+            b't' => 't',
+            b'r' => 'r',
+            _ => return None,
+        };
+        Self::with_kind(id, kind)
+    }
+
+    fn with_kind(id: &str, kind: char) -> Option<Self> {
+        let n = id.strip_prefix(kind)?.parse::<u32>().ok()?;
+        (1..RETURN_BIT)
+            .contains(&n)
+            .then_some(Self(if kind == 'r' { n | RETURN_BIT } else { n }))
+    }
+
+    fn id(self) -> String {
+        let kind = if self.0 & RETURN_BIT == 0 { 't' } else { 'r' };
+        format!("{kind}{}", self.0 & !RETURN_BIT)
+    }
+}
+
+/// Reusable, allocation-free snapshot of the live meter bank.
+#[derive(Debug)]
+pub struct MeterFrame {
+    strips: [(MeterKey, Stereo); METER_SLOTS],
+    master: Stereo,
+    reduction_db: f32,
+}
+
+impl Default for MeterFrame {
+    fn default() -> Self {
+        Self {
+            strips: [(MeterKey::default(), [0.0; 2]); METER_SLOTS],
+            master: [0.0; 2],
+            reduction_db: 0.0,
+        }
+    }
+}
+
+impl MeterFrame {
+    /// Replaces the frame with caller-supplied linear peaks, in strip order up to the bank limit.
+    pub fn set_levels<'a>(
+        &mut self,
+        strips: impl IntoIterator<Item = (&'a str, Stereo)>,
+        master: Stereo,
+        reduction_db: f32,
+    ) {
+        let mut strips = strips.into_iter();
+        for slot in &mut self.strips {
+            *slot = strips
+                .next()
+                .and_then(|(id, peaks)| Some((MeterKey::from_id(id)?, peaks)))
+                .unwrap_or_default();
+        }
+        self.master = master;
+        self.reduction_db = reduction_db;
+    }
+
+    /// Track and return peaks in bank order, skipping empty slots.
+    pub fn strips(&self) -> impl Iterator<Item = (MeterKey, Stereo)> + '_ {
+        self.strips.iter().copied().filter(|(key, _)| key.0 != 0)
+    }
+
+    /// Linear stereo peaks for a track, return, or `master`. Missing IDs read as silence.
+    pub fn level(&self, id: &str) -> Stereo {
+        if id == "master" {
+            return self.master;
+        }
+        MeterKey::from_id(id)
+            .and_then(|key| self.strips().find(|(candidate, _)| *candidate == key))
+            .map_or([0.0; 2], |(_, peaks)| peaks)
+    }
+
+    /// Gain reduction large enough to show on the limiter meter.
+    pub fn visible_reduction(&self) -> Option<f32> {
+        limiter_reducing(self.reduction_db).then_some(self.reduction_db)
+    }
+
+    /// Whether any meter is above its display floor.
+    pub fn active(&self) -> bool {
+        self.visible_reduction().is_some()
+            || above_floor(self.master)
+            || self.strips().any(|(_, levels)| above_floor(levels))
+    }
+}
+
 // Below a tenth of a dB the reduction is not displayed. The limiter's
 // asymptotic release can stay infinitesimally below unity on silent input.
 fn limiter_reducing(db: f32) -> bool {
@@ -100,35 +193,36 @@ impl MeterBank {
 
     /// Reads the latest peaks. Only the reader allocates.
     pub fn read(&self) -> MeterReading {
-        let (strips, master, reduction_db) = loop {
+        let mut frame = MeterFrame::default();
+        self.read_into(&mut frame);
+        MeterReading {
+            strips: frame
+                .strips()
+                .map(|(key, levels)| level(key.id(), levels))
+                .collect(),
+            master: level("master".into(), frame.master),
+            reduction_db: frame.reduction_db,
+        }
+    }
+
+    /// Copies the latest peaks into the caller's frame without allocating.
+    pub fn read_into(&self, frame: &mut MeterFrame) {
+        loop {
             let sequence = self.sequence.load(Acquire);
             if sequence.is_multiple_of(2) {
-                let mut strips = [(0, [0.0; 2]); METER_SLOTS];
-                for (raw, slot) in strips.iter_mut().zip(&self.strips) {
-                    *raw = (slot.key.load(Relaxed), load(&slot.levels));
+                for (raw, slot) in frame.strips.iter_mut().zip(&self.strips) {
+                    *raw = (MeterKey(slot.key.load(Relaxed)), load(&slot.levels));
                 }
-                let master = load(&self.master);
-                let reduction_db = f32::from_bits(self.reduction.load(Relaxed));
+                frame.master = load(&self.master);
+                frame.reduction_db = f32::from_bits(self.reduction.load(Relaxed));
                 // If any read saw the next write, its opening fence makes the odd
                 // sequence visible here. Retry rather than pair a key with stale levels.
                 fence(Acquire);
                 if self.sequence.load(Relaxed) == sequence {
-                    break (strips, master, reduction_db);
+                    return;
                 }
             }
             spin_loop();
-        };
-        MeterReading {
-            strips: strips
-                .into_iter()
-                .filter(|(key, _)| *key != 0)
-                .map(|(key, levels)| {
-                    let kind = if key & RETURN_BIT == 0 { 't' } else { 'r' };
-                    level(format!("{kind}{}", key & !RETURN_BIT), levels)
-                })
-                .collect(),
-            master: level("master".into(), master),
-            reduction_db,
         }
     }
 
@@ -187,11 +281,7 @@ pub(crate) struct Peak {
 
 impl Peak {
     pub(crate) fn new(id: &str, kind: char) -> Self {
-        let key = id
-            .strip_prefix(kind)
-            .and_then(|n| n.parse::<u32>().ok())
-            .filter(|&n| (1..RETURN_BIT).contains(&n))
-            .map_or(0, |n| if kind == 'r' { n | RETURN_BIT } else { n });
+        let key = MeterKey::with_kind(id, kind).unwrap_or_default().0;
         Self {
             key,
             ..Self::default()
