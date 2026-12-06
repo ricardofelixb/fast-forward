@@ -84,6 +84,8 @@ fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
     assert!((handle.snapshot().tracks()[1].sends()[0].level_db() + 13.0).abs() < f64::EPSILON);
     press(&mut ui, Key::Num0);
     assert_eq!(handle.snapshot().tracks()[1].sends(), []);
+    press(&mut ui, Key::Num0);
+    ui.get_by_label_contains("no send from t2 to r1.");
 }
 
 #[test]
