@@ -3,6 +3,8 @@
 
 #[path = "support/engine.rs"]
 mod engine;
+#[path = "hum/kit.rs"]
+mod kit;
 #[path = "support/hum.rs"]
 mod signal;
 #[path = "hum/take.rs"]
