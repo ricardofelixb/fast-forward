@@ -14,4 +14,4 @@ tasks:
   description: Update help and inspect the four search/empty state captures.
   verify: cargo nextest run -p ff-ui --locked -E 'binary(patch_search) | binary(patch_picker) | binary(patch_library)' && bash tools/shot.sh library-search library-empty && test -s target/shots/library-search-dark.png && test -s target/shots/library-empty-light.png
   risk: P1
-  status: failing
+  status: passing

@@ -1,0 +1,6 @@
+# Keep the basic category visible even when the query matches nothing.
+ff track add Lead
+key b
+key Right
+key ctrl+f
+type no such sound

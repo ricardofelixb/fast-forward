@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use egui::{
     Button, Context, Frame, Id, Key, Label, Modal, Modifiers, PointerButton, ScrollArea, Stroke,
-    TextEdit, TextStyle, TextWrapMode, Ui, WidgetText,
+    StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, WidgetText,
     scroll_area::{ScrollBarVisibility, ScrollSource},
     style::ScrollAnimation,
     vec2,
@@ -283,7 +283,14 @@ impl PatchPicker {
         }
         // Losing OS window focus must not hand search keystrokes to the results.
         self.search_focused = ui.memory(|memory| memory.has_focus(id)) && !escape && !results;
-        if escape || results {
+        if self.search_focused {
+            ui.painter().rect_stroke(
+                edit.rect,
+                0.0,
+                ui.visuals().selection.stroke,
+                StrokeKind::Inside,
+            );
+        } else if escape || results {
             edit.surrender_focus();
         }
         if escape {
