@@ -80,28 +80,37 @@ The focused panel has an accent outline. In the timeline:
 | Input | Action |
 | --- | --- |
 | Left / Right | Move the bar cursor back or forward and scroll it into view |
-| Up / Down or K / J | Arm the previous or next track without changing the bar |
+| Up / Down or K / J | Select the previous or next track without changing the bar; arm it if it's a note track |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
-| Enter | Open the piano roll drawer, adding a one-bar clip if the bar is empty |
+| Shift+A | Add an audio track |
+| O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
+| G | Edit the selected audio clip's gain in dB |
+| Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |
 | Shift+Left / Right | Move the clip by one bar |
-| Shift+Up / Down | Move the clip to the adjacent track and arm that track |
+| Shift+Up / Down | Move the clip to the adjacent track of the same kind and select it |
 | D | Duplicate the clip after its last repeat |
 | Alt+Left / Right | Shorten or lengthen the clip by one bar |
+| Alt+Shift+Left / Right | Move an audio clip's left edge by one bar, changing its source offset |
 | `,` / `.` | Decrease or increase the clip's repeat count |
 | Delete / Backspace | Remove the clip, not the track |
 | Shift+L | Set the song loop range to the clip's full span |
-| Click a lane | Focus the timeline, arm the track, and point at the clicked bar |
-| Double-click an empty bar | Add a one-bar clip and arm its track |
-| Double-click a clip | Open the piano roll drawer on that clip |
+| Click a lane | Focus the timeline, select the track, and point at the clicked bar |
+| Drop audio files on a lane | Import them end to end at the pointed bar, on that audio track or on one new track per file |
+| Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
+| Double-click a note clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
 | Drag a clip's right edge | Resize it in bars; hold Alt to snap to beats |
+| Drag an audio clip's left edge | Trim its start in bars; hold Alt to snap to beats |
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
 | Click the ruler | Seek to the start of the clicked bar |
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
-| Ctrl+wheel | Zoom time around the pointer |
+| Ctrl+wheel | Change gain by 1 dB per notch over an audio clip; otherwise zoom time around the pointer |
+
+Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
+Save a new project before importing audio.
 
 The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
 changes only when you release the mouse button.
