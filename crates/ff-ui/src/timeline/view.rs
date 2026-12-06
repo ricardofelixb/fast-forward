@@ -149,22 +149,32 @@ impl View {
 
     /// Yield the visible part of each pass in the given lane and mark the first pass.
     pub fn clip_rects(self, clip: &Clip, lane: Rect) -> impl Iterator<Item = (Rect, bool)> {
+        self.clip_passes(clip, lane)
+            .map(|(rect, _, first)| (rect, first))
+    }
+
+    pub(super) fn clip_passes(
+        self,
+        clip: &Clip,
+        lane: Rect,
+    ) -> impl Iterator<Item = (Rect, f64, bool)> {
         let start = clip.start().beats();
         let length = clip.length().beats();
-        let x = move |pass| lane.left() + self.x_of(length.mul_add(f64::from(pass), start));
+        let beat = move |pass| length.mul_add(f64::from(pass), start);
         (0..clip.loops())
             .map_while(move |pass| {
-                let left = x(pass);
+                let start = beat(pass);
+                let left = lane.left() + self.x_of(start);
                 (left < lane.right()).then(|| {
-                    let right = x(pass + 1);
+                    let right = lane.left() + self.x_of(beat(pass + 1));
                     let rect = Rect::from_min_max(
                         pos2(left.max(lane.left()), lane.top()),
                         pos2(right.min(lane.right()), lane.bottom()),
                     );
-                    (rect, pass == 0)
+                    (rect, start, pass == 0)
                 })
             })
-            .filter(|(rect, _)| rect.is_positive())
+            .filter(|(rect, _, _)| rect.is_positive())
     }
 }
 

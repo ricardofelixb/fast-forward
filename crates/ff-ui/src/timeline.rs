@@ -5,6 +5,7 @@ mod paint;
 pub mod view;
 
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
+pub(crate) use paint::PaintState;
 
 use egui::{Rect, pos2, vec2};
 use ff_core::{Clip, Ticks, Track};

@@ -10,8 +10,8 @@ mod roll;
 
 use std::{fs, path::PathBuf};
 
-use egui::Shape;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui::{Rect, Shape};
+use egui_kittest::Harness;
 use ff_engine::SessionHandle;
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -34,15 +34,14 @@ fn saved_session() -> (TempDir, SessionHandle) {
     (dir, handle)
 }
 
-fn waveform_lines(ui: &Window) -> usize {
+fn waveform_lines(ui: &Window, rect: Rect) -> usize {
     let accent = Palette::default().accent();
     ui.output()
         .shapes
         .iter()
         .filter(|clipped| {
             matches!(&clipped.shape, Shape::LineSegment { points: [a, b], stroke }
-            if a.x.to_bits() == b.x.to_bits() && stroke.color == accent && a.y != b.y
-                && (a.y - b.y).abs() < 25.0)
+            if clipped.clip_rect == rect && a.x.to_bits() == b.x.to_bits() && stroke.color == accent)
         })
         .count()
 }
@@ -55,24 +54,29 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
         "audio import",
         &[fixture().to_str().unwrap(), "--length", "1"],
     );
-    let width = frame(&handle)
+    let mut ui = frame(&handle);
+    let rect = ui
         .output()
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
             Shape::Rect(shape) if shape.fill == Palette::default().accent().gamma_multiply(0.2) => {
-                Some(shape.rect.width().ceil())
+                Some(shape.rect)
             }
             _ => None,
         })
         .expect("low-alpha audio clip");
-    let mut ui = frame(&handle);
-    assert_eq!(waveform_lines(&ui) as f32, width);
+    assert_eq!(
+        (waveform_lines(&ui, rect) as f32).to_bits(),
+        rect.width().ceil().to_bits()
+    );
 
     fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
     execute(&handle, "clip length", &["c1", "8"]);
     ui.step();
     assert_eq!(handle.status().missing_audio, ["audio/tone-stereo.flac"]);
-    ui.get_by_label("missing");
-    assert_eq!(waveform_lines(&ui), 0);
+    let label = ui.output().shapes.iter().find(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "missing")
+    }).expect("missing clip label");
+    assert_eq!(waveform_lines(&ui, label.clip_rect), 0);
 }

@@ -468,8 +468,12 @@ impl App {
                     lanes,
                     tracks,
                     selection,
-                    &status.transport,
-                    &self.palette,
+                    timeline::PaintState {
+                        handle: &self.handle,
+                        status,
+                        tempo: project.tempo(),
+                        palette: &self.palette,
+                    },
                 );
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),

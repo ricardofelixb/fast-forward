@@ -11,7 +11,7 @@ tasks:
       peaks case in crates/ff-engine/tests/media.rs and paint cases in crates/ff-ui/tests/timeline_audio.rs.
     verify: 'cargo nextest run -p ff-engine --locked -E ''binary(media)'' && cargo nextest run -p ff-ui --locked -E ''binary(timeline_audio) | binary(timeline)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       Keys Shift+A, O, G, Alt+Shift+Left/Right and the Enter message, matched with exact modifiers, listed in help

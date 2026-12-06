@@ -1,11 +1,18 @@
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
-use ff_core::{Ticks, Track};
-use ff_engine::live::TransportStatus;
+use ff_core::{AudioClip, Ticks, Track};
+use ff_engine::{SessionHandle, Status, live::TransportStatus, media::Peaks};
 
 use super::{Selection, Timeline, clip_label, row, view::View};
 use crate::Palette;
+
+pub(crate) struct PaintState<'a> {
+    pub(crate) handle: &'a SessionHandle,
+    pub(crate) status: &'a Status,
+    pub(crate) tempo: f64,
+    pub(crate) palette: &'a Palette,
+}
 
 impl Timeline {
     pub(crate) fn draw(
@@ -14,9 +21,15 @@ impl Timeline {
         pane: Rect,
         tracks: &[Arc<Track>],
         selection: Option<Selection<'_>>,
-        transport: &TransportStatus,
-        palette: &Palette,
+        state: PaintState<'_>,
     ) {
+        let PaintState {
+            handle,
+            status,
+            tempo,
+            palette,
+        } = state;
+        let transport = &status.transport;
         if !pane.is_positive() {
             return;
         }
@@ -46,6 +59,55 @@ impl Timeline {
             for clip in &clips[first..] {
                 if clip.start().beats() >= last_beat {
                     break;
+                }
+                if let Some(audio) = clip.audio() {
+                    let missing = status
+                        .missing_audio
+                        .binary_search_by(|file| file.as_str().cmp(audio.file()))
+                        .is_ok();
+                    let peaks = if missing {
+                        None
+                    } else {
+                        handle.peaks(audio.file())
+                    };
+                    let sound = Waveform {
+                        audio,
+                        peaks: peaks.as_deref(),
+                        seconds_per_beat: 60.0 / tempo,
+                    };
+                    for (index, (rect, start, first)) in view.clip_passes(clip, block).enumerate() {
+                        let painter = painter.with_clip_rect(rect);
+                        if missing {
+                            hatch(&painter, rect, palette.red);
+                        } else {
+                            painter.rect_filled(rect, 0, palette.accent.gamma_multiply(0.2));
+                            sound.draw(&painter, rect, view, block.left(), start, palette.accent);
+                        }
+                        if index == 0 {
+                            let label = if missing {
+                                "missing"
+                            } else {
+                                Path::new(audio.file())
+                                    .file_stem()
+                                    .and_then(|stem| stem.to_str())
+                                    .unwrap_or(audio.file())
+                            };
+                            text_if_fits(
+                                &painter,
+                                rect,
+                                label.to_owned(),
+                                &font,
+                                if missing {
+                                    palette.red
+                                } else {
+                                    palette.foreground
+                                },
+                            );
+                        } else if !first && rect.left() > lane.left() {
+                            painter.vline(rect.left(), rect.y_range(), (1.0, palette.background));
+                        }
+                    }
+                    continue;
                 }
                 for (rect, first_pass) in view.clip_rects(clip, block) {
                     painter.rect_filled(
@@ -96,6 +158,68 @@ impl Timeline {
         if pane.x_range().contains(head) {
             painter.vline(head, pane.y_range(), (1.0, palette.accent));
         }
+    }
+}
+
+struct Waveform<'a> {
+    audio: &'a AudioClip,
+    peaks: Option<&'a Peaks>,
+    seconds_per_beat: f64,
+}
+
+impl Waveform<'_> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "display scale fits f32 and bucket indices are clamped to the waveform"
+    )]
+    fn draw(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        view: View,
+        origin: f32,
+        start: f64,
+        color: Color32,
+    ) {
+        let Some(peaks) = self.peaks else { return };
+        let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
+        let bucket = |x| {
+            ((view.beat_at(x - origin) - start) * self.seconds_per_beat + self.audio.offset())
+                * buckets_per_second
+        };
+        let scale = 10.0_f64.powf(self.audio.gain_db() / 20.0) as f32 / 127.0;
+        let y = |sample| {
+            rect.center().y - (f32::from(sample) * scale).clamp(-1.0, 1.0) * rect.height() / 2.0
+        };
+        let mut x = rect.left();
+        while x < rect.right() {
+            let next = (x + 1.0).min(rect.right());
+            let from = bucket(x).floor() as usize;
+            let to = (bucket(next).ceil() as usize).min(peaks.min_max.len());
+            if from >= to {
+                break;
+            }
+            let [min, max] = peaks.min_max[from..to]
+                .iter()
+                .fold([127, -127], |[lo, hi], &[min, max]| {
+                    [lo.min(min), hi.max(max)]
+                });
+            painter.vline(f32::midpoint(x, next), y(max)..=y(min), (1.0, color));
+            x = next;
+        }
+    }
+}
+
+fn hatch(painter: &Painter, rect: Rect, color: Color32) {
+    painter.rect_filled(rect, 0, color.gamma_multiply(0.12));
+    let mut x = rect.left() - rect.height();
+    while x < rect.right() {
+        painter.line_segment(
+            [pos2(x, rect.bottom()), pos2(x + rect.height(), rect.top())],
+            (1.0, color.gamma_multiply(0.4)),
+        );
+        x += 6.0;
     }
 }
 

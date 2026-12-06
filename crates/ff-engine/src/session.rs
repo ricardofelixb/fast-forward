@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, RwLock, mpsc},
     thread,
@@ -74,6 +75,7 @@ pub struct Session {
 pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
     pub(crate) status: Status,
+    waveforms: Arc<BTreeMap<String, Arc<media::Peaks>>>,
     quitting: bool,
 }
 
@@ -263,6 +265,7 @@ impl Session {
         Snapshot {
             project: Arc::new(self.document.project().clone()),
             status: self.status(),
+            waveforms: Arc::new(self.engine.waveforms()),
             quitting: self.quit,
         }
     }
@@ -631,6 +634,16 @@ impl SessionHandle {
     /// Returns a stable view of the current project.
     pub fn snapshot(&self) -> Arc<Project> {
         self.view().project
+    }
+
+    /// Reads the published waveform for a project-relative file without asking the owner thread.
+    pub fn peaks(&self, file: &str) -> Option<Arc<media::Peaks>> {
+        self.snapshot
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .waveforms
+            .get(file)
+            .cloned()
     }
 
     /// Reads the most recent buffer peaks, or silent levels in a `--no-audio` session.
