@@ -274,6 +274,10 @@ impl PatchPanel {
             selected = graph_selected;
             if let Some((block, values)) = change {
                 edit = self.set_values(project, track, frame.generation, block, values);
+                if self.pending.is_some() {
+                    // A pointer edit queues confirmation after the status line was drawn.
+                    ui.ctx().request_repaint();
+                }
             }
         });
         if !ui.input(|input| input.pointer.button_down(PointerButton::Primary)) {

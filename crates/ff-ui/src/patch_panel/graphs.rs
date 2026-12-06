@@ -209,27 +209,34 @@ fn envelope(
     let params = ["attack", "decay", "sustain", "release"].map(|name| Float::read(block, name));
     let response = canvas(ui, 78.0, Sense::hover(), "ADSR envelope", palette);
     let plot = response.rect.shrink(8.0);
-    let lane_width = 0.20;
-    // Separate logarithmic timing lanes leave even millisecond stages grabbable.
+    let time_span = 0.15;
+    let min_time_width = 0.09;
+    // Give each log-scaled duration a minimum width for grabbing its handle.
+    // Sustain time is set by the note, so the held segment has a fixed width.
     let points = |edit: &Interaction| {
-        let x = |i: usize, lane| {
-            lane + lane_width * fraction(params[i].position(edit.number(&params[i]), true))
+        let width = |i: usize| {
+            min_time_width + time_span * fraction(params[i].position(edit.number(&params[i]), true))
         };
+        let attack = width(0);
+        let decay = attack + width(1);
+        let sustain = decay + 0.22;
+        let release = sustain + width(3);
         let level = 1.0 - fraction(edit.number(&params[2]));
         [
-            plot.lerp_inside(vec2(x(0, 0.03), 0.0)),
-            plot.lerp_inside(vec2(x(1, 0.29), level)),
-            plot.lerp_inside(vec2(0.63, level)),
-            plot.lerp_inside(vec2(x(3, 0.76), 1.0)),
+            plot.lerp_inside(vec2(attack, 0.0)),
+            plot.lerp_inside(vec2(decay, level)),
+            plot.lerp_inside(vec2(sustain, level)),
+            plot.lerp_inside(vec2(release, 1.0)),
         ]
     };
+    let hit_size = vec2(18.0_f32.min(plot.width() * min_time_width), 18.0);
     let mut edit = Interaction::default();
     let mut hot = [false; 4];
     for (i, point) in points(&edit).into_iter().enumerate() {
         let param = params[i];
         let vertical = i == 2;
         let response = ui.interact(
-            Rect::from_center_size(point, Vec2::splat(18.0)).intersect(response.rect),
+            Rect::from_center_size(point, hit_size).intersect(response.rect),
             response.id.with(param.name),
             Sense::drag(),
         );
@@ -253,7 +260,7 @@ fn envelope(
                 if vertical {
                     -delta.y
                 } else {
-                    delta.x / lane_width
+                    delta.x / time_span
                 },
                 !vertical,
             )]
