@@ -48,6 +48,7 @@ pub fn prepare(
         file,
         length,
         seconds,
+        source_stem,
         ..
     } = command
     else {
@@ -93,6 +94,10 @@ pub fn prepare(
     } else {
         copy_into_project(&input, path, &dir, &source)?
     };
+    *source_stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::to_owned);
     *file = reference;
     *length = Some(duration);
     *seconds = Some(info.seconds);

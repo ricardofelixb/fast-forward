@@ -142,7 +142,7 @@ pub enum ParamType {
 
 macro_rules! commands {
     ($($variant:ident $({$($(#[$attr:meta])* $field:ident: $ty:ty => $param:expr),+ $(,)?
-        $(; $prepared:ident: $prepared_ty:ty)?})?
+        $(; $($prepared:ident: $prepared_ty:ty),+)?})?
         => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
         /// An operation described by the registry.
         #[derive(Debug, PartialEq, Serialize)]
@@ -150,8 +150,8 @@ macro_rules! commands {
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
                 $($(#[$attr])* #[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty,)+
-                $(#[doc = "Filled in by media preparation, never accepted from the wire."]
-                  #[serde(skip)] $prepared: Option<$prepared_ty>,)?
+                $($(#[doc = concat!("The `", stringify!($prepared), "` value, set by media preparation.")]
+                  #[serde(skip)] $prepared: Option<$prepared_ty>,)+)?
             })?),*
         }
         enum Slot { $($variant),* }
@@ -169,7 +169,7 @@ macro_rules! commands {
 
         fn build(spec: &CommandSpec, mut args: Map<String, Value>) -> Result<Command, CommandError> {
             let cmd = match spec.name {
-                $($name => Command::$variant $({$($field: field(&mut args, $param.name)?,)+ $($prepared: None,)?})?,)*
+                $($name => Command::$variant $({$($field: field(&mut args, $param.name)?,)+ $($($prepared: None,)+)?})?,)*
                 _ => return Err(unknown_command(spec.name)),
             };
             Ok(cmd)
@@ -371,7 +371,7 @@ commands! {
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Audio track; defaults to a new track"),
         start: Option<Ticks> => param("start", Beats, false, Some("0"), Flag("B"), "Start in beats"),
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; defaults to the file duration");
-        seconds: f64
+        seconds: f64, source_stem: String
     } => "audio import", Edit, "Import an audio file as a clip", "ff audio import ~/samples/loop.wav --track t2 --start 8";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }

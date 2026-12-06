@@ -77,6 +77,7 @@ fn every_edit_round_trips_through_history() {
                 start: None,
                 length: Some(Ticks::BAR),
                 seconds: Some(2.0),
+                source_stem: Some("loop".into()),
             }
         } else {
             let example = spec.example.strip_prefix("ff ").unwrap();

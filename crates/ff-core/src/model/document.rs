@@ -290,6 +290,7 @@ impl Project {
                 start,
                 length,
                 seconds,
+                source_stem,
             } => {
                 let (Some(seconds), Some(length)) = (seconds, length) else {
                     return Err(CommandError::new(
@@ -299,7 +300,13 @@ impl Project {
                     ));
                 };
                 let audio = AudioClip::imported(file, seconds)?;
-                self.import_audio(track, start.unwrap_or(Ticks::ZERO), length, audio)?
+                self.import_audio(
+                    track,
+                    source_stem,
+                    start.unwrap_or(Ticks::ZERO),
+                    length,
+                    audio,
+                )?
             }
             Command::ClipRemove { clip } => {
                 self.remove_clips(&clip)?;
@@ -539,6 +546,7 @@ impl Project {
     fn import_audio(
         &mut self,
         track: Option<String>,
+        source_stem: Option<String>,
         start: Ticks,
         length: Ticks,
         audio: AudioClip,
@@ -553,11 +561,12 @@ impl Project {
             let mut ids = self.next_id.clone();
             let track = next_id(&mut ids.track, 't')?;
             let clip = next_id(&mut ids.clip, 'c')?;
-            let name = Path::new(&file)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .map(str::to_owned);
-            let mut added = empty_track(track.clone(), name, TrackKind::Audio, default_patch());
+            let mut added = empty_track(
+                track.clone(),
+                source_stem,
+                TrackKind::Audio,
+                default_patch(),
+            );
             added
                 .clips
                 .push(Clip::empty(clip.clone(), start, length, Some(audio)));

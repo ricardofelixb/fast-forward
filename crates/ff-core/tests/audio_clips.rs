@@ -46,6 +46,7 @@ fn prepared_import(track: Option<&str>) -> Command {
     Command::AudioImport {
         file: "audio/kick.wav".into(),
         seconds: Some(0.5),
+        source_stem: Some("kick".into()),
         track: track.map(str::to_owned),
         start: None,
         length: Some(Ticks::BAR),

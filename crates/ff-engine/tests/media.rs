@@ -30,6 +30,7 @@ fn import(path: &Path, length: Option<Ticks>) -> Command {
         start: None,
         length,
         seconds: None,
+        source_stem: None,
     }
 }
 
@@ -96,6 +97,7 @@ fn import_references_local_files_and_rounds_default_length_up() {
                 start: None,
                 length: Some(Ticks::try_from(expected).unwrap()),
                 seconds: Some(0.5),
+                source_stem: Some("a".into()),
             }
         );
     }
