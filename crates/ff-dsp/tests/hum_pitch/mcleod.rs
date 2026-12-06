@@ -1,4 +1,4 @@
-//! Comparison-only McLeod calculation. It never ships with the detector.
+//! Comparison-only `McLeod` calculation. It never ships with the detector.
 
 use super::{MIN_CLARITY, MIN_RMS, hz};
 
