@@ -1,0 +1,13 @@
+{
+  "name": "veiled-sine",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.83}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "triangle", "octave": 1, "level": 0.25}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.074, "decay": 0.22, "sustain": 0.91, "release": 0.32}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.02}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "osc2.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

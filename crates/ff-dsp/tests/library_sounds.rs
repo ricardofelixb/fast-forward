@@ -21,7 +21,7 @@ fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
         },
     ] {
         doc.execute(command)
-            .unwrap_or_else(|error| panic!("{reference}: {error}"));
+            .expect("the factory voice can be assigned for rendering");
     }
     for pitch in pitches {
         doc.execute(Command::NoteAdd {
@@ -98,8 +98,7 @@ fn original_keys_articulate_a_c_major_chord() {
             peak < 1.0 - f32::EPSILON,
             "{name} chord hits the hard ceiling at {peak:.3}"
         );
-        let onset = &audio[..SAMPLE_RATE as usize / 5]; // First 100 ms, stereo.
-        let onset_rms = rms(onset.iter().copied().map(f64::from), onset.len());
+        let onset_rms = rms_window_ms(&audio, 0, 100);
         assert!(
             onset_rms > 0.03,
             "{name} chord starts at {onset_rms:.3} RMS"
@@ -107,7 +106,7 @@ fn original_keys_articulate_a_c_major_chord() {
     }
 }
 
-fn rms_during_hold(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
+fn rms_window_ms(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
     let samples_per_ms = SAMPLE_RATE as usize * 2 / 1000;
     let window = &audio[from_ms * samples_per_ms..to_ms * samples_per_ms];
     rms(window.iter().copied().map(f64::from), window.len())
@@ -120,8 +119,8 @@ fn original_plucks_decay_while_the_note_is_held() {
         .filter(|(_, category, family)| *category == "pluck" && family.is_some())
     {
         let audio = play(&format!("factory:{name}"), &[60]);
-        let early = rms_during_hold(&audio, 0, 300);
-        let late = rms_during_hold(&audio, 700, 1000);
+        let early = rms_window_ms(&audio, 0, 300);
+        let late = rms_window_ms(&audio, 700, 1000);
         assert!(early > 0.02, "{name} has no clear attack: {early:.3} RMS");
         assert!(late < early * 0.18, "{name} lingers at {:.3}", late / early);
     }
@@ -134,8 +133,8 @@ fn original_pads_are_still_audible_late_in_the_hold() {
         .filter(|(_, category, family)| *category == "pad" && family.is_some())
     {
         let audio = play(&format!("factory:{name}"), &[60]);
-        let early = rms_during_hold(&audio, 0, 300);
-        let late = rms_during_hold(&audio, 700, 1000);
+        let early = rms_window_ms(&audio, 0, 300);
+        let late = rms_window_ms(&audio, 700, 1000);
         assert!(late > 0.03, "{name} fades to {late:.3} RMS");
         assert!(late > early * 0.55, "{name} decays like a pluck");
     }

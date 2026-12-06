@@ -370,6 +370,15 @@ const FACTORY: &[FactoryPatch] = &[
     embedded_patch!("skipping-thread", "pluck", &["echo", "delay"]),
     embedded_patch!("drifting-pick", "pluck", &["pitch fall", "motion"]),
     embedded_patch!("fading-spark", "pluck", &["reverb", "highpass"]),
+    embedded_patch!("veiled-sine", "pad", &["sine", "dry"]),
+    embedded_patch!("muted-bank", "pad", &["filtered", "saw"]),
+    embedded_patch!("quiet-reed", "pad", &["reed", "bandpass"]),
+    embedded_patch!("split-horizon", "pad", &["layered", "swell", "reverb"]),
+    embedded_patch!("velvet-stack", "pad", &["detuned", "saw"]),
+    embedded_patch!("hollow-cloud", "pad", &["bandpass", "hollow", "reverb"]),
+    embedded_patch!("slow-orbit", "pad", &["tremolo", "lfo", "reverb"]),
+    embedded_patch!("shifting-mist", "pad", &["filter motion", "noise"]),
+    embedded_patch!("trailing-glow", "pad", &["delay", "reverb", "swell"]),
 ];
 
 /// The embedded read-only patch graphs in catalog order.
