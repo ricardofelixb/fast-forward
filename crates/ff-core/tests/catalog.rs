@@ -48,7 +48,11 @@ fn check_expected_subset(view: &[CatalogEntry<'_>]) {
         let actual = entry.category.expect("factory voices have categories");
         assert_eq!(actual, category, "{name}");
         if category == "drum" {
-            assert_eq!(entry.preview.default_note().pitch.midi(), pitch, "{name}");
+            let preview = entry
+                .preview
+                .default_note()
+                .expect("factory drum patches have a default preview note");
+            assert_eq!(preview.pitch.midi(), pitch, "{name}");
         }
         *categories.entry(actual).or_insert(0) += 1;
         let patch = entry.patch().expect("the listed voice is a patch");
