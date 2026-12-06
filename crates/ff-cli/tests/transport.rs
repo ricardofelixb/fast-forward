@@ -49,13 +49,13 @@ fn cli_controls_the_silent_playhead() {
             "missing {name}"
         );
     }
-    let invalid = ff(root, &["serve", "--buffer", "63"]).output().unwrap();
+    let invalid = ff(root, &["serve", "--buffer", "31"]).output().unwrap();
     assert!(!invalid.status.success());
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("64"));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("32"));
     let mut server = Server(
         ff(
             root,
-            &["serve", "--no-audio", "--no-midi", "--buffer", "64"],
+            &["serve", "--no-audio", "--no-midi", "--buffer", "32"],
         )
         .stdout(Stdio::null())
         .spawn()
