@@ -9,7 +9,7 @@ tasks:
     description: Write crates/ff-ui/tests/piano_roll_timing.rs, then add the Ctrl+U key action that sends note quantize for the selection at the roll grid, with the empty-selection message and the status line.
     verify: cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Add the per-editor swing amount and the G and Shift+G actions that step it by 10 and send note swing. Test stepping up and down, limits, undo steps and no action during a drag.
     verify: cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys --test piano_roll_mouse

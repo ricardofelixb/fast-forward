@@ -93,7 +93,11 @@ fn quantize_without_a_selection_leaves_the_clip_alone() {
 #[test]
 fn quantize_does_nothing_during_a_drag() {
     let handle = roll::session();
-    execute(&handle, "note add", &["t1", "C4", "1.13", "0.5"]);
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1.13", "0.5", "--vel", "127"],
+    );
     let mut ui = frame(&handle);
     focus_roll(&mut ui);
     press(&mut ui, Modifiers::CTRL, Key::A);
