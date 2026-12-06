@@ -92,7 +92,6 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         (query::audio_info(Path::new(&file))?, None)
     } else {
         bail!(NOT_RUNNING);
-
     };
     if let Some(confirmation) = confirmation {
         return match confirmation {

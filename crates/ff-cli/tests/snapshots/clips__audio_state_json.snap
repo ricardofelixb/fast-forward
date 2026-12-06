@@ -21,6 +21,10 @@ exit_code: 0
     "start": 0.0,
     "end": 16.0
   },
+  "master": {
+    "volume_db": 0.0,
+    "limiter": true
+  },
   "tracks": [
     {
       "id": "t1",
