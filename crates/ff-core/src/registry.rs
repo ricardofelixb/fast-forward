@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use crate::{CommandError, Pitch, Ticks};
+use crate::{CatalogKind, CatalogOrigin, CommandError, Pitch, Ticks};
 
 /// Whether a command changes project data, acts on a session, or reads data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -343,8 +343,10 @@ commands! {
         patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch or kit reference; defaults to init"),
         audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
     } => "track add", Edit, "Add a track", "ff track add drums --audio";
-    TrackPatch { track: String => TRACK, patch: String => text("patch", "Patch or kit reference") }
-        => "track patch", Edit, "Assign a patch or kit to a note track", "ff track patch t1 init";
+    TrackPatch {
+        track: String => TRACK,
+        patch: String => text("patch", "Patch ID from ff patch list, kit reference, or bare name"),
+    } => "track patch", Edit, "Assign a patch or kit to a note track", "ff track patch t1 factory:init";
     KitNew {
         name: String => text("name", "New kit name"),
         from: Option<String> => param("from", Text, false, None, Flag("KIT"), "Existing kit to copy without copying its patches"),
@@ -378,12 +380,12 @@ commands! {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
     } => "patch export", Session, "Export one patch to a JSON file", "ff patch export init init.json";
     PatchAudition {
-        patch: String => PATCH,
-        pitch: Pitch => param("pitch", ParamType::Pitch, false, Some("C4"), Flag("P"), "Note name or MIDI pitch"),
-        vel: u8 => param("vel", VELOCITY_TYPE, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
-        length: Ticks => param("length", Beats, false, Some("1"), Flag("B"), "Length in beats"),
+        patch: String => text("patch", "Patch ID from ff patch list, or a bare name"),
+        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Note name or MIDI pitch; melodic default: C4"),
+        vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "MIDI velocity from 1 to 127; melodic default: 100"),
+        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; melodic default: 1"),
         track: Option<String> => param("track", Text, false, None, Flag("T"), "Use this track's volume, even if muted"),
-    } => "patch audition", Session, "Play one note on a patch without changing the project", "ff patch audition warm-pad --pitch C3";
+    } => "patch audition", Session, "Play one note on a patch without changing the project", "ff patch audition factory:warm-pad --pitch C3";
     PatchRemove { name: String => PATCH_NAME }
         => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
@@ -431,7 +433,12 @@ commands! {
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "ff audio gain c4 -4.5";
     AudioList => "audio list", Query, "List audio files used by the project", "ff audio list --json";
-    PatchList => "patch list", Query, "List available patches and the tracks and kit pads that use them", "ff patch list";
+    PatchList {
+        category: Option<String> => param("category", Text, false, None, Flag("CATEGORY"), "Match a catalog category"),
+        kind: Option<CatalogKind> => param("kind", ParamType::OneOf { values: &["patch", "kit"] }, false, None, Flag("KIND"), "Match a sound kind"),
+        origin: Option<CatalogOrigin> => param("origin", ParamType::OneOf { values: &["factory", "project"] }, false, None, Flag("ORIGIN"), "Match a sound origin"),
+        search: Option<String> => param("search", Text, false, None, Flag("TEXT"), "Match all words across name, category and tags, ignoring case"),
+    } => "patch list", Query, "List and filter patches with their tracks and kit pads", "ff patch list --category pad --search reverb";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
     ClipAdd {
@@ -805,7 +812,7 @@ impl Command {
             Self::NoteAdd {
                 start, length, vel, ..
             } => check_note(Some(*start), Some(*length), Some(*vel)),
-            Self::PatchAudition { length, vel, .. } => check_note(None, Some(*length), Some(*vel)),
+            Self::PatchAudition { length, vel, .. } => check_note(None, *length, *vel),
             Self::NoteSet {
                 pitch,
                 start,
@@ -899,7 +906,7 @@ impl Command {
             | Self::AudioInfo { .. }
             | Self::AudioOffset { .. }
             | Self::AudioList
-            | Self::PatchList
+            | Self::PatchList { .. }
             | Self::PatchShow { .. }
             | Self::KitNew { .. }
             | Self::KitList

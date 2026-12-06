@@ -1,5 +1,7 @@
 use std::{borrow::Cow, sync::LazyLock};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     CommandError, Kit, Patch, Pitch, Project, Ticks,
     model::factory_kits,
@@ -9,7 +11,8 @@ use crate::{
 pub(crate) const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogOrigin {
     /// An embedded, read-only sound.
     Factory,
@@ -36,8 +39,19 @@ pub struct CatalogId<'a> {
     pub name: &'a str,
 }
 
+impl<'a> CatalogId<'a> {
+    /// A CLI reference that selects this row, even if a project sound shadows a factory name.
+    pub fn reference(self) -> Cow<'a, str> {
+        match self.origin {
+            CatalogOrigin::Factory => format!("{FACTORY_PREFIX}{}", self.name).into(),
+            CatalogOrigin::Project => self.name.into(),
+        }
+    }
+}
+
 /// The type of sound an entry plays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogKind {
     /// A pitched or percussive patch graph.
     Patch,
@@ -45,8 +59,22 @@ pub enum CatalogKind {
     Kit,
 }
 
+/// Optional facets and search text shared by sound browsers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CatalogFilter<'a> {
+    /// Exact catalog category.
+    pub category: Option<&'a str>,
+    /// Playable sound kind.
+    pub kind: Option<CatalogKind>,
+    /// Sound namespace.
+    pub origin: Option<CatalogOrigin>,
+    /// Whitespace-separated terms to match in any of name, category or tags.
+    pub search: Option<&'a str>,
+}
+
 /// How an entry should be previewed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PreviewPolicy {
     /// Use a melodic pitch from context, or fall back to the default note.
@@ -73,6 +101,21 @@ impl PreviewPolicy {
                 velocity: 100,
                 length: Ticks::BEAT,
             },
+        }
+    }
+
+    /// Fills omitted audition parameters without changing explicit values.
+    pub fn note(
+        self,
+        pitch: Option<Pitch>,
+        velocity: Option<u8>,
+        length: Option<Ticks>,
+    ) -> PreviewNote {
+        let fallback = self.default_note();
+        PreviewNote {
+            pitch: pitch.unwrap_or(fallback.pitch),
+            velocity: velocity.unwrap_or(fallback.velocity),
+            length: length.unwrap_or(fallback.length),
         }
     }
 }
@@ -276,6 +319,31 @@ fn parse_reference(reference: &str) -> Option<(bool, &str)> {
     Some((qualified.is_some(), name))
 }
 
+// Catalog names, categories, and tags are lowercase ASCII. Only Unicode case
+// folds with entirely ASCII output can match them; keep other characters so a
+// term containing one still fails to match.
+fn fold_search_for_ascii_metadata(search: &str) -> String {
+    let mut folded = String::with_capacity(search.len());
+    for ch in search.chars() {
+        folded.push_str(match ch {
+            'ß' | 'ẞ' => "ss",
+            'ſ' => "s",
+            'K' => "k",
+            'ﬀ' => "ff",
+            'ﬁ' => "fi",
+            'ﬂ' => "fl",
+            'ﬃ' => "ffi",
+            'ﬄ' => "ffl",
+            'ﬅ' | 'ﬆ' => "st",
+            _ => {
+                folded.push(ch.to_ascii_lowercase());
+                continue;
+            }
+        });
+    }
+    folded
+}
+
 impl Project {
     fn project_entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         self.patches()
@@ -300,6 +368,28 @@ impl Project {
     /// Browses factory sounds first, then project patches and kits in creation order per kind.
     pub fn catalog(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         factory_entries(factory_kits()).chain(self.project_entries())
+    }
+
+    /// Matches all selected facets and all search terms, preserving catalog order.
+    pub fn filter_catalog<'a>(
+        &'a self,
+        filter: CatalogFilter<'a>,
+    ) -> impl Iterator<Item = CatalogEntry<'a>> {
+        let search = fold_search_for_ascii_metadata(filter.search.unwrap_or_default());
+        self.catalog().filter(move |entry| {
+            filter
+                .category
+                .is_none_or(|category| entry.category == Some(category))
+                && filter.kind.is_none_or(|kind| entry.kind() == kind)
+                && filter.origin.is_none_or(|origin| entry.id.origin == origin)
+                && search.split_whitespace().all(|term| {
+                    entry.id.name.contains(term)
+                        || entry
+                            .category
+                            .is_some_and(|category| category.contains(term))
+                        || entry.tags.iter().any(|tag| tag.contains(term))
+                })
+        })
     }
 
     /// Looks up a sound by its exact origin and name.
@@ -345,7 +435,7 @@ impl Project {
                 })
                 .is_some()
         {
-            format!("{FACTORY_PREFIX}{}", id.name).into()
+            id.reference()
         } else {
             id.name.into()
         }

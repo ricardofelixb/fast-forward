@@ -77,14 +77,20 @@ pub(crate) fn list(data: Value) -> Result<()> {
     }
     #[derive(Deserialize)]
     struct PatchRow {
-        reference: String,
-        factory: bool,
+        id: String,
+        origin: String,
+        kind: String,
         tracks: Vec<String>,
         kits: Vec<KitUse>,
     }
     let patches: Vec<PatchRow> = serde_json::from_value(data)?;
+    let mut out = io::stdout().lock();
+    if patches.is_empty() {
+        writeln!(out, "No matching sounds.")?;
+        return Ok(());
+    }
     rows(
-        io::stdout().lock(),
+        out,
         patches.into_iter().map(|patch| {
             let mut users = patch.tracks;
             users.extend(
@@ -94,8 +100,9 @@ pub(crate) fn list(data: Value) -> Result<()> {
                     .map(|pad| format!("{} pad {}", pad.kit, pad.note)),
             );
             [
-                patch.reference,
-                if patch.factory { "factory" } else { "project" }.into(),
+                patch.id,
+                patch.origin,
+                patch.kind,
                 if users.is_empty() {
                     "unused".into()
                 } else {

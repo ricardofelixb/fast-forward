@@ -93,8 +93,9 @@ fn patch_list_counts_qualified_note_tracks_and_pads_separately() {
         }
         edit(dir, &["kit", "pad", "set", kit, note, reference]);
     }
-    let list = data(&edit(dir, &["patch", "list", "--json"]));
+    let list = data(&edit(dir, &["patch", "list", "--search", "INIT", "--json"]));
     let rows = list["patches"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
     for (factory, tracks, reference, kits) in [
         (
             true,
@@ -116,6 +117,7 @@ fn patch_list_counts_qualified_note_tracks_and_pads_separately() {
             .find(|row| row["name"] == "init" && row["factory"] == factory)
             .unwrap();
         assert_eq!(row["tracks"], tracks);
+        assert_eq!(row["id"], reference);
         assert_eq!(row["reference"], reference);
         assert_eq!(row["kits"], kits);
     }

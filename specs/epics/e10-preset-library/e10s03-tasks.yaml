@@ -9,9 +9,9 @@ tasks:
   description: Implement and test typed catalog filters and omitted-vs-explicit preview options.
   verify: cargo nextest run -p ff-core --locked -E 'test(filter)'
   risk: P1
-  status: failing
+  status: passing
 - id: 2
   description: Wire registry, text/JSON, assignment and audition; verify help and examples.
   verify: cargo nextest run -p ff-core --locked -E 'test(filter)' && cargo nextest run -p ff-cli --locked -E 'binary(library) | binary(commands) | binary(audition) | binary(patches)'
   risk: P1
-  status: failing
+  status: passing
