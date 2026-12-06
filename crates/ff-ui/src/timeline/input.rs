@@ -7,7 +7,7 @@ use ff_engine::Request;
 use super::{
     ClipAnchor, Timeline,
     audio::Trim,
-    view::{ClipPart, Hit, View, clip_at},
+    view::{ClipPart, Hit, Rows, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
 
@@ -330,20 +330,7 @@ impl Timeline {
                     )
                 }));
             }
-            Shortcut::StepAudioGain(step) => {
-                let Some(audio) = clip.audio() else {
-                    return Ok(None);
-                };
-                let db =
-                    (audio.gain_db() + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
-                if (audio.gain_db() - db).abs() < f64::EPSILON {
-                    return Ok(None);
-                }
-                TimelineAction::run(Command::AudioGain {
-                    clip: clip.id().to_owned(),
-                    db,
-                })
-            }
+            Shortcut::StepAudioGain(step) => return Ok(step_audio_gain(clip, step)),
             Shortcut::TrimStart(step) if clip.audio().is_some() => {
                 let start = offset_by_bars(clip.start(), step)?;
                 return Ok(Trim::at(clip, start, Ticks::BAR, tempo)?
@@ -420,12 +407,12 @@ impl Timeline {
     pub(crate) fn pointer(
         &mut self,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if self.in_automation_mode() {
-            return self.automation_pointer(response, row_height, tracks, project);
+            return self.automation_pointer(response, rows, tracks, project);
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
@@ -433,9 +420,7 @@ impl Timeline {
                 index,
                 beat,
                 clip: Some((clip, part)),
-            }) = self
-                .view
-                .hit_test(response.rect, row_height, tracks, origin)
+            }) = self.view.hit_test(response.rect, rows, tracks, origin)
         {
             self.drag = Some(Drag {
                 clip: clip.id().to_owned(),
@@ -445,23 +430,23 @@ impl Timeline {
             });
         }
         if self.drag.is_some() {
-            return Ok(self.drag_pointer(response, row_height, tracks, project.tempo()));
+            return Ok(self.drag_pointer(response, rows, tracks, project.tempo()));
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
                 clip: Some((_, ClipPart::LeftEdge | ClipPart::RightEdge)),
                 ..
-            }) = self.view.hit_test(response.rect, row_height, tracks, point)
+            }) = self.view.hit_test(response.rect, rows, tracks, point)
         {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
-        self.click(response, row_height, tracks)
+        self.click(response, rows, tracks)
     }
 
     fn drag_pointer(
         &mut self,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         tempo: f64,
     ) -> Option<TimelineAction> {
@@ -473,7 +458,7 @@ impl Timeline {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         self.preview = response.interact_pointer_pos().and_then(|point| {
-            let target = match self.view.hit_test(response.rect, row_height, tracks, point) {
+            let target = match self.view.hit_test(response.rect, rows, tracks, point) {
                 Some(Hit::Lane { index, .. }) => Some(index),
                 _ => None,
             };
@@ -489,13 +474,17 @@ impl Timeline {
         None
     }
 
-    // Apply time gestures here and return any vertical scroll in track rows.
-    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, row_height: f32) -> f64 {
+    // Apply zoom and time pan here; return vertical pan in track rows.
+    pub(crate) fn wheel(&mut self, ui: &Ui, pane: Rect, geometry: Rows) -> f64 {
+        if geometry.track <= 0.0 {
+            return 0.0;
+        }
         ui.input(|input| {
             let Some(point) = input.pointer.hover_pos() else {
                 return 0.0;
             };
-            if self.drag.is_some() || input.pointer.primary_down() {
+            if self.drag.is_some() || self.breakpoint_drag.is_some() || input.pointer.primary_down()
+            {
                 return 0.0;
             }
             let x = (point.x - pane.left()).max(0.0);
@@ -510,17 +499,25 @@ impl Timeline {
                 else {
                     continue;
                 };
-                let row_height = f64::from(row_height);
                 let vertical = delta.y.abs() >= delta.x.abs();
-                if vertical && !modifiers.ctrl && !modifiers.shift {
-                    rows -= f64::from(delta.y)
+                if !modifiers.ctrl && !modifiers.shift {
+                    let vertical_rows = delta.y
                         * match unit {
-                            MouseWheelUnit::Point => 1.0 / row_height,
+                            MouseWheelUnit::Point => 1.0 / geometry.track,
                             MouseWheelUnit::Line => 1.0,
-                            MouseWheelUnit::Page => self.lane_count as f64,
+                            MouseWheelUnit::Page => geometry.count(pane.height()) as f32,
                         };
-                    continue;
+                    if modifiers.alt {
+                        self.row_scale =
+                            (self.row_scale * (vertical_rows / 4.0).exp2()).clamp(0.5, 2.0);
+                        continue;
+                    }
+                    if vertical {
+                        rows -= f64::from(vertical_rows);
+                        continue;
+                    }
                 }
+                let row_height = f64::from(geometry.ruler);
                 let amount = if modifiers.ctrl || vertical {
                     delta.y
                 } else {
@@ -545,12 +542,12 @@ impl Timeline {
     fn click(
         &mut self,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
     ) -> Result<Option<TimelineAction>, ValueError> {
         let hit = response
             .interact_pointer_pos()
-            .and_then(|point| self.view.hit_test(response.rect, row_height, tracks, point));
+            .and_then(|point| self.view.hit_test(response.rect, rows, tracks, point));
         let action = match hit {
             Some(Hit::Ruler { bar }) if response.clicked_by(PointerButton::Primary) => {
                 TimelineAction::run(seek(bar)?)
@@ -608,6 +605,17 @@ fn first_copy_bar(clip: &Clip) -> u64 {
     } else {
         bar
     }
+}
+
+fn step_audio_gain(clip: &Clip, step: i8) -> Option<TimelineAction> {
+    let current = clip.audio()?.gain_db();
+    let db = (current + f64::from(step)).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
+    ((current - db).abs() >= f64::EPSILON).then(|| {
+        TimelineAction::run(Command::AudioGain {
+            clip: clip.id().to_owned(),
+            db,
+        })
+    })
 }
 
 fn audio_roll_refused(clip: &Clip) -> TimelineAction {

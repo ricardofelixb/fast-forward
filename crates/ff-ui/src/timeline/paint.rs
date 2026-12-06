@@ -10,8 +10,7 @@ use super::{
     Selection, Timeline,
     automation::EnvelopePaint,
     clip_paint::ClipPainter,
-    row,
-    view::{Hit, View},
+    view::{Hit, Rows, View},
 };
 use crate::{Palette, motion::Motion};
 
@@ -30,6 +29,7 @@ impl Timeline {
         &self,
         ui: &Ui,
         pane: Rect,
+        rows: Rows,
         tracks: &[Arc<Track>],
         selection: Option<Selection<'_>>,
         state: PaintState<'_>,
@@ -39,19 +39,18 @@ impl Timeline {
         if !pane.is_positive() {
             return;
         }
-        let row_height = ui.spacing().interact_size.y;
         let view = self.view;
         let automation = self.in_automation_mode();
         let painter = ui.painter().with_clip_rect(pane);
         let font = TextStyle::Monospace.resolve(ui.style());
-        let ruler = row(pane, row_height, 0).intersect(pane);
+        let ruler = rows.ruler(pane).intersect(pane);
         let grid = BarGrid::new(&painter, ruler, view, &font);
         draw_ruler(&painter, ruler, grid, &font, transport, palette);
-        draw_grid(&painter, pane, row_height, tracks.len(), grid, palette);
+        draw_grid(&painter, pane, rows, tracks.len(), grid, palette);
         let last_beat = view.beat_at(pane.width());
-        let hover = self.hovered_clip(ui, pane, row_height, tracks);
+        let hover = self.hovered_clip(ui, pane, rows, tracks);
         for (index, track) in tracks.iter().enumerate() {
-            let full_row = row(pane, row_height, index + 1);
+            let full_row = rows.lane(pane, index);
             let lane = full_row.intersect(pane);
             if !lane.is_positive() {
                 break;
@@ -118,21 +117,21 @@ impl Timeline {
                 );
             }
         }
-        self.draw_foreground(&painter, pane, row_height, ruler, state);
+        self.draw_foreground(&painter, pane, rows, ruler, state);
     }
 
     fn hovered_clip<'a>(
         &self,
         ui: &Ui,
         pane: Rect,
-        row_height: f32,
+        rows: Rows,
         tracks: &'a [Arc<Track>],
     ) -> Option<(usize, &'a Clip, Pos2)> {
         if self.in_automation_mode() || self.drag.is_some() || !ui.rect_contains_pointer(pane) {
             return None;
         }
         let point = ui.input(|input| input.pointer.hover_pos())?;
-        match self.view.hit_test(pane, row_height, tracks, point)? {
+        match self.view.hit_test(pane, rows, tracks, point)? {
             Hit::Lane {
                 index,
                 clip: Some((clip, _)),
@@ -146,7 +145,7 @@ impl Timeline {
         &self,
         painter: &Painter,
         pane: Rect,
-        row_height: f32,
+        rows: Rows,
         ruler: Rect,
         state: PaintState<'_>,
     ) {
@@ -154,7 +153,8 @@ impl Timeline {
         let view = self.view;
         let transport = &state.status.transport;
         if let Some(preview) = self.preview {
-            let block = row(pane, row_height, preview.lane + 1)
+            let block = rows
+                .lane(pane, preview.lane)
                 .intersect(pane)
                 .shrink2(vec2(0.0, 1.0));
             let span = span_rect(view, block, preview.start.beats(), preview.end);
@@ -256,21 +256,24 @@ impl BarGrid {
 fn draw_grid(
     painter: &Painter,
     pane: Rect,
-    row_height: f32,
+    geometry: Rows,
     track_count: usize,
     grid: BarGrid,
     palette: &Palette,
 ) {
+    let Some(last) = track_count.checked_sub(1) else {
+        return;
+    };
     let rows = Rect::from_min_max(
-        row(pane, row_height, 0).left_bottom(),
-        row(pane, row_height, track_count).right_bottom(),
+        geometry.ruler(pane).left_bottom(),
+        geometry.lane(pane, last).right_bottom(),
     )
     .intersect(pane);
     if !rows.is_positive() {
         return;
     }
-    for index in (1..=track_count).step_by(2) {
-        let lane = row(pane, row_height, index).intersect(rows);
+    for index in (0..track_count).step_by(2) {
+        let lane = geometry.lane(pane, index).intersect(rows);
         if !lane.is_positive() {
             break;
         }

@@ -626,7 +626,7 @@ impl Editor {
         if let Some(hover) = response.hover_pos().or(lane_hover) {
             response
                 .ctx
-                .input(|input| self.scroll(&input.events, local(hover).x));
+                .input(|input| self.scroll(&input.events, local(hover)));
         }
         let Some(pos) = pos.filter(|pos| pos.x >= 0.0) else {
             return Ok(None);
@@ -759,7 +759,7 @@ impl Editor {
         clippy::cast_possible_truncation,
         reason = "whole rows are taken from accumulated scroll motion"
     )]
-    fn scroll(&mut self, events: &[Event], x: f32) {
+    fn scroll(&mut self, events: &[Event], pointer: Pos2) {
         for event in events {
             let Event::MouseWheel {
                 unit,
@@ -771,16 +771,31 @@ impl Editor {
                 continue;
             };
             let amount = if delta.y == 0.0 { delta.x } else { delta.y };
+            let base_height = self.view.row_height / self.row_scale;
+            let height = if modifiers.ctrl || modifiers.shift {
+                base_height
+            } else {
+                self.view.row_height
+            };
             let rows = amount
                 * match unit {
-                    MouseWheelUnit::Point => 1.0 / self.view.row_height,
+                    MouseWheelUnit::Point => 1.0 / height,
                     MouseWheelUnit::Line => 1.0,
-                    MouseWheelUnit::Page => self.size.y / self.view.row_height,
+                    MouseWheelUnit::Page => self.size.y / height,
                 };
             if modifiers.ctrl {
-                self.view.zoom(x.max(0.0), (-f64::from(rows) * 0.15).exp());
+                // The roll stores beats per pixel, so zooming in reduces the scale.
+                self.view
+                    .zoom(pointer.x.max(0.0), (-f64::from(rows) * 0.15).exp());
             } else if modifiers.shift {
                 self.view.scroll(-f64::from(rows) * self.view.step(), 0);
+            } else if modifiers.alt {
+                let y = pointer.y.clamp(0.0, self.size.y);
+                let pitch = self.view.pitch_at(y);
+                self.row_scale = (self.row_scale * (rows / 4.0).exp2()).clamp(0.5, 2.0);
+                self.view.row_height = base_height * self.row_scale;
+                self.view
+                    .scroll(0.0, i16::from(pitch) - i16::from(self.view.pitch_at(y)));
             } else {
                 self.wheel_rows += rows;
                 let whole = self.wheel_rows.trunc();

@@ -272,7 +272,7 @@ fn a_title_uses_an_ellipsis_or_disappears_if_fewer_than_three_characters_fit() {
 
     let mut ui = frame(&handle);
     ui.hover_at(pos2(first.left(), first.top() - 4.0));
-    wheel(&mut ui, MouseWheelUnit::Line, -2.0, Modifiers::CTRL);
+    wheel(&mut ui, MouseWheelUnit::Line, 2.0, Modifiers::CTRL);
     let strip = strip(&ui);
     let label = title(&ui, strip).expect("shortened title");
     assert_eq!(label.galley.rows[0].text(), "c10…");

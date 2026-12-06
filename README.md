@@ -137,6 +137,7 @@ then **Show all** for the full list. In the timeline:
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
 | Ctrl+wheel | Zoom time around the pointer; wheel up zooms in |
+| Alt+wheel | Resize all track rows; wheel up makes them taller |
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio.
@@ -217,8 +218,9 @@ Swing snaps selected notes to the grid before delaying every other grid line.
 
 Click a note to select it or Shift+click to add to the selection. Double-click an empty cell to add a note.
 Drag note bodies to move them, right edges to resize them, or empty space to select a box. Right-click a
-note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time, or
-Ctrl+scroll to zoom around the pointer. Click the ruler to seek or drag across it to set and enable a loop.
+note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time,
+Ctrl+scroll to zoom around the pointer, or Alt+scroll to change pitch row height. Click the ruler to
+seek or drag across it to set and enable a loop.
 A drag previews the edit and saves one undo step on release.
 
 The keyboard strip labels each C and outlines the pitch under the pointer. It doesn't audition or

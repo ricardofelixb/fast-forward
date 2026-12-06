@@ -12,7 +12,7 @@ use crate::{
     Palette,
     live_meters::LiveMeters,
     mixer_view::{flag_cell, pan_label},
-    timeline,
+    timeline::view::Rows,
 };
 
 pub(crate) enum Click<'a> {
@@ -22,6 +22,7 @@ pub(crate) enum Click<'a> {
 }
 
 pub(crate) struct Paint<'a> {
+    pub(crate) rows: Rows,
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
     pub(crate) recording: Option<&'a str>,
@@ -39,21 +40,17 @@ pub(crate) fn draw<'a>(
     header: &str,
     paint: &Paint<'_>,
 ) -> Option<Click<'a>> {
-    let row_height = ui.spacing().interact_size.y;
-    ui.put(
-        timeline::row(pane, row_height, 0),
-        Label::new(header).truncate(),
-    );
+    ui.put(paint.rows.ruler(pane), Label::new(header).truncate());
     if project.tracks().is_empty() {
         ui.put(
-            timeline::row(pane, row_height, 1),
+            paint.rows.lane(pane, 0),
             Label::new(RichText::new("A adds a track").color(paint.palette.dark_foreground))
                 .truncate(),
         );
     }
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
-        let row = timeline::row(pane, row_height, index + 1);
+        let row = paint.rows.lane(pane, index);
         if let Some(click) = paint.row(
             ui,
             row,
