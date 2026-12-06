@@ -41,7 +41,8 @@ after the last note instead of stopping when the envelope finishes.
 
 Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
 live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
-track list, with a bar ruler, the song loop, and the playhead. Clip repeats are dimmer than the first pass.
+track list, with a bar ruler, the song loop, and the playhead. Each track has a colour from the theme,
+shown on its clips, its header stripe, and its mixer strip. Clip repeats are dimmer than the first pass.
 The list and timeline show as many tracks as fit. Scroll them together to see more tracks without
 changing which one is armed. The arrangement brings the armed track into view when you arm a
 different track or resize the window.
