@@ -16,12 +16,12 @@ pub use ports::{MidiPortStatus, MidiStatus};
 #[derive(Debug)]
 pub(crate) struct Source {
     pub(crate) next: Option<Box<Self>>,
-    notes: Consumer<MidiNote>,
+    notes: Consumer<(u64, MidiNote)>,
     held: [bool; 128],
 }
 
 impl Source {
-    pub(crate) const fn new(notes: Consumer<MidiNote>) -> Self {
+    const fn new(notes: Consumer<(u64, MidiNote)>) -> Self {
         Self {
             next: None,
             notes,
@@ -37,6 +37,7 @@ impl Source {
     pub(crate) fn drain(
         &mut self,
         held: &mut [usize; 128],
+        epoch: u64,
         mut play: impl FnMut(MidiNote),
     ) -> bool {
         let mut apply = |note: MidiNote, keys: &mut [bool; 128]| {
@@ -60,7 +61,9 @@ impl Source {
             }
         } else {
             for _ in 0..self.notes.slots() {
-                if let Ok(note) = self.notes.pop() {
+                if let Ok((stamp, note)) = self.notes.pop()
+                    && stamp == epoch
+                {
                     apply(note, &mut self.held);
                 }
             }
@@ -94,29 +97,51 @@ pub fn parse(bytes: &[u8]) -> Option<MidiNote> {
 /// Owns one MIDI producer. Only its callback writes to the ring.
 #[derive(Debug)]
 pub struct MidiRouter {
-    notes: Producer<MidiNote>,
+    notes: Route,
     dropped: Arc<AtomicU64>,
+}
+
+#[derive(Debug)]
+enum Route {
+    Direct(Producer<MidiNote>),
+    Live(Producer<(u64, MidiNote)>, Arc<AtomicU64>),
 }
 
 impl MidiRouter {
     /// Preallocates the ring and its dropped-event counter.
     pub fn new(capacity: usize) -> (Self, Consumer<MidiNote>) {
-        Self::with_counter(capacity, Arc::default())
+        let (notes, input) = RingBuffer::new(capacity);
+        (
+            Self {
+                notes: Route::Direct(notes),
+                dropped: Arc::default(),
+            },
+            input,
+        )
     }
 
-    pub(crate) fn with_counter(
-        capacity: usize,
-        dropped: Arc<AtomicU64>,
-    ) -> (Self, Consumer<MidiNote>) {
-        let (notes, input) = RingBuffer::new(capacity);
-        (Self { notes, dropped }, input)
+    pub(crate) fn live(dropped: Arc<AtomicU64>, epoch: Arc<AtomicU64>) -> (Self, Source) {
+        let (notes, input) = RingBuffer::new(256);
+        (
+            Self {
+                notes: Route::Live(notes, epoch),
+                dropped,
+            },
+            Source::new(input),
+        )
     }
 
     /// Forwards only note messages. Never allocates, locks or does IO.
     pub fn handle(&mut self, bytes: &[u8]) {
-        if let Some(note) = parse(bytes)
-            && self.notes.push(note).is_err()
-        {
+        let Some(note) = parse(bytes) else { return };
+        let dropped = match &mut self.notes {
+            Route::Direct(notes) => notes.push(note).is_err(),
+            Route::Live(notes, epoch) => {
+                let epoch = epoch.load(Relaxed);
+                epoch.is_multiple_of(2) && notes.push((epoch, note)).is_err()
+            }
+        };
+        if dropped {
             self.dropped.fetch_add(1, Relaxed);
         }
     }

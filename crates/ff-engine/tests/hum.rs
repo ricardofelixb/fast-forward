@@ -1,3 +1,4 @@
+//! Synthetic capture and independently stepped live output.
 #![forbid(unsafe_code)]
 
 #[path = "support/engine.rs"]
