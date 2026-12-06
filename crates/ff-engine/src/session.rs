@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Command, CommandError, Document, Kind, Pitch, Project, Ticks};
+use ff_core::{CatalogKind, Command, CommandError, Document, Kind, Pitch, Project, Ticks};
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -589,6 +589,22 @@ impl Session {
         length: Option<Ticks>,
         track: Option<&str>,
     ) -> Result<Value, RequestError> {
+        if self
+            .document
+            .project()
+            .resolve_sound(patch)
+            .is_ok_and(|entry| entry.kind() == CatalogKind::Kit)
+        {
+            if velocity.is_some() || length.is_some() || track.is_some() {
+                return Err(RequestError::new(
+                    "invalid_command",
+                    "--vel, --length and --track are patch-only options.",
+                    "Omit them to hear the kit, or pass --pitch to hear one pad.",
+                ));
+            }
+            self.engine.audition_kit(patch, pitch)?;
+            return Ok(json!({"command":"patch audition", "patch":patch, "pad":pitch}));
+        }
         let note = self
             .engine
             .audition(patch, pitch, velocity, length, track)?;

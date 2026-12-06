@@ -2422,7 +2422,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Patch ID from ff patch list, or a bare name",
+          "help": "Sound ID from ff patch list, or a bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -2433,7 +2433,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Note name or MIDI pitch; melodic default: C4",
+          "help": "Patch note or kit receive pad; melodic default: C4",
           "max": null,
           "min": null,
           "name": "pitch",
@@ -2444,7 +2444,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "MIDI velocity from 1 to 127; melodic default: 100",
+          "help": "Patch only: MIDI velocity from 1 to 127; default: 100",
           "max": 127,
           "min": 1,
           "name": "vel",
@@ -2455,7 +2455,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Length in beats; melodic default: 1",
+          "help": "Patch only: length in beats; melodic default: 1",
           "max": null,
           "min": null,
           "name": "length",
@@ -2466,7 +2466,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Use this track's volume, even if muted",
+          "help": "Patch only: use this track's volume, even if muted",
           "max": null,
           "min": null,
           "name": "track",
@@ -2476,7 +2476,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Play one note on a patch without changing the project",
+      "summary": "Hear a patch note or a two-second kit beat without changing the project",
       "undoable": false
     },
     {
@@ -2592,7 +2592,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "List and filter patches with their tracks and kit pads",
+      "summary": "List and filter patches and kits with their tracks and pad usage",
       "undoable": false
     },
     {

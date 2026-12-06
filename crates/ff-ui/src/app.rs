@@ -1400,8 +1400,8 @@ impl App {
 
 fn audition_message(name: &str, value: &Value) -> Option<String> {
     match name {
-        "kit audition" => {
-            let kit = value["kit"].as_str()?;
+        "kit audition" | "patch audition" if value.get("pad").is_some() => {
+            let kit = value["kit"].as_str().or_else(|| value["patch"].as_str())?;
             Some(if let Some(note) = value["pad"].as_u64() {
                 format!("Playing {kit}, pad {note}.")
             } else {
