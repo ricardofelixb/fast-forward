@@ -10,7 +10,7 @@ tasks:
 - id: 1
   description: Deliver the contract and verify samples, clocks, overflow and restart with an in-process consumer.
   verify: cargo nextest run --locked -p ff-engine --test input_feed
-  status: failing
+  status: passing
   risk: P0
   allure:
     severity: critical

@@ -180,7 +180,10 @@ fn pins_exact_id_without_implicit_open_or_project_edit() {
         backend.0.lock().unwrap().calls.last().unwrap(),
         "drop fake:a"
     );
-    assert_eq!(other.status().input, before.input);
+    let mut off = other.status().input;
+    assert!(off.generation > before.input.generation);
+    off.generation = before.input.generation;
+    assert_eq!(off, before.input);
     assert!(
         session
             .execute(Request::Batch(vec![(1, Command::InputOff)]))

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
-    input::{Capture, InputBackend, InputStatus, cpal_input},
+    input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
     midi::{MidiStatus, Ports},
@@ -91,6 +91,7 @@ enum Message {
     Execute(Request, Option<u64>, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
+    AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
 }
 
 /// A cloneable connection to the document owner.
@@ -221,13 +222,17 @@ impl Session {
                     session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
                     let poll = if session.engine.recording() { 1 } else { 10 };
                     let message = receive.recv_timeout(Duration::from_millis(poll));
-                    if session.input.poll() {
+                    if session.input.poll(session.document.project()) {
                         session.publish(&published, &callbacks);
                     }
                     match message {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
+                        }
+                        Ok(Message::AttachInput(track, respond)) => {
+                            let reader = session.input.attach(track, session.document.project());
+                            let _sent = respond.send(reader);
                         }
                         Ok(Message::Execute(request, generation, respond)) => {
                             let revision = session.document.revision();
@@ -240,11 +245,13 @@ impl Session {
                             let reply = session.execute_reply(request, generation);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
-                            session.sync_engine(
-                                opening && reply.result.is_ok(),
-                                edited,
-                                path_changed,
-                            );
+                            let opened = opening && reply.result.is_ok();
+                            if opened || edited {
+                                session
+                                    .input
+                                    .project_changed(session.document.project(), opened);
+                            }
+                            session.sync_engine(opened, edited, path_changed);
                             if edited
                                 || saved != session.saved_revision
                                 || path_changed
@@ -386,11 +393,11 @@ impl Session {
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
             Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
-                self.input.select(device_id)?;
+                self.input.select(device_id, self.document.project())?;
                 return Ok(json!(self.input_status()));
             }
             Request::Command(Command::InputOff) => {
-                self.input.off();
+                self.input.off(self.document.project());
                 return Ok(json!(self.input_status()));
             }
             request => request,
@@ -807,6 +814,26 @@ impl SessionHandle {
                 0.0,
             );
         }
+    }
+
+    /// Subscribes to the explicitly assigned mono input of one project track.
+    /// This control call does not open an input device.
+    ///
+    /// # Errors
+    /// Fails if the track is missing, a reader is already attached, or the session stopped.
+    pub fn attach_input(&self, track: &str) -> Result<InputReader, RequestError> {
+        let stopped = || {
+            RequestError::new(
+                "session_closed",
+                "The session has stopped.",
+                "Start a new session.",
+            )
+        };
+        let (send, receive) = mpsc::sync_channel(1);
+        self.send
+            .send(Message::AttachInput(track.into(), send))
+            .map_err(|_| stopped())?;
+        receive.recv().map_err(|_| stopped())?
     }
 
     /// Returns the current project's status.

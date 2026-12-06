@@ -9,27 +9,43 @@ use ff_engine::{
     },
 };
 
-pub const ID: &str = "fake:stereo";
+pub(crate) const ID: &str = "fake:stereo";
 
 type Callbacks = Vec<(InputSamples, InputErrors)>;
 
-#[derive(Clone, Default)]
-pub struct FakeInput(Arc<Mutex<Callbacks>>);
+#[derive(Clone)]
+pub(crate) struct FakeInput {
+    callbacks: Arc<Mutex<Callbacks>>,
+    format: InputFormat,
+}
 
 impl FakeInput {
-    pub fn session() -> (Self, SessionHandle) {
-        let fake = Self::default();
+    pub(crate) fn session() -> (Self, SessionHandle) {
+        Self::session_with_format(InputFormat::I16)
+    }
+
+    pub(crate) fn session_with_format(format: InputFormat) -> (Self, SessionHandle) {
+        let fake = Self {
+            callbacks: Arc::default(),
+            format,
+        };
         let session =
             Session::start_with_input(None, false, fake.clone()).expect("start test session");
         (fake, session)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.lock().expect("fake input lock").is_empty()
+    pub(crate) fn is_empty(&self) -> bool {
+        self.callbacks.lock().expect("fake input lock").is_empty()
     }
 
-    pub fn samples(&self, stream: usize, callback: impl FnOnce(&mut InputSamples)) {
-        callback(&mut self.0.lock().expect("fake input lock")[stream].0);
+    pub(crate) fn samples(&self, stream: usize, callback: impl FnOnce(&mut InputSamples)) {
+        callback(&mut self.callbacks.lock().expect("fake input lock")[stream].0);
+    }
+
+    pub(crate) fn report(&self, stream: usize, failure: InputFailure) {
+        self.callbacks.lock().expect("fake input lock")[stream]
+            .1
+            .report(failure);
     }
 }
 
@@ -49,11 +65,15 @@ impl InputBackend for FakeInput {
             InputConfig {
                 channels: 2,
                 sample_rate_hz: 44_100,
-                format: InputFormat::I16,
+                format: self.format,
             },
             |mut samples, errors| {
-                samples.i16(&[0, 0]);
-                self.0
+                match self.format {
+                    InputFormat::F32 => samples.f32(&[0.0; 2]),
+                    InputFormat::I16 => samples.i16(&[0; 2]),
+                    InputFormat::U16 => samples.u16(&[32768; 2]),
+                }
+                self.callbacks
                     .lock()
                     .expect("fake input lock")
                     .push((samples, errors));
@@ -63,7 +83,7 @@ impl InputBackend for FakeInput {
     }
 }
 
-pub fn command(session: &SessionHandle, name: &str, args: &[&str]) -> serde_json::Value {
+pub(crate) fn command(session: &SessionHandle, name: &str, args: &[&str]) -> serde_json::Value {
     session
         .execute(
             Command::parse_text(name, args)
@@ -74,6 +94,6 @@ pub fn command(session: &SessionHandle, name: &str, args: &[&str]) -> serde_json
         .expect("test command succeeds")
 }
 
-pub fn select(session: &SessionHandle) {
+pub(crate) fn select(session: &SessionHandle) {
     command(session, "input select", &[ID]);
 }

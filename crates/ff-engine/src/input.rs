@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::RequestError;
 
 mod cpal;
+mod feed;
 mod peaks;
 
 pub(crate) use cpal::cpal_input;
-pub use peaks::{InputErrors, InputSamples};
+pub use feed::{InputErrors, InputReader, InputRoute, InputRouteState, InputSpan};
+pub use peaks::InputSamples;
 
 /// An input with a concrete, host-qualified identifier.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -243,6 +245,15 @@ pub struct InputStatus {
     /// Current track assignments in project order.
     #[serde(default)]
     pub tracks: Vec<TrackInputStatus>,
+    /// Session-local capture generation, advanced on each continuity reset.
+    #[serde(default)]
+    pub generation: u64,
+    /// Total known frames discarded because the mono queue was full.
+    #[serde(default)]
+    pub dropped_frames: u64,
+    /// Total backend xruns with an unknown number of missing frames.
+    #[serde(default)]
+    pub xruns: u64,
 }
 
 /// Device I/O used by the owner thread. Construction must not probe or open a device.
@@ -266,6 +277,7 @@ pub struct OpenedInput {
     config: InputConfig,
     peaks: peaks::Reader,
     errors: InputErrors,
+    receiver: Option<feed::Receiver>,
 }
 
 impl fmt::Debug for OpenedInput {
@@ -290,14 +302,15 @@ impl OpenedInput {
         if config.channels == 0 || config.sample_rate_hz == 0 {
             return Err(InputFailure::Config);
         }
-        let (samples, peaks) = peaks::channel(config.channels);
-        let errors = InputErrors::default();
+        let (writer, receiver, errors) = feed::stream();
+        let (samples, peaks) = peaks::channel(config.channels, writer);
         let stream = open(samples, errors.clone())?;
         Ok(Self {
             _stream: Box::new(stream),
             config,
             peaks,
             errors,
+            receiver: Some(receiver),
         })
     }
 
@@ -325,6 +338,14 @@ pub(crate) struct Capture {
     stream: Option<OpenedInput>,
     backend: Option<Box<dyn InputBackend>>,
     status: InputStatus,
+    feed: feed::Feed,
+    observed_xruns: u64,
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 impl fmt::Debug for Capture {
@@ -341,6 +362,8 @@ impl Capture {
         Self {
             backend,
             stream: None,
+            feed: feed::Feed::default(),
+            observed_xruns: 0,
             status: InputStatus {
                 reason,
                 ..InputStatus::default()
@@ -364,12 +387,11 @@ impl Capture {
             .collect())
     }
 
-    pub(crate) fn select(&mut self, id: String) -> Result<(), RequestError> {
+    pub(crate) fn select(&mut self, id: String, project: &Project) -> Result<(), RequestError> {
         if self.stream.is_some() && self.status.selected.as_ref() == Some(&id) {
             return Ok(());
         }
-        // Discard the old stream and its private callback state before any new open.
-        self.stream = None;
+        self.close();
         let opened = self
             .backend
             .as_mut()
@@ -381,44 +403,135 @@ impl Capture {
             ..InputStatus::default()
         };
         match opened {
-            Ok(stream) => {
+            Ok(mut stream) => {
                 self.status.state = InputState::Active;
                 self.status.config = Some(stream.config);
+                let receiver = stream
+                    .receiver
+                    .take()
+                    .expect("a newly opened stream has its reader");
                 self.stream = Some(stream);
+                let mut feed = self.feed.lock();
+                feed.install(receiver);
+                self.sync(&mut feed, project, true);
                 Ok(())
             }
             Err(failure) => {
                 self.status.state = failure.state();
                 self.status.reason = Some(failure);
+                self.sync(&mut self.feed.lock(), project, true);
                 Err(failure.request_error())
             }
         }
     }
 
-    pub(crate) fn off(&mut self) {
-        self.stream = None;
+    pub(crate) fn off(&mut self, project: &Project) {
+        self.close();
         self.status = InputStatus {
             reason: self.backend.is_none().then_some(InputFailure::Disabled),
             ..InputStatus::default()
         };
+        self.sync(&mut self.feed.lock(), project, false);
     }
 
-    pub(crate) fn poll(&mut self) -> bool {
-        let Some(failure) = self
+    fn close(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            let mut feed = self.feed.lock();
+            feed.set_channel(None);
+            if let Some(route) = &mut feed.route {
+                route.state = feed::device_state(InputState::Off, stream.errors.failure());
+                route.sample_rate_hz = None;
+            }
+            drop(feed);
+            drop(stream);
+            self.feed.lock().remove_stream();
+        }
+    }
+
+    pub(crate) fn poll(&mut self, project: &Project) -> bool {
+        if let Some(failure) = self
             .stream
             .as_ref()
             .and_then(|stream| stream.errors.failure())
-        else {
-            return false;
+        {
+            self.close();
+            self.status.state = failure.state();
+            self.status.reason = Some(failure);
+            self.sync(&mut self.feed.lock(), project, false);
+            return true;
+        }
+        let xruns = self.feed.lock().diagnostics().xruns;
+        std::mem::replace(&mut self.observed_xruns, xruns) != xruns
+    }
+
+    pub(crate) fn attach(
+        &self,
+        track: String,
+        project: &Project,
+    ) -> Result<InputReader, RequestError> {
+        let mut feed = self.feed.lock();
+        if feed.attached {
+            return Err(RequestError::new(
+                "input_busy",
+                "An input reader is already attached.",
+                "Release the existing input reader first.",
+            ));
+        }
+        project.track(&track)?;
+        feed.attached = true;
+        let route = self.route(track, project);
+        feed.set_route(route);
+        Ok(self.feed.reader())
+    }
+
+    pub(crate) fn project_changed(&self, project: &Project, replaced: bool) {
+        self.sync(&mut self.feed.lock(), project, replaced);
+    }
+
+    fn sync(&self, feed: &mut feed::ReadSide, project: &Project, force: bool) {
+        if let Some(old) = feed.route.as_ref().filter(|_| feed.attached) {
+            let route = self.route(old.track.clone(), project);
+            if force || *old != route {
+                feed.set_route(route);
+            }
+        } else if force {
+            feed.set_channel(None);
+        }
+    }
+
+    fn route(&self, track: String, project: &Project) -> InputRoute {
+        let target = project.track(&track).ok();
+        let channel = target.and_then(Track::input_channel);
+        let device = feed::device_state(self.status.state, self.status.reason);
+        let state = match (target, channel, self.stream.as_ref()) {
+            (None, _, _) => InputRouteState::TrackMissing,
+            (_, None, _) => InputRouteState::ChannelOff,
+            (_, Some(channel), Some(stream)) if channel.get() > stream.config.channels => {
+                InputRouteState::ChannelUnavailable
+            }
+            _ => device,
         };
-        self.stream = None;
-        self.status.state = failure.state();
-        self.status.reason = Some(failure);
-        true
+        InputRoute {
+            track,
+            device_id: self.status.selected.clone(),
+            channel,
+            sample_rate_hz: self
+                .stream
+                .as_ref()
+                .map(|stream| stream.config.sample_rate_hz),
+            state,
+            generation: 0,
+            dropped_frames: 0,
+            xruns: 0,
+        }
     }
 
     pub(crate) fn status(&self, project: &Project) -> InputStatus {
         let mut status = self.status.clone();
+        let counts = self.feed.lock().diagnostics();
+        status.generation = counts.generation;
+        status.dropped_frames = counts.dropped_frames;
+        status.xruns = counts.xruns;
         status.peaks_dbfs = self.stream.as_ref().map_or_else(
             || {
                 status
