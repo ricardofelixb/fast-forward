@@ -4,13 +4,13 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Modifiers, PointerButton, Role, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
 use serde_json::json;
 
-const HINT: &str = "Enter choose  Space hear  Esc close";
+const HINT: &str = "Left/Right category  Up/Down browse\nEnter choose  Space hear  Esc/B close";
 
 #[test]
 fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
@@ -118,9 +118,25 @@ fn picker_and_panel_keep_shadowed_factory_patch_separate() {
     press(&mut ui, Key::B);
     ui.get_by_label("> * init      project  patch  —");
     ui.get_by_label("    init      factory  patch  basic");
-    press(&mut ui, Key::Home);
+    let before = handle.status();
+    press(&mut ui, Key::ArrowRight);
     ui.get_by_label("Playing factory:init at C4.");
+    assert_eq!(handle.status().revision, before.revision);
     press(&mut ui, Key::Enter);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+
+    press(&mut ui, Key::B);
+    ui.get_by_label("Project").click();
+    ui.run();
+    ui.get_by_label("Playing init at C4.");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    ui.get_by_label(">   init  project  patch  —").click();
+    ui.run();
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 2);
+    execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
 
     for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::Y] {
@@ -281,14 +297,22 @@ fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
 }
 
 #[test]
-fn changes_to_the_armed_track_do_not_retarget_the_picker() {
+fn preview_and_assignment_stay_with_the_opening_armed_note_track() {
     let handle = session();
-    execute(&handle, "track add", &[]);
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "track add", &["Drums", "--audio"]);
+    execute(&handle, "track arm", &["t1"]);
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "D2", "0", "1"]);
     let mut ui = frame(&handle);
+    ui.get_by_label_contains("Drums  audio").click();
+    ui.run();
+    assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     press(&mut ui, Key::B);
-    let other = handle.clone();
-    execute(&other, "track arm", &["t2"]);
+    ui.get_by_label_contains("Instrument  t1");
+    execute(&handle, "track arm", &["t2"]);
     press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing factory:warm-pad at D2.");
     press(&mut ui, Key::Enter);
     let project = handle.snapshot();
     assert_eq!(project.tracks()[0].patch(), "factory:warm-pad");
@@ -323,9 +347,11 @@ fn the_picker_blocks_shortcuts_and_clicks_outside() {
     let handle = session();
     let before = handle.status();
     let mut ui = frame(&handle);
+    let mute = ui.get_by_label("mute t1").rect().center();
     for key in [
         Key::Tab,
         Key::B,
+        Key::ArrowRight,
         Key::A,
         Key::Space,
         Key::Q,
@@ -336,16 +362,19 @@ fn the_picker_blocks_shortcuts_and_clicks_outside() {
     ] {
         press(&mut ui, key);
     }
+    ui.get_by_label("Project").click_secondary();
+    ui.run();
     for pressed in [true, false] {
         ui.event(Event::PointerButton {
-            pos: pos2(780.0, 180.0),
+            pos: mute,
             button: PointerButton::Primary,
             pressed,
             modifiers: Modifiers::NONE,
         });
     }
     ui.run();
-    ui.get_by_label("> * init      factory  patch  basic");
+    ui.get_by_label("> * init  factory  patch  basic");
+    assert!(!handle.snapshot().tracks()[0].muted());
     assert!(!handle.status().transport.playing);
     assert!(!handle.is_quitting());
     assert!(ui.query_by_label_contains("unsaved changes").is_none());
@@ -385,6 +414,9 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!((shortcut.top() - description.top()).abs() < 1.0);
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
+    ui.get_by_label("Previous category");
+    ui.get_by_label("Next category");
+    ui.get_by_label("Show patches in that category");
     ui.get_by_label("Assign highlighted instrument");
     ui.get_by_label("Hear the highlighted patch");
     assert!(ui.query_by_label(HINT).is_none());
@@ -411,27 +443,41 @@ fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
     execute(&other, "patch new", &["picked"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
+    ui.get_by_label("Project").click();
+    ui.run();
     press(&mut ui, Key::End);
-    ui.get_by_label(">   picked    project  patch  —");
+    ui.get_by_label(">   picked  project  patch  —");
 
     execute(&other, "patch new", &["after"]);
     execute(&other, "track patch", &["t1", "warm-pad"]);
     ui.step();
-    ui.get_by_label("    after     project  patch  —");
-    ui.get_by_label("  * warm-pad  factory  patch  pad");
+    ui.get_by_label("    after   project  patch  —");
+    assert!(
+        ui.query_by_label_contains("warm-pad  factory  patch")
+            .is_none()
+    );
 
     execute(&other, "patch remove", &["before"]);
     ui.step();
-    ui.get_by_label(">   picked    project  patch  —");
+    ui.get_by_label(">   picked  project  patch  —");
     execute(&other, "patch rename", &["picked", "renamed"]);
     ui.step();
-    ui.get_by_label(">   renamed   project  patch  —");
+    ui.get_by_label(">   renamed  project  patch  —");
     execute(&other, "patch remove", &["renamed"]);
     ui.step();
-    ui.get_by_label(">   after     project  patch  —");
+    ui.get_by_label(">   after  project  patch  —");
     execute(&other, "patch remove", &["after"]);
     ui.step();
-    ui.get_by_label(">   keys      factory  patch  keys");
+    ui.get_by_label("No patches in this category.");
+    let before = handle.status();
+    for key in [Key::Home, Key::End, Key::ArrowDown, Key::Space, Key::Enter] {
+        press(&mut ui, key);
+        ui.get_by_label("No patches in this category.");
+        assert_eq!(handle.status().revision, before.revision);
+    }
+    execute(&other, "patch new", &["new"]);
+    ui.step();
+    ui.get_by_label(">   new  project  patch  —");
 }
 
 #[test]
@@ -445,9 +491,11 @@ fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
     ui.set_size(vec2(940.0, 250.0));
     ui.step();
     press(&mut ui, Key::B);
+    ui.get_by_label("Project").click();
+    ui.run();
     for (key, label) in [
         (None, "> * patch-18  project  patch  —"),
-        (Some(Key::Home), ">   init      factory  patch  basic"),
+        (Some(Key::Home), ">   patch-00  project  patch  —"),
         (Some(Key::End), ">   patch-19  project  patch  —"),
     ] {
         if let Some(key) = key {
@@ -455,6 +503,7 @@ fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
         }
         ui.step();
         let heading = ui.get_by_label_contains("Instrument  t1").rect();
+        let project = ui.get_by_label("Project").rect();
         let row = ui.get_by_label(label).rect();
         let hint = ui.get_by_label(HINT).rect();
         assert!(
@@ -462,8 +511,8 @@ fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
             "{heading:?} {hint:?}"
         );
         assert!(
-            row.min.y >= heading.max.y && row.max.y <= hint.min.y,
-            "{row:?} not between {heading:?} and {hint:?}"
+            row.min.y >= project.max.y && row.max.y <= hint.min.y,
+            "{row:?} not between {project:?} and {hint:?}"
         );
     }
 }
