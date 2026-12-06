@@ -1,5 +1,6 @@
 //! Audio and note clips share the project file format.
 #![forbid(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use std::{fs, path::Path};
 
@@ -157,7 +158,7 @@ fn adding_an_audio_track_is_undoable_and_disallows_a_patch() {
     .unwrap_err();
     assert_eq!(error.code(), "invalid_command");
     assert_eq!(error.message(), "an audio track has no patch.");
-    assert!(doc.project().tracks().is_empty());
+    assert_eq!(doc.project().tracks(), []);
     assert_eq!(doc.history_depths(), (0, 1));
 }
 
@@ -248,7 +249,7 @@ fn audio_clips_can_be_arranged_and_each_edit_undone() {
             }
             assert_eq!(clip["audio"], audio_value());
         } else {
-            assert!(clips.is_empty());
+            assert_eq!(clips, []);
         }
         doc.undo().unwrap();
         assert_eq!(doc.project(), &before);

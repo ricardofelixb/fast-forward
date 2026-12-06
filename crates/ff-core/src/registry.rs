@@ -653,17 +653,8 @@ impl Command {
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. } => check_range(*from, *to),
-            Self::TrackAdd {
-                audio: true,
-                patch: Some(_),
-                ..
-            } => Err(CommandError::new(
-                "invalid_command",
-                "an audio track has no patch.",
-                "Leave out --patch when adding an audio track.",
-            )),
-            Self::TrackAdd { .. }
-            | Self::TrackPatch { .. }
+            Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
+            Self::TrackPatch { .. }
             | Self::PatchNew { .. }
             | Self::PatchImport { .. }
             | Self::PatchExport { .. }
@@ -718,6 +709,17 @@ impl Command {
             | Self::ProjectNew { .. } => Ok(()),
         }
     }
+}
+
+fn check_track_add(audio: bool, has_patch: bool) -> Result<(), CommandError> {
+    if audio && has_patch {
+        return Err(CommandError::new(
+            "invalid_command",
+            "an audio track has no patch.",
+            "Leave out --patch when adding an audio track.",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {
