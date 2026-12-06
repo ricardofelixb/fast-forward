@@ -2,9 +2,9 @@ use std::{path::Path, sync::Arc};
 
 use super::Project;
 use crate::{
-    BlockKind, CatalogEntry, CatalogId, CatalogOrigin, CommandError, Patch,
-    catalog::{INIT_NAME, factory_patch},
-    patch::{check_name, choices, invalid},
+    BlockKind, CatalogEntry, CatalogKind, CatalogOrigin, CatalogPayload, CommandError, Patch,
+    catalog::INIT_NAME,
+    patch::{check_name, invalid},
 };
 
 pub(super) fn default_patch() -> String {
@@ -17,53 +17,50 @@ impl Project {
         &self.patches
     }
 
-    /// Looks up a project or factory patch.
+    /// Looks up a graph using the common sound resolver.
     ///
     /// # Errors
-    /// Returns an error listing available patches if the name is missing.
+    /// Returns an error if the reference is missing or resolves to a kit.
     pub fn patch(&self, name: &str) -> Result<&Patch, CommandError> {
-        if let Some(patch) = factory_patch(name) {
-            return Ok(patch);
-        }
-        self.catalog_entry(CatalogId {
-            origin: CatalogOrigin::Project,
-            name,
-        })
-        .and_then(CatalogEntry::patch)
-        .ok_or_else(|| {
-            invalid(format!(
-                "unknown patch {name:?}. Patches: {}",
-                choices(
-                    self.catalog()
-                        .filter_map(|entry| entry.patch().map(Patch::name))
-                )
-            ))
-        })
+        self.resolved_patch(name).map(|(patch, _)| patch)
     }
 
-    fn project_patch_index(&self, name: &str) -> Option<usize> {
-        self.patches.iter().position(|patch| patch.name() == name)
+    fn resolved_patch(&self, name: &str) -> Result<(&Patch, CatalogOrigin), CommandError> {
+        match self.find_sound(name) {
+            Some(CatalogEntry {
+                payload: CatalogPayload::Patch(patch),
+                id,
+                ..
+            }) => Ok((patch, id.origin)),
+            Some(_) => Err(invalid(format!("{name:?} is a kit, not a patch"))),
+            None => Err(self.unknown_sound(name, "patch")),
+        }
     }
 
     fn vacant_patch(&self, name: &str) -> Result<(), CommandError> {
         check_name("patch name", name)?;
-        if factory_patch(name).is_some() {
-            return Err(factory_error(name));
+        match self.find_sound(name) {
+            Some(entry)
+                if entry.id.origin == CatalogOrigin::Factory
+                    && entry.kind() == CatalogKind::Patch =>
+            {
+                Err(factory_error(name))
+            }
+            Some(_) => Err(invalid(format!("sound {name:?} already exists"))),
+            None => Ok(()),
         }
-        if self.project_patch_index(name).is_some() {
-            return Err(invalid(format!("patch {name:?} already exists")));
-        }
-        Ok(())
     }
 
     fn editable_patch(&self, name: &str) -> Result<usize, CommandError> {
-        if factory_patch(name).is_some() {
+        let (patch, origin) = self.resolved_patch(name)?;
+        if origin == CatalogOrigin::Factory {
             return Err(factory_error(name));
         }
-        self.project_patch_index(name).ok_or_else(|| {
-            self.patch(name)
-                .expect_err("the project patch lookup already found nothing")
-        })
+        Ok(self
+            .patches
+            .iter()
+            .position(|item| std::ptr::eq(item.as_ref(), patch))
+            .expect("the resolver found a project patch"))
     }
 
     /// Checks that the target is a sampler in an editable project patch.
@@ -114,8 +111,7 @@ impl Project {
             patch.name = name;
         }
         check_name("patch name", patch.name())?;
-        if factory_patch(patch.name()).is_some() || self.project_patch_index(patch.name()).is_some()
-        {
+        if self.find_sound(patch.name()).is_some() {
             return Err(CommandError::new(
                 "patch_exists",
                 format!(
@@ -132,8 +128,15 @@ impl Project {
     pub(super) fn rename_patch(&mut self, name: &str, new: String) -> Result<(), CommandError> {
         let index = self.editable_patch(name)?;
         self.vacant_patch(&new)?;
-        for track in self.tracks.iter_mut().filter(|track| track.patch == name) {
-            Arc::make_mut(track).patch.clone_from(&new);
+        self.rename_project_track_refs(name, &new);
+        for kit in &mut self.kits {
+            if kit.pads.iter().any(|pad| pad.patch == name) {
+                for pad in &mut Arc::make_mut(kit).pads {
+                    if pad.patch == name {
+                        pad.patch.clone_from(&new);
+                    }
+                }
+            }
         }
         Arc::make_mut(&mut self.patches[index]).name = new;
         Ok(())
@@ -141,18 +144,13 @@ impl Project {
 
     pub(super) fn remove_patch(&mut self, name: &str) -> Result<(), CommandError> {
         let index = self.editable_patch(name)?;
-        let tracks = self
-            .tracks
-            .iter()
-            .filter(|track| track.patch == name)
-            .map(|track| format!("{} ({})", track.id, track.name))
-            .collect::<Vec<_>>();
-        if !tracks.is_empty() {
-            return Err(invalid(format!(
-                "patch {name:?} is used by {}",
-                tracks.join(", ")
-            )));
-        }
+        let pads = self.kits.iter().flat_map(|kit| {
+            kit.pads()
+                .iter()
+                .filter(move |pad| pad.patch == name)
+                .map(|pad| format!("kit {:?} pad {}", kit.name(), pad.note.midi()))
+        });
+        self.check_project_sound_unused("patch", name, pads)?;
         self.patches.remove(index);
         Ok(())
     }

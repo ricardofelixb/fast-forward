@@ -289,6 +289,13 @@ fn edited(outcome: &Value) -> Result<()> {
         writeln!(out, "Added return {ret}.")?;
     } else if let Some(note) = outcome["note"].as_str() {
         writeln!(out, "Added note {note}.")?;
+    } else if let Some(notes) = outcome["notes"].as_array() {
+        let ids = notes
+            .iter()
+            .map(|id| id.as_str().context("invalid copied note ID"))
+            .collect::<Result<Vec<_>>>()?;
+        let suffix = if ids.len() == 1 { "" } else { "s" };
+        writeln!(out, "Copied {} note{suffix}: {}.", ids.len(), ids.join(" "))?;
     } else if let Some(clip) = outcome["clip"].as_str() {
         writeln!(out, "Added clip {clip}.")?;
     } else if let Some(tempo) = outcome["tempo"].as_f64() {

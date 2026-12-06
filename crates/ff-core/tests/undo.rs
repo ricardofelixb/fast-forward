@@ -14,8 +14,9 @@ fn fixture() -> Document {
         edit("track add", &["lead"]),
         edit("track add", &["bass"]),
         edit("note add", &["t1", "C4", "0", "1"]),
-        edit("note add", &["t2", "C3", "1", "1"]),
+        edit("note add", &["t1", "E4", "0", "1"]),
         edit("note add", &["t1", "G4", "0.25", "1"]),
+        edit("note add", &["t2", "C3", "1", "1"]),
     ] {
         doc.execute(command).expect("fixture edit succeeds");
     }

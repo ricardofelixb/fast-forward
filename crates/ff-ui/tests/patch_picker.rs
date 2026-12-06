@@ -6,9 +6,70 @@ mod patch;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, pos2, vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
+use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
+use serde_json::json;
 
 const HINT: &str = "Enter choose  Space hear  Esc close";
+
+#[test]
+fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("growth.ffp");
+    std::fs::write(
+        &path,
+        include_bytes!("../../ff-core/tests/fixtures/pre-growth.ffp"),
+    )
+    .unwrap();
+    let handle = Session::start_with_options(
+        Some(path),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let mut ui = frame(&handle);
+    for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label("> * warm-pad  project");
+    ui.get_by_label("    warm-pad  factory");
+    press(&mut ui, Key::Enter);
+    assert!(!handle.status().dirty);
+    ui.get_by_label("warm-pad");
+    press(&mut ui, Key::ArrowRight);
+    assert_eq!(
+        handle.snapshot().patch("warm-pad").unwrap().blocks()[0].value("wave"),
+        Some(json!("square"))
+    );
+    assert_eq!(handle.status().undo_depth, 1);
+
+    press(&mut ui, Key::B);
+    press(&mut ui, Key::Home);
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("Playing factory:warm-pad at C4.");
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:warm-pad");
+    ui.get_by_label("warm-pad (factory)");
+    press(&mut ui, Key::B);
+    ui.get_by_label("> * warm-pad  factory");
+    ui.get_by_label("    warm-pad  project");
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, 2);
+
+    press(&mut ui, Key::ArrowLeft);
+    ui.get_by_label_contains("y copies it to warm-pad-1");
+    press(&mut ui, Key::Y);
+    let project = handle.snapshot();
+    let copy = project.patch("warm-pad-1").unwrap();
+    let factory = project.patch("factory:warm-pad").unwrap();
+    assert_eq!(copy.blocks()[1..], factory.blocks()[1..]);
+    assert_eq!(copy.cables(), factory.cables());
+    assert_eq!(project.tracks()[0].patch(), "warm-pad-1");
+    assert_eq!(handle.status().undo_depth, 3);
+}
 
 #[test]
 fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
@@ -39,6 +100,36 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
         assert!(y > previous_y, "{label} is out of order");
         previous_y = y;
     }
+}
+
+#[test]
+fn picker_and_panel_keep_shadowed_factory_patch_separate() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("shadow.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut project: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    project["patches"] = serde_json::json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    std::fs::write(&file, project.to_string()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("> * init      project");
+    ui.get_by_label("    init      factory");
+    press(&mut ui, Key::Home);
+    ui.get_by_label("Playing factory:init at C4.");
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+
+    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::Y] {
+        press(&mut ui, key);
+    }
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].patch(), "init-1");
+    assert_ne!(project.patch("init-1").unwrap().blocks(), []);
+    assert_eq!(project.patch("init").unwrap().blocks(), []);
 }
 
 #[test]

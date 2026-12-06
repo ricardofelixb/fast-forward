@@ -22,7 +22,7 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{CatalogEntry, CatalogOrigin, CommandError, Project, TrackKind};
+use ff_core::{CatalogEntry, CatalogId, CatalogOrigin, CommandError, Project, TrackKind};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -66,39 +66,57 @@ pub fn peaks(pcm: &Pcm) -> Peaks {
     }
 }
 
-// The optional patch name distinguishes sampler uses from audio clip IDs.
-fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&str>, &str)> {
+// The optional catalog ID distinguishes sampler uses from audio clip IDs.
+type MediaUse<'a> = (&'a str, Option<CatalogId<'a>>, &'a str);
+
+fn audio_references(project: &Project) -> impl Iterator<Item = MediaUse<'_>> {
     let clips = project.tracks().iter().flat_map(|track| {
         track
             .clips()
             .iter()
             .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
     });
-    let samplers = project
-        .catalog()
-        .filter(|entry| {
-            entry.id.origin == CatalogOrigin::Project
-                || project
-                    .tracks()
-                    .iter()
-                    .any(|track| track.kind() == TrackKind::Notes && track.patch() == entry.id.name)
+    clips.chain(sampler_references(project, project.catalog()))
+}
+
+fn sampler_references<'a>(
+    project: &'a Project,
+    entries: impl Iterator<Item = CatalogEntry<'a>>,
+) -> impl Iterator<Item = MediaUse<'a>> {
+    let factory_assignments: BTreeSet<_> = project
+        .tracks()
+        .iter()
+        .filter(|track| track.kind() == TrackKind::Notes)
+        .filter_map(|track| {
+            project
+                .resolve_sound(track.patch())
+                .ok()
+                .map(|entry| entry.id)
         })
-        .filter_map(CatalogEntry::patch)
-        .flat_map(|patch| {
+        .filter(|id| id.origin == CatalogOrigin::Factory)
+        .collect();
+    entries
+        .filter(move |entry| {
+            entry.id.origin == CatalogOrigin::Project || factory_assignments.contains(&entry.id)
+        })
+        .filter_map(|entry| Some((entry.id, entry.patch()?)))
+        .flat_map(|(id, patch)| {
             patch.blocks().iter().filter_map(move |block| {
                 let file = block
                     .sample()
                     .filter(|file| !file.starts_with("factory:"))?;
-                Some((file, Some(patch.name()), block.id()))
+                Some((file, Some(id), block.id()))
             })
-        });
-    clips.chain(samplers)
+        })
 }
 
 pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<String>> {
     let mut files = BTreeMap::<_, BTreeSet<_>>::new();
     for (file, patch, id) in audio_references(project) {
-        let usage = patch.map_or_else(|| id.to_owned(), |patch| format!("{patch}.{id}"));
+        let usage = patch.map_or_else(
+            || id.to_owned(),
+            |patch| format!("{}.{id}", project.sound_reference(patch)),
+        );
         files.entry(file).or_default().insert(usage);
     }
     files
@@ -443,6 +461,68 @@ fn extend_interleaved(output: &mut Frames, samples: &[f32], channels: u16) {
             stereo
                 .iter()
                 .map(|&[left, right]| [clip(left), clip(right)]),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ff_core::{CatalogEntry, CatalogPayload, Command, Document, Project};
+
+    use super::{fs, sampler_references};
+
+    #[test]
+    fn shadowed_factory_sampler_media_is_used_only_by_the_factory_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("growth.ffp");
+        fs::write(
+            &path,
+            include_bytes!("../../ff-core/tests/fixtures/pre-growth.ffp"),
+        )
+        .unwrap();
+        let mut document = Document::new(Project::load(&path).unwrap());
+        let mut edit = |name, args: &[&str]| {
+            document
+                .execute(Command::parse_text(name, args).unwrap())
+                .unwrap()
+        };
+        edit("block add", &["warm-pad", "sampler", "--id", "sample1"]);
+        edit(
+            "block set",
+            &["warm-pad", "sample1.sample", "audio/local.wav"],
+        );
+        let local = document.project().resolve_sound("warm-pad").unwrap();
+        let mut factory_graph = Document::new(document.project().clone());
+        factory_graph
+            .execute(
+                Command::parse_text(
+                    "block set",
+                    &["warm-pad", "sample1.sample", "audio/factory.wav"],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let factory = CatalogEntry {
+            payload: CatalogPayload::Patch(factory_graph.project().patch("warm-pad").unwrap()),
+            ..document
+                .project()
+                .resolve_sound("factory:warm-pad")
+                .unwrap()
+        };
+        let files = |project| {
+            sampler_references(project, [local, factory].into_iter())
+                .map(|(file, _, _)| file)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(files(document.project()), ["audio/local.wav"]);
+
+        let mut assigned = Document::new(document.project().clone());
+        assigned
+            .execute(Command::parse_text("track patch", &["t1", "factory:warm-pad"]).unwrap())
+            .unwrap();
+        assert_eq!(
+            files(assigned.project()),
+            ["audio/local.wav", "audio/factory.wav"]
         );
     }
 }

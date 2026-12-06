@@ -1,30 +1,20 @@
 //! Drive a real session from independent CLI processes.
 #![forbid(unsafe_code)]
 
+#[path = "support/live.rs"]
+mod live;
+
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::Write,
     os::unix::fs::PermissionsExt,
     path::Path,
-    process::{Child, Command, Output, Stdio},
-    sync::mpsc,
+    process::{Output, Stdio},
     thread,
-    time::Duration,
 };
 
+use live::{Live, dirs, ff, run};
 use serde_json::Value;
-
-fn ff(root: &Path, cwd: &str, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ff"));
-    cmd.current_dir(root.join(cwd))
-        .env("XDG_RUNTIME_DIR", root.join("run"))
-        .args(args);
-    cmd
-}
-
-fn run(root: &Path, args: &[&str]) -> Output {
-    ff(root, "client", args).output().expect("ff starts")
-}
 
 fn ok(output: Output) -> Vec<u8> {
     assert!(
@@ -46,58 +36,6 @@ fn fails(output: Output, message: &str) {
         stderr.contains(message),
         "expected {message:?}, got {stderr:?}"
     );
-}
-
-fn dirs() -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("temp directory");
-    for dir in ["run", "server", "client"] {
-        fs::create_dir(root.path().join(dir)).expect("test subdirectory");
-    }
-    root
-}
-
-struct Live(Child);
-
-impl Live {
-    fn start(root: &Path) -> Self {
-        Self::start_with_project(root, None)
-    }
-
-    fn start_with_project(root: &Path, project: Option<&str>) -> Self {
-        let mut command = ff(root, "server", &["serve", "--no-audio", "--no-midi"]);
-        command.args(project);
-        let mut live = Self(
-            command
-                .stdout(Stdio::piped())
-                .spawn()
-                .expect("serve starts"),
-        );
-        let stdout = live.0.stdout.take().expect("serve pipes readiness");
-        let (send, receive) = mpsc::channel();
-        thread::spawn(move || {
-            let _sent = send.send(BufReader::new(stdout).lines().next());
-        });
-        let listening = receive
-            .recv_timeout(Duration::from_secs(5))
-            .expect("serve announces readiness")
-            .expect("serve produced a line")
-            .expect("read serve readiness");
-        assert_eq!(
-            listening,
-            format!(
-                "listening {}",
-                root.join("run/fast-forward/ff.sock").display()
-            )
-        );
-        live
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        drop(self.0.kill());
-        drop(self.0.wait());
-    }
 }
 
 #[test]

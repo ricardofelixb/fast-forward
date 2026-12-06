@@ -1,6 +1,6 @@
 use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
 use ff_core::{
-    Block, BlockParam, BlockParamType, Cable, CatalogId, CatalogOrigin, Command, Patch, Project,
+    Block, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin, Command, Patch, Project,
     Track,
 };
 use ff_engine::Request;
@@ -88,7 +88,8 @@ impl PatchPanel {
         project: &Project,
         track: &Track,
     ) -> Option<Edit> {
-        let patch = project.patch(track.patch()).ok()?;
+        let item = project.resolve_sound(track.patch()).ok()?;
+        let patch = item.patch()?;
         self.sync(Some(track), Some(patch));
         self.reveal_cursor();
         if matches!(action, PatchAction::Row) {
@@ -103,16 +104,16 @@ impl PatchPanel {
         let PatchAction::Step(large) = action else {
             return Some(Edit::Prompt(format!(
                 "{BLOCK_SET} {} {parameter}",
-                patch.name()
+                project.sound_reference(item.id)
             )));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
-        if is_factory(project, patch) {
+        if item.id.origin == CatalogOrigin::Factory {
             let copy = (1..=project.catalog().count() + 1)
                 .map(|n| format!("{}-{n}", patch.name()))
                 .find(|name| !project.catalog().any(|entry| entry.id.name == name))?;
             self.pending = Some(FactoryEdit {
-                source: patch.name().into(),
+                source: project.sound_reference(item.id).into_owned(),
                 copy,
                 track: track.id().into(),
                 parameter,
@@ -136,25 +137,23 @@ impl PatchPanel {
         palette: &Palette,
         focused: bool,
     ) {
-        let patch = track.and_then(|track| project.patch(track.patch()).ok());
-        self.sync(track, patch);
+        let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
+        self.sync(track, sound.and_then(CatalogEntry::patch));
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let Some(patch) = patch else {
+            let Some(item) = sound else {
                 ui.label("No track selected");
                 return;
             };
-            heading(
-                ui,
-                format!(
-                    "{}{}",
-                    patch.name(),
-                    if is_factory(project, patch) {
-                        " (factory)"
-                    } else {
-                        ""
-                    },
-                ),
-            );
+            let origin = if item.id.origin == CatalogOrigin::Factory {
+                " (factory)"
+            } else {
+                ""
+            };
+            let Some(patch) = item.patch() else {
+                heading(ui, format!("{} (kit){origin}", item.id.name));
+                return;
+            };
+            heading(ui, format!("{}{origin}", patch.name()));
             let mut index = 0;
             for block in patch.blocks() {
                 let spec = block.kind().spec();
@@ -248,15 +247,6 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
         }
         BlockParamType::Modulation | BlockParamType::Sample { .. } => None,
     }
-}
-
-fn is_factory(project: &Project, patch: &Patch) -> bool {
-    project
-        .catalog_entry(CatalogId {
-            origin: CatalogOrigin::Factory,
-            name: patch.name(),
-        })
-        .is_some()
 }
 
 fn heading(ui: &mut Ui, text: impl Into<RichText>) {

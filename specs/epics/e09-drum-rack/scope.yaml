@@ -1,0 +1,34 @@
+epic: e09
+slug: drum-rack
+title: Play and edit a kit on one note track
+core_value: Replace a hit or the whole kit without rewriting a beat.
+summary: A reusable project kit maps MIDI receive notes to ordinary modular patches and play pitches. Clips and recordings still store receive notes.
+in_scope:
+  - s01 project kit definitions, shared sound references, file checks and usage accounting
+  - s02 typed edits and inspection, assignment, copy, batch and undo
+  - s03 scheduled playback, render and measure, including sample dependencies
+  - s04 played and recorded notes, live edits and bounded callback work
+  - s05 non-editing pad and beat preview, playable descriptor for catalog consumers
+  - s06 and s07 eight original factory maps and only the ordinary synth voices they use
+  - s08 edit and play kits in the existing track inspector and piano roll
+out_of_scope:
+  - Search, categories, shared picker redesign and the wide patch library belong to e10.
+  - No new synthesis, sampler mode or key gating. A sampled patch keeps its existing pitch, gate and envelope semantics.
+  - No choke, layers, nested kits, effects chains, per-pad mixer or macros. Those need routing or cross-pad state beyond one note lookup.
+  - No standalone kit bundle or cross-project dependency import. Copies are reusable definitions within the saved project.
+constraints:
+  - At most eight populated receive notes per kit, anywhere in MIDI 0..127. No duplicate receive note. One patch and one play pitch per pad.
+  - No new packages, assets from outside the project, licenses, embedded recordings or factory WAVs. Author maps and modular graph parameters here.
+  - No e10 prerequisite. The first epic to land the common sound resolver supplies it for both. Never add a kit-only reference parser. e10 consumes playable kit descriptors when available; neither epic waits for the other's browser.
+  - e09 support voices are ordinary discoverable factory patches outside e10's 66 named entries. Never duplicate a graph under a second identity. Register each definition once; consumers enumerate definitions, not a parallel list of names.
+  - Project-first unqualified lookup across kinds; a qualified factory reference stays stable. Factory pads always use explicit factory references. No silent retargeting on load.
+success_criteria:
+  - A beat plays on all eight maps with the same role on every receive note. Replacing a hit with a project sampled patch changes only that hit; undo restores it without changing the clip.
+  - Headless scheduled, rendered, measured, recorded and held keyboard cases exercise the same map. Empty notes stay silent. Callback stress detects neither allocations nor frees.
+  - From an empty working directory, a built binary can assign, preview and render the embedded kits with no sample folder. Originality and musical contrast are checked in both content stories.
+references:
+  - 'Ableton Live 12 Reference Manual, Instrument, Drum and Effect Racks, Drum Racks and Pad View: https://www.ableton.com/en/live-manual/12/instrument-drum-and-effect-racks/#drum-racks'
+  - 'Adopt: Receive chooses the incoming MIDI note; Play chooses the note sent to the instrument. A pad represents a note; preview and hot-swap let the musician hear and replace its sound.'
+  - 'Simplify: use a labeled sparse pad list with one graph per populated note, one track output and the ordinary piano roll instead of chains and a paged performance grid.'
+  - 'Defer: Live can layer several chains per pad, choke other chains, mix sends and returns, nest racks and map macros. None is required to replace an individual hit. Reference is for behavior only; copy no assets, presets or UI.'
+  - 'Supersedes unshipped e04s08: no drums.json summing key-filtered sampler blocks, bundled WAVs or new one-shot mode. Routing lives in the map, tone in editable ordinary patches. Keep shipped pitched sampler and media handling. No other capsule changes.'

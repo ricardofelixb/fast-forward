@@ -10,7 +10,7 @@ use std::{
 };
 
 use ff_core::{Command, CommandError, Document, Pitch, Project, Ticks};
-use ff_dsp::SAMPLE_RATE;
+use ff_dsp::{AudioPool, SAMPLE_RATE, live_changes};
 use ff_engine::{
     Request, Session,
     audio::AudioOptions,
@@ -99,6 +99,45 @@ fn a_session_audition_neither_edits_nor_publishes() {
     assert_eq!(session.status(), before);
     session.execute(Command::Undo.into()).result.unwrap();
     assert_eq!(session.snapshot().tracks(), []);
+}
+
+#[test]
+fn shadowed_auditions_use_the_requested_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("growth.ffp");
+    std::fs::write(
+        &file,
+        include_bytes!("../../ff-core/tests/fixtures/pre-growth.ffp"),
+    )
+    .unwrap();
+    let project = Project::load(&file).unwrap();
+    let hear = |project: &Project, reference| {
+        let (mut engine, mut input) = engine::new(project, SAMPLE_RATE);
+        preview(&mut input, reference, 1.0, None).unwrap();
+        samples(&mut engine, 4800)
+    };
+    let local = hear(&project, "warm-pad");
+    let factory = hear(&project, "factory:warm-pad");
+    assert_eq!(local, hear(&project, "sub-bass"));
+    assert_eq!(factory, hear(&Project::new("empty"), "warm-pad"));
+    assert_ne!(local, factory);
+}
+
+#[test]
+fn qualifying_a_factory_reference_does_not_replace_its_live_graph() {
+    let mut doc = Document::new(Project::new("song"));
+    doc.execute(command("track add", &[])).unwrap();
+    let bare = doc.project().clone();
+    doc.execute(command("track patch", &["t1", "factory:init"]))
+        .unwrap();
+    let qualified_revision = doc.revision();
+    assert_eq!(doc.project().tracks()[0].patch(), "factory:init");
+    let pool = AudioPool::default();
+    assert!(live_changes(&bare, doc.project(), SAMPLE_RATE, (&pool, &pool)).is_empty());
+    doc.execute(command("track patch", &["t1", "init"]))
+        .unwrap();
+    assert_eq!(doc.revision(), qualified_revision);
+    assert_eq!(doc.project().tracks()[0].patch(), "factory:init");
 }
 
 #[test]

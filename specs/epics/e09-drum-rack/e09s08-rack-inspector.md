@@ -1,0 +1,12 @@
+# e09s08: Edit the sound under a piano-roll key
+
+MODIFIED: Before, the patch panel and picker assume that the selected track names one block graph. After, the note track inspector offers Kit: New, Assign and Copy. Use a simple local kit choice by stable reference and show origin, without building search or catalog UI. New and Copy prompt for a name and batch creation plus track assignment into one undo step. Inspect ordered pads with receive number/label, play pitch and patch origin; select a pad, preview, add, replace, change play pitch/label or clear it. Choose only ordinary project/factory patches as targets, including existing sampled patches. Editing factory maps prompts to copy first. Do not mutate the referenced graph just to replace the target. Keyboard and pointer invoke the same typed edits and show actionable errors. Undo/redo uses normal session history.
+
+Keep the existing piano roll and pitch order: label mapped keys and leave unmapped ones drawable. Do not rewrite or fold clip notes on kit switch. Ordinary track editor remains unchanged. A kit selection displays pad controls rather than graph controls; choosing a target for a pad must not assign it to the whole track. Keep catalog/search, general picker browsing and its final kit integration with e10. When its picker exists, consume the same typed selected reference and audition intents as the inspector.
+
+Impact: ff-ui app.rs, keys.rs, patch_panel.rs, patch_picker.rs and piano_roll/input.rs and paint.rs. New regression coverage: kit track cannot open graph commands on the kit itself, wrong picker target, factory copy-before-edit, project/factory shadowing, unmapped-key feedback and switching focus back to a melodic track. Do not create a separate sequencer or pad event path.
+
+Accepted limits: compact pad list, no graphical cable editor inside a pad, dragging, nested chain view or dedicated step sequencer.
+
+## 17. Acceptance
+Headless key and mouse tests create, assign, inspect, copy, replace a pad with a project sampled patch and undo while retaining all source notes. Test same-name project and factory selection by identity. Add `tools/shot/rack.scene`: show selected kit, readable labels and play pitch alongside the existing beat. Run `bash tools/shot.sh rack` and inspect both `target/shots/rack-dark.png` and `target/shots/rack-light.png` at normal size. No clipped text; the selected pad and target remain visibly distinct.

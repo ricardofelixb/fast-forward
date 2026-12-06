@@ -1,11 +1,11 @@
 //! Commands that can run on an immutable project snapshot.
 
-use std::{fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks,
-    Track, VOLUME, block_catalog, registry,
+    CatalogKind, CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType,
+    Project, Ticks, Track, TrackKind, VOLUME, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -396,17 +396,21 @@ pub fn create_project(file: &Path) -> Result<()> {
 }
 
 fn patch_list(project: &Project) -> Value {
+    let mut usage = BTreeMap::<_, Vec<_>>::new();
+    for track in project.tracks() {
+        if track.kind() == TrackKind::Notes
+            && let Ok(entry) = project.resolve_sound(track.patch())
+        {
+            usage.entry(entry.id).or_default().push(track.id());
+        }
+    }
     let patches: Vec<_> = project
         .catalog()
+        .filter(|entry| entry.kind() == CatalogKind::Patch)
         .map(|entry| {
             let name = entry.id.name;
             let factory = entry.id.origin == CatalogOrigin::Factory;
-            let tracks: Vec<_> = project
-                .tracks()
-                .iter()
-                .filter(|t| t.patch() == name)
-                .map(|t| t.id())
-                .collect();
+            let tracks = usage.remove(&entry.id).unwrap_or_default();
             json!({"name": name, "factory": factory, "tracks": tracks})
         })
         .collect();

@@ -4,7 +4,7 @@ use egui::{
     style::ScrollAnimation,
     vec2,
 };
-use ff_core::{Command, Project, Track};
+use ff_core::{CatalogId, CatalogKind, CatalogOrigin, Command, Project, Track};
 
 use crate::{
     Palette,
@@ -22,6 +22,7 @@ pub(crate) struct PatchPicker {
     track: String,
     row: usize,
     name: String,
+    origin: CatalogOrigin,
 }
 
 pub(crate) enum Decision {
@@ -37,27 +38,39 @@ pub(crate) enum Decision {
 
 impl PatchPicker {
     pub(crate) fn new(track: &Track, project: &Project) -> Self {
+        let id = project
+            .resolve_sound(track.patch())
+            .ok()
+            .map(|entry| entry.id);
         let mut picker = Self {
             track: track.id().into(),
             row: 0,
-            name: track.patch().into(),
+            name: id.map_or_else(|| track.patch(), |id| id.name).into(),
+            origin: id.map_or(CatalogOrigin::Factory, |id| id.origin),
         };
         picker.sync(project);
         picker
     }
 
     fn sync(&mut self, project: &Project) {
-        let row = project
-            .catalog()
-            .position(|entry| entry.id.name == self.name)
+        let row = patches(project)
+            .position(|id| id == self.selected())
             .unwrap_or_else(|| self.row.min(last_row(project)));
         self.select(project, row);
     }
 
     fn select(&mut self, project: &Project, row: usize) {
         self.row = row;
-        let entry = project.catalog().nth(row).expect("the cursor is in bounds");
-        entry.id.name.clone_into(&mut self.name);
+        let id = patches(project).nth(row).expect("the cursor is in bounds");
+        id.name.clone_into(&mut self.name);
+        self.origin = id.origin;
+    }
+
+    fn selected(&self) -> CatalogId<'_> {
+        CatalogId {
+            name: &self.name,
+            origin: self.origin,
+        }
     }
 
     fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
@@ -81,21 +94,21 @@ impl PatchPicker {
                 }
                 PickerAction::First => 0,
                 PickerAction::Last => last,
-                PickerAction::Choose => return Some(self.choice(track)),
-                PickerAction::Hear => return Some(self.audition(track)),
+                PickerAction::Choose => return Some(self.choice(track, project)),
+                PickerAction::Hear => return Some(self.audition(track, project)),
                 PickerAction::Close => return Some(Decision::Close),
             };
             if row != self.row {
                 self.select(project, row);
-                return Some(self.audition(track));
+                return Some(self.audition(track, project));
             }
         }
         None
     }
 
-    fn audition(&self, track: &Track) -> Decision {
+    fn audition(&self, track: &Track, project: &Project) -> Decision {
         Decision::Audition {
-            patch: self.name.clone(),
+            patch: project.sound_reference(self.selected()).into_owned(),
             pitch: track
                 .clips()
                 .iter()
@@ -105,13 +118,17 @@ impl PatchPicker {
         }
     }
 
-    fn choice(&self, track: &Track) -> Decision {
-        if self.name == track.patch() {
+    fn choice(&self, track: &Track, project: &Project) -> Decision {
+        let item = self.selected();
+        if project
+            .resolve_sound(track.patch())
+            .is_ok_and(|entry| entry.id == item)
+        {
             Decision::Close
         } else {
             Decision::Choose(Command::TrackPatch {
                 track: self.track.clone(),
-                patch: self.name.clone(),
+                patch: project.sound_reference(item).into_owned(),
             })
         }
     }
@@ -128,6 +145,10 @@ impl PatchPicker {
             return Some(Decision::TrackGone(self.track.clone()));
         };
         self.sync(project);
+        let assigned = project
+            .resolve_sound(track.patch())
+            .ok()
+            .map(|entry| entry.id);
         let frame = Frame::new()
             .fill(palette.background)
             .stroke(Stroke::new(BORDER, palette.muted))
@@ -153,11 +174,7 @@ impl PatchPicker {
                         + ui.text_style_height(&TextStyle::Body)
                         + ui.spacing().item_spacing.y);
                 let max_height = (body_height - chrome).max(row_height);
-                let longest = project
-                    .catalog()
-                    .map(|entry| entry.id.name.len())
-                    .max()
-                    .unwrap_or(0);
+                let longest = patches(project).map(|id| id.name.len()).max().unwrap_or(0);
                 // Four mark columns, two separating spaces, and a seven-letter origin.
                 let name_width = (0..=longest)
                     .rev()
@@ -169,12 +186,12 @@ impl PatchPicker {
                     .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                     .scroll_source(ScrollSource::NONE)
                     .show(ui, |ui| {
-                        for (index, entry) in project.catalog().enumerate() {
-                            let name = entry.id.name;
-                            let origin = entry.id.origin.as_str();
+                        for (index, item) in patches(project).enumerate() {
+                            let name = item.name;
+                            let origin = item.origin.as_str();
                             let selected = index == self.row;
                             let cursor = if selected { '>' } else { ' ' };
-                            let current = if name == track.patch() { '*' } else { ' ' };
+                            let current = if Some(item) == assigned { '*' } else { ' ' };
                             let label = if name.len() > name_width
                                 && let Some(prefix) =
                                     name_width.checked_sub(1).and_then(|len| name.get(..len))
@@ -203,11 +220,18 @@ impl PatchPicker {
                 ui.label("Enter choose  Space hear  Esc close");
             });
         self.select(project, clicked?);
-        Some(self.choice(track))
+        Some(self.choice(track, project))
     }
 }
 
 fn last_row(project: &Project) -> usize {
     // The catalog always contains init.
-    project.catalog().count() - 1
+    patches(project).count() - 1
+}
+
+fn patches(project: &Project) -> impl Iterator<Item = CatalogId<'_>> {
+    project
+        .catalog()
+        .filter(|entry| entry.kind() == CatalogKind::Patch)
+        .map(|entry| entry.id)
 }
