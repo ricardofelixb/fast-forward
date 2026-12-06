@@ -10,7 +10,7 @@ use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
 use serde_json::json;
 
-const HINT: &str = "Left/Right category  Up/Down browse\nEnter choose  Space hear  Esc/B close";
+const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
 
 #[test]
 fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
@@ -379,7 +379,7 @@ fn the_picker_blocks_shortcuts_and_clicks_outside() {
     assert!(!handle.status().transport.playing);
     assert!(!handle.is_quitting());
     assert!(ui.query_by_label_contains("unsaved changes").is_none());
-    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+    ui.get(By::new().role(Role::TextInput).value(""));
     assert!(ui.query_by_label("Keys").is_none());
     assert!(ui.query_by_label("CABLES").is_none());
     assert_eq!(handle.status().revision, before.revision);
@@ -409,10 +409,13 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
 
     press(&mut ui, Key::Questionmark);
     press(&mut ui, Key::B);
-    let shortcut = ui.get_by_label("B").rect();
     let description = ui.get_by_label("Choose instrument").rect();
     let tracks = ui.get_by_label("Tracks").rect();
-    assert!((shortcut.top() - description.top()).abs() < 1.0);
+    let shortcut = ui
+        .query_all(By::new().label("B"))
+        .map(|key| key.rect())
+        .find(|rect| (rect.top() - description.top()).abs() < 1.0)
+        .unwrap();
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
     let category_help = ui.get_by_label("Browse categories or click one").rect();

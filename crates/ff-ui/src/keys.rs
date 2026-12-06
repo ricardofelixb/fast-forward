@@ -86,6 +86,8 @@ pub(crate) enum PickerAction {
     Last,
     Choose,
     Hear,
+    Search,
+    ClearOrClose,
     Close,
 }
 
@@ -130,9 +132,19 @@ const PICKER_KEYS: &[PickerBinding] = &[
         Some(("Space", "Hear the highlighted patch")),
     ),
     PickerBinding(
-        &[Key::Escape, Key::B],
+        &[Key::Slash],
+        PickerAction::Search,
+        Some(("/ or Ctrl+F", "Focus search")),
+    ),
+    PickerBinding(
+        &[Key::Escape],
+        PickerAction::ClearOrClose,
+        Some(("Esc", "Clear search or close picker")),
+    ),
+    PickerBinding(
+        &[Key::B],
         PickerAction::Close,
-        Some(("Esc / B", "Close instrument picker")),
+        Some(("B", "Close picker from results")),
     ),
 ];
 
@@ -643,6 +655,9 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
         else {
             return None;
         };
+        if *key == Key::F && modifiers.matches_exact(Modifiers::CTRL) && !repeat {
+            return Some(PickerAction::Search);
+        }
         if !modifiers.matches_exact(Modifiers::NONE) {
             return None;
         }

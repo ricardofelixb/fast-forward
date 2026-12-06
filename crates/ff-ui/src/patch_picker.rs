@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use egui::{
-    Button, Context, Frame, Id, Label, Modal, PointerButton, ScrollArea, Stroke, TextStyle,
-    TextWrapMode, Ui, WidgetText,
+    Button, Context, Frame, Id, Key, Label, Modal, Modifiers, PointerButton, ScrollArea, Stroke,
+    TextEdit, TextStyle, TextWrapMode, Ui, WidgetText,
     scroll_area::{ScrollBarVisibility, ScrollSource},
     style::ScrollAnimation,
     vec2,
@@ -15,6 +15,7 @@ use ff_core::{
 use crate::{
     Palette,
     keys::{self, PickerAction},
+    prompt::Prompt,
 };
 
 pub(crate) const ASSIGN: &str = "track patch";
@@ -22,7 +23,8 @@ pub(crate) const AUDITION: &str = "patch audition";
 const WIDTH_CHARS: f32 = 48.0;
 const PADDING: i8 = 4;
 const BORDER: f32 = 1.0;
-const HINT: &str = "Left/Right category  Up/Down browse\nEnter choose  Space hear  Esc/B close";
+const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
+const SEARCH_HINT: &str = "Type to filter  Down/Enter results\nEsc clear/close";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Category {
@@ -40,8 +42,13 @@ impl Category {
         }
     }
 
-    fn entries(self, project: &Project) -> impl Iterator<Item = CatalogEntry<'_>> {
+    fn entries<'project, 'query>(
+        self,
+        project: &'project Project,
+        query: &'query str,
+    ) -> impl Iterator<Item = CatalogEntry<'project>> + use<'project, 'query> {
         project.filter_catalog(CatalogFilter {
+            search: Some(query),
             kind: Some(CatalogKind::Patch),
             category: if let Self::Named(name) = self {
                 Some(name)
@@ -57,7 +64,7 @@ impl Category {
 fn categories(project: &Project) -> Vec<Category> {
     let mut categories = vec![Category::All];
     for name in Category::All
-        .entries(project)
+        .entries(project, "")
         .filter_map(|entry| entry.category)
     {
         let category = Category::Named(name);
@@ -73,6 +80,8 @@ fn categories(project: &Project) -> Vec<Category> {
 pub(crate) struct PatchPicker {
     track: String,
     category: Category,
+    query: String,
+    search_focused: bool,
     row: usize,
     selected: Option<(CatalogOrigin, String)>,
 }
@@ -93,6 +102,8 @@ impl PatchPicker {
         Self {
             track: track.id().into(),
             category: Category::All,
+            query: String::new(),
+            search_focused: false,
             row: 0,
             selected,
         }
@@ -133,7 +144,11 @@ impl PatchPicker {
         let Some(track) = self.track(project) else {
             return Some(Decision::TrackGone(self.track.clone()));
         };
-        let mut entries: Vec<_> = self.category.entries(project).collect();
+        // The search widget handles edits and focus exits before drawing the rows.
+        if self.search_focused {
+            return None;
+        }
+        let mut entries: Vec<_> = self.category.entries(project, &self.query).collect();
         self.sync(&entries);
         while let Some(key) = keys::picker_pressed(ctx) {
             let decision = match key {
@@ -150,7 +165,17 @@ impl PatchPicker {
                 }
                 PickerAction::Choose => self.choice(track, project),
                 PickerAction::Hear => self.audition(track),
-                PickerAction::Close => Some(Decision::Close),
+                PickerAction::Search => {
+                    self.search_focused = true;
+                    return None;
+                }
+                PickerAction::ClearOrClose if !self.query.is_empty() => {
+                    self.clear_query();
+                    entries = self.category.entries(project, &self.query).collect();
+                    self.sync(&entries);
+                    None
+                }
+                PickerAction::ClearOrClose | PickerAction::Close => Some(Decision::Close),
                 PickerAction::Move(_) | PickerAction::First | PickerAction::Last => {
                     let last = entries.len().saturating_sub(1);
                     let row = match key {
@@ -187,7 +212,7 @@ impl PatchPicker {
         }
         let previous = entries.get(self.row).map(|entry| entry.id);
         self.category = category;
-        *entries = category.entries(project).collect();
+        *entries = category.entries(project, &self.query).collect();
         self.sync(entries);
         if self.selected() == previous {
             None
@@ -227,6 +252,49 @@ impl PatchPicker {
         )
     }
 
+    fn clear_query(&mut self) {
+        self.query.clear();
+        self.row = 0;
+    }
+
+    fn draw_search(&mut self, ui: &mut Ui, clipboard: &Prompt) -> bool {
+        let id = ui.scope_id().with("search");
+        let (escape, results) = if self.search_focused {
+            ui.memory_mut(|memory| memory.request_focus(id));
+            clipboard.paste_input(ui.ctx());
+            ui.input_mut(|input| {
+                let escape = input.consume_key(Modifiers::NONE, Key::Escape);
+                let enter = input.consume_key(Modifiers::NONE, Key::Enter);
+                let down = input.consume_key(Modifiers::NONE, Key::ArrowDown);
+                (escape, enter || down)
+            })
+        } else {
+            (false, false)
+        };
+        let edit = ui.add(
+            TextEdit::singleline(&mut self.query)
+                .id(id)
+                .desired_width(ui.available_width())
+                .hint_text("Search sounds")
+                .return_key(None),
+        );
+        if edit.changed() {
+            // Keep the selected ID if it survives, otherwise start at the top.
+            self.row = 0;
+        }
+        self.search_focused = edit.has_focus() && !escape && !results;
+        if escape || results {
+            edit.surrender_focus();
+        }
+        if escape {
+            if self.query.is_empty() {
+                return true;
+            }
+            self.clear_query();
+        }
+        false
+    }
+
     pub(crate) fn draw(
         &mut self,
         ctx: &Context,
@@ -234,12 +302,11 @@ impl PatchPicker {
         palette: &Palette,
         char_width: f32,
         body_height: f32,
+        clipboard: &Prompt,
     ) -> Option<Decision> {
         let Some(track) = self.track(project) else {
             return Some(Decision::TrackGone(self.track.clone()));
         };
-        let mut entries: Vec<_> = self.category.entries(project).collect();
-        self.sync(&entries);
         let assigned = project
             .resolve_sound(track.patch())
             .ok()
@@ -279,8 +346,18 @@ impl PatchPicker {
                         category
                     })
                     .inner;
+                if self.draw_search(ui, clipboard) {
+                    return Some(Decision::Close);
+                }
+                let mut entries: Vec<_> = self.category.entries(project, &self.query).collect();
+                self.sync(&entries);
                 let preview = self.change_category(category, project, track, &mut entries);
-                let hint = WidgetText::from(HINT).into_galley(
+                let hint = WidgetText::from(if self.search_focused {
+                    SEARCH_HINT
+                } else {
+                    HINT
+                })
+                .into_galley(
                     ui,
                     Some(TextWrapMode::Wrap),
                     inner_width,
@@ -290,14 +367,23 @@ impl PatchPicker {
                     + frame_space
                     + hint.size().y
                     + ui.spacing().item_spacing.y;
-                let clicked = draw_rows(
-                    ui,
-                    &entries,
-                    self.row,
-                    assigned,
-                    char_width,
-                    body_height - chrome,
-                );
+                let clicked = if entries.is_empty() {
+                    ui.label(if self.query.is_empty() {
+                        "No patches in this category."
+                    } else {
+                        "No matching sounds"
+                    });
+                    None
+                } else {
+                    draw_rows(
+                        ui,
+                        &entries,
+                        self.row,
+                        assigned,
+                        char_width,
+                        body_height - chrome,
+                    )
+                };
                 ui.label(hint);
                 if let Some(index) = clicked {
                     self.select(&entries, index);
@@ -322,10 +408,6 @@ fn draw_rows(
     char_width: f32,
     max_height: f32,
 ) -> Option<usize> {
-    if entries.is_empty() {
-        ui.label("No patches in this category.");
-        return None;
-    }
     ui.spacing_mut().button_padding.x = 0.0;
     let row_height = ui.spacing().interact_size.y;
     let width = ui.available_width();

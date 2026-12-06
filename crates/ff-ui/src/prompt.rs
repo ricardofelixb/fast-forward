@@ -97,7 +97,7 @@ impl Prompt {
         }
     }
 
-    fn paste_input(&self, ctx: &Context) {
+    pub(crate) fn paste_input(&self, ctx: &Context) {
         ctx.input_mut(|input| {
             for event in &mut input.events {
                 if keys::paste_key(event) {

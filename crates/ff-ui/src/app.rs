@@ -332,8 +332,14 @@ impl App {
         let body_height = ui.available_height();
         self.body(ui, &project, &status, track_width, char_width);
         if let Some(picker) = &mut self.patch_picker
-            && let Some(decision) =
-                picker.draw(&ctx, &project, &self.palette, char_width, body_height)
+            && let Some(decision) = picker.draw(
+                &ctx,
+                &project,
+                &self.palette,
+                char_width,
+                body_height,
+                &self.prompt,
+            )
         {
             self.picker_decision(decision);
             ctx.request_repaint();
