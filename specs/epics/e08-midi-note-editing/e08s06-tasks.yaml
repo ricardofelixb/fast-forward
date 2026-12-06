@@ -19,4 +19,4 @@ tasks:
     description: Add tools/shot/velocity.scene and the README text, and look at the roll and velocity pictures in both themes.
     verify: bash tools/shot.sh roll velocity
     risk: P3
-    status: failing
+    status: passing
