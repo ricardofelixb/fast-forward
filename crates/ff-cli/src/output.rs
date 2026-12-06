@@ -101,6 +101,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio import" => audio_import(&data),
         "audio list" => audio_list(&data),
         "automation set" | "automation remove" | "automation clear" => automation_edit(&data),
+        "automation list" => automation_list(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
@@ -222,6 +223,35 @@ fn audio_list(data: &Value) -> Result<()> {
         let used_by = row["used_by"].as_array().context("missing audio users")?;
         let ids: Vec<_> = used_by.iter().filter_map(Value::as_str).collect();
         writeln!(out, "{file}  {status}  {duration}  {}", ids.join(", "))?;
+    }
+    Ok(())
+}
+
+fn automation_list(data: &Value) -> Result<()> {
+    let mut out = io::stdout().lock();
+    for track in data["tracks"]
+        .as_array()
+        .context("missing automation tracks")?
+    {
+        let id = track["id"].as_str().context("missing track ID")?;
+        let name = track["name"].as_str().context("missing track name")?;
+        for lane in track["lanes"].as_array().context("missing track lanes")? {
+            let target = lane["target"]
+                .as_str()
+                .context("missing automation target")?;
+            let unit = lane["unit"]
+                .as_str()
+                .map_or_else(String::new, |unit| format!(" {unit}"));
+            let value = lane["value"]
+                .as_f64()
+                .map_or_else(String::new, |value| format!(" = {value:.1}{unit}"));
+            writeln!(out, "{id}  {name}  {target}{value}")?;
+            for point in lane["points"].as_array().context("missing lane points")? {
+                let beat = point["beat"].as_f64().context("missing point beat")?;
+                let value = point["value"].as_f64().context("missing point value")?;
+                writeln!(out, "  {beat:.3}  {value:.1}{unit}")?;
+            }
+        }
     }
     Ok(())
 }

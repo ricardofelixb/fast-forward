@@ -19,4 +19,4 @@ tasks:
     description: Add the automation list query with --at, its JSON and text output, the CLI tests for -p and batch, the accepted help snapshots and the AGENTS.md paragraph.
     verify: cargo test -p ff-cli --locked --test automation --test commands --test cli
     risk: P1
-    status: failing
+    status: passing

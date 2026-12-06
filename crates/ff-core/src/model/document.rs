@@ -586,6 +586,7 @@ impl Project {
             | Command::ClipList { .. }
             | Command::State
             | Command::Mixer
+            | Command::AutomationList { .. }
             | Command::Meters
             | Command::Commands
             | Command::ProjectNew { .. }

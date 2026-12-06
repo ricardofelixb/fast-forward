@@ -4,8 +4,8 @@ use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
-    factory_patches, registry,
+    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, Track, VOLUME,
+    block_catalog, factory_patches, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,34 @@ fn mixer(project: &Project) -> Value {
     json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
 }
 
+fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) -> Result<Value> {
+    let row = |track: &Track| {
+        let lanes: Vec<_> = track
+            .automation()
+            .iter()
+            .map(|lane| {
+                let volume = lane.target() == "volume";
+                let mut data = json!({
+                    "target": lane.target(), "enabled": lane.enabled(), "status": "active",
+                    "unit": volume.then_some("dB"), "min": volume.then_some(VOLUME.start()),
+                    "max": volume.then_some(VOLUME.end()), "scale": "linear",
+                    "base": volume.then(|| track.volume_db()), "points": lane.points(),
+                });
+                if let Some(beat) = at {
+                    data["value"] = json!(lane.value_at(beat.beats()));
+                }
+                data
+            })
+            .collect();
+        json!({"id": track.id(), "name": track.name(), "lanes": lanes})
+    };
+    let tracks = match track {
+        Some(id) => vec![row(project.track(id)?)],
+        None => project.tracks().iter().map(|track| row(track)).collect(),
+    };
+    Ok(json!({"tracks": tracks}))
+}
+
 pub(crate) fn meters(reading: &MeterReading) -> Value {
     let round = |db: f64| (db * 10.0).round() / 10.0;
     let dbfs = |peak: f32| (peak > 0.0).then(|| round(20.0 * f64::from(peak).log10()));
@@ -101,6 +129,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::ProjectNew { .. }
             | Command::State
             | Command::Mixer
+            | Command::AutomationList { .. }
             | Command::TrackList
             | Command::ClipList { .. }
             | Command::NoteList { .. }
@@ -137,6 +166,10 @@ pub fn execute(
             serde_json::from_slice(&json)?
         }
         Command::Mixer => mixer(project),
+        Command::AutomationList { track, at } => {
+            command.validate()?;
+            automation_list(project, track.as_deref(), *at)?
+        }
         Command::TrackList => {
             let tracks: Vec<_> = project
                 .tracks()
@@ -338,7 +371,7 @@ fn parameter(param: &ParamSpec) -> Value {
     json!({
         "name": param.name, "type": ty["type"], "required": param.required, "default": param.default,
         "min": ty["min"], "max": ty["max"], "help": param.help,
-        "unit": if matches!(param.ty, ParamType::Beats) { json!("beats") } else { ty["unit"].clone() },
+        "unit": if matches!(param.ty, ParamType::Beats | ParamType::SongBeat) { json!("beats") } else { ty["unit"].clone() },
         "values": if matches!(param.ty, ParamType::OnOff) { json!(["on", "off"]) } else { ty["values"].clone() },
     })
 }
