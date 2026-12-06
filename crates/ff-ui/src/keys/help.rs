@@ -129,7 +129,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
         ),
         Section::new(
             "Instrument picker",
-            PICKER_KEYS.iter().map(|b| b.2),
+            PICKER_KEYS.iter().filter_map(|b| b.2),
             char_width,
         ),
     ];

@@ -757,13 +757,7 @@ impl App {
                 }
             }
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
-            Some(Action::PatchPicker) => {
-                if let Some(track) = track.filter(|track| track.kind() == TrackKind::Notes) {
-                    self.patch_picker = Some(PatchPicker::new(track, project));
-                } else {
-                    self.fail("Add a track first (A).".into());
-                }
-            }
+            Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::Quit) => self.quit(false),
             Some(Action::ResizeDrawer(direction)) => {
                 self.drawer.nudge(direction, body_height, self.size + 6.0);
@@ -929,6 +923,17 @@ impl App {
         }
     }
 
+    fn open_patch_picker(&mut self, project: &Project, armed: Option<&str>) {
+        if let Some(track) = armed
+            .and_then(|id| project.track(id).ok())
+            .filter(|track| track.kind() == TrackKind::Notes)
+        {
+            self.patch_picker = Some(PatchPicker::new(track, project));
+        } else {
+            self.fail("Add a track first (A).".into());
+        }
+    }
+
     fn picker_decision(&mut self, decision: patch_picker::Decision) {
         match decision {
             patch_picker::Decision::Close => self.patch_picker = None,
@@ -941,14 +946,9 @@ impl App {
                     self.patch_picker = None;
                 }
             }
-            patch_picker::Decision::Audition {
-                patch,
-                pitch,
-                track,
-            } => self.command(
-                patch_picker::AUDITION,
-                &[&patch, "--pitch", &pitch.to_string(), "--track", &track],
-            ),
+            patch_picker::Decision::Audition(command) => {
+                self.execute(command.into());
+            }
         }
     }
 

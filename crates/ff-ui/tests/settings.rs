@@ -84,6 +84,6 @@ fn settings_does_not_open_over_help_or_the_instrument_picker() {
     press(&mut ui, Key::B);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
     ui.run();
-    ui.get_by_label("Enter choose  Space hear  Esc close");
+    ui.get_by_label_contains("Instrument  t1");
     assert!(ui.query_by_label("Settings").is_none());
 }

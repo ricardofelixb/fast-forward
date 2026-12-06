@@ -1,0 +1,12 @@
+# Browse a category and return to All. The cursor and current marks differ.
+ff track add Lead --patch factory:warm-pad
+ff patch new glass-pad
+ff patch new low-reed
+ff clip add t1 0 4
+ff note add t1 D3 1 1
+key i
+key b
+key Right
+key Left
+key Down
+key Down
