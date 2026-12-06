@@ -58,7 +58,7 @@ fn distinct(left: &[f32], right: &[f32]) -> bool {
 
 #[test]
 fn original_voices_have_usable_levels_and_distinct_renders() {
-    for (category, pitch) in [("bass", 36), ("lead", 60), ("keys", 60)] {
+    for (category, pitch) in [("bass", 36), ("lead", 60), ("keys", 60), ("pluck", 60)] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
         for &(name, _, _) in EXPECTED
             .iter()
@@ -98,6 +98,26 @@ fn original_keys_articulate_a_c_major_chord() {
             onset_rms > 0.03,
             "{name} chord starts at {onset_rms:.3} RMS"
         );
+    }
+}
+
+fn rms_during_hold(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
+    let samples_per_ms = SAMPLE_RATE as usize * 2 / 1000;
+    let window = &audio[from_ms * samples_per_ms..to_ms * samples_per_ms];
+    rms(window.iter().copied().map(f64::from), window.len())
+}
+
+#[test]
+fn original_plucks_decay_while_the_note_is_held() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "pluck" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60]);
+        let early = rms_during_hold(&audio, 0, 300);
+        let late = rms_during_hold(&audio, 700, 1000);
+        assert!(early > 0.02, "{name} has no clear attack: {early:.3} RMS");
+        assert!(late < early * 0.18, "{name} lingers at {:.3}", late / early);
     }
 }
 
