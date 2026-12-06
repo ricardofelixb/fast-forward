@@ -79,7 +79,7 @@ fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
     let edges = replay(&pcm, rate, &[127]);
     assert_eq!(pitches(&edges), [(57, 100), (57, 0)]);
     assert_delay(edges[0].frame, attack, rate);
-    assert_delay(edges[1].frame, release, rate);
+    assert_release_delay(edges[1].frame, release, rate);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn hum_note_stream_bridges_short_dips_but_releases_on_a_stop() {
 }
 
 fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
-    let allowed = stop..=stop + u64::from(rate) * 160 / 1_000;
+    let allowed = stop..=stop + u64::from(rate) * 180 / 1_000;
     assert!(
         allowed.contains(&frame),
         "{rate} Hz: {frame} outside {allowed:?}"
@@ -195,9 +195,17 @@ fn hum_note_stream_phrase_edges_and_timing() {
             let hop = detector.hop_frames() as u64;
             assert_eq!(edges[0].frame, window + hop);
             assert_eq!(edges[1].frame, edges[2].frame);
-            for (edge, source) in edges.iter().zip([attack, step, step, gap, restart, end]) {
+            for (index, (edge, source)) in edges
+                .iter()
+                .zip([attack, step, step, gap, restart, end])
+                .enumerate()
+            {
                 assert_eq!(edge.generation, 7);
-                assert_delay(edge.frame, source, rate);
+                if matches!(index, 3 | 5) {
+                    assert_release_delay(edge.frame, source, rate);
+                } else {
+                    assert_delay(edge.frame, source, rate);
+                }
                 assert_eq!((edge.frame - window) % hop, 0);
             }
             if vibrato_ms == 400 {

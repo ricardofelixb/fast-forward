@@ -7,6 +7,8 @@ mod tests;
 
 const ATTACK_DBFS: f64 = -42.0;
 const ATTACK_CLARITY: f64 = 0.85;
+// Keep the held key through short breaks in voicing, but not a real pause.
+const RELEASE_HOPS: u8 = 14;
 const HOLD_SEMITONES: f64 = 0.65;
 const ATTACK_AGREEMENT_SEMITONES: f64 = 0.35;
 // Overlapping windows can agree on an intermediate semitone during a legato step.
@@ -202,10 +204,14 @@ impl Notes {
         });
         let Some((estimate, midi, pitch)) = voiced else {
             if self.held.is_some() {
-                match previous {
-                    Run::Unvoiced(2) => self.held = None,
-                    Run::Unvoiced(count) => self.run = Run::Unvoiced(count + 1),
-                    _ => self.run = Run::Unvoiced(1),
+                let count = match previous {
+                    Run::Unvoiced(count) => count + 1,
+                    _ => 1,
+                };
+                if count == RELEASE_HOPS {
+                    self.held = None;
+                } else {
+                    self.run = Run::Unvoiced(count);
                 }
             }
             return;
