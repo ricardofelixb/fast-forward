@@ -128,13 +128,17 @@ impl Capture {
         self.serial += 1;
     }
 
-    fn boundary(&mut self, beat: f64, end: bool) {
+    pub(crate) fn close_keys(&mut self, beat: f64) {
         let end_tick = Ticks::try_from(beat).ok();
         for pitch in 0..128 {
             if let Some((start, _)) = self.keys[usize::from(pitch)] {
                 self.release(pitch, end_tick.unwrap_or(start));
             }
         }
+    }
+
+    fn boundary(&mut self, beat: f64, end: bool) {
+        self.close_keys(beat);
         if end || self.serial != self.first {
             self.send
                 .push(Event::Boundary {
