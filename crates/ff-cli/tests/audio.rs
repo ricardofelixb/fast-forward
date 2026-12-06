@@ -324,6 +324,52 @@ fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
 }
 
 #[test]
+fn render_and_measure_include_imports_and_report_missing_sources() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    fs::copy(
+        Path::new(FIXTURES).join("tone-stereo.flac"),
+        path.join("loop.flac"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = ff(path, &["-p", "song.ffp"]);
+        cmd.args(args);
+        cmd
+    };
+    ok(run(&["audio", "import", "loop.flac", "--start", "1"]));
+    let measure: Value = serde_json::from_slice(&ok(run(&["measure", "--json"]))).unwrap();
+    assert!((measure["peak_dbfs"].as_f64().unwrap() + 6.0).abs() < 0.3);
+    let render: Value = serde_json::from_slice(&ok(run(&["render", "out.wav", "--json"]))).unwrap();
+    assert!((render["peak_dbfs"].as_f64().unwrap() + 6.0).abs() < 0.3);
+    assert!(path.join("out.wav").is_file());
+    let clips = || {
+        serde_json::from_slice::<Value>(&ok(run(&["clip", "list", "--json"])))
+            .expect("valid clip JSON")
+    };
+    assert_eq!(clips()["clips"][0]["missing"], false);
+
+    fs::remove_file(path.join("loop.flac")).unwrap();
+    for args in [
+        &["render", "missing.wav", "--json"][..],
+        &["measure", "--json"],
+    ] {
+        let output = run(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "missing_audio");
+        assert_eq!(
+            error["error"]["hint"],
+            "Put the files back or import them again; ff audio list shows every file."
+        );
+    }
+    assert!(!path.join("missing.wav").exists());
+    assert_eq!(clips()["clips"][0]["missing"], true);
+    assert_cmd_snapshot!("render_missing_audio", run(&["render", "missing.wav"]));
+}
+
+#[test]
 fn unsupported_files_return_a_structured_error() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("kick.aiff"), b"not supported").unwrap();

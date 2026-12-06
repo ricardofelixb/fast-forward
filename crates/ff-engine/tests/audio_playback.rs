@@ -1,0 +1,237 @@
+//! The live and offline paths play the same imported audio.
+#![forbid(unsafe_code)]
+
+use std::{fs, path::Path};
+
+use ff_core::{Command, CommandError, Document, Project};
+use ff_dsp::SAMPLE_RATE;
+use ff_engine::{
+    Session,
+    audio::AudioOptions,
+    live::{LiveEngine, TransportCommand},
+    media, query,
+};
+use serde_json::json;
+use tempfile::tempdir;
+
+const BEAT: usize = SAMPLE_RATE as usize / 2;
+const LOOKAHEAD: usize = 48;
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
+
+fn command(name: &str, args: &[&str]) -> Command {
+    Command::parse_text(name, args).expect("valid test command")
+}
+
+fn import(doc: &mut Document, dir: &Path, filename: &str, start: &str) {
+    let source = format!("{FIXTURES}{filename}");
+    let mut cmd = command("audio import", &[&source, "--start", start]);
+    media::prepare(&mut cmd, Some(dir), doc.project().tempo()).expect("copy fixture");
+    doc.execute(cmd).expect("add audio clip");
+}
+
+fn song(path: &Path) -> Document {
+    let mut doc = Document::new(Project::new("audio playback"));
+    doc.execute(command("master limiter", &["off"]))
+        .expect("bypass limiter");
+    import(
+        &mut doc,
+        path.parent().expect("project folder"),
+        "tone-stereo.flac",
+        "4",
+    );
+    doc.execute(command("clip loop", &["c1", "2"]))
+        .expect("repeat clip");
+    doc
+}
+
+fn offline(doc: &Document, path: &Path, rate: &str) -> ff_dsp::Pcm {
+    let wav = path.with_file_name("out.wav");
+    let render = command(
+        "render",
+        &[
+            wav.to_str().expect("file name"),
+            "--rate",
+            rate,
+            "--bits",
+            "32f",
+            "--tail",
+            "0",
+        ],
+    );
+    query::execute(doc.project(), Some(path), 0, &render).expect("render fixture");
+    media::decode(&wav).expect("read rendered WAV")
+}
+
+fn play(engine: &mut LiveEngine, frames: usize) -> Vec<[f32; 2]> {
+    let mut out = vec![[0.0; 2]; frames];
+    engine.process(out.as_flattened_mut());
+    out
+}
+
+fn assert_same_audio(actual: &[[f32; 2]], expected: &[[f32; 2]]) {
+    assert_eq!(actual.len(), expected.len());
+    let mismatch = actual
+        .iter()
+        .zip(expected)
+        .position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits));
+    assert_eq!(mismatch, None, "first frame differing from the render");
+}
+
+#[test]
+fn live_plays_and_seeks_a_repeated_flac_in_phase_with_the_render() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let doc = song(&path);
+    let expected = offline(&doc, &path, "48000");
+    assert_eq!(expected.frames.len(), 6 * BEAT);
+    assert!(
+        expected.frames[5 * BEAT..]
+            .iter()
+            .flatten()
+            .any(|sample| sample.abs() > 0.4)
+    );
+    assert_same_audio(
+        &expected.frames[4 * BEAT..5 * BEAT],
+        &expected.frames[5 * BEAT..],
+    );
+
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Some(&path));
+    input.transport(TransportCommand::Play);
+    let live = play(&mut engine, expected.frames.len() + LOOKAHEAD);
+    assert_same_audio(&live[LOOKAHEAD..], &expected.frames);
+
+    let target = 4 * BEAT + BEAT / 4;
+    input.transport(TransportCommand::Seek("4.25".parse().unwrap()));
+    let jump = play(&mut engine, 256 + LOOKAHEAD);
+    assert!(jump[LOOKAHEAD][0].abs() < f32::EPSILON);
+    let midpoint = expected.frames[target + 32][0];
+    assert!(midpoint.abs() > 0.01);
+    assert!((jump[LOOKAHEAD + 32][0] - midpoint * 0.5).abs() < f32::EPSILON);
+    assert_same_audio(
+        &jump[LOOKAHEAD + 64..],
+        &expected.frames[target + 64..target + 256],
+    );
+}
+
+#[test]
+fn resampling_preserves_rms_and_onset_time() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let doc = song(&path);
+    let levels = |pcm: ff_dsp::Pcm| {
+        let onset = pcm
+            .frames
+            .iter()
+            .position(|frame| frame[0].abs() > 0.01)
+            .expect("audible clip");
+        let power = pcm
+            .frames
+            .iter()
+            .map(|frame| f64::from(frame[0]).powi(2))
+            .sum::<f64>();
+        (
+            10.0 * (power / pcm.frames.len() as f64).log10(),
+            onset as f64 / f64::from(pcm.rate),
+        )
+    };
+    let (db_44, start_44) = levels(offline(&doc, &path, "44100"));
+    let (db_48, start_48) = levels(offline(&doc, &path, "48000"));
+    assert!((db_44 - db_48).abs() < 0.2);
+    assert!((start_44 - start_48).abs() < 0.001);
+    assert!((start_48 - 2.0).abs() < 0.001);
+}
+
+#[test]
+fn live_move_and_import_match_fresh_renders_from_the_playhead() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song(&path);
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Some(&path));
+    input.transport(TransportCommand::Play);
+    let mut cursor = 4 * BEAT + BEAT / 4;
+    drop(play(&mut engine, cursor));
+    doc.execute(command("clip move", &["c1", "4.125"])).unwrap();
+    for add_second in [false, true] {
+        if add_second {
+            import(&mut doc, dir.path(), "tone-stereo.ogg", "4.25");
+        }
+        input.update(doc.project());
+        let expected = offline(&doc, &path, "48000");
+        let actual = play(&mut engine, 1024 + LOOKAHEAD);
+        assert_same_audio(
+            &actual[LOOKAHEAD..],
+            &expected.frames[cursor..cursor + 1024],
+        );
+        cursor += actual.len();
+    }
+}
+
+#[test]
+fn deleting_audio_is_reported_after_an_edit_without_stopping_the_session() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song(&path);
+    import(&mut doc, dir.path(), "tone-mono.wav", "4");
+    doc.project().save(&path).unwrap();
+    let session = Session::start_with_options(
+        Some(path.clone()),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let status = || {
+        session
+            .execute(Command::Status.into())
+            .result
+            .expect("status succeeds")
+    };
+    assert_eq!(status()["missing_audio"], json!([]));
+    session.execute(command("play", &[]).into()).result.unwrap();
+    fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
+    fs::write(dir.path().join("audio/tone-mono.wav"), b"unreadable").unwrap();
+    session
+        .execute(command("clip move", &["c1", "6"]).into())
+        .result
+        .unwrap();
+    let live = status();
+    assert_eq!(live["transport"]["playing"], true);
+    assert_eq!(
+        live["missing_audio"],
+        json!(["audio/tone-mono.wav", "audio/tone-stereo.flac"])
+    );
+    let out = dir.path().join("out.wav");
+    let error = query::execute(
+        &session.snapshot(),
+        Some(&path),
+        0,
+        &command("render", &[out.to_str().unwrap()]),
+    )
+    .unwrap_err();
+    let error = error.downcast_ref::<CommandError>().unwrap();
+    assert_eq!(error.code(), "missing_audio");
+    assert_eq!(
+        error.message(),
+        "missing audio: audio/tone-mono.wav (c2), audio/tone-stereo.flac (c1)."
+    );
+    assert!(!out.exists());
+
+    // Loading the saved project still succeeds with the same two missing sources.
+    let reopened = Session::start_with_options(
+        Some(path),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        reopened.status().missing_audio,
+        ["audio/tone-mono.wav", "audio/tone-stereo.flac"]
+    );
+}
