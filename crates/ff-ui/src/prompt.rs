@@ -39,10 +39,46 @@ impl Prompt {
         self.active = true;
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32) -> Option<&str> {
+    pub(crate) fn draw(&mut self, ui: &mut Ui, width: f32, field_label: Option<Id>) -> Option<&str> {
+        let command_history = field_label.is_none();
         self.paste_input(ui.ctx());
         let id = Id::unique("command-line");
         let enter = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        if command_history {
+            self.navigate_history(ui);
+        }
+        if self.move_cursor {
+            let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            let end = CCursor::new(self.line.chars().count());
+            let range = self.select_from.take().map_or_else(
+                || CCursorRange::one(end),
+                |start| CCursorRange::two(CCursor::new(start), end),
+            );
+            state.cursor.set_char_range(Some(range));
+            state.store(ui.ctx(), id);
+            self.move_cursor = false;
+        }
+        ui.memory_mut(|memory| memory.request_focus(id));
+        let edit = ui.add(
+            TextEdit::singleline(&mut self.line)
+                .id(id)
+                .desired_width(width),
+        );
+        if let Some(label) = field_label {
+            edit.labelled_by(label);
+        }
+        let command = self.line.trim();
+        if !enter || command.is_empty() {
+            return None;
+        }
+        if command_history && self.history.last().is_none_or(|line| line != command) {
+            self.history.push(command.to_owned());
+        }
+        self.position = None;
+        Some(command)
+    }
+
+    fn navigate_history(&mut self, ui: &Ui) {
         if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowUp)) {
             if self.position.is_none() {
                 self.draft.clone_from(&self.line);
@@ -60,32 +96,6 @@ impl Prompt {
                 .clone_from(self.position.map_or(&self.draft, |i| &self.history[i]));
             self.move_cursor = true;
         }
-        if self.move_cursor {
-            let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-            let end = CCursor::new(self.line.chars().count());
-            let range = self.select_from.take().map_or_else(
-                || CCursorRange::one(end),
-                |start| CCursorRange::two(CCursor::new(start), end),
-            );
-            state.cursor.set_char_range(Some(range));
-            state.store(ui.ctx(), id);
-            self.move_cursor = false;
-        }
-        ui.memory_mut(|memory| memory.request_focus(id));
-        ui.add(
-            TextEdit::singleline(&mut self.line)
-                .id(id)
-                .desired_width(width),
-        );
-        let command = self.line.trim();
-        if !enter || command.is_empty() {
-            return None;
-        }
-        if self.history.last().is_none_or(|line| line != command) {
-            self.history.push(command.to_owned());
-        }
-        self.position = None;
-        Some(command)
     }
 
     pub(crate) fn capture_copy(&mut self, commands: &[OutputCommand]) {

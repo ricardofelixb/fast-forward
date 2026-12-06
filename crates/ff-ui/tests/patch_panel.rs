@@ -70,13 +70,14 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     assert_eq!(handle.snapshot().tracks()[0].patch(), "my-studio");
     assert_eq!(handle.status().undo_depth, history + 1);
     ui.get_by_label("Replace pad").click();
-    ui.run();
+    ui.run_steps(8);
     assert!(
         ui.query_by_label_contains("rack-studio (factory)")
             .is_none()
     );
-    ui.get_by_label_contains("sampled (project)").click();
-    ui.run();
+    press(&mut ui, Key::End);
+    ui.get_by_label_contains("sampled (project)");
+    press(&mut ui, Key::Enter);
     let after = handle.snapshot();
     let (kit, _) = after.resolve_kit("my-studio").unwrap();
     assert_eq!(kit.pads()[0].patch, "sampled");

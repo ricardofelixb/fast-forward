@@ -98,6 +98,71 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
 }
 
 #[test]
+fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rack-shadow.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut project: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    project["kits"] = json!([{ "name": "rack-studio", "pads": [] }]);
+    std::fs::write(&file, project.to_string()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    for origin in ["factory", "project"] {
+        ui.get_by_label("Assign kit").click();
+        ui.run();
+        ui.get_by_label_contains(&format!("rack-studio ({origin})"))
+            .click();
+        ui.run();
+        ui.get_by_label(&format!("rack-studio ({origin} kit)"));
+        let expected = if origin == "factory" {
+            "factory:rack-studio"
+        } else {
+            "rack-studio"
+        };
+        assert_eq!(handle.snapshot().tracks()[0].patch(), expected);
+    }
+
+    press(&mut ui, Key::Insert);
+    ui.input_mut().events.push(Event::Text("38".into()));
+    ui.key_press(Key::Enter);
+    ui.run_steps(8);
+    ui.get_by_label_contains("Target patch for MIDI 38");
+    assert!(
+        ui.query_by_label_contains("rack-studio (factory)")
+            .is_none()
+    );
+    ui.get_by_label_contains("init (factory)").click();
+    ui.run();
+    let before = handle.snapshot();
+    assert_eq!(before.kits()[0].pads()[0].patch, "factory:init");
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::End);
+    press(&mut ui, Key::Enter);
+    let after = handle.snapshot();
+    assert_eq!(after.kits()[0].pads()[0].patch, "init");
+    assert_eq!(after.tracks()[0].patch(), "rack-studio");
+
+    for (key, text) in [(Key::R, "F2"), (Key::L, "My snare")] {
+        press(&mut ui, key);
+        ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+        ui.step();
+        ui.input_mut().events.push(Event::Text(text.into()));
+        press(&mut ui, Key::Enter);
+    }
+    let after = handle.snapshot();
+    assert_eq!(after.kits()[0].pads()[0].pitch.midi(), 41);
+    assert_eq!(after.kits()[0].pads()[0].label, "My snare");
+    press(&mut ui, Key::Delete);
+    assert!(handle.snapshot().kits()[0].pads().is_empty());
+}
+
+#[test]
 fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     let handle = session();
     execute(&handle, "track rename", &["t1", "lead"]);

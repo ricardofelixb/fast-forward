@@ -1,7 +1,7 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
-use crate::{patch_panel, patch_picker};
+use crate::{patch_panel, patch_panel::kit, patch_picker};
 
 mod help;
 pub(crate) use help::show_help;
@@ -811,6 +811,32 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
             );
             (binding.0.contains(key) && (!repeat || navigation)).then_some(binding.1)
         })
+    })
+}
+
+pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
+    ctx.input_mut(|input| {
+        for (key, action) in [(Key::N, kit::Action::New), (Key::K, kit::Action::Assign)] {
+            if input.consume_key(Modifiers::SHIFT, key) {
+                return Some(action);
+            }
+        }
+        if !is_kit {
+            return None;
+        }
+        const PADS: &[(Key, kit::Action)] = &[
+            (Key::C, kit::Action::Copy),
+            (Key::ArrowUp, kit::Action::Move(-1)),
+            (Key::ArrowDown, kit::Action::Move(1)),
+            (Key::P, kit::Action::Preview),
+            (Key::Insert, kit::Action::Add),
+            (Key::Enter, kit::Action::Replace),
+            (Key::R, kit::Action::Pitch),
+            (Key::L, kit::Action::Label),
+            (Key::Delete, kit::Action::Clear),
+        ];
+        PADS.iter()
+            .find_map(|&(key, action)| input.consume_key(Modifiers::NONE, key).then_some(action))
     })
 }
 
