@@ -7,7 +7,7 @@ use ff_dsp::{Audition, Mixer, SAMPLE_RATE, render};
 #[path = "../../ff-core/tests/fixtures/factory_voices.rs"]
 mod factory_voices;
 
-use factory_voices::{DRUMS, MELODIC};
+use factory_voices::{Voice, voices};
 
 fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
     play_notes(
@@ -66,18 +66,9 @@ fn distinct(left: &[f32], right: &[f32]) -> bool {
 
 #[test]
 fn original_voices_have_usable_levels_and_distinct_renders() {
-    for (category, pitch) in [
-        ("bass", 36),
-        ("lead", 60),
-        ("keys", 60),
-        ("pluck", 60),
-        ("pad", 60),
-    ] {
+    for category in ["bass", "lead", "keys", "pluck", "pad"] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
-        for &(name, _, _) in MELODIC
-            .iter()
-            .filter(|(_, group, family)| *group == category && family.is_some())
-        {
+        for Voice { name, pitch, .. } in original_voices(category) {
             let audio = play(&format!("factory:{name}"), &[pitch]);
             assert_eq!(audio.len(), 3 * SAMPLE_RATE as usize * 2, "{name}");
             assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
@@ -93,12 +84,13 @@ fn original_voices_have_usable_levels_and_distinct_renders() {
     }
 }
 
+fn original_voices(category: &str) -> impl Iterator<Item = Voice> {
+    voices().filter(move |voice| voice.category == category && voice.family.is_some())
+}
+
 #[test]
 fn original_keys_articulate_a_c_major_chord() {
-    for &(name, _, _) in MELODIC
-        .iter()
-        .filter(|(_, category, family)| *category == "keys" && family.is_some())
-    {
+    for Voice { name, .. } in original_voices("keys") {
         let audio = play(&format!("factory:{name}"), &[60, 64, 67]);
         assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
         let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
@@ -122,11 +114,8 @@ fn rms_window_ms(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
 
 #[test]
 fn original_plucks_decay_while_the_note_is_held() {
-    for &(name, _, _) in MELODIC
-        .iter()
-        .filter(|(_, category, family)| *category == "pluck" && family.is_some())
-    {
-        let audio = play(&format!("factory:{name}"), &[60]);
+    for Voice { name, pitch, .. } in original_voices("pluck") {
+        let audio = play(&format!("factory:{name}"), &[pitch]);
         let early = rms_window_ms(&audio, 0, 300);
         let late = rms_window_ms(&audio, 700, 1000);
         assert!(early > 0.02, "{name} has no clear attack: {early:.3} RMS");
@@ -136,11 +125,8 @@ fn original_plucks_decay_while_the_note_is_held() {
 
 #[test]
 fn original_pads_are_still_audible_late_in_the_hold() {
-    for &(name, _, _) in MELODIC
-        .iter()
-        .filter(|(_, category, family)| *category == "pad" && family.is_some())
-    {
-        let audio = play(&format!("factory:{name}"), &[60]);
+    for Voice { name, pitch, .. } in original_voices("pad") {
+        let audio = play(&format!("factory:{name}"), &[pitch]);
         let early = rms_window_ms(&audio, 0, 300);
         let late = rms_window_ms(&audio, 700, 1000);
         assert!(late > 0.03, "{name} fades to {late:.3} RMS");
@@ -155,7 +141,7 @@ fn original_drums_have_distinct_hits_and_repeat_from_reset() {
     let gate_frames = SAMPLE_RATE as usize / 8; // 0.25 beats at 120 BPM.
     let hit_samples = SAMPLE_RATE as usize; // 500 ms of stereo audio, including onset.
     let mut hits = Vec::<(&str, Vec<f32>)>::new();
-    for &(name, _, pitch) in DRUMS {
+    for Voice { name, pitch, .. } in original_voices("drum") {
         let reference = format!("factory:{name}");
         let (patch, _, policy) = project.resolve_patch(&reference).unwrap();
         let event = policy.default_note().unwrap();
