@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Note, ParamSpec, ParamType, Project};
+use ff_core::{Argument, Note, ParamSpec, ParamType, Project, TrackKind};
 use ff_engine::{
     RequestError, Status,
     media::AudioInfo,
@@ -299,6 +299,7 @@ fn tracks(data: Value) -> Result<()> {
     struct TrackRow {
         id: String,
         name: String,
+        kind: TrackKind,
         volume_db: f64,
         muted: bool,
         pan: f64,
@@ -312,7 +313,10 @@ fn tracks(data: Value) -> Result<()> {
         tracks.into_iter().map(|track| {
             [
                 track.id,
-                track.name,
+                match track.kind {
+                    TrackKind::Notes => track.name,
+                    TrackKind::Audio => format!("{} audio", track.name),
+                },
                 format!("{:.1} dB", track.volume_db),
                 pan_label(track.pan),
                 format!("{} clips", track.clips),
@@ -351,6 +355,7 @@ fn list_clips(data: Value) -> Result<()> {
         length: f64,
         loops: u32,
         notes: usize,
+        file: Option<String>,
     }
     let clips: Vec<ClipRow> = serde_json::from_value(data)?;
     rows(
@@ -362,7 +367,16 @@ fn list_clips(data: Value) -> Result<()> {
                 clip.start.to_string(),
                 clip.length.to_string(),
                 format!("x{}", clip.loops),
-                format!("{} notes", clip.notes),
+                clip.file.map_or_else(
+                    || format!("{} notes", clip.notes),
+                    |file| {
+                        Path::new(&file)
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_owned)
+                            .unwrap_or(file)
+                    },
+                ),
             ]
         }),
     )

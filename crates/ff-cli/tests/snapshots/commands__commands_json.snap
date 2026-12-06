@@ -1614,7 +1614,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track add lead",
+      "example": "ff track add drums --audio",
       "group": "track",
       "kind": "edit",
       "name": "track add",
@@ -1641,6 +1641,20 @@ exit_code: 0
           "type": "text",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "off",
+          "help": "Add an audio track instead of a note track",
+          "max": null,
+          "min": null,
+          "name": "audio",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
       "summary": "Add a track",

@@ -1,0 +1,29 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - track
+    - add
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Add a track
+
+Usage: ff track add [OPTIONS] [name]
+
+Arguments:
+  [name]  Track name; defaults to its ID
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --patch <PATCH>   Patch name; defaults to init
+      --audio           Add an audio track instead of a note track
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Example: ff track add drums --audio
+
+----- stderr -----

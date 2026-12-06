@@ -79,7 +79,7 @@ pub fn execute(
                 .iter()
                 .map(|track| {
                     json!({
-                        "id": track.id(), "name": track.name(), "volume_db": track.volume_db(),
+                        "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
                         "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
                         "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
                     })
@@ -171,11 +171,17 @@ fn clip_list(project: &Project, track: Option<&str>) -> Result<Value> {
         .filter(|item| track.is_none_or(|id| id == item.id()))
         .flat_map(|track| {
             track.clips().iter().map(|clip| {
-                json!({
+                let mut row = json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
                     "length": clip.length().beats(), "loops": clip.loops(),
                     "end": clip.end().beats(), "notes": clip.notes().len(),
-                })
+                });
+                if let Some(audio) = clip.audio() {
+                    row["file"] = json!(audio.file());
+                    row["offset"] = json!(audio.offset());
+                    row["gain_db"] = json!(audio.gain_db());
+                }
+                row
             })
         })
         .collect::<Vec<_>>();

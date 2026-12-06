@@ -37,7 +37,7 @@ tasks:
       and help snapshots reviewed and committed.
     verify: 'cargo nextest run -p ff-cli --locked -E ''binary(clips) | binary(commands) | binary(cli)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 5
     description: >
       README and AGENTS.md on track kinds; run the spec's verification script. The whole gate passes.
