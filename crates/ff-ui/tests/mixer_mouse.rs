@@ -53,6 +53,18 @@ fn click(ui: &mut Window, pos: Pos2, count: usize) {
     ui.step();
 }
 
+fn scroll(ui: &mut Window, pos: Pos2, notches: f32) {
+    point(ui, pos);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, notches),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+    });
+    ui.step();
+}
+
 #[test]
 fn previews_a_fader_and_pan_locally_then_commits_on_release() {
     let handle = session();
@@ -194,18 +206,25 @@ fn resets_controls_and_wheel_steps_once_per_notch() {
     assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0);
 
     let fader = control(&ui, "0.0 dB", 0);
-    point(&mut ui, fader);
-    ui.event(Event::MouseWheel {
-        unit: MouseWheelUnit::Line,
-        delta: vec2(0.0, 1.0),
-        modifiers: Modifiers::NONE,
-        phase: egui::TouchPhase::Move,
-        source: MouseWheelSource::Wheel,
-    });
-    ui.step();
+    scroll(&mut ui, fader, 1.0);
     assert_eq!(
         handle.snapshot().tracks()[0].volume_db().to_bits(),
         1.0_f64.to_bits()
     );
     assert_eq!(handle.status().undo_depth, base + 5);
+}
+
+#[test]
+fn counts_each_wheel_notch_at_the_end_stop() {
+    let handle = session();
+    execute(&handle, "track volume", &["t1", "5.5"]);
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let fader = control(&ui, "5.5 dB", 0);
+    scroll(&mut ui, fader, 2.0);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        6.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 2);
 }
