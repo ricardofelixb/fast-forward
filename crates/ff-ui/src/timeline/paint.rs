@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
-use ff_core::{Ticks, Track};
+use ff_core::{Clip, Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
 
 use super::{
@@ -10,7 +10,7 @@ use super::{
     row,
     view::{Hit, View},
 };
-use crate::Palette;
+use crate::{Palette, motion::Motion};
 
 #[derive(Clone, Copy)]
 pub(crate) struct PaintState<'a> {
@@ -18,6 +18,7 @@ pub(crate) struct PaintState<'a> {
     pub(crate) status: &'a Status,
     pub(crate) tempo: f64,
     pub(crate) palette: &'a Palette,
+    pub(crate) motion: Option<&'a Motion>,
 }
 
 impl Timeline {
@@ -72,6 +73,9 @@ impl Timeline {
                     break;
                 }
                 clip_painter.draw(clip);
+                if let Some(motion) = state.motion {
+                    draw_edit_outline(&painter, view, block, clip, motion, palette.cyan);
+                }
             }
             if let Some(selection) = selection.filter(|selection| selection.lane == index) {
                 let start = View::beat_of_bar(self.bar);
@@ -126,6 +130,22 @@ impl Timeline {
             let cap = Rect::from_min_size(pos2(head - 3.5, ruler.top()), vec2(7.0, 5.0));
             painter.with_clip_rect(ruler).rect_filled(cap, 0, color);
         }
+    }
+}
+
+fn draw_edit_outline(
+    painter: &Painter,
+    view: View,
+    block: Rect,
+    clip: &Clip,
+    motion: &Motion,
+    cyan: Color32,
+) {
+    let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
+    if span.is_positive()
+        && let Some(color) = motion.outline(painter.ctx(), clip.id(), cyan)
+    {
+        painter.rect_stroke(span, 0, (2.0, color), StrokeKind::Inside);
     }
 }
 

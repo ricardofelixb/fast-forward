@@ -159,6 +159,8 @@ fn replacements_and_toggling_motion_do_not_replay_edits() {
     enabled(&mut ui, false);
     at(&mut ui, 2.125);
     assert!(cue(&ui, CYAN).is_none());
+    // Drain egui's extra repaint from the published edit, still inside the hold.
+    at(&mut ui, 2.1875);
     assert_eq!(repaint(&ui), Duration::MAX);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
     at(&mut ui, 2.25);
