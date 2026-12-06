@@ -333,8 +333,8 @@ Use `ff batch` without `-p` for one live undo step. Separate headless invocation
 
 ## Verification
 
-Run `bash tools/check.sh` before pushing. CI runs the same gate.
-If the mise tools aren't on your `PATH`, run `mise exec -- bash tools/check.sh`.
+CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run only the checks scoped to your changes.
+To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash tools/check.sh` if the mise tools aren't on your `PATH`.
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 
 This repository has no licence yet.
