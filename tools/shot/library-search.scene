@@ -1,0 +1,6 @@
+# Search within the basic category by name and tag without auditioning.
+ff track add Lead
+key b
+key Right
+key slash
+type INIT saw

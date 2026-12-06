@@ -371,10 +371,10 @@ impl Project {
     }
 
     /// Matches all selected facets and all search terms, preserving catalog order.
-    pub fn filter_catalog<'a>(
+    pub fn filter_catalog<'a, 'filter>(
         &'a self,
-        filter: CatalogFilter<'a>,
-    ) -> impl Iterator<Item = CatalogEntry<'a>> {
+        filter: CatalogFilter<'filter>,
+    ) -> impl Iterator<Item = CatalogEntry<'a>> + use<'a, 'filter> {
         let search = fold_search_for_ascii_metadata(filter.search.unwrap_or_default());
         self.catalog().filter(move |entry| {
             filter

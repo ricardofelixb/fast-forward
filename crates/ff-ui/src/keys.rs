@@ -86,6 +86,8 @@ pub(crate) enum PickerAction {
     Last,
     Choose,
     Hear,
+    Search,
+    ClearOrClose,
     Close,
 }
 
@@ -112,13 +114,9 @@ const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
         &[Key::Home],
         PickerAction::First,
-        Some(("Home", "First instrument")),
+        Some(("Home / End", "First / last instrument")),
     ),
-    PickerBinding(
-        &[Key::End],
-        PickerAction::Last,
-        Some(("End", "Last instrument")),
-    ),
+    PickerBinding(&[Key::End], PickerAction::Last, None),
     PickerBinding(
         &[Key::Enter],
         PickerAction::Choose,
@@ -130,10 +128,16 @@ const PICKER_KEYS: &[PickerBinding] = &[
         Some(("Space", "Hear the highlighted patch")),
     ),
     PickerBinding(
-        &[Key::Escape, Key::B],
-        PickerAction::Close,
-        Some(("Esc / B", "Close instrument picker")),
+        &[Key::Slash],
+        PickerAction::Search,
+        Some(("/ or Ctrl+F", "Focus search")),
     ),
+    PickerBinding(
+        &[Key::Escape],
+        PickerAction::ClearOrClose,
+        Some(("Esc / B", "Close; Esc clears search first")),
+    ),
+    PickerBinding(&[Key::B], PickerAction::Close, None),
 ];
 
 const CTRL_SHIFT: Modifiers = Modifiers {
@@ -643,6 +647,14 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
         else {
             return None;
         };
+        if *key == Key::F && modifiers.matches_exact(Modifiers::CTRL) && !repeat {
+            return Some(PickerAction::Search);
+        }
+        // On some layouts the logical slash requires Shift.
+        let mut modifiers = *modifiers;
+        if *key == Key::Slash {
+            modifiers.shift = false;
+        }
         if !modifiers.matches_exact(Modifiers::NONE) {
             return None;
         }
