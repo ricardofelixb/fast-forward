@@ -177,6 +177,7 @@ fn invalid_saved_inserts_are_rejected_on_open() {
             json!("i1"),
             "duplicate or invalid ID",
         ),
+        ("/tracks/1/inserts/0/id", json!("i02"), "invalid insert ID"),
         (
             "/tracks/1/inserts/0/detector",
             json!("t2"),
