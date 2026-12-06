@@ -252,9 +252,10 @@ wait_for_ff() {
 
 capture_scene() {
     play_scene || return 1
+    line_no=0
+    wait_for_focus || { fail_step 'Fast Forward window did not receive focus'; return 1; }
     run_in_window sleep 0.4 || { fail_step 'settle delay failed'; return 1; }
     window_alive || { fail 'original ff window exited'; return 1; }
-    line_no=0
     run env "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
     check_picture "$image"
 }
