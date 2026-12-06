@@ -103,6 +103,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
         "mixer" => mixer(data),
+        "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "patch export" => {
@@ -544,15 +545,49 @@ fn rendered(report: &WavReport, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn measured(report: &MeasureReport, json: bool) -> Result<()> {
+fn meters(data: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
+    let db = |value: &Value| {
+        value
+            .as_f64()
+            .map_or_else(|| "-inf".into(), |db| format!("{db:.1}"))
+    };
+    let strips = data["strips"].as_array().context("missing meter strips")?;
+    for strip in strips {
+        let id = strip["id"].as_str().context("missing meter strip ID")?;
+        writeln!(
+            out,
+            "{id}  {} dB  L {}  R {}",
+            db(&strip["peak_dbfs"]),
+            db(&strip["left_dbfs"]),
+            db(&strip["right_dbfs"])
+        )?;
+    }
+    let master = &data["master"];
+    writeln!(
+        out,
+        "master  {} dB  limiter {} dB",
+        db(&master["peak_dbfs"]),
+        db(&master["reduction_db"])
+    )?;
+    Ok(())
+}
+
+fn measured(report: &MeasureReport, json: bool) -> Result<()> {
+    let out = io::stdout().lock();
     if json {
         return write_json(out, report);
     }
     let measurement = &report.measurement;
+    let scope = report
+        .scope
+        .starts_with('r')
+        .then(|| ["scope".into(), report.scope.clone()]);
     if measurement.silent {
-        writeln!(out, "silent")?;
-        return Ok(());
+        return rows(
+            out,
+            scope.into_iter().chain([["silent".into(), String::new()]]),
+        );
     }
     let level = |value: Option<f64>, precision: usize, unit: &str| {
         value.map_or_else(|| "n/a".into(), |v| format!("{v:.precision$} {unit}"))
@@ -566,19 +601,20 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     let limiter = (reduction < -0.05).then(|| ["limiter".into(), format!("{reduction:.1} dB")]);
     rows(
         out,
-        [
-            [
-                "duration".into(),
-                format!("{:.2} s", measurement.duration_s),
-            ],
-            ["peak".into(), level(measurement.peak_dbfs, 1, "dBFS")],
-            ["rms".into(), level(measurement.rms_dbfs, 1, "dBFS")],
-            ["loudness".into(), level(measurement.lufs, 1, "LUFS")],
-            ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
-            ["clipped".into(), clipped],
-        ]
-        .into_iter()
-        .chain(limiter),
+        scope
+            .into_iter()
+            .chain([
+                [
+                    "duration".into(),
+                    format!("{:.2} s", measurement.duration_s),
+                ],
+                ["peak".into(), level(measurement.peak_dbfs, 1, "dBFS")],
+                ["rms".into(), level(measurement.rms_dbfs, 1, "dBFS")],
+                ["loudness".into(), level(measurement.lufs, 1, "LUFS")],
+                ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
+                ["clipped".into(), clipped],
+            ])
+            .chain(limiter),
     )
 }
 

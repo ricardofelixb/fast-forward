@@ -28,7 +28,7 @@ tasks:
       crates/ff-cli/tests/measure.rs; review and commit the changed snapshots.
     verify: cargo test -p ff-cli --test meters --test measure --test commands --test cli
     risk: P1
-    status: failing
+    status: passing
   - id: 4
     description: >
       AGENTS.md "Measuring changes" and the README rows for meters and measure --return; run the spec's

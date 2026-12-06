@@ -42,6 +42,16 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff meters --json",
+      "group": "",
+      "kind": "session",
+      "name": "meters",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show current track, return and master peaks",
+      "undoable": false
+    },
+    {
       "example": "ff commands",
       "group": "",
       "kind": "query",
@@ -341,6 +351,17 @@ exit_code: 0
           "name": "track",
           "required": false,
           "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Measure one return fed by audible tracks, without the master",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": false,
+          "type": "return_id",
           "unit": null,
           "values": null
         },

@@ -11,6 +11,7 @@ exit_code: 0
 blocks   List voice and track blocks and their parameters
 state   Show the project
 mixer   Show master, track and return mixer settings
+meters   Show current track, return and master peaks
 commands   List commands and their parameters
 batch   Apply edits from JSON lines on stdin as one step
 undo   Undo the last edit
@@ -24,7 +25,7 @@ record   Start or end a MIDI take
 stop   Stop playback; stop again to rewind
 seek <beat>   Move the playhead
 serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a headless live session
-measure [--track T] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
+measure [--track T] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 audio import <file> [--track T] [--start B] [--length B]   Import an audio file as a clip

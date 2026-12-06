@@ -7,7 +7,7 @@ use ff_core::{
     Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Ticks, block_catalog,
     factory_patches, registry,
 };
-use ff_dsp::{Measurement, Render, SAMPLE_RATE};
+use ff_dsp::{Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -17,10 +17,10 @@ use crate::{
     query_wav::{self, Options},
 };
 
-/// Audio measurement for the requested range and mix or track.
+/// Audio measurement for the requested range and mix, track or return.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct MeasureReport {
-    /// Track ID or `mix`.
+    /// Track ID, return ID or `mix`.
     pub scope: String,
     /// Start in beats.
     pub from: f64,
@@ -44,6 +44,30 @@ fn mixer(project: &Project) -> Value {
         })
         .collect();
     json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
+}
+
+pub(crate) fn meters(reading: &MeterReading) -> Value {
+    let round = |db: f64| (db * 10.0).round() / 10.0;
+    let dbfs = |peak: f32| (peak > 0.0).then(|| round(20.0 * f64::from(peak).log10()));
+    let levels = |strip: &StripLevel| {
+        json!({
+            "peak_dbfs": dbfs(strip.left.max(strip.right)),
+            "left_dbfs": dbfs(strip.left),
+            "right_dbfs": dbfs(strip.right),
+        })
+    };
+    let strips: Vec<_> = reading
+        .strips
+        .iter()
+        .map(|strip| {
+            let mut row = levels(strip);
+            row["id"] = json!(strip.id);
+            row
+        })
+        .collect();
+    let mut master = levels(&reading.master);
+    master["reduction_db"] = json!(round(f64::from(reading.reduction_db)));
+    json!({"strips": strips, "master": master})
 }
 
 pub(crate) fn handles(command: &Command) -> bool {
@@ -119,19 +143,27 @@ pub fn execute(
         }
         Command::Measure {
             track,
+            ret,
             from,
             to,
             tail,
         } => {
+            command.validate()?;
             let from = from.unwrap_or(Ticks::ZERO);
-            let render = if let Some(track) = track {
-                Render::track_range(project, track, from, *to, *tail, SAMPLE_RATE)?
-            } else {
-                Render::range(project, from, *to, *tail, SAMPLE_RATE)
+            let (scope, render) = match (track, ret) {
+                (Some(track), _) => (
+                    track.as_str(),
+                    Render::track_range(project, track, from, *to, *tail, SAMPLE_RATE)?,
+                ),
+                (_, Some(ret)) => (
+                    ret.as_str(),
+                    Render::return_range(project, ret, from, *to, *tail, SAMPLE_RATE)?,
+                ),
+                _ => ("mix", Render::range(project, from, *to, *tail, SAMPLE_RATE)),
             };
             let (from, to) = render.beat_range();
             json!(MeasureReport {
-                scope: track.as_deref().unwrap_or("mix").into(),
+                scope: scope.into(),
                 from,
                 to,
                 measurement: render.measure()

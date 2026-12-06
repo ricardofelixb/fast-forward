@@ -5,6 +5,9 @@ use std::{
     io::{BufRead, BufReader},
     path::Path,
     process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::Duration,
 };
 
 use insta_cmd::assert_cmd_snapshot;
@@ -14,7 +17,7 @@ fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
     command
         .current_dir(dir)
-        .env("XDG_RUNTIME_DIR", dir)
+        .env("XDG_RUNTIME_DIR", ".")
         .args(args);
     command
 }
@@ -39,8 +42,15 @@ fn live_meters_list_silent_strips_in_json_and_text() {
             .unwrap(),
     );
     let stdout = server.0.stdout.take().unwrap();
-    let mut line = String::new();
-    BufReader::new(stdout).read_line(&mut line).unwrap();
+    let (ready, listening) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = ready.send(BufReader::new(stdout).lines().next());
+    });
+    let line = listening
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap()
+        .unwrap();
     assert!(line.starts_with("listening "), "{line}");
     for args in [&["track", "add", "lead"][..], &["return", "add", "room"]] {
         let edit = ff(dir, args).output().unwrap();

@@ -522,6 +522,7 @@ impl Project {
             | Command::ClipList { .. }
             | Command::State
             | Command::Mixer
+            | Command::Meters
             | Command::Commands
             | Command::ProjectNew { .. }
             | Command::Render { .. }
