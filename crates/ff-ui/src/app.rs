@@ -870,7 +870,9 @@ impl App {
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
             Focus::Timeline => {
-                while let Some(key) = keys::timeline_pressed(ctx) {
+                while let Some(key) =
+                    keys::timeline_pressed(ctx, self.timeline.in_automation_mode())
+                {
                     let shortcut = match key {
                         keys::TimelineKey::Edit(shortcut) => shortcut,
                         keys::TimelineKey::Run(name, args) => {

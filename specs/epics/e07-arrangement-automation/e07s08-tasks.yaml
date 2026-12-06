@@ -9,7 +9,7 @@ tasks:
     description: Add the automation cursor with bar, beat and point-to-point moves, its drawing and outline, and its hand-over to the bar cursor on leaving the mode.
     verify: cargo test -p ff-ui --locked --test automation_keys --test timeline_cursor
     risk: P2
-    status: failing
+    status: passing
   - id: 2
     description: Add the edit keys as single registry commands with limits and refusals, the G prompt, and the Automation group in the key tables and help.
     verify: cargo test -p ff-ui --locked --test automation_keys --test automation_view --test timeline_keys

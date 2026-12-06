@@ -1,9 +1,9 @@
 //! Geometry and paint for a track envelope in song time.
 
-use egui::{FontId, Painter, Pos2, Rect, Shape, pos2, vec2};
-use ff_core::{AutomationScale, AutomationTarget, Lane as AutomationLane};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, StrokeKind, pos2, vec2};
+use ff_core::{AutomationScale, AutomationTarget, Lane as AutomationLane, Project, Ticks, Track};
 
-use super::view::View;
+use super::{Timeline, view::View};
 use crate::Palette;
 
 struct ValueAxis {
@@ -66,7 +66,7 @@ fn scaled(scale: AutomationScale, value: f64) -> f64 {
 
 struct Envelope {
     ends: [Pos2; 2],
-    points: Vec<Pos2>,
+    points: Vec<(Ticks, Pos2)>,
 }
 
 impl Envelope {
@@ -89,48 +89,96 @@ impl Envelope {
             points: points[first..end]
                 .iter()
                 .map(|point| {
-                    pos2(
-                        row.left() + view.x_of(point.beat().beats()),
-                        axis.y(point.value()),
+                    let beat = point.beat();
+                    (
+                        beat,
+                        pos2(row.left() + view.x_of(beat.beats()), axis.y(point.value())),
                     )
                 })
                 .collect(),
         }
     }
 
-    fn draw(self, painter: &Painter, color: egui::Color32) {
+    fn draw(self, painter: &Painter, color: Color32, cursor: Option<Ticks>, foreground: Color32) {
         let [left, right] = self.ends;
         let line = std::iter::once(left)
             .chain(
                 self.points
                     .iter()
-                    .copied()
+                    .map(|&(_, point)| point)
                     .filter(|point| point.x > left.x && point.x < right.x),
             )
             .chain(std::iter::once(right))
             .collect();
         painter.add(Shape::line(line, (1.0, color)));
-        for point in self.points {
-            painter.rect_filled(Rect::from_center_size(point, vec2(5.0, 5.0)), 0, color);
+        for (beat, point) in self.points {
+            let rect = Rect::from_center_size(point, vec2(5.0, 5.0));
+            painter.rect_filled(rect, 0, color);
+            if cursor == Some(beat) {
+                painter.rect_stroke(rect, 0, (1.0, foreground), StrokeKind::Outside);
+            }
         }
     }
 }
 
 pub(super) struct ShownEnvelope<'a> {
-    pub(super) name: &'a str,
-    pub(super) target: Option<AutomationTarget>,
-    pub(super) lane: Option<&'a AutomationLane>,
+    name: &'a str,
+    target: Option<AutomationTarget>,
+    lane: Option<&'a AutomationLane>,
+}
+
+impl Timeline {
+    pub(super) fn envelope<'a>(&'a self, project: &Project, track: &'a Track) -> ShownEnvelope<'a> {
+        let name = self.shown_target(track);
+        ShownEnvelope {
+            name,
+            target: project.resolve_automation_target(track, name),
+            lane: track.automation().iter().find(|lane| lane.target() == name),
+        }
+    }
+
+    pub(super) fn jump_point(&mut self, project: &Project, track: &Track, direction: i8) {
+        if let Some(beat) = self.automation_cursor
+            && let Some(next) = self.envelope(project, track).neighbor(beat, direction)
+        {
+            self.follow_automation_cursor(next);
+        }
+    }
 }
 
 impl ShownEnvelope<'_> {
-    pub(super) fn draw(&self, painter: &Painter, row: Rect, view: View, palette: &Palette) {
+    fn neighbor(&self, beat: Ticks, direction: i8) -> Option<Ticks> {
+        let points = self.lane?.points();
+        let index = if direction < 0 {
+            points
+                .partition_point(|point| point.beat() < beat)
+                .checked_sub(1)?
+        } else {
+            points.partition_point(|point| point.beat() <= beat)
+        };
+        Some(points.get(index)?.beat())
+    }
+
+    pub(super) fn draw(
+        &self,
+        painter: &Painter,
+        row: Rect,
+        view: View,
+        cursor: Option<Ticks>,
+        palette: &Palette,
+    ) {
         if let Some(target) = self.target {
             let color = if self.lane.is_some_and(AutomationLane::enabled) {
                 palette.red
             } else {
                 palette.muted
             };
-            Envelope::visible(row, view, target, self.lane).draw(painter, color);
+            Envelope::visible(row, view, target, self.lane).draw(
+                painter,
+                color,
+                cursor,
+                palette.foreground,
+            );
         }
     }
 

@@ -328,6 +328,8 @@ pub(crate) enum TimelineKey {
 #[derive(Clone, Copy)]
 pub(crate) enum TimelineShortcut {
     Move(i8),
+    MoveBeat(i8),
+    JumpPoint(i8),
     Zoom(f64),
     Seek,
     AutomationMode,
@@ -474,6 +476,30 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
     ]
 };
 
+const AUTOMATION_KEYS: &[TimelineBinding] = {
+    use TimelineShortcut as S;
+    &[
+        TimelineBinding(
+            Modifiers::ALT,
+            &[
+                (Key::ArrowLeft, S::MoveBeat(-1)),
+                (Key::ArrowRight, S::MoveBeat(1)),
+            ],
+            ("Alt+Left/Right", "Move cursor one beat"),
+            &[],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[
+                (Key::Comma, S::JumpPoint(-1)),
+                (Key::Period, S::JumpPoint(1)),
+            ],
+            (", / .", "Previous / next breakpoint"),
+            &[],
+        ),
+    ]
+};
+
 #[derive(Clone, Copy)]
 pub(crate) enum MixerKey {
     Strip(i8),
@@ -616,7 +642,7 @@ pub(crate) fn settings_pressed(ctx: &Context) -> bool {
     .is_some()
 }
 
-pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
+pub(crate) fn timeline_pressed(ctx: &Context, automation: bool) -> Option<TimelineKey> {
     take_shortcut(ctx, |event| {
         // Import must see the new audio track; leave bare A to the global pass
         // so a preceding colon can open the prompt before that letter is handled.
@@ -635,14 +661,20 @@ pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
         else {
             return None;
         };
-        TIMELINE_KEYS
+        AUTOMATION_KEYS
             .iter()
+            .filter(|_| automation)
+            .chain(TIMELINE_KEYS)
             .filter(|row| modifiers.matches_exact(row.0))
             .flat_map(|row| row.1)
             .find_map(|(bound, shortcut)| {
                 let navigation = matches!(
                     shortcut,
-                    TimelineShortcut::Move(_) | TimelineShortcut::Zoom(_) | TimelineShortcut::Seek
+                    TimelineShortcut::Move(_)
+                        | TimelineShortcut::MoveBeat(_)
+                        | TimelineShortcut::JumpPoint(_)
+                        | TimelineShortcut::Zoom(_)
+                        | TimelineShortcut::Seek
                 );
                 (key == bound && (!repeat || navigation)).then_some(TimelineKey::Edit(*shortcut))
             })
