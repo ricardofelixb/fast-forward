@@ -4,7 +4,12 @@ use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2
 use ff_core::{Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
 
-use super::{Selection, Timeline, clip_paint::ClipPainter, row, view::View};
+use super::{
+    Selection, Timeline,
+    clip_paint::ClipPainter,
+    row,
+    view::{Hit, View},
+};
 use crate::Palette;
 
 #[derive(Clone, Copy)]
@@ -37,6 +42,21 @@ impl Timeline {
         draw_ruler(&painter, ruler, view, &font, transport, palette);
         draw_grid(&painter, pane, row_height, tracks.len(), view, palette);
         let last_beat = view.beat_at(pane.width());
+        let hover = if self.drag.is_none() && ui.rect_contains_pointer(pane) {
+            ui.input(|input| input.pointer.hover_pos())
+                .and_then(
+                    |point| match view.hit_test(pane, row_height, tracks, point) {
+                        Some(Hit::Lane {
+                            index,
+                            clip: Some((clip, _)),
+                            ..
+                        }) => Some((index, clip, point)),
+                        _ => None,
+                    },
+                )
+        } else {
+            None
+        };
         for (index, track) in tracks.iter().enumerate() {
             let lane = row(pane, row_height, index + 1).intersect(pane);
             if !lane.is_positive() {
@@ -54,17 +74,29 @@ impl Timeline {
                 clip_painter.draw(clip);
             }
             if let Some(selection) = selection.filter(|selection| selection.lane == index) {
-                if let Some(clip) = selection.clip {
-                    let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
-                    if span.is_positive() {
-                        painter.rect_stroke(span, 0, (1.0, palette.accent), StrokeKind::Outside);
-                    }
-                }
                 let start = View::beat_of_bar(self.bar);
                 let bar = span_rect(view, lane, start, start + Ticks::BAR.beats());
                 if bar.is_positive() {
                     painter.rect_stroke(bar, 0, (1.0, palette.foreground), StrokeKind::Inside);
                 }
+                if let Some(clip) = selection.clip {
+                    let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
+                    if span.is_positive() {
+                        painter.rect_stroke(
+                            span,
+                            0,
+                            (2.0, palette.foreground),
+                            StrokeKind::Outside,
+                        );
+                    }
+                }
+            }
+            if let Some((lane_index, clip, point)) = hover
+                && lane_index == index
+                && block.contains(point)
+            {
+                let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
+                painter.rect_stroke(span, 0, (1.0, palette.dark_foreground), StrokeKind::Inside);
             }
         }
         if let Some(preview) = self.preview {

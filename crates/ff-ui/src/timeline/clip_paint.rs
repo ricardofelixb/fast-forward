@@ -3,7 +3,7 @@ use std::path::Path;
 use egui::{
     Align2, Color32, FontId, Painter, Rect, emath::GuiRounding as _, pos2, text::LayoutJob,
 };
-use ff_core::{AudioClip, Clip};
+use ff_core::{AudioClip, Clip, Note};
 use ff_engine::media::Peaks;
 
 use super::{clip_label, paint::PaintState, view::View};
@@ -65,6 +65,8 @@ impl<'a> ClipPainter<'a> {
             peaks: peaks.as_deref(),
             seconds_per_beat: 60.0 / self.state.tempo,
         });
+        let notes = clip.notes();
+        let mut preview = None;
         for (rect, start, first) in self.view.clip_passes(clip, self.block) {
             let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom);
             let pass = usize::from(!first);
@@ -79,6 +81,15 @@ impl<'a> ClipPainter<'a> {
                         self.view,
                         self.block.left(),
                         start,
+                        ink,
+                    );
+                } else if body.width() >= 8.0 && !notes.is_empty() {
+                    preview.get_or_insert_with(|| NotePreview::new(notes)).draw(
+                        &self.painter.with_clip_rect(body),
+                        body,
+                        self.view,
+                        self.block.left(),
+                        start - clip.start().beats(),
                         ink,
                     );
                 }
@@ -147,6 +158,56 @@ impl<'a> ClipPainter<'a> {
             } else if !first {
                 self.divider(&painter, rect);
             }
+        }
+    }
+}
+
+struct NotePreview<'a> {
+    notes: &'a [Note],
+    middle: f32,
+    range: f32,
+}
+
+impl<'a> NotePreview<'a> {
+    fn new(notes: &'a [Note]) -> Self {
+        let (low, high) = notes.iter().fold((u8::MAX, u8::MIN), |(low, high), note| {
+            let pitch = note.pitch().midi();
+            (low.min(pitch), high.max(pitch))
+        });
+        let (low, high) = (f32::from(low), f32::from(high));
+        Self {
+            notes: &notes[..notes.len().min(512)],
+            middle: f32::midpoint(low, high),
+            range: (high - low).max(12.0),
+        }
+    }
+
+    fn draw(
+        &self,
+        painter: &Painter,
+        body: Rect,
+        view: View,
+        origin: f32,
+        offset: f64,
+        ink: Color32,
+    ) {
+        let x = |beat| origin + view.x_of(beat + offset);
+        let pitch_step = (body.height() - 4.0).max(0.0) / self.range;
+        let stroke = ((body.height() / self.range).clamp(1.0, 3.0), ink);
+        for note in self.notes {
+            let start = x(note.start().beats());
+            if start >= body.right() {
+                break;
+            }
+            let end = x(note.end().beats());
+            if end <= body.left() {
+                continue;
+            }
+            let left = start.clamp(body.left(), body.right() - 1.0);
+            let right = end.clamp(left + 1.0, body.right());
+            let pitch = f32::from(note.pitch().midi());
+            let y = (self.middle - pitch).mul_add(pitch_step, body.center().y);
+            painter.hline(left..=right, y, stroke);
         }
     }
 }

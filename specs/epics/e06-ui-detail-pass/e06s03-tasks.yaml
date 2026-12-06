@@ -14,7 +14,7 @@ tasks:
     description: Paint bounded note previews. Preserve drag geometry and add selected and hover outlines in the specified order. Test clipping, pitch, repeats, labels and outlines and keep the release paint bound with populated clips.
     verify: cargo test -p ff-ui --locked --test timeline_clips --test timeline_cursor --test timeline_mouse && cargo test -p ff-ui --locked --release --test timeline_speed
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Document the clip look, add the clips scene, and inspect the padded title, melody, repeat and selection in both themes.
     verify: bash tools/shot.sh clips
