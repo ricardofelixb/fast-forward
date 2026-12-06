@@ -124,7 +124,8 @@ fn check_shadows(project: &Project) {
     assert_eq!(factory.display_name(), "stub-rack");
     assert_eq!(factory.kind(), CatalogKind::Kit);
     assert_eq!(factory.category, Some("drum"));
-    assert!(!factory.tags.is_empty());
+    let no_tags: &[&str] = &[];
+    assert_ne!(factory.tags, no_tags);
     assert_eq!(factory.preview, PreviewPolicy::Kit);
     assert_eq!(sound(2).preview, PreviewPolicy::Kit);
     assert_eq!(sound(3).preview, PreviewPolicy::Melodic);
