@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# Capture the real window under both fixture themes without using the desktop session.
+set -uo pipefail
+cd "$(dirname -- "$0")/.." || exit 1
+
+scenes=("$@")
+if (( $# == 0 )); then
+    shopt -s nullglob
+    for file in tools/shot/*.scene; do
+        scenes+=("$(basename -- "$file" .scene)")
+    done
+    shopt -u nullglob
+fi
+if (( ${#scenes[@]} == 0 )); then
+    echo 'shot: no scenes found' >&2
+    exit 1
+fi
+for scene in "${scenes[@]}"; do
+    if [[ -z $scene || $scene == */* || ! -f tools/shot/$scene.scene ]]; then
+        printf 'shot: unknown scene: %s\n' "$scene" >&2
+        exit 1
+    fi
+done
+for tool in sway grim wtype magick; do
+    if ! command -v "$tool" >/dev/null; then
+        printf 'shot: missing tool: %s\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+ff="$PWD/target/debug/ff"
+CARGO_TARGET_DIR="$PWD/target" cargo build --locked -p ff-cli || exit 1
+mkdir -p target/shots || exit 1
+
+scratch=
+cleanup() {
+    # Only jobs started by this shell, even if interrupted just after a launch.
+    local pid i
+    local -a pids=() running=()
+    mapfile -t pids < <(jobs -p)
+    if (( ${#pids[@]} )); then
+        kill -TERM "${pids[@]}" 2>/dev/null || :
+        for ((i=0; i<10; i++)); do
+            mapfile -t running < <(jobs -p)
+            (( ${#running[@]} )) || break
+            sleep 0.1
+        done
+        if (( ${#running[@]} )); then
+            kill -KILL "${running[@]}" 2>/dev/null || :
+        fi
+        for pid in "${pids[@]}"; do
+            wait "$pid" 2>/dev/null || :
+        done
+    fi
+    if [[ -n $scratch ]]; then
+        rm -rf -- "$scratch" || return 1
+        scratch=
+    fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Wait in Bash so its signal traps run even during a long scene step.
+run() {
+    "$@" &
+    wait "$!"
+}
+
+fail() {
+    printf 'shot: %s [%s]' "$scene" "$theme" >&2
+    if (( line_no )); then
+        printf ' %s:%d: %s' "$scene_file" "$line_no" "$line" >&2
+    fi
+    printf ': %s\n' "$*" >&2
+    return 1
+}
+
+press_key() {
+    local key=$1 mod
+    local -a press=() release=()
+    while [[ $key == *+* ]]; do
+        mod=${key%%+*}
+        case $mod in
+            ctrl|shift|alt) ;;
+            *) return 1 ;;
+        esac
+        press+=(-M "$mod")
+        release=(-m "$mod" "${release[@]}")
+        key=${key#*+}
+    done
+    [[ $key =~ ^[a-zA-Z0-9_]+$ ]] || return 1
+    run "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
+}
+
+play_scene() {
+    local action args text
+    local -a words
+    while IFS= read -r line || [[ -n $line ]]; do
+        ((line_no+=1))
+        read -r action args <<< "$line"
+        case $action in
+            ''|'#'*) ;;
+            ff)
+                read -ra words <<< "$args"
+                [[ ${#words[@]} -gt 0 ]] && run "${isolated[@]}" "$ff" "${words[@]}" > /dev/null \
+                    || { fail 'ff command failed'; return 1; }
+                ;;
+            key)
+                press_key "$args" || { fail 'key press failed'; return 1; }
+                ;;
+            type)
+                text=${line#*type?}
+                [[ $text != "$line" && -n $text ]] && run "${isolated[@]}" wtype -s 400 -- "$text" \
+                    || { fail 'typing failed'; return 1; }
+                ;;
+            wait)
+                [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] && run sleep "$args" \
+                    || { fail 'wait requires a number of seconds'; return 1; }
+                ;;
+            expect) expectations[line_no]=$line ;;
+            *) fail 'unknown step'; return 1 ;;
+        esac
+    done < "$scene_file" || { fail 'could not read scene'; return 1; }
+}
+
+check_colour() {
+    local kind=$1 key=$2 required=$3 colour pixels bound=exactly
+    [[ $kind != has ]] || bound=minimum
+    colour=$(awk -v key="$key" '$1 == key && $2 == "=" { print substr($3, 2, 7); exit }' "$palette")
+    if [[ ! $colour =~ ^#[[:xdigit:]]{6}$ ]]; then
+        fail "unknown colour: $key"
+        return 1
+    fi
+    if pixels=$(awk -v rgb="${colour^^}" -v kind="$kind" -v required="$required" '
+        $3 == rgb { count = $1 + 0; exit }
+        END {
+            print count + 0
+            exit (kind == "has" ? count + 0 < required + 0 : count + 0 != 0)
+        }' "$scratch/histogram"); then
+        return 0
+    fi
+    fail "$key $colour: counted $pixels pixels, required $required $bound"
+}
+
+check_picture() {
+    local image=$1 size kind key minimum extra
+    size=$(magick identify -ping -format '%wx%h' "$image") || { fail 'could not read screenshot size'; return 1; }
+    [[ $size == 1280x720 ]] || { fail "screenshot is $size, expected 1280x720"; return 1; }
+    run magick "$image" -alpha off -depth 8 -format %c histogram:info:- > "$scratch/histogram" \
+        || { fail 'could not count screenshot colours'; return 1; }
+    check_colour has background 1 || return 1
+    for line_no in "${!expectations[@]}"; do
+        line=${expectations[line_no]}
+        read -r _ kind key minimum extra <<< "$line"
+        if [[ -z $extra && $key =~ ^[a-z_]+$ ]]; then
+            case $kind in
+                has)
+                    minimum=${minimum:-1}
+                    if [[ $minimum =~ ^[0-9]+$ ]]; then
+                        check_colour has "$key" "$minimum" || return 1
+                        continue
+                    fi
+                    ;;
+                lacks)
+                    if [[ -z $minimum ]]; then
+                        check_colour lacks "$key" 0 || return 1
+                        continue
+                    fi
+                    ;;
+            esac
+        fi
+        fail 'use expect has COLOUR [PIXELS] or expect lacks COLOUR'
+        return 1
+    done
+}
+
+wait_for_display() {
+    local socket deadline=$((SECONDS + 10))
+    while (( SECONDS < deadline )) && kill -0 "$sway_pid" 2>/dev/null; do
+        for socket in "$scratch/run"/wayland-*; do
+            if [[ -S $socket ]]; then
+                isolated+=("WAYLAND_DISPLAY=$socket")
+                return 0
+            fi
+        done
+        sleep 0.1
+    done
+    fail 'private Wayland socket did not appear'
+}
+
+wait_for_ff() {
+    local deadline=$((SECONDS + 10)) remaining
+    while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && kill -0 "$ff_pid" 2>/dev/null; do
+        if run timeout --foreground "${remaining}s" "${isolated[@]}" "$ff" status --json > /dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    fail 'ff status --json did not answer'
+}
+
+capture_scene() {
+    play_scene || return 1
+    line_no=0
+    sleep 0.4
+    run "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
+    check_picture "$image"
+}
+
+quit_window() {
+    local i
+    run timeout --foreground 2s "${isolated[@]}" "$ff" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
+    for ((i=0; i<20; i++)); do
+        kill -0 "$ff_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$ff_pid" 2>/dev/null || ! wait "$ff_pid"; then
+        fail 'ff did not shut down cleanly'
+        return 1
+    fi
+}
+
+run_shot() {
+    local scene_file="tools/shot/$scene.scene" palette="tools/shot/$theme.toml"
+    local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0
+    local image="target/shots/$scene-$theme.png"
+    local -a isolated expectations=()
+
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/ff-shot.XXXXXXXX") || { fail 'could not make private directory'; return 1; }
+    [[ $scratch == /* ]] || scratch=$PWD/$scratch
+    home_dir="$scratch/home"
+    theme_dir="$home_dir/.local/state/omarchy/current/theme"
+    mkdir -m 700 "$scratch/run" && mkdir -p "$theme_dir" "$home_dir/.config" \
+        && cp -- "$palette" "$theme_dir/colors.toml" || { fail 'could not install fixture theme'; return 1; }
+    isolated=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
+        -u FONTCONFIG_FILE -u FONTCONFIG_PATH "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
+        "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
+
+    printf '%s\n' 'xwayland disable' 'output HEADLESS-1 resolution 1280x720' 'default_border none' > "$scratch/sway.conf" \
+        || { fail 'could not write sway config'; return 1; }
+    "${isolated[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
+        sway --unsupported-gpu -c "$scratch/sway.conf" > "$scratch/sway.log" 2>&1 &
+    sway_pid=$!
+    wait_for_display || { tail -n 20 "$scratch/sway.log" >&2; return 1; }
+
+    "${isolated[@]}" "$ff" open --no-audio --no-midi > "$scratch/ff.log" 2>&1 &
+    ff_pid=$!
+    wait_for_ff || { tail -n 20 "$scratch/ff.log" >&2; return 1; }
+    run "${isolated[@]}" "$ff" save "$scratch/song.ffp" > /dev/null || { fail 'could not save fresh project'; return 1; }
+    capture_scene || shot_status=1
+    line_no=0
+    quit_window || return 1
+    (( shot_status == 0 )) || return 1
+    printf '%s\n' "$image"
+}
+
+result=0
+for scene in "${scenes[@]}"; do
+    for theme in dark light; do
+        run_shot || result=1
+        cleanup || { printf 'shot: %s [%s]: could not remove %s\n' "$scene" "$theme" "$scratch" >&2; exit 1; }
+    done
+done
+exit "$result"

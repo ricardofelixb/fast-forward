@@ -371,4 +371,8 @@ CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run 
 To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash tools/check.sh` if the mise tools aren't on your `PATH`.
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 
+For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
+all scenes in `tools/shot/`. The script needs `sway`, `grim`, `wtype` and ImageMagick's `magick`. It checks exact
+theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and `<scene>-light.png`.
+
 This repository has no licence yet.

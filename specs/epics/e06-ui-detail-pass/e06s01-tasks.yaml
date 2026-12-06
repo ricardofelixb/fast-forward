@@ -1,0 +1,17 @@
+story_id: e06s01
+title: A screenshot check for the window
+spec: e06s01-screenshot-check.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Set up the private headless sway session, isolated ff window and cleanup trap. Capture with grim and check the output size and theme colour.
+    verify: bash -n tools/shot.sh
+    risk: P2
+    status: passing
+  - id: 2
+    description: Finish the scene parser and colour expectations. Add both fixture themes, base and keys scenes, and document when to run the check. Exercise the failed expectation, command and scene-name cases and inspect cleanup and both themes as specified.
+    verify: 'bash tools/shot.sh base keys && test -s target/shots/base-dark.png && test -s target/shots/base-light.png && test -s target/shots/keys-dark.png && test -s target/shots/keys-light.png && { if bash tools/shot.sh nosuch; then exit 1; fi; }'
+    risk: P2
+    status: passing

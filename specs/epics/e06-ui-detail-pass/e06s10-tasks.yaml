@@ -1,0 +1,22 @@
+story_id: e06s10
+title: Motion that follows Omarchy
+spec: e06s10-motion.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Follow the Omarchy motion toggle at startup and on file changes, including late parents. Retain the existing watcher API and motion-off test default.
+    verify: cargo test -p ff-ui --locked --test watch
+    risk: P2
+    status: failing
+  - id: 2
+    description: Compare published clip snapshots and suppress local edits and observed replacements. Draw timed outside-edit outlines and a recording pulse, clearing cues and animation repaints when disabled. Test origin, timing, paint order and no repaint at rest.
+    verify: cargo test -p ff-ui --locked --test motion --test timeline_clips --test timeline_cursor --test timeline_mouse --test status_line
+    risk: P2
+    status: failing
+  - id: 3
+    description: Document the cues, add the motion scene, and inspect the clip frame and recording label in both fixture themes.
+    verify: bash tools/shot.sh motion
+    risk: P3
+    status: failing

@@ -1,0 +1,22 @@
+story_id: e06s06
+title: A keyboard strip and velocity shading in the piano roll
+spec: e06s06-piano-roll-keyboard.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Paint keyboard rows in the existing gutter and shade note fills by velocity in the target track colour. Test alignment when scrolling, noninteractive gutter, velocity endpoints and unchanged editing geometry.
+    verify: cargo test -p ff-ui --locked --test piano_roll_keyboard --test piano_roll --test piano_roll_clip --test piano_roll_keys --test piano_roll_mouse --test piano_roll_view
+    risk: P2
+    status: failing
+  - id: 2
+    description: Paint the hover and sounding-key cues, reusing the note paint pass and existing redraws. Cover repeated clips, interval boundaries and stop using fixed positions, and check the release speed bound.
+    verify: cargo test -p ff-ui --locked --test piano_roll_keyboard && cargo test -p ff-ui --locked --release --test piano_roll_speed
+    risk: P2
+    status: failing
+  - id: 3
+    description: Add the roll scene and README detail. Inspect octave labels, key alignment and the velocity differences in both themes.
+    verify: bash tools/shot.sh roll
+    risk: P3
+    status: failing

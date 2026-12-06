@@ -1,0 +1,156 @@
+epic: e06
+slug: ui-detail-pass
+title: "UI detail pass: a window that feels finished and alive"
+updated: 2026-12-05
+core_value: >
+  The window keeps its design (sharp corners, a terminal-like look, the Omarchy theme followed live, one
+  monospace font) and gains the details that make it read at a glance and feel alive: what is in a clip, which
+  track it belongs to, how loud each track is, where the bars are and what the transport is doing.
+summary: >
+  Today note clips are flat accent blocks, audio clips have waveforms, the ruler thins bar labels without
+  reserving a gap, and alternating row fill continues below the last track. Default track names repeat their IDs,
+  the piano roll has a plain pitch gutter, and the top line has no stable groups. This epic changes no pane,
+  key or command. It gives each track a colour from the theme, shows a clip's notes inside it, makes
+  the ruler and bar lines fit the zoom, leaves the rows below the last track plain, sets the track header in
+  aligned columns with a live meter, adds a keyboard strip to the piano roll, groups the top line, and adds a
+  small set of cues for the playhead, recording, hover and edits made from outside the window. Each story ends
+  with a screenshot of the real window in a dark and a light theme, taken headless.
+in_scope:
+  - item: >
+      A screenshot check: `bash tools/shot.sh` opens the real window in a private headless compositor (nested
+      sway, grim) under a dark and a light fixture theme, plays a scripted scene, saves the pictures and checks
+      which theme colours appear.
+    story: e06s01
+  - item: >
+      A colour per track from the theme's palette, used for the track's clips and a thin stripe on its header.
+      Extra (strike if unwanted): the mixer strip of a track carries the same colour.
+    story: e06s02
+  - item: >
+      Note clips show their notes in miniature, in the same style as the audio waveforms of e04s06; clips get a
+      title strip with a padded label. Extras (strike if unwanted): a label that does not fit is cut with `…`
+      instead of vanishing; the clip under the pointer gets a faint outline; the selected clip's outline is drawn
+      in the foreground colour so it shows on a clip of any colour.
+    story: e06s03
+  - item: >
+      The ruler labels as many bars as fit (every bar, every 4th, every 16th), with faint bar lines in the
+      arrangement and stronger ones every 4 bars; rows below the last track are plain. Extras (strike if
+      unwanted): a cap on the playhead in the ruler and a playhead coloured by state (stopped, playing,
+      recording); beat ticks in the ruler when zoomed in; end marks on the loop band.
+    story: e06s04
+  - item: >
+      Track headers in aligned columns: the ID and the name once, the instrument, volume, pan, and small mute and
+      solo markers. Extras (strike if unwanted): clicking `M` or `S` in a header toggles it; the armed track shows
+      a red record mark while recording; an empty project shows a one-line hint.
+    story: e06s05
+  - item: >
+      A narrow keyboard strip with octave labels at the left of the piano roll, and notes shaded by velocity in
+      the track's colour. Extras (strike if unwanted): the key under the pointer is lit; keys light while their
+      notes sound during playback.
+    story: e06s06
+  - item: >
+      The top status line set in groups with separators, fixed-width numbers so nothing shifts while playing, and
+      the play state coloured. Extras (strike if unwanted): four beat lamps that follow the bar while playing;
+      the project name with an unsaved mark.
+    story: e06s07
+  - item: >
+      A small two-channel live meter in each track header, read from the e05s05 meter bank without allocating per
+      frame, with falling peak marks and theme colours.
+    story: e06s08
+  - item: >
+      The master meter in the status line and the mixer strips' meters get the same falling peak marks and an
+      over mark, from the one reading the headers use.
+    story: e06s09
+  - item: >
+      Extras (strike either if unwanted): a brief outline when a clip is added or changed from outside the
+      window (an agent, the CLI); a slow `REC` pulse while recording. Both follow Omarchy's animations toggle.
+    story: e06s10
+out_of_scope:
+  - item: Rearranging panes, changing keys or commands, changing the project format or altering the audio engine's sound.
+    why: The user asked for details only; the core design stays as it is.
+  - item: Rounded corners, shadows, gradients, icons, a second font or colours that are not in the theme.
+    why: The window stays sharp, terminal-like and themed by Omarchy.
+  - item: Choosing a track's colour by hand or saving it in the project.
+    why: >
+      A colour derived from the track's ID needs no new field, so the format is unchanged and no migration is
+      needed; a stored colour can follow when asked for.
+  - item: Waveforms in audio clips.
+    why: e04s06 draws them; e06s03 only gives both kinds of clip the same frame.
+  - item: A velocity lane, note labels or scale highlighting in the piano roll.
+    why: Editing features, not details.
+  - item: The timeline following the playhead while playing.
+    why: A behaviour change that needs its own decisions (page or smooth, when to let go).
+  - item: Animated opening or closing of the drawer, panels, the help overlay or the prompt.
+    why: Omarchy's motion rule is not to animate what one keystroke opens or dismisses many times a day.
+  - item: Running the screenshot check in CI or as a step of `tools/check.sh`.
+    why: >
+      It needs a compositor, a renderer and fonts the CI runner does not have, and its pictures are read by a
+      person or an agent. Each story runs it in its verification on the development machine.
+  - item: Moving meter levels in the screenshots.
+    why: >
+      Screenshot sessions open no audio device, so their meters rest; levels and peak marks are proven by tests
+      with a stubbed reading.
+constraints:
+  - The design holds: corner radius 0 everywhere, no shadows, the one monospace font, every colour from the
+    Omarchy theme (or a mix of its colours), and a theme change applies live.
+  - No migrations and no new field in the project file; nothing here is saved in a project.
+  - No new command, key or registry entry, except the two header clicks of e06s05, which send existing commands.
+  - No new external dependency. `allocation-counter`, already in `[workspace.dependencies]`, becomes a
+    dev-dependency of ff-ui in e06s08.
+  - Painting stays cheap: `crates/ff-ui/tests/timeline_speed.rs` and `piano_roll_speed.rs` keep their bounds, and
+    an idle window (stopped, silent, no pointer movement) requests no repaints.
+  - Motion follows Omarchy's rules: under 300 ms for a transition, ease-out, never ease-in or bounce, linear only
+    for constant motion, and none when Omarchy's animations are off.
+  - Deterministic tests: no test depends on the clock, the user's theme or the user's font.
+  - Every story's verification runs `bash tools/shot.sh <scene>` for a dark and a light theme, and the pictures
+    are looked at before the pull request.
+  - Aim for 400 changed lines per story. The screenshot harness and meter read path span several files; reuse existing fixtures and helpers rather than widen either change.
+  - One pull request per story. The full `bash tools/check.sh` gate runs in CI; per-story verification lists scoped local commands.
+success_criteria:
+  - "With three tracks, each track's clips and header stripe show a different theme colour, in a dark and a light theme."
+  - "A clip with notes shows them inside it; zoomed out to 80 bars the ruler labels 1, 5, 9 … and no labels touch."
+  - "Rows below the last track have no fill and no bar lines."
+  - "A header reads `t1` once, then the instrument, volume, pan, `M` and `S`, in the same columns on every row."
+  - "While a track plays, its header meter moves and a peak mark falls after it; the reading allocates nothing per frame."
+  - "`bash tools/shot.sh` writes a dark and a light picture for every scene and fails when an expected colour is missing."
+decisions:
+  - decision: A track's colour comes from the number in its ID, cycling blue, green, yellow, magenta, cyan, orange.
+    why: >
+      It is stable when tracks are added or removed, needs no saved field, and every Omarchy theme defines these
+      six. Red is left out because it means recording, errors and clipping.
+  - decision: A clip is a title strip in the track's colour over a soft body that holds the notes or the waveform.
+    why: >
+      The label stays readable on a solid strip, the content is drawn in the full colour on the soft body, and
+      note clips and e04s06's audio clips share one frame. The soft body is an opaque mix with the background, so
+      it looks right in light themes too.
+  - decision: Thin ruler labels in powers of four and anchor strong bar lines to bars 1, 5, 9, ….
+    why: Crowded labels and lines can skip phrase starts without moving them.
+  - decision: Header meters are two thin vertical bars at the right edge of the row; the header uses two text lines.
+    why: >
+      A row is three text rows tall, so a vertical meter has room to be read, and two lines hold every field in
+      fixed columns without widening the track list.
+  - decision: The meter reading is refilled in place (`MeterBank::read_into`), once per frame for the whole window.
+    why: >
+      e05s05's `read` builds a new list and new strings each call; the user asked for no allocation per frame.
+      One reading shared by the headers, the status line and the mixer also keeps them in agreement.
+  - decision: Shading mixes a colour with the background instead of darkening it.
+    why: Darkening looks dirty on a light theme; a mix fades towards the page in both.
+  - decision: The screenshot check counts exact theme colours in fixture themes whose colours are all different.
+    why: >
+      Flat fills reach the screen with their exact colour, so a count proves which theme colour was used, while
+      positions and text edges change with the font. Fixture themes keep the check independent of the user's
+      theme.
+  - decision: Motion is off in tests unless a test turns it on, and off when Omarchy's animations toggle is off.
+    why: >
+      Existing tests step one frame and compare shapes; the toggle file
+      `~/.local/state/omarchy/toggles/hypr/no-animations.lua` is what `omarchy toggle animations` writes.
+  - decision: An outside edit is outlined at once, held 400 ms and faded over 200 ms.
+    why: >
+      It has to be seen by someone looking elsewhere in the window, so it holds; the fade is an exit and follows
+      the shell's ease-out. The window's own edits are not outlined, since they happen on every keystroke.
+references:
+  - specs/epics/e04-audio-clips-and-sampler/e04s06-audio-in-the-timeline.md
+  - specs/epics/archive/e05-mixer-basics/e05s05-meters-and-readouts.md
+  - specs/epics/archive/e05-mixer-basics/e05s06-mixer-view.md
+  - specs/epics/archive/e05-mixer-basics/e05s07-mixer-mouse-and-track-list.md
+  - specs/epics/archive/e05-mixer-basics/architecture.md
+  - /usr/share/omarchy/shell/Commons/Style.qml
