@@ -1,0 +1,12 @@
+# No-device session: show Hum to MIDI beside an unavailable input assignment.
+ff track add Lead
+ff track input t1 2
+ff clip add t1 0 4
+key ctrl+comma
+# Reopen, tab to the channel field and select its text without changing it.
+key Escape
+key ctrl+comma
+key Tab
+key Tab
+key Tab
+key ctrl+a

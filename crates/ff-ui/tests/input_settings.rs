@@ -299,7 +299,7 @@ fn hum_settings_matches_the_session_during_a_take_without_opening_input() {
     assert_eq!(after.revision, before.revision);
     assert_eq!(after.undo_depth, before.undo_depth);
     assert_eq!(backend.inventory().lists, 0);
-    assert!(backend.inventory().opens.is_empty());
+    assert_eq!(backend.inventory().opens, Vec::<String>::new());
 }
 
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {

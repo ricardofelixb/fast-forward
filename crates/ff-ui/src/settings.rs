@@ -238,8 +238,9 @@ fn modal<R>(
         .backdrop_color(egui::Color32::TRANSPARENT)
         .show(ctx, |ui| {
             ui.set_width((width - margin.x).max(0.0));
+            // Let the content grow beyond the area's previous size before scrolling.
+            ui.set_max_height((viewport.height() - margin.y).max(0.0));
             ScrollArea::vertical()
-                .max_height((viewport.height() - margin.y).max(0.0))
                 .min_scrolled_height(0.0)
                 .show(ui, contents)
                 .inner
@@ -353,6 +354,8 @@ mod tests {
 
     #[test]
     fn hum_settings_dispatches_only_user_toggles_and_follows_the_next_poll() {
+        use std::num::NonZeroU16;
+
         use egui::Key;
         use egui_kittest::kittest::NodeT;
         use ff_engine::{
@@ -370,7 +373,7 @@ mod tests {
         });
         status.input.tracks.push(TrackInputStatus {
             track: "t1".into(),
-            channel: 2.try_into().ok(),
+            channel: NonZeroU16::new(2),
             state: TrackInputState::Active,
             peak_dbfs: None,
         });
@@ -388,13 +391,13 @@ mod tests {
         );
         ui.run();
         ui.get_by_label("Hum to MIDI: Off");
-        assert!(ui.state().2.is_empty());
+        assert!(matches!(&ui.state().2[..], []));
         for _ in 0..5 {
             ui.key_press(Key::Tab);
             ui.step();
         }
         assert!(ui.get_by_label("Enable Hum to MIDI").is_focused());
-        assert!(ui.state().2.is_empty());
+        assert!(matches!(&ui.state().2[..], []));
         ui.key_press(Key::Enter);
         ui.run();
         assert!(matches!(&ui.state().2[..], [Command::HumEnable]));
