@@ -14,33 +14,45 @@ pub(super) fn editable_range(clip: &Clip, next_start: Option<Ticks>) -> (Ticks, 
 pub(super) fn nearest_grid(
     grid: Ticks,
     start: Ticks,
-    (lo, hi): (Ticks, Option<Ticks>),
+    range: (Ticks, Option<Ticks>),
 ) -> Option<Ticks> {
-    let before = start.minus(start.remainder(grid));
-    let after = before.plus(grid);
-    // The start is already inside the range, so only its two neighbours can be candidates.
-    let before = (before >= lo).then_some(before);
-    let after = hi.is_none_or(|hi| after < hi).then_some(after);
-    match (before, after) {
-        (Some(before), Some(after)) if start.minus(before) < after.minus(start) => Some(before),
-        (_, Some(after)) => Some(after),
-        (before, None) => before,
-    }
+    nearest_swing(grid, start, range, Ticks::ZERO)
 }
 
+/// Ranks slots by their grid lines but checks the range against their delayed positions.
 pub(super) fn nearest_swing(
     grid: Ticks,
     start: Ticks,
-    range: (Ticks, Option<Ticks>),
+    (lo, hi): (Ticks, Option<Ticks>),
     delay: Ticks,
 ) -> Option<Ticks> {
-    let line = nearest_grid(grid, start, range)?;
-    let position = if line.remainder(grid.times(2)) == grid {
-        line.plus(delay)
-    } else {
-        line
+    let pair = grid.times(2);
+    let position = |line: Ticks| {
+        if line.remainder(pair) == grid {
+            line.plus(delay)
+        } else {
+            line
+        }
     };
-    range.1.is_none_or(|hi| position < hi).then_some(position)
+    let since_before = start.remainder(grid);
+    let before = start.minus(since_before);
+    let before_position = position(before);
+    if hi.is_some_and(|hi| before_position >= hi) {
+        // Only a delayed odd slot can reach past the end from a line at or before the start.
+        // Later slots are even farther out, so try the previous (even) line.
+        let previous = before.minus(grid);
+        return (previous >= lo).then_some(previous);
+    }
+    let after_position = position(before.plus(grid));
+    let before = (lo <= before_position).then_some(before_position);
+    let after = hi
+        .is_none_or(|hi| after_position < hi)
+        .then_some(after_position);
+    match (before, after) {
+        (Some(before), Some(_)) if since_before < grid.minus(since_before) => Some(before),
+        (_, Some(after)) => Some(after),
+        (before, None) => before,
+    }
 }
 
 pub(super) fn swing_delay(grid: Ticks, amount: f64) -> Ticks {
