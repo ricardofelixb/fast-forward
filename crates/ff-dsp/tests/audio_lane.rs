@@ -111,6 +111,6 @@ fn empty_pool_preserves_note_render_and_is_silent_on_live_audio_tracks() {
     assert_eq!(playback(doc.project(), &pool), expected.as_chunks::<2>().0);
     let mut mixer = Mixer::live_with(&song(2.0, 1, 0.0, 0.0, 0.0, false), SAMPLE_RATE, &pool);
     for frame in 48_000..49_000 {
-        assert_eq!(mixer.next_live_frame(Some(frame)), [0.0; 2]);
+        assert_eq!(mixer.next_live_frame(frame, true), [0.0; 2]);
     }
 }
