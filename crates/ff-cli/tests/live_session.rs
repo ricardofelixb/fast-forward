@@ -155,8 +155,8 @@ fn project_load_reports_a_missing_field_once() {
         r#"{
             "format":"fast-forward", "format_version":2, "name":"song", "tempo":120,
             "loop":{"enabled":false,"start":0,"end":4},
-            "tracks":[{"id":"t1","name":"lead","volume_db":0,"muted":false,"pan":0.0,"soloed":false,
-                       "clips":[{"id":"c1","start":0,"notes":[]}]}],
+            "tracks":[{"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,
+                       "clips":[{"id":"c1","start":0,"loops":1,"audio":null,"notes":[]}]}],
             "next_id":{"track":2,"note":1,"clip":2}
         }"#,
     )

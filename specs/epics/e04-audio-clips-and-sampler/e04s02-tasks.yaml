@@ -22,7 +22,7 @@ tasks:
       crates/*/tests finds no project or clip without them.
     verify: 'cargo nextest run -p ff-dsp --locked -E ''binary(render) | binary(effects) | binary(factory_kit)'' && cargo nextest run -p ff-cli --locked -E ''binary(live_session)'' && cargo nextest run -p ff-ui --locked -E ''binary(timeline_view) | binary(piano_roll_view)'''
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       track add --audio; audio_track and note_track guards in Project::apply for every command listed in the spec;

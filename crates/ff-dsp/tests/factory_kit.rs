@@ -10,8 +10,8 @@ fn play(patch: &str, pitches: &[u8]) -> Vec<f32> {
         json!({"id":format!("n{}", i + 1),"pitch":pitch,"start":0,"length":4,"vel":100})
     }).collect();
     let mut data = serde_json::to_value(Project::new("Factory")).expect("project serializes");
-    data["tracks"] = json!([{"id":"t1","name":"Factory","patch":patch,"volume_db":0,
-        "muted":false,"pan":0.0,"soloed":false,"clips":[{"id":"c1","start":0,"length":4,"loops":1,"notes":notes}]}]);
+    data["tracks"] = json!([{"id":"t1","name":"Factory","kind":"notes","patch":patch,"volume_db":0,
+        "muted":false,"pan":0.0,"soloed":false,"clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,"notes":notes}]}]);
     data["next_id"] = json!({"track":2,"clip":2,"note":pitches.len() + 1});
     let project: Project = serde_json::from_value(data).expect("factory patch resolves on load");
     assert!(
