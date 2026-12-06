@@ -64,7 +64,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | Keys | Action |
 | --- | --- |
 | Space, R, Home | Play or stop, record, seek to beat zero |
-| L, C, I | Toggle loop, click, or patch panel |
+| L, C, I, X | Toggle loop, click, patch panel, or mixer |
 | J / Down, K / Up | Select and arm the next or previous track |
 | A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
 | N, T | Start a rename or tempo command |
@@ -72,7 +72,8 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
-Press Tab to cycle through the visible panels: track list, timeline, piano roll, and patch panel.
+Press Tab to cycle through the visible panels: track list, timeline, drawer (piano roll or mixer),
+and patch panel.
 The focused panel has an accent outline. In the timeline:
 
 | Input | Action |
@@ -134,6 +135,24 @@ note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shif
 Ctrl+scroll to zoom around the pointer. Click the ruler to seek or drag across it to set and enable a loop.
 A drag previews the edit and saves one undo step on release.
 
+Press X to open and focus the mixer in the drawer, replacing the piano roll if it is open. Press X
+again to close the mixer, or Enter on a clip in the timeline to bring back the roll. The mixer shows
+tracks and returns in order with the master pinned on the right. Its stereo peak meters and the
+master meter in the transport bar update during playback.
+
+| Mixer keys | Action |
+| --- | --- |
+| Left / Right | Select and scroll to a strip; selecting a note track arms it |
+| Up / Down | Select volume, pan, or a send |
+| `-` / `=` | Step volume or send by 1 dB, or pan by 0.1; `=` adds a missing send at -12 dB |
+| `0` | Reset volume to 0 dB or pan to centre, or remove the selected send |
+| M / S | Toggle mute on a track or return, or solo on a track |
+| Shift+L | Toggle the limiter on the master strip; plain L still toggles the loop |
+| A | Add a return with reverb |
+| Esc | Close the mixer and focus the track list |
+
+Use `return effect` commands in the `:` prompt to edit return effects.
+
 Press I to show the selected track's patch on the right, with its blocks, parameter values, and cables.
 When the patch panel is focused:
 
@@ -153,7 +172,7 @@ and `batch` are not available at the prompt.
 
 ### Choose an instrument
 
-Press B from any panel to browse patches for the armed track. The picker starts on the current patch (`*`)
+Press B outside the mixer to browse patches for the armed track. The picker starts on the current patch (`*`)
 and lists factory patches before project patches. Move the highlight with Up / K or Down / J, or jump to
 the first or last patch with Home or End. Moving the highlight plays a note on that patch; press Space to
 hear it again. Press Enter or click a row to assign it. Esc or B closes the picker without changing the
