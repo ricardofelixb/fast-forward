@@ -5,6 +5,9 @@ use ff_core::{Command, Document, Project};
 use ff_dsp::SAMPLE_RATE;
 use ff_engine::live::{LiveEngine, TransportCommand};
 
+const LOOKAHEAD_FRAMES: usize = 48;
+const LOOKAHEAD_SAMPLES: usize = LOOKAHEAD_FRAMES * 2;
+
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
     document
         .execute(Command::parse_text(name, args).expect("valid test command"))
@@ -77,9 +80,7 @@ fn notes_added_ahead_start_on_time_and_removal_or_stop_releases_them() {
     );
     edit(&mut document, "note remove", &["n1"]);
     input.update(document.project());
-    let release = run(&mut engine, 7_201);
-    assert!(release[..100].iter().any(|sample| sample.abs() > 0.01));
-    assert!(release[14_400..].iter().all(|sample| sample.abs() < 1e-9));
+    assert_releases(&mut engine);
 
     edit(&mut document, "note add", &["t1", "E4", "4", "8"]);
     input.update(document.project());
@@ -89,7 +90,12 @@ fn notes_added_ahead_start_on_time_and_removal_or_stop_releases_them() {
             .any(|sample| sample.abs() > 0.01)
     );
     input.transport(TransportCommand::Stop);
-    let release = run(&mut engine, 7_201);
+    assert_releases(&mut engine);
+}
+
+fn assert_releases(engine: &mut LiveEngine) {
+    let output = run(engine, 7_201 + LOOKAHEAD_FRAMES);
+    let release = &output[LOOKAHEAD_SAMPLES..];
     assert!(release[..100].iter().any(|sample| sample.abs() > 0.01));
     assert!(release[14_400..].iter().all(|sample| sample.abs() < 1e-9));
 }
@@ -117,7 +123,9 @@ fn moving_a_sounding_note_ahead_releases_it_before_the_new_start() {
     );
 
     let rendered = ff_dsp::render(document.project(), None);
-    let new_note = run(&mut engine, 48_000);
+    let new_note = run(&mut engine, 48_000 + LOOKAHEAD_FRAMES);
+    let (before_onset, new_note) = new_note.split_at(LOOKAHEAD_SAMPLES);
+    assert!(before_onset.iter().all(|sample| sample.abs() < 1e-9));
     assert!(new_note.iter().any(|sample| sample.abs() > 0.01));
     assert!(
         new_note
@@ -127,7 +135,7 @@ fn moving_a_sounding_note_ahead_releases_it_before_the_new_start() {
         "the moved note must sound alone at its new start"
     );
     assert!(
-        until_new_start[14_400..]
+        until_new_start[14_400 + LOOKAHEAD_SAMPLES..]
             .iter()
             .all(|sample| sample.abs() < 1e-9)
     );
@@ -151,8 +159,10 @@ fn assigning_a_new_patch_fades_only_the_edited_track() {
     edit(&mut document, "track mute", &["t1", "off"]);
     edit(&mut document, "track patch", &["t1", "sub-bass"]);
     input.update(document.project());
-    let faded = run(&mut engine, 960);
-    let other_track = run(&mut control, 960);
+    let faded = run(&mut engine, 960 + LOOKAHEAD_FRAMES);
+    let other_track = run(&mut control, 960 + LOOKAHEAD_FRAMES);
+    let faded = &faded[LOOKAHEAD_SAMPLES..];
+    let other_track = &other_track[LOOKAHEAD_SAMPLES..];
     assert!((faded[0] - other_track[0]).abs() > 0.001);
     assert!(
         faded[960..]

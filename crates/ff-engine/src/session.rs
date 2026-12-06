@@ -244,16 +244,20 @@ impl Session {
             Request::Command(Command::TrackSolo { track, .. }) => Some(track.clone()),
             _ => None,
         };
+        let limiter_edit = matches!(request, Request::Command(Command::MasterLimiter { .. }));
         let result = self.execute(request);
-        // Capture the toggle's result before another client can edit the track.
+        // Capture toggle results before another client can edit the project.
         let soloed = solo_track
             .filter(|_| result.is_ok())
             .and_then(|id| self.document.project().track(&id).ok())
             .map(ff_core::Track::soloed);
+        let limiter =
+            (limiter_edit && result.is_ok()).then(|| self.document.project().master().limiter);
         Reply {
             result,
             revision: self.document.revision(),
             soloed,
+            limiter,
         }
     }
 
@@ -479,6 +483,7 @@ impl SessionHandle {
                 return Reply {
                     revision: status.revision,
                     soloed: None,
+                    limiter: None,
                     result: serde_json::to_value(status)
                         .map_err(|error| RequestError::from(anyhow::Error::from(error))),
                 };
@@ -488,6 +493,7 @@ impl SessionHandle {
                 return Reply {
                     revision: view.status.revision,
                     soloed: None,
+                    limiter: None,
                     result: query::execute(
                         &view.project,
                         view.status.project_path.as_deref(),
@@ -512,6 +518,7 @@ impl SessionHandle {
             )),
             revision: self.view().status.revision,
             soloed: None,
+            limiter: None,
         }
     }
 

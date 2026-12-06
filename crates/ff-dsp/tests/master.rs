@@ -1,0 +1,117 @@
+//! The master output stage and offline latency compensation.
+
+use ff_core::{Command, Document, Project, Ticks};
+use ff_dsp::{Master, Render, SAMPLE_RATE, render};
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) {
+    doc.execute(Command::parse_text(name, args).expect("valid test command"))
+        .expect("valid test edit");
+}
+
+fn chord(tracks: usize, volume: &str) -> Document {
+    let mut doc = Document::new(Project::new("chord"));
+    for i in 1..=tracks {
+        let track = format!("t{i}");
+        edit(&mut doc, "track add", &[]);
+        edit(&mut doc, "track volume", &[&track, volume]);
+        for pitch in ["C3", "E3", "G3"] {
+            edit(
+                &mut doc,
+                "note add",
+                &[&track, pitch, "1", "2", "--vel", "127"],
+            );
+        }
+    }
+    doc
+}
+
+#[test]
+fn stacked_tracks_stay_below_the_ceiling_only_with_limiting() {
+    let mut doc = chord(8, "6");
+    let limited = Render::new(doc.project(), None).measure();
+    assert!(limited.peak_dbfs.unwrap() <= -1.0);
+    assert_eq!(limited.clipped_samples, 0);
+    assert!(limited.limiter_reduction_db < 0.0);
+    edit(&mut doc, "master limiter", &["off"]);
+    let raw = Render::new(doc.project(), None).measure();
+    assert!(raw.peak_dbfs.unwrap() > -1.0);
+    assert_eq!(raw.limiter_reduction_db.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn quiet_renders_keep_their_samples_length_and_onset() {
+    let mut doc = chord(1, "-24");
+    let limited = render(doc.project(), None);
+    let level = Render::new(doc.project(), None).measure();
+    assert!(level.peak_dbfs.unwrap() < -6.0);
+    assert_eq!(level.limiter_reduction_db.to_bits(), 0.0_f64.to_bits());
+    edit(&mut doc, "master limiter", &["off"]);
+    let raw = render(doc.project(), None);
+    edit(&mut doc, "master volume", &["0"]);
+    assert_eq!(raw, render(doc.project(), None));
+    assert_eq!(limited, raw);
+    let onset = limited
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .position(|frame| frame.iter().any(|&sample| sample != 0.0));
+    assert!(
+        matches!(onset, Some(24_000 | 24_001)),
+        "onset was {onset:?}"
+    );
+}
+
+#[test]
+fn master_volume_scales_the_mix_but_not_the_isolated_track() {
+    let mut doc = chord(1, "-24");
+    let initial = render(doc.project(), Some(0.0));
+    let track = |doc: &Document| {
+        Render::track_range(
+            doc.project(),
+            "t1",
+            Ticks::ZERO,
+            None,
+            Some(0.0),
+            SAMPLE_RATE,
+        )
+        .expect("t1 exists")
+        .measure()
+    };
+    let initial_track = track(&doc);
+    edit(&mut doc, "master volume", &["-6"]);
+    let attenuated = render(doc.project(), Some(0.0));
+    assert_eq!(initial.len(), attenuated.len());
+    for (sample, actual) in initial.into_iter().zip(attenuated) {
+        let expected = f64::from(sample) * 10.0_f64.powf(-6.0 / 20.0);
+        assert!((f64::from(actual) - expected).abs() <= expected.abs() * 1e-6);
+    }
+    assert_eq!(initial_track, track(&doc));
+}
+
+#[test]
+fn lookahead_ducks_before_a_stereo_impulse_and_then_releases() {
+    let ceiling = 10.0_f64.powf(-1.0 / 20.0);
+    for rate in [44_100, 48_000, 96_000] {
+        let mut master = Master::new(Project::new("impulse").master(), rate);
+        let latency = master.latency();
+        assert_eq!(latency, (rate as usize + 500) / 1_000);
+        let floor = [0.25, -0.25];
+        for _ in 0..latency {
+            assert_eq!(master.process(floor), [0.0; 2]);
+        }
+        let before = master.process([0.0, -1.0]);
+        assert!(before[0] < floor[0]);
+        assert_eq!(before[0].to_bits(), (-before[1]).to_bits());
+        for _ in 1..latency {
+            master.process(floor);
+        }
+        let impulse = f64::from(master.process(floor)[1].abs());
+        assert!(impulse <= ceiling && impulse > ceiling - 1e-6);
+        assert!((master.max_reduction_db() + 1.0).abs() < 1e-6);
+        for _ in 0..rate / 2 {
+            master.process(floor);
+        }
+        let released = 20.0 * (f64::from(master.process(floor)[0]) / f64::from(floor[0])).log10();
+        assert!(released.abs() < 0.1);
+    }
+}

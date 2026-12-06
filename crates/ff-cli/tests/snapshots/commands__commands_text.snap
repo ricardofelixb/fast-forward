@@ -45,6 +45,8 @@ launcher remove   Remove Fast Forward from the app launcher
 loop set <start> <end>   Set the loop range
 loop on   Enable looping
 loop off   Disable looping
+master volume <db>   Set master volume
+master limiter [on|off]   Set or toggle the master limiter
 midi list   List MIDI inputs and their connection status
 midi connect <port>   Connect one MIDI input
 midi rescan   Find and connect new MIDI inputs

@@ -7,6 +7,7 @@ use crate::{
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
+    master::volume_gain,
     ramp::Ramp,
     strip::strip_gains,
     voice::{NoteOn, end_beat},
@@ -136,6 +137,7 @@ pub struct LiveChange(Change);
 
 #[derive(Debug)]
 enum Change {
+    Master { gain: f32, limiter: bool },
     Gain(usize, Stereo),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
@@ -356,12 +358,18 @@ impl Mixer {
                 _data: Change::Layout(layout),
             });
         }
+        if let Change::Master { gain, limiter } = change.0 {
+            if let Some(master) = &mut self.master {
+                master.change(gain, limiter, self.fade_frames);
+            }
+            return None;
+        }
         let index = match &change.0 {
             Change::Gain(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
             | Change::Patch(index, _) => *index,
-            Change::Layout(_) => unreachable!("track layout applied above"),
+            Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
         };
         let Some(track) = self.tracks.get_mut(index).and_then(Option::as_mut) else {
             return Some(Retired { _data: change.0 });
@@ -396,7 +404,7 @@ impl Mixer {
                     end: self.frame + self.fade_frames,
                 });
             }
-            Change::Layout(_) => unreachable!("track layout applied above"),
+            Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
         }
         None
     }
@@ -473,6 +481,12 @@ impl TrackMixer {
 pub fn live_changes(before: &Project, after: &Project, rate: u32) -> Vec<LiveChange> {
     let mut changes = Vec::new();
     let mut send = |message| changes.push(LiveChange(message));
+    if before.master() != after.master() {
+        send(Change::Master {
+            gain: volume_gain(after.master().volume_db),
+            limiter: after.master().limiter,
+        });
+    }
     let previous: Vec<_> = after
         .tracks()
         .iter()

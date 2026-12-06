@@ -43,6 +43,8 @@ pub struct Reply {
     pub revision: u64,
     /// Committed solo state for a successful `track solo`, separate from its JSON result.
     pub soloed: Option<bool>,
+    /// Committed limiter state for a successful `master limiter`.
+    pub limiter: Option<bool>,
 }
 
 /// A command error that can cross a process boundary.

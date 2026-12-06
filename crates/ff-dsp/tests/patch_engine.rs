@@ -1,6 +1,6 @@
 //! Rendering through the public patch commands and mixer.
 use ff_core::{Command, Document, Project};
-use ff_dsp::{Mixer, SAMPLE_RATE, render};
+use ff_dsp::{Master, Mixer, SAMPLE_RATE, render};
 
 fn song(commands: &[&str]) -> Document {
     let mut song = Document::new(Project::new("patch test"));
@@ -109,11 +109,12 @@ fn a_voice_lfo_modulates_pitch_per_note() {
     assert!(difference(&plain) < 0.03);
     assert!(difference(&vibrato) > 15.0);
     let mut mixer = Mixer::new(song.project());
-    let mut chunks = vec![0.0; vibrato.len()];
+    let latency = Master::new(song.project().master(), SAMPLE_RATE).latency();
+    let mut chunks = vec![0.0; vibrato.len() + latency * 2];
     for chunk in chunks.chunks_mut(126) {
         mixer.process(chunk);
     }
-    assert_eq!(chunks, vibrato);
+    assert_eq!(chunks[latency * 2..], vibrato);
     edit(&mut song, "note add t1 A4 3 2");
     let repeats = render(song.project(), None);
     assert_eq!(&repeats[..9_600], &repeats[144_000..153_600]);

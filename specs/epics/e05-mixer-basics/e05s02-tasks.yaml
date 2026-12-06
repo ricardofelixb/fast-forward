@@ -14,7 +14,7 @@ tasks:
       crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs, with "limiter": false only where the expected samples were recorded above -1 dBFS.
     verify: cargo test -p ff-core --test mixer_strips --test file && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-dsp: crates/ff-dsp/src/master.rs with the master gain and the lookahead limiter (ceiling -1 dBFS, 1 ms
@@ -23,14 +23,14 @@ tasks:
       crates/ff-dsp/tests/master.rs cover every line under that heading.
     verify: cargo test -p ff-dsp --test master
     risk: P0
-    status: failing
+    status: passing
   - id: 3
     description: >
       Existing ff-dsp renders still pass: fix only expectations that rendered above -1 dBFS and now limit, each
       named with its reason in the pull request.
     verify: cargo test -p ff-dsp
     risk: P0
-    status: failing
+    status: passing
   - id: 4
     description: >
       Live: Change::Master from live_changes, applied with the gain ramp and the limiter target switch. Tests in
@@ -38,7 +38,7 @@ tasks:
       playback with zero allocations.
     verify: cargo test -p ff-engine --test live_master && cargo test -p ff-engine --test realtime
     risk: P0
-    status: failing
+    status: passing
   - id: 5
     description: >
       limiter_reduction_db in Measurement and MeasureReport, the measure text line, the Master and Limiter text
@@ -46,11 +46,11 @@ tasks:
       crates/ff-cli/tests/measure.rs; review and commit the changed snapshots.
     verify: cargo test -p ff-cli --test mixer --test measure --test commands --test cli
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       README.md and AGENTS.md on the master and its limiter; run the spec's verification script. The whole gate
       passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing

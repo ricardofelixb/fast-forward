@@ -19,6 +19,7 @@ fn song() -> Value {
     json!({
         "format": "fast-forward", "format_version": 2, "name": "song", "tempo": 120,
         "loop": {"on":false,"start":0,"end":16},
+        "master": {"volume_db":0.0,"limiter":true},
         "tracks": [
             {"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"patch":"init",
              "clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,"notes":[]}]},

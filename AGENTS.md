@@ -34,4 +34,4 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 ### Measuring changes
 
 - Run `ff measure --json` before and after a live edit (add `-p song.ffp` to measure from disk). Add `--track t1` to measure that track alone, even if muted.
-- A lower `centroid_hz` means a darker sound. Keep `peak_dbfs` below -1 and `clipped_samples` at 0.
+- A lower `centroid_hz` means a darker sound. The master limiter is on by default at -1 dBFS; `limiter_reduction_db` shows the largest gain reduction. Use `ff master volume -3` to turn down the whole mix or `ff master limiter off` to hear the raw sum. Keep `clipped_samples` at 0.

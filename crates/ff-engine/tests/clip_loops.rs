@@ -6,6 +6,7 @@ use ff_dsp::{SAMPLE_RATE, render};
 use ff_engine::live::{LiveEngine, TransportCommand};
 
 const PASS_FRAMES: usize = 96_000;
+const LOOKAHEAD_FRAMES: usize = 48;
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -60,7 +61,8 @@ fn mixed_clips_match_the_offline_render_bit_for_bit() {
     let offline = render(project, Some(1.0));
     let (mut engine, mut input) = LiveEngine::new(project, SAMPLE_RATE);
     input.transport(TransportCommand::Play);
-    same_samples(&play(&mut engine, offline.len() / 2), &offline);
+    let live = play(&mut engine, offline.len() / 2 + LOOKAHEAD_FRAMES);
+    same_samples(&live[LOOKAHEAD_FRAMES * 2..], &offline);
 }
 
 #[test]
@@ -72,7 +74,8 @@ fn seeking_to_pass_three_plays_the_same_phrase() {
     input.transport(TransportCommand::Seek(Ticks::try_from(8.0).unwrap()));
     input.transport(TransportCommand::Play);
     assert!(audible(&offline[..PASS_FRAMES * 2]));
-    same_samples(&play(&mut engine, PASS_FRAMES), &offline[..PASS_FRAMES * 2]);
+    let live = play(&mut engine, PASS_FRAMES + LOOKAHEAD_FRAMES);
+    same_samples(&live[LOOKAHEAD_FRAMES * 2..], &offline[..PASS_FRAMES * 2]);
 }
 
 #[test]
@@ -103,7 +106,11 @@ fn lowering_the_count_releases_the_voice_in_the_removed_pass() {
     input.update(doc.project());
     let release = play(&mut engine, 12_000);
     assert!(audible(&release[..200]));
-    assert!(release[14_400..].iter().all(|sample| sample.abs() < 1e-9));
+    assert!(
+        release[14_400 + LOOKAHEAD_FRAMES * 2..]
+            .iter()
+            .all(|sample| sample.abs() < 1e-9)
+    );
 }
 
 #[test]
@@ -120,9 +127,10 @@ fn raising_the_count_leaves_the_sounding_voice_alone_and_plays_the_extra_pass() 
     input.update(doc.project());
     let left = PASS_FRAMES - 6_000;
     same_samples(&play(&mut engine, left), &play(&mut control, left));
-    let fifth = play(&mut engine, 12_000);
+    let live = play(&mut engine, 12_000 + LOOKAHEAD_FRAMES);
+    let fifth = &live[LOOKAHEAD_FRAMES * 2..];
     let offline = render(doc.project(), Some(0.0));
     let start = PASS_FRAMES * 4 * 2;
-    assert!(audible(&fifth));
-    same_samples(&fifth, &offline[start..start + fifth.len()]);
+    assert!(audible(fifth));
+    same_samples(fifth, &offline[start..start + fifth.len()]);
 }

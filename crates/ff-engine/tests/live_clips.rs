@@ -7,6 +7,8 @@ use ff_engine::live::{LiveEngine, TransportCommand};
 
 // Song fixtures use 120 BPM and stereo playback.
 const BEAT: usize = SAMPLE_RATE as usize / 2;
+const LOOKAHEAD_FRAMES: usize = 48;
+const LOOKAHEAD_SAMPLES: usize = LOOKAHEAD_FRAMES * 2;
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -40,8 +42,8 @@ fn assert_same_audio(actual: &[f32], expected: &[f32]) {
 fn assert_matches_render(engine: &mut LiveEngine, offline: &[f32], from: usize) {
     let expected = &offline[from * 2..];
     assert!(expected.iter().any(|sample| sample.abs() > 0.01));
-    let live = play(engine, expected.len() / 2);
-    assert_same_audio(&live, expected);
+    let live = play(engine, expected.len() / 2 + LOOKAHEAD_FRAMES);
+    assert_same_audio(&live[LOOKAHEAD_SAMPLES..], expected);
 }
 
 #[test]
@@ -77,7 +79,7 @@ fn moving_a_held_clip_releases_it_and_replays_with_the_destination_patch() {
                 .any(|sample| sample.abs() > 0.01)
         );
         assert!(
-            until_new_start[14_400..]
+            until_new_start[14_400 + LOOKAHEAD_SAMPLES..]
                 .iter()
                 .all(|sample| sample.abs() < 1e-9)
         );
@@ -109,11 +111,11 @@ fn moving_a_held_note_to_the_playhead_does_not_start_a_second_voice() {
 
     edit(&mut doc, "clip move", &["c1", "1"]);
     input.update(doc.project());
-    let mut samples = vec![0.0; BEAT];
+    let mut samples = vec![0.0; BEAT + LOOKAHEAD_SAMPLES];
     let allocations = allocation_counter::measure(|| engine.process(&mut samples));
     assert_eq!(allocations.count_total, 0, "allocation in callback");
     assert_eq!(allocations.count_current, 0, "free in callback");
-    assert_same_audio(&samples, &before[4 * BEAT..5 * BEAT]);
+    assert_same_audio(&samples[LOOKAHEAD_SAMPLES..], &before[4 * BEAT..5 * BEAT]);
     let through_new_end = play(&mut engine, 5 * BEAT / 2);
     assert!(
         through_new_end[4 * BEAT..]

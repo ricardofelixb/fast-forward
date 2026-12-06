@@ -21,6 +21,7 @@ pub struct Project {
     tempo: f64,
     #[serde(rename = "loop")]
     loop_region: LoopRegion,
+    master: Master,
     tracks: Vec<Arc<Track>>,
     #[serde(default)]
     patches: Vec<Arc<Patch>>,
@@ -37,6 +38,10 @@ impl Project {
                 enabled: false,
                 start: Ticks::ZERO,
                 end: Ticks::SIXTEEN_BEATS,
+            },
+            master: Master {
+                volume_db: 0.0,
+                limiter: true,
             },
             tracks: Vec::new(),
             patches: Vec::new(),
@@ -63,6 +68,11 @@ impl Project {
         &self.loop_region
     }
 
+    /// Returns the master output settings.
+    pub fn master(&self) -> &Master {
+        &self.master
+    }
+
     /// Returns tracks in creation order.
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
@@ -82,6 +92,15 @@ impl Project {
     pub fn next_note_number(&self) -> u64 {
         self.next_id.note
     }
+}
+
+/// The gain and limiter settings for the full mix.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Master {
+    /// Master gain in decibels.
+    pub volume_db: f64,
+    /// Whether the master limiter is enabled.
+    pub limiter: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

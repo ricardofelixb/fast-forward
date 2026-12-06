@@ -37,6 +37,7 @@ Commands:
   clip      clip commands
   launcher  launcher commands
   loop      loop commands
+  master    master commands
   midi      midi commands
   note      note commands
   patch     patch commands

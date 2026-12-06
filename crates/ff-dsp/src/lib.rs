@@ -5,6 +5,7 @@ mod audio;
 pub mod blocks;
 mod effects;
 mod graph;
+mod master;
 mod measure;
 mod mixer;
 mod ramp;
@@ -17,6 +18,7 @@ use effects::Stereo;
 use ff_core::{Cursor, Patch, Project, Track};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
+pub use master::Master;
 pub use measure::{Measurement, measure};
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
@@ -32,6 +34,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 pub struct Mixer {
     tracks: Vec<Option<Box<TrackMixer>>>,
     audition: AuditionSlot,
+    master: Option<Master>,
     fade_frames: usize,
     frame: usize,
     last_end: Option<f64>,
@@ -84,6 +87,7 @@ impl Mixer {
         Self {
             tracks,
             audition: AuditionSlot::default(),
+            master: solo.is_none().then(|| Master::new(project.master(), rate)),
             fade_frames: frames(0.01, rate).max(1),
             frame: 0,
             last_end,
@@ -111,7 +115,9 @@ impl Mixer {
             });
         self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
-        frame
+        self.master
+            .as_mut()
+            .map_or(frame, |master| master.process(frame))
     }
 }
 

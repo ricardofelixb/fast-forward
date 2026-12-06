@@ -1,7 +1,9 @@
+use std::collections::VecDeque;
+
 use ff_core::{CommandError, Project, Ticks, Track};
 
 use crate::{
-    Mixer, SAMPLE_RATE,
+    Master, Mixer, SAMPLE_RATE,
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
@@ -18,6 +20,9 @@ pub struct Render {
     quiet_start: usize,
     quiet: usize,
     required_quiet: usize,
+    latency: usize,
+    pending: VecDeque<bool>,
+    min_limiter_gain: f64,
 }
 
 impl Render {
@@ -97,6 +102,7 @@ impl Render {
         } else {
             0
         };
+        let latency = mixer.master.as_ref().map_or(0, Master::latency);
         Self {
             quiet_start: mixer
                 .auto_end
@@ -108,6 +114,9 @@ impl Render {
             limit,
             quiet: 0,
             required_quiet,
+            latency,
+            pending: vec![false; if required_quiet == 0 { 0 } else { latency }].into(),
+            min_limiter_gain: 1.0,
         }
     }
 
@@ -119,7 +128,10 @@ impl Render {
     /// Measures the remaining audio without keeping all the samples in memory.
     pub fn measure(mut self) -> Measurement {
         let rate = self.rate;
-        measure::render(&mut self, rate)
+        self.min_limiter_gain = 1.0;
+        let mut measurement = measure::render(&mut self, rate);
+        measurement.limiter_reduction_db = 20.0 * self.min_limiter_gain.log10();
+        measurement
     }
 
     /// Maximum number of frames this render can produce.
@@ -132,7 +144,11 @@ impl Render {
         if self.start >= self.limit {
             return 0;
         }
-        while self.mixer.frame < self.start {
+        // Discard the lookahead's initial silence, then pre-roll to the range start.
+        while self.mixer.frame < self.latency {
+            self.advance();
+        }
+        while self.mixer.frame - self.latency < self.start {
             if self.next_frame().is_none() {
                 return 0;
             }
@@ -143,27 +159,44 @@ impl Render {
                 break;
             };
             *frame = sample;
+            if let Some(master) = &self.mixer.master {
+                self.min_limiter_gain = self.min_limiter_gain.min(master.limiter_gain());
+            }
             written += 1;
         }
         written
     }
 
     fn next_frame(&mut self) -> Option<Stereo> {
-        if self.mixer.frame >= self.limit
+        if self.mixer.frame - self.latency >= self.limit
             || (self.required_quiet != 0 && self.quiet >= self.required_quiet)
         {
             return None;
         }
-        let frame = self.mixer.next_frame();
-        if self.required_quiet != 0 && self.mixer.frame > self.quiet_start {
+        let (frame, pending) = self.advance();
+        if self.required_quiet != 0 && self.mixer.frame - self.latency > self.quiet_start {
             let quiet = frame.iter().all(|sample| sample.abs() < QUIET);
-            let pending =
-                self.mixer.tracks.iter().flatten().any(|track| {
-                    track.gain.iter().any(|&gain| gain != 0.0) && track.patch.pending()
-                });
             self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
         }
         Some(frame)
+    }
+
+    fn advance(&mut self) -> (Stereo, bool) {
+        let frame = self.mixer.next_frame();
+        let pending =
+            self.required_quiet != 0
+                && self.mixer.frame > self.quiet_start
+                && self.mixer.tracks.iter().flatten().any(|track| {
+                    track.gain.iter().any(|&gain| gain != 0.0) && track.patch.pending()
+                });
+        // Check for effect tails at the same point in time as the delayed audio.
+        let pending = if let Some(delayed) = self.pending.pop_front() {
+            self.pending.push_back(pending);
+            delayed
+        } else {
+            pending
+        };
+        (frame, pending)
     }
 }
 

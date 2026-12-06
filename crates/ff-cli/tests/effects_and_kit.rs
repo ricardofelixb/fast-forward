@@ -166,6 +166,8 @@ fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
     for _ in 0..4 {
         edit(&["note", "add", "t1", "A4", "0", "1"]);
     }
+    // Exercise PCM clipping with the master limiter deliberately bypassed.
+    edit(&["master", "limiter", "off"]);
     let floats = edit(&["render", "float.wav", "--tail", "0", "--rate", "96000"]);
     assert_eq!(floats["bits"], "32f");
     assert_eq!(floats["clipped_samples"], 0);

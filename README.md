@@ -242,6 +242,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `track pan t1 -0.3` | Set stereo position from -1 (hard left) to 1 (hard right), with 0 at centre. |
 | `track solo t2` | Hear only the soloed tracks. Omit `on` or `off` to toggle. |
+| `master volume -3`, `master limiter off` | Set the whole mix's gain in dB or bypass its limiter. Omit `on` or `off` to toggle. |
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty note clip, list clips with note counts or audio file names, or remove clips. |
 | `clip move c2 32 [--track t2]` | Move a clip, optionally to another track of the same kind, keeping its clip and note IDs. |
 | `clip copy c1 16 [--track t2]` | Copy a clip to a new start, optionally on another track of the same kind. The copy gets new clip and note IDs. |
@@ -255,6 +256,12 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed.
+
+The master limiter is on by default and caps sample peaks at -1 dBFS. In `ff measure --json`,
+`limiter_reduction_db` shows the largest reduction (0 if none). Use `ff master limiter off` to
+hear the raw sum. `ff measure --track t1` measures before the master. Live playback has 1 ms of
+lookahead delay; renders remove it. The live metronome is added after the limiter. Project files
+must include `"master": {"volume_db": 0.0, "limiter": true}` or equivalent settings.
 
 A track holds either note clips or audio clips. Its kind is fixed when you add it. Note commands,
 `clip add`, `track patch`, and `track arm` refuse audio tracks. You can arrange audio clips already

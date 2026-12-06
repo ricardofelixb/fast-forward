@@ -13,6 +13,13 @@ use crate::output;
 const NOT_RUNNING: &str =
     "Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.";
 
+enum Confirmation {
+    Pan(String, f64),
+    Solo(String),
+    MasterVolume(f64),
+    MasterLimiter,
+}
+
 pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
     if command == Command::Commands {
         return output::commands(json);
@@ -57,38 +64,45 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if project.is_none() && matches!(command, Command::Open { .. }) {
         return open(command, json);
     }
-    let strip_edit = if json {
+    let confirmation = if json {
         None
     } else if let Command::TrackPan { track, pan } = &command {
-        Some((track.clone(), Some(*pan)))
+        Some(Confirmation::Pan(track.clone(), *pan))
     } else if let Command::TrackSolo { track, .. } = &command {
-        Some((track.clone(), None))
+        Some(Confirmation::Solo(track.clone()))
+    } else if let Command::MasterVolume { db } = &command {
+        Some(Confirmation::MasterVolume(*db))
+    } else if matches!(command, Command::MasterLimiter { .. }) {
+        Some(Confirmation::MasterLimiter)
     } else {
         None
     };
-    let (mut result, soloed) = if let Some(file) = project {
+    let (mut result, toggle) = if let Some(file) = project {
         if spec.needs_app() {
             bail!(
                 "{} only works in a running app. Drop -p to use it live.",
                 spec.name
             );
         }
-        let solo_track = strip_edit
-            .as_ref()
-            .and_then(|(track, pan)| pan.is_none().then_some(track.as_str()));
-        headless(file, command, solo_track)?
+        headless(file, command, confirmation.as_ref())?
     } else if let Some(stream) = ipc::connect()? {
         let reply = ipc::send(stream, &request(command)?)?;
-        (reply.result?, reply.soloed)
+        (reply.result?, reply.soloed.or(reply.limiter))
     } else if let Command::AudioInfo { file } = command {
         (query::audio_info(Path::new(&file))?, None)
     } else {
         bail!(NOT_RUNNING);
     };
-    if let Some((track, pan)) = strip_edit {
-        return match pan {
-            Some(pan) => output::panned(&track, pan),
-            None => output::soloed(&track, soloed.context("missing committed solo state")?),
+    if let Some(confirmation) = confirmation {
+        return match confirmation {
+            Confirmation::Pan(track, pan) => output::panned(&track, pan),
+            Confirmation::Solo(track) => {
+                output::soloed(&track, toggle.context("missing committed solo state")?)
+            }
+            Confirmation::MasterVolume(db) => output::master_volume(db),
+            Confirmation::MasterLimiter => {
+                output::master_limiter(toggle.context("missing committed limiter state")?)
+            }
         };
     }
     if matches!(spec.name, "render" | "patch export")
@@ -177,7 +191,7 @@ fn check_conflict(file: &Path) -> Result<()> {
 fn headless(
     file: &Path,
     command: Command,
-    solo_track: Option<&str>,
+    confirmation: Option<&Confirmation>,
 ) -> Result<(Value, Option<bool>)> {
     let edit = command.spec().kind == Kind::Edit;
     if edit {
@@ -202,10 +216,12 @@ fn headless(
             .save(file)
             .with_context(|| format!("could not save {}", file.display()))?;
     }
-    let soloed = solo_track
-        .map(|track| document.project().track(track).map(ff_core::Track::soloed))
-        .transpose()?;
-    Ok((json!(result), soloed))
+    let toggle = match confirmation {
+        Some(Confirmation::Solo(track)) => Some(document.project().track(track)?.soloed()),
+        Some(Confirmation::MasterLimiter) => Some(document.project().master().limiter),
+        _ => None,
+    };
+    Ok((json!(result), toggle))
 }
 
 pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {

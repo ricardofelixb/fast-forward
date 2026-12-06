@@ -132,6 +132,17 @@ pub(crate) fn soloed(track: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn master_volume(db: f64) -> Result<()> {
+    writeln!(io::stdout().lock(), "Master at {db:.1} dB.")?;
+    Ok(())
+}
+
+pub(crate) fn master_limiter(on: bool) -> Result<()> {
+    let state = if on { "on" } else { "off" };
+    writeln!(io::stdout().lock(), "Limiter {state}.")?;
+    Ok(())
+}
+
 fn pan_label(pan: f64) -> String {
     if pan == 0.0 {
         return "C".into();
@@ -444,6 +455,8 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     } else {
         measurement.clipped_samples.to_string()
     };
+    let reduction = measurement.limiter_reduction_db;
+    let limiter = (reduction < -0.05).then(|| ["limiter".into(), format!("{reduction:.1} dB")]);
     rows(
         out,
         [
@@ -457,7 +470,8 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
             ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
             ["clipped".into(), clipped],
         ]
-        .into_iter(),
+        .into_iter()
+        .chain(limiter),
     )
 }
 
