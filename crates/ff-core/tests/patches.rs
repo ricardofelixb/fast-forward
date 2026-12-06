@@ -96,6 +96,42 @@ fn loaded_project_patch_shadows_factory_without_hiding_qualified_graph() {
 }
 
 #[test]
+fn an_unused_kit_protects_its_project_patch_but_not_the_factory_patch() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    let mut data = serde_json::to_value(Project::new("song")).unwrap();
+    data["format"] = json!("fast-forward");
+    data["format_version"] = json!(2);
+    data["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
+    data["kits"] = json!([{ "name": "unused", "pads": [
+        { "note": 36, "label": "Local", "patch": "init", "pitch": 60 },
+        { "note": 38, "label": "Factory", "patch": "factory:init", "pitch": 60 }
+    ] }]);
+    std::fs::write(&file, data.to_string()).unwrap();
+    let mut doc = Document::new(Project::load(&file).unwrap());
+    let remove = |name: &str| Command::parse_text("patch remove", &[name]).expect("remove command");
+    let before = doc.project().clone();
+    let err = doc.execute(remove("init")).unwrap_err();
+    assert!(err.message().contains("unused"), "{err}");
+    assert_eq!(*doc.project(), before);
+    edit(&mut doc, "patch rename init local");
+    doc.project().save(&file).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["kits"][0]["pads"][0]["patch"], "local");
+    assert_eq!(saved["kits"][0]["pads"][1]["patch"], "factory:init");
+    assert_eq!(*doc.project(), Project::load(&file).unwrap());
+    assert!(doc.execute(remove("local")).is_err());
+
+    let mut qualified_only = saved;
+    qualified_only["kits"][0]["pads"][0]["patch"] = json!("factory:init");
+    qualified_only["patches"][0]["name"] = json!("init");
+    std::fs::write(&file, qualified_only.to_string()).unwrap();
+    let mut doc = Document::new(Project::load(&file).unwrap());
+    doc.execute(remove("init")).unwrap();
+    assert!(doc.project().patches().is_empty());
+}
+
+#[test]
 fn track_outputs_cannot_feed_voice_blocks() {
     let mut doc = Document::new(Project::new("song"));
     for cmd in [

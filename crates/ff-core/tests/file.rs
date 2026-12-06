@@ -87,6 +87,105 @@ fn v2() -> Value {
 }
 
 #[test]
+fn shared_kit_round_trips_with_pads_in_receive_order() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    input["tracks"][0]["patch"] = json!("drums");
+    input["kits"] = json!([{ "name": "drums", "pads": [
+        { "note": 127, "label": "High", "patch": "factory:init", "pitch": 127 },
+        { "note": 0, "label": "Low", "patch": "factory:init", "pitch": 127 }
+    ] }, { "name": "empty", "pads": [] }]);
+    fs::write(&path, input.to_string()).unwrap();
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    doc.execute(Command::TrackPatch {
+        track: "t2".into(),
+        patch: "drums".into(),
+    })
+    .unwrap();
+    doc.project().save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["patch"], "drums");
+    assert_eq!(saved["tracks"][1]["patch"], "drums");
+    assert_eq!(saved["kits"][0]["pads"][0]["note"], 0);
+    assert_eq!(saved["kits"][0]["pads"][1]["note"], 127);
+    assert_eq!(*doc.project(), Project::load(&path).unwrap());
+}
+
+#[test]
+fn invalid_kit_files_fail_even_without_assigned_tracks() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("bad.ffp");
+    let base = v2();
+    let pad = json!({ "note": 36, "label": "Kick", "patch": "init", "pitch": 60 });
+    for (field, value, expected) in [
+        ("note", json!(-1), "MIDI"),
+        ("pitch", json!(128), "MIDI"),
+        ("label", json!(""), "1 to 32 characters"),
+        ("label", json!("é".repeat(33)), "1 to 32 characters"),
+        ("patch", json!("gone"), "unknown patch"),
+        ("patch", json!("factory:drums"), "unknown patch"),
+        ("patch", json!("drums"), "not a patch"),
+        ("patch", json!("nested"), "not a patch"),
+    ] {
+        let mut bad = pad.clone();
+        bad[field] = value;
+        let mut input = base.clone();
+        input["kits"] =
+            json!([{ "name": "drums", "pads": [bad] }, { "name": "nested", "pads": [] }]);
+        fs::write(&path, input.to_string()).unwrap();
+        let err = Project::load(&path).unwrap_err();
+        assert!(err.to_string().contains(expected), "{field}: {err}");
+    }
+    let mut input = base.clone();
+    let mut duplicate = pad.clone();
+    duplicate["label"] = json!("Other");
+    let nine: Vec<_> = (0..9)
+        .map(|note| {
+            let mut pad = pad.clone();
+            pad["note"] = json!(note);
+            pad
+        })
+        .collect();
+    for (kits, expected) in [
+        (
+            json!([{ "name": "drums", "pads": [pad.clone(), duplicate] }]),
+            "duplicate receive note",
+        ),
+        (json!([{ "name": "drums", "pads": nine }]), "at most 8 pads"),
+        (json!([{ "name": "Bad Name", "pads": [] }]), "kit name"),
+        (
+            json!([{ "name": "drums", "pads": [] }, { "name": "drums", "pads": [] }]),
+            "duplicate sound name",
+        ),
+    ] {
+        input["kits"] = kits;
+        fs::write(&path, input.to_string()).unwrap();
+        let err = Project::load(&path).unwrap_err();
+        assert!(err.to_string().contains(expected), "{err}");
+    }
+    input["kits"] = json!([{ "name": "drums", "pads": [] }]);
+    input["patches"] = json!([{ "name": "drums", "blocks": [], "cables": [] }]);
+    fs::write(&path, input.to_string()).unwrap();
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate sound name")
+    );
+    input["patches"] = json!([]);
+    input["tracks"][1]["kind"] = json!("audio");
+    input["tracks"][1]["patch"] = json!("drums");
+    fs::write(&path, input.to_string()).unwrap();
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("audio track")
+    );
+}
+
+#[test]
 fn master_is_required_and_its_volume_must_be_valid() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("bad.ffp");
