@@ -44,7 +44,11 @@ pub(crate) struct Frame<'a> {
 pub(crate) enum Edit {
     Set(Command),
     Parameters(Request, u64),
-    Prompt(String, Option<String>),
+    Prompt {
+        prefix: String,
+        value: Option<String>,
+        generation: Option<u64>,
+    },
     Form(kit::Form, Option<String>),
     Pick(String, Mode),
     Batch(Request, Option<&'static str>),
@@ -176,15 +180,16 @@ impl PatchPanel {
         }
         let (block, param) = parameters(patch).nth(self.cursor)?;
         let PatchAction::Step(large) = action else {
-            return Some(Edit::Prompt(
-                format!(
+            return Some(Edit::Prompt {
+                prefix: format!(
                     "{BLOCK_SET} {} {}.{}",
                     project.sound_reference(item.id),
                     block.id(),
                     param.name,
                 ),
-                None,
-            ));
+                value: None,
+                generation: None,
+            });
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
         self.set_values(project, track, generation, block, vec![(param.name, value)])

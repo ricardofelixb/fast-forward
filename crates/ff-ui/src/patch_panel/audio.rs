@@ -85,10 +85,11 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 "Gain",
                 format!("{:+.2} dB", audio.gain_db()),
                 [step_gain(clip, -1), step_gain(clip, 1)],
-                Edit::Prompt(
-                    format!("audio gain {}", clip.id()),
-                    Some(audio.gain_db().to_string()),
-                ),
+                Edit::Prompt {
+                    prefix: format!("audio gain {}", clip.id()),
+                    value: Some(audio.gain_db().to_string()),
+                    generation: Some(generation),
+                },
                 generation,
             );
             let offset = control(
@@ -96,10 +97,11 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 "Source start",
                 format!("{:.3} s", audio.offset()),
                 [step_offset(clip, -0.01), step_offset(clip, 0.01)],
-                Edit::Prompt(
-                    format!("audio offset {}", clip.id()),
-                    Some(audio.offset().to_string()),
-                ),
+                Edit::Prompt {
+                    prefix: format!("audio offset {}", clip.id()),
+                    value: Some(audio.offset().to_string()),
+                    generation: Some(generation),
+                },
                 generation,
             );
             gain.or(offset)
