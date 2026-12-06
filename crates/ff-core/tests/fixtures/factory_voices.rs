@@ -1,5 +1,5 @@
 // An expected subset, not a second registry. A family marks an original library voice.
-pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
+pub(super) const MELODIC: &[(&str, &str, Option<&str>)] = &[
     ("init", "basic", None),
     ("warm-pad", "pad", None),
     ("sub-bass", "bass", None),
@@ -51,4 +51,22 @@ pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
     ("slow-orbit", "pad", Some("tremolo")),
     ("shifting-mist", "pad", Some("filter motion")),
     ("trailing-glow", "pad", Some("delay")),
+];
+
+pub(super) const DRUMS: &[(&str, &str, u8)] = &[
+    ("sinking-hide", "kick", 36),
+    ("blunt-foot", "kick", 36),
+    ("ticking-root", "kick", 36),
+    ("grain-snap", "snare", 38),
+    ("taut-shell", "snare", 38),
+    ("brushed-rim", "snare", 38),
+    ("tight-fizz", "hat", 42),
+    ("tilted-spray", "hat", 42),
+    ("hanging-silk", "hat", 42),
+    ("deep-clay", "tom", 45),
+    ("twin-skin", "tom", 45),
+    ("dry-cup", "tom", 45),
+    ("wood-fleck", "percussion", 60),
+    ("sand-stitch", "percussion", 60),
+    ("bright-rivet", "percussion", 60),
 ];
