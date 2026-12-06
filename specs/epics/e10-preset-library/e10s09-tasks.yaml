@@ -14,4 +14,4 @@ tasks:
   description: Write and run the isolated installation and per-member render smoke test.
   verify: bash tools/installed-library.sh && test -s patches/PROVENANCE.md && grep -q 'This repository has no licence yet.' README.md && cargo nextest run -p ff-core --locked -E 'test(provenance)'
   risk: P2
-  status: failing
+  status: passing

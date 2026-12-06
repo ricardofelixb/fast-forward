@@ -281,7 +281,8 @@ current patch (`*`). Use Left and Right to change category, Up / K and Down / J 
 results, or Home and End to jump to either end. Press `/` or Ctrl+F, or click the search field,
 to filter the current category by name, category or tags. Each search term must match, regardless
 of case. Press Down or Enter in the search field to return focus to the results without assigning.
-Esc clears a search or closes an empty picker; B closes it when the results have focus.
+Esc clears the search if it has text, or closes the picker otherwise. B closes the picker when
+the results have focus.
 
 Moving the highlight auditions the sound; Space plays it again. Neither edits the project.
 Press Enter with the results focused, or click a row, to assign the sound. Ctrl+Z undoes an assignment.
@@ -603,6 +604,8 @@ list --json` to find its file under `choir.sampler1`, or `ff patch audition choi
 CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run only the checks scoped to your changes.
 To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash tools/check.sh` if the mise tools aren't on your `PATH`.
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
+For factory voice changes, `bash tools/installed-library.sh` uses Python 3 to check that a fresh installation
+lists, assigns and renders the expected 66 voices from an empty directory without a server or audio devices.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
 all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`, `grim`, `wtype` and ImageMagick's

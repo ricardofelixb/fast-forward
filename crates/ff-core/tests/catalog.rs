@@ -17,15 +17,7 @@ use ff_core::{
 #[path = "fixtures/factory_voices.rs"]
 mod factory_voices;
 
-use factory_voices::{DRUMS, MELODIC};
-
-fn expected() -> impl Iterator<Item = (&'static str, &'static str, Option<&'static str>)> {
-    MELODIC.iter().copied().chain(
-        DRUMS
-            .iter()
-            .map(|&(name, family, _)| (name, "drum", Some(family))),
-    )
-}
+use factory_voices::{Voice, voices};
 
 fn factory_id(name: &str) -> CatalogId<'_> {
     CatalogId {
@@ -44,11 +36,20 @@ fn listed<'a>(view: &[CatalogEntry<'a>], id: CatalogId<'_>) -> CatalogEntry<'a> 
 fn check_expected_subset(view: &[CatalogEntry<'_>]) {
     let mut categories = BTreeMap::new();
     let mut ids = BTreeSet::new();
-    for (name, category, family) in expected() {
+    for Voice {
+        name,
+        category,
+        family,
+        pitch,
+    } in voices()
+    {
         assert!(ids.insert(name), "repeated expected name: {name}");
         let entry = listed(view, factory_id(name));
         let actual = entry.category.expect("factory voices have categories");
         assert_eq!(actual, category, "{name}");
+        if category == "drum" {
+            assert_eq!(entry.preview.default_note().pitch.midi(), pitch, "{name}");
+        }
         *categories.entry(actual).or_insert(0) += 1;
         let patch = entry.patch().expect("the listed voice is a patch");
         assert_eq!(patch.name(), name);
@@ -84,13 +85,19 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     let project = doc.project();
     check_expected_subset(&project.catalog().collect::<Vec<_>>());
     for category in ["bass", "lead", "keys", "pluck", "pad", "drum"] {
-        let families: BTreeSet<_> = expected()
-            .filter(|(_, group, _)| *group == category)
-            .filter_map(|(_, _, family)| family)
+        let families: BTreeSet<_> = voices()
+            .filter(|voice| voice.category == category)
+            .filter_map(|voice| voice.family)
             .collect();
         assert!(families.len() >= 3, "{category}: {families:?}");
     }
-    for (name, category, family) in expected() {
+    for Voice {
+        name,
+        category,
+        family,
+        ..
+    } in voices()
+    {
         let id = factory_id(name);
         let mut matches = project.filter_catalog(CatalogFilter {
             category: Some(category),
@@ -107,7 +114,7 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
             project.catalog_entry(id).unwrap().patch().unwrap()
         ));
     }
-    for (name, _, _) in expected() {
+    for Voice { name, .. } in voices() {
         doc.execute(Command::TrackAdd {
             name: None,
             patch: Some(factory_id(name).reference().into_owned()),
@@ -120,8 +127,8 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     doc.project().save(&path).unwrap();
     let reopened = Project::load(&path).unwrap();
     assert_eq!(reopened.patches(), []);
-    assert_eq!(reopened.tracks().len(), expected().count());
-    for (track, (name, _, _)) in reopened.tracks().iter().zip(expected()) {
+    assert_eq!(reopened.tracks().len(), voices().count());
+    for (track, Voice { name, .. }) in reopened.tracks().iter().zip(voices()) {
         assert_eq!(track.patch(), factory_id(name).reference());
         assert_eq!(reopened.patch(track.patch()).unwrap().name(), name);
     }
@@ -143,7 +150,7 @@ fn provenance_names_each_expected_factory_voice_once() {
         );
         *names.entry(name).or_insert(0) += 1;
     }
-    for (name, _, _) in expected() {
+    for Voice { name, .. } in voices() {
         assert_eq!(names.get(name), Some(&1), "design notes for factory:{name}");
     }
 }
