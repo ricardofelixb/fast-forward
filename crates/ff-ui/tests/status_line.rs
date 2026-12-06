@@ -82,7 +82,7 @@ fn row() -> Harness<'static, Status> {
             left: 0.0,
             right: 0.0,
         },
-        reduction_db: -1.2,
+        reduction_db: -23.7,
     };
     let palette = Palette::default();
     Harness::builder()
@@ -219,9 +219,14 @@ fn groups_drop_whole_and_warning_and_limiter_fit_on_the_same_row() {
         color(text(&harness, warning)),
         Color32::from_rgb(0xff, 0x5f, 0x57)
     );
-    assert_eq!(
-        color(text(&harness, "LIM -1.2")),
-        Color32::from_rgb(0xff, 0xd6, 0x0a)
+    let limiter = text(&harness, "LIM -23.7");
+    assert_eq!(color(limiter), Color32::from_rgb(0xff, 0xd6, 0x0a));
+    let meter = harness.get_by_label("Master meter").rect();
+    let limiter_right = limiter.visual_bounding_rect().right();
+    assert!(
+        limiter_right <= meter.left() + 0.5,
+        "limiter's last digit extends to {limiter_right}, past the meter at {}",
+        meter.left()
     );
     let mut seen = Vec::new();
     for width in (64_u16..=1280).rev().step_by(8) {
