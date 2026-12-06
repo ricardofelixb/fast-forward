@@ -17,7 +17,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ff-engine/tests/
 
 fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
-    ff.current_dir(dir).env("XDG_RUNTIME_DIR", dir).args(args);
+    ff.current_dir(dir).env("XDG_RUNTIME_DIR", ".").args(args);
     ff
 }
 

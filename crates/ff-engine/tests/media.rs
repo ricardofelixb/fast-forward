@@ -61,6 +61,18 @@ fn import_copies_and_reuses_files_without_overwriting_collisions() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn import_refuses_to_copy_into_an_audio_directory_linked_outside_the_project() {
+    let project = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join("audio")).unwrap();
+    let mut command = import(&fixture("tone-mono.wav"), None);
+    let error = prepare(&mut command, Some(project.path()), 120.0).unwrap_err();
+    assert_eq!(error.code(), "patch_file");
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
 #[test]
 fn import_references_local_files_and_rounds_default_length_up() {
     let project = tempdir().unwrap();

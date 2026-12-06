@@ -5,7 +5,7 @@ mod lossless;
 mod ogg;
 mod rate;
 
-pub use import::prepare;
+pub use import::{prepare, prepare_request};
 pub use rate::resample;
 
 use std::{

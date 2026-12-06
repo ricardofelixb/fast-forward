@@ -9,6 +9,31 @@ use std::{
 use ff_core::{Command, CommandError, Ticks};
 
 use super::{Source, read};
+use crate::Request;
+
+/// Prepares the media in a request, keeping batch line numbers on errors.
+///
+/// # Errors
+/// Returns the first media preparation error. Earlier copies may remain in the project folder.
+pub fn prepare_request(
+    request: &mut Request,
+    project_dir: Option<&Path>,
+    mut tempo: f64,
+) -> Result<(), CommandError> {
+    match request {
+        Request::Command(command) => prepare(command, project_dir, tempo),
+        Request::Batch(commands) => {
+            for (line, command) in commands {
+                prepare(command, project_dir, tempo)
+                    .map_err(|error| error.at_line(*line, command.spec().name))?;
+                if let Command::TempoSet { bpm } = command {
+                    tempo = *bpm;
+                }
+            }
+            Ok(())
+        }
+    }
+}
 
 /// Prepares file-backed edits before they reach the document. Other commands are unchanged.
 ///
@@ -35,6 +60,11 @@ pub fn prepare(
             "Save it first: ff save song.ffp",
         )
     })?;
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
     let path = Path::new(file);
     // Verify the samples, not just the header, without retaining the decoded PCM.
     let info = read(path, true, None)?;
@@ -86,11 +116,11 @@ fn copy_into_project(
     dir: &Path,
     source: &Source,
 ) -> Result<String, CommandError> {
-    let copy_error = |error| copy_error(source, error);
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| self::copy_error(source, "file name is not valid UTF-8"))?;
+        .ok_or_else(|| copy_error(source, "file name is not valid UTF-8"))?;
+    let copy_error = |error| copy_error(source, error);
     let audio = dir.join("audio");
     let mut number = 1_u64;
     loop {

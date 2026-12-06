@@ -98,6 +98,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
+        "audio import" => audio_import(&data),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
         "track list" => tracks(data["tracks"].take()),
@@ -170,6 +171,26 @@ fn audio_info(info: &AudioInfo) -> Result<()> {
         info.file,
         info.rate,
         info.seconds
+    )?;
+    Ok(())
+}
+
+fn audio_import(outcome: &Value) -> Result<()> {
+    let track = outcome["track"]
+        .as_str()
+        .context("missing audio import track")?;
+    let clip = outcome["clip"]
+        .as_str()
+        .context("missing audio import clip")?;
+    let file = outcome["file"]
+        .as_str()
+        .context("missing audio import file")?;
+    let seconds = outcome["seconds"]
+        .as_f64()
+        .context("missing audio import duration")?;
+    writeln!(
+        io::stdout().lock(),
+        "Added clip {clip} ({file}, {seconds:.2} s) to {track}."
     )?;
     Ok(())
 }

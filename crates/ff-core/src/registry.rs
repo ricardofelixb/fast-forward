@@ -706,13 +706,7 @@ impl Command {
                 length,
                 vel,
                 ..
-            } => {
-                if pitch.is_none() && start.is_none() && length.is_none() && vel.is_none() {
-                    let message = "pass at least one of --pitch, --start, --length or --vel";
-                    return Err(self.spec().arg_error(message));
-                }
-                check_note(*start, *length, *vel)
-            }
+            } => check_note_set(self.spec(), pitch.is_some(), *start, *length, *vel),
             Self::ClipRemove { clip } if clip.is_empty() => {
                 Err(self.spec().arg_error("pass at least one clip ID"))
             }
@@ -794,6 +788,19 @@ impl Command {
             | Self::ProjectNew { .. } => Ok(()),
         }
     }
+}
+
+fn check_note_set(
+    spec: &CommandSpec,
+    has_pitch: bool,
+    start: Option<Ticks>,
+    length: Option<Ticks>,
+    vel: Option<u8>,
+) -> Result<(), CommandError> {
+    if !has_pitch && start.is_none() && length.is_none() && vel.is_none() {
+        return Err(spec.arg_error("pass at least one of --pitch, --start, --length or --vel"));
+    }
+    check_note(start, length, vel)
 }
 
 fn check_track_add(audio: bool, has_patch: bool) -> Result<(), CommandError> {

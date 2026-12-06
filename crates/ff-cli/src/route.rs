@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
-use ff_engine::{Request, Session, Status, audio::AudioOptions, ipc, query};
+use ff_engine::{Request, Session, Status, audio::AudioOptions, ipc, media, query};
 use serde_json::{Value, json};
 
 use crate::output;
@@ -213,8 +213,10 @@ fn headless(
     if !edit {
         return Ok((query::execute(&project, Some(file), 0, &command)?, None));
     }
+    let mut request = request(command)?;
+    media::prepare_request(&mut request, file.parent(), project.tempo())?;
     let mut document = Document::new(project);
-    let result = match request(command)? {
+    let result = match request {
         Request::Command(edit) => document.execute(edit)?,
         Request::Batch(commands) => document.execute_numbered_batch(commands)?,
     };
@@ -237,6 +239,7 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
         file.as_mut()
     } else if let Command::Render { file, .. }
     | Command::AudioInfo { file }
+    | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
     | Command::PatchExport { file, .. } = command
     {

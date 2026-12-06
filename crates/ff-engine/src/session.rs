@@ -14,6 +14,7 @@ use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
     live::{EngineInput, TransportCommand, TransportStatus},
+    media,
     midi::{MidiStatus, Ports},
     query,
 };
@@ -261,10 +262,15 @@ impl Session {
         }
     }
 
-    fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
+    fn execute(&mut self, mut request: Request) -> Result<Value, RequestError> {
         if let Some(error) = self.capture_error.take() {
             return Err(error);
         }
+        media::prepare_request(
+            &mut request,
+            self.project_path.as_deref().and_then(Path::parent),
+            self.document.project().tempo(),
+        )?;
         let command = match request {
             Request::Batch(commands) => {
                 if commands

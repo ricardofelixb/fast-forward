@@ -125,14 +125,20 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
         match spec.name {
-            "audio info" => {
-                fs::create_dir(dir.join("drums")).unwrap();
+            "audio info" | "audio import" => {
+                let (folder, file) = if spec.name == "audio info" {
+                    ("drums", "kick.wav")
+                } else {
+                    edit(dir, &["track", "add", "drums", "--audio"]);
+                    ("samples", "loop.wav")
+                };
+                fs::create_dir(dir.join(folder)).unwrap();
                 fs::copy(
                     concat!(
                         env!("CARGO_MANIFEST_DIR"),
                         "/../ff-engine/tests/fixtures/tone-mono.wav"
                     ),
-                    dir.join("drums/kick.wav"),
+                    dir.join(folder).join(file),
                 )
                 .unwrap();
             }
@@ -158,7 +164,13 @@ fn each_registry_example_runs_against_a_fixture() {
             }
             _ => {}
         }
-        let args = spec.example.split_whitespace().skip(1).collect::<Vec<_>>();
+        // The shell expands ~/ against home; use the fixture directory as home here.
+        let args = spec
+            .example
+            .split_whitespace()
+            .skip(1)
+            .map(|arg| arg.strip_prefix("~/").unwrap_or(arg))
+            .collect::<Vec<_>>();
         if spec.name == "batch" {
             let output = ok(
                 &args,

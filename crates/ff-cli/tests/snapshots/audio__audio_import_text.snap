@@ -1,0 +1,25 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - "../project/song.ffp"
+    - audio
+    - import
+    - tone-stereo.flac
+    - "--track"
+    - t1
+    - "--start"
+    - "4"
+    - "--length"
+    - "2"
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+Added clip c2 (audio/tone-stereo.flac, 0.50 s) to t1.
+
+----- stderr -----

@@ -898,7 +898,17 @@ impl App {
         match self.handle.execute(request).result {
             Ok(value) => {
                 self.error = false;
-                if let Some(track) = value.get("track").and_then(Value::as_str) {
+                if name == "audio import"
+                    && let (Some(track), Some(clip), Some(file), Some(seconds)) = (
+                        value["track"].as_str(),
+                        value["clip"].as_str(),
+                        value["file"].as_str(),
+                        value["seconds"].as_f64(),
+                    )
+                {
+                    self.message =
+                        format!("Added clip {clip} ({file}, {seconds:.2} s) to {track}.");
+                } else if let Some(track) = value.get("track").and_then(Value::as_str) {
                     self.message = format!("Added track {track}.");
                 } else if let Some(ret) = value.get("return").and_then(Value::as_str) {
                     self.message = format!("Added return {ret}.");

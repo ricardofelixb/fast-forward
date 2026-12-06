@@ -1,0 +1,30 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - audio
+    - import
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Import an audio file as a clip
+
+Usage: ff audio import [OPTIONS] <file>
+
+Arguments:
+  <file>  Path of the audio file
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --track <T>       Audio track; defaults to a new track
+      --json            Print JSON instead of text
+      --start <B>       Start in beats [default: 0]
+      --length <B>      Length in beats; defaults to the file duration
+  -h, --help            Print help
+
+Example: ff audio import ~/samples/loop.wav --track t2 --start 8
+
+----- stderr -----

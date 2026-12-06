@@ -81,7 +81,7 @@ fn audio_import_requires_preparation_and_undoes_track_and_clip_together() {
         json!({"file":"audio/kick.wav","seconds":0.5,"offset":0.0,"gain_db":0.0})
     );
     doc.undo().unwrap();
-    assert!(doc.project().tracks().is_empty());
+    assert_eq!(doc.project().tracks(), []);
     assert_eq!(doc.history_depths(), (0, 1));
 }
 

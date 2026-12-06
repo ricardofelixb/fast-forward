@@ -1,0 +1,20 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - "../project/song.ffp"
+    - audio
+    - import
+    - tone-stereo.flac
+    - "--json"
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+{"clip":"c1","file":"audio/tone-stereo.flac","seconds":0.5,"track":"t1"}
+
+----- stderr -----
