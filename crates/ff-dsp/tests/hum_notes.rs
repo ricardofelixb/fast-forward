@@ -252,6 +252,33 @@ fn hum_note_stream_bridges_short_dips_but_releases_on_a_stop() {
     }
 }
 
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn singing_holds_a_vowel_during_a_brief_dip_but_follows_a_semitone_step() {
+    let rate = 48_000;
+    let mut phase: f64 = 0.37;
+    // Model the continuous, well-voiced dip in Vocadito 10 near 4.23 s.
+    // The rounded pitch falls for several hops without a new vocal attack.
+    let pcm: Vec<_> = (0..rate * 4 / 5)
+        .map(|frame| {
+            let ms = f64::from(frame) * 1_000.0 / f64::from(rate);
+            let midi = if (235.0..355.0).contains(&ms) {
+                47.0 - 0.92 * (TAU * (ms - 235.0) / 240.0).sin().powi(2)
+            } else if ms >= 500.0 {
+                46.0
+            } else {
+                47.0
+            };
+            let sample = (0.16 * (phase.sin() + 0.4 * (2.0 * phase).sin())) as f32;
+            phase += TAU * hz(midi) / f64::from(rate);
+            sample
+        })
+        .collect();
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(pitches(&edges), [(47, 100), (47, 0), (46, 100)], "{edges:?}");
+    assert_delay(edges[2].frame, u64::from(rate) / 2, rate);
+}
+
 fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
     let allowed = stop..=stop + u64::from(rate) * 180 / 1_000;
     assert!(
