@@ -19,4 +19,4 @@ tasks:
     description: Document the cues, add the motion scene, and inspect the clip frame and recording label in both fixture themes.
     verify: bash tools/shot.sh motion
     risk: P3
-    status: failing
+    status: passing
