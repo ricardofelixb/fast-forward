@@ -1,0 +1,10 @@
+# Open a four-bar clip with soft, medium and loud notes.
+ff track add Lead
+ff clip add t1 0 16
+ff note add t1 C3 1 1.5 --vel 1
+ff note add t1 D#3 3 1.5 --vel 64
+ff note add t1 C4 5 1.5 --vel 127
+key Tab
+key Return
+expect has lighter_background
+expect has blue 100

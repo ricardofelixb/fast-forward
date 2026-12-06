@@ -19,4 +19,4 @@ tasks:
     description: Add the roll scene and README detail. Inspect octave labels, key alignment and the velocity differences in both themes.
     verify: bash tools/shot.sh roll
     risk: P3
-    status: failing
+    status: passing
