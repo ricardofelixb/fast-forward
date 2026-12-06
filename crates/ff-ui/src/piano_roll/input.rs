@@ -63,6 +63,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         match event {
             Event::Copy => return Some(KeyAction::Copy),
             Event::Paste(_) => return Some(KeyAction::Paste),
+            _ if keys::paste_key(event) => return Some(KeyAction::Paste),
             _ => {}
         }
         let Event::Key {
@@ -78,9 +79,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         let clipboard = modifiers.command_only() || modifiers.matches_exact(Modifiers::CTRL);
         match key {
             Key::Copy => return Some(KeyAction::Copy),
-            Key::Paste => return Some(KeyAction::Paste),
             Key::C if clipboard => return Some(KeyAction::Copy),
-            Key::V if clipboard => return Some(KeyAction::Paste),
             _ => {}
         }
         let direction = match key {

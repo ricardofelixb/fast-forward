@@ -625,7 +625,6 @@ impl App {
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
         ui.horizontal_centered(|ui| {
             if self.prompt.active {
-                prompt_clipboard(ui.ctx());
                 ui.label(":");
                 let width = ui.available_width() * if self.error { 0.5 } else { 1.0 };
                 if let Some(result) = self
@@ -1277,53 +1276,22 @@ impl App {
     }
 }
 
-// Only the prompt forwards clipboard keys to the text clipboard. Keep copy
-// and cut in event order; eframe delivers requested paste text on a later frame.
-fn prompt_clipboard(ctx: &Context) {
-    let mut paste_requests = 0;
-    ctx.input_mut(|input| {
-        input.events.retain_mut(|event| {
-            let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = *event
-            else {
-                return true;
-            };
-            let command = modifiers.command_only();
-            if key == Key::Paste
-                || (command && key == Key::V)
-                || (cfg!(windows) && modifiers.shift && key == Key::Insert)
-            {
-                paste_requests += 1;
-                return false;
-            }
-            *event = match key {
-                Key::Copy => Event::Copy,
-                Key::Cut => Event::Cut,
-                Key::C if command => Event::Copy,
-                Key::X if command => Event::Cut,
-                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
-                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
-                _ => return true,
-            };
-            true
-        });
-    });
-    for _ in 0..paste_requests {
-        ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
-    }
-}
-
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
-        // A deferred prompt paste must not become a note paste if it closed.
-        if !self.prompt.active {
-            input
-                .events
-                .retain(|event| !matches!(event, Event::Paste(_) | Event::PasteImage(_)));
+        // If a backend delivers both forms in a frame, prefer the text event.
+        let mut pastes = input
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::Paste(_)))
+            .count();
+        if pastes > 0 {
+            input.events.retain(|event| {
+                if pastes > 0 && keys::paste_key(event) {
+                    pastes -= 1;
+                    return false;
+                }
+                true
+            });
         }
     }
 
