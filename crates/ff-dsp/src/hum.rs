@@ -2,6 +2,9 @@
 
 use crate::pitch::{MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, PitchEstimate};
 
+#[cfg(test)]
+mod tests;
+
 const ATTACK_DBFS: f64 = -42.0;
 const ATTACK_CLARITY: f64 = 0.85;
 const HOLD_SEMITONES: f64 = 0.65;
