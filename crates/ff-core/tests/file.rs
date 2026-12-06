@@ -329,6 +329,30 @@ fn automation_round_trips_and_is_required() {
 }
 
 #[test]
+fn cutoff_range_is_checked_only_when_the_lane_resolves() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    input["tracks"][0]["patch"] = json!("warm-pad");
+    let lanes = json!([
+        {"target": "filter1.cutoff", "enabled": false, "points": [{"beat": 1.0, "value": 5.0}]}
+    ]);
+    input["tracks"][0]["automation"] = lanes.clone();
+    fs::write(&path, input.to_string()).unwrap();
+    let error = Project::load(&path).unwrap_err();
+    assert!(matches!(error, FileError::Automation(_)));
+    assert!(error.to_string().contains("t1 filter1.cutoff"));
+
+    input["patches"] = json!([{"name": "empty", "blocks": [], "cables": []}]);
+    input["tracks"][0]["patch"] = json!("empty");
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["automation"], lanes);
+}
+
+#[test]
 fn malformed_lanes_name_the_track_and_target() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("bad.ffp");

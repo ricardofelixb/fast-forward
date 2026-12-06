@@ -5,8 +5,7 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 use anyhow::{Context, Result, bail};
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
-    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog,
-    registry,
+    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -68,6 +67,12 @@ fn mixer(project: &Project) -> Value {
     json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
 }
 
+fn state(project: &Project, revision: u64) -> Result<Value> {
+    let mut json = Vec::new();
+    project.write_json(&mut json, Some(revision))?;
+    Ok(serde_json::from_slice(&json)?)
+}
+
 fn track_list(project: &Project) -> Value {
     let tracks: Vec<_> = project
         .tracks()
@@ -87,23 +92,44 @@ fn track_list(project: &Project) -> Value {
     json!({"tracks": tracks})
 }
 
+fn automation_targets(project: &Project, track: &Track) -> Value {
+    let targets: Vec<_> = project
+        .automation_targets(track)
+        .map(|(target, control)| {
+            let automated = track
+                .automation()
+                .iter()
+                .any(|lane| lane.target() == target);
+            let mut row = json!(control);
+            row["target"] = json!(target);
+            row["automated"] = json!(automated);
+            row
+        })
+        .collect();
+    json!({"track": track.id(), "targets": targets})
+}
+
 fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) -> Result<Value> {
     let row = |track: &Track| {
         let lanes: Vec<_> = track
             .automation()
             .iter()
             .map(|lane| {
-                let volume = lane.target() == "volume";
-                let status = if lane.enabled() { "active" } else { "off" };
-                let mut data = json!({
-                    "target": lane.target(), "enabled": lane.enabled(), "status": status,
-                    "unit": volume.then_some("dB"), "min": volume.then_some(VOLUME.start()),
-                    "max": volume.then_some(VOLUME.end()), "scale": "linear",
-                    "base": volume.then(|| track.volume_db()), "points": lane.points(),
-                });
-                if let Some(beat) = at {
-                    data["value"] = json!(lane.value_at(beat.beats()));
-                }
+                let control = project.resolve_automation_target(track, lane.target());
+                let mut data = if let Some(control) = control {
+                    let mut data = json!(control);
+                    data["status"] = json!(if lane.enabled() { "active" } else { "off" });
+                    if let Some(beat) = at {
+                        data["value"] = json!(lane.value_at(beat.beats(), control.scale));
+                    }
+                    data
+                } else {
+                    json!({"status": "unresolved", "unit": null, "min": null, "max": null,
+                           "scale": null, "base": null, "value": null})
+                };
+                data["target"] = json!(lane.target());
+                data["enabled"] = json!(lane.enabled());
+                data["points"] = json!(lane.points());
                 data
             })
             .collect();
@@ -151,6 +177,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::State
             | Command::Mixer
             | Command::AutomationList { .. }
+            | Command::AutomationTargets { .. }
             | Command::TrackList
             | Command::ClipList { .. }
             | Command::NoteList { .. }
@@ -183,16 +210,13 @@ pub fn execute(
             create_project(Path::new(file))?;
             json!({"project": file})
         }
-        Command::State => {
-            let mut json = Vec::new();
-            project.write_json(&mut json, Some(revision))?;
-            serde_json::from_slice(&json)?
-        }
+        Command::State => state(project, revision)?,
         Command::Mixer => mixer(project),
         Command::AutomationList { track, at } => {
             command.validate()?;
             automation_list(project, track.as_deref(), *at)?
         }
+        Command::AutomationTargets { track } => automation_targets(project, project.track(track)?),
         Command::TrackList => track_list(project),
         Command::ClipList { track } => {
             let folder = path.and_then(Path::parent);

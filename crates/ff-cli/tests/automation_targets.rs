@@ -1,0 +1,137 @@
+//! Discover and inspect cutoff automation in saved projects.
+
+use std::{path::Path, process::Command};
+
+use serde_json::{Value, json};
+use tempfile::tempdir;
+
+fn run(dir: &Path, args: &str) -> Vec<u8> {
+    let out = Command::new(env!("CARGO_BIN_EXE_ff"))
+        .current_dir(dir)
+        .args(["-p", "song.ffp"])
+        .args(args.split_whitespace())
+        .output()
+        .expect("ff starts");
+    assert!(
+        out.status.success(),
+        "{args}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out.stdout
+}
+
+fn query(dir: &Path, args: &str) -> Value {
+    serde_json::from_slice(&run(dir, &format!("{args} --json"))).expect("ff writes JSON")
+}
+
+fn setup(dir: &Path) {
+    for args in [
+        "project new song.ffp",
+        "track add lead --patch warm-pad",
+        "track volume t1 -6",
+        "automation set t1 volume 0 -12",
+        "track add drums --audio",
+    ] {
+        run(dir, args);
+    }
+}
+
+#[test]
+fn discovery_shows_base_values_and_filters_in_block_order() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    assert_eq!(
+        query(dir, "automation targets t1"),
+        json!({
+            "track": "t1", "targets": [
+                {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+                 "scale": "linear", "base": -6.0, "automated": true},
+                {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
+                 "scale": "exponential", "base": 1100.0, "automated": false}
+            ]
+        })
+    );
+    assert_eq!(
+        query(dir, "automation targets t2"),
+        json!({
+            "track": "t2", "targets": [
+                {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+                 "scale": "linear", "base": 0.0, "automated": false}
+            ]
+        })
+    );
+    run(dir, "patch new pad --from warm-pad");
+    run(dir, "block add pad filter --id earlier");
+    run(dir, "track patch t1 pad");
+    let targets = query(dir, "automation targets t1");
+    let targets = targets["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 3);
+    assert_eq!(targets[1]["target"], "filter1.cutoff");
+    assert_eq!(targets[2]["target"], "earlier.cutoff");
+    assert_eq!(targets[2]["base"], 2000.0);
+    assert!(
+        String::from_utf8(run(dir, "automation targets t1"))
+            .unwrap()
+            .contains("earlier.cutoff")
+    );
+}
+
+#[test]
+fn cutoff_list_reports_exponential_values_or_unresolved_status() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    for args in [
+        "automation set t1 filter1.cutoff 0 200",
+        "automation set t1 filter1.cutoff 32 8000",
+    ] {
+        run(dir, args);
+    }
+    let list = |args| query(dir, args)["tracks"][0]["lanes"][1].clone();
+    let active = list("automation list t1 --at 16");
+    assert_eq!(active["target"], "filter1.cutoff");
+    assert_eq!(active["status"], "active");
+    assert_eq!(active["scale"], "exponential");
+    assert_eq!(active["unit"], "Hz");
+    assert_eq!(active["base"], 1100.0);
+    let midpoint = (200.0_f64 * 8000.0).sqrt();
+    assert!((active["value"].as_f64().unwrap() / midpoint - 1.0).abs() < 1e-9);
+    run(dir, "automation enable t1 filter1.cutoff off");
+    assert_eq!(
+        query(dir, "automation targets t1")["targets"][1]["automated"],
+        true
+    );
+    run(dir, "patch new empty");
+    run(dir, "track patch t1 empty");
+    for args in ["automation list t1 --at 16", "automation list t1"] {
+        let unresolved = list(args);
+        assert_eq!(
+            unresolved,
+            json!({"target": "filter1.cutoff", "enabled": false,
+            "status": "unresolved", "unit": null, "min": null, "max": null,
+            "scale": null, "base": null, "value": null, "points": active["points"]})
+        );
+    }
+    assert!(
+        String::from_utf8(run(dir, "automation list t1 --at 16"))
+            .unwrap()
+            .contains("filter1.cutoff unresolved")
+    );
+    run(dir, "track patch t1 warm-pad");
+    assert_eq!(list("automation list t1")["status"], "off");
+}
+
+#[test]
+fn discovery_is_registered_as_a_query() {
+    let temp = tempdir().unwrap();
+    let command = query(temp.path(), "commands")["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|command| command["name"] == "automation targets")
+        .unwrap()
+        .clone();
+    assert_eq!(command["kind"], "query");
+    assert_eq!(command["example"], "ff automation targets t1");
+}

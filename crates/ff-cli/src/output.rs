@@ -109,6 +109,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "automation set" | "automation remove" | "automation clear" | "automation move"
         | "automation enable" => automation_edit(&data),
         "automation list" => automation_list(&data),
+        "automation targets" => automation_targets(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
@@ -236,6 +237,34 @@ fn audio_list(data: &Value) -> Result<()> {
     Ok(())
 }
 
+fn automation_targets(data: &Value) -> Result<()> {
+    let track = data["track"].as_str().context("missing automation track")?;
+    let targets = data["targets"]
+        .as_array()
+        .context("missing automation targets")?;
+    let mut out = io::stdout().lock();
+    for row in targets {
+        let target = row["target"]
+            .as_str()
+            .context("missing automation target")?;
+        let unit = row["unit"].as_str().context("missing target unit")?;
+        let scale = row["scale"].as_str().context("missing target scale")?;
+        let min = row["min"].as_f64().context("missing target minimum")?;
+        let max = row["max"].as_f64().context("missing target maximum")?;
+        let base = row["base"].as_f64().context("missing target base value")?;
+        let automated = if row["automated"] == true {
+            "  automated"
+        } else {
+            ""
+        };
+        writeln!(
+            out,
+            "{track}  {target}  {min} to {max} {unit} ({scale})  base {base} {unit}{automated}"
+        )?;
+    }
+    Ok(())
+}
+
 fn automation_list(data: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     for track in data["tracks"]
@@ -254,7 +283,11 @@ fn automation_list(data: &Value) -> Result<()> {
             let value = lane["value"]
                 .as_f64()
                 .map_or_else(String::new, |value| format!(" = {value:.1}{unit}"));
-            let status = if lane["status"] == "off" { " off" } else { "" };
+            let status = match lane["status"].as_str() {
+                Some("off") => " off",
+                Some("unresolved") => " unresolved",
+                _ => "",
+            };
             writeln!(out, "{id}  {name}  {target}{status}{value}")?;
             for point in lane["points"].as_array().context("missing lane points")? {
                 let beat = point["beat"].as_f64().context("missing point beat")?;

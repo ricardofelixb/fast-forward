@@ -95,6 +95,7 @@ fn arg(param: &ParamSpec) -> Arg {
             param.ty,
             ParamType::Beats
                 | ParamType::SongBeat
+                | ParamType::AutomationValue
                 | ParamType::Float { .. }
                 | ParamType::Integer { .. }
                 | ParamType::InputChannel { .. }
