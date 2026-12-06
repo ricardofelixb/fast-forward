@@ -415,9 +415,8 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!((shortcut.top() - description.top()).abs() < 1.0);
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
     ui.get_by_label("Instrument picker");
-    ui.get_by_label("Previous category");
-    ui.get_by_label("Next category");
-    ui.get_by_label("Show patches in that category");
+    ui.get_by_label("Left / Right");
+    ui.get_by_label("Browse categories or click one");
     ui.get_by_label("Assign highlighted instrument");
     ui.get_by_label("Hear the highlighted patch");
     assert!(ui.query_by_label(HINT).is_none());
