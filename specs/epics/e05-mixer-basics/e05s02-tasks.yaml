@@ -14,7 +14,7 @@ tasks:
       crates/ff-core/tests/file.rs, crates/ff-dsp/tests/{render.rs, effects.rs, factory_kit.rs}, crates/ff-cli/tests/live_session.rs and crates/ff-ui/tests/timeline_view.rs, with "limiter": false only where the expected samples were recorded above -1 dBFS.
     verify: cargo test -p ff-core --test mixer_strips --test file && cargo test -p ff-cli --test live_session && cargo test -p ff-ui --test timeline_view
     risk: P1
-    status: failing
+    status: passing
   - id: 2
     description: >
       ff-dsp: crates/ff-dsp/src/master.rs with the master gain and the lookahead limiter (ceiling -1 dBFS, 1 ms
@@ -46,7 +46,7 @@ tasks:
       crates/ff-cli/tests/measure.rs; review and commit the changed snapshots.
     verify: cargo test -p ff-cli --test mixer --test measure --test commands --test cli
     risk: P1
-    status: failing
+    status: passing
   - id: 6
     description: >
       README.md and AGENTS.md on the master and its limiter; run the spec's verification script. The whole gate

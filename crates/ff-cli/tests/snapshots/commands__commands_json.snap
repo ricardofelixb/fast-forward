@@ -1034,6 +1034,53 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff master volume -3",
+      "group": "master",
+      "kind": "edit",
+      "name": "master volume",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Master gain in decibels",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "db",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Set master volume",
+      "undoable": true
+    },
+    {
+      "example": "ff master limiter off",
+      "group": "master",
+      "kind": "edit",
+      "name": "master limiter",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle the master limiter",
+      "undoable": true
+    },
+    {
       "example": "ff midi list",
       "group": "midi",
       "kind": "query",

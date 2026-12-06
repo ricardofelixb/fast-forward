@@ -226,6 +226,7 @@ fn connection(stream: UnixStream, session: &SessionHandle, shutdown: &Shutdown) 
                     result: Err(error),
                     revision: session.status().revision,
                     soloed: None,
+                    limiter: None,
                 },
                 false,
             ),
@@ -237,6 +238,9 @@ fn connection(stream: UnixStream, session: &SessionHandle, shutdown: &Shutdown) 
                     json!({"ok": true, "result": result, "revision": reply.revision});
                 if let Some(soloed) = reply.soloed {
                     response["soloed"] = json!(soloed);
+                }
+                if let Some(limiter) = reply.limiter {
+                    response["limiter"] = json!(limiter);
                 }
                 response
             }
@@ -334,12 +338,14 @@ pub fn send(mut stream: UnixStream, request: &Request) -> Result<Reply> {
                 .as_u64()
                 .context("reply is missing its revision")?,
             soloed: value["soloed"].as_bool(),
+            limiter: value["limiter"].as_bool(),
         })
     } else {
         Ok(Reply {
             result: Err(serde_json::from_value(value["error"].clone())?),
             revision: 0,
             soloed: None,
+            limiter: None,
         })
     }
 }

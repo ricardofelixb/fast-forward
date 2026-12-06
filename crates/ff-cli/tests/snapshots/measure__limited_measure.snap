@@ -1,0 +1,21 @@
+---
+source: crates/ff-cli/tests/measure.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - measure
+---
+success: true
+exit_code: 0
+----- stdout -----
+duration  0.60 s
+peak      -1.0 dBFS
+rms       -1.8 dBFS
+loudness  -25.7 LUFS
+centroid  5 Hz
+clipped   no
+limiter   -4.5 dB
+
+----- stderr -----
