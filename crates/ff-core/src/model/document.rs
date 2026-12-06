@@ -982,21 +982,20 @@ impl Project {
             let clips = &self.tracks[track].clips;
             let range = editable_range(&clips[clip], clips.get(clip + 1).map(Clip::start));
             let start = clips[clip].notes[index].start;
-            if let Some(target) = nearest_grid(grid, start, range) {
-                let new_start = start.plus(target.minus(start).scale(numerator, denominator));
-                if new_start > Ticks::INPUT_LIMIT {
-                    return Err(CommandError::new(
-                        "invalid_start",
-                        format!("quantizing note {id} would move it beyond the beat limit."),
-                        "Choose a smaller grid or amount.",
-                    ));
-                }
-                // An aligned note can still need room after a neighbouring clip is removed.
-                starts_by_clip
-                    .entry((track, clip))
-                    .or_default()
-                    .push((index, new_start));
+            let target = nearest_grid(grid, start, range).unwrap_or(start);
+            let new_start = start.plus(target.minus(start).scale(numerator, denominator));
+            if new_start > Ticks::INPUT_LIMIT {
+                return Err(CommandError::new(
+                    "invalid_start",
+                    format!("quantizing note {id} would move it beyond the beat limit."),
+                    "Choose a smaller grid or amount.",
+                ));
             }
+            // Even an unchanged start can need room after a neighbouring clip is removed.
+            starts_by_clip
+                .entry((track, clip))
+                .or_default()
+                .push((index, new_start));
         }
         for ((track, clip), starts) in starts_by_clip {
             let clips = &mut Arc::make_mut(&mut self.tracks[track]).clips;
