@@ -140,6 +140,26 @@ fn filter_catalog_intersects_facets_and_searches_all_metadata_in_order() {
 }
 
 #[test]
+fn filter_search_case_folds_terms_for_ascii_metadata() {
+    let project = Project::new("catalog");
+    for (search, names) in [
+        ("baß", &["sub-bass"][..]),
+        (" BAẞ\tſine ", &["sub-bass"]),
+        ("Keys", &["keys"]),
+        ("ınıt", &[]),
+    ] {
+        let matches = project
+            .filter_catalog(CatalogFilter {
+                search: Some(search),
+                ..CatalogFilter::default()
+            })
+            .map(|entry| entry.id.name)
+            .collect::<Vec<_>>();
+        assert_eq!(matches, names, "{search:?}");
+    }
+}
+
+#[test]
 fn filter_preview_fills_only_omitted_note_options() {
     let policy = PreviewPolicy::Melodic;
     let defaults = PreviewNote {
