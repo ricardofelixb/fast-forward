@@ -4,7 +4,7 @@
 use std::{path::Path, sync::mpsc};
 
 use allocation_counter::measure;
-use ff_core::{Command, Document, Outcome, Project, Ticks};
+use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
 use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
 use serde_json::json;
 
@@ -24,6 +24,69 @@ fn request(name: &str, args: &[&str]) -> Request {
     Command::parse_text(name, args)
         .expect("test command is valid")
         .into()
+}
+
+#[test]
+fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("growth.ffp");
+    let original = include_bytes!("../../ff-core/tests/fixtures/pre-growth.ffp");
+    std::fs::write(&path, original).unwrap();
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("open", &[path.to_str().unwrap()]);
+    assert!(!session.status().dirty);
+    assert_eq!(session.status().revision, 0);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+
+    for (reference, control) in [
+        ("warm-pad", "sub-bass"),
+        ("factory:warm-pad", "factory:warm-pad"),
+    ] {
+        let represented = run("patch show", &[reference]);
+        let graph = session.snapshot().patch(control).unwrap().clone();
+        assert_eq!(represented["blocks"], json!(graph.blocks()));
+        let export = dir
+            .path()
+            .join(format!("{control}.ffpatch").replace(':', "-"));
+        run("patch export", &[reference, export.to_str().unwrap()]);
+        assert_eq!(Patch::load(&export).unwrap().blocks(), graph.blocks());
+    }
+
+    let measure = |track| {
+        serde_json::from_value::<ff_dsp::Measurement>(run("measure", &["--track", track])).unwrap()
+    };
+    let local = measure("t1");
+    run("track patch", &["t1", "sub-bass"]);
+    assert_eq!(local, measure("t1"));
+    run("undo", &[]);
+    run("track patch", &["t2", "factory:warm-pad"]);
+    let factory = measure("t2");
+    assert_ne!(factory, local);
+    run("save", &[]);
+    run("open", &[]);
+    assert!(!session.status().dirty);
+    assert_eq!(session.snapshot().tracks()[1].patch(), "factory:warm-pad");
+    for (command, project_name) in [
+        (None, "warm-pad"),
+        (Some("patch rename"), "former-pad"),
+        (Some("undo"), "warm-pad"),
+    ] {
+        if let Some(command) = command {
+            let args: &[&str] = if command == "undo" {
+                &[]
+            } else {
+                &["warm-pad", "former-pad"]
+            };
+            run(command, args);
+        }
+        let list = run("patch list", &[]);
+        let rows = list["patches"].as_array().unwrap();
+        assert!(rows.contains(&json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]})));
+        assert!(rows.contains(&json!({"name": project_name, "factory": false, "tracks": ["t1"]})));
+        assert_eq!(measure("t1"), local);
+        assert_eq!(measure("t2"), factory);
+    }
 }
 
 #[test]
