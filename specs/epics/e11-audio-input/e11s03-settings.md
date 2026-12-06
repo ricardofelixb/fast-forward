@@ -24,7 +24,7 @@ Accepted limits: No mixer redesign or new settings storage. Shots show a disable
 
 1. Test mouse and keyboard selection, refresh with reordered inventory, Off, removal and cancel/close. Focus/navigation never selects a mic by itself. Refresh never starts a stream. No stale row-index assignment when tracks/devices disappear. Compare commands/state with CLI including undo of channel edits but not device selection.
 2. Inject an independent peak into a stopped fake session: repaint while visible, reflect silence, then clear on loss without user input. Mark disabled/unavailable in text, not just color. Keep output fields, Esc dismissal, scrolling, narrow viewport and key isolation.
-3. Extend `tools/shot/settings.scene` with track/channel assigned under `--no-audio`. Run shot and look at both PNGs for readable selected channel, disabled reason and focus. Use injected egui fixture for active and lost readings, not a hidden production fake-mic CLI. Include hardware-check.md steps in user documentation; label as unrun unless operator supplies independent evidence.
+3. Extend `tools/shot/settings.scene` with track/channel assigned under `--no-audio`. Run shot and look at both PNG images for readable selected channel, disabled reason and focus. Use injected egui fixture for active and lost readings, not a hidden production fake-mic CLI. Include hardware-check.md steps in user documentation; label as unrun unless operator supplies independent evidence.
 
 ### Verification Script
 

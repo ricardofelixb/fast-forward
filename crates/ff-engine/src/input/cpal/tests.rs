@@ -31,7 +31,9 @@ impl Inventory for ScriptedInventory {
         &self,
         host: HostId,
     ) -> Result<impl Iterator<Item = (DeviceId, Self::Device)>, InputFailure> {
-        assert_eq!(host, HostId::PipeWire);
+        if host != HostId::PipeWire {
+            return Err(InputFailure::Inventory);
+        }
         let id = DeviceId::new(host, "review.source");
         let duplicate = self.0.duplicate.load(Relaxed);
         Ok([
