@@ -14,9 +14,11 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::midi::MidiNote;
 
 const EDGES: usize = 32;
+static NEXT_ATTACHMENT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Default)]
 pub(super) struct Fence {
+    attachment: u64,
     closed: AtomicBool,
     route: AtomicU64,
     acknowledged: AtomicU64,
@@ -36,14 +38,20 @@ impl Fence {
     fn stamp(&self) -> Option<HumStamp> {
         let route = self.route.load(Acquire);
         let transport = self.transport.load(Acquire);
-        (!self.closed() && transport != 0 && route == self.acknowledged.load(Acquire))
-            .then_some(HumStamp { route, transport })
+        (!self.closed() && transport != 0 && route == self.acknowledged.load(Acquire)).then_some(
+            HumStamp {
+                attachment: self.attachment,
+                route,
+                transport,
+            },
+        )
     }
 }
 
 /// An evidence token captured before publishing a block of input samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HumStamp {
+    attachment: u64,
     route: u64,
     transport: u64,
 }
@@ -139,7 +147,10 @@ pub(super) struct HumOutput {
 
 impl HumOutput {
     pub(super) fn channel() -> (Box<Self>, HumWorker) {
-        let fence = Arc::new(Fence::default());
+        let fence = Arc::new(Fence {
+            attachment: NEXT_ATTACHMENT.fetch_add(1, Relaxed),
+            ..Fence::default()
+        });
         let (send, receive) = RingBuffer::new(EDGES);
         (
             Box::new(Self {
