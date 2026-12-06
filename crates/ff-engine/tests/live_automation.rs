@@ -288,6 +288,22 @@ fn opening_a_project_fades_the_changed_lane_from_the_old_playhead() {
     );
     assert!(!input.status().playing);
     assert_eq!(input.status().position.to_bits(), 0.0_f64.to_bits());
+
+    edit(&mut new, "track add", &["silent"]);
+    for (cmd, track) in [("track mute", "t1"), ("track solo", "t2")] {
+        let mut gated = Document::new(new.project().clone());
+        edit(&mut gated, cmd, &[track, "on"]);
+        let (mut engine, mut input) = engine::new(old.project(), SAMPLE_RATE);
+        let mut keys = input.midi_router();
+        input.reset(gated.project());
+        keys.handle(&[0x90, 60, 100]);
+        let audio = run(&mut engine, FADE + LOOKAHEAD);
+        assert!(
+            audio.iter().all(|&sample| sample == 0.0),
+            "{cmd} leaked a keyboard note on open: peak {}",
+            peak(&audio)
+        );
+    }
 }
 
 #[test]
