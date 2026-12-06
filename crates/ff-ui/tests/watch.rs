@@ -51,6 +51,46 @@ fn follows_late_creation_renames_and_in_place_writes() {
 }
 
 #[test]
+fn follows_motion_toggle_even_when_its_parents_arrive_late() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = AppearancePaths::in_home(tmp.path());
+    let toggle = tmp
+        .path()
+        .join(".local/state/omarchy/toggles/hypr/no-animations.lua");
+    assert!(paths.motion_enabled());
+    let (tx, rx) = mpsc::channel();
+    let (_watch, _, _) = AppearanceWatch::start(paths.clone(), move |change| {
+        tx.send(change).ok();
+    })
+    .unwrap();
+    let expect_motion = |enabled| {
+        let change = rx.recv_timeout(Duration::from_secs(1));
+        assert!(matches!(change, Ok(AppearanceChange::Motion(value)) if value == enabled));
+    };
+
+    let parent = toggle.parent().unwrap();
+    fs::create_dir_all(parent).unwrap();
+    fs::write(&toggle, "").unwrap();
+    expect_motion(false);
+    assert!(!paths.motion_enabled());
+    fs::remove_file(&toggle).unwrap();
+    expect_motion(true);
+
+    let staged = parent.join("incoming.lua");
+    fs::write(&staged, "").unwrap();
+    fs::rename(&staged, &toggle).unwrap();
+    expect_motion(false);
+    fs::write(&staged, "replacement").unwrap();
+    fs::rename(staged, &toggle).unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_millis(150)).unwrap_err(),
+        mpsc::RecvTimeoutError::Timeout
+    );
+    fs::rename(parent, tmp.path().join("previous")).unwrap();
+    expect_motion(true);
+}
+
+#[test]
 fn keeps_text_size_while_shell_config_is_truncated() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = AppearancePaths::in_home(tmp.path());
