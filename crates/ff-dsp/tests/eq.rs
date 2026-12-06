@@ -361,17 +361,19 @@ fn reciprocal_low_shelves_do_not_amplify_the_bass_peaks_history() {
         gain_db: 24.0,
     };
     let before = EqSettings::new(48_000, bands).unwrap();
-    bands[0] = EqBand {
-        kind: EqBandKind::LowShelf,
-        frequency_hz: 16_000.0,
-        gain_db: -24.0,
-    };
-    bands[2] = EqBand {
-        gain_db: 24.0,
-        ..bands[0]
-    };
-    let after = EqSettings::new(48_000, bands).unwrap();
-    assert_sustained_bass_edit(before, after, 0.01);
+    for frequency_hz in [16_000.0, 50.0] {
+        bands[0] = EqBand {
+            kind: EqBandKind::LowShelf,
+            frequency_hz,
+            gain_db: -24.0,
+        };
+        bands[2] = EqBand {
+            gain_db: 24.0,
+            ..bands[0]
+        };
+        let after = EqSettings::new(48_000, bands).unwrap();
+        assert_sustained_bass_edit(before, after, 0.01);
+    }
 }
 
 #[test]
