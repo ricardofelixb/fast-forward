@@ -460,6 +460,7 @@ impl App {
                     track_list::Paint {
                         palette: &self.palette,
                         char_width,
+                        recording: status.armed.as_deref().filter(|_| status.recording),
                     },
                 ) && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()

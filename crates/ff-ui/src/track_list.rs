@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, FontId, Label, Painter, Rect, Response, Role, Sense, TextStyle, Ui,
+    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, Sense, TextStyle, Ui,
     WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_core::{Project, Track, TrackKind};
@@ -11,6 +11,7 @@ use crate::{Palette, mixer_view::pan_label, timeline};
 pub(crate) struct Paint<'a> {
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
+    pub(crate) recording: Option<&'a str>,
 }
 
 pub(crate) fn draw<'a>(
@@ -27,6 +28,13 @@ pub(crate) fn draw<'a>(
         timeline::row(pane, row_height, 0),
         Label::new(header).truncate(),
     );
+    if project.tracks().is_empty() {
+        ui.put(
+            timeline::row(pane, row_height, 1),
+            Label::new(RichText::new("A adds a track").color(paint.palette.dark_foreground))
+                .truncate(),
+        );
+    }
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
         let row = timeline::row(pane, row_height, index + 1);
@@ -50,7 +58,8 @@ impl Paint<'_> {
     fn row(&self, ui: &Ui, row: Rect, track: &Track, selected: bool, audible: bool) -> Response {
         let palette = self.palette;
         let id = track.id();
-        let mark = if selected { ">" } else { " " };
+        let recording = self.recording == Some(id);
+        let mark = if selected || recording { ">" } else { " " };
         let name = if track.name() == id { "" } else { track.name() };
         let instrument = match track.kind() {
             TrackKind::Notes => track.patch(),
@@ -120,14 +129,22 @@ impl Paint<'_> {
         let volume_start = right - 13.0 * cell;
         let pan_start = right - 5.0 * cell;
         let fg = palette.foreground;
-        paint_text(
-            &text,
-            top(left, start),
-            &font,
-            mark,
-            fg,
-            Align2::LEFT_CENTER,
-        );
+        let mark_rect = top(left, start);
+        if recording && mark_rect.is_positive() {
+            let square = Rect::from_center_size(mark_rect.center(), vec2(6.0, 6.0));
+            ui.painter()
+                .with_clip_rect(mark_rect)
+                .rect_filled(square, 0, palette.red);
+        } else {
+            paint_text(
+                &text,
+                mark_rect,
+                &font,
+                mark.trim(),
+                fg,
+                Align2::CENTER_CENTER,
+            );
+        }
         paint_text(
             &text,
             top(start, name_start),
@@ -235,5 +252,7 @@ fn paint_text(
     let galley = painter.fonts_mut(|fonts| fonts.layout_job(job));
     let pos = align.align_size_within_rect(galley.size(), rect).min;
     // The glyph mesh can extend a fraction of a point past its advance.
-    painter.with_clip_rect(rect.expand(1.0)).galley(pos, galley, color);
+    painter
+        .with_clip_rect(rect.expand(1.0))
+        .galley(pos, galley, color);
 }
