@@ -99,6 +99,7 @@ impl BlockDsp {
             )),
             BlockKind::Lfo => Processor::Lfo(Lfo::new(wave("shape"), number("rate"), rate)),
             BlockKind::Amp => Processor::Amp(Amp(number("gain"))),
+            BlockKind::Sampler => return Self(Processor::Amp(Amp(0.0))),
             BlockKind::Drive | BlockKind::Delay | BlockKind::Reverb => {
                 unreachable!("track blocks do not run in a voice")
             }

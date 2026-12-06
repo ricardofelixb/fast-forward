@@ -38,7 +38,7 @@ fn sampler_catalog_and_saved_settings() {
         ("sample", "/abs.wav", "invalid_command"),
         ("sample", "audio/../outside.wav", "invalid_command"),
         ("sample", "factory:nope", "unknown_sample"),
-        ("key", "128", "invalid_command"),
+        ("key", "128", "invalid_patch"),
     ] {
         let cmd = Command::parse_text("block set", &["pad", &format!("sampler1.{param}"), value])
             .unwrap();
@@ -73,6 +73,7 @@ fn defaults_and_names_are_valid() {
             BlockKind::Drive,
             BlockKind::Delay,
             BlockKind::Reverb,
+            BlockKind::Sampler,
         ]
     );
     assert_eq!(
@@ -94,6 +95,7 @@ fn defaults_and_names_are_valid() {
                     assert!((min..=max).contains(&default));
                 }
                 BlockParamType::Choice { default, values } => assert!(values.contains(&default)),
+                BlockParamType::Sample { default } => assert!(default.is_empty()),
                 BlockParamType::Modulation => assert!(param.modulation.is_some()),
             }
         }
