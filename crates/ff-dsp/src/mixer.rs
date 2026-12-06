@@ -761,7 +761,7 @@ fn unchanged_kit(
                     .blocks()
                     .iter()
                     .filter_map(Block::sample)
-                    .all(|file| !pool.reference_changed(old_pool, file))
+                    .all(|file| pool.get(file).is_some() && !pool.reference_changed(old_pool, file))
         })
 }
 
