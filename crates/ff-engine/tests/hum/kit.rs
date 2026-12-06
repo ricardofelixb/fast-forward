@@ -1,7 +1,7 @@
 use ff_core::{Document, Note, Project};
 use ff_engine::live::{LiveEngine, TransportCommand};
 
-use super::{Singer, edit, engine, render, tone};
+use super::{REST, Singer, edit, engine, render, tone};
 
 const FRAMES: usize = 2_000;
 const KEYS: [u8; 3] = [36, 38, 40];
@@ -47,7 +47,7 @@ fn sense(singer: &mut Singer, key: u8, down: bool) {
     if down {
         singer.sing(&tone(key));
     } else {
-        singer.sing(&[0.0; 4096]);
+        singer.sing(&REST);
     }
 }
 

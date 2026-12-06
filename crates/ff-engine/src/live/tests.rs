@@ -52,7 +52,20 @@ fn hum_handoff_recorder_refusal_drops_without_monitoring_and_resyncs() {
     worker.push(old, span);
     engine.process(&mut out);
     assert!(out.iter().all(|s| s.abs() < f32::EPSILON));
-    worker.push(clock.stamp().unwrap(), span);
+    let fresh = clock.stamp().unwrap();
+    worker.push(fresh, span);
     engine.process(&mut out);
     assert!(out[255].abs() > 0.1);
+    worker.push(
+        fresh,
+        HumSpan {
+            first_frame: samples.len() as u64,
+            samples: &signal::REST,
+            ..span
+        },
+    );
+    for _ in 0..4 {
+        engine.process(&mut out);
+    }
+    assert!(out.iter().all(|s| s.abs() < f32::EPSILON));
 }

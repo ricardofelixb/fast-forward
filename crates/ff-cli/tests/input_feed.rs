@@ -164,7 +164,7 @@ fn hum_cli_reports_the_live_binding_and_requires_an_explicit_ready_route() {
     }
     assert!(matches!(receive.try_recv(), Err(mpsc::TryRecvError::Empty)));
     success(root, &["input", "select", MIC]);
-    let (_, errors) = receive.try_recv().unwrap();
+    let (mut samples, errors) = receive.try_recv().unwrap();
     let reader = client.attach_input("t1").unwrap();
     assert_eq!(error(root, &["hum", "enable", "--json"]), "input_busy");
     drop(reader);
@@ -173,6 +173,14 @@ fn hum_cli_reports_the_live_binding_and_requires_an_explicit_ready_route() {
         "hum_active_json",
         hum_snapshot(root, &["hum", "status", "--json"])
     );
+    samples.f32(&[0.0; 2205]);
+    let text = (0..20)
+        .find_map(|_| {
+            let text = String::from_utf8(success(root, &["hum", "status"])).unwrap();
+            text.contains("Too quiet").then_some(text)
+        })
+        .expect("hum status reports the reason from the latest input");
+    assert!(text.contains("Input: -120.0 dBFS; threshold: "), "{text}");
     errors.report(InputFailure::Disconnected);
     assert_cmd_snapshot!("hum_lost", hum_snapshot(root, &["hum", "status"]));
     assert_eq!(

@@ -14,8 +14,8 @@ use std::fs;
 use ff_dsp::PitchDetector;
 
 const RATES: [u32; 4] = [32_000, 44_100, 48_000, 96_000];
-const TIMBRES: [&str; 3] = ["sine", "stack", "stack + noise"];
-const MIN_RMS: f64 = -48.0;
+const TIMBRES: [&str; 4] = ["sine", "stack", "stack + noise", "dominant second"];
+const MIN_RMS: f64 = -60.0;
 const MIN_CLARITY: f64 = 0.75;
 const SEED: u32 = 41;
 
@@ -44,10 +44,14 @@ fn tone(rate: u32, frames: usize, hz: f64, timbre: &str) -> Vec<f32> {
     let mut pcm: Vec<_> = (0..frames)
         .map(|frame| {
             let phase = TAU * hz * frame as f64 / f64::from(rate) + 0.37;
-            if timbre == "sine" {
-                0.5 * phase.sin()
-            } else {
-                0.5 * (0.3 * phase.sin() + 0.6 * (2.0 * phase).sin() + 0.1 * (3.0 * phase).sin())
+            match timbre {
+                "sine" => 0.5 * phase.sin(),
+                "dominant second" => 0.15 * (phase.sin() + 3.0 * (2.0 * phase).sin()),
+                _ => {
+                    0.5 * (0.3 * phase.sin()
+                        + 0.6 * (2.0 * phase).sin()
+                        + 0.1 * (3.0 * phase).sin())
+                }
             }
         })
         .collect();
@@ -102,6 +106,7 @@ impl Score {
 
 #[test]
 fn hum_pitch_matrix() {
+    let report_path = env::var_os("FF_PITCH_MATRIX_REPORT");
     let mut report = String::from(
         "| Detector | Hz | Timbre | Decision frames | Within 35 cents | Rejected | Octave errors | Max accepted cents |\n\
          | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |\n",
@@ -115,14 +120,14 @@ fn hum_pitch_matrix() {
         let yin = PitchDetector::new(rate).expect("matrix rate is supported");
         let window = yin.window_frames();
         let hop = yin.hop_frames();
-        let mut mcleod = mcleod::McLeod::new(rate);
-        let mut guess = |pcm: &[f32]| {
-            let yin = yin.estimate(pcm).map(|pitch| {
+        // McLeod is a report-only comparison; YIN alone is checked in CI.
+        let mut mcleod = report_path.as_ref().map(|_| mcleod::McLeod::new(rate));
+        let guess = |pcm: &[f32]| {
+            yin.estimate(pcm).map(|pitch| {
                 assert!(pitch.rms_dbfs.is_finite() && pitch.rms_dbfs >= MIN_RMS);
                 assert!((MIN_CLARITY..=1.0).contains(&pitch.clarity));
                 pitch.hz
-            });
-            [yin, mcleod.estimate(pcm)]
+            })
         };
         for timbre in TIMBRES {
             let [mut yin_score, mut mcleod_score] = [Score::default(), Score::default()];
@@ -135,27 +140,36 @@ fn hum_pitch_matrix() {
                 let expected = hz(f64::from(steps) / 5.0);
                 let pcm = tone(rate, window + 5 * hop, expected, timbre);
                 for pcm in pcm.windows(window).step_by(hop) {
-                    let [yin, mcleod] = guess(pcm);
-                    yin_score.add(yin, expected);
-                    mcleod_score.add(mcleod, expected);
+                    yin_score.add(guess(pcm), expected);
+                    if let Some(mcleod) = &mut mcleod {
+                        mcleod_score.add(mcleod.estimate(pcm), expected);
+                    }
                 }
             }
             assert_eq!(yin_score.decisions, 145 * 6);
             yin_passes &= yin_score.qualifies();
             yin_score.report(&mut report, "YIN", rate, timbre);
-            mcleod_score.report(&mut report, "McLeod", rate, timbre);
+            if mcleod.is_some() {
+                mcleod_score.report(&mut report, "McLeod", rate, timbre);
+            }
         }
         let frames = rate as usize * 2;
         let mut accepted = [[0_u32; 2]; 2];
         for (i, pcm) in [vec![0.0; frames], noise_only(frames)].iter().enumerate() {
             for pcm in pcm.windows(window).step_by(hop) {
-                let [yin, mcleod] = guess(pcm);
-                accepted[0][i] += u32::from(yin.is_some());
-                accepted[1][i] += u32::from(mcleod.is_some());
+                accepted[0][i] += u32::from(guess(pcm).is_some());
+                if let Some(mcleod) = &mut mcleod {
+                    accepted[1][i] += u32::from(mcleod.estimate(pcm).is_some());
+                }
             }
         }
         yin_passes &= accepted[0] == [0; 2];
-        let [[ys, yn], [ms, mn]] = accepted;
+        let [[ys, yn], mcleod_counts] = accepted;
+        let [ms, mn] = mcleod_counts.map(|count| {
+            mcleod
+                .as_ref()
+                .map_or_else(|| "–".into(), |_| count.to_string())
+        });
         let decisions = (frames - window) / hop + 1;
         writeln!(
             unvoiced,
@@ -164,7 +178,7 @@ fn hum_pitch_matrix() {
         .expect("writing to a String cannot fail");
     }
     report.push_str(&unvoiced);
-    if let Some(path) = env::var_os("FF_PITCH_MATRIX_REPORT") {
+    if let Some(path) = report_path {
         fs::write(path, &report).expect("write the requested matrix report");
     }
     assert!(yin_passes, "YIN must pass every cell:\n{report}");
@@ -207,7 +221,7 @@ fn hum_pitch_limits_nonfinite_and_rms() {
         *invalid_pcm.last_mut().unwrap() = invalid;
         assert!(detector.estimate(&invalid_pcm).is_none());
     }
-    for gain in [0.0, 0.005] {
+    for gain in [0.0, 0.001] {
         let quiet: Vec<_> = pcm.iter().map(|sample| sample * gain).collect();
         assert!(detector.estimate(&quiet).is_none());
     }

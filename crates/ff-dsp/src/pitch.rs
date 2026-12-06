@@ -1,9 +1,14 @@
 //! Single-window pitch estimation at the capture rate.
 
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
+const SHORT_MIN_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
-pub(super) const MIN_RMS_DBFS: f64 = -48.0;
+const STRONG_CLARITY: f64 = 0.85;
+const OCTAVE_CLARITY_GAIN: f64 = 0.08;
+// A strong second harmonic can shift the first peak off the exact half period.
+const OCTAVE_TOLERANCE: f64 = 0.05;
+pub(super) const MIN_RMS_DBFS: f64 = -60.0;
 const MAX_RATE: u32 = 96_000;
 const WINDOW_MS: u32 = 64;
 pub(super) const MAX_WINDOW_FRAMES: usize = frames_at(MAX_RATE, WINDOW_MS);
@@ -33,6 +38,7 @@ pub struct PitchDetector {
     window: usize,
     hop: usize,
     first_lag: usize,
+    last_short_lag: usize,
     last_lag: usize,
 }
 
@@ -52,13 +58,16 @@ impl PitchDetector {
         if !Self::supports_rate(rate) {
             return None;
         }
-        let min_period = f64::from(rate) / MAX_HZ;
+        // Search through the upper rounding boundary for MIDI 84 so vibrato
+        // cannot hide the first peak and leave only a multiple of the period.
+        let min_period = f64::from(rate) / (MAX_HZ * 2.0_f64.powf(0.5 / 12.0));
         let max_period = f64::from(rate) / MIN_HZ;
         Some(Self {
             rate: f64::from(rate),
             window: frames_at(rate, WINDOW_MS),
             hop: frames_at(rate, 10),
             first_lag: min_period.floor() as usize,
+            last_short_lag: (f64::from(rate) / SHORT_MIN_HZ).ceil() as usize,
             last_lag: max_period.ceil() as usize,
         })
     }
@@ -73,34 +82,61 @@ impl PitchDetector {
         self.hop
     }
 
+    // Keep both windows on the same hop grid, even with fractional frames per ms.
+    pub(super) fn short_frames(&self) -> usize {
+        self.window - 4 * self.hop
+    }
+
     /// Estimates pitch from exactly one full trailing window of mono samples.
+    /// C4 and above can use just the newest ~24 ms.
     /// Returns `None` for a wrong window size, nonfinite samples, or when no
-    /// pitch meets the RMS and clarity floors of -48 dBFS and 0.75.
+    /// pitch meets the RMS and clarity floors of -60 dBFS and 0.75.
     pub fn estimate(&self, pcm: &[f32]) -> Option<PitchEstimate> {
-        if pcm.len() != self.window {
+        if pcm.len() != self.window || pcm.iter().any(|sample| !sample.is_finite()) {
             return None;
         }
-        let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
-        let rms_dbfs = 20.0 * (energy / self.window as f64).sqrt().log10();
-        if !rms_dbfs.is_finite() || rms_dbfs < MIN_RMS_DBFS {
+        self.analyze(pcm)?.1
+    }
+
+    pub(super) fn analyze(&self, pcm: &[f32]) -> Option<(f64, Option<PitchEstimate>)> {
+        let short = &pcm[pcm.len() - self.short_frames()..];
+        let short_level = level(short)?;
+        let short_pitch = self.in_window(short, short_level, self.last_short_lag);
+        if short_pitch.is_some() || pcm.len() < self.window {
+            return Some((short_level, short_pitch));
+        }
+        let long_level = level(pcm)?;
+        let long_pitch = self.in_window(pcm, long_level, self.last_lag);
+        Some((
+            long_pitch.map_or(short_level, |pitch| pitch.rms_dbfs),
+            long_pitch,
+        ))
+    }
+
+    fn in_window(&self, pcm: &[f32], rms_dbfs: f64, last_lag: usize) -> Option<PitchEstimate> {
+        if rms_dbfs < MIN_RMS_DBFS {
             return None;
         }
-        let (period, clarity) = self.period(pcm)?;
+        let (period, clarity) = self.period(pcm, last_lag)?;
         Some(PitchEstimate {
-            // Clamp in hertz so even rounding at the inclusive endpoints stays in range.
+            // Clamp so rounding at the inclusive endpoints stays in range.
             hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
             clarity,
             rms_dbfs,
         })
     }
 
-    fn period(&self, pcm: &[f32]) -> Option<(f64, f64)> {
+    fn period(&self, pcm: &[f32], last_lag: usize) -> Option<(f64, f64)> {
         // Compare the same number of pairs for every lag. Keep one sample
         // beyond the search interval on either side for the parabolic fit.
-        let pivot = self.last_lag + 1;
+        let pivot = last_lag + 1;
         let tail = &pcm[pivot..];
         let mut cumulative = 0.0;
         let (mut left, mut center) = (0.0, 0.0);
+        let mut best = None;
+        let mut first_dip = None;
+        let mut search = self.first_lag as f64..=last_lag as f64;
+        let mut min_clarity = MIN_CLARITY;
         for lag in 1..=pivot {
             let difference: f64 = tail
                 .iter()
@@ -113,19 +149,53 @@ impl PitchDetector {
             } else {
                 0.0
             };
-            let candidate = lag - 1;
-            if candidate >= self.first_lag
-                && center >= MIN_CLARITY
+            let candidate = (lag - 1) as f64;
+            if candidate > *search.end() {
+                break;
+            }
+            if search.contains(&candidate)
+                && center >= min_clarity
                 && center >= left
                 && center > right
+                && best.is_none_or(|(_, clarity)| center > clarity)
             {
                 let rise = center - left;
                 let fall = center - right;
                 let offset = 0.5 * (rise - fall) / (rise + fall);
-                return Some((candidate as f64 + offset, center));
+                best = Some((candidate + offset, center));
+            }
+            // Finish the first qualifying dip before testing its best peak.
+            if first_dip.is_none()
+                && right < MIN_CLARITY
+                && let Some((period, clarity)) = best
+            {
+                if clarity >= STRONG_CLARITY {
+                    return best;
+                }
+                first_dip = best.take();
+                let octave = 2.0 * period;
+                search = octave * (1.0 - OCTAVE_TOLERANCE)..=octave * (1.0 + OCTAVE_TOLERANCE);
+                min_clarity = (clarity + OCTAVE_CLARITY_GAIN).max(STRONG_CLARITY);
             }
             (left, center) = (center, right);
         }
-        None
+        if first_dip.is_some() && best.is_some() {
+            return best;
+        }
+        // If the short window cannot rule out an octave error, defer to the
+        // long window instead of accepting its weak peak prematurely.
+        best.or(first_dip).filter(|&(period, clarity)| {
+            last_lag == self.last_lag
+                || clarity >= STRONG_CLARITY
+                || 2.0 * period * (1.0 + OCTAVE_TOLERANCE) <= last_lag as f64
+        })
     }
+}
+
+fn level(pcm: &[f32]) -> Option<f64> {
+    let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
+    // Keep digital silence finite for the noise tracker and status readout.
+    energy
+        .is_finite()
+        .then(|| 10.0 * (energy / pcm.len() as f64).max(1e-12).log10())
 }

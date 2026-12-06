@@ -1,4 +1,5 @@
 use egui::{RichText, Ui};
+use ff_dsp::HumSignal;
 use ff_engine::{HumMode, Status};
 
 use crate::{Palette, piano_roll::pitch_name};
@@ -37,9 +38,22 @@ pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) {
     } else {
         ui.label("Armed track: none");
     }
+    if let Some(analysis) = &hum.analysis {
+        ui.label(format!(
+            "Input / threshold: {:.1} / {:.1} dBFS",
+            analysis.input_dbfs, analysis.threshold_dbfs
+        ));
+        match analysis.signal {
+            HumSignal::Detected(pitch) => ui.label(format!("Detected note: {}", pitch_name(pitch))),
+            signal => ui.label(signal.to_string()),
+        };
+    } else {
+        ui.label("Input / threshold: unavailable");
+        if listening {
+            ui.label("Waiting for input");
+        }
+    }
     if listening {
-        let note = hum.held_pitch.map_or_else(|| "Silence".into(), pitch_name);
-        ui.label(format!("Detected note: {note}"));
         ui.label("MIDI keyboard paused.");
     }
 }

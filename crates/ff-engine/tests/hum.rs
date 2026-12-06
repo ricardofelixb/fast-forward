@@ -14,7 +14,7 @@ use ff_core::{Command, Document, Project};
 use ff_dsp::HumSpan;
 use ff_engine::live::{EngineInput, HumClock, HumStamp, HumWorker, LiveEngine, TransportCommand};
 
-use signal::tone;
+use signal::{REST, tone};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("test command"))
@@ -90,7 +90,7 @@ fn hum_handoff_rejects_queued_samples_from_a_disconnected_attachment() {
     previous.sing(&tone(69));
     assert!(level(&mut output).abs() > 0.1);
     let old_stamp = previous.clock.stamp().unwrap();
-    previous.sing(&[0.0; 4096]); // Leave an equal-pitch off queued at disconnect.
+    previous.sing(&REST); // Leave an equal-pitch off queued at disconnect.
     drop(previous);
     let mut next = Singer::enable(&mut input);
     assert!(level(&mut output).abs() < f32::EPSILON);
@@ -107,18 +107,17 @@ fn hum_handoff_releases_on_full_ring_even_if_the_worker_goes_silent() {
     let mut singer = Singer::enable(&mut input);
     let _ = level(&mut output);
     let note = tone(69);
-    let silence = [0.0; 4096];
     singer.sing(&note);
     assert!(level(&mut output).abs() > 0.1);
-    singer.sing(&silence);
+    singer.sing(&REST);
     for _ in 0..15 {
         singer.sing(&note);
-        singer.sing(&silence);
+        singer.sing(&REST);
     }
     singer.sing(&note);
     assert_eq!(singer.worker.dropped(), 0);
     let old = singer.clock.stamp().unwrap();
-    singer.sing(&silence); // Off cannot fit. Leave the producer connected but silent.
+    singer.sing(&REST); // Off cannot fit. Leave the producer connected but silent.
     assert_eq!(singer.worker.dropped(), 1);
     assert!(singer.clock.stamp().is_none());
     assert!(level(&mut output).abs() < f32::EPSILON);
@@ -142,7 +141,7 @@ fn hum_handoff_fences_stale_evidence_on_transport_and_route_changes() {
         singer.sing(&note);
         assert!(level(&mut output).abs() > 0.1, "before reset {reset}");
         let old = singer.clock.stamp().unwrap();
-        singer.sing(&[0.0; 4096]);
+        singer.sing(&REST);
         singer.sing(&note); // Queued equal-pitch off and on.
         match reset {
             0 => input.transport(TransportCommand::Seek("2".parse().unwrap())),
@@ -180,7 +179,7 @@ fn hum_handoff_fences_held_and_queued_keys_when_a_loop_wraps() {
     singer.sing(&note);
     assert!(level(&mut output).abs() > 0.1);
     let old = singer.clock.stamp().unwrap();
-    singer.sing(&[0.0; 4096]);
+    singer.sing(&REST);
     singer.sing(&note);
 
     // Moving the loop end behind the playhead makes it wrap before draining the edges.

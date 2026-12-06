@@ -26,7 +26,7 @@ use effects::Stereo;
 use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
-pub use hum::{HumNoteEdge, HumNoteStream, HumSpan};
+pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
 use instrument::Instrument;
 pub use master::Master;
 pub use measure::{Measurement, measure};

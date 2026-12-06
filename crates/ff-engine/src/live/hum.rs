@@ -8,7 +8,7 @@ use std::sync::{
     },
 };
 
-use ff_dsp::{HumNoteStream, HumSpan};
+use ff_dsp::{HumAnalysis, HumNoteStream, HumSpan};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{input::InputValidity, midi::MidiNote};
@@ -132,6 +132,14 @@ impl HumWorker {
                 }
             }
         });
+    }
+
+    pub(crate) fn analysis(&self) -> Option<HumAnalysis> {
+        let (stamp, ..) = self.previous?;
+        if self.fence.stamp() != Some(stamp) {
+            return None;
+        }
+        self.detector.analysis()
     }
 
     pub(crate) fn held_pitch(&self) -> Option<u8> {

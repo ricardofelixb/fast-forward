@@ -11,12 +11,27 @@ fn hz(midi: f64) -> f64 {
     440.0 * 2.0_f64.powf((midi - 69.0) / 12.0)
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn tone(rate: u32, frames: usize, midi: f64, dbfs: f64) -> Vec<f32> {
-    let gain = 2.0_f64.sqrt() * 10.0_f64.powf(dbfs / 20.0);
+    harmonic_tone(rate, frames, midi, dbfs, 0.0, 0.0)
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn harmonic_tone(
+    rate: u32,
+    frames: usize,
+    midi: f64,
+    dbfs: f64,
+    second: f64,
+    third: f64,
+) -> Vec<f32> {
+    let gain = (2.0 / (1.0 + second * second + third * third)).sqrt() * 10.0_f64.powf(dbfs / 20.0);
     let step = TAU * hz(midi) / f64::from(rate);
     (0..frames)
-        .map(|frame| (gain * (step * frame as f64 + 0.37).sin()) as f32)
+        .map(|frame| {
+            let phase = step * frame as f64 + 0.37;
+            (gain * (phase.sin() + second * (2.0 * phase).sin() + third * (3.0 * phase).sin()))
+                as f32
+        })
         .collect()
 }
 
@@ -27,6 +42,61 @@ fn span(samples: &[f32], rate: u32, generation: u64, first_frame: u64) -> HumSpa
         rate,
         discontinuity: false,
         samples,
+    }
+}
+
+#[test]
+fn hum_note_stream_attacks_high_notes_within_40_ms() {
+    for rate in RATES {
+        for lead_ms in [0, 203, 207] {
+            let lead = rate as usize * lead_ms / 1_000;
+            let mut pcm = vec![0.0; lead];
+            pcm.extend(tone(rate, rate as usize / 5, 72.0, -20.0));
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(pitches(&edges), [(72, 100)], "{rate} Hz: {edges:?}");
+            let delay_ms = (edges[0].frame - lead as u64) * 1_000 / u64::from(rate);
+            assert!(delay_ms <= 40, "{rate} Hz at {lead_ms} ms: {delay_ms} ms");
+        }
+    }
+}
+
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn hum_note_stream_holds_the_highest_note_through_vibrato() {
+    for rate in RATES {
+        let mut phase: f64 = 0.37;
+        let pcm: Vec<_> = (0..rate * 4 / 5)
+            .map(|frame| {
+                let seconds = f64::from(frame) / f64::from(rate);
+                let midi = 84.0 + 0.3 * (TAU * 5.5 * seconds).sin();
+                let sample = (0.5 * phase.sin()) as f32;
+                phase += TAU * hz(midi) / f64::from(rate);
+                sample
+            })
+            .collect();
+        let edges = replay(&pcm, rate, &[127]);
+        assert_eq!(pitches(&edges), [(84, 100)], "{rate} Hz: {edges:?}");
+    }
+}
+
+#[test]
+fn hum_note_stream_uses_the_fundamental_when_the_second_harmonic_dominates() {
+    for rate in [48_000, 32_000, 44_100, 96_000] {
+        let frames = rate as usize / 5;
+        for midi in [45, 36, 40, 48, 52, 55, 57, 59, 60, 72] {
+            let mut pcm = vec![0.0; frames];
+            pcm.extend(harmonic_tone(
+                rate,
+                3 * frames,
+                f64::from(midi),
+                -25.0,
+                3.0,
+                0.0,
+            ));
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(pitches(&edges), [(midi, 100)], "{rate} Hz: {edges:?}");
+            assert_delay(edges[0].frame, frames as u64, rate);
+        }
     }
 }
 
@@ -58,28 +128,136 @@ fn hum_note_edges_attack_on_second_full_hop() {
     );
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn noise(frames: usize, dbfs: f64) -> impl Iterator<Item = f32> {
+    let gain = (3.0_f64.sqrt() * 10.0_f64.powf(dbfs / 20.0)) as f32;
+    let mut seed = 41_u32;
+    (0..frames).map(move |_| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        gain * ((seed >> 16) as f32 / 32_768.0 - 1.0)
+    })
+}
+
+#[test]
+fn hum_note_stream_starts_a_quiet_or_breathy_hum_over_a_low_floor() {
+    for rate in RATES {
+        let frames = rate as usize / 4;
+        for breath_dbfs in [-70.0, -52.0] {
+            let mut pcm: Vec<_> = noise(frames, -70.0).collect();
+            pcm.extend(
+                tone(rate, frames, 57.0, -45.0)
+                    .into_iter()
+                    .zip(noise(frames, breath_dbfs))
+                    .map(|(voice, breath)| voice + breath),
+            );
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(
+                pitches(&edges),
+                [(57, 100)],
+                "{rate} Hz with breath at {breath_dbfs} dBFS: {edges:?}"
+            );
+            assert_delay(edges[0].frame, frames as u64, rate);
+        }
+    }
+}
+
+#[test]
+fn hum_note_stream_attacks_after_a_breath() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    for (breath_dbfs, breath_ms, hum_dbfs) in [
+        (-40.0, 300, -35.0),
+        (-40.0, 150, -38.0),
+        (-45.0, 300, -40.0),
+        (-30.0, 300, -26.0),
+        (-50.0, 300, -45.0),
+        // Even a settled floor has to recover when the input gets much quieter.
+        (-25.0, 4_000, -45.0),
+    ] {
+        let mut pcm: Vec<_> = noise(frames(500), -70.0).collect();
+        pcm.extend(noise(frames(breath_ms), breath_dbfs));
+        let onset = pcm.len() as u64;
+        pcm.extend(
+            harmonic_tone(rate, frames(600), 57.0, hum_dbfs, 0.5, 0.25)
+                .into_iter()
+                .zip(noise(frames(600), -70.0))
+                .map(|(hum, floor)| hum + floor),
+        );
+        let edges = replay(&pcm, rate, &[127]);
+        assert_eq!(
+            pitches(&edges),
+            [(57, 100)],
+            "{breath_dbfs} dBFS breath for {breath_ms} ms then {hum_dbfs} dBFS hum: {edges:?}"
+        );
+        assert_delay(edges[0].frame, onset, rate);
+    }
+}
+
+#[test]
+fn hum_note_stream_rejects_room_noise_even_with_a_periodic_component() {
+    let rate = 48_000;
+    let frames = rate as usize / 3;
+    let mut pcm: Vec<_> = noise(2 * rate as usize, -38.0).collect();
+    // A fan can settle into a steady pitch without getting louder.
+    pcm.extend(
+        tone(rate, frames, 57.0, -39.0)
+            .into_iter()
+            .zip(noise(frames, -55.0))
+            .map(|(fan, background)| fan + background),
+    );
+    let edges = replay(&pcm, rate, &[127]);
+    assert_eq!(edges, []);
+}
+
 #[test]
 fn hum_note_edges_pcm_hysteresis_and_unvoiced_input() {
     let rate = 48_000;
     let frames = rate as usize / 5;
-    let mut pcm = tone(rate, frames, 57.0, -42.2);
-    let mut seed = 41_u32;
-    pcm.extend((0..frames).map(|_| {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (seed >> 16) as f32 / 32_768.0 - 1.0
-    }));
+    let mut pcm = tone(rate, frames, 57.0, -62.0);
     pcm.extend(vec![0.0; frames]);
     let attack = pcm.len() as u64;
     pcm.extend(tone(rate, frames, 57.0, -41.8));
     // These round to A#3 but still fall within the A3 hold band.
-    pcm.extend(tone(rate, frames, 57.60, -41.8));
-    pcm.extend(tone(rate, frames, 57.60, -47.8));
+    let held = tone(rate, 3 * frames, 57.60, -41.8);
+    pcm.extend_from_slice(&held[..frames]);
+    pcm.extend(held[frames..2 * frames].iter().map(|sample| sample * 0.174));
     let release = pcm.len() as u64;
-    pcm.extend(tone(rate, frames, 57.60, -48.2));
+    pcm.extend(held[2 * frames..].iter().map(|sample| sample * 0.039));
     let edges = replay(&pcm, rate, &[127]);
-    assert_eq!(pitches(&edges), [(57, 100), (57, 0)]);
+    assert_eq!(pitches(&edges), [(57, 100), (57, 0)], "{edges:?}");
     assert_delay(edges[0].frame, attack, rate);
-    assert_delay(edges[1].frame, release, rate);
+    assert_release_delay(edges[1].frame, release, rate);
+}
+
+#[test]
+fn hum_note_stream_bridges_short_dips_but_releases_on_a_stop() {
+    for rate in RATES {
+        let frames = |ms| rate as usize * ms / 1_000;
+        for midi in [36, 57, 72] {
+            for dip_ms in [60, 80, 120] {
+                let mut pcm = tone(rate, frames(203), f64::from(midi), -20.0);
+                pcm.resize(pcm.len() + frames(dip_ms), 0.0);
+                pcm.extend(tone(rate, frames(211), f64::from(midi), -20.0));
+                let stop = pcm.len() as u64;
+                pcm.resize(pcm.len() + frames(200), 0.0);
+                let edges = replay(&pcm, rate, &[127]);
+                assert_eq!(
+                    pitches(&edges),
+                    [(midi, 100), (midi, 0)],
+                    "{rate} Hz, MIDI {midi}, {dip_ms} ms dip: {edges:?}"
+                );
+                assert_release_delay(edges[1].frame, stop, rate);
+            }
+        }
+    }
+}
+
+fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
+    let allowed = stop..=stop + u64::from(rate) * 180 / 1_000;
+    assert!(
+        allowed.contains(&frame),
+        "{rate} Hz: {frame} outside {allowed:?}"
+    );
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
@@ -164,9 +342,17 @@ fn hum_note_stream_phrase_edges_and_timing() {
             let hop = detector.hop_frames() as u64;
             assert_eq!(edges[0].frame, window + hop);
             assert_eq!(edges[1].frame, edges[2].frame);
-            for (edge, source) in edges.iter().zip([attack, step, step, gap, restart, end]) {
+            for (index, (edge, source)) in edges
+                .iter()
+                .zip([attack, step, step, gap, restart, end])
+                .enumerate()
+            {
                 assert_eq!(edge.generation, 7);
-                assert_delay(edge.frame, source, rate);
+                if matches!(index, 3 | 5) {
+                    assert_release_delay(edge.frame, source, rate);
+                } else {
+                    assert_delay(edge.frame, source, rate);
+                }
                 assert_eq!((edge.frame - window) % hop, 0);
             }
             if vibrato_ms == 400 {

@@ -515,11 +515,9 @@ mod tests {
         status.hum.mode = HumMode::Active;
         status.hum.track = status.armed.clone();
         status.hum.channel = status.input.tracks[0].channel;
-        status.hum.held_pitch = Some(69);
         status.hum.exclusive_midi = true;
         ui.run();
         ui.get_by_label("Hum to MIDI: Listening");
-        ui.get_by_label("Detected note: A4");
         ui.get_by_label("MIDI keyboard paused.");
         assert!(ui.query_by_label("Disable Hum to MIDI").is_none());
 
@@ -528,7 +526,6 @@ mod tests {
         status.input.tracks[0].state = TrackInputState::Unavailable;
         status.hum.mode = HumMode::Lost;
         status.hum.reason = Some(HumReason::Input(InputFailure::Disconnected));
-        status.hum.held_pitch = None;
         status.hum.exclusive_midi = false;
         ui.step();
         ui.get_by_label("Hum to MIDI: Lost");
@@ -540,6 +537,44 @@ mod tests {
         assert!(ui.state().3);
         assert!(ui.query_by_label("Settings").is_none());
         assert_eq!(ui.state().2, []);
+    }
+
+    #[test]
+    fn hum_settings_reports_input_analysis_instead_of_the_held_note() {
+        use ff_dsp::{HumAnalysis, HumSignal};
+        use ff_engine::HumMode;
+
+        let (_, mut status, _) = reported_output();
+        status.hum.mode = HumMode::Active;
+        let palette = Palette::default();
+        let mut ui = Harness::builder().build_ui_state(
+            move |ui, status| {
+                hum::show(ui, status, &palette);
+            },
+            status,
+        );
+        ui.run();
+        ui.get_by_label("Waiting for input");
+        ui.state_mut().hum.held_pitch = Some(69);
+        for (input_dbfs, signal, readout, diagnosis) in [
+            (-65.0, HumSignal::TooQuiet, "-65.0", "Too quiet"),
+            (-42.0, HumSignal::UnclearPitch, "-42.0", "Unclear pitch"),
+            (-45.0, HumSignal::Detected(69), "-45.0", "Detected note: A4"),
+        ] {
+            ui.state_mut().hum.analysis = Some(HumAnalysis {
+                input_dbfs,
+                threshold_dbfs: -55.0,
+                signal,
+            });
+            ui.run();
+            ui.get_by_label(&format!("Input / threshold: {readout} / -55.0 dBFS"));
+            ui.get_by_label(diagnosis);
+        }
+        ui.state_mut().hum.analysis = None;
+        ui.state_mut().hum.mode = HumMode::Lost;
+        ui.run();
+        ui.get_by_label("Input / threshold: unavailable");
+        assert!(ui.query_by_label("Detected note: A4").is_none());
     }
 
     #[test]

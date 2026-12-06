@@ -457,6 +457,15 @@ fn write_hum_status(mut out: impl Write, hum: &HumStatus) -> io::Result<()> {
             "  Route: {track}, {device}, channel {channel}, {rate} Hz, generation {generation}"
         )?;
     }
+    if let Some(analysis) = hum.analysis {
+        writeln!(
+            out,
+            "  Input: {:.1} dBFS; threshold: {:.1} dBFS; {}",
+            analysis.input_dbfs, analysis.threshold_dbfs, analysis.signal
+        )?;
+    } else if hum.mode == HumMode::Active {
+        writeln!(out, "  Waiting for input")?;
+    }
     let pitch = hum
         .held_pitch
         .map_or_else(|| "none".into(), |pitch| pitch.to_string());

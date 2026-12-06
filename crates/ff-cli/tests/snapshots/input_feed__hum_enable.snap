@@ -13,6 +13,7 @@ exit_code: 0
 ----- stdout -----
 Hum: active.
   Route: t1, test:routed, channel 1, 44100 Hz, generation 4
+  Waiting for input
   Held pitch: none; MIDI: exclusive (keyboard muted)
   Dropped frames: 0; dropped edges: 0
 
