@@ -354,11 +354,19 @@ impl App {
             // Keep the panes blocked for the whole frame that handles Escape.
             if self.settings.show(
                 &ctx,
-                &self.handle,
                 &status,
                 generation,
                 &self.palette,
                 char_width,
+                |command| {
+                    match command {
+                        Command::TrackInput { .. } => self
+                            .handle
+                            .execute_in_generation(command.into(), generation),
+                        _ => self.handle.execute(command.into()),
+                    }
+                    .result
+                },
             ) {
                 self.info_panel = None;
                 ctx.request_repaint();

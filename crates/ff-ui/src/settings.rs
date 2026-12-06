@@ -5,10 +5,11 @@ use egui::{
 };
 use ff_core::Command;
 use ff_engine::{
-    SessionHandle, Status,
+    RequestError, Status,
     audio::AudioStatus,
     input::{InputDevice, InputState, InputStatus},
 };
+use serde_json::Value;
 
 use crate::Palette;
 
@@ -37,11 +38,11 @@ impl Settings {
     pub(crate) fn show(
         &mut self,
         ctx: &Context,
-        handle: &SessionHandle,
         status: &Status,
         generation: u64,
         palette: &Palette,
         char_width: f32,
+        mut execute: impl FnMut(Command) -> Result<Value, RequestError>,
     ) -> bool {
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -81,17 +82,16 @@ impl Settings {
             ctx.memory_mut(egui::Memory::stop_text_input);
             ctx.request_repaint();
             if self.devices.is_some() {
-                self.device_action(handle, DeviceAction::Close);
+                self.device_action(&mut execute, DeviceAction::Close);
             } else {
                 return !self.track.cancel_picker();
             }
         } else if let Some(action) = action {
             self.track.cancel_picker();
-            self.device_action(handle, action);
+            self.device_action(&mut execute, action);
             ctx.request_repaint();
         } else if let Some(command) = channel_edit {
-            let reply = handle.execute_in_generation(command.into(), generation);
-            self.track.finish_edit(reply.result.map(|_| ()));
+            self.track.finish_edit(execute(command).map(|_| ()));
             ctx.request_repaint();
         }
         false
@@ -173,7 +173,11 @@ impl Settings {
         action
     }
 
-    fn device_action(&mut self, handle: &SessionHandle, action: DeviceAction) {
+    fn device_action(
+        &mut self,
+        execute: &mut impl FnMut(Command) -> Result<Value, RequestError>,
+        action: DeviceAction,
+    ) {
         self.device_error = None;
         let reply = match action {
             DeviceAction::Close => {
@@ -182,7 +186,7 @@ impl Settings {
             }
             DeviceAction::Refresh => {
                 self.devices.get_or_insert_with(Vec::new);
-                match handle.execute(Command::InputList.into()).result {
+                match execute(Command::InputList) {
                     Ok(list) => match serde_json::from_value(list) {
                         Ok(list) => self.devices = Some(list),
                         Err(error) => {
@@ -196,12 +200,10 @@ impl Settings {
                 }
                 return;
             }
-            DeviceAction::Select(device_id) => {
-                handle.execute(Command::InputSelect { device_id }.into())
-            }
-            DeviceAction::Off => handle.execute(Command::InputOff.into()),
+            DeviceAction::Select(device_id) => execute(Command::InputSelect { device_id }),
+            DeviceAction::Off => execute(Command::InputOff),
         };
-        match reply.result {
+        match reply {
             Ok(_) => self.devices = None,
             Err(error) => self.device_error = Some(error.message),
         }
@@ -284,7 +286,7 @@ mod tests {
 
     use super::*;
 
-    fn reported_output() -> (Settings, SessionHandle, Status) {
+    fn reported_output() -> (Settings, Status) {
         let handle = Session::start_with_options(
             None,
             AudioOptions {
@@ -303,15 +305,19 @@ mod tests {
             buffer: Some(256),
             errors: 3,
         });
-        (Settings::default(), handle, status)
+        (Settings::default(), status)
+    }
+
+    fn unexpected_command(command: Command) -> Result<Value, RequestError> {
+        panic!("read-only Settings emitted {command:?}");
     }
 
     #[test]
     fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
         let mut ui = Harness::builder().build_ui_state(
-            move |ui, (settings, handle, status)| {
-                settings.show(ui.ctx(), handle, status, 0, &palette, 8.0);
+            move |ui, (settings, status)| {
+                settings.show(ui.ctx(), status, 0, &palette, 8.0, unexpected_command);
             },
             reported_output(),
         );
@@ -327,7 +333,7 @@ mod tests {
             ui.get_by_label(value);
         }
 
-        let (_, _, status) = ui.state_mut();
+        let (_, status) = ui.state_mut();
         let output = status.audio.as_mut().unwrap();
         output.buffer = None;
         output.errors = 4;
@@ -343,7 +349,7 @@ mod tests {
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let palette = Palette::default();
         let mut ui = Harness::builder().with_size(size).build_ui_state(
-            move |ui, (settings, handle, status)| {
+            move |ui, (settings, status)| {
                 let font = FontId::monospace(32.0);
                 ui.ctx().all_styles_mut(|style| {
                     for id in style.text_styles.values_mut() {
@@ -352,7 +358,14 @@ mod tests {
                     style.spacing.scroll.floating = false;
                 });
                 let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
-                settings.show(ui.ctx(), handle, status, 0, &palette, char_width);
+                settings.show(
+                    ui.ctx(),
+                    status,
+                    0,
+                    &palette,
+                    char_width,
+                    unexpected_command,
+                );
             },
             reported_output(),
         );
