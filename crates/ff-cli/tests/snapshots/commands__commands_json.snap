@@ -3163,6 +3163,381 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff track insert add t1 eq",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert add",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Effect type",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": true,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "eq",
+            "compressor"
+          ]
+        }
+      ],
+      "summary": "Append an insert to a track",
+      "undoable": true
+    },
+    {
+      "example": "ff track insert list t1",
+      "group": "track",
+      "kind": "query",
+      "name": "track insert list",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List a track's inserts in signal order",
+      "undoable": false
+    },
+    {
+      "example": "ff track insert move t1 i1 2",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert move",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Insert ID",
+          "max": null,
+          "min": null,
+          "name": "insert",
+          "required": true,
+          "type": "insert_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Final position in the chain, counting from 1",
+          "max": 9223372036854775807,
+          "min": 1,
+          "name": "position",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Move an insert in a track's chain",
+      "undoable": true
+    },
+    {
+      "example": "ff track insert remove t1 i1",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Insert ID",
+          "max": null,
+          "min": null,
+          "name": "insert",
+          "required": true,
+          "type": "insert_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove an insert from a track",
+      "undoable": true
+    },
+    {
+      "example": "ff track insert bypass t1 i1 on",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert bypass",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Insert ID",
+          "max": null,
+          "min": null,
+          "name": "insert",
+          "required": true,
+          "type": "insert_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Whether the insert is bypassed",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": true,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set whether an insert is bypassed",
+      "undoable": true
+    },
+    {
+      "example": "ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert eq",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Insert ID",
+          "max": null,
+          "min": null,
+          "name": "insert",
+          "required": true,
+          "type": "insert_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Band number, counting from 1",
+          "max": 4,
+          "min": 1,
+          "name": "band",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Filter shape",
+          "max": null,
+          "min": null,
+          "name": "shape",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "low_shelf",
+            "peak",
+            "high_shelf"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Peak centre or shelf midpoint",
+          "max": 20000.0,
+          "min": 20.0,
+          "name": "frequency-hz",
+          "required": false,
+          "type": "float",
+          "unit": "Hz",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Boost or cut",
+          "max": 24.0,
+          "min": -24.0,
+          "name": "gain-db",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Quality factor for a peak band",
+          "max": 12.0,
+          "min": 0.1,
+          "name": "q",
+          "required": false,
+          "type": "float",
+          "unit": "",
+          "values": null
+        }
+      ],
+      "summary": "Edit one band of an EQ insert",
+      "undoable": true
+    },
+    {
+      "example": "ff track insert compressor t1 i1 --threshold-db -24 --detector t2",
+      "group": "track",
+      "kind": "edit",
+      "name": "track insert compressor",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Insert ID",
+          "max": null,
+          "min": null,
+          "name": "insert",
+          "required": true,
+          "type": "insert_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Compression threshold",
+          "max": 0.0,
+          "min": -60.0,
+          "name": "threshold-db",
+          "required": false,
+          "type": "float",
+          "unit": "dBFS",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Ratio of input dB to output dB above threshold",
+          "max": 20.0,
+          "min": 1.0,
+          "name": "ratio",
+          "required": false,
+          "type": "float",
+          "unit": "",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Attack time",
+          "max": 200.0,
+          "min": 0.1,
+          "name": "attack-ms",
+          "required": false,
+          "type": "float",
+          "unit": "ms",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Release time",
+          "max": 2000.0,
+          "min": 5.0,
+          "name": "release-ms",
+          "required": false,
+          "type": "float",
+          "unit": "ms",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Gain after compression",
+          "max": 24.0,
+          "min": 0.0,
+          "name": "makeup-db",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Internal signal or another track's ID",
+          "max": null,
+          "min": null,
+          "name": "detector",
+          "required": false,
+          "type": "track_or_internal",
+          "unit": null,
+          "values": [
+            "internal"
+          ]
+        }
+      ],
+      "summary": "Edit a compressor insert",
+      "undoable": true
+    },
+    {
       "example": "ff track remove t1",
       "group": "track",
       "kind": "edit",

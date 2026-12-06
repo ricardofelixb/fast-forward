@@ -121,6 +121,32 @@ fn command_list_and_generated_help_match_the_registry() {
     let nested = String::from_utf8(run(dir, &["return", "effect", "--help"])).unwrap();
     assert!(nested.contains("ff return effect add r1 delay"));
 
+    let insert = |verb: &str| {
+        let name = format!("track insert {verb}");
+        commands
+            .iter()
+            .find(|command| command["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(insert("list")["kind"], "query");
+    assert_eq!(
+        insert("add")["params"][1]["values"],
+        serde_json::json!(["eq", "compressor"])
+    );
+    let dynamics = insert("compressor");
+    assert_eq!(dynamics["undoable"], true);
+    assert_eq!(dynamics["needs_app"], false);
+    assert_eq!(dynamics["params"][1]["type"], "insert_id");
+    assert_eq!(dynamics["params"][2]["unit"], "dBFS");
+    assert_eq!(dynamics["params"][7]["type"], "track_or_internal");
+    assert_eq!(
+        dynamics["params"][7]["values"],
+        serde_json::json!(["internal"])
+    );
+    let leaf = String::from_utf8(run(dir, &["track", "insert", "compressor", "--help"])).unwrap();
+    assert!(leaf.contains(dynamics["example"].as_str().unwrap()));
+    assert!(leaf.contains("--detector <SOURCE>"));
+
     let group = String::from_utf8(run(dir, &["note", "--help"])).unwrap();
     for verb in ["add", "set", "remove", "clear", "list"] {
         assert!(
@@ -149,6 +175,22 @@ fn copy_tone(destination: &Path) {
     .expect("copy the fixture recording");
 }
 
+fn seed_inserts_for_example(dir: &Path, command: &str) {
+    match command {
+        "track insert move" | "track insert remove" | "track insert bypass" | "track insert eq" => {
+            edit(dir, &["track", "insert", "add", "t1", "eq"]);
+            if command == "track insert move" {
+                edit(dir, &["track", "insert", "add", "t1", "compressor"]);
+            }
+        }
+        "track insert compressor" => {
+            edit(dir, &["track", "add", "key", "--audio"]);
+            edit(dir, &["track", "insert", "add", "t1", "compressor"]);
+        }
+        _ => {}
+    }
+}
+
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
@@ -164,6 +206,7 @@ fn each_registry_example_runs_against_a_fixture() {
         if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
+        seed_inserts_for_example(dir, spec.name);
         match spec.name {
             "audio info" | "audio import" | "audio offset" | "audio gain" => {
                 let (folder, file) = if spec.name == "audio info" {

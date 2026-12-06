@@ -24,6 +24,13 @@ pub enum Outcome {
         /// The new track's ID.
         track: String,
     },
+    /// A track insert was created.
+    Insert {
+        /// The owner track's ID.
+        track: String,
+        /// The new insert's ID.
+        insert: String,
+    },
     /// A track's automation was edited.
     Automation {
         /// The edited track's ID.
@@ -154,8 +161,9 @@ impl CommandError {
 #[derive(Debug)]
 pub struct Document {
     project: Project,
-    // Undo restores snapshots, but an abandoned branch's note IDs must not be reused.
+    // Undo restores snapshots, but don't reuse abandoned note or insert IDs in this session.
     next_note: u64,
+    next_insert: u64,
     revision: u64,
     undo: VecDeque<Project>,
     redo: Vec<Project>,
@@ -166,6 +174,7 @@ impl Document {
     pub fn new(project: Project) -> Self {
         Self {
             next_note: project.next_note_number(),
+            next_insert: project.next_id.insert,
             project,
             revision: 0,
             undo: VecDeque::new(),
@@ -297,11 +306,13 @@ impl Document {
     fn stage_edit(&self) -> Project {
         let mut staged = self.project.clone();
         staged.next_id.note = self.next_note;
+        staged.next_id.insert = self.next_insert;
         staged
     }
 
     fn commit_edit(&mut self, staged: Project) {
         self.next_note = staged.next_note_number();
+        self.next_insert = staged.next_id.insert;
         let before = mem::replace(&mut self.project, staged);
         if self.undo.len() == 500 {
             self.undo.pop_front();
@@ -498,6 +509,59 @@ impl Project {
             Command::TrackRemove { track } => {
                 let index = self.track_index(&track)?;
                 self.tracks.remove(index);
+                self.clear_insert_detectors(&track);
+                changed
+            }
+            Command::InsertAdd { track, kind } => {
+                let insert = self.add_insert(&track, kind)?;
+                Outcome::Insert { track, insert }
+            }
+            Command::InsertMove {
+                track,
+                insert,
+                position,
+            } => {
+                self.track_mut(&track)?.move_insert(&insert, position)?;
+                changed
+            }
+            Command::InsertRemove { track, insert } => {
+                self.track_mut(&track)?.remove_insert(&insert)?;
+                changed
+            }
+            Command::InsertBypass { track, insert, on } => {
+                self.track_mut(&track)?.bypass_insert(&insert, on)?;
+                changed
+            }
+            Command::InsertEq {
+                track,
+                insert,
+                band,
+                shape,
+                frequency_hz,
+                gain_db,
+                q,
+            } => {
+                self.track_mut(&track)?
+                    .edit_eq(&insert, band, shape, frequency_hz, gain_db, q)?;
+                changed
+            }
+            Command::InsertCompressor {
+                track,
+                insert,
+                threshold_db,
+                ratio,
+                attack_ms,
+                release_ms,
+                makeup_db,
+                detector,
+            } => {
+                self.edit_compressor(&track, &insert, detector, |settings| {
+                    settings.threshold_db = threshold_db.unwrap_or(settings.threshold_db);
+                    settings.ratio = ratio.unwrap_or(settings.ratio);
+                    settings.attack_ms = attack_ms.unwrap_or(settings.attack_ms);
+                    settings.release_ms = release_ms.unwrap_or(settings.release_ms);
+                    settings.makeup_db = makeup_db.unwrap_or(settings.makeup_db);
+                })?;
                 changed
             }
             Command::TrackRename { track, name } => {
@@ -713,6 +777,7 @@ impl Project {
                 changed
             }
             Command::TrackList
+            | Command::InsertList { .. }
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioBuffer { .. }
@@ -1374,6 +1439,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         soloed: false,
         sends: Vec::new(),
         automation: Vec::new(),
+        inserts: Vec::new(),
         patch,
         clips: Vec::new(),
     }

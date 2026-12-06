@@ -589,6 +589,36 @@ JSONL
 
 Use `ff batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
 
+### Track inserts
+
+Note and audio tracks start with no inserts. These commands store and edit the chain; **inserts
+are not yet applied during live playback, rendering, or measurement**.
+
+```bash
+ff track insert add t1 eq                          # returns i1 on a fresh project
+ff track insert eq t1 i1 2 --frequency-hz 900 --gain-db -4 --q 2
+ff track insert add t1 compressor                  # returns i2
+ff track insert compressor t1 i2 --threshold-db -24 --ratio 3 --detector t2
+ff track insert move t1 i2 1                        # move before the EQ
+ff track insert bypass t1 i1 on
+ff track insert list t1 --json
+ff track insert remove t1 i1
+```
+
+Use IDs returned by `add` or shown by `list`. IDs are unique within the project; positions count
+from 1 and change when the chain is reordered. The JSON list returns `track` and an ordered
+`inserts` array with each insert's `id`, `kind`, `bypassed` flag, and settings. Both edit commands
+change only the flags you pass. `ff track insert --help` lists the commands, and `ff commands --json`
+shows parameter types and ranges.
+
+EQ starts flat with four configurable bands. `--shape` accepts `low_shelf`, `peak`, or `high_shelf`;
+only `peak` accepts `--q`. Saved frequencies can range from 20 Hz to 20 kHz; the EQ processor also
+checks the upper limit for the actual sample rate when processing is wired in. A compressor's
+`--detector` is `internal` by default. Set it to another existing track's ID to store a sidechain
+reference, or set it back to `internal` to clear it. Removing the detector track resets all references
+to it to `internal`; undo restores both the track and the references. The same edits work with `-p`,
+in a live session, and in `ff batch`.
+
 ### Timing
 
 `ff note quantize n1 n2 --grid 0.25 --amount 50` moves the selected note starts halfway to the

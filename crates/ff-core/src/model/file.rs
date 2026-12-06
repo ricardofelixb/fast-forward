@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     CatalogKind, CatalogOrigin, Ticks,
-    registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
+    registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number},
     write_atomic,
 };
 
@@ -148,18 +148,26 @@ impl Project {
             || self.next_id.note == 0
             || self.next_id.clip == 0
             || self.next_id.ret == 0
+            || self.next_id.insert == 0
         {
             return Err(FileError::Data("next ID counters must be positive"));
         }
         self.validate_sounds()?;
         for track in &self.tracks {
             self.validate_automation(track)?;
+            self.validate_inserts(track)?;
         }
         let (mut tracks, mut clips, mut notes) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let mut inserts = BTreeSet::new();
         for track in &mut self.tracks {
             let track = Arc::make_mut(track);
             check_id(&track.id, 't', self.next_id.track, &mut tracks)?;
+            for insert in &track.inserts {
+                let number =
+                    id_number(insert.id(), 'i').ok_or(FileError::Data("invalid insert ID"))?;
+                check_id_number(Some(number), self.next_id.insert, &mut inserts)?;
+            }
             if !VOLUME.contains(&track.volume_db) {
                 return Err(FileError::Data("track volume must be from -60 to 6 dB"));
             }
@@ -270,6 +278,14 @@ fn validate_note(note: &Note) -> Result<(), FileError> {
 
 fn check_id(id: &str, prefix: char, next: u64, used: &mut BTreeSet<u64>) -> Result<(), FileError> {
     let number = id.strip_prefix(prefix).and_then(|n| n.parse::<u64>().ok());
+    check_id_number(number, next, used)
+}
+
+fn check_id_number(
+    number: Option<u64>,
+    next: u64,
+    used: &mut BTreeSet<u64>,
+) -> Result<(), FileError> {
     if number.is_some_and(|n| n > 0 && n < next && used.insert(n)) {
         Ok(())
     } else {

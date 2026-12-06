@@ -5,7 +5,13 @@ use std::num::NonZeroU16;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use crate::{CatalogKind, CatalogOrigin, CommandError, Pitch, Ticks};
+use crate::{
+    CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT, EqShape, InsertKind,
+    Pitch, Ticks,
+    model::inserts::{
+        ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
+    },
+};
 
 /// Whether a command changes project data, acts on a session, or reads data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -111,6 +117,13 @@ pub enum Argument {
 pub enum ParamType {
     /// A track identifier such as t1.
     TrackId,
+    /// A project-wide track insert identifier such as i1.
+    InsertId,
+    /// A compressor's internal signal or the ID of an external detector track.
+    TrackOrInternal {
+        /// Accepted alternative to a track ID.
+        values: [&'static str; 1],
+    },
     /// A project-wide note identifier such as n1.
     NoteId,
     /// A project-wide clip identifier such as c1.
@@ -235,6 +248,46 @@ pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const INSERT: ParamSpec = param(
+    "insert",
+    ParamType::InsertId,
+    true,
+    None,
+    Positional,
+    "Insert ID",
+);
+const EQ_BAND: ParamSpec = param(
+    "band",
+    Integer {
+        min: 1,
+        max: EQ_BAND_COUNT as i64,
+    },
+    true,
+    None,
+    Positional,
+    "Band number, counting from 1",
+);
+
+const fn insert_float(
+    name: &'static str,
+    range: std::ops::RangeInclusive<f64>,
+    unit: &'static str,
+    help: &'static str,
+) -> ParamSpec {
+    param(
+        name,
+        Float {
+            min: *range.start(),
+            max: Some(*range.end()),
+            unit,
+        },
+        false,
+        None,
+        Flag("NUMBER"),
+        help,
+    )
+}
+
 const RETURN: ParamSpec = param(
     "return",
     ParamType::ReturnId,
@@ -519,6 +572,49 @@ commands! {
     } => "loop set", Edit, "Set the loop range", "ff loop set 0 4";
     LoopOn => "loop on", Edit, "Enable looping", "ff loop on";
     LoopOff => "loop off", Edit, "Disable looping", "ff loop off";
+    InsertAdd {
+        track: String => TRACK,
+        kind: InsertKind => param("kind", ParamType::OneOf { values: &["eq", "compressor"] }, true, None, Positional, "Effect type"),
+    } => "track insert add", Edit, "Append an insert to a track", "ff track insert add t1 eq";
+    InsertList { track: String => TRACK }
+        => "track insert list", Query, "List a track's inserts in signal order", "ff track insert list t1";
+    InsertMove {
+        track: String => TRACK,
+        insert: String => INSERT,
+        position: usize => param("position", Integer { min: 1, max: i64::MAX }, true, None, Positional, "Final position in the chain, counting from 1"),
+    } => "track insert move", Edit, "Move an insert in a track's chain", "ff track insert move t1 i1 2";
+    InsertRemove { track: String => TRACK, insert: String => INSERT }
+        => "track insert remove", Edit, "Remove an insert from a track", "ff track insert remove t1 i1";
+    InsertBypass {
+        track: String => TRACK,
+        insert: String => INSERT,
+        on: bool => param("on", OnOff, true, None, Positional, "Whether the insert is bypassed"),
+    } => "track insert bypass", Edit, "Set whether an insert is bypassed", "ff track insert bypass t1 i1 on";
+    InsertEq {
+        track: String => TRACK,
+        insert: String => INSERT,
+        band: u8 => EQ_BAND,
+        shape: Option<EqShape> => param("shape", ParamType::OneOf { values: &["low_shelf", "peak", "high_shelf"] }, false, None, Flag("SHAPE"), "Filter shape"),
+        #[serde(rename = "frequency-hz")]
+        frequency_hz: Option<f64> => insert_float("frequency-hz", EQ_FREQUENCY_HZ, "Hz", "Peak centre or shelf midpoint"),
+        #[serde(rename = "gain-db")]
+        gain_db: Option<f64> => insert_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
+        q: Option<f64> => insert_float("q", EQ_Q, "", "Quality factor for a peak band"),
+    } => "track insert eq", Edit, "Edit one band of an EQ insert", "ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2";
+    InsertCompressor {
+        track: String => TRACK,
+        insert: String => INSERT,
+        #[serde(rename = "threshold-db")]
+        threshold_db: Option<f64> => insert_float("threshold-db", THRESHOLD_DB, "dBFS", "Compression threshold"),
+        ratio: Option<f64> => insert_float("ratio", RATIO, "", "Ratio of input dB to output dB above threshold"),
+        #[serde(rename = "attack-ms")]
+        attack_ms: Option<f64> => insert_float("attack-ms", ATTACK_MS, "ms", "Attack time"),
+        #[serde(rename = "release-ms")]
+        release_ms: Option<f64> => insert_float("release-ms", RELEASE_MS, "ms", "Release time"),
+        #[serde(rename = "makeup-db")]
+        makeup_db: Option<f64> => insert_float("makeup-db", MAKEUP_DB, "dB", "Gain after compression"),
+        detector: Option<DetectorSource> => param("detector", ParamType::TrackOrInternal { values: ["internal"] }, false, None, Flag("SOURCE"), "Internal signal or another track's ID"),
+    } => "track insert compressor", Edit, "Edit a compressor insert", "ff track insert compressor t1 i1 --threshold-db -24 --detector t2";
     TrackRemove { track: String => TRACK }
         => "track remove", Edit, "Remove a track and its notes", "ff track remove t1";
     TrackRename {
@@ -960,6 +1056,25 @@ impl Command {
                 Ok(())
             }
             Self::AutomationList { at, .. } => check_song_beats(*at),
+            Self::InsertEq { band, .. } if !(1..=EQ_BAND_COUNT).contains(band) => Err(self
+                .spec()
+                .arg_error(&format!("band must be from 1 to {EQ_BAND_COUNT}"))),
+            Self::InsertEq {
+                shape: None,
+                frequency_hz: None,
+                gain_db: None,
+                q: None,
+                ..
+            }
+            | Self::InsertCompressor {
+                threshold_db: None,
+                ratio: None,
+                attack_ms: None,
+                release_ms: None,
+                makeup_db: None,
+                detector: None,
+                ..
+            } => Err(self.spec().arg_error("pass at least one setting")),
             Self::AutomationEnable { .. }
             | Self::AutomationTargets { .. }
             | Self::TrackPatch { .. }
@@ -989,6 +1104,13 @@ impl Command {
             | Self::KitRemove { .. }
             | Self::KitPadSet { .. }
             | Self::KitPadRemove { .. }
+            | Self::InsertAdd { .. }
+            | Self::InsertList { .. }
+            | Self::InsertMove { .. }
+            | Self::InsertRemove { .. }
+            | Self::InsertBypass { .. }
+            | Self::InsertEq { .. }
+            | Self::InsertCompressor { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }
@@ -1282,6 +1404,8 @@ impl ParamSpec {
         };
         match self.ty {
             TrackId => self.id(input, 't'),
+            ParamType::InsertId => self.id(input, 'i'),
+            ParamType::TrackOrInternal { values } if !values.contains(&text) => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),
             ParamType::ReturnId => self.id(input, 'r'),
@@ -1345,9 +1469,11 @@ impl ParamSpec {
             ParamType::OneOf { values } if !values.contains(&text) => {
                 Err(self.invalid(&format!("expected one of {}", values.join(", "))))
             }
-            ParamType::OneOf { .. } | Text | ParamType::FilePath | ParamType::BlockValue => {
-                Ok(input)
-            }
+            ParamType::OneOf { .. }
+            | ParamType::TrackOrInternal { .. }
+            | Text
+            | ParamType::FilePath
+            | ParamType::BlockValue => Ok(input),
         }
     }
 

@@ -25,6 +25,7 @@ Commands:
   solo    Set or toggle track solo
   list    List tracks
   arm     Play MIDI on this track
+  insert  insert commands
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -34,6 +35,13 @@ Options:
 Examples:
   ff track add drums --audio
   ff track patch t1 factory:init
+  ff track insert add t1 eq
+  ff track insert list t1
+  ff track insert move t1 i1 2
+  ff track insert remove t1 i1
+  ff track insert bypass t1 i1 on
+  ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2
+  ff track insert compressor t1 i1 --threshold-db -24 --detector t2
   ff track remove t1
   ff track rename t1 bass
   ff track volume t1 -6
