@@ -3,7 +3,7 @@
 
 use egui::{Color32, FontId, Rect, Shape, TextStyle, epaint::TextShape, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use ff_dsp::{MeterReading, StripLevel};
+use ff_dsp::MeterFrame;
 use ff_engine::{
     Session, Status,
     audio::AudioOptions,
@@ -75,15 +75,8 @@ fn row() -> Harness<'static, Status> {
         audio_reason: None,
         missing_audio: vec!["audio/loop.wav".into()],
     };
-    let meters = MeterReading {
-        strips: vec![],
-        master: StripLevel {
-            id: "master".into(),
-            left: 0.0,
-            right: 0.0,
-        },
-        reduction_db: -23.7,
-    };
+    let mut meters = MeterFrame::default();
+    meters.set_levels([], [0.0; 2], -23.7);
     let palette = Palette::default();
     Harness::builder()
         .allow_missing_glyphs()

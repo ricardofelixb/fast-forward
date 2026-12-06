@@ -5,6 +5,7 @@ mod app;
 mod drawer;
 mod font;
 mod keys;
+pub mod live_meters;
 mod mixer_view;
 mod patch_panel;
 mod patch_picker;

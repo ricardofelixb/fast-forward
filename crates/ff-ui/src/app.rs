@@ -3,7 +3,6 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    time::Duration,
 };
 
 use anyhow::Result;
@@ -12,7 +11,7 @@ use egui::{
     Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track, TrackKind};
-use ff_dsp::MeterReading;
+use ff_dsp::MeterFrame;
 use ff_engine::{Request, SessionHandle, Status};
 use serde_json::Value;
 
@@ -21,6 +20,7 @@ use crate::{
     drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
+    live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
     patch_panel::{self, PatchPanel},
     patch_picker::{self, PatchPicker},
@@ -89,6 +89,8 @@ pub struct App {
     roll: Roll,
     drawer: Drawer,
     mixer: Mixer,
+    meter_frame: MeterFrame,
+    peak_marks: LiveMeters,
     timeline: Timeline,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
@@ -120,6 +122,8 @@ impl App {
             roll: Roll::default(),
             drawer: Drawer::default(),
             mixer: Mixer::default(),
+            meter_frame: MeterFrame::default(),
+            peak_marks: LiveMeters::default(),
             timeline: Timeline::default(),
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
@@ -248,17 +252,20 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        let meters = self.handle.meters();
+        self.handle.meters_into(&mut self.meter_frame);
+        let meter_repaint = self
+            .peak_marks
+            .update(&self.meter_frame, ctx.input(|input| input.time));
         if status.transport.playing {
             ctx.request_repaint();
-        } else if meters.active() {
-            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if let Some(delay) = meter_repaint {
+            ctx.request_repaint_after(delay);
         }
 
         Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
-                transport_bar::draw(ui, &status, &meters, &self.palette);
+                transport_bar::draw(ui, &status, &self.meter_frame, &self.palette);
             });
         Panel::bottom("status")
             .exact_size(bar_height)
@@ -267,7 +274,7 @@ impl App {
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
-        self.body(ui, &project, &status, &meters, track_width, char_width);
+        self.body(ui, &project, &status, track_width, char_width);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) =
                 picker.draw(&ctx, &project, &self.palette, char_width, body_height)
@@ -298,7 +305,6 @@ impl App {
         ui: &mut Ui,
         project: &Project,
         status: &Status,
-        meters: &MeterReading,
         track_width: f32,
         char_width: f32,
     ) {
@@ -337,7 +343,7 @@ impl App {
                         self.mixer.draw(
                             ui,
                             project,
-                            meters,
+                            &self.meter_frame,
                             &self.palette,
                             char_width,
                             self.focus == Focus::Mixer,

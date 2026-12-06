@@ -1,15 +1,13 @@
 use egui::{Rect, Response, Sense, Ui, Vec2, pos2};
-use ff_dsp::{METER_FLOOR_DBFS, StripLevel};
+use ff_dsp::METER_FLOOR_DBFS;
 
-use crate::Palette;
+use crate::{Palette, live_meters::dbfs};
 
 pub(crate) struct StereoMeter([f32; 2]);
 
 impl StereoMeter {
-    pub(crate) fn new(level: Option<&StripLevel>) -> Self {
-        Self(level.map_or([f32::NEG_INFINITY; 2], |level| {
-            [level.left, level.right].map(|peak| 20.0 * peak.log10())
-        }))
+    pub(crate) fn new(level: [f32; 2]) -> Self {
+        Self(level.map(dbfs))
     }
 
     pub(crate) fn peak_label(&self) -> String {

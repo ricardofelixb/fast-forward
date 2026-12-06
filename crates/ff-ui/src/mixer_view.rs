@@ -3,7 +3,7 @@ use egui::{
     ScrollArea, Sense, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
-use ff_dsp::MeterReading;
+use ff_dsp::MeterFrame;
 
 use crate::{Palette, keys::MixerKey, piano_roll::outline};
 
@@ -94,7 +94,7 @@ impl Mixer {
         &mut self,
         ui: &mut Ui,
         project: &Project,
-        meters: &MeterReading,
+        meters: &MeterFrame,
         palette: &Palette,
         char_width: f32,
         focused: bool,
@@ -142,7 +142,7 @@ impl Mixer {
 
 struct StripPaint<'a> {
     project: &'a Project,
-    meters: &'a MeterReading,
+    meters: &'a MeterFrame,
     palette: &'a Palette,
     mixer: &'a mut Mixer,
     input: &'a mut MixerInput,
@@ -168,15 +168,7 @@ impl StripPaint<'_> {
                 };
                 text(ui, strip.id());
                 text(ui, name);
-                let level = if matches!(strip, Strip::Master(_)) {
-                    Some(&self.meters.master)
-                } else {
-                    self.meters
-                        .strips
-                        .iter()
-                        .find(|level| level.id == strip.id())
-                };
-                let meter = StereoMeter::new(level);
+                let meter = StereoMeter::new(self.meters.level(strip.id()));
                 let height = ui.text_style_height(&TextStyle::Monospace) * 3.0;
                 meter.draw(ui, vec2(width * 0.32, height), true, self.palette);
                 text(ui, meter.peak_label());
@@ -349,30 +341,23 @@ pub(crate) fn pan_label(pan: f64) -> String {
 mod tests {
     use egui::Shape;
     use egui_kittest::{Harness, kittest::Queryable};
-    use ff_dsp::StripLevel;
 
     use super::*;
 
-    fn meter_reading() -> MeterReading {
-        MeterReading {
-            strips: vec![StripLevel {
-                id: "t1".into(),
-                left: 10.0_f32.powf(-6.0 / 20.0),
-                right: 0.0,
-            }],
-            master: StripLevel {
-                id: "master".into(),
-                left: 0.1,
-                right: 1.0,
-            },
-            reduction_db: -2.4,
-        }
+    fn meter_frame() -> MeterFrame {
+        let mut frame = MeterFrame::default();
+        frame.set_levels(
+            [("t1", [10.0_f32.powf(-6.0 / 20.0), 0.0])],
+            [0.1, 1.0],
+            -2.4,
+        );
+        frame
     }
 
     #[test]
     fn paints_stereo_peaks_and_limiter_reduction_from_a_stub_reading() {
         let palette = Palette::default();
-        let meters = meter_reading();
+        let meters = meter_frame();
         let mut project = ff_core::Document::new(Project::new("Mixer"));
         let command = ff_core::Command::parse_text("track add", &["Lead"]).unwrap();
         project.execute(command).unwrap();

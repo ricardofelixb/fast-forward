@@ -4,7 +4,7 @@ use egui::{
     Color32, FontId, Layout, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2,
     text::LayoutJob, vec2,
 };
-use ff_dsp::MeterReading;
+use ff_dsp::MeterFrame;
 use ff_engine::Status;
 
 use crate::{Palette, mixer_view::StereoMeter};
@@ -21,7 +21,7 @@ const METER_WIDTH: f32 = 48.0;
 const METER_HEIGHT: f32 = 10.0;
 
 /// Draw one status row in a top panel without changing the session.
-pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palette) {
+pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette) {
     let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
     let mut left = ui.available_rect_before_wrap();
@@ -80,14 +80,14 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterReading, palette: &Palet
     draw_meter(ui, meter, meters, palette);
 }
 
-fn draw_meter(ui: &mut Ui, meter: Rect, meters: &MeterReading, palette: &Palette) {
+fn draw_meter(ui: &mut Ui, meter: Rect, meters: &MeterFrame, palette: &Palette) {
     if meter.width() <= 2.0 {
         return;
     }
     let slot = Rect::from_center_size(meter.center(), vec2(meter.width(), METER_HEIGHT));
     let mut ui = ui.new_child(UiBuilder::new().max_rect(slot).layout(Layout::default()));
     ui.shrink_clip_rect(slot);
-    StereoMeter::new(Some(&meters.master))
+    StereoMeter::new(meters.level("master"))
         .draw(&mut ui, slot.size(), false, palette)
         .widget_info(|| WidgetInfo::labeled(Role::Meter, true, "Master meter"));
 }
