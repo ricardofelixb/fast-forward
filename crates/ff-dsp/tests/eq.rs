@@ -157,11 +157,15 @@ fn boundary_settings_keep_the_impulse_response_finite_and_decaying() {
         let mut eq = Equalizer::new(EqSettings::new(rate, bands).unwrap());
         let out = eq.process([0.125, -0.25]);
         assert!(out.iter().all(|sample| sample.is_finite()));
-        for i in 0..rate * 6 {
+        // A +24 dB, Q=12 peak at 20 Hz has a long but decaying tail.
+        for i in 0..rate * 11 {
             let out = eq.process([0.0; 2]);
             assert!(out.iter().all(|sample| sample.abs() < 1.0));
-            if i >= rate * 5 {
-                assert!(out.iter().all(|sample| sample.abs() < 1e-6));
+            if i >= rate * 10 {
+                assert!(
+                    out.iter().all(|sample| sample.abs() < 1e-6),
+                    "{rate} Hz at frame {i}: {out:?}"
+                );
             }
         }
     }

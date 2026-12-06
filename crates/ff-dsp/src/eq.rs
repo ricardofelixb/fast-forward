@@ -1,8 +1,32 @@
 //! Stereo parametric equalizer for track inserts.
+//!
+//! Keep one [`Equalizer`] per signal path, owned by the audio processor. Prepare
+//! [`EqSettings`] at the processing sample rate outside the audio callback.
+//! Pass the prepared settings to [`Equalizer::set_settings`] between frames or
+//! buffers. The same path handles rate changes: prepare settings again at the new
+//! rate and submit them when switching rates. When starting a new stream, use
+//! [`Equalizer::new`] to start immediately with the desired response and no tail.
+//!
+//! ```
+//! use ff_dsp::eq::{EqSettings, Equalizer, FLAT_BANDS};
+//!
+//! # fn main() -> Result<(), ff_dsp::eq::EqError> {
+//! let rate = 48_000;
+//! let mut eq = Equalizer::new(EqSettings::flat(rate)?);
+//! let mut bands = FLAT_BANDS;
+//! bands[1].frequency_hz = 750.0;
+//! bands[1].gain_db = -6.0;
+//! let settings = EqSettings::new(rate, bands)?;
+//! eq.set_settings(settings);
+//! let output = eq.process([0.25, -0.25]);
+//! # let _ = output;
+//! # Ok(())
+//! # }
+//! ```
 
 use std::{f64::consts::TAU, fmt};
 
-use crate::{effects::Stereo, master::volume_gain_f64};
+use crate::{effects::Stereo, frames, master::volume_gain_f64, ramp::Ramp};
 
 /// The number of independently configurable bands in an equalizer.
 pub const BAND_COUNT: usize = 4;
@@ -86,9 +110,10 @@ impl fmt::Display for EqError {
 impl std::error::Error for EqError {}
 
 /// Validated filter coefficients for a particular sample rate.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqSettings {
     coefficients: [Option<Coefficients>; BAND_COUNT],
+    fade_frames: usize,
 }
 
 impl EqSettings {
@@ -112,15 +137,17 @@ impl EqSettings {
         if !(8_000..=384_000).contains(&rate) {
             return Err(EqError::SampleRate);
         }
-        let rate = f64::from(rate);
         let mut coefficients = [None; BAND_COUNT];
         for (i, band) in bands.into_iter().enumerate() {
-            band.validate(rate, i)?;
+            band.validate(f64::from(rate), i)?;
             if band.gain_db != 0.0 {
-                coefficients[i] = Some(Coefficients::for_band(band, rate));
+                coefficients[i] = Some(Coefficients::for_band(band, f64::from(rate)));
             }
         }
-        Ok(Self { coefficients })
+        Ok(Self {
+            coefficients,
+            fade_frames: frames(0.01, rate),
+        })
     }
 }
 
@@ -145,6 +172,8 @@ impl EqBand {
 #[derive(Debug)]
 pub struct Equalizer {
     sections: [Section; BAND_COUNT],
+    fade: Option<Fade>,
+    queued: Option<EqSettings>,
 }
 
 impl Equalizer {
@@ -152,6 +181,19 @@ impl Equalizer {
     pub fn new(settings: EqSettings) -> Self {
         Self {
             sections: settings.coefficients.map(Section::new),
+            fade: None,
+            queued: None,
+        }
+    }
+
+    /// Submits prepared settings without allocating or computing coefficients.
+    /// Changed bands crossfade over 10 ms at the new settings' rate. Unchanged
+    /// bands keep their history. During a fade, only the latest edit is queued.
+    pub fn set_settings(&mut self, settings: EqSettings) {
+        if let Some(fade) = &self.fade {
+            self.queued = (fade.target != settings).then_some(settings);
+        } else {
+            self.fade = Fade::new(&self.sections, settings);
         }
     }
 
@@ -162,11 +204,78 @@ impl Equalizer {
         reason = "the stereo chain carries f32 audio"
     )]
     pub fn process(&mut self, input: Stereo) -> Stereo {
-        let frame = input.map(f64::from);
+        self.process_frame(input.map(f64::from))
+            .map(|sample| sample as f32)
+    }
+
+    fn process_frame(&mut self, input: [f64; 2]) -> [f64; 2] {
+        if let Some(fade) = &mut self.fade {
+            let [mix] = fade
+                .blend
+                .step()
+                .expect("completed fades are removed immediately");
+            if mix < 1.0 {
+                return fade.process(&mut self.sections, input, mix);
+            }
+            for (active, next) in self.sections.iter_mut().zip(&mut fade.next) {
+                if let Some(next) = next.take() {
+                    *active = next;
+                }
+            }
+            self.fade = None;
+            if let Some(settings) = self.queued.take() {
+                self.set_settings(settings);
+            }
+        }
         self.sections
             .iter_mut()
-            .fold(frame, |frame, section| section.process(frame))
-            .map(|sample| sample as f32)
+            .fold(input, |frame, section| section.process(frame))
+    }
+}
+
+#[derive(Debug)]
+struct Fade {
+    target: EqSettings,
+    next: [Option<Section>; BAND_COUNT],
+    blend: Ramp<1>,
+}
+
+impl Fade {
+    fn new(active: &[Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
+        // Run two stable filters for each edited band. Interpolating the
+        // coefficients would put the changing filter inside the feedback loop.
+        let next = std::array::from_fn(|i| {
+            let coefficients = target.coefficients[i];
+            (active[i].coefficients != coefficients).then(|| Section::new(coefficients))
+        });
+        if next.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut blend = Ramp::new([0.0]);
+        blend.set([1.0], target.fade_frames);
+        Some(Self {
+            target,
+            next,
+            blend,
+        })
+    }
+
+    fn process(
+        &mut self,
+        active: &mut [Section; BAND_COUNT],
+        input: [f64; 2],
+        mix: f64,
+    ) -> [f64; 2] {
+        active
+            .iter_mut()
+            .zip(&mut self.next)
+            .fold(input, |input, (old, next)| {
+                let dry = old.process(input);
+                next.as_mut().map_or(dry, |next| {
+                    let wet = next.process(input);
+                    std::array::from_fn(|ch| dry[ch] + (wet[ch] - dry[ch]) * mix)
+                })
+            })
     }
 }
 
