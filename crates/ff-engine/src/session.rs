@@ -773,6 +773,12 @@ mod tests {
         assert!(reading.strips[0].left > 1.0);
         assert_eq!(reading.strips[1].left.to_bits(), 0);
         assert!(reading.reduction_db < 0.0);
+        let mut frame = ff_dsp::MeterFrame::default();
+        session.meters_into(&mut frame);
+        assert!(frame.level("t1")[0] > 1.0);
+        assert_eq!(frame.level("t2").map(f32::to_bits), [0; 2]);
+        assert!(frame.level("master")[0] > 0.0);
+        assert!(frame.visible_reduction().is_some());
         let json = session
             .execute(Request::Command(Command::Meters))
             .result
