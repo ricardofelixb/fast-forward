@@ -250,9 +250,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.info_panel == Some(InfoPanel::Settings) {
-                self.info_panel = None;
-            }
+            self.info_panel = None;
             self.quit(false);
             if self.handle.is_quitting() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
