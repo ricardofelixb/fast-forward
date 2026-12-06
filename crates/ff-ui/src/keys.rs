@@ -4,7 +4,7 @@ use ff_engine::Status;
 use crate::{patch_panel, patch_panel::kit, patch_picker};
 
 mod help;
-pub(crate) use help::show_help;
+pub(crate) use help::{Help, HelpContext};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Action {
@@ -726,6 +726,13 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
+}
+
+fn help_pressed(ctx: &Context) -> bool {
+    take_shortcut(ctx, |event| {
+        matches!(bound_action(event, false), Some(Action::Help)).then_some(())
+    })
+    .is_some()
 }
 
 pub(crate) fn settings_pressed(ctx: &Context) -> bool {

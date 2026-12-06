@@ -1,6 +1,6 @@
 use egui::{
-    Align, Align2, Color32, Context, Frame, Grid, Label, Layout, Margin, RichText, Separator,
-    TextStyle, Ui, Window, vec2,
+    Align, Color32, Context, Frame, Grid, Id, Label, Layout, Margin, Modal, RichText, ScrollArea,
+    Separator, TextStyle, Ui, vec2,
 };
 
 use super::{
@@ -159,82 +159,158 @@ fn sections(char_width: f32) -> [Section; 8] {
     ]
 }
 
-pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32, automation_mode: bool) {
-    let [
-        general,
-        tracks,
-        timeline,
-        automation,
-        roll,
-        mixer,
-        patch,
-        picker,
-    ] = sections(char_width);
-    let left = general.width.max(tracks.width).max(picker.width);
-    let right = roll
-        .width
-        .max(timeline.width)
-        .max(automation.width)
-        .max(mixer.width);
-    let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 6));
-    let margin = frame.total_margin().sum().x;
-    let bounds = ctx.content_rect().shrink(12.0);
-    if bounds.width() <= margin || bounds.height() <= 0.0 {
-        return;
-    }
-    let wide = left + COLUMN_GAP + right + margin;
-    let side_by_side = wide <= bounds.width();
-    let width = if side_by_side {
-        wide
-    } else {
-        (left.max(right).max(patch.width) + margin).min(bounds.width())
-    };
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HelpContext {
+    Tracks,
+    Timeline,
+    Automation,
+    Roll,
+    Mixer,
+    Patch,
+}
 
-    Window::new("Keys")
-        .frame(frame)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .constrain_to(bounds)
-        .collapsible(false)
-        .auto_sized()
-        .vscroll(true)
-        .default_size(vec2(width, bounds.height()))
-        .min_width(width)
-        .max_width(width)
-        .show(ctx, |ui| {
-            // Help rows are text, so they do not need the height of a button.
-            let text_height = ui.text_style_height(&TextStyle::Body);
-            let spacing = ui.spacing_mut();
-            spacing.interact_size.y = text_height;
-            spacing.item_spacing.y = 0.0;
-            if side_by_side {
-                let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
-                ui.spacing_mut().item_spacing.x = COLUMN_GAP;
-                ui.horizontal_top(|ui| {
-                    draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
-                    let mut sections = [&roll, &timeline, &automation, &mixer];
-                    if automation_mode {
-                        sections[..3].rotate_right(1);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Help {
+    context: HelpContext,
+    all: bool,
+    focus_button: bool,
+}
+
+impl Help {
+    pub(crate) fn new(context: HelpContext) -> Self {
+        Self {
+            context,
+            all: false,
+            focus_button: true,
+        }
+    }
+
+    pub(crate) fn show(&mut self, ctx: &Context, char_width: f32, accent: Color32) -> bool {
+        let close = ctx
+            .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            || super::help_pressed(ctx);
+        if !close {
+            self.draw(ctx, char_width, accent);
+        }
+        close
+    }
+
+    fn draw(&mut self, ctx: &Context, char_width: f32, accent: Color32) {
+        let [
+            general,
+            tracks,
+            timeline,
+            automation,
+            roll,
+            mixer,
+            patch,
+            picker,
+        ] = sections(char_width);
+        let current = match self.context {
+            HelpContext::Tracks => &tracks,
+            HelpContext::Timeline => &timeline,
+            HelpContext::Automation => &automation,
+            HelpContext::Roll => &roll,
+            HelpContext::Mixer => &mixer,
+            HelpContext::Patch => &patch,
+        };
+        let left = general.width.max(tracks.width).max(picker.width);
+        let right = roll
+            .width
+            .max(timeline.width)
+            .max(automation.width)
+            .max(mixer.width);
+        let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 8));
+        let margin = frame.total_margin().sum();
+        let bounds = ctx.content_rect().shrink(12.0);
+        if bounds.width() <= margin.x || bounds.height() <= margin.y {
+            return;
+        }
+        let wide = left + COLUMN_GAP + right;
+        let all = self.all;
+        let side_by_side = all && wide + margin.x <= bounds.width();
+        let width = (if side_by_side {
+            wide
+        } else if all {
+            left.max(right).max(patch.width)
+        } else {
+            current.width.max(30.0 * char_width)
+        })
+        .min(bounds.width() - margin.x);
+        let id = Id::new("shortcut help");
+        Modal::new(id)
+            .area(
+                Modal::default_area(id)
+                    .default_width(width + margin.x)
+                    .fade_in(false),
+            )
+            .frame(frame)
+            .backdrop_color(Color32::TRANSPARENT)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.set_max_height(bounds.height() - margin.y);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Keys").strong());
+                    // Keep the button ID stable as its label changes.
+                    let button = ui
+                        .push_id("show all", |ui| {
+                            ui.button(if self.all { "Show fewer" } else { "Show all" })
+                        })
+                        .inner;
+                    if self.focus_button {
+                        button.request_focus();
+                        self.focus_button = false;
                     }
-                    draw_column(ui, right, sections, accent);
+                    if button.clicked() {
+                        self.all = !self.all;
+                        ui.ctx().request_repaint();
+                    }
+                    ui.label("Esc close");
                 });
-            } else {
-                let width = ui.available_width();
-                let mut sections = [
-                    &general,
-                    &tracks,
-                    &timeline,
-                    &automation,
-                    &roll,
-                    &mixer,
-                    &patch,
-                    &picker,
-                ];
-                if automation_mode {
-                    sections[..4].rotate_right(1);
-                }
-                draw_column(ui, width, sections, accent);
-            }
-        });
+                ui.separator();
+                ScrollArea::vertical()
+                    .id_salt(all)
+                    .min_scrolled_height(0.0)
+                    .show(ui, |ui| {
+                        // Help rows are text, so they do not need the height of a button.
+                        let text_height = ui.text_style_height(&TextStyle::Body);
+                        let spacing = ui.spacing_mut();
+                        spacing.interact_size.y = text_height;
+                        spacing.item_spacing.y = 0.0;
+                        if !all {
+                            current.show(ui, accent);
+                        } else if side_by_side {
+                            let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
+                            ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+                            ui.horizontal_top(|ui| {
+                                draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
+                                draw_column(
+                                    ui,
+                                    right,
+                                    [&roll, &timeline, &automation, &mixer],
+                                    accent,
+                                );
+                            });
+                        } else {
+                            draw_column(
+                                ui,
+                                ui.available_width(),
+                                [
+                                    &general,
+                                    &tracks,
+                                    &timeline,
+                                    &automation,
+                                    &roll,
+                                    &mixer,
+                                    &patch,
+                                    &picker,
+                                ],
+                                accent,
+                            );
+                        }
+                    });
+            });
+    }
 }
 
 fn draw_column<const N: usize>(ui: &mut Ui, width: f32, sections: [&Section; N], accent: Color32) {

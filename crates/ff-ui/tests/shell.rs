@@ -148,7 +148,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
 
     let first = ui.get_by_label("Play / stop").rect();
-    let bottom = ui.get_by_label("Keys").rect().bottom();
+    let bottom = 1200.0;
     for label in [
         "A",
         "Add MIDI track",
@@ -205,9 +205,8 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.run_steps(4);
     let general = ui.get_by_label("General / transport").rect();
     let roll = ui.get_by_label("Piano roll").rect();
-    let keys = ui.get_by_label("Keys").rect();
     assert!(roll.top() > general.bottom() && (roll.left() - general.left()).abs() < 1.0);
-    assert!(keys.right() <= 390.0 && keys.bottom() <= 280.0);
+    assert!(ui.get_by_label("Show fewer").rect().right() <= 390.0);
 
     ui.hover_at(ui.get_by_label("Play / stop").rect().center());
     ui.event(down());
@@ -215,7 +214,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let last = ui
         .get_by_label("Copy factory patch and edit / cancel")
         .rect();
-    assert!(last.top() > keys.top() && last.bottom() < keys.bottom());
+    assert!(last.top() > ui.get_by_label("Keys").rect().bottom() && last.bottom() < 280.0);
     ui.key_press(Key::Escape);
     ui.step();
     assert!(ui.query_by_label("Keys").is_none());

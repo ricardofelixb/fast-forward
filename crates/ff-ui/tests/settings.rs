@@ -79,6 +79,7 @@ fn settings_does_not_open_over_help_or_the_instrument_picker() {
     ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
     ui.run();
     ui.get_by_label("Keys");
+    press(&mut ui, Key::Enter);
     ui.get_by_label("Ctrl+,");
     ui.get_by_label("Audio input and output settings");
     assert!(ui.query_by_label("Settings").is_none());
