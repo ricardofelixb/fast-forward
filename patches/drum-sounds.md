@@ -24,7 +24,7 @@ These fifteen single voices use Fast Forward's stock synth blocks. The graphs, n
 
 Render the table in order, one hit per second, at 120 BPM, velocity 100 and a quarter-beat gate. With the limiter off at 48 kHz, the measured peaks were −16.32 to −12.48 dBFS, with no clipped samples. The automated oracle includes the onset and release (first 500 ms), compares all 105 pairs after unit-RMS normalization, and checks that two previews rendered from reset match sample for sample.
 
-The adjacent distinctions below are from the renders' spectra and envelopes. Durations are the ends of the last 10 ms RMS windows within 20 dB of each hit's loudest window. They provide cues for a by-ear A/B, which still needs a listener.
+The adjacent distinctions below come from the renders' spectra and envelopes. Durations are the ends of the last 10 ms RMS windows within 20 dB of each hit's loudest window. The by-ear comparison was waived and was not performed. The automated checks still apply.
 
 | Trio | Compare the neighbors |
 | --- | --- |
