@@ -151,6 +151,48 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
 }
 
 #[test]
+fn kit_catalog_cli_auditions_listed_kit_ids_without_editing_or_playing() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("song.ffp"),
+        include_bytes!("../../ff-core/tests/fixtures/kit-catalog.ffp"),
+    )
+    .unwrap();
+    let _server = serve(dir);
+    let before = json_output(dir, &["status", "--json"]);
+    let state = json_output(dir, &["state", "--json"]);
+    for id in ["factory:rack-studio", "init"] {
+        assert_eq!(
+            audition(dir, id, &[]),
+            json!({"command":"patch audition", "patch":id, "pad":null})
+        );
+        assert_eq!(
+            audition(dir, id, &["--pitch", "36"]),
+            json!({"command":"patch audition", "patch":id, "pad":36})
+        );
+        assert!(
+            error(run(dir, &["patch", "audition", id, "--pitch", "0"]))
+                .contains("has no pad at MIDI note 0")
+        );
+        for flags in [["--vel", "90"], ["--length", "1"], ["--track", "t1"]] {
+            let args = [&["patch", "audition", id][..], &flags].concat();
+            assert!(error(run(dir, &args)).contains("patch-only options"));
+        }
+    }
+    assert_eq!(
+        ok(run(dir, &["patch", "audition", "factory:rack-studio"])),
+        b"Playing factory:rack-studio.\n"
+    );
+    assert_eq!(audition(dir, "rack-studio", &[])["pitch"], 60);
+    assert_eq!(audition(dir, "factory:init", &[])["pitch"], 60);
+    assert_eq!(json_output(dir, &["state", "--json"]), state);
+    assert_eq!(json_output(dir, &["status", "--json"]), before);
+    ok(run(dir, &["kit", "new", "empty"]));
+    assert!(error(run(dir, &["patch", "audition", "empty"])).contains("has no pads"));
+}
+
+#[test]
 fn drum_audition_repeats_its_default_hit_and_respects_explicit_options() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

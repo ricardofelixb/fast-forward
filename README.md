@@ -276,8 +276,8 @@ and `batch` are not available at the prompt.
 
 ### Choose an instrument
 
-Press B outside the mixer to browse patches for the armed note track. The picker starts on the
-current patch (`*`). Use Left and Right to change category, Up / K and Down / J to move through
+Press B outside the mixer to browse patches and kits for the armed note track. The picker starts on the
+current sound (`*`). Use Left and Right to change category, Up / K and Down / J to move through
 results, or Home and End to jump to either end. Press `/` or Ctrl+F, or click the search field,
 to filter the current category by name, category or tags. Each search term must match, regardless
 of case. Press Down or Enter in the search field to return focus to the results without assigning.
@@ -288,14 +288,16 @@ Moving the highlight auditions the sound; Space plays it again. Neither edits th
 Press Enter with the results focused, or click a row, to assign the sound. Ctrl+Z undoes an assignment.
 Melodic previews use the track's first note if it has one, or C4 otherwise. Drum previews use
 MIDI 36 for kick, 38 for snare, 42 for hat, 45 for tom and 60 for percussion, at velocity 100
-with a quarter-beat gate. Drum patches still play notes at their written pitches.
+with a quarter-beat gate. Drum patches still play notes at their written pitches. Kits preview a
+fixed two-second beat using their mapped pads.
 
-For a live session, the same distinction applies in the CLI:
+The CLI browses the same catalog. Add `--pitch` to hear a kit's receive pad instead of the beat:
 
 ```bash
-ff patch list --json
-ff patch audition factory:sinking-hide
-ff track patch t1 factory:sinking-hide
+ff patch list --kind kit --category drum --json
+ff patch audition factory:rack-studio
+ff patch audition factory:rack-studio --pitch 38
+ff track patch t1 factory:rack-studio
 ff undo
 ```
 
@@ -484,7 +486,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `kit new beats [--from KIT]`, `kit rename beats drums`, `kit remove drums` | Create, copy, rename, or remove a kit. Unassign a kit before removing it. |
 | `kit pad set beats C2 init --pitch C3 --label Kick`, `kit pad remove beats C2` | Set or remove the pad for a receive note. |
 | `kit list --json`, `kit show beats` | Inspect kit references, assigned tracks, and pads. |
-| `patch list --json` | Inspect patches and the tracks and kit pads that use them. |
+| `patch list --json` | Inspect patches, kits, and their track and pad usage. |
 | `track volume t1 -6`, `track mute t1` | Set gain in dB and toggle mute. Pass `on` or `off` to set mute explicitly. |
 | `track pan t1 -0.3` | Set stereo position from -1 (hard left) to 1 (hard right), with 0 at centre. |
 | `track solo t2` | Hear only the soloed tracks. Omit `on` or `off` to toggle. |
@@ -606,6 +608,7 @@ To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash t
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 For factory voice changes, `bash tools/installed-library.sh` uses Python 3 to check that a fresh installation
 lists, assigns and renders the expected 66 voices from an empty directory without a server or audio devices.
+Add `--with-kits` to also check the eight original factory kits.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
 all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`, `grim`, `wtype` and ImageMagick's

@@ -200,7 +200,7 @@ fn an_audition_sounds_stopped_without_moving_the_transport() {
 }
 
 #[test]
-fn kit_audition_matches_scheduled_notes_independent_of_tempo() {
+fn kit_catalog_sparse_preview_matches_scheduled_notes_independent_of_tempo() {
     for (keys, roles) in [
         (&[36, 38, 42][..], [36, 38, 42]),
         (&[7, 65, 127][..], [7, 65, 127]),
@@ -329,20 +329,34 @@ fn kit_audition_requires_media_only_for_the_pads_it_plays() {
 }
 
 #[test]
-fn populated_factory_kits_play_by_catalog_reference() {
+fn kit_catalog_factory_previews_play_repeatably_from_mapped_pads_while_stopped() {
     let project = Project::new("factory");
-    let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
     for entry in project
         .catalog()
         .filter(|entry| entry.kind() == CatalogKind::Kit)
     {
         let reference = entry.id.reference();
         let (kit, _) = project.resolve_kit(&reference).unwrap();
-        if !kit.pads().is_empty() {
-            input.audition_kit(&reference, None).unwrap();
-            assert!(peak(&samples(&mut engine, 2 * SAMPLE_RATE as usize)) > 0.0);
-            input.reclaim();
+        let preview = ff_core::KitPreview::new(kit, None).unwrap();
+        assert_eq!(preview.duration_ms(), 2_000);
+        for hit in preview.hits() {
+            assert!(
+                kit.pads().iter().any(|pad| pad.note == hit.note),
+                "{reference}"
+            );
         }
+        let play = || {
+            let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+            let before = input.status();
+            assert!(!before.playing);
+            input.audition_kit(&reference, None).unwrap();
+            let audio = samples(&mut engine, 2 * SAMPLE_RATE as usize);
+            assert_eq!(input.status(), before);
+            audio
+        };
+        let audio = play();
+        assert!(peak(&audio) > 0.01, "{reference}");
+        assert_eq!(audio, play(), "{reference}");
     }
 }
 

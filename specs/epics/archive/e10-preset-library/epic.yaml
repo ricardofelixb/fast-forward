@@ -2,7 +2,7 @@ id: e10
 slug: preset-library
 title: "Preset library: a catalog of original sounds with browsing and search"
 status: planned
-scope: specs/epics/e10-preset-library/scope.yaml
+scope: specs/epics/archive/e10-preset-library/scope.yaml
 updated: 2026-12-06
 goal: >
   One catalog in ff-core holds every sound's name, kind, category, origin, tags and preview. It grows from six

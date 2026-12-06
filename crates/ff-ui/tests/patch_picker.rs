@@ -6,6 +6,7 @@ mod patch;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
 use egui_kittest::kittest::{By, Queryable};
+use ff_core::{CatalogEntry, CatalogKind};
 use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
 use serde_json::json;
@@ -36,6 +37,14 @@ fn note_name(pitch: ff_core::Pitch) -> String {
     ][usize::from(midi % 12)];
     let octave = i16::from(midi / 12) - 1;
     format!("{note}{octave}")
+}
+
+fn audition_message(entry: CatalogEntry<'_>) -> String {
+    let reference = entry.id.reference();
+    match entry.preview.default_note() {
+        Some(note) => format!("Playing {reference} at {}.", note_name(note.pitch)),
+        None => format!("Playing {reference}."),
+    }
 }
 
 #[test]
@@ -176,23 +185,22 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
 
     press(&mut ui, Key::Home);
     let project = handle.snapshot();
-    for (index, entry) in project
-        .catalog()
-        .filter(|entry| entry.patch().is_some())
-        .enumerate()
-    {
+    for (index, entry) in project.catalog().enumerate() {
         if index != 0 {
             press(&mut ui, Key::ArrowDown);
-            let pitch = note_name(entry.preview.default_note().unwrap().pitch);
-            ui.get_by_label(&format!("Playing {} at {pitch}.", entry.id.reference()));
+            ui.get_by_label(&audition_message(entry));
         }
+        let kind = match entry.kind() {
+            CatalogKind::Patch => "patch",
+            CatalogKind::Kit => "kit",
+        };
         let current = if entry.id.name == "warm-pad" {
             "* "
         } else {
             ""
         };
         ui.get(row(&format!(
-            "> {current}{} {} patch {}",
+            "> {current}{} {} {kind} {}",
             entry.id.name,
             entry.id.origin.as_str(),
             entry.category.unwrap_or("—")
@@ -401,16 +409,9 @@ fn navigation_clamps_and_repeats_without_wrapping() {
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     let project = handle.snapshot();
-    let last = project
-        .catalog()
-        .filter(|entry| entry.patch().is_some())
-        .last()
-        .unwrap();
-    let last_row = format!(
-        "> {} factory patch {}",
-        last.id.name,
-        last.category.unwrap()
-    );
+    let last = project.catalog().last().unwrap();
+    assert_eq!(last.kind(), CatalogKind::Kit);
+    let last_row = format!("> {} factory kit drum", last.id.name);
     for (key, label, patch) in [
         (Key::ArrowUp, "> * init factory patch basic", None),
         (Key::J, "> warm-pad factory patch pad", Some("warm-pad")),
@@ -423,9 +424,8 @@ fn navigation_clamps_and_repeats_without_wrapping() {
         ui.get(row(label));
         if let Some(patch) = patch {
             let reference = format!("factory:{patch}");
-            let (_, _, preview) = project.resolve_patch(&reference).unwrap();
-            let pitch = note_name(preview.default_note().unwrap().pitch);
-            ui.get_by_label(&format!("Playing {reference} at {pitch}."));
+            let entry = project.resolve_sound(&reference).unwrap();
+            ui.get_by_label(&audition_message(entry));
         }
     }
     for (key, label, patch) in [

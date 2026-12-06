@@ -1,0 +1,17 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "Cross-kind shadows",
+  "tempo": 120,
+  "loop": {"on": false, "start": 0, "end": 16},
+  "master": {"volume_db": 0, "limiter": true},
+  "patches": [{"name": "rack-studio", "blocks": [], "cables": []}],
+  "kits": [{"name": "init", "pads": [
+    {"note": 36, "label": "Local kick", "patch": "factory:init", "pitch": 60}
+  ]}],
+  "tracks": [
+    {"id": "t1", "name": "Sound", "kind": "notes", "patch": "factory:lead", "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [], "clips": []}
+  ],
+  "returns": [],
+  "next_id": {"track": 2, "note": 1, "clip": 1, "return": 1}
+}

@@ -406,12 +406,12 @@ commands! {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
     } => "patch export", Session, "Export one patch to a JSON file", "ff patch export init init.json";
     PatchAudition {
-        patch: String => text("patch", "Patch ID from ff patch list, or a bare name"),
-        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Note name or MIDI pitch; melodic default: C4"),
-        vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "MIDI velocity from 1 to 127; melodic default: 100"),
-        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; melodic default: 1"),
-        track: Option<String> => param("track", Text, false, None, Flag("T"), "Use this track's volume, even if muted"),
-    } => "patch audition", Session, "Play one note on a patch without changing the project", "ff patch audition factory:warm-pad --pitch C3";
+        patch: String => text("patch", "Sound ID from ff patch list, or a bare name"),
+        pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Patch note or kit receive pad; melodic default: C4"),
+        vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "Patch only: MIDI velocity from 1 to 127; default: 100"),
+        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Patch only: length in beats; melodic default: 1"),
+        track: Option<String> => param("track", Text, false, None, Flag("T"), "Patch only: use this track's volume, even if muted"),
+    } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "ff patch audition factory:warm-pad --pitch C3";
     PatchRemove { name: String => PATCH_NAME }
         => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
@@ -464,7 +464,7 @@ commands! {
         kind: Option<CatalogKind> => param("kind", ParamType::OneOf { values: &["patch", "kit"] }, false, None, Flag("KIND"), "Match a sound kind"),
         origin: Option<CatalogOrigin> => param("origin", ParamType::OneOf { values: &["factory", "project"] }, false, None, Flag("ORIGIN"), "Match a sound origin"),
         search: Option<String> => param("search", Text, false, None, Flag("TEXT"), "Match all words across name, category and tags, ignoring case"),
-    } => "patch list", Query, "List and filter patches with their tracks and kit pads", "ff patch list --category pad --search reverb";
+    } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "ff patch list --category pad --search reverb";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
     ClipAdd {

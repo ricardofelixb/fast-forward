@@ -1,12 +1,16 @@
-# Browse a category and return to All. The cursor and current marks differ.
-ff track add Lead --patch factory:warm-pad
-ff patch new glass-pad
-ff patch new low-reed
+# Browse a category, then search All for factory kits and project sounds.
+# The selected kit differs from the kit assigned to the track.
+ff track add Drums --patch factory:rack-studio
+ff kit new rack-room
+ff kit pad set rack-room 36 factory:hit-studio-kick
+ff patch new rack-lead
 ff clip add t1 0 4
-ff note add t1 D3 1 1
+ff note add t1 36 1 1
 key i
 key b
 key Right
 key Left
-key Down
-key Down
+key slash
+type rack
+key Return
+key End

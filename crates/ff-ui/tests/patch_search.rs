@@ -99,6 +99,72 @@ fn paste(ui: &mut Harness<'_>, text: &str) {
 }
 
 #[test]
+fn kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit() {
+    let handle = session();
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ff-core/tests/fixtures/kit-catalog.ffp"
+    );
+    execute(&handle, "open", &[fixture, "--discard"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    for (query, key, id, message, kit_heading) in [
+        (
+            "rack-studio",
+            Key::Home,
+            "factory:rack-studio",
+            "Playing factory:rack-studio.",
+            Some("rack-studio (factory kit)"),
+        ),
+        (
+            "rack-studio",
+            Key::End,
+            "rack-studio",
+            "Playing rack-studio at C4.",
+            None,
+        ),
+        (
+            "init",
+            Key::Home,
+            "factory:init",
+            "Playing factory:init at C4.",
+            None,
+        ),
+        (
+            "init",
+            Key::End,
+            "init",
+            "Playing init.",
+            Some("init (project kit)"),
+        ),
+    ] {
+        let before = handle.status();
+        press(&mut ui, Key::B);
+        focus_search(&mut ui);
+        paste(&mut ui, query);
+        press(&mut ui, Key::Enter);
+        press(&mut ui, key);
+        press(&mut ui, Key::Space);
+        ui.get_by_label(message);
+        assert_eq!(handle.status(), before);
+        press(&mut ui, Key::Enter);
+        assert_eq!(handle.snapshot().tracks()[0].patch(), id);
+        assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+        if let Some(heading) = kit_heading {
+            ui.get_by_label(heading);
+            ui.get_by_label("PADS · RECEIVE");
+            assert!(ui.query_by_label("CABLES").is_none());
+        } else {
+            assert!(ui.query_by_label("PADS · RECEIVE").is_none());
+        }
+        execute(&handle, "undo", &[]);
+        ui.run();
+        assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:lead");
+        assert_eq!(handle.status().undo_depth, before.undo_depth);
+    }
+}
+
+#[test]
 fn search_keeps_text_focus_when_the_window_loses_and_regains_focus() {
     let handle = session();
     let mut ui = frame(&handle);

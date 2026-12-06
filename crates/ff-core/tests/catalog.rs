@@ -10,7 +10,7 @@ use std::{
 
 use ff_core::{
     BlockKind, CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload,
-    Command, Document, Patch, PreviewNote, PreviewPolicy, Project, Ticks, factory_patches,
+    Command, Document, Kit, Patch, PreviewNote, PreviewPolicy, Project, Ticks, factory_patches,
     init_patch,
 };
 
@@ -180,6 +180,47 @@ fn an_extra_factory_voice_does_not_change_the_expected_subset() {
         listed(&view, extra.id).patch().unwrap(),
         ptr::from_ref(&graph)
     ));
+}
+
+#[test]
+fn kit_catalog_uses_the_eight_original_definitions() {
+    let definitions = [
+        include_str!("../../../patches/rack-studio.json"),
+        include_str!("../../../patches/rack-boom.json"),
+        include_str!("../../../patches/rack-chip.json"),
+        include_str!("../../../patches/rack-velvet.json"),
+        include_str!("../../../patches/rack-punch.json"),
+        include_str!("../../../patches/rack-dust.json"),
+        include_str!("../../../patches/rack-metal.json"),
+        include_str!("../../../patches/rack-glass.json"),
+    ];
+    let project = Project::new("factory kits");
+    let entries: Vec<_> = project
+        .filter_catalog(CatalogFilter {
+            kind: Some(CatalogKind::Kit),
+            ..CatalogFilter::default()
+        })
+        .collect();
+    for (definition, entry) in definitions.into_iter().zip(&entries) {
+        let expected: Kit = serde_json::from_str(definition).unwrap();
+        assert_eq!(entry.id, factory_id(expected.name()));
+        assert_eq!(entry.category, Some("drum"));
+        assert_eq!(entry.preview, PreviewPolicy::Kit);
+        let (resolved, id) = project.resolve_kit(&entry.id.reference()).unwrap();
+        assert_eq!(id, entry.id);
+        let CatalogPayload::Kit(kit) = entry.payload else {
+            panic!("kit row has no kit payload");
+        };
+        assert_eq!(kit, &expected);
+        assert!(ptr::eq(kit, resolved));
+        for pad in kit.pads() {
+            assert_eq!(
+                project.resolve_pad(id.origin, pad).unwrap().1.origin,
+                id.origin
+            );
+        }
+    }
+    assert!(entries.len() >= definitions.len());
 }
 
 #[test]

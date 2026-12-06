@@ -50,7 +50,7 @@ impl Category {
     ) -> impl Iterator<Item = CatalogEntry<'project>> + use<'project, 'query> {
         project.filter_catalog(CatalogFilter {
             search: Some(query),
-            kind: Some(CatalogKind::Patch),
+            kind: None,
             category: if let Self::Named(name) = self {
                 Some(name)
             } else {
@@ -282,13 +282,13 @@ impl PatchPicker {
     ) -> Option<Decision> {
         let entry = entries.get(self.row)?;
         let reference = entry.id.reference().into_owned();
+        if entry.kind() == CatalogKind::Kit {
+            return Some(Decision::Audition(Command::KitAudition {
+                kit: reference,
+                pad: None,
+            }));
+        }
         let pitch = match &self.mode {
-            Mode::Kit => {
-                return Some(Decision::Audition(Command::KitAudition {
-                    kit: reference,
-                    pad: None,
-                }));
-            }
             Mode::Pad(slot) => Some(
                 slot.pad(project)
                     .ok()?
@@ -300,7 +300,7 @@ impl PatchPicker {
                 .find_map(|clip| clip.notes().first())
                 .map(Note::pitch),
             // Let the engine use the fixed hit's reference pitch and duration.
-            Mode::Browse => None,
+            Mode::Browse | Mode::Kit => None,
         };
         Some(Decision::Audition(Command::PatchAudition {
             patch: reference,
@@ -554,8 +554,12 @@ fn draw_rows(
                 let label = if simple {
                     format!("{cursor} {current} {short_name} ({origin})")
                 } else {
+                    let kind = match entry.kind() {
+                        CatalogKind::Patch => "patch",
+                        CatalogKind::Kit => "kit",
+                    };
                     format!(
-                        "{cursor} {current} {short_name:name_width$}  {origin}  patch  {category}"
+                        "{cursor} {current} {short_name:name_width$}  {origin}  {kind:5}  {category}"
                     )
                 };
                 let mut response = ui.add(
