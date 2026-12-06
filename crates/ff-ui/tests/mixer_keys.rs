@@ -157,7 +157,7 @@ fn steps_off_grid_values_to_the_nearest_end_stop() {
 }
 
 #[test]
-fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
+fn toggles_mute_solo_and_limiter() {
     let (handle, mut ui) = mixer(330.0);
     let master = ui.get_by_label("master").rect();
     held(&mut ui, Key::M);
@@ -188,11 +188,57 @@ fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
     press(&mut ui, Key::L);
     assert!(handle.snapshot().loop_region().enabled());
     assert!(!handle.snapshot().master().limiter);
+}
+
+#[test]
+fn adds_tracks_with_a_and_returns_with_shift_r() {
+    let (handle, mut ui) = mixer(940.0);
     press(&mut ui, Key::A);
+    assert_eq!(handle.snapshot().tracks().len(), 3);
+    assert_eq!(handle.snapshot().returns().len(), 1);
+
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::R);
+    ui.step();
     let snapshot = handle.snapshot();
-    assert_eq!(snapshot.tracks().len(), 2);
+    assert_eq!(snapshot.tracks().len(), 3);
+    assert_eq!(snapshot.returns().len(), 2);
     assert_eq!(snapshot.returns()[1].id(), "r2");
     assert_eq!(snapshot.returns()[1].effects()[0].kind(), BlockKind::Reverb);
+    assert!(!handle.status().recording);
+
+    press(&mut ui, Key::R);
+    assert!(handle.status().recording);
+    assert_eq!(handle.snapshot().returns().len(), 2);
+
+    press(&mut ui, Key::X);
+    press(&mut ui, Key::A);
+    assert_eq!(handle.snapshot().tracks().len(), 4);
+}
+
+#[test]
+fn delete_and_backspace_remove_the_selected_strip_except_master() {
+    for key in [Key::Delete, Key::Backspace] {
+        let (handle, mut ui) = mixer_with_tracks(940.0, &[&["Lead"], &["Drums", "--audio"]]);
+        for _ in 0..3 {
+            press(&mut ui, Key::ArrowRight);
+        }
+        let revision = handle.status().revision;
+        press(&mut ui, key);
+        assert_eq!(handle.status().revision, revision);
+
+        press(&mut ui, Key::ArrowLeft);
+        assert_eq!(handle.snapshot().returns()[0].id(), "r1");
+        press(&mut ui, key);
+        assert_eq!(handle.snapshot().returns(), []);
+        assert_eq!(handle.snapshot().tracks().len(), 2);
+
+        press(&mut ui, Key::ArrowRight);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        press(&mut ui, key);
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.tracks().len(), 1);
+        assert_eq!(snapshot.tracks()[0].id(), "t1");
+    }
 }
 
 #[test]
@@ -212,6 +258,7 @@ fn mixer_shortcuts_are_covered_by_the_registry_contract() {
         "track solo",
         "master limiter",
         "return add",
+        "return remove",
     ] {
         assert!(commands.contains(&name), "{name}");
     }

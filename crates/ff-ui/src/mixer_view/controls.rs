@@ -32,6 +32,15 @@ impl Mixer {
                 name: None,
                 effect: Some("reverb".into()),
             }),
+            MixerKey::RemoveStrip => match strip {
+                Strip::Track(track) => Some(Command::TrackRemove {
+                    track: track.id().to_owned(),
+                }),
+                Strip::Return(ret) => Some(Command::ReturnRemove {
+                    ret: ret.id().to_owned(),
+                }),
+                Strip::Master(_) => None,
+            },
             key => strip.toggle(key),
         }
     }
