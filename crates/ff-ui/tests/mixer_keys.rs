@@ -187,6 +187,32 @@ fn adds_tracks_with_a_and_returns_with_shift_r() {
 }
 
 #[test]
+fn delete_and_backspace_remove_the_selected_strip_except_master() {
+    for key in [Key::Delete, Key::Backspace] {
+        let (handle, mut ui) = mixer_with_tracks(940.0, &[&["Lead"], &["Drums", "--audio"]]);
+        for _ in 0..3 {
+            press(&mut ui, Key::ArrowRight);
+        }
+        let revision = handle.status().revision;
+        press(&mut ui, key);
+        assert_eq!(handle.status().revision, revision);
+
+        press(&mut ui, Key::ArrowLeft);
+        assert_eq!(handle.snapshot().returns()[0].id(), "r1");
+        press(&mut ui, key);
+        assert!(handle.snapshot().returns().is_empty());
+        assert_eq!(handle.snapshot().tracks().len(), 2);
+
+        press(&mut ui, Key::ArrowRight);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+        press(&mut ui, key);
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.tracks().len(), 1);
+        assert_eq!(snapshot.tracks()[0].id(), "t1");
+    }
+}
+
+#[test]
 fn mixer_shortcuts_are_covered_by_the_registry_contract() {
     let commands: Vec<_> = shortcut_commands().collect();
     for name in [
