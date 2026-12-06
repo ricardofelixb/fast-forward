@@ -4,6 +4,7 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
+use egui::StrokeKind;
 use egui::{
     Color32, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Shape, TextStyle, TouchPhase, vec2,
 };
@@ -82,6 +83,51 @@ fn keys_and_octave_labels_follow_the_grid_after_scrolling() {
     }
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(notes_painted(&ui).collect::<Vec<_>>(), [c, sharp]);
+}
+
+#[test]
+fn hover_outlines_the_key_from_the_strip_or_grid_and_clears_on_leave() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(
+        &handle,
+        "note add",
+        &["t1", "D#4", "1", "1", "--vel", "127"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let note = notes_painted(&ui).next().unwrap();
+    let key = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Rect(key)
+                if key.fill == Color32::from_gray(0x0b)
+                    && (key.rect.top() - note.top()).abs() < 0.01
+                    && key.rect.right() < note.left() =>
+            {
+                Some(key.rect)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let accented = |ui: &egui_kittest::Harness<'_, _>| {
+        ui.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Rect(rect) if rect.rect == key
+                && rect.stroke_kind == StrokeKind::Inside
+                && rect.stroke.color == Palette::default().accent()
+                && rect.stroke.width > 0.0)
+        })
+    };
+    for point in [key.center(), note.center()] {
+        ui.hover_at(point);
+        ui.step();
+        assert!(accented(&ui));
+    }
+    ui.event(Event::PointerGone);
+    ui.step();
+    assert!(!accented(&ui));
 }
 
 #[test]
