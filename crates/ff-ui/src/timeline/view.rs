@@ -48,6 +48,10 @@ impl Rows {
         Self { ruler, track }
     }
 
+    pub(crate) fn unscaled(self) -> Self {
+        Self::new(self.ruler, self.ruler)
+    }
+
     pub(crate) fn ruler(self, pane: Rect) -> Rect {
         pane.with_max_y(pane.top() + self.ruler)
     }

@@ -563,8 +563,19 @@ impl App {
 
                 let tracks = project.tracks();
                 let selected_id = selected.map(|index| tracks[index].id());
-                let size = (ui.ctx().content_rect().size(), rows.count(height));
-                let visible = self.track_window(size, selected_id, selected, tracks.len(), scroll);
+                // Row zoom changes capacity, but doesn't resize the arrangement.
+                let size = (
+                    ui.ctx().content_rect().size(),
+                    rows.unscaled().count(height),
+                );
+                let visible = self.track_window(
+                    size,
+                    rows.count(height),
+                    selected_id,
+                    selected,
+                    tracks.len(),
+                    scroll,
+                );
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
                 let selection = selected
                     .filter(|index| visible.contains(index))
@@ -644,12 +655,12 @@ impl App {
     fn track_window(
         &mut self,
         size: (Vec2, usize),
+        lane_count: usize,
         selected_id: Option<&str>,
         selected: Option<usize>,
         track_count: usize,
         scroll: f64,
     ) -> Range<usize> {
-        let (_, lane_count) = size;
         let selection_changed = self.last_selected.as_deref() != selected_id;
         if selection_changed {
             self.last_selected = selected_id.map(str::to_owned);
