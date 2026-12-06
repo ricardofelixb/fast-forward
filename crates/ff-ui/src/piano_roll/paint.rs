@@ -1,9 +1,9 @@
-use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, Ui, pos2};
+use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
 use ff_core::Clip;
 use ff_engine::Status;
 
 use super::{
-    Editor,
+    Editor, Layout,
     input::Preview,
     view::{self, View},
 };
@@ -16,7 +16,7 @@ pub(crate) fn outline(ui: &Ui, rect: Rect, palette: &Palette) {
 
 pub(super) fn draw(
     ui: &Ui,
-    (outer, grid): (Rect, Rect),
+    Layout { outer, grid, lane }: Layout,
     editor: &Editor,
     clip: Option<&Clip>,
     status: &Status,
@@ -38,19 +38,7 @@ pub(super) fn draw(
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
     let x = |beat| grid.left() + view.x_of(beat);
-    if let Some(clip) = clip {
-        let window = view::window(clip);
-        let dim = palette.darker_background.gamma_multiply(0.65);
-        for rect in [
-            grid.with_max_x(x(window.start)),
-            grid.with_min_x(x(window.end)),
-        ] {
-            let rect = rect.intersect(grid);
-            if rect.is_positive() {
-                painter.rect_filled(rect, 0, dim);
-            }
-        }
-    }
+    dim_outside_clip(&painter, grid, clip, x, palette);
     let notes = clip.map_or_default(Clip::notes);
     let preview = editor.preview(notes);
     let region = status.transport.loop_region;
@@ -72,6 +60,7 @@ pub(super) fn draw(
         && clip.is_some_and(|clip| (clip.start().beats()..clip.end().beats()).contains(&position)))
     .then_some(first_pass);
     let mut sounding = 0_u128;
+    let mut velocity = lane.map(|lane| VelocityLane::new(ui, lane, grid, palette));
     let shift = grid.min.to_vec2();
     for note in notes {
         // A drag previews an edit, but doesn't change what the transport plays.
@@ -81,19 +70,30 @@ pub(super) fn draw(
             sounding |= 1_u128 << note.pitch().midi();
         }
         let selected = editor.selected.contains(note.id());
+        let original = view.note_rect(note);
         let local = match preview {
             Some(Preview::Notes(change)) if selected => change
                 .rect(view, note, editor.range.start)
-                .unwrap_or_else(|| view.note_rect(note)),
-            _ => view.note_rect(note),
+                .unwrap_or(original),
+            _ => original,
         };
         let rect = local.translate(shift);
-        if rect.intersects(grid) {
-            let share = 0.40 + 0.60 * f32::from(note.vel() - 1) / 126.0;
+        let start = original.left() + shift.x;
+        let stem = velocity.as_mut().filter(|_| grid.x_range().contains(start));
+        let in_grid = rect.intersects(grid);
+        if !in_grid && stem.is_none() {
+            continue;
+        }
+        let share = 0.40 + 0.60 * f32::from(note.vel() - 1) / 126.0;
+        let fill = palette.mix(track_colour, share);
+        if let Some(lane) = stem {
+            lane.stem(start, note.vel(), fill, selected);
+        }
+        if in_grid {
             painter.rect(
                 rect,
                 0,
-                palette.mix(track_colour, share),
+                fill,
                 (
                     1.0,
                     if selected {
@@ -105,6 +105,9 @@ pub(super) fn draw(
                 StrokeKind::Inside,
             );
         }
+    }
+    if let Some(lane) = velocity {
+        lane.finish(ui, font, palette);
     }
     draw_edit_outlines(&painter, grid, editor, preview, palette.accent);
     draw_keys(
@@ -120,6 +123,117 @@ pub(super) fn draw(
     if grid.x_range().contains(head) {
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
+    }
+}
+
+fn dim_outside_clip(
+    painter: &Painter,
+    grid: Rect,
+    clip: Option<&Clip>,
+    x: impl Fn(f64) -> f32,
+    palette: &Palette,
+) {
+    let Some(clip) = clip else { return };
+    let window = view::window(clip);
+    let dim = palette.darker_background.gamma_multiply(0.65);
+    for rect in [
+        grid.with_max_x(x(window.start)),
+        grid.with_min_x(x(window.end)),
+    ] {
+        let rect = rect.intersect(grid);
+        if rect.is_positive() {
+            painter.rect_filled(rect, 0, dim);
+        }
+    }
+}
+
+struct VelocityLane {
+    painter: Painter,
+    rect: Rect,
+    gutter: Rect,
+    hover_x: Option<f32>,
+    hovered: Option<(f32, bool, Rect, u8)>,
+    stems: Vec<Shape>,
+    selected: Vec<(Rect, Color32)>,
+}
+
+impl VelocityLane {
+    fn new(ui: &Ui, lane: Rect, grid: Rect, palette: &Palette) -> Self {
+        let rect = lane.with_min_x(grid.left());
+        let gutter = lane.with_max_x(grid.left());
+        ui.painter().rect_filled(
+            lane.with_min_y(grid.bottom()).with_max_y(lane.top()),
+            0,
+            palette.dark_background,
+        );
+        ui.painter().rect_filled(rect, 0, palette.background);
+        ui.painter()
+            .rect_filled(gutter, 0, palette.lighter_background);
+        let hover_x = ui
+            .rect_contains_pointer(rect)
+            .then(|| ui.input(|input| input.pointer.hover_pos()))
+            .flatten()
+            .map(|pos| pos.x);
+        Self {
+            painter: ui.painter().with_clip_rect(rect),
+            rect,
+            gutter,
+            hover_x,
+            hovered: None,
+            stems: Vec::new(),
+            selected: Vec::new(),
+        }
+    }
+
+    fn stem(&mut self, x: f32, velocity: u8, fill: Color32, selected: bool) {
+        let height = (self.rect.height() * f32::from(velocity) / 127.0).max(2.0);
+        let rect = Rect::from_min_max(
+            pos2(x, self.rect.bottom() - height),
+            pos2(x + 3.0, self.rect.bottom()),
+        );
+        if selected {
+            self.selected.push((rect, fill));
+        } else {
+            self.stems.push(Shape::rect_filled(rect, 0, fill));
+        }
+        if let Some(x_pointer) = self.hover_x {
+            let distance = (x_pointer - x).abs();
+            if distance <= 4.0
+                && self.hovered.is_none_or(|(best, was_selected, ..)| {
+                    distance
+                        .total_cmp(&best)
+                        .then(was_selected.cmp(&selected))
+                        .is_le()
+                })
+            {
+                self.hovered = Some((distance, selected, rect, velocity));
+            }
+        }
+    }
+
+    fn finish(self, ui: &Ui, mut font: FontId, palette: &Palette) {
+        // Keep the lane's shapes together so tessellation can batch them under one clip.
+        self.painter.extend(self.stems);
+        for (rect, fill) in self.selected {
+            self.painter
+                .rect(rect, 0, fill, (1.0, palette.foreground), StrokeKind::Inside);
+        }
+        let label = if let Some((_, _, rect, velocity)) = self.hovered {
+            self.painter
+                .rect_stroke(rect, 0, (1.0, palette.accent), StrokeKind::Inside);
+            let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
+            font.size *= (self.gutter.width() - 8.0) / (7.0 * cell);
+            format!("vel {velocity}")
+        } else {
+            "vel".into()
+        };
+        ui.painter().with_clip_rect(self.gutter).text(
+            pos2(self.gutter.left() + 4.0, self.gutter.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            font,
+            palette.foreground,
+        );
     }
 }
 

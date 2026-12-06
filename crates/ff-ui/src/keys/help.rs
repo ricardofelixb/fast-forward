@@ -24,6 +24,7 @@ const ROLL_KEYS: &[HelpRow] = &[
     ("Shift+Arrows", "Move selected notes"),
     ("Alt+Left/Right", "Shorten / lengthen notes"),
     (", / .", "Lower / raise velocity by 10"),
+    ("V", "Show / hide velocity lane"),
     ("Delete / Backspace", "Remove selected notes"),
     ("Ctrl+A", "Select all notes in clip"),
     ("Ctrl+C", "Copy selected notes"),

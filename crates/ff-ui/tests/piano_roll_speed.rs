@@ -6,8 +6,10 @@ mod roll;
 
 use std::time::{Duration, Instant};
 
+use egui::Shape;
 use ff_core::Command;
 use ff_engine::Request;
+use ff_ui::Palette;
 use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
@@ -33,6 +35,14 @@ fn dense_clip_frame_takes_under_four_milliseconds() {
     assert_eq!(clips.len(), 1);
     assert_eq!(clips[0].notes().len(), 5000);
     assert!((1..5000).contains(&notes_painted(&harness).count()));
+    let colour = Palette::default().track_colour("t1");
+    assert!(
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Rect(stem) if stem.fill == colour
+            && (stem.rect.width() - 3.0).abs() < 0.01 && stem.stroke.is_empty())
+        }),
+        "the velocity lane is drawn during the benchmark"
+    );
     // The median excludes context switches on a shared machine.
     let mut frames = [(); 9].map(|()| {
         let start = Instant::now();
