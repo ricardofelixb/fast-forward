@@ -8,11 +8,15 @@
 )]
 mod roll;
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use egui::{
-    DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Rect, Role, Shape, pos2,
-    vec2,
+    DroppedFile, DroppedFileHandle, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit,
+    PointerButton, Rect, Role, Shape, pos2, vec2,
 };
 use egui_kittest::{
     Harness,
@@ -25,6 +29,19 @@ use roll::{execute, frame, session};
 use tempfile::TempDir;
 
 type Window = Harness<'static, Option<App>>;
+
+#[derive(Debug)]
+struct FileDrop(PathBuf);
+
+impl DroppedFile for FileDrop {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-stereo.flac")
@@ -207,10 +224,7 @@ fn files_drop_end_to_end_on_an_audio_lane_or_on_new_tracks() {
         )));
         ui.input_mut()
             .dropped_files
-            .extend([first, second].map(|path| DroppedFile {
-                path: Some(path),
-                ..Default::default()
-            }));
+            .extend([first, second].map(|path| -> DroppedFileHandle { Arc::new(FileDrop(path)) }));
         ui.step();
 
         let project = handle.snapshot();
@@ -267,6 +281,7 @@ fn left_edge_drags_preview_then_trim_and_wheel_changes_gain_per_notch() {
         unit: MouseWheelUnit::Line,
         delta: vec2(0.0, 1.0),
         modifiers: Modifiers::CTRL,
+        source: MouseWheelSource::Unknown,
         phase: egui::TouchPhase::Move,
     };
     ui.input_mut().events.extend([wheel.clone(), wheel]);
