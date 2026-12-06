@@ -147,9 +147,9 @@ exit_code: 0
         },
         {
           "default": "256",
-          "help": "Requested audio buffer in frames",
+          "help": "Requested audio buffer in frames (32 to 2048)",
           "max": 2048,
-          "min": 64,
+          "min": 32,
           "name": "buffer",
           "required": false,
           "type": "integer",
@@ -295,9 +295,9 @@ exit_code: 0
         },
         {
           "default": "256",
-          "help": "Requested audio buffer in frames",
+          "help": "Requested audio buffer in frames (32 to 2048)",
           "max": 2048,
-          "min": 64,
+          "min": 32,
           "name": "buffer",
           "required": false,
           "type": "integer",

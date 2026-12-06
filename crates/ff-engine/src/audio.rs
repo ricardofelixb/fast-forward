@@ -13,7 +13,7 @@ use std::{
 
 use anyhow::{Result, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use ff_core::Project;
+use ff_core::{OUTPUT_BUFFER_FRAMES, Project};
 use ff_dsp::MeterBank;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ use crate::live::{EngineInput, LiveEngine};
 pub struct AudioOptions {
     /// Skip all device discovery and use the silent clock.
     pub no_audio: bool,
-    /// Preferred callback size in frames (64 to 2048).
+    /// Preferred callback size in frames (32 to 2048).
     pub buffer: u32,
 }
 
@@ -92,8 +92,8 @@ impl AudioOutput {
         path: Option<&Path>,
     ) -> Result<(Self, EngineInput)> {
         ensure!(
-            (64..=2048).contains(&options.buffer),
-            "buffer size must be between 64 and 2048 frames"
+            OUTPUT_BUFFER_FRAMES.contains(&options.buffer),
+            "buffer size must be between 32 and 2048 frames"
         );
         let reason = if options.no_audio {
             "disabled by --no-audio"

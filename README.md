@@ -336,7 +336,7 @@ stop again to return to the loop start or beat zero. `ff seek 8` moves the playh
 Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
 
 `ff open` and `ff serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
-requests 256 frames. Use `--buffer N` to request 64–2048 frames; if the request is refused, the host's
+requests 256 frames. Use `--buffer N` to request 32–2048 frames; if the request is refused, the host's
 default is used. Run `ff status` to see the host and buffer. If no device opens, or if you pass
 `ff serve --no-audio`, a silent clock keeps the transport and commands working.
 

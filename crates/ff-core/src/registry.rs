@@ -251,13 +251,19 @@ const CLIP_TRACK: ParamSpec = param(
     Flag("T"),
     "Destination track ID; defaults to the source track",
 );
+/// Accepted output buffer sizes in frames.
+pub const OUTPUT_BUFFER_FRAMES: std::ops::RangeInclusive<u32> = 32..=2048;
+const BUFFER_TYPE: ParamType = Integer {
+    min: *OUTPUT_BUFFER_FRAMES.start() as i64,
+    max: *OUTPUT_BUFFER_FRAMES.end() as i64,
+};
 const BUFFER: ParamSpec = param(
     "buffer",
-    Integer { min: 64, max: 2048 },
+    BUFFER_TYPE,
     false,
     Some("256"),
     Flag("FRAMES"),
-    "Requested audio buffer in frames",
+    "Requested audio buffer in frames (32 to 2048)",
 );
 const NO_AUDIO: ParamSpec = param(
     "no-audio",
