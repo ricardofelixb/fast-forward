@@ -38,6 +38,7 @@ automation clear <track> <target> [--from B] [--to B]   Clear a lane or a range 
 automation move <track> <target> <beat> [--to B] [--value V]   Change a breakpoint's beat, value or both
 automation enable <track> <target> [on|off]   Set or toggle a lane without losing its breakpoints
 automation list [track] [--at B]   List track automation lanes
+automation targets <track>   List the controls a track can automate
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables
 block set <patch> <parameter> <value>   Set a block parameter

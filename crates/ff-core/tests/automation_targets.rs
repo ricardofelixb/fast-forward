@@ -19,6 +19,38 @@ fn song(patch: &str) -> Document {
 }
 
 #[test]
+fn discovery_follows_the_tracks_patch_and_block_order() {
+    let mut doc = song("warm-pad");
+    edit(&mut doc, "track add drums --audio");
+    let targets = |doc: &Document, track| {
+        let project = doc.project();
+        project
+            .automation_targets(project.track(track).unwrap())
+            .map(|(target, control)| (target, control.base))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        targets(&doc, "t1"),
+        [
+            ("volume".to_owned(), 0.0),
+            ("filter1.cutoff".to_owned(), 1100.0)
+        ]
+    );
+    assert_eq!(targets(&doc, "t2"), [("volume".to_owned(), 0.0)]);
+    edit(&mut doc, "patch new pad --from warm-pad");
+    edit(&mut doc, "block add pad filter --id earlier");
+    edit(&mut doc, "track patch t1 pad");
+    assert_eq!(
+        targets(&doc, "t1"),
+        [
+            ("volume".to_owned(), 0.0),
+            ("filter1.cutoff".to_owned(), 1100.0),
+            ("earlier.cutoff".to_owned(), 2000.0)
+        ]
+    );
+}
+
+#[test]
 fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
     let mut doc = song("warm-pad");
     let before = doc.project().clone();
@@ -65,6 +97,10 @@ fn cutoff_edits_check_the_current_target_and_its_range() {
         ),
         (
             "automation move t1 filter1.cutoff 2 --value 20001",
+            "invalid_value",
+        ),
+        (
+            "automation move t1 filter1.cutoff 12 --value 19",
             "invalid_value",
         ),
         ("automation set t1 osc1.level 0 200", "unknown_target"),
@@ -117,7 +153,7 @@ fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
     edit(&mut doc, "automation remove t1 filter1.cutoff 0");
     assert_eq!(doc.project().tracks()[0].automation()[0].points().len(), 1);
     edit(&mut doc, "automation clear t1 filter1.cutoff");
-    assert!(doc.project().tracks()[0].automation().is_empty());
+    assert_eq!(doc.project().tracks()[0].automation(), []);
 }
 
 #[test]

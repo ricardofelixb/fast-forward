@@ -660,7 +660,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (volume)",
+          "help": "Control to automate; see ff automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -682,13 +682,13 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Volume value in dB",
-          "max": 6.0,
-          "min": -60.0,
+          "help": "Value in the target's unit",
+          "max": null,
+          "min": null,
           "name": "value",
           "required": true,
-          "type": "float",
-          "unit": "dB",
+          "type": "automation_value",
+          "unit": null,
           "values": null
         }
       ],
@@ -715,7 +715,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (volume)",
+          "help": "Control to automate; see ff automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -759,7 +759,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (volume)",
+          "help": "Control to automate; see ff automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -814,7 +814,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (volume)",
+          "help": "Control to automate; see ff automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -847,13 +847,13 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "New volume value in dB",
-          "max": 6.0,
-          "min": -60.0,
+          "help": "New value in the target's unit",
+          "max": null,
+          "min": null,
           "name": "value",
           "required": false,
-          "type": "float",
-          "unit": "dB",
+          "type": "automation_value",
+          "unit": null,
           "values": null
         }
       ],
@@ -880,7 +880,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (volume)",
+          "help": "Control to automate; see ff automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -938,6 +938,28 @@ exit_code: 0
         }
       ],
       "summary": "List track automation lanes",
+      "undoable": false
+    },
+    {
+      "example": "ff automation targets t1",
+      "group": "automation",
+      "kind": "query",
+      "name": "automation targets",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List the controls a track can automate",
       "undoable": false
     },
     {

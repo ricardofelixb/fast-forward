@@ -14,4 +14,4 @@ tasks:
     description: Add the automation targets query and the unresolved status in automation list, with JSON and text output, accepted help snapshots and the AGENTS.md lines.
     verify: cargo test -p ff-cli --locked --test automation_targets --test commands --test cli
     risk: P2
-    status: failing
+    status: passing

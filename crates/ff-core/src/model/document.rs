@@ -703,6 +703,7 @@ impl Project {
             | Command::State
             | Command::Mixer
             | Command::AutomationList { .. }
+            | Command::AutomationTargets { .. }
             | Command::Meters
             | Command::Commands
             | Command::ProjectNew { .. }

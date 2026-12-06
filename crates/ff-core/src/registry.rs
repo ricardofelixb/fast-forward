@@ -703,6 +703,9 @@ commands! {
         track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
         at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
     } => "automation list", Query, "List track automation lanes", "ff automation list t1 --at 16";
+    AutomationTargets {
+        track: String => TRACK,
+    } => "automation targets", Query, "List the controls a track can automate", "ff automation targets t1";
 }
 
 /// Lists all commands and their documentation.
@@ -937,6 +940,7 @@ impl Command {
             }
             Self::AutomationList { at, .. } => check_song_beats(*at),
             Self::AutomationEnable { .. }
+            | Self::AutomationTargets { .. }
             | Self::TrackPatch { .. }
             | Self::PatchNew { .. }
             | Self::PatchImport { .. }
@@ -1288,17 +1292,7 @@ impl ParamSpec {
                 .and_then(serde_json::Number::from_f64)
                 .map(Value::Number)
                 .ok_or_else(|| self.invalid("expected a finite decimal")),
-            Float { min, max, unit } => text
-                .parse::<f64>()
-                .ok()
-                .filter(|n| n.is_finite() && *n >= min && max.is_none_or(|limit| *n <= limit))
-                .map(Value::from)
-                .ok_or_else(|| {
-                    self.invalid(&max.map_or_else(
-                        || format!("expected at least {min} {unit}"),
-                        |max| format!("must be between {min} and {max} {unit}"),
-                    ))
-                }),
+            Float { min, max, unit } => self.float(text, min, max, unit),
             Integer { min, max } => text
                 .parse::<i64>()
                 .ok()
@@ -1329,6 +1323,25 @@ impl ParamSpec {
                 Ok(input)
             }
         }
+    }
+
+    fn float(
+        &self,
+        text: &str,
+        min: f64,
+        max: Option<f64>,
+        unit: &str,
+    ) -> Result<Value, CommandError> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite() && *n >= min && max.is_none_or(|limit| *n <= limit))
+            .map(Value::from)
+            .ok_or_else(|| {
+                self.invalid(&max.map_or_else(
+                    || format!("expected at least {min} {unit}"),
+                    |max| format!("must be between {min} and {max} {unit}"),
+                ))
+            })
     }
 
     fn id(&self, input: Value, prefix: char) -> Result<Value, CommandError> {

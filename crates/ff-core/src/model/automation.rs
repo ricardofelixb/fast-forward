@@ -95,6 +95,26 @@ impl Project {
         })
     }
 
+    /// Lists the track's available automation controls, in mixer then patch block order.
+    pub fn automation_targets<'a>(
+        &'a self,
+        track: &'a Track,
+    ) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
+        let cutoffs = self.automation_patch(track).into_iter().flat_map(|patch| {
+            patch
+                .blocks()
+                .iter()
+                .filter(|block| block.kind() == BlockKind::Filter)
+                .map(|block| format!("{}.cutoff", block.id()))
+        });
+        std::iter::once(String::from("volume"))
+            .chain(cutoffs)
+            .filter_map(|target| {
+                self.resolve_automation_target(track, &target)
+                    .map(|control| (target, control))
+            })
+    }
+
     fn automation_patch(&self, track: &Track) -> Option<&Patch> {
         if track.kind() != TrackKind::Notes {
             return None;
@@ -280,6 +300,9 @@ impl Track {
         value: Option<f64>,
         resolved: AutomationTarget,
     ) -> Result<&Lane, CommandError> {
+        if let Some(value) = value {
+            resolved.check_value(target, value)?;
+        }
         let index = self
             .find_lane(target)
             .ok_or_else(|| no_point_at(&self.id, target, beat))?;
@@ -288,8 +311,13 @@ impl Track {
         let source = points
             .binary_search_by_key(&beat, Point::beat)
             .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
-        let value = value.unwrap_or(points[source].value);
-        resolved.check_value(target, value)?;
+        let value = if let Some(value) = value {
+            value
+        } else {
+            let value = points[source].value;
+            resolved.check_value(target, value)?;
+            value
+        };
         if let Some(to) = to.filter(|&to| to != beat) {
             let Err(destination) = points.binary_search_by_key(&to, Point::beat) else {
                 return Err(CommandError::new(
