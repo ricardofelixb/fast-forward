@@ -80,6 +80,7 @@ const PATCH_KEYS: &[PatchBinding] = &[
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum PickerAction {
+    Category(i8),
     Move(i8),
     First,
     Last,
@@ -91,6 +92,16 @@ pub(crate) enum PickerAction {
 struct PickerBinding(&'static [Key], PickerAction, HelpRow);
 
 const PICKER_KEYS: &[PickerBinding] = &[
+    PickerBinding(
+        &[Key::ArrowLeft],
+        PickerAction::Category(-1),
+        ("Left", "Previous category"),
+    ),
+    PickerBinding(
+        &[Key::ArrowRight],
+        PickerAction::Category(1),
+        ("Right", "Next category"),
+    ),
     PickerBinding(
         &[Key::ArrowUp, Key::K],
         PickerAction::Move(-1),
@@ -637,7 +648,10 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
         PICKER_KEYS.iter().find_map(|binding| {
             let navigation = matches!(
                 binding.1,
-                PickerAction::Move(_) | PickerAction::First | PickerAction::Last
+                PickerAction::Category(_)
+                    | PickerAction::Move(_)
+                    | PickerAction::First
+                    | PickerAction::Last
             );
             (binding.0.contains(key) && (!repeat || navigation)).then_some(binding.1)
         })
