@@ -121,6 +121,48 @@ fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_with_return_edits() {
+    let mut document = Document::new(Project::new("realtime returns"));
+    edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "note add", &["t1", "C4", "0", "8"]);
+    let (mut engine, mut input) = LiveEngine::new(document.project(), 48_000);
+    let (mut dry, mut dry_input) = LiveEngine::new(document.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    dry_input.transport(TransportCommand::Play);
+    let mut out = [0.0; 128];
+    let mut reference = [0.0; 128];
+    let edits = [
+        ("return add", &["room", "--effect", "reverb"][..]),
+        ("send set", &["t1", "r1", "-12"]),
+        ("send set", &["t1", "r1", "0"]),
+        ("return effect set", &["r1", "reverb1.size", "0.9"]),
+        ("return volume", &["r1", "-3"]),
+        ("return mute", &["r1", "on"]),
+        ("return mute", &["r1", "off"]),
+        ("return effect add", &["r1", "drive"]),
+        ("send remove", &["t1", "r1"]),
+        ("send set", &["t1", "r1", "0"]),
+        ("return remove", &["r1"]),
+    ];
+    for (index, (command, args)) in edits.into_iter().enumerate() {
+        edit(&mut document, command, args);
+        input.update(document.project());
+        for _ in 0..if index == 1 { 4 } else { 64 } {
+            process(&mut engine, &mut out);
+            dry.process(&mut reference);
+            input.reclaim();
+        }
+        if index == 2 {
+            assert_ne!(
+                out, reference,
+                "the counted callbacks must process a wet signal"
+            );
+        }
+    }
+    assert_eq!(out, reference, "removal must leave only the dry signal");
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     let mut document = Document::new(Project::new("realtime auditions"));
     edit(&mut document, "track add", &["one"]);
