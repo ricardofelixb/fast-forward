@@ -351,18 +351,7 @@ impl App {
         if self.info_panel == Some(InfoPanel::Help) {
             keys::show_help(&ctx, char_width, self.palette.accent());
         } else if self.info_panel == Some(InfoPanel::Settings) {
-            // Keep the panes blocked for the whole frame that handles Escape.
-            if self.settings.show(
-                &ctx,
-                &self.handle,
-                &status,
-                generation,
-                &self.palette,
-                char_width,
-            ) {
-                self.info_panel = None;
-                ctx.request_repaint();
-            }
+            self.show_settings(&ctx, &status, generation, char_width);
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -376,6 +365,29 @@ impl App {
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn show_settings(&mut self, ctx: &Context, status: &Status, generation: u64, char_width: f32) {
+        // Keep the panes blocked for the whole frame that handles Escape.
+        if self.settings.show(
+            ctx,
+            status,
+            generation,
+            &self.palette,
+            char_width,
+            |command| {
+                match command {
+                    Command::TrackInput { .. } | Command::HumEnable => self
+                        .handle
+                        .execute_in_generation(command.into(), generation),
+                    _ => self.handle.execute(command.into()),
+                }
+                .result
+            },
+        ) {
+            self.info_panel = None;
+            ctx.request_repaint();
         }
     }
 
