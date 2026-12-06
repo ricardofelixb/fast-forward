@@ -167,3 +167,68 @@ fn hum_pitch_matrix() {
     }
     assert!(yin_passes, "YIN must pass every cell:\n{report}");
 }
+
+#[test]
+fn hum_pitch_limits_rate_and_window() {
+    for rate in [0, 31_999, 96_001, u32::MAX] {
+        assert!(PitchDetector::new(rate).is_none(), "accepted {rate} Hz");
+    }
+    for (rate, window, hop) in [
+        (32_000, 2_048, 320),
+        (32_050, 2_051, 321),
+        (44_100, 2_822, 441),
+        (48_000, 3_072, 480),
+        (96_000, 6_144, 960),
+    ] {
+        let detector = PitchDetector::new(rate).unwrap();
+        assert_eq!(detector.window_frames(), window);
+        assert_eq!(detector.hop_frames(), hop);
+        let pcm = tone(rate, window + 1, 125.0, "sine");
+        assert!(detector.estimate(&[]).is_none());
+        assert!(detector.estimate(&pcm[..window - 1]).is_none());
+        assert!(detector.estimate(&pcm).is_none());
+        assert!(detector.estimate(&pcm[..window]).is_some());
+    }
+}
+
+#[test]
+fn hum_pitch_limits_nonfinite_and_rms() {
+    let detector = PitchDetector::new(32_000).unwrap();
+    let pcm = tone(32_000, detector.window_frames(), 125.0, "sine");
+    let pitch = detector.estimate(&pcm).unwrap();
+    assert!((pitch.rms_dbfs - 20.0 * (0.5 / 2.0_f64.sqrt()).log10()).abs() < 1e-6);
+    assert!((pitch.hz - 125.0).abs() < 0.1);
+    assert!((0.99..=1.0).contains(&pitch.clarity));
+
+    for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut invalid_pcm = pcm.clone();
+        *invalid_pcm.last_mut().unwrap() = invalid;
+        assert!(detector.estimate(&invalid_pcm).is_none());
+    }
+    for gain in [0.0, 0.005] {
+        let quiet: Vec<_> = pcm.iter().map(|sample| sample * gain).collect();
+        assert!(detector.estimate(&quiet).is_none());
+    }
+    let loud: Vec<_> = pcm.iter().map(|sample| sample * f32::MAX).collect();
+    let pitch = detector.estimate(&loud).unwrap();
+    assert!(pitch.rms_dbfs.is_finite());
+    assert!((pitch.hz - 125.0).abs() < 0.1);
+}
+
+#[test]
+fn hum_pitch_limits_midi_endpoints() {
+    let range = hz(36.0)..=hz(84.0);
+    for rate in [32_000, 33_601, 96_000] {
+        let detector = PitchDetector::new(rate).unwrap();
+        for expected in [*range.start(), *range.end()] {
+            let pcm = tone(rate, detector.window_frames(), expected, "sine");
+            let pitch = detector.estimate(&pcm).unwrap();
+            assert!(
+                range.contains(&pitch.hz),
+                "at {rate} Hz: {pitch:?} outside {range:?}"
+            );
+            let cents = (1200.0 * (pitch.hz / expected).log2()).abs();
+            assert!(cents <= 35.0, "at {rate} Hz: {cents} cents off {expected}");
+        }
+    }
+}
