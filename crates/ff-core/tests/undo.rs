@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ff_core::{Command, Document, Kind, Project, registry};
+use ff_core::{Command, Document, Kind, Project, Ticks, registry};
 
 fn edit(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("fixture command parses")
@@ -69,16 +69,28 @@ fn every_edit_round_trips_through_history() {
             _ => {}
         }
         let before = doc.project().clone();
-        let example = spec.example.strip_prefix("ff ").unwrap();
-        let mut words: Vec<_> = example
-            .strip_prefix(spec.name)
-            .unwrap()
-            .split_whitespace()
-            .collect();
-        if spec.name == "patch import" {
-            words[0] = patch_file.to_str().unwrap();
-        }
-        doc.execute(edit(spec.name, &words)).unwrap();
+        let command = if spec.name == "audio import" {
+            // The engine prepares imports before they reach the document.
+            Command::AudioImport {
+                file: "audio/loop.wav".into(),
+                track: None,
+                start: None,
+                length: Some(Ticks::BAR),
+                seconds: Some(2.0),
+            }
+        } else {
+            let example = spec.example.strip_prefix("ff ").unwrap();
+            let mut words: Vec<_> = example
+                .strip_prefix(spec.name)
+                .unwrap()
+                .split_whitespace()
+                .collect();
+            if spec.name == "patch import" {
+                words[0] = patch_file.to_str().unwrap();
+            }
+            edit(spec.name, &words)
+        };
+        doc.execute(command).unwrap();
         let after = doc.project().clone();
         assert_ne!(
             before, after,
