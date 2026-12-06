@@ -95,6 +95,29 @@ fn makes_sixteenths_shuffle_without_stacking_the_delay() {
 }
 
 #[test]
+fn two_tick_steps_stay_straight_and_keep_the_later_line_tie() {
+    let mut doc = fixture();
+    edit(&mut doc, "note add", &["t1", "C4", "0.002", "0.1"]);
+    edit(&mut doc, "note add", &["t1", "D4", "0.003", "0.1"]);
+    for _ in 0..2 {
+        swing(&mut doc, &["n1", "n2"], "0.002", "100");
+        assert_eq!(starts(&doc), [2, 4].map(ticks));
+    }
+}
+
+#[test]
+fn a_one_tick_grid_handles_starts_at_both_timeline_limits() {
+    let mut doc = fixture();
+    let limit = 1_i64 << 51;
+    for start in [0, 1, limit - 1, limit] {
+        let start = ticks(start).beats().to_string();
+        edit(&mut doc, "note add", &["t1", "C4", &start, "0.001"]);
+    }
+    swing(&mut doc, &["n1", "n2", "n3", "n4"], "0.001", "100");
+    assert_eq!(starts(&doc), [0, 1, limit - 1, limit].map(ticks));
+}
+
+#[test]
 fn snaps_loose_starts_and_matches_quantize_at_zero_amount() {
     let mut doc = fixture();
     for start in ["0.02", "0.27", "0.49", "0.375"] {
