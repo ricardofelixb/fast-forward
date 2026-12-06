@@ -372,6 +372,18 @@ impl Project {
                 let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
                 automation_outcome(track, lane)
             }
+            Command::AutomationMove {
+                track,
+                target,
+                beat,
+                to,
+                value,
+            } => {
+                let lane = self
+                    .track_mut(&track)?
+                    .move_point(&target, beat, to, value)?;
+                automation_outcome(track, Some(lane))
+            }
             Command::AutomationEnable { track, target, on } => {
                 let lane = self.track_mut(&track)?.enable_lane(&target, on)?;
                 automation_outcome(track, Some(lane))

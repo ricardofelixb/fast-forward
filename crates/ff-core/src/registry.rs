@@ -684,6 +684,13 @@ commands! {
         from: Option<Ticks> => param("from", ParamType::SongBeat, false, None, Flag("B"), "Include points at this beat or later"),
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "Exclude points at this beat or later"),
     } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "ff automation clear t1 volume --from 8 --to 24";
+    AutomationMove {
+        track: String => TRACK,
+        target: String => AUTOMATION_TARGET,
+        beat: Ticks => AUTOMATION_BEAT,
+        to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "New song beat"),
+        value: Option<f64> => param("value", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, false, None, Flag("V"), "New volume value in dB"),
+    } => "automation move", Edit, "Change a breakpoint's beat, value or both", "ff automation move t1 volume 32 --to 24 --value -48";
     AutomationEnable {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
@@ -918,11 +925,7 @@ impl Command {
             } => {
                 check_automation_target(target)?;
                 check_song_beats(Some(*beat))?;
-                if VOLUME.contains(value) {
-                    Ok(())
-                } else {
-                    Err(automation_value_error())
-                }
+                check_automation_value(*value)
             }
             Self::AutomationRemove { target, beat, .. } => {
                 check_automation_target(target)?;
@@ -933,6 +936,20 @@ impl Command {
             } => {
                 check_automation_target(target)?;
                 check_song_beats([*from, *to].into_iter().flatten())
+            }
+            Self::AutomationMove {
+                target,
+                beat,
+                to,
+                value,
+                ..
+            } => {
+                check_automation_target(target)?;
+                check_song_beats(std::iter::once(*beat).chain(*to))?;
+                if to.is_none() && value.is_none() {
+                    return Err(self.spec().arg_error("pass --to, --value or both"));
+                }
+                value.map_or(Ok(()), check_automation_value)
             }
             Self::AutomationEnable { target, .. } => check_automation_target(target),
             Self::AutomationList { at, .. } => check_song_beats(*at),
@@ -1030,6 +1047,14 @@ fn check_automation_target(target: &str) -> Result<(), CommandError> {
             format!("unknown automation target {target:?}"),
             "Use the volume target.",
         ))
+    }
+}
+
+fn check_automation_value(value: f64) -> Result<(), CommandError> {
+    if VOLUME.contains(&value) {
+        Ok(())
+    } else {
+        Err(automation_value_error())
     }
 }
 

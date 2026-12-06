@@ -96,11 +96,7 @@ impl Point {
 impl Track {
     pub(super) fn set_point(&mut self, target: String, beat: Ticks, value: f64) -> &Lane {
         let point = Point { beat, value };
-        if let Some(index) = self
-            .automation
-            .iter()
-            .position(|lane| lane.target == target)
-        {
+        if let Some(index) = self.find_lane(&target) {
             let lane = &mut self.automation[index];
             match lane.points.binary_search_by_key(&beat, Point::beat) {
                 Ok(i) => lane.points[i] = point,
@@ -125,16 +121,9 @@ impl Track {
     ) -> Result<Option<&Lane>, CommandError> {
         let index = self.lane_index(target)?;
         let points = &mut self.automation[index].points;
-        let point =
-            points
-                .binary_search_by_key(&beat, Point::beat)
-                .map_err(|_insertion_index| {
-                    no_point(format!(
-                        "{} {target} has no point at beat {}",
-                        self.id,
-                        beat.beats()
-                    ))
-                })?;
+        let point = points
+            .binary_search_by_key(&beat, Point::beat)
+            .map_err(|_| no_point_at(&self.id, target, beat))?;
         points.remove(point);
         Ok(self.remaining_lane(index))
     }
@@ -161,6 +150,43 @@ impl Track {
         Ok(self.remaining_lane(index))
     }
 
+    pub(super) fn move_point(
+        &mut self,
+        target: &str,
+        beat: Ticks,
+        to: Option<Ticks>,
+        value: Option<f64>,
+    ) -> Result<&Lane, CommandError> {
+        let index = self
+            .find_lane(target)
+            .ok_or_else(|| no_point_at(&self.id, target, beat))?;
+        let lane = &mut self.automation[index];
+        let points = &mut lane.points;
+        let source = points
+            .binary_search_by_key(&beat, Point::beat)
+            .map_err(|_| no_point_at(&self.id, target, beat))?;
+        let value = value.unwrap_or(points[source].value);
+        if let Some(to) = to.filter(|&to| to != beat) {
+            let Err(destination) = points.binary_search_by_key(&to, Point::beat) else {
+                return Err(CommandError::new(
+                    "point_exists",
+                    format!(
+                        "{} {target} already has a point at beat {}",
+                        self.id,
+                        to.beats()
+                    ),
+                    "Choose a beat without a breakpoint, or use ff automation set to edit that point.",
+                ));
+            };
+            points.remove(source);
+            let destination = destination - usize::from(source < destination);
+            points.insert(destination, Point { beat: to, value });
+        } else {
+            points[source].value = value;
+        }
+        Ok(lane)
+    }
+
     pub(super) fn enable_lane(
         &mut self,
         target: &str,
@@ -172,17 +198,20 @@ impl Track {
         Ok(lane)
     }
 
-    fn lane_index(&self, target: &str) -> Result<usize, CommandError> {
+    fn find_lane(&self, target: &str) -> Option<usize> {
         self.automation
             .iter()
             .position(|lane| lane.target == target)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "no_lane",
-                    format!("{} has no {target} automation", self.id),
-                    "Use ff automation set to add a breakpoint.",
-                )
-            })
+    }
+
+    fn lane_index(&self, target: &str) -> Result<usize, CommandError> {
+        self.find_lane(target).ok_or_else(|| {
+            CommandError::new(
+                "no_lane",
+                format!("{} has no {target} automation", self.id),
+                "Use ff automation set to add a breakpoint.",
+            )
+        })
     }
 
     fn remaining_lane(&mut self, index: usize) -> Option<&Lane> {
@@ -225,6 +254,13 @@ impl Track {
         }
         Ok(())
     }
+}
+
+fn no_point_at(track: &str, target: &str, beat: Ticks) -> CommandError {
+    no_point(format!(
+        "{track} {target} has no point at beat {}",
+        beat.beats()
+    ))
 }
 
 fn no_point(message: String) -> CommandError {
