@@ -301,7 +301,7 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
 }
 
 #[test]
-fn b_picker_auditions_drums_at_the_reference_pitch_not_the_track_note() {
+fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch() {
     let handle = session();
     execute(&handle, "track patch", &["t1", "factory:sinking-hide"]);
     execute(&handle, "note add", &["t1", "C8", "0", "1"]);
@@ -318,6 +318,31 @@ fn b_picker_auditions_drums_at_the_reference_pitch_not_the_track_note() {
     assert_eq!(handle.status().undo_depth, before.undo_depth);
     assert_eq!(handle.status().dirty, before.dirty);
     assert!(std::sync::Arc::ptr_eq(&project, &handle.snapshot()));
+
+    press(&mut ui, Key::Escape);
+    execute(&handle, "kit new", &["my-kit"]);
+    execute(
+        &handle,
+        "kit pad set",
+        &["my-kit", "D2", "factory:sinking-hide", "--pitch", "F3"],
+    );
+    execute(&handle, "track patch", &["t1", "my-kit"]);
+    let before = handle.status();
+    press(&mut ui, Key::I);
+    ui.get_by_label("Assign kit").click();
+    ui.run();
+    press(&mut ui, Key::Home);
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:rack-studio.");
+    press(&mut ui, Key::Escape);
+    press(&mut ui, Key::P);
+    ui.get_by_label("Playing my-kit, pad 38.");
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::Space);
+    ui.get_by_label("Playing factory:sinking-hide at F3.");
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
 }
 
 #[test]
