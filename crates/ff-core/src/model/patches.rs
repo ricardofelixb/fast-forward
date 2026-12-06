@@ -2,12 +2,13 @@ use std::{path::Path, sync::Arc};
 
 use super::Project;
 use crate::{
-    BlockKind, CommandError, Patch, factory_patches,
-    patch::{INIT, check_name, choices, invalid},
+    BlockKind, CommandError, Patch,
+    catalog::{INIT_NAME, factory_patch},
+    patch::{check_name, choices, invalid},
 };
 
 pub(super) fn default_patch() -> String {
-    INIT.into()
+    INIT_NAME.into()
 }
 
 impl Project {
@@ -30,10 +31,8 @@ impl Project {
                 invalid(format!(
                     "unknown patch {name:?}. Patches: {}",
                     choices(
-                        factory_patches()
-                            .iter()
-                            .map(Patch::name)
-                            .chain(self.patches.iter().map(|patch| patch.name()))
+                        self.catalog()
+                            .filter_map(|entry| entry.patch().map(Patch::name))
                     )
                 ))
             })
@@ -154,10 +153,6 @@ impl Project {
         self.patches.remove(index);
         Ok(())
     }
-}
-
-fn factory_patch(name: &str) -> Option<&'static Patch> {
-    factory_patches().iter().find(|patch| patch.name() == name)
 }
 
 fn factory_error(name: &str) -> CommandError {

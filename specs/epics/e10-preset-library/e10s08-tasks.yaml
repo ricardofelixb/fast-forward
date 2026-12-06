@@ -1,0 +1,17 @@
+story_id: e10s08
+title: Original drum sounds with a fixed preview hit
+spec: e10s08-drum-sounds.md
+repo: fast-forward
+status: failing
+bcps: 5
+tasks:
+- id: 1
+  description: Create and credit five trios of percussive graphs and run drum render comparisons.
+  verify: cargo nextest run -p ff-dsp --locked --test library_sounds
+  risk: P1
+  status: failing
+- id: 2
+  description: Check full named subset and pin fixed drum defaults and override behavior in UI and CLI.
+  verify: cargo nextest run -p ff-dsp --locked -E 'binary(library_sounds)' && cargo nextest run -p ff-ui -p ff-cli -p ff-core --locked -E 'test(drum) | binary(catalog)'
+  risk: P1
+  status: failing
