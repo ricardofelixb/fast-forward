@@ -186,19 +186,19 @@ fn cursor_scrolls_to_the_last_parameter_in_a_short_window() {
 fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     let handle = session();
     let mut ui = frame(&handle);
+    focus_patch(&mut ui);
     press(&mut ui, Key::Questionmark);
-    for label in [
-        "Show / hide patch panel",
-        "Patch panel",
-        "Type an exact value",
-    ] {
-        ui.get_by_label(label);
-    }
+    ui.get_by_label("Patch panel");
+    ui.get_by_label("Type an exact value");
+    assert!(ui.query_by_label("Show / hide patch panel").is_none());
     let nudge = ui.get_by_label("Nudge by a large step").rect();
     assert!(ui.get_all_by_label("Shift+Left/Right").any(|key| {
         let key = key.rect();
         (key.top() - nudge.top()).abs() < 1.0 && key.right() < nudge.left()
     }));
+    press(&mut ui, Key::Enter);
+    ui.run();
+    ui.get_by_label("Show / hide patch panel");
     let commands: Vec<_> = shortcut_commands().collect();
     for name in ["block set", "batch", "patch new", "track patch"] {
         assert!(commands.contains(&name));
