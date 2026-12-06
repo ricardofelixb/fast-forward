@@ -4,8 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use allocation_counter::measure;
-use egui::ViewportId;
-use egui_kittest::Harness;
+use egui::{Color32, Rect, Shape, ViewportId, pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, Document, Project};
 use ff_dsp::{METER_FLOOR_DBFS, MeterBank, MeterFrame, SAMPLE_RATE};
 use ff_engine::{
@@ -13,7 +13,7 @@ use ff_engine::{
     audio::AudioOptions,
     live::{LiveEngine, TransportCommand},
 };
-use ff_ui::{App, UiOptions, live_meters::LiveMeters};
+use ff_ui::{App, Palette, UiOptions, live_meters::LiveMeters};
 
 fn no_audio() -> SessionHandle {
     Session::start_with_options(
@@ -134,9 +134,85 @@ fn live_and_no_audio_sampling_lookup_and_decay_do_not_allocate() {
     assert_eq!(allocations.count_total, 0);
 }
 
+fn fills<T>(harness: &Harness<'_, T>, within: Rect, color: Color32) -> Vec<Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|item| match &item.shape {
+            Shape::Rect(shape) if shape.fill == color && within.contains_rect(shape.rect) => {
+                assert_eq!(shape.corner_radius, egui::CornerRadius::ZERO);
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn headers_paint_independent_fills_and_a_falling_mark_inside_each_well() {
+    let palette = Palette::default();
+    let slot = Rect::from_min_size(pos2(30.0, 30.0), vec2(12.0, 32.0));
+    let mut frame = MeterFrame::default();
+    let mut meters = LiveMeters::default();
+    frame.set_levels([("t1", [-8.0, -2.0].map(amplitude))], [0.0; 2], 0.0);
+    assert!(meters.update(&frame, 0.0).is_some());
+    frame.set_levels(
+        [
+            ("t1", [-24.0, -6.0].map(amplitude)),
+            ("t2", [amplitude(-2.0), amplitude(-60.0)]),
+        ],
+        [0.0; 2],
+        0.0,
+    );
+    assert!(meters.update(&frame, 0.1).is_some());
+    let live = Harness::new_ui(|ui| {
+        meters.draw_header(ui.painter(), slot, &frame, "t1", &palette);
+    });
+    let wells = fills(&live, slot, palette.selection);
+    assert_eq!(wells.len(), 2);
+    assert!(wells[0].right() < wells[1].left());
+    assert_eq!(wells[0].size(), wells[1].size());
+    let marks = fills(&live, slot, palette.foreground);
+    assert_eq!(marks.len(), 2);
+    for (channel, (color, fraction)) in [(palette.green, 0.6), (palette.yellow, 0.9)]
+        .into_iter()
+        .enumerate()
+    {
+        let well = wells[channel];
+        let bars = fills(&live, slot, color);
+        assert_eq!(bars.len(), 1);
+        let bar = bars[0];
+        let mark = marks[channel];
+        assert!(well.contains_rect(bar) && well.contains_rect(mark));
+        assert!((bar.height() / well.height() - fraction).abs() < 1e-4);
+        assert!((bar.bottom() - well.bottom()).abs() < 1e-4);
+        assert!((mark.height() - 1.0).abs() < 1e-4);
+        assert!(mark.top() <= bar.top());
+    }
+    assert!(marks[0].bottom() < fills(&live, slot, palette.green)[0].top());
+
+    for (id, red) in [("t2", 1), ("t99", 0)] {
+        let harness = Harness::new_ui(|ui| {
+            meters.draw_header(ui.painter(), slot, &frame, id, &palette);
+        });
+        assert_eq!(fills(&harness, slot, palette.selection).len(), 2);
+        assert_eq!(fills(&harness, slot, palette.red).len(), red);
+        assert_eq!(fills(&harness, slot, palette.foreground).len(), red);
+        assert!(fills(&harness, slot, palette.green).is_empty());
+        assert!(fills(&harness, slot, palette.yellow).is_empty());
+    }
+}
+
 #[test]
 fn a_stopped_silent_window_does_not_schedule_meter_repaints() {
     let session = no_audio();
+    for args in [&["Lead"][..], &["Bass"], &["Drums", "--audio"]] {
+        session
+            .execute(Command::parse_text("track add", args).unwrap().into())
+            .result
+            .unwrap();
+    }
     let mut app = None;
     let mut harness = Harness::new_ui(|ui| {
         app.get_or_insert_with(|| {
@@ -155,4 +231,17 @@ fn a_stopped_silent_window_does_not_schedule_meter_repaints() {
         harness.output().viewport_output[&ViewportId::ROOT].repaint_delay,
         Duration::MAX
     );
+    for (id, name) in [("t1", "Lead"), ("t2", "Bass"), ("t3", "Drums")] {
+        let row = harness
+            .get_by_label_contains(&format!("{id} {name}"))
+            .rect();
+        let meter = row.with_min_x(row.right() - 12.0);
+        let wells = fills(&harness, meter, Palette::default().selection);
+        assert_eq!(wells.len(), 2);
+        assert!(wells[0].right() < wells[1].left());
+        for flag in ["mute", "solo"] {
+            let cell = harness.get_by_label(&format!("{flag} {id}")).rect();
+            assert!(row.contains_rect(cell) && cell.right() < meter.left());
+        }
+    }
 }
