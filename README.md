@@ -110,6 +110,8 @@ and patch panel. The focused panel has an accent outline. In the timeline:
 | Up / Down or K / J | Select the previous or next track without changing the bar; arm it if it's a note track |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
+| E | Automation mode (Esc exits) |
+| V | Next automation target |
 | O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
 | G | Edit the selected audio clip's gain in dB |
 | Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |
@@ -133,6 +135,10 @@ and patch panel. The focused panel has an accent outline. In the timeline:
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
 | Ctrl+wheel | Change gain by 1 dB per notch over an audio clip; otherwise zoom time around the pointer |
+
+Automation mode draws one envelope per track over dimmed clips and shows the armed track's value
+at the bar cursor. Clip edits are disabled in this mode. Use `ff automation set` to add or change points.
+A red volume value in the track header marks an enabled volume envelope; the number is still the base value.
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio.

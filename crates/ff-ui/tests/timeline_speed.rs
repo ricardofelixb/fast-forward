@@ -12,9 +12,11 @@ mod track_colours;
 
 use std::time::{Duration, Instant};
 
-use egui::Shape;
+use egui::{Color32, Key, Shape, vec2};
+use egui_kittest::Harness;
 use ff_core::Command;
 use ff_engine::Request;
+use ff_ui::App;
 use roll::{execute, frame, session};
 use track_colours::track_colour;
 
@@ -67,6 +69,46 @@ fn dense_arrangement_frame_takes_under_four_milliseconds() {
         "the test must paint a dense set of title strips"
     );
 
+    assert_frame_budget(&mut ui, "clips");
+
+    let lanes = (1..=32).flat_map(|track| {
+        (0..64).map(move |point| {
+            Command::parse_text(
+                "automation set",
+                &[
+                    &format!("t{track}"),
+                    "volume",
+                    &(point * 4).to_string(),
+                    if point % 2 == 0 { "0" } else { "-48" },
+                ],
+            )
+            .expect("valid point")
+        })
+    });
+    let batch = lanes
+        .enumerate()
+        .map(|(index, command)| (index + 1, command))
+        .collect();
+    handle
+        .execute(Request::Batch(batch))
+        .result
+        .expect("dense lanes install");
+    ui.key_press(Key::Tab);
+    ui.step();
+    ui.key_press(Key::E);
+    ui.step();
+    let visible_points = ui.output().shapes.iter().filter(|clipped| {
+        matches!(&clipped.shape, Shape::Rect(rect)
+            if rect.fill == Color32::from_rgb(255, 95, 87) && rect.rect.size() == vec2(5.0, 5.0))
+    });
+    assert!(
+        visible_points.count() > 100,
+        "the test must paint dense lanes"
+    );
+    assert_frame_budget(&mut ui, "automation");
+}
+
+fn assert_frame_budget(ui: &mut Harness<'_, Option<App>>, mode: &str) {
     // Take the median to reduce the effect of context switches on shared machines.
     let mut frames = [(); 9].map(|()| {
         let start = Instant::now();
@@ -77,6 +119,6 @@ fn dense_arrangement_frame_takes_under_four_milliseconds() {
     let median = frames[4];
     assert!(
         median < Duration::from_millis(4),
-        "median frame: {median:?}"
+        "median {mode} frame: {median:?}"
     );
 }

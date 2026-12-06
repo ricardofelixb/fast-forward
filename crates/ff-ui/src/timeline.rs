@@ -1,6 +1,7 @@
 //! The track arrangement on a shared beat grid.
 
 mod audio;
+mod automation;
 mod clip_paint;
 mod input;
 mod paint;
@@ -9,8 +10,10 @@ pub mod view;
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 pub(crate) use paint::PaintState;
 
+use std::collections::BTreeMap;
+
 use egui::{Rect, pos2, vec2};
-use ff_core::{Clip, Ticks, Track};
+use ff_core::{Clip, Project, Ticks, Track};
 use view::{View, clip_at};
 
 pub(crate) const MIN_LANES: usize = 3;
@@ -28,6 +31,8 @@ pub(crate) struct Timeline {
     lane_count: usize,
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
+    automation_mode: bool,
+    shown_targets: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -52,11 +57,45 @@ impl Default for Timeline {
             lane_count: MIN_LANES,
             drag: None,
             preview: None,
+            automation_mode: false,
+            shown_targets: BTreeMap::new(),
         }
     }
 }
 
 impl Timeline {
+    pub(crate) fn leave_automation_mode(&mut self) {
+        self.automation_mode = false;
+    }
+
+    fn shown_target(&self, track: &Track) -> &str {
+        self.shown_targets
+            .get(track.id())
+            .map_or("volume", String::as_str)
+    }
+
+    fn next_target(&mut self, project: &Project, track: &Track) {
+        let shown = self.shown_target(track);
+        let mut targets = project
+            .automation_targets(track)
+            .map(|(name, _)| name)
+            .chain(track.automation().iter().filter_map(|lane| {
+                let name = lane.target();
+                project
+                    .resolve_automation_target(track, name)
+                    .is_none()
+                    .then(|| name.to_owned())
+            }));
+        let next = targets
+            .find(|name| name == shown)
+            .and_then(|_| targets.next());
+        if let Some(name) = next {
+            self.shown_targets.insert(track.id().to_owned(), name);
+        } else {
+            self.shown_targets.remove(track.id());
+        }
+    }
+
     pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32, lane_count: usize) {
         self.view.set_cell_width(cell_width);
         self.width = pane.width();

@@ -182,6 +182,7 @@ impl Timeline {
         shortcut: Shortcut,
         project: &Project,
         selected: Option<&str>,
+        armed: Option<&str>,
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) => {
@@ -194,6 +195,20 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::Seek => seek(self.bar).map(|command| Some(TimelineAction::run(command))),
+            Shortcut::AutomationMode => {
+                self.automation_mode = !self.automation_mode;
+                self.cancel_drag();
+                Ok(None)
+            }
+            Shortcut::NextAutomationTarget => {
+                if self.automation_mode
+                    && let Some(track) = armed.and_then(|id| project.track(id).ok())
+                {
+                    self.next_target(project, track);
+                }
+                Ok(None)
+            }
+            _ if self.automation_mode => Ok(None),
             Shortcut::ImportAudio => {
                 let track = selected
                     .and_then(|id| project.track(id).ok())
@@ -363,6 +378,9 @@ impl Timeline {
         tracks: &[Arc<Track>],
         tempo: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
+        if self.automation_mode {
+            return self.click(response, row_height, tracks);
+        }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
             && let Some(Hit::Lane {
@@ -454,7 +472,8 @@ impl Timeline {
                 else {
                     continue;
                 };
-                if modifiers.matches_exact(egui::Modifiers::CTRL)
+                if !self.automation_mode
+                    && modifiers.matches_exact(egui::Modifiers::CTRL)
                     && let Some(Hit::Lane {
                         clip: Some((clip, _)),
                         ..
@@ -519,7 +538,8 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                let double = response.double_clicked_by(PointerButton::Primary);
+                let double =
+                    !self.automation_mode && response.double_clicked_by(PointerButton::Primary);
                 let clip = clip.map(|(clip, _)| clip);
                 self.clip_anchor =
                     clip.filter(|clip| double || clip.audio().is_some())
@@ -548,9 +568,11 @@ impl Timeline {
             Some(Hit::Lane {
                 clip: Some((clip, _)),
                 ..
-            }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
-                clip: vec![clip.id().to_owned()],
-            }),
+            }) if !self.automation_mode && response.secondary_clicked() => {
+                TimelineAction::run(Command::ClipRemove {
+                    clip: vec![clip.id().to_owned()],
+                })
+            }
             _ => return Ok(None),
         };
         Ok(Some(action))

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
-use ff_core::{Clip, Ticks, Track};
+use ff_core::{Clip, Project, Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
 
 use super::{
     Selection, Timeline,
+    automation::ShownEnvelope,
     clip_paint::ClipPainter,
     row,
     view::{Hit, View},
@@ -16,7 +17,7 @@ use crate::{Palette, motion::Motion};
 pub(crate) struct PaintState<'a> {
     pub(crate) handle: &'a SessionHandle,
     pub(crate) status: &'a Status,
-    pub(crate) tempo: f64,
+    pub(crate) project: &'a Project,
     pub(crate) palette: &'a Palette,
     pub(crate) motion: Option<&'a Motion>,
 }
@@ -43,23 +44,10 @@ impl Timeline {
         draw_ruler(&painter, ruler, view, &font, transport, palette);
         draw_grid(&painter, pane, row_height, tracks.len(), view, palette);
         let last_beat = view.beat_at(pane.width());
-        let hover = if self.drag.is_none() && ui.rect_contains_pointer(pane) {
-            ui.input(|input| input.pointer.hover_pos())
-                .and_then(
-                    |point| match view.hit_test(pane, row_height, tracks, point) {
-                        Some(Hit::Lane {
-                            index,
-                            clip: Some((clip, _)),
-                            ..
-                        }) => Some((index, clip, point)),
-                        _ => None,
-                    },
-                )
-        } else {
-            None
-        };
+        let hover = self.hovered_clip(ui, pane, row_height, tracks);
         for (index, track) in tracks.iter().enumerate() {
-            let lane = row(pane, row_height, index + 1).intersect(pane);
+            let full_row = row(pane, row_height, index + 1);
+            let lane = full_row.intersect(pane);
             if !lane.is_positive() {
                 break;
             }
@@ -67,13 +55,23 @@ impl Timeline {
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
-            let clip_painter = ClipPainter::new(&painter, &font, view, block, colour, state);
+            let clip_painter = ClipPainter::new(
+                &painter,
+                &font,
+                view,
+                block,
+                colour,
+                state,
+                self.automation_mode,
+            );
             for clip in &clips[first..] {
                 if clip.start().beats() >= last_beat {
                     break;
                 }
                 clip_painter.draw(clip);
-                if let Some(motion) = state.motion {
+                if !self.automation_mode
+                    && let Some(motion) = state.motion
+                {
                     draw_edit_outline(&painter, view, block, clip, motion, palette.cyan);
                 }
             }
@@ -83,7 +81,9 @@ impl Timeline {
                 if bar.is_positive() {
                     painter.rect_stroke(bar, 0, (1.0, palette.foreground), StrokeKind::Inside);
                 }
-                if let Some(clip) = selection.clip {
+                if !self.automation_mode
+                    && let Some(clip) = selection.clip
+                {
                     let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
                     if span.is_positive() {
                         painter.rect_stroke(
@@ -102,7 +102,55 @@ impl Timeline {
                 let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
                 painter.rect_stroke(span, 0, (1.0, palette.dark_foreground), StrokeKind::Inside);
             }
+            if self.automation_mode {
+                let name = self.shown_target(track);
+                let envelope = ShownEnvelope {
+                    name,
+                    target: state.project.resolve_automation_target(track, name),
+                    lane: track.automation().iter().find(|lane| lane.target() == name),
+                };
+                let painter = painter.with_clip_rect(lane);
+                envelope.draw(&painter, full_row, view, palette);
+                if state.status.armed.as_deref() == Some(track.id()) {
+                    envelope.readout(&painter, full_row, self.cursor_beat(), &font, palette);
+                }
+            }
         }
+        self.draw_foreground(&painter, pane, row_height, ruler, state);
+    }
+
+    fn hovered_clip<'a>(
+        &self,
+        ui: &Ui,
+        pane: Rect,
+        row_height: f32,
+        tracks: &'a [Arc<Track>],
+    ) -> Option<(usize, &'a Clip, egui::Pos2)> {
+        if self.automation_mode || self.drag.is_some() || !ui.rect_contains_pointer(pane) {
+            return None;
+        }
+        let point = ui.input(|input| input.pointer.hover_pos())?;
+        match self.view.hit_test(pane, row_height, tracks, point)? {
+            Hit::Lane {
+                index,
+                clip: Some((clip, _)),
+                ..
+            } => Some((index, clip, point)),
+            _ => None,
+        }
+    }
+
+    fn draw_foreground(
+        &self,
+        painter: &Painter,
+        pane: Rect,
+        row_height: f32,
+        ruler: Rect,
+        state: PaintState<'_>,
+    ) {
+        let palette = state.palette;
+        let view = self.view;
+        let transport = &state.status.transport;
         if let Some(preview) = self.preview {
             let block = row(pane, row_height, preview.lane + 1)
                 .intersect(pane)

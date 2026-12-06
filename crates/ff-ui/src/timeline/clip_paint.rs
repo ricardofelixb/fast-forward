@@ -17,6 +17,7 @@ pub(super) struct ClipPainter<'a> {
     strips: [Color32; 2],
     bodies: [Color32; 2],
     label_colour: Color32,
+    dimmed: bool,
     state: PaintState<'a>,
 }
 
@@ -28,20 +29,33 @@ impl<'a> ClipPainter<'a> {
         block: Rect,
         colour: Color32,
         state: PaintState<'a>,
+        dimmed: bool,
     ) -> Self {
         let palette = state.palette;
         let strip_height = painter
             .fonts_mut(|fonts| fonts.row_height(font))
             .round_to_pixels(painter.pixels_per_point());
+        let fill = |colour| {
+            if dimmed {
+                palette.mix(colour, 0.35)
+            } else {
+                colour
+            }
+        };
         Self {
             painter,
             font,
             view,
             block,
             strip_bottom: block.top() + strip_height,
-            strips: [colour, palette.mix(colour, 0.55)],
-            bodies: [palette.mix(colour, 0.28), palette.mix(colour, 0.16)],
-            label_colour: palette.on(colour),
+            strips: [colour, palette.mix(colour, 0.55)].map(fill),
+            bodies: [palette.mix(colour, 0.28), palette.mix(colour, 0.16)].map(fill),
+            label_colour: if dimmed {
+                palette.muted
+            } else {
+                palette.on(colour)
+            },
+            dimmed,
             state,
         }
     }
@@ -63,15 +77,19 @@ impl<'a> ClipPainter<'a> {
         let sound = audio.map(|audio| Waveform {
             audio,
             peaks: peaks.as_deref(),
-            seconds_per_beat: 60.0 / self.state.tempo,
+            seconds_per_beat: 60.0 / self.state.project.tempo(),
         });
         let notes = clip.notes();
         let mut preview = None;
         for (rect, start, first) in self.view.clip_passes(clip, self.block) {
             let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom.min(rect.bottom()));
             let pass = usize::from(!first);
-            let ink = self.strips[pass];
-            self.painter.rect_filled(strip, 0, ink);
+            let ink = if self.dimmed {
+                self.state.palette.muted
+            } else {
+                self.strips[pass]
+            };
+            self.painter.rect_filled(strip, 0, self.strips[pass]);
             if body.is_positive() {
                 self.painter.rect_filled(body, 0, self.bodies[pass]);
                 if let Some(sound) = &sound {
@@ -143,17 +161,21 @@ impl<'a> ClipPainter<'a> {
     }
 
     fn draw_missing(&self, clip: &Clip) {
-        let red = self.state.palette.red;
+        let ink = if self.dimmed {
+            self.state.palette.muted
+        } else {
+            self.state.palette.red
+        };
         for (index, (rect, _, first)) in self.view.clip_passes(clip, self.block).enumerate() {
             let painter = self.painter.with_clip_rect(rect);
-            hatch(&painter, rect, red);
+            hatch(&painter, rect, ink);
             if index == 0 {
                 painter.text(
                     rect.left_center(),
                     Align2::LEFT_CENTER,
                     "missing",
                     self.font.clone(),
-                    red,
+                    ink,
                 );
             } else if !first {
                 self.divider(&painter, rect);
