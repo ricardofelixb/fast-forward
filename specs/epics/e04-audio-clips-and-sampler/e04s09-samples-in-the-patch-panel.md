@@ -9,7 +9,7 @@ on the panel to load it into the selected sampler, so that changing a sample nee
 ## 2. Type, risk, context
 
 - Type: feature. Risk: P2. BCPs: 3.
-- Depends on: e04s06 (drop handling, missing state in the window), e04s07 (sampler, `sample set`). Can run in
+- Depends on: e04s06 (missing state in the window), e04s07 (sampler, `sample set`). Can run in
   parallel with e04s08.
 - Shared reference: `specs/epics/e04-audio-clips-and-sampler/architecture.md` §5, §8.
 
@@ -34,8 +34,8 @@ No new external packages.
 - `PatchPanel` cursor and `Edit` handling, `FactoryEdit::batch`. Tests: `crates/ff-ui/tests/patch_panel.rs`,
   `patch_nudge.rs`, `patch_picker.rs`.
 - `patch_panel::COMMANDS` gains `sample set`; the registry test checks every command the window sends.
-- File drop routing in `crates/ff-ui/src/app.rs` from e04s06: a drop over the panel goes here, over the timeline goes
-  to the import path.
+- Native file drops need separate backend support. The Wayland backend in winit 0.30.13 does not send file-drop
+  events, and e04s06 does not add drop routing.
 
 ## 5. Requirements
 

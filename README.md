@@ -96,7 +96,6 @@ The focused panel has an accent outline. In the timeline:
 | Delete / Backspace | Remove the clip, not the track |
 | Shift+L | Set the song loop range to the clip's full span |
 | Click a lane | Focus the timeline, select the track, and point at the clicked bar |
-| Drop audio files on a lane | Import them end to end at the pointed bar, on that audio track or on one new track per file |
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |

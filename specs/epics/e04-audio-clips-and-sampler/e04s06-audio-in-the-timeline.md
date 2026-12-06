@@ -2,22 +2,21 @@
 
 ## 1. Story
 
-As a player at the window, I see each audio clip's waveform in the timeline, add an audio track with `Shift+A`,
-import with `O` or by dropping files on a lane, trim the start by dragging the clip's left edge or with
-`Alt+Shift+Left/Right`, and change gain with `G` or `Ctrl`+wheel, so that every audio command I can run with `ff`
-I can also do from the keyboard and the mouse.
+As a player at the window, I can see each audio clip's waveform, add an audio track with `Shift+A`, and import
+with `O`. I can trim the start by dragging the clip's left edge or pressing `Alt+Shift+Left/Right`, and change
+gain with `G` or `Ctrl`+wheel without switching to the terminal.
 
 ## 2. Type, risk, context
 
-- Type: feature. Risk: P1. BCPs: 8.
+- Type: feature. Risk: P1. BCPs: 5.
 - Depends on: e04s04 (missing state, cache), e04s05 (`audio offset`, `audio gain`).
 - Can run in parallel with e04s07 and e04s08 (different files: ff-ui timeline against ff-dsp and ff-core blocks).
 - Shared reference: `specs/epics/e04-audio-clips-and-sampler/architecture.md` §3 (`Peaks`), §8, §9.
 
-Accepted limits: waveforms are mono min/max outlines at one resolution (no zoom-dependent detail beyond 256
-frames per peak); no file dialog (the prompt takes a path, drag and drop is the mouse route); a left-edge trim moves
-by bars with the key and by the grid with the mouse; the right edge, move, copy and loop gestures are the e03 ones
-unchanged.
+Accepted limits: waveforms use mono min/max outlines at 256 frames per peak. The import prompt takes a path;
+there is no file dialog. File drag and drop is out of scope because the Wayland backend in winit 0.30.13 does not
+send file-drop events. A left-edge trim moves by bars with the key and by the grid with the mouse; the right edge,
+move, copy and loop gestures are unchanged.
 
 ## 3. Context
 
@@ -68,8 +67,6 @@ No new external packages.
 
 #### ADDED: mouse
 
-- Dropping files on a lane imports each at the bar under the pointer, one after another along the timeline: onto
-  that track when it is an audio track, otherwise each onto a new audio track. Errors show in the status line.
 - Dragging an audio clip's left edge (the same 6-px grab zone as the right edge) previews and then sends the batch
   above with the grid-snapped delta.
 - `Ctrl`+wheel over an audio clip steps its gain by 1 dB per notch (one `audio gain` per notch, clamped to the
@@ -89,12 +86,11 @@ session on a temp project holding an imported fixture):
 - `Alt+Shift+Right` on a two-bar clip at bar 1 gives start bar 2, length one bar and offset of one bar in seconds,
   and one `undo` restores all three; `Alt+Shift+Left` at offset 0 is refused.
 - `Enter` on an audio clip leaves the piano roll closed and sets the status message.
-- A simulated drop (`RawInput::dropped_files`) of two fixtures on an empty lane adds two audio tracks; on an audio
-  lane at bar 3 adds clips from bar 3 on that track.
 - Dragging the left edge by one bar sends the same batch as the key; `Ctrl`+wheel up twice gives `gain_db` 2.
 
 Checked by `crates/ff-ui/tests/timeline_keys.rs` and `crates/ff-core/tests/registry.rs`: the new shortcuts are
-listed and their commands exist.
+listed and their commands exist. `crates/ff-ui/tests/shell.rs` checks that the shortcuts fit in the wide help
+layout and that the narrow layout scrolls.
 
 Checked by tests in `crates/ff-engine/tests/media.rs`: `peaks` of the stereo fixture has
 `ceil(frames / 256)` entries and maximum near 64 (-6 dBFS of 127).
@@ -103,7 +99,7 @@ Checked by tests in `crates/ff-engine/tests/media.rs`: `peaks` of the stereo fix
 
 ```bash
 set -euo pipefail
-bash tools/check.sh
-cargo nextest run -p ff-ui --locked -E 'binary(timeline_audio) | binary(timeline_keys) | binary(timeline_mouse)'
+# CI runs bash tools/check.sh.
+cargo nextest run -p ff-ui --locked -E 'binary(timeline_audio) | binary(timeline_keys) | binary(timeline_mouse) | binary(shell)'
 cargo nextest run -p ff-engine --locked -E 'binary(media)'
 ```

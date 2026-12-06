@@ -228,9 +228,9 @@ pub struct Peaks { per: usize, min_max: Box<[[i8; 2]]> }         // mono min/max
   changing start, length and offset in one batch. Existing keys (`Shift+arrows`, `D`, `,`/`.`, `Alt+arrows`,
   `Delete`) work on audio clips. `Enter` on an audio clip does not open the piano roll; it shows the status
   message `c3 is an audio clip.`
-- Mouse: dropping files onto a lane imports them at the bar under the pointer (onto that track if it is an
-  audio track, otherwise onto new audio tracks); dragging an audio clip's left edge trims its start;
-  `Ctrl+wheel` over an audio clip steps its gain by 1 dB. A drag is one undo step.
+- Mouse: dragging an audio clip's left edge trims its start; `Ctrl+wheel` over an audio clip steps its gain by
+  1 dB. A drag is one undo step. Use `O` or `ff audio import` to import files; winit 0.30.13 does not send
+  file-drop events on Wayland.
 - Patch panel: a `sample` row shows the file stem or `factory:kick`, `missing` in the theme's error colour when
   missing; `Enter` on it opens the prompt `sample set <patch> <block> `; dropping a file on the panel sets the
   sample of the selected sampler block.
@@ -263,7 +263,7 @@ e05 is planned in parallel and may land first. See also `specs/epics/e05-mixer-b
   `INSTA_UPDATE=always`.
 - `crates/ff-engine/src/session.rs` `Status`: e04 adds `missing_audio`, e05 adds meters. Both append fields.
 - `crates/ff-engine/tests/realtime.rs`: both add allocation cases; keep both.
-- `crates/ff-ui/src/keys.rs`, `app.rs`: e04 adds timeline keys and drop handling; e05 the mixer drawer and track
+- `crates/ff-ui/src/keys.rs`, `app.rs`: e04 adds audio timeline controls; e05 adds the mixer drawer and track
   focus keys. No shared key.
 
 ## 10. Testing
@@ -275,5 +275,5 @@ e05 is planned in parallel and may land first. See also `specs/epics/e05-mixer-b
   landed): `"kind"` on each track and `"audio"` on each clip. No test relies on a missing key.
 - Audio comparisons follow e01: compare two renders made in the same run (live against offline, one rate
   against another by RMS within tolerance), never stored audio.
-- Window tests use `egui_kittest` like `crates/ff-ui/tests/timeline_mouse.rs`; dropped files are simulated with
-  `RawInput::dropped_files`.
+- Window tests use `egui_kittest` like `crates/ff-ui/tests/timeline_mouse.rs`. Injecting `RawInput::dropped_files`
+  does not verify that the native backend delivers drops.
