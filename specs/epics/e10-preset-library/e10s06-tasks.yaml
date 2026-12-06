@@ -9,7 +9,7 @@ tasks:
   description: Write catalog membership and rendering checks including gain-only duplicate control, retain old DSP tests.
   verify: cargo nextest run -p ff-dsp --locked --test library_sounds
   risk: P2
-  status: failing
+  status: passing
 - id: 2
   description: Author nine basses, credit their designs and verify rendered levels and family contrasts.
   verify: cargo nextest run -p ff-dsp --locked --test library_sounds
