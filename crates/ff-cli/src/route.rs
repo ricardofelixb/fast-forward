@@ -77,6 +77,11 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     } else {
         None
     };
+    let send = if !json && let Command::SendSet { track, ret, db } = &command {
+        Some((track.clone(), ret.clone(), *db))
+    } else {
+        None
+    };
     let (mut result, toggle) = if let Some(file) = project {
         if spec.needs_app() {
             bail!(
@@ -104,6 +109,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
                 output::master_limiter(toggle.context("missing committed limiter state")?)
             }
         };
+    }
+    if let Some((track, ret, db)) = send {
+        return output::sent(&track, &ret, db);
     }
     if matches!(spec.name, "render" | "patch export")
         && let Some(file) = original

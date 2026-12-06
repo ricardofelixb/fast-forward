@@ -1,0 +1,21 @@
+---
+source: crates/ff-cli/tests/returns.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - return
+    - effect
+    - add
+    - r1
+    - osc
+  env:
+    XDG_RUNTIME_DIR: run
+---
+success: false
+exit_code: 1
+----- stdout -----
+
+----- stderr -----
+error: returns take track effects: drive, delay, reverb

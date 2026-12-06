@@ -57,7 +57,7 @@ impl CommandSpec {
         )
     }
 
-    /// Returns the group and leaf name. Ungrouped commands have an empty group.
+    /// Returns the top-level group and remaining command path. Ungrouped commands have an empty group.
     pub fn parts(&self) -> (&'static str, &'static str) {
         self.name.split_once(' ').unwrap_or(("", self.name))
     }
@@ -103,6 +103,8 @@ pub enum ParamType {
     NoteId,
     /// A project-wide clip identifier such as c1.
     ClipId,
+    /// An effect return identifier such as r1.
+    ReturnId,
     /// A note name or MIDI pitch.
     Pitch,
     /// A decimal count of quarter notes.
@@ -202,6 +204,14 @@ pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
+const RETURN: ParamSpec = param(
+    "return",
+    ParamType::ReturnId,
+    true,
+    None,
+    Positional,
+    "Return ID",
+);
 const CLIP: ParamSpec = param("clip", ClipId, true, None, Positional, "Clip ID");
 const CLIP_TRACK: ParamSpec = param(
     "track",
@@ -426,6 +436,45 @@ commands! {
     MasterLimiter {
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
     } => "master limiter", Edit, "Set or toggle the master limiter", "ff master limiter off";
+    ReturnAdd {
+        name: Option<String> => param("name", Text, false, None, Positional, "Return name; defaults to its ID"),
+        effect: Option<String> => param("effect", Text, false, None, Flag("KIND"), "Initial track effect, set fully wet"),
+    } => "return add", Edit, "Add a shared effect return", "ff return add verb --effect reverb";
+    ReturnRemove { #[serde(rename = "return")] ret: String => RETURN }
+        => "return remove", Edit, "Remove a return and its sends", "ff return remove r1";
+    ReturnVolume {
+        #[serde(rename = "return")] ret: String => RETURN,
+        db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Return gain in decibels"),
+    } => "return volume", Edit, "Set return volume", "ff return volume r1 -6";
+    ReturnPan {
+        #[serde(rename = "return")] ret: String => RETURN,
+        pan: f64 => param("pan", Float { min: *PAN.start(), max: Some(*PAN.end()), unit: "" }, true, None, Positional, "Stereo position from -1 to 1"),
+    } => "return pan", Edit, "Set return pan", "ff return pan r1 0.3";
+    ReturnMute {
+        #[serde(rename = "return")] ret: String => RETURN,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "return mute", Edit, "Set or toggle return mute", "ff return mute r1";
+    ReturnEffectAdd {
+        #[serde(rename = "return")] ret: String => RETURN,
+        kind: String => text("kind", "Track effect kind from ff blocks"),
+        id: Option<String> => param("id", Text, false, None, Flag("ID"), "Block ID; defaults to the first free numbered ID"),
+    } => "return effect add", Edit, "Append an effect to a return", "ff return effect add r1 delay";
+    ReturnEffectRemove {
+        #[serde(rename = "return")] ret: String => RETURN,
+        block: String => text("block", "Block ID"),
+    } => "return effect remove", Edit, "Remove an effect from a return", "ff return effect remove r1 reverb1";
+    ReturnEffectSet {
+        #[serde(rename = "return")] ret: String => RETURN,
+        parameter: String => text("parameter", "Parameter as block.param"),
+        value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
+    } => "return effect set", Edit, "Set a return effect parameter", "ff return effect set r1 reverb1.size 0.7";
+    SendSet {
+        track: String => TRACK,
+        #[serde(rename = "return")] ret: String => RETURN,
+        db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Send gain in decibels"),
+    } => "send set", Edit, "Add a post-fader send or change its gain", "ff send set t1 r1 -12";
+    SendRemove { track: String => TRACK, #[serde(rename = "return")] ret: String => RETURN }
+        => "send remove", Edit, "Remove a track's send to a return", "ff send remove t1 r1";
     NoteSet {
         note: String => NOTE,
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
@@ -443,6 +492,7 @@ commands! {
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
     State => "state", Query, "Show the project", "ff state";
+    Mixer => "mixer", Query, "Show master, track and return mixer settings", "ff mixer";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";
@@ -613,11 +663,20 @@ impl Command {
 }
 
 impl Command {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "list every command so new variants require an explicit validation decision"
+    )]
     pub(crate) fn validate(&self) -> Result<(), CommandError> {
         match self {
             Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
-            Self::TrackVolume { db, .. } | Self::MasterVolume { db } => check_volume(*db),
-            Self::TrackPan { pan, .. } if !PAN.contains(pan) => Err(pan_error()),
+            Self::TrackVolume { db, .. }
+            | Self::MasterVolume { db }
+            | Self::ReturnVolume { db, .. }
+            | Self::SendSet { db, .. } => check_volume(*db),
+            Self::TrackPan { pan, .. } | Self::ReturnPan { pan, .. } if !PAN.contains(pan) => {
+                Err(pan_error())
+            }
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
                 check_timing(Some(*start), None)
@@ -684,6 +743,14 @@ impl Command {
             | Self::LoopOff
             | Self::LoopSet { .. }
             | Self::TrackPan { .. }
+            | Self::ReturnAdd { .. }
+            | Self::ReturnRemove { .. }
+            | Self::ReturnPan { .. }
+            | Self::ReturnMute { .. }
+            | Self::ReturnEffectAdd { .. }
+            | Self::ReturnEffectRemove { .. }
+            | Self::ReturnEffectSet { .. }
+            | Self::SendRemove { .. }
             | Self::TempoSet { .. }
             | Self::NoteRemove { .. }
             | Self::ClipRemove { .. }
@@ -692,6 +759,7 @@ impl Command {
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State
+            | Self::Mixer
             | Self::Commands
             | Self::Batch
             | Self::Undo
@@ -726,6 +794,14 @@ fn check_track_add(audio: bool, has_patch: bool) -> Result<(), CommandError> {
         ));
     }
     Ok(())
+}
+
+pub(crate) fn id_number(id: &str, prefix: char) -> Option<u64> {
+    let digits = id.strip_prefix(prefix)?;
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 pub(crate) fn check_range(from: Option<Ticks>, to: Option<Ticks>) -> Result<(), CommandError> {
@@ -901,6 +977,7 @@ impl ParamSpec {
             TrackId => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),
+            ParamType::ReturnId => self.id(input, 'r'),
             ParamType::Pitch => text
                 .parse::<Pitch>()
                 .map(|pitch| Value::from(pitch.midi()))
@@ -951,12 +1028,8 @@ impl ParamSpec {
     fn id(&self, input: Value, prefix: char) -> Result<Value, CommandError> {
         if input
             .as_str()
-            .and_then(|text| text.strip_prefix(prefix))
-            .is_some_and(|id| {
-                !id.starts_with('0')
-                    && id.bytes().all(|b| b.is_ascii_digit())
-                    && id.parse::<u64>().is_ok()
-            })
+            .and_then(|text| id_number(text, prefix))
+            .is_some()
         {
             Ok(input)
         } else {

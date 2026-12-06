@@ -75,6 +75,59 @@ impl Block {
                 .default_value()
         })
     }
+
+    pub(crate) fn new(
+        kind: BlockKind,
+        id: Option<String>,
+        blocks: &[Self],
+    ) -> Result<Self, CommandError> {
+        let taken = |id: &str| blocks.iter().any(|block| block.id == id);
+        let id = id.unwrap_or_else(|| {
+            (1..=blocks.len() + 1)
+                .map(|n| format!("{}{n}", kind.spec().name))
+                .find(|id| !taken(id))
+                .expect("one more numbered ID than existing blocks leaves a free ID")
+        });
+        Self::check_id(&id)?;
+        if taken(&id) {
+            return Err(CommandError::new(
+                "duplicate_block",
+                format!("block {id:?} already exists"),
+                "Pass a different block ID or omit --id.",
+            ));
+        }
+        Ok(Self {
+            id,
+            kind,
+            params: BTreeMap::new(),
+        })
+    }
+
+    pub(crate) fn check_id(id: &str) -> Result<(), CommandError> {
+        check_name("block ID", id)?;
+        for endpoint in [NOTE_VELOCITY, VOICE_OUTPUT] {
+            if id == endpoint_block(endpoint) {
+                return Err(invalid(format!(
+                    "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn normalize_params(&mut self) -> Result<(), CommandError> {
+        for (name, input) in std::mem::take(&mut self.params) {
+            let value = self.parse_param(&name, &input)?;
+            self.params.insert(name, value);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_param(&mut self, name: &str, input: &Value) -> Result<(), CommandError> {
+        let value = self.parse_param(name, input)?;
+        self.params.insert(name.into(), value);
+        Ok(())
+    }
 }
 
 /// A directed connection, optionally scaled for parameter modulation.
@@ -165,29 +218,14 @@ impl Patch {
         if self.blocks.len() >= MAX_BLOCKS {
             return Err(invalid("a patch can have at most 32 blocks"));
         }
-        let taken = |id: &str| self.blocks.iter().any(|block| block.id == id);
-        let id = id.unwrap_or_else(|| {
-            (1..=MAX_BLOCKS)
-                .map(|n| format!("{}{n}", kind.spec().name))
-                .find(|id| !taken(id))
-                .expect("a patch below the limit has a free numbered ID")
-        });
-        check_name("block ID", &id)?;
-        for endpoint in [NOTE_VELOCITY, VOICE_OUTPUT] {
-            if id == endpoint_block(endpoint) {
-                return Err(invalid(format!(
-                    "block ID {id:?} is reserved for the built-in endpoint {endpoint}"
-                )));
+        let block = Block::new(kind, id, &self.blocks).map_err(|error| {
+            if error.code() == "duplicate_block" {
+                invalid(error.to_string())
+            } else {
+                error
             }
-        }
-        if taken(&id) {
-            return Err(invalid(format!("block {id:?} already exists")));
-        }
-        self.blocks.push(Block {
-            id,
-            kind,
-            params: BTreeMap::new(),
-        });
+        })?;
+        self.blocks.push(block);
         Ok(())
     }
 
@@ -203,8 +241,13 @@ impl Patch {
     pub(crate) fn set_param(&mut self, path: &str, input: &Value) -> Result<(), CommandError> {
         let (id, name) = split_endpoint(path)?;
         let index = self.block_index(id)?;
-        let block = &mut self.blocks[index];
-        let mut editable = block
+        self.blocks[index].set_param(name, input)
+    }
+}
+
+impl Block {
+    fn parse_param(&self, name: &str, input: &Value) -> Result<Value, CommandError> {
+        let mut editable = self
             .kind
             .spec()
             .params
@@ -260,10 +303,11 @@ impl Patch {
                 unreachable!("the editable lookup excludes modulation-only ports")
             }
         };
-        block.params.insert(name.into(), value);
-        Ok(())
+        Ok(value)
     }
+}
 
+impl Patch {
     fn port_block<'a>(
         &self,
         endpoint: &'a str,
@@ -392,7 +436,7 @@ impl Patch {
     }
 }
 
-fn split_endpoint(path: &str) -> Result<(&str, &str), CommandError> {
+pub(crate) fn split_endpoint(path: &str) -> Result<(&str, &str), CommandError> {
     path.split_once('.')
         .ok_or_else(|| invalid(format!("expected block.port, got {path:?}")))
 }

@@ -41,7 +41,14 @@ fn every_edit_round_trips_through_history() {
             doc.execute(edit("block add", &["pad", "osc", "--id", "osc2"]))
                 .unwrap();
         }
+        if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
+            doc.execute(edit("return add", &["verb", "--effect", "reverb"]))
+                .unwrap();
+        }
         match spec.name {
+            "send remove" => {
+                doc.execute(edit("send set", &["t1", "r1", "-12"])).unwrap();
+            }
             "loop off" => {
                 doc.execute(edit("loop on", &[])).unwrap();
             }
@@ -62,7 +69,12 @@ fn every_edit_round_trips_through_history() {
             _ => {}
         }
         let before = doc.project().clone();
-        let mut words: Vec<_> = spec.example.split_whitespace().skip(3).collect();
+        let example = spec.example.strip_prefix("ff ").unwrap();
+        let mut words: Vec<_> = example
+            .strip_prefix(spec.name)
+            .unwrap()
+            .split_whitespace()
+            .collect();
         if spec.name == "patch import" {
             words[0] = patch_file.to_str().unwrap();
         }

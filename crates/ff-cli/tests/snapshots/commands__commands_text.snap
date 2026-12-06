@@ -10,6 +10,7 @@ exit_code: 0
 ----- stdout -----
 blocks   List voice and track blocks and their parameters
 state   Show the project
+mixer   Show master, track and return mixer settings
 commands   List commands and their parameters
 batch   Apply edits from JSON lines on stdin as one step
 undo   Undo the last edit
@@ -64,6 +65,16 @@ patch rename <name> <new>   Rename a patch and update its tracks
 patch list   List available patches and their tracks
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
+return add [name] [--effect KIND]   Add a shared effect return
+return remove <return>   Remove a return and its sends
+return volume <return> <db>   Set return volume
+return pan <return> <pan>   Set return pan
+return mute <return> [on|off]   Set or toggle return mute
+return effect add <return> <kind> [--id ID]   Append an effect to a return
+return effect remove <return> <block>   Remove an effect from a return
+return effect set <return> <parameter> <value>   Set a return effect parameter
+send set <track> <return> <db>   Add a post-fader send or change its gain
+send remove <track> <return>   Remove a track's send to a return
 tempo set <bpm>   Set the tempo
 track add [name] [--patch PATCH] [--audio]   Add a track
 track patch <track> <patch>   Assign a patch to a track

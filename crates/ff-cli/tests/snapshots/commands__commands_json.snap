@@ -32,6 +32,16 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff mixer",
+      "group": "",
+      "kind": "query",
+      "name": "mixer",
+      "needs_app": false,
+      "params": [],
+      "summary": "Show master, track and return mixer settings",
+      "undoable": false
+    },
+    {
       "example": "ff commands",
       "group": "",
       "kind": "query",
@@ -1637,6 +1647,361 @@ exit_code: 0
       ],
       "summary": "Create a project",
       "undoable": false
+    },
+    {
+      "example": "ff return add verb --effect reverb",
+      "group": "return",
+      "kind": "edit",
+      "name": "return add",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return name; defaults to its ID",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Initial track effect, set fully wet",
+          "max": null,
+          "min": null,
+          "name": "effect",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Add a shared effect return",
+      "undoable": true
+    },
+    {
+      "example": "ff return remove r1",
+      "group": "return",
+      "kind": "edit",
+      "name": "return remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a return and its sends",
+      "undoable": true
+    },
+    {
+      "example": "ff return volume r1 -6",
+      "group": "return",
+      "kind": "edit",
+      "name": "return volume",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Return gain in decibels",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "db",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Set return volume",
+      "undoable": true
+    },
+    {
+      "example": "ff return pan r1 0.3",
+      "group": "return",
+      "kind": "edit",
+      "name": "return pan",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Stereo position from -1 to 1",
+          "max": 1.0,
+          "min": -1.0,
+          "name": "pan",
+          "required": true,
+          "type": "float",
+          "unit": "",
+          "values": null
+        }
+      ],
+      "summary": "Set return pan",
+      "undoable": true
+    },
+    {
+      "example": "ff return mute r1",
+      "group": "return",
+      "kind": "edit",
+      "name": "return mute",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle return mute",
+      "undoable": true
+    },
+    {
+      "example": "ff return effect add r1 delay",
+      "group": "return",
+      "kind": "edit",
+      "name": "return effect add",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Track effect kind from ff blocks",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Block ID; defaults to the first free numbered ID",
+          "max": null,
+          "min": null,
+          "name": "id",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Append an effect to a return",
+      "undoable": true
+    },
+    {
+      "example": "ff return effect remove r1 reverb1",
+      "group": "return",
+      "kind": "edit",
+      "name": "return effect remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Block ID",
+          "max": null,
+          "min": null,
+          "name": "block",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove an effect from a return",
+      "undoable": true
+    },
+    {
+      "example": "ff return effect set r1 reverb1.size 0.7",
+      "group": "return",
+      "kind": "edit",
+      "name": "return effect set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Parameter as block.param",
+          "max": null,
+          "min": null,
+          "name": "parameter",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Value from the block catalog",
+          "max": null,
+          "min": null,
+          "name": "value",
+          "required": true,
+          "type": "block_value",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Set a return effect parameter",
+      "undoable": true
+    },
+    {
+      "example": "ff send set t1 r1 -12",
+      "group": "send",
+      "kind": "edit",
+      "name": "send set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Send gain in decibels",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "db",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Add a post-fader send or change its gain",
+      "undoable": true
+    },
+    {
+      "example": "ff send remove t1 r1",
+      "group": "send",
+      "kind": "edit",
+      "name": "send remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a track's send to a return",
+      "undoable": true
     },
     {
       "example": "ff tempo set 100",

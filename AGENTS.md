@@ -20,7 +20,7 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 - Start a live session with `ff serve [FILE]`. In another shell, use `ff state --json` to read the live project. Use `track list --json`, `clip list --json`, or `note list t1 --json` for a narrower view.
 - In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
-- Use track IDs (`t1`) and project-wide clip (`c1`) and note (`n1`) IDs, not names or list positions.
+- Use IDs for tracks (`t1`), returns (`r1`), clips (`c1`), and notes (`n1`), not names or list positions. Use `ff mixer --json` to read master, track, and return settings and post-fader sends.
 - A track holds either note clips or audio clips. Use `ff track add drums --audio` for an audio track. Note commands and `clip add`, `track patch`, and `track arm` refuse audio tracks. Move or copy clips only between tracks of the same kind. Audio import and playback are not yet available.
 - Use `ff clip loop c1 4` to repeat a clip four times. Repeating a note clip does not add stored notes. A note added in a repeat lands at the same position in the first pass.
 - Times are in quarter-note beats, tempo in BPM, and track volume in dB. Track pan ranges from -1 (left) to 1 (right), with 0 at centre. Pitch is a note name (`C4`) or a MIDI number (0–127). Velocity is 1–127, default 100.
