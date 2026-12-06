@@ -19,6 +19,10 @@ struct Take {
 
 impl Take {
     fn new(looping: bool) -> Self {
+        Self::with_kit(looping, false)
+    }
+
+    fn with_kit(looping: bool, kit: bool) -> Self {
         let mut document = Document::new(Project::new("take"));
         for name in ["lead", "bass"] {
             document
@@ -37,6 +41,18 @@ impl Take {
                 document
                     .execute(Command::parse_text(name, args).expect("loop command"))
                     .expect("loop set");
+            }
+        }
+        if kit {
+            for (name, args) in [
+                ("kit new", &["beats"][..]),
+                ("kit pad set", &["beats", "60", "sub-bass", "--pitch", "C4"]),
+                ("kit pad set", &["beats", "67", "sub-bass", "--pitch", "C4"]),
+                ("track patch", &["t1", "beats"]),
+            ] {
+                document
+                    .execute(Command::parse_text(name, args).expect("kit command"))
+                    .expect("kit edit");
             }
         }
         let (engine, mut input) = engine::new(document.project(), 48_000);
@@ -179,8 +195,17 @@ fn next_pass_downbeat_sounds_before_the_session_can_publish() {
 
 #[test]
 fn publishing_the_pass_does_not_cut_or_double_play_previews() {
-    fn after_wrap() -> Take {
-        let mut take = Take::new(true);
+    assert_preview_adoption(false);
+}
+
+#[test]
+fn kit_pass_adopts_preview_voices_at_the_same_play_pitch() {
+    assert_preview_adoption(true);
+}
+
+fn assert_preview_adoption(kit: bool) {
+    fn after_wrap(kit: bool) -> Take {
+        let mut take = Take::with_kit(true, kit);
         assert!(take.input.record());
         take.midi.handle(&[0x90, 60, 90]);
         take.frames(12_032);
@@ -193,7 +218,7 @@ fn publishing_the_pass_does_not_cut_or_double_play_previews() {
         take
     }
 
-    let (mut published, mut delayed) = (after_wrap(), after_wrap());
+    let (mut published, mut delayed) = (after_wrap(kit), after_wrap(kit));
     assert!(
         published
             .input
@@ -217,6 +242,22 @@ fn publishing_the_pass_does_not_cut_or_double_play_previews() {
         }
     }
     assert!(later_onset);
+}
+
+#[test]
+fn kit_records_receive_pitch_even_when_the_key_is_unmapped() {
+    let mut take = Take::with_kit(false, true);
+    assert!(take.input.record());
+    take.midi.handle(&[0x90, 61, 90]);
+    assert!(!take.frames(512));
+    take.midi.handle(&[0x90, 61, 0]);
+    take.midi.handle(&[0x90, 67, 90]);
+    assert!(take.frames(512));
+    take.midi.handle(&[0x80, 67, 0]);
+    assert!(take.input.record());
+    take.frames(256);
+    let pitches: Vec<_> = take.notes().iter().map(|note| note.pitch().midi()).collect();
+    assert_eq!(pitches, [61, 67]);
 }
 
 #[test]

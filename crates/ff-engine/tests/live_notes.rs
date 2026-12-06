@@ -4,7 +4,7 @@
 #[path = "support/engine.rs"]
 mod engine;
 
-use ff_core::{Command, Document, Project};
+use ff_core::{Command, Document, Project, Ticks};
 use ff_engine::live::TransportCommand;
 
 fn edit(document: &mut Document, name: &str, args: &[&str]) {
@@ -15,6 +15,90 @@ fn edit(document: &mut Document, name: &str, args: &[&str]) {
 
 fn silent(block: &[f32]) -> bool {
     block.iter().all(|sample| sample.abs() < 1e-8)
+}
+
+fn kit() -> Document {
+    let mut document = Document::new(Project::new("live kit"));
+    edit(&mut document, "kit new", &["beats"]);
+    for key in ["36", "38", "40"] {
+        edit(
+            &mut document,
+            "kit pad set",
+            &["beats", key, "sub-bass", "--pitch", "C4"],
+        );
+    }
+    edit(&mut document, "track add", &["drums", "--patch", "beats"]);
+    document
+}
+
+#[test]
+fn scheduled_kit_matches_offline_when_one_pad_steals_voices() {
+    let mut document = kit();
+    edit(&mut document, "note add", &["t1", "38", "0", "2"]);
+    for index in 0..19 {
+        let start = (f64::from(index) / 64.0).to_string();
+        let velocity = (35 + index * 3).to_string();
+        edit(
+            &mut document,
+            "note add",
+            &["t1", "36", &start, "0.5", "--vel", &velocity],
+        );
+    }
+    let mut offline = ff_dsp::Mixer::new(document.project());
+    let (mut live, mut input) = engine::new(document.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let (mut actual, mut expected) = ([0.0; 512], [0.0; 512]);
+    let mut audible = false;
+    for _ in 0..100 {
+        offline.process(&mut expected);
+        live.process(&mut actual);
+        audible |= !silent(&expected);
+        assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+    }
+    assert!(audible);
+}
+
+#[test]
+fn kit_key_off_leaves_other_sources_at_the_same_play_pitch() {
+    let mut document = kit();
+    edit(&mut document, "note add", &["t1", "40", "0", "8"]);
+    let (mut live, mut input) = engine::new(document.project(), 48_000);
+    let (mut control, mut control_input) = engine::new(document.project(), 48_000);
+    let mut keys = input.midi_router();
+    let mut control_keys = control_input.midi_router();
+    for input in [&mut input, &mut control_input] {
+        input.transport(TransportCommand::Play);
+    }
+    for midi in [&mut keys, &mut control_keys] {
+        midi.handle(&[0x90, 38, 90]);
+        midi.handle(&[0x90, 40, 90]);
+    }
+    keys.handle(&[0x90, 36, 90]);
+    let (mut actual, mut expected) = ([0.0; 512], [0.0; 512]);
+    live.process(&mut actual);
+    control.process(&mut expected);
+    assert!(!silent(&expected));
+    assert_ne!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+    // Retrigger the scheduled note's receive key, then release it in both engines.
+    for midi in [&mut keys, &mut control_keys] {
+        midi.handle(&[0x90, 40, 80]);
+        midi.handle(&[0x90, 40, 0]);
+    }
+    keys.handle(&[0x80, 36, 0]);
+    for _ in 0..120 {
+        live.process(&mut actual);
+        control.process(&mut expected);
+    }
+    assert!(!silent(&actual));
+    assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+    for input in [&mut input, &mut control_input] {
+        input.transport(TransportCommand::Seek(Ticks::try_from(1.0).unwrap()));
+    }
+    for _ in 0..120 {
+        live.process(&mut actual);
+        control.process(&mut expected);
+    }
+    assert!(silent(&actual), "seek also releases the second held key");
 }
 
 #[test]
