@@ -554,7 +554,9 @@ impl Project {
                 // An explicit factory reference is a storage choice even if the sound is unchanged.
                 if current == patch
                     || (patch == entry.id.name
-                        && self.find_sound(current).is_some_and(|old| old.id == entry.id))
+                        && self
+                            .find_sound(current)
+                            .is_some_and(|old| old.id == entry.id))
                 {
                     return Ok(None);
                 }
