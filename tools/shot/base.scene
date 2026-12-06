@@ -1,0 +1,9 @@
+# A four-bar note clip on the first of two tracks.
+ff track add Lead
+ff track add Bass
+ff clip add t1 0 16
+ff note add t1 C4 0 1
+ff note add t1 E4 4 1
+ff note add t1 G4 8 2
+expect has accent 500
+expect has dark_background
