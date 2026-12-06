@@ -1,0 +1,271 @@
+//! Ordered compressors on note and audio tracks, through live and scoped offline mixing.
+#![forbid(unsafe_code)]
+
+use std::sync::Arc;
+
+use ff_core::{Command, Document, Project, Ticks};
+use ff_dsp::{
+    AudioPool, Compressor, CompressorSettings, Mixer, Pcm, Render, SAMPLE_RATE, live_changes,
+};
+
+const BEAT: usize = SAMPLE_RATE as usize / 2;
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) {
+    doc.execute(Command::parse_text(name, args).expect("valid test command"))
+        .expect("apply test edit");
+}
+
+fn constant_patch(doc: &mut Document) {
+    edit(doc, "patch new", &["constant"]);
+    edit(doc, "cable add", &["constant", "note.vel", "out.in"]);
+}
+
+fn song(audio_bass: bool, kick_first: bool) -> (Document, AudioPool, &'static str, &'static str) {
+    let mut doc = Document::new(Project::new("ducking"));
+    edit(&mut doc, "master limiter", &["off"]);
+    constant_patch(&mut doc);
+    let (bass, kick) = if kick_first {
+        ("t2", "t1")
+    } else {
+        ("t1", "t2")
+    };
+    let mut pool = AudioPool::default();
+    let mut tracks = [(bass, "bass", "0", "3"), (kick, "kick", "1", "4")];
+    if kick_first {
+        tracks.reverse();
+    }
+    for (id, name, start, length) in tracks {
+        if (id == bass) == audio_bass {
+            edit(&mut doc, "track add", &[name, "--audio"]);
+            doc.execute(Command::AudioImport {
+                track: Some(id.into()),
+                file: "tone.wav".into(),
+                source_stem: Some(name.into()),
+                seconds: Some(2.0),
+                start: Some(start.parse().expect("start beat")),
+                length: Some(length.parse().expect("length in beats")),
+            })
+            .expect("attach PCM clip");
+            pool.insert(
+                "tone.wav".into(),
+                Arc::new(Pcm {
+                    rate: SAMPLE_RATE,
+                    frames: vec![[0.5; 2]; BEAT * 4].into(),
+                }),
+            );
+        } else {
+            edit(&mut doc, "track add", &[name]);
+            edit(&mut doc, "track patch", &[id, "constant"]);
+            edit(
+                &mut doc,
+                "note add",
+                &[id, "C4", start, length, "--vel", "127"],
+            );
+        }
+    }
+    edit(&mut doc, "track insert add", &[bass, "compressor"]);
+    edit(
+        &mut doc,
+        "track insert compressor",
+        &[
+            bass,
+            "i1",
+            "--detector",
+            kick,
+            "--threshold-db",
+            "-36",
+            "--attack-ms",
+            "0.1",
+        ],
+    );
+    (doc, pool, bass, kick)
+}
+
+fn track(doc: &Document, pool: &AudioPool, id: &str) -> Render {
+    Render::with_audio(
+        doc.project(),
+        pool,
+        Some(id),
+        Ticks::ZERO,
+        None,
+        Some(0.0),
+        SAMPLE_RATE,
+    )
+    .expect("track render")
+}
+
+fn samples(mut render: Render) -> Vec<[f32; 2]> {
+    let mut out = vec![[0.0; 2]; render.max_frames()];
+    let written = render.read(out.as_flattened_mut());
+    out.truncate(written);
+    out
+}
+
+#[test]
+fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
+    for audio_bass in [false, true] {
+        for kick_first in [false, true] {
+            let (mut doc, pool, bass, kick) = song(audio_bass, kick_first);
+            // A muted, panned, quiet key must still drive the detector before the strip.
+            edit(&mut doc, "track mute", &[kick, "on"]);
+            edit(&mut doc, "track volume", &[kick, "-60"]);
+            edit(&mut doc, "track pan", &[kick, "1"]);
+            let wet = samples(track(&doc, &pool, bass));
+            let wet_rms = track(&doc, &pool, bass).measure().rms_dbfs.unwrap();
+            edit(&mut doc, "track insert bypass", &[bass, "i1", "on"]);
+            let dry = samples(track(&doc, &pool, bass));
+            let dry_rms = track(&doc, &pool, bass).measure().rms_dbfs.unwrap();
+            assert!(wet_rms < dry_rms - 3.0);
+            assert_eq!(wet.len(), BEAT * 3, "detector cannot extend the stem");
+            assert_eq!(wet[..BEAT], dry[..BEAT]);
+            for (wet, dry) in wet[BEAT * 2..].iter().zip(&dry[BEAT * 2..]) {
+                for channel in 0..2 {
+                    assert!(wet[channel].abs() <= dry[channel].abs() * 0.15);
+                }
+            }
+
+            edit(&mut doc, "track insert bypass", &[bass, "i1", "off"]);
+            edit(&mut doc, "return add", &["linear", "--effect", "drive"]);
+            edit(&mut doc, "return effect set", &["r1", "drive1.amount", "0"]);
+            edit(&mut doc, "send set", &[bass, "r1", "0"]);
+            edit(&mut doc, "track mute", &[kick, "off"]);
+            let return_only = |doc: &Document| {
+                Render::return_with_audio(
+                    doc.project(),
+                    &pool,
+                    "r1",
+                    Ticks::ZERO,
+                    None,
+                    Some(0.0),
+                    SAMPLE_RATE,
+                )
+                .expect("return render")
+            };
+            assert_eq!(
+                samples(return_only(&doc)),
+                wet,
+                "the unsent key must not enter or extend the return"
+            );
+            let wet_return = return_only(&doc).measure();
+            assert_eq!(wet_return.rms_dbfs, Some(wet_rms));
+
+            // Solo honours the strip mask but cannot starve a detector. Track scope
+            // still exports the selected track even if its strip is muted by solo.
+            edit(&mut doc, "track solo", &[bass, "on"]);
+            let offline = samples(
+                Render::with_audio(
+                    doc.project(),
+                    &pool,
+                    None,
+                    Ticks::ZERO,
+                    None,
+                    Some(0.0),
+                    SAMPLE_RATE,
+                )
+                .unwrap(),
+            );
+            assert_eq!(
+                offline[..wet.len()],
+                wet.iter()
+                    .map(|[l, r]| [2.0 * l, 2.0 * r])
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                offline[wet.len()..]
+                    .iter()
+                    .flatten()
+                    .all(|x| x.abs().to_bits() == 0)
+            );
+            let mut live = Mixer::live_with(doc.project(), SAMPLE_RATE, &pool);
+            for (frame, expected) in offline.into_iter().enumerate() {
+                live.schedule_live(|beat| beat * f64::from(SAMPLE_RATE) / 2.0);
+                assert_eq!(live.next_live_frame(frame, true), expected, "frame {frame}");
+            }
+            edit(&mut doc, "track solo", &[bass, "off"]);
+            edit(&mut doc, "track solo", &[kick, "on"]);
+            edit(&mut doc, "track mute", &[bass, "on"]);
+            assert_eq!(samples(track(&doc, &pool, bass)), wet);
+        }
+    }
+}
+
+#[test]
+fn model_and_dsp_compressors_start_with_the_same_defaults() {
+    let model = ff_core::CompressorSettings::default();
+    let dsp = CompressorSettings::default();
+    assert_eq!(model.threshold_db.to_bits(), dsp.threshold_db.to_bits());
+    assert_eq!(model.ratio.to_bits(), dsp.ratio.to_bits());
+    assert_eq!(model.attack_ms.to_bits(), dsp.attack_ms.to_bits());
+    assert_eq!(model.release_ms.to_bits(), dsp.release_ms.to_bits());
+    assert_eq!(model.makeup_db.to_bits(), dsp.makeup_db.to_bits());
+}
+
+#[test]
+fn live_reorder_and_bypass_keep_the_reduction_with_its_insert_id() {
+    let mut doc = Document::new(Project::new("ordered"));
+    edit(&mut doc, "master limiter", &["off"]);
+    constant_patch(&mut doc);
+    edit(&mut doc, "track add", &["bass"]);
+    edit(&mut doc, "track patch", &["t1", "constant"]);
+    let mut dry = Mixer::live(doc.project(), SAMPLE_RATE);
+    dry.keyboard("t1", 60, 127);
+    edit(&mut doc, "track insert add", &["t1", "compressor"]);
+    edit(
+        &mut doc,
+        "track insert compressor",
+        &["t1", "i1", "--ratio", "1", "--makeup-db", "12"],
+    );
+    edit(&mut doc, "track insert add", &["t1", "compressor"]);
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(&mut doc, "track insert move", &["t1", "i3", "2"]);
+    let pool = AudioPool::default();
+    let mut live = Mixer::live(doc.project(), SAMPLE_RATE);
+    live.keyboard("t1", 60, 127);
+    let mut makeup = Compressor::new(
+        CompressorSettings {
+            ratio: 1.0,
+            makeup_db: 12.0,
+            ..CompressorSettings::default()
+        },
+        SAMPLE_RATE,
+    );
+    let mut compressor = Compressor::new(CompressorSettings::default(), SAMPLE_RATE);
+    for _ in 0..4_800 {
+        let source = dry.next_live_frame(0, false);
+        let expected = compressor.process(makeup.process(source, None), None);
+        assert_eq!(live.next_live_frame(0, false), expected);
+    }
+    let mut apply = |name: &str, args: &[&str]| {
+        let before = doc.project().clone();
+        edit(&mut doc, name, args);
+        for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
+            live.change(change, 0, |_| 0.0);
+        }
+        (
+            live.next_live_frame(0, false),
+            dry.next_live_frame(0, false),
+        )
+    };
+    let (reordered, source) = apply("track insert move", &["t1", "i2", "1"]);
+    assert_eq!(
+        reordered,
+        makeup.process(compressor.process(source, None), None)
+    );
+    let (bypassed, source) = apply("track insert bypass", &["t1", "i2", "on"]);
+    assert_eq!(bypassed, makeup.process(source, None));
+    let (restored, source) = apply("track insert bypass", &["t1", "i2", "off"]);
+    assert_eq!(
+        restored,
+        makeup.process(compressor.process(source, None), None)
+    );
+    let settings = CompressorSettings {
+        makeup_db: 6.0,
+        ..CompressorSettings::default()
+    };
+    compressor.set_settings(settings);
+    let (edited, source) = apply("track insert compressor", &["t1", "i2", "--makeup-db", "6"]);
+    assert_eq!(
+        edited,
+        makeup.process(compressor.process(source, None), None)
+    );
+}
