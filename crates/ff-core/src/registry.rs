@@ -58,6 +58,7 @@ impl CommandSpec {
                 | "midi list"
                 | "midi connect"
                 | "midi rescan"
+                | "audio buffer"
                 | "input list"
                 | "input select"
                 | "input off"
@@ -251,13 +252,19 @@ const CLIP_TRACK: ParamSpec = param(
     Flag("T"),
     "Destination track ID; defaults to the source track",
 );
+/// Accepted output buffer sizes in frames.
+pub const OUTPUT_BUFFER_FRAMES: std::ops::RangeInclusive<u32> = 32..=2048;
+const BUFFER_TYPE: ParamType = Integer {
+    min: *OUTPUT_BUFFER_FRAMES.start() as i64,
+    max: *OUTPUT_BUFFER_FRAMES.end() as i64,
+};
 const BUFFER: ParamSpec = param(
     "buffer",
-    Integer { min: 64, max: 2048 },
+    BUFFER_TYPE,
     false,
-    Some("256"),
+    None,
     Flag("FRAMES"),
-    "Requested audio buffer in frames",
+    "Requested audio buffer in frames (32 to 2048); defaults to the saved choice or 256",
 );
 const NO_AUDIO: ParamSpec = param(
     "no-audio",
@@ -443,6 +450,9 @@ commands! {
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
+    AudioBuffer {
+        frames: u32 => param("frames", BUFFER_TYPE, true, None, Positional, "Requested output buffer in frames (32 to 2048)"),
+    } => "audio buffer", Session, "Reopen the live audio output and remember the buffer size", "ff audio buffer 32";
     AudioImport {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Audio track; defaults to a new track"),
@@ -624,7 +634,7 @@ commands! {
     Open {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if no session is running"),
         discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
-        buffer: u32 => BUFFER,
+        buffer: Option<u32> => BUFFER,
         #[serde(rename = "no-audio")]
         no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
@@ -654,7 +664,7 @@ commands! {
         => "seek", Session, "Move the playhead", "ff seek 8";
     Serve {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts empty if omitted"),
-        buffer: u32 => BUFFER,
+        buffer: Option<u32> => BUFFER,
         #[serde(rename = "no-audio")]
         no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
@@ -966,6 +976,7 @@ impl Command {
             | Self::CableRemove { .. }
             | Self::Blocks
             | Self::AudioInfo { .. }
+            | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }
             | Self::AudioList
             | Self::PatchList { .. }

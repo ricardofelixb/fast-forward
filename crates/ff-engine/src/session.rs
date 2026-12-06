@@ -118,7 +118,11 @@ impl Session {
     /// # Errors
     /// Returns an error if the file cannot be loaded or the thread cannot be spawned.
     pub fn start(project_path: Option<PathBuf>) -> Result<SessionHandle> {
-        Self::start_with_options(project_path, AudioOptions::default(), false)
+        Self::start_with_options(
+            project_path,
+            AudioOptions::from_preference(None, false),
+            false,
+        )
     }
 
     /// Starts the session with explicit audio and MIDI options.
@@ -424,8 +428,18 @@ impl Session {
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
-        // Capture controls do not consume MIDI recording errors or prepare project edits.
+        // Audio controls do not consume MIDI recording errors or prepare project edits.
         let request = match request {
+            Request::Command(Command::AudioBuffer { frames }) => {
+                let audio = self.output.reopen(frames).map_err(|error| {
+                    RequestError::new(
+                        "audio_buffer",
+                        format!("Could not set the output buffer to {frames} frames: {error:#}"),
+                        "Check the output device or try a different buffer size.",
+                    )
+                })?;
+                return Ok(json!(audio));
+            }
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
             Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
@@ -738,6 +752,7 @@ fn changes_live_status(request: &Request) -> bool {
                 | Command::Record
                 | Command::ClickOn
                 | Command::ClickOff
+                | Command::AudioBuffer { .. }
                 | Command::HumEnable
                 | Command::HumDisable
                 | Command::MidiConnect { .. }

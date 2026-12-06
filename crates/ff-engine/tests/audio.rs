@@ -13,6 +13,21 @@ use ff_engine::{
 };
 
 #[test]
+fn output_accepts_32_through_2048_frames() {
+    let project = Project::new("silent");
+    for (buffer, accepted) in [(31, false), (32, true), (2048, true), (2049, false)] {
+        let result = AudioOutput::open(
+            &project,
+            AudioOptions {
+                no_audio: true,
+                buffer,
+            },
+        );
+        assert_eq!(result.is_ok(), accepted, "{buffer} frames");
+    }
+}
+
+#[test]
 fn silent_output_runs_the_clock_at_real_time_pace() {
     let project = Project::new("silent");
     let (audio, mut input) = AudioOutput::open(

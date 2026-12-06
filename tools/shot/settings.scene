@@ -1,7 +1,8 @@
-# Keep a saved channel visible without opening an audio device.
+# Show the unavailable output buffer picker and a saved channel without opening audio devices.
 ff track add Lead
 ff track input t1 2
 ff clip add t1 0 4
 key Tab
 key ctrl+comma
 key Tab
+expect has muted 50

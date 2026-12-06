@@ -53,7 +53,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         let server = ipc::Server::bind(&socket)?;
         let session = Session::start_with_options(
             file.map(PathBuf::from),
-            AudioOptions { buffer, no_audio },
+            AudioOptions::from_preference(buffer, no_audio),
             no_midi,
         )?;
         output::listening(&socket)?;
@@ -122,6 +122,8 @@ fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
         "input_live_only"
     } else if command.starts_with("hum ") {
         "hum_live_only"
+    } else if command == "audio buffer" {
+        "audio_live_only"
     } else {
         return None;
     };
@@ -153,10 +155,7 @@ fn open(command: Command, json: bool) -> Result<()> {
     }
     start_window(
         file.as_deref(),
-        AudioOptions {
-            buffer: *buffer,
-            no_audio: *no_audio,
-        },
+        AudioOptions::from_preference(*buffer, *no_audio),
         *no_midi,
     )
 }

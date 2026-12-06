@@ -146,10 +146,10 @@ exit_code: 0
           ]
         },
         {
-          "default": "256",
-          "help": "Requested audio buffer in frames",
+          "default": null,
+          "help": "Requested audio buffer in frames (32 to 2048); defaults to the saved choice or 256",
           "max": 2048,
-          "min": 64,
+          "min": 32,
           "name": "buffer",
           "required": false,
           "type": "integer",
@@ -294,10 +294,10 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "256",
-          "help": "Requested audio buffer in frames",
+          "default": null,
+          "help": "Requested audio buffer in frames (32 to 2048); defaults to the saved choice or 256",
           "max": 2048,
-          "min": 64,
+          "min": 32,
           "name": "buffer",
           "required": false,
           "type": "integer",
@@ -507,6 +507,28 @@ exit_code: 0
         }
       ],
       "summary": "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file",
+      "undoable": false
+    },
+    {
+      "example": "ff audio buffer 32",
+      "group": "audio",
+      "kind": "session",
+      "name": "audio buffer",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Requested output buffer in frames (32 to 2048)",
+          "max": 2048,
+          "min": 32,
+          "name": "frames",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Reopen the live audio output and remember the buffer size",
       "undoable": false
     },
     {
