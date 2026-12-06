@@ -248,6 +248,8 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 | `return effect add r1 delay`, `return effect set r1 delay1.mix 0.5`, `return effect remove r1 delay1` | Add, edit, or remove a return effect. |
 | `send set t1 r1 -12`, `send remove t1 r1` | Set a track's send level in dB or remove the send. |
 | `mixer --json` | Read master, track, and return settings, including sends and return effects. |
+| `meters --json` | Read current track, return, and post-limiter master peaks and limiter reduction in a live session. Silent levels are `null`. |
+| `measure --return r1 --json` | Render and measure one return fed by audible tracks, without the master. Use either `--return` or `--track`, not both. |
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty note clip, list clips with note counts or audio file names, or remove clips. |
 | `clip move c2 32 [--track t2]` | Move a clip, optionally to another track of the same kind, keeping its clip and note IDs. |
 | `clip copy c1 16 [--track t2]` | Copy a clip to a new start, optionally on another track of the same kind. The copy gets new clip and note IDs. |
@@ -262,7 +264,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `ff co
 
 Pan uses a constant-power law with unity gain on both channels at centre; solo overrides mute,
 so a muted track still plays when soloed. Post-fader sends route several tracks to a shared effect
-return. Return and send settings are saved now, but returns do not affect playback or renders yet.
+return in both playback and renders.
 
 The master limiter is on by default and caps sample peaks at -1 dBFS. In `ff measure --json`,
 `limiter_reduction_db` shows the largest reduction (0 if none). Use `ff master limiter off` to
