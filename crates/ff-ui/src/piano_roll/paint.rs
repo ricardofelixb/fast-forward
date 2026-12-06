@@ -33,8 +33,8 @@ pub(super) fn draw(
         pos2(grid.right(), grid.top()),
     );
     let gutter = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.left_bottom());
-    draw_rows(ui, grid, gutter, view, &font, palette);
     let painter = ui.painter().with_clip_rect(grid);
+    draw_grid_rows(&painter, grid, view, palette);
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
     let x = |beat| grid.left() + view.x_of(beat);
@@ -66,8 +66,19 @@ pub(super) fn draw(
         );
     }
     grid_lines(&painter, &ruler_painter, grid, ruler, view, &font, palette);
+    let position = status.transport.position;
+    let first_pass = clip.map_or(position, |clip| view::playhead(clip, position));
+    let sounding_at = (status.transport.playing
+        && clip.is_some_and(|clip| (clip.start().beats()..clip.end().beats()).contains(&position)))
+    .then_some(first_pass);
+    let mut sounding = 0_u128;
     let shift = grid.min.to_vec2();
     for note in notes {
+        if sounding_at
+            .is_some_and(|beat| (note.start().beats()..note.end().beats()).contains(&beat))
+        {
+            sounding |= 1_u128 << note.pitch().midi();
+        }
         let selected = editor.selected.contains(note.id());
         let local = match preview {
             Some(Preview::Notes(change)) if selected => change
@@ -109,33 +120,38 @@ pub(super) fn draw(
     if cursor.intersects(grid) {
         painter.rect_stroke(cursor, 0, (1.0, palette.accent), StrokeKind::Inside);
     }
-    let position = status.transport.position;
-    let head = x(clip.map_or(position, |clip| view::playhead(clip, position)));
+    draw_keys(
+        ui,
+        grid.union(gutter),
+        gutter,
+        view,
+        palette,
+        track_colour,
+        sounding,
+    );
+    let head = x(first_pass);
     if grid.x_range().contains(head) {
         ui.painter()
             .vline(head, ruler.top()..=grid.bottom(), (1.0, palette.accent));
     }
 }
 
-fn draw_rows(ui: &Ui, grid: Rect, gutter: Rect, view: View, font: &FontId, palette: &Palette) {
-    let painter = ui.painter().with_clip_rect(grid);
-    let keys = ui.painter().with_clip_rect(gutter);
-    let cell = ui.fonts_mut(|fonts| fonts.glyph_width(font, 'M'));
-    let rows = grid.union(gutter);
-    let hover = ui
-        .input(|input| input.pointer.hover_pos())
-        .filter(|pos| rows.contains(*pos));
-    for pitch in (0..=view.top_pitch).rev() {
-        let top = grid.top() + view.y_of(pitch);
-        if top >= grid.bottom() {
-            break;
-        }
-        let row = Rect::from_min_max(
-            pos2(grid.left(), top),
-            pos2(grid.right(), top + view.row_height),
-        );
-        let step = pitch % 12;
-        let black = matches!(step, 1 | 3 | 6 | 8 | 10);
+fn pitch_rows(rect: Rect, view: View) -> impl Iterator<Item = (u8, Rect, bool)> {
+    (0..=view.top_pitch)
+        .rev()
+        .map(move |pitch| (pitch, rect.top() + view.y_of(pitch)))
+        .take_while(move |&(_, top)| top < rect.bottom())
+        .map(move |(pitch, top)| {
+            let row = Rect::from_min_max(
+                pos2(rect.left(), top),
+                pos2(rect.right(), top + view.row_height),
+            );
+            (pitch, row, matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
+        })
+}
+
+fn draw_grid_rows(painter: &Painter, grid: Rect, view: View, palette: &Palette) {
+    for (_, row, black) in pitch_rows(grid, view) {
         painter.rect_filled(
             row,
             0,
@@ -145,29 +161,50 @@ fn draw_rows(ui: &Ui, grid: Rect, gutter: Rect, view: View, font: &FontId, palet
                 palette.background
             },
         );
-        painter.hline(row.x_range(), top, (1.0, palette.lighter_background));
+        painter.hline(row.x_range(), row.top(), (1.0, palette.lighter_background));
+    }
+}
 
-        let key = row.with_min_x(gutter.left()).with_max_x(gutter.right());
-        keys.rect_filled(key, 0, palette.lighter_background);
-        let key = if black {
-            let black_key = key.with_max_x(key.right() - cell);
-            keys.rect_filled(black_key, 0, palette.dark_background);
-            black_key
+fn draw_keys(
+    ui: &Ui,
+    rows: Rect,
+    gutter: Rect,
+    view: View,
+    palette: &Palette,
+    track_colour: Color32,
+    sounding: u128,
+) {
+    let keys = ui.painter().with_clip_rect(gutter);
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
+    let hover = ui
+        .input(|input| input.pointer.hover_pos())
+        .filter(|pos| rows.contains(*pos));
+    for (pitch, row, black) in pitch_rows(gutter, view) {
+        let (key, fill) = if black {
+            keys.rect_filled(row, 0, palette.lighter_background);
+            (row.with_max_x(row.right() - cell), palette.dark_background)
         } else {
-            key
+            (row, palette.lighter_background)
         };
-        keys.hline(gutter.x_range(), top, (1.0, palette.muted));
-        let hovered = hover.is_some_and(|pos| pos.y >= top && pos.y < row.bottom());
+        let lit = sounding & (1_u128 << pitch) != 0;
+        keys.rect_filled(key, 0, if lit { track_colour } else { fill });
+        keys.hline(row.x_range(), row.top(), (1.0, palette.muted));
+        let hovered = hover.is_some_and(|pos| pos.y >= row.top() && pos.y < row.bottom());
         if hovered {
             keys.rect_stroke(key, 0, (1.0, palette.accent), StrokeKind::Inside);
         }
-        if step == 0 || hovered {
+        if pitch.is_multiple_of(12) || hovered {
             keys.text(
                 pos2(key.left() + 4.0, row.center().y),
                 Align2::LEFT_CENTER,
                 pitch_name(pitch),
                 font.clone(),
-                palette.foreground,
+                if lit {
+                    palette.on(track_colour)
+                } else {
+                    palette.foreground
+                },
             );
         }
     }

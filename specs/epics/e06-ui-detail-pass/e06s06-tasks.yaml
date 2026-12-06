@@ -14,7 +14,7 @@ tasks:
     description: Paint the hover and sounding-key cues, reusing the note paint pass and existing redraws. Cover repeated clips, interval boundaries and stop using fixed positions, and check the release speed bound.
     verify: cargo test -p ff-ui --locked --test piano_roll_keyboard && cargo test -p ff-ui --locked --release --test piano_roll_speed
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Add the roll scene and README detail. Inspect octave labels, key alignment and the velocity differences in both themes.
     verify: bash tools/shot.sh roll
