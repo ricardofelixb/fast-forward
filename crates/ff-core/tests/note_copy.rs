@@ -191,7 +191,7 @@ fn grows_an_unrepeated_clip_like_note_add_without_crossing_the_next_clip() {
     edit(&mut doc, "note copy", &["n3", "--to", "5.5"]);
     assert_eq!(clip(&doc, "c1").length(), Ticks::try_from(6.0).unwrap());
     assert_eq!(ids(clip(&doc, "c1").notes()), ["n2", "n3", "n1", "n4"]);
-    assert!(clip(&doc, "c2").notes().is_empty());
+    assert_eq!(clip(&doc, "c2").notes(), []);
 }
 
 #[test]
