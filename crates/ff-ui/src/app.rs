@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
-    drawer::Drawer,
+    drawer::{Drawer, DrawerContent},
     font,
     keys::{self, Action},
     patch_panel::{self, PatchPanel},
@@ -66,6 +66,7 @@ enum Focus {
     Tracks,
     Timeline,
     Roll,
+    Mixer,
     Patch,
 }
 
@@ -303,7 +304,15 @@ impl App {
                 });
         }
         if self.drawer.open {
-            self.draw_roll(ui, status, track);
+            match self.drawer.content {
+                DrawerContent::Roll => self.draw_roll(ui, status, track),
+                DrawerContent::Mixer => {
+                    let enabled = self.pane_input_enabled();
+                    self.drawer.show(ui, &self.palette, enabled, |ui| {
+                        ui.label("Mixer");
+                    });
+                }
+            }
         }
         self.arrangement(ui, project, status, selected, track_width, char_width);
     }
@@ -311,34 +320,17 @@ impl App {
     fn draw_roll(&mut self, ui: &mut Ui, status: &Status, track: Option<&Arc<Track>>) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
-        if !enabled {
-            self.drawer.cancel_drag();
-        }
-        let height = self
-            .drawer
-            .height(ui.ctx(), ui.available_height(), self.size + 6.0);
         let target = track.map(|track| self.roll_target(track));
-        let edit = Panel::bottom("roll")
-            .exact_size(height)
-            .show_separator_line(false)
-            .frame(
-                Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(8, 0))
-                    .fill(self.palette.background),
+        let edit = self.drawer.show(ui, &self.palette, enabled, |ui| {
+            self.roll.show(
+                ui,
+                target,
+                status,
+                &self.palette,
+                enabled,
+                &mut roll_focused,
             )
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.drawer.handle(ui, &self.palette, enabled, height);
-                self.roll.show(
-                    ui,
-                    target,
-                    status,
-                    &self.palette,
-                    enabled,
-                    &mut roll_focused,
-                )
-            })
-            .inner;
+        });
         if roll_focused {
             self.focus = Focus::Roll;
         }
@@ -450,7 +442,7 @@ impl App {
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
                     Focus::Timeline => piano_roll::outline(ui, lanes, &self.palette),
-                    Focus::Roll | Focus::Patch => {}
+                    Focus::Roll | Focus::Mixer | Focus::Patch => {}
                 }
             });
     }
@@ -619,6 +611,18 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
+            Some(Action::Mixer) => {
+                if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
+                    self.drawer.open = false;
+                    if self.focus == Focus::Mixer {
+                        self.focus = Focus::Tracks;
+                    }
+                } else {
+                    self.drawer.open = true;
+                    self.drawer.content = DrawerContent::Mixer;
+                    self.focus = Focus::Mixer;
+                }
+            }
             Some(Action::PatchPicker) => {
                 if let Some(track) = track {
                     self.patch_picker = Some(PatchPicker::new(track, project));
@@ -634,6 +638,10 @@ impl App {
                 self.drawer.open = false;
                 self.focus = Focus::Timeline;
             }
+            Some(Action::Escape) if self.focus == Focus::Mixer => {
+                self.drawer.open = false;
+                self.focus = Focus::Tracks;
+            }
             Some(Action::Escape) | None => {}
         }
     }
@@ -641,9 +649,14 @@ impl App {
     fn next_pane(&mut self) {
         self.focus = match self.focus {
             Focus::Tracks => Focus::Timeline,
-            Focus::Timeline if self.drawer.open => Focus::Roll,
-            Focus::Timeline | Focus::Roll if self.patch_panel.visible => Focus::Patch,
-            Focus::Timeline | Focus::Roll | Focus::Patch => Focus::Tracks,
+            Focus::Timeline if self.drawer.open => match self.drawer.content {
+                DrawerContent::Roll => Focus::Roll,
+                DrawerContent::Mixer => Focus::Mixer,
+            },
+            Focus::Timeline | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
+                Focus::Patch
+            }
+            Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
         };
         if self.focus == Focus::Patch {
             self.patch_panel.reveal_cursor();
@@ -667,7 +680,7 @@ impl App {
                 }
             }
             Focus::Roll => self.roll_keys(ctx, armed),
-            Focus::Tracks | Focus::Patch => {}
+            Focus::Tracks | Focus::Mixer | Focus::Patch => {}
         }
     }
 
@@ -861,6 +874,7 @@ impl App {
 
     fn open_roll(&mut self) {
         self.drawer.open = true;
+        self.drawer.content = DrawerContent::Roll;
         self.focus = Focus::Roll;
     }
 

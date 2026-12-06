@@ -84,7 +84,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     .unwrap();
     let mut app = None;
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 600.0))
+        .with_size(vec2(940.0, 700.0))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);

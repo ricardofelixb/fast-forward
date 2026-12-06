@@ -18,6 +18,7 @@ pub(crate) enum Action {
     Save,
     Help,
     PatchPanel,
+    Mixer,
     PatchPicker,
     ResizeDrawer(i8),
     Escape,
@@ -188,21 +189,27 @@ const KEYS: &[Binding] = &[
         Action::PatchPanel,
     ),
     Binding(
+        &[Key::X],
+        Modifiers::NONE,
+        ("X", "Show / hide mixer"),
+        Action::Mixer,
+    ),
+    Binding(
         &[Key::ArrowUp],
         Modifiers::ALT,
-        ("Alt+Up", "Grow piano roll drawer"),
+        ("Alt+Up", "Grow drawer"),
         Action::ResizeDrawer(1),
     ),
     Binding(
         &[Key::ArrowDown],
         Modifiers::ALT,
-        ("Alt+Down", "Shrink piano roll drawer"),
+        ("Alt+Down", "Shrink drawer"),
         Action::ResizeDrawer(-1),
     ),
     Binding(
         &[Key::Escape],
         Modifiers::NONE,
-        ("Esc", "Dismiss, close roll or cancel drag"),
+        ("Esc", "Dismiss, close drawer, cancel"),
         Action::Escape,
     ),
     Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
@@ -389,6 +396,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Quit => ["quit", ""],
             Action::Help
             | Action::PatchPanel
+            | Action::Mixer
             | Action::PatchPicker
             | Action::ResizeDrawer(_)
             | Action::Escape => ["", ""],

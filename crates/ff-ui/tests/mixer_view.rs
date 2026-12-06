@@ -2,10 +2,6 @@
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
-#[expect(
-    dead_code,
-    reason = "the window fixture also supplies helpers for other tests"
-)]
 mod roll;
 
 use egui::Key;
@@ -15,7 +11,7 @@ use roll::{execute, frame, session};
 #[test]
 fn x_toggles_the_mixer_and_enter_on_a_clip_replaces_it_with_the_roll() {
     let handle = session();
-    execute(&handle, "note add", &["t1", "C4", "0", "1"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
     let mut ui = frame(&handle);
     for open in [true, false] {
         ui.key_press(Key::X);

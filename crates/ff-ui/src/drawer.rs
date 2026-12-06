@@ -1,6 +1,8 @@
 use std::{env, fs, io::Write, path::PathBuf};
 
-use egui::{Context, CursorIcon, PointerButton, Sense, Stroke, Ui, pos2, vec2};
+use egui::{
+    Context, CursorIcon, Frame, Margin, Panel, PointerButton, Sense, Stroke, Ui, pos2, vec2,
+};
 
 use crate::{Palette, timeline};
 
@@ -8,9 +10,17 @@ const DEFAULT_HEIGHT: f32 = 260.0;
 const HANDLE: f32 = 8.0;
 const STEP: f32 = 24.0;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DrawerContent {
+    #[default]
+    Roll,
+    Mixer,
+}
+
 #[derive(Debug)]
 pub(crate) struct Drawer {
     pub(crate) open: bool,
+    pub(crate) content: DrawerContent,
     preferred: f32,
     state_path: Option<PathBuf>,
     drag: Option<(f32, f32)>, // Starting height and pointer y.
@@ -20,6 +30,7 @@ impl Default for Drawer {
     fn default() -> Self {
         Self {
             open: false,
+            content: DrawerContent::default(),
             preferred: DEFAULT_HEIGHT,
             state_path: None,
             drag: None,
@@ -52,7 +63,38 @@ impl Drawer {
         self.drag.take().is_some()
     }
 
-    pub(crate) fn height(&self, ctx: &Context, space: f32, row: f32) -> f32 {
+    pub(crate) fn show<R>(
+        &mut self,
+        ui: &mut Ui,
+        palette: &Palette,
+        enabled: bool,
+        draw: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        if !enabled {
+            self.cancel_drag();
+        }
+        let height = self.height(
+            ui.ctx(),
+            ui.available_height(),
+            ui.spacing().interact_size.y,
+        );
+        Panel::bottom("drawer")
+            .exact_size(height)
+            .show_separator_line(false)
+            .frame(
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(8, 0))
+                    .fill(palette.background),
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.handle(ui, palette, enabled, height);
+                draw(ui)
+            })
+            .inner
+    }
+
+    fn height(&self, ctx: &Context, space: f32, row: f32) -> f32 {
         let height = self.drag.map_or(self.preferred, |(height, origin)| {
             let y = ctx.input(|input| input.pointer.interact_pos().map_or(origin, |pos| pos.y));
             height + origin - y
@@ -70,7 +112,7 @@ impl Drawer {
         }
     }
 
-    pub(crate) fn handle(&mut self, ui: &mut Ui, palette: &Palette, enabled: bool, height: f32) {
+    fn handle(&mut self, ui: &mut Ui, palette: &Palette, enabled: bool, height: f32) {
         let sense = if enabled {
             Sense::drag()
         } else {
