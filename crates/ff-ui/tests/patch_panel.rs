@@ -207,7 +207,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     execute(&handle, "track patch", &["t1", "pad"]);
     execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
     let mut ui = frame(&handle);
-    ui.set_size(vec2(580.0, 760.0));
+    ui.set_size(vec2(320.0, 760.0));
     ui.step();
     press(&mut ui, Key::I);
     ui.run();
@@ -227,7 +227,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     let history = handle.status().undo_depth;
 
     let graph = ui.get_by_label("Filter response").rect();
-    assert!(graph.left() > 0.0 && graph.right() <= 580.0);
+    assert!(graph.left() > 0.0 && graph.right() <= 320.0);
     let start = graph.center();
     let end = start + vec2(-graph.width() * 0.2, -graph.height() * 0.25);
     pointer_button(&mut ui, start, true);
@@ -248,18 +248,38 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     assert_eq!(handle.snapshot(), after_filter);
     ui.run();
 
-    let attack = ui.get_by_label("Attack handle").rect().center();
-    let end = attack + vec2(24.0, 0.0);
-    pointer_button(&mut ui, attack, true);
-    ui.event(Event::PointerMoved(end));
-    ui.step();
-    assert_eq!(handle.snapshot(), after_filter);
-    pointer_button(&mut ui, end, false);
+    for (label, param, delta) in [
+        ("Attack handle", "attack", vec2(24.0, 0.0)),
+        ("Decay handle", "decay", vec2(14.0, 0.0)),
+        ("Sustain handle", "sustain", vec2(0.0, -10.0)),
+        ("Release handle", "release", vec2(10.0, 0.0)),
+    ] {
+        ui.run();
+        let before = handle.snapshot();
+        let depth = handle.status().undo_depth;
+        let start = ui.get_by_label(label).rect().center();
+        let end = start + delta;
+        pointer_button(&mut ui, start, true);
+        ui.event(Event::PointerMoved(end));
+        ui.step();
+        assert_eq!(handle.snapshot(), before);
+        pointer_button(&mut ui, end, false);
+        let after = handle.snapshot();
+        let old = &before.patch("pad").unwrap().blocks()[2];
+        let new = &after.patch("pad").unwrap().blocks()[2];
+        for name in ["attack", "decay", "sustain", "release"] {
+            if name == param {
+                assert!(
+                    new.value(name).unwrap().as_f64().unwrap()
+                        > old.value(name).unwrap().as_f64().unwrap()
+                );
+            } else {
+                assert_eq!(new.value(name), old.value(name));
+            }
+        }
+        assert_eq!(handle.status().undo_depth, depth + 1);
+    }
     let after_envelope = handle.snapshot();
-    let env = &after_envelope.patch("pad").unwrap().blocks()[2];
-    assert!(env.value("attack").unwrap().as_f64().unwrap() > 0.005);
-    assert_eq!(env.value("decay"), Some(json!(0.1)));
-    assert_eq!(handle.status().undo_depth, history + 2);
 
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("edited.ffp");
@@ -271,6 +291,72 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
         handle.snapshot().patch("pad").unwrap(),
         after_envelope.patch("pad").unwrap(),
     );
+}
+
+#[test]
+fn factory_filter_drag_can_be_cancelled_or_copied_in_one_step() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    let before = handle.snapshot();
+    let history = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.run();
+    let graph = ui.get_by_label("Filter response").rect();
+    let start = graph.center();
+    let end = start + vec2(-40.0, -15.0);
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    press(&mut ui, Key::Escape);
+    pointer_button(&mut ui, end, false);
+    ui.run();
+    assert!(ui.query_by_label_contains("copies it").is_none());
+    assert_eq!(handle.snapshot(), before);
+
+    pointer_button(&mut ui, start, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    pointer_button(&mut ui, end, false);
+    ui.run();
+    ui.get_by_label_contains("copies it");
+    assert_eq!(handle.snapshot(), before);
+    press(&mut ui, Key::Y);
+    let after = handle.snapshot();
+    assert_eq!(after.tracks()[1].patch(), before.tracks()[1].patch());
+    assert_eq!(after.patch("init").unwrap(), before.patch("init").unwrap());
+    let filter = &after.patch(after.tracks()[0].patch()).unwrap().blocks()[1];
+    assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 20_000.0);
+    assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
+    assert_eq!(handle.status().undo_depth, history + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before);
+}
+
+#[test]
+fn envelope_reports_playing_notes_only_for_the_audible_selected_track() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "note add", &["t1", "C4", "0", "16"]);
+    execute(&handle, "loop set", &["0", "16"]);
+    execute(&handle, "loop on", &[]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label("IDLE");
+    execute(&handle, "play", &[]);
+    ui.step();
+    ui.get_by_label("NOTE");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("IDLE");
+    press(&mut ui, Key::ArrowUp);
+    ui.get_by_label("NOTE");
+    execute(&handle, "track mute", &["t1"]);
+    ui.step();
+    ui.get_by_label("IDLE");
+    execute(&handle, "track mute", &["t1"]);
+    execute(&handle, "stop", &[]);
+    ui.step();
+    ui.get_by_label("IDLE");
 }
 
 fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {

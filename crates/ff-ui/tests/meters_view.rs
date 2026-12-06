@@ -1,10 +1,10 @@
 //! Live meter sampling and display without an audio device.
 #![forbid(unsafe_code)]
 
-use std::{sync::Arc, time::Duration};
+use std::{cell::Cell, sync::Arc, time::Duration};
 
 use allocation_counter::measure;
-use egui::{Color32, Rect, Shape, ViewportId, pos2, vec2};
+use egui::{Color32, Key, Rect, Shape, ViewportId, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, Document, Project};
 use ff_dsp::{METER_FLOOR_DBFS, MeterBank, MeterFrame, SAMPLE_RATE};
@@ -204,6 +204,77 @@ fn headers_paint_independent_fills_and_a_falling_mark_inside_each_well() {
         assert_eq!(fills(&harness, slot, FOREGROUND).len(), red);
         assert_eq!(fills(&harness, slot, GREEN), []);
         assert_eq!(fills(&harness, slot, YELLOW), []);
+    }
+}
+
+#[test]
+fn envelope_signal_uses_the_selected_track_and_respects_reduced_motion() {
+    let session = no_audio();
+    for name in ["Lead", "Bass"] {
+        session
+            .execute(Command::parse_text("track add", &[name]).unwrap().into())
+            .result
+            .unwrap();
+    }
+    for motion in [false, true] {
+        let peak = Cell::new(0.0);
+        let mut app = None;
+        let mut ui = Harness::builder()
+            .with_size(vec2(940.0, 760.0))
+            .build_ui(|ui| {
+                let app = app.get_or_insert_with(|| {
+                    let mut app = App::new(
+                        ui.ctx(),
+                        session.clone(),
+                        UiOptions {
+                            parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                        },
+                    );
+                    app.set_motion_enabled(motion);
+                    app
+                });
+                app.show_with_meter_reading(ui, |frame| {
+                    frame.set_levels([("t1", [peak.get(); 2]), ("t2", [0.5; 2])], [0.5; 2], 0.0);
+                });
+            });
+        ui.key_press(Key::I);
+        ui.step();
+        ui.get_by_label("IDLE");
+        let activity_width = |ui: &Harness<'_>| {
+            let envelope = ui.get_by_label("ADSR envelope").rect();
+            ui.output()
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::LineSegment {
+                        points: [left, right],
+                        stroke,
+                    } if (stroke.width - 2.0).abs() < f32::EPSILON
+                        && envelope.contains(*left)
+                        && envelope.contains(*right) =>
+                    {
+                        Some(right.x - left.x)
+                    }
+                    _ => None,
+                })
+        };
+        assert_eq!(activity_width(&ui), None);
+        peak.set(0.02);
+        ui.step();
+        ui.get_by_label("SIGNAL");
+        let quiet = activity_width(&ui).unwrap();
+        peak.set(0.5);
+        ui.step();
+        let loud = activity_width(&ui).unwrap();
+        if motion {
+            assert!(loud > quiet);
+        } else {
+            assert_eq!(loud.to_bits(), quiet.to_bits());
+        }
+        peak.set(0.0);
+        ui.step();
+        ui.get_by_label("IDLE");
+        assert_eq!(activity_width(&ui), None);
     }
 }
 
