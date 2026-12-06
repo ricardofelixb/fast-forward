@@ -140,10 +140,10 @@ fn changing_a_referenced_sample_reloads_the_kit() {
 }
 
 #[test]
-fn missing_sample_in_both_pools_still_reloads_the_kit() {
+fn missing_sample_in_both_pools_does_not_reload_the_kit() {
     let doc = sampler_kit_track();
     let pool = AudioPool::default();
-    assert!(reloads(doc.project(), doc.project(), (&pool, &pool)));
+    assert!(!reloads(doc.project(), doc.project(), (&pool, &pool)));
 }
 
 #[test]

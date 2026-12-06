@@ -25,10 +25,15 @@ pub(crate) struct NoteOn {
     play_pitch: u8,
     velocity: f32,
     seed: u32,
-    id: u64,
-    pass: u32,
-    preview: Option<u64>,
+    origin: Origin,
     pub(crate) end_beat: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Scheduled { id: u64, pass: u32 },
+    Keyboard,
+    Preview(u64),
 }
 
 #[derive(Debug)]
@@ -40,7 +45,7 @@ struct Active {
 
 impl NoteOn {
     pub(crate) fn is_project_note(&self) -> bool {
-        self.end_beat.is_some() && self.preview.is_none()
+        self.end_beat.is_some() && matches!(self.origin, Origin::Scheduled { .. })
     }
 
     fn held_at(&self, frame: usize) -> bool {
@@ -60,9 +65,10 @@ impl NoteOn {
             play_pitch: note.pitch().midi(),
             velocity: f32::from(note.vel()) / 127.0,
             seed,
-            id: note_id(note),
-            pass: sounding.pass,
-            preview: None,
+            origin: Origin::Scheduled {
+                id: note_id(note),
+                pass: sounding.pass,
+            },
             end_beat: None,
         }
     }
@@ -83,9 +89,7 @@ impl NoteOn {
             play_pitch: midi,
             velocity: f32::from(velocity) / 127.0,
             seed: u32::from(midi),
-            id: 0,
-            pass: 0,
-            preview: None,
+            origin: Origin::Keyboard,
             end_beat: None,
         }
     }
@@ -100,7 +104,7 @@ impl NoteOn {
     ) -> Self {
         Self {
             end,
-            preview: Some(serial),
+            origin: Origin::Preview(serial),
             end_beat: Some(end_beat),
             ..Self::keyboard(midi, velocity, start)
         }
@@ -166,7 +170,9 @@ impl Voice {
 
     pub(crate) fn holds(&self, note: &NoteOn, frame: usize) -> bool {
         self.active.as_ref().is_some_and(|active| {
-            active.note.id == note.id && active.note.pass == note.pass && active.note.held_at(frame)
+            active.note.origin == note.origin
+                && active.note.midi == note.midi
+                && active.note.held_at(frame)
         })
     }
 
@@ -194,10 +200,14 @@ impl Voice {
         let Some(active) = &mut self.active else {
             return;
         };
+        let Origin::Scheduled { id, pass } = active.note.origin else {
+            return;
+        };
         if !active.note.held_at(frame) {
             return;
         }
-        if let Some(note) = track.sounding_note_number(active.note.id, active.note.pass)
+        if let Some(note) = track.sounding_note_number(id, pass)
+            && note.note.pitch().midi() == active.note.midi
             && frame_at(note.start.beats()) <= frame
         {
             active.note.end_beat = Some(end_beat(note));
@@ -217,11 +227,14 @@ impl Voice {
         if let Some(active) = &mut self.active
             && active.note.end_beat.is_some()
             && frame <= active.note.end
-            && let Some(note) = active.note.preview.and_then(sounding)
+            && let Origin::Preview(serial) = active.note.origin
+            && let Some(note) = sounding(serial)
+            && note.note.pitch().midi() == active.note.midi
         {
-            active.note.id = note_id(note.note);
-            active.note.pass = note.pass;
-            active.note.preview = None;
+            active.note.origin = Origin::Scheduled {
+                id: note_id(note.note),
+                pass: note.pass,
+            };
             active.note.end_beat = Some(end_beat(note));
             self.retime(frame, release, frame_at);
         }
@@ -246,6 +259,7 @@ impl Voice {
 
     pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize, release: usize) {
         if let Some(active) = &mut self.active
+            && active.note.origin == Origin::Keyboard
             && active.note.end == usize::MAX
             && pitch.is_none_or(|pitch| active.note.midi == pitch)
         {

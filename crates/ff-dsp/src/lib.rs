@@ -272,7 +272,7 @@ impl TrackMixer {
         if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
-            let instrument = Instrument::compile(project, track, rate, pool, live);
+            let instrument = Instrument::compile(project, track, rate, pool);
             Self::notes(
                 track,
                 instrument,

@@ -19,6 +19,10 @@ struct Take {
 
 impl Take {
     fn new(looping: bool) -> Self {
+        Self::with_kit(looping, false)
+    }
+
+    fn with_kit(looping: bool, kit: bool) -> Self {
         let mut document = Document::new(Project::new("take"));
         for name in ["lead", "bass"] {
             document
@@ -37,6 +41,26 @@ impl Take {
                 document
                     .execute(Command::parse_text(name, args).expect("loop command"))
                     .expect("loop set");
+            }
+        }
+        if kit {
+            for (name, args) in [
+                ("kit new", &["beats"][..]),
+                ("kit pad set", &["beats", "60", "sub-bass", "--pitch", "C4"]),
+                ("kit pad set", &["beats", "67", "sub-bass", "--pitch", "C4"]),
+                ("track patch", &["t1", "beats"]),
+            ] {
+                document
+                    .execute(Command::parse_text(name, args).expect("kit command"))
+                    .expect("kit edit");
+            }
+            if looping {
+                document
+                    .execute(
+                        Command::parse_text("note add", &["t1", "67", "0", "0.125"])
+                            .expect("scheduled hit command"),
+                    )
+                    .expect("scheduled hit on the same play pitch");
             }
         }
         let (engine, mut input) = engine::new(document.project(), 48_000);
@@ -179,8 +203,17 @@ fn next_pass_downbeat_sounds_before_the_session_can_publish() {
 
 #[test]
 fn publishing_the_pass_does_not_cut_or_double_play_previews() {
-    fn after_wrap() -> Take {
-        let mut take = Take::new(true);
+    assert_preview_adoption(false);
+}
+
+#[test]
+fn kit_pass_adopts_preview_voices_at_the_same_play_pitch() {
+    assert_preview_adoption(true);
+}
+
+fn assert_preview_adoption(kit: bool) {
+    fn after_wrap(kit: bool) -> Take {
+        let mut take = Take::with_kit(true, kit);
         assert!(take.input.record());
         take.midi.handle(&[0x90, 60, 90]);
         take.frames(12_032);
@@ -193,30 +226,71 @@ fn publishing_the_pass_does_not_cut_or_double_play_previews() {
         take
     }
 
-    let (mut published, mut delayed) = (after_wrap(), after_wrap());
+    let (mut published, mut delayed) = (after_wrap(kit), after_wrap(kit));
     assert!(
         published
             .input
             .commit_recording(&mut published.document)
-            .unwrap()
+            .expect("the test take has room to commit")
     );
-    assert_eq!(published.notes().len(), 2);
-    assert_eq!(delayed.notes(), Vec::<&Note>::new());
-    // The downbeat is still held when the schedule arrives. A second, later
-    // onset must play once whether or not the session published in time.
+    assert_eq!(published.notes().len(), 2 + usize::from(kit));
+    assert_eq!(delayed.notes().len(), usize::from(kit));
+    // Interleave two held keys with the scheduled hit and downbeat preview.
+    // The delayed engine omits key 60 but otherwise hears the same events.
+    if kit {
+        for midi in [&mut published.midi, &mut delayed.midi] {
+            midi.handle(&[0x90, 67, 75]);
+        }
+        published.midi.handle(&[0x90, 60, 75]);
+    }
     let (mut actual, mut reference) = ([0.0_f32; 512], [0.0_f32; 512]);
     let mut later_onset = false;
     for block in 0..56 {
+        if kit && block == 4 {
+            published.midi.handle(&[0x90, 60, 0]);
+        }
+        if kit && block == 12 {
+            for midi in [&mut published.midi, &mut delayed.midi] {
+                midi.handle(&[0x80, 67, 0]);
+            }
+        }
         let allocations = allocation_counter::measure(|| published.engine.process(&mut actual));
         assert_eq!(allocations.count_total, 0);
         assert_eq!(allocations.count_current, 0);
         delayed.engine.process(&mut reference);
-        assert_eq!(actual.map(f32::to_bits), reference.map(f32::to_bits));
+        if kit && block == 3 {
+            assert_ne!(actual.map(f32::to_bits), reference.map(f32::to_bits));
+        }
+        // Once the extra key's 120 ms release ends, adoption must be inaudible
+        // and the later preview onset must play once in both engines.
+        if !kit || block >= 27 {
+            assert_eq!(actual.map(f32::to_bits), reference.map(f32::to_bits));
+        }
         if block >= 46 {
             later_onset |= actual.iter().any(|sample| sample.abs() > 1e-6);
         }
     }
     assert!(later_onset);
+}
+
+#[test]
+fn kit_records_receive_pitch_even_when_the_key_is_unmapped() {
+    let mut take = Take::with_kit(false, true);
+    assert!(take.input.record());
+    take.midi.handle(&[0x90, 61, 90]);
+    assert!(!take.frames(512));
+    take.midi.handle(&[0x90, 61, 0]);
+    take.midi.handle(&[0x90, 67, 90]);
+    assert!(take.frames(512));
+    take.midi.handle(&[0x80, 67, 0]);
+    assert!(take.input.record());
+    take.frames(256);
+    let pitches: Vec<_> = take
+        .notes()
+        .iter()
+        .map(|note| note.pitch().midi())
+        .collect();
+    assert_eq!(pitches, [61, 67]);
 }
 
 #[test]
