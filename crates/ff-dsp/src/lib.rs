@@ -5,6 +5,7 @@ mod audio;
 mod automation;
 pub mod blocks;
 mod effects;
+pub mod eq;
 mod graph;
 mod hum;
 mod instrument;
