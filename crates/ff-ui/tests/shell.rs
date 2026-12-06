@@ -3,7 +3,7 @@
 
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, ViewportCommand,
-    ViewportId, vec2,
+    ViewportEvent, ViewportId, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, TrackKind, registry};
@@ -109,6 +109,46 @@ fn keyboard_and_other_clients_change_the_same_project() {
             .commands
             .contains(&ViewportCommand::Close)
     );
+}
+
+#[test]
+fn window_close_over_shortcut_help_accepts_discard() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    handle
+        .execute(Command::parse_text("track add", &[]).unwrap().into())
+        .result
+        .unwrap();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    ui.key_press(Key::Questionmark);
+    ui.run();
+    ui.get_by_label("Show all");
+
+    ui.input_mut()
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .events
+        .push(ViewportEvent::Close);
+    ui.step();
+    ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    assert!(!handle.is_quitting());
+
+    ui.key_press(Key::D);
+    ui.step();
+    assert!(handle.is_quitting());
+    assert!(ui.query_by_label("Show all").is_none());
 }
 
 #[test]
