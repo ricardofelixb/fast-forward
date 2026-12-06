@@ -1138,12 +1138,23 @@ impl App {
 
     fn apply_roll(&mut self, track: Option<&str>, edit: piano_roll::EditResult) {
         match edit {
-            Ok(Some(piano_roll::Edit { request, length })) => {
-                if let Some(reply) = self.execute(request)
-                    && let Some(track) = track
-                {
-                    self.roll.committed(track, length, &reply);
+            Ok(Some(piano_roll::Edit::Request {
+                request,
+                length,
+                message,
+            })) => {
+                if let Some(reply) = self.execute(request) {
+                    if let Some(track) = track {
+                        self.roll.committed(track, length, &reply);
+                    }
+                    if let Some(message) = message {
+                        self.message = message;
+                    }
                 }
+            }
+            Ok(Some(piano_roll::Edit::Message(message))) => {
+                self.message = message.into();
+                self.error = false;
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
