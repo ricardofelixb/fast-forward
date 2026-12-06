@@ -42,7 +42,7 @@ fn hum_note_edges_attack_on_second_full_hop() {
     stream.push(span(&pcm[..decision - 1], rate, 7, start), |edge| {
         edges.push(edge);
     });
-    assert!(edges.is_empty());
+    assert_eq!(edges, []);
     stream.push(
         span(&pcm[decision - 1..], rate, 7, start + decision as u64 - 1),
         |edge| edges.push(edge),
@@ -183,6 +183,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
     let old_end = old_start + old_pcm.len() as u64;
     for (rate, generation, start, discontinuity) in [
         (old_rate, 7, old_end + 11, false),
+        (old_rate, 8, old_end, false),
         (old_rate, 8, 0, false),
         (44_100, 7, old_end, false),
         (old_rate, 7, old_end, true),
@@ -190,7 +191,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
         let mut stream = HumNoteStream::default();
         let mut edges = Vec::new();
         stream.push(span(&old_pcm, old_rate, 7, old_start), |edge| {
-            edges.push(edge)
+            edges.push(edge);
         });
         assert_eq!(pitches(&edges), [(57, 100)]);
         edges.clear();
@@ -244,16 +245,16 @@ fn hum_note_stream_explicit_reset_clears_pending_attack_and_held_note() {
     let mut edges = Vec::new();
 
     stream.push(span(&pcm[..window], rate, 7, 0), |edge| edges.push(edge));
-    assert!(edges.is_empty());
+    assert_eq!(edges, []);
     assert_eq!(stream.reset(), None);
     // Keep the same frame sequence. Only the explicit reset distinguishes these spans.
     stream.push(span(&pcm[..decision - 1], rate, 7, window as u64), |edge| {
         edges.push(edge);
     });
-    assert!(edges.is_empty());
+    assert_eq!(edges, []);
     let last = (window + decision - 1) as u64;
     stream.push(span(&pcm[decision - 1..], rate, 7, last), |edge| {
-        edges.push(edge)
+        edges.push(edge);
     });
     let attack = HumNoteEdge {
         generation: 7,

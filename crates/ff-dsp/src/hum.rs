@@ -8,6 +8,9 @@ mod tests;
 const ATTACK_DBFS: f64 = -42.0;
 const ATTACK_CLARITY: f64 = 0.85;
 const HOLD_SEMITONES: f64 = 0.65;
+// A legato step can slide the windowed estimate through an intermediate note.
+// Require the unrounded estimates to agree as well as the rounded pitches.
+const AGREEMENT_SEMITONES: f64 = 0.35;
 
 /// Consecutive mono input frames from one capture route.
 #[derive(Debug, Clone, Copy)]
@@ -29,7 +32,7 @@ pub struct HumSpan<'a> {
 pub struct HumNoteEdge {
     /// Capture route generation in which the note was detected.
     pub generation: u64,
-    /// Exclusive end of the analysis window that produced the transition.
+    /// Exclusive end of the deciding window, or of the old input on reset.
     pub frame: u64,
     /// Rounded MIDI pitch.
     pub pitch: u8,
@@ -70,31 +73,53 @@ impl Default for HumNoteStream {
 
 impl HumNoteStream {
     /// Feeds samples and emits transitions in order, with off before on at a switch.
-    /// Unsupported rates or spans whose exclusive end does not fit in `u64` are ignored.
+    /// A generation change, nonconsecutive frame, rate change or explicit
+    /// discontinuity resets the stream before any new samples are analyzed.
+    /// Unsupported rates or spans whose exclusive end does not fit in `u64`
+    /// reset the stream without feeding samples.
     pub fn push(&mut self, span: HumSpan<'_>, mut emit: impl FnMut(HumNoteEdge)) {
-        if span.discontinuity
-            || !self.input.as_ref().is_some_and(|input| {
-                input.generation == span.generation
-                    && input.rate == span.rate
-                    && input.next_frame == span.first_frame
-            })
+        let fits = span
+            .first_frame
+            .checked_add(span.samples.len() as u64)
+            .is_some();
+        if !fits
+            || !self
+                .input
+                .as_ref()
+                .is_some_and(|input| input.continues(span))
         {
+            if let Some(off) = self.reset() {
+                emit(off);
+            }
+            if !fits {
+                return;
+            }
             self.input = PitchDetector::new(span.rate).map(|detector| Input {
                 detector,
                 generation: span.generation,
                 rate: span.rate,
                 next_frame: span.first_frame,
             });
-            self.filled = 0;
-            self.notes = Notes::default();
         }
+        self.analyze(span.samples, emit);
+    }
+
+    /// Discards all evidence and immediately returns an off if a note was held.
+    /// The off uses the old generation and the exclusive end of its accepted
+    /// input, even if the next span starts on a different timeline.
+    pub fn reset(&mut self) -> Option<HumNoteEdge> {
+        self.filled = 0;
+        let held = std::mem::take(&mut self.notes).held;
+        self.input
+            .take()
+            .zip(held)
+            .map(|(input, pitch)| input.edge(pitch, 0))
+    }
+
+    fn analyze(&mut self, mut samples: &[f32], mut emit: impl FnMut(HumNoteEdge)) {
         let Some(input) = &mut self.input else {
             return;
         };
-        let mut samples = span.samples;
-        if input.next_frame.checked_add(samples.len() as u64).is_none() {
-            return;
-        }
         let window = &mut self.window[..input.detector.window_frames()];
         while !samples.is_empty() {
             let count = (window.len() - self.filled).min(samples.len());
@@ -123,6 +148,14 @@ impl HumNoteStream {
 }
 
 impl Input {
+    fn continues(&self, span: HumSpan<'_>) -> bool {
+        let consecutive = self.next_frame == span.first_frame;
+        consecutive
+            && !span.discontinuity
+            && self.rate == span.rate
+            && self.generation == span.generation
+    }
+
     fn edge(&self, pitch: u8, velocity: u8) -> HumNoteEdge {
         HumNoteEdge {
             generation: self.generation,
@@ -143,7 +176,10 @@ struct Notes {
 enum Run {
     #[default]
     None,
-    Attack(u8),
+    Attack {
+        pitch: u8,
+        midi: f64,
+    },
     Unvoiced(u8),
 }
 
@@ -182,10 +218,12 @@ impl Notes {
             return;
         }
         let pitch = pitch as u8;
-        if matches!(previous, Run::Attack(candidate) if candidate == pitch) {
+        if matches!(previous, Run::Attack { pitch: candidate, midi: earlier }
+            if candidate == pitch && (midi - earlier).abs() <= AGREEMENT_SEMITONES)
+        {
             self.held = Some(pitch);
         } else {
-            self.run = Run::Attack(pitch);
+            self.run = Run::Attack { pitch, midi };
         }
     }
 }

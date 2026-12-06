@@ -29,11 +29,11 @@ fn hum_note_edges_level_clarity_and_consecutive_runs() {
     hop(&mut notes, 57.0, -48.0, 0.749);
     assert_eq!(notes.held, Some(57));
     hop(&mut notes, 57.0, -48.0, 0.75);
-    for _ in 0..2 {
-        notes.observe(None);
-        assert_eq!(notes.held, Some(57));
-    }
     notes.observe(None);
+    assert_eq!(notes.held, Some(57));
+    hop(&mut notes, 57.0, -48.001, 0.75);
+    assert_eq!(notes.held, Some(57));
+    hop(&mut notes, 57.0, -48.0, 0.749);
     assert_eq!(notes.held, None);
     hop(&mut notes, 57.0, -48.0, 0.75);
     hop(&mut notes, 57.0, -48.0, 0.75);
