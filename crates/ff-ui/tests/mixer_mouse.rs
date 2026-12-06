@@ -1,0 +1,242 @@
+//! Mixer gestures against a real, device-free session.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/roll.rs"]
+#[expect(dead_code, reason = "the mixer fixture does not use the roll helpers")]
+mod roll;
+
+use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_engine::SessionHandle;
+use ff_ui::App;
+use roll::{execute, frame, session};
+
+type Window = Harness<'static, Option<App>>;
+
+fn mixer(handle: &SessionHandle) -> Window {
+    let mut ui = frame(handle);
+    ui.key_press(Key::X);
+    ui.step();
+    ui
+}
+
+fn control(ui: &Window, label: &str, strip: usize) -> Pos2 {
+    let mut positions: Vec<_> = ui
+        .query_all_by_label(label)
+        .map(|node| node.rect().center())
+        .collect();
+    positions.sort_by(|a, b| a.x.total_cmp(&b.x));
+    positions[strip]
+}
+
+fn point(ui: &mut Window, pos: Pos2) {
+    ui.event(Event::PointerMoved(pos));
+    ui.step();
+}
+
+fn button(ui: &mut Window, pos: Pos2, pressed: bool) {
+    ui.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+}
+
+fn click(ui: &mut Window, pos: Pos2, count: usize) {
+    point(ui, pos);
+    for _ in 0..count {
+        button(ui, pos, true);
+        button(ui, pos, false);
+    }
+    ui.step();
+}
+
+fn scroll(ui: &mut Window, pos: Pos2, notches: f32) {
+    point(ui, pos);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, notches),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+    });
+    ui.step();
+}
+
+#[test]
+fn previews_a_fader_and_pan_locally_then_commits_on_release() {
+    let handle = session();
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let start = control(&ui, "0.0 dB", 0);
+    let end = start + vec2(0.0, 40.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("-10.0 dB");
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    assert_eq!(handle.status().undo_depth, base);
+    button(&mut ui, end, false);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-10.0_f64).to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 1);
+
+    let start = control(&ui, "C", 0);
+    let end = start + vec2(30.0, 0.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("30R");
+    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0);
+    button(&mut ui, end, false);
+    assert!((handle.snapshot().tracks()[0].pan() - 0.3).abs() < f64::EPSILON);
+    assert_eq!(handle.status().undo_depth, base + 2);
+
+    let end = start + vec2(-80.0, 0.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("50L");
+    ui.key_press(Key::Escape);
+    ui.step();
+    ui.get_by_label("30R");
+    button(&mut ui, end, false);
+    assert!((handle.snapshot().tracks()[0].pan() - 0.3).abs() < f64::EPSILON);
+    assert_eq!(handle.status().undo_depth, base + 2);
+}
+
+#[test]
+fn clicks_choose_and_arm_strips_and_toggle_their_flags() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "return add", &["Verb", "--effect", "reverb"]);
+    let mut ui = mixer(&handle);
+    ui.key_press(Key::Tab);
+    ui.step();
+    let base = handle.status().undo_depth;
+    let bass = control(&ui, "Bass", 0);
+    click(&mut ui, bass, 1);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert_eq!(handle.status().undo_depth, base);
+    ui.key_press(Key::Minus);
+    ui.step();
+    assert_eq!(
+        handle.snapshot().tracks()[1].volume_db().to_bits(),
+        (-1.0_f64).to_bits()
+    );
+
+    let solo = control(&ui, "S", 1);
+    click(&mut ui, solo, 1);
+    assert!(handle.snapshot().tracks()[1].soloed());
+    let mute = control(&ui, "M", 2);
+    click(&mut ui, mute, 1);
+    assert!(handle.snapshot().returns()[0].muted());
+    let limiter = control(&ui, "LIM", 0);
+    click(&mut ui, limiter, 1);
+    assert!(!handle.snapshot().master().limiter);
+    assert_eq!(handle.status().undo_depth, base + 4);
+}
+
+#[test]
+fn only_consecutive_primary_clicks_on_a_control_can_reset_it() {
+    let handle = session();
+    execute(&handle, "track volume", &["t1", "-10"]);
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let fader = control(&ui, "-10.0 dB", 0);
+    let track = ui.get_by_label_contains("t1 ").rect().center();
+    let primary = PointerButton::Primary;
+    for sequence in [
+        [
+            (1.0, fader, primary),
+            (1.35, fader, PointerButton::Secondary),
+            (1.5, fader, primary),
+        ],
+        [
+            (2.0, fader, primary),
+            (2.1, track, primary),
+            (2.2, fader, primary),
+        ],
+    ] {
+        for (time, pos, button) in sequence {
+            ui.input_mut().time = Some(time);
+            point(&mut ui, pos);
+            for (offset, pressed) in [(0.0, true), (0.01, false)] {
+                ui.input_mut().time = Some(time + offset);
+                ui.event(Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                ui.step();
+            }
+        }
+        assert_eq!(handle.status().undo_depth, base);
+        assert_eq!(
+            handle.snapshot().tracks()[0].volume_db().to_bits(),
+            (-10.0_f64).to_bits()
+        );
+    }
+}
+
+#[test]
+fn resets_controls_and_wheel_steps_once_per_notch() {
+    let handle = session();
+    execute(&handle, "return add", &["Verb", "--effect", "reverb"]);
+    execute(&handle, "send set", &["t1", "r1", "-5"]);
+    execute(&handle, "track volume", &["t1", "-9.5"]);
+    execute(&handle, "track pan", &["t1", "0.95"]);
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let start = control(&ui, "r1 -5.0", 0);
+    let end = start + vec2(0.0, -80.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("r1 6.0");
+    button(&mut ui, end, false);
+    assert_eq!(
+        handle.snapshot().tracks()[0].sends()[0]
+            .level_db()
+            .to_bits(),
+        6.0_f64.to_bits()
+    );
+
+    let send = control(&ui, "r1 6.0", 0);
+    click(&mut ui, send, 2);
+    assert_eq!(handle.snapshot().tracks()[0].sends(), []);
+    let fader = control(&ui, "-9.5 dB", 0);
+    click(&mut ui, fader, 2);
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    let pan = control(&ui, "95R", 0);
+    click(&mut ui, pan, 2);
+    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0);
+
+    let fader = control(&ui, "0.0 dB", 0);
+    scroll(&mut ui, fader, 1.0);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        1.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 5);
+}
+
+#[test]
+fn counts_each_wheel_notch_at_the_end_stop() {
+    let handle = session();
+    execute(&handle, "track volume", &["t1", "5.5"]);
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let fader = control(&ui, "5.5 dB", 0);
+    scroll(&mut ui, fader, 2.0);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        6.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 2);
+}

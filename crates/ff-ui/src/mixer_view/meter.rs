@@ -1,5 +1,5 @@
 use egui::{Rect, Response, Sense, Ui, Vec2, pos2};
-use ff_dsp::{MeterReading, StripLevel};
+use ff_dsp::{METER_FLOOR_DBFS, StripLevel};
 
 use crate::Palette;
 
@@ -14,7 +14,7 @@ impl StereoMeter {
 
     pub(crate) fn peak_label(&self) -> String {
         let peak = self.0[0].max(self.0[1]);
-        if peak.is_finite() {
+        if peak > METER_FLOOR_DBFS {
             format!("{peak:.1} dBFS")
         } else {
             "-inf".into()
@@ -37,7 +37,7 @@ impl StereoMeter {
         for (band, db) in <[Rect; 2]>::from(bands).into_iter().zip(self.0) {
             let band = band.shrink(1.0);
             ui.painter().rect_filled(band, 0, palette.selection);
-            let fraction = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+            let fraction = ((db - METER_FLOOR_DBFS) / -METER_FLOOR_DBFS).clamp(0.0, 1.0);
             if fraction > 0.0 {
                 let color = if db > -3.0 {
                     palette.red
@@ -59,8 +59,4 @@ impl StereoMeter {
         }
         response
     }
-}
-
-pub(crate) fn reduction(meters: &MeterReading) -> Option<f32> {
-    (meters.reduction_db < -0.1).then_some(meters.reduction_db)
 }

@@ -24,7 +24,7 @@ pub use graph::{CompiledPatch, compile};
 pub use master::Master;
 pub use measure::{Measurement, measure};
 use meter::Peak;
-pub use meter::{METER_SLOTS, MeterBank, MeterReading, StripLevel};
+pub use meter::{METER_FLOOR_DBFS, METER_SLOTS, MeterBank, MeterReading, StripLevel};
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, Retired, live_changes};

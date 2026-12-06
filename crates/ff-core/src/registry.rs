@@ -200,8 +200,10 @@ use Argument::{Flag, Positional, Rest};
 use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 
 pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
-pub(crate) const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
-pub(crate) const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
+/// Valid gain in dB for tracks, returns, sends and the master.
+pub const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
+/// Valid pan from hard left to hard right.
+pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 /// Accepted audio clip gain in decibels.
 pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
