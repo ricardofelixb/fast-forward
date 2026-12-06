@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, Pcm, Render, SAMPLE_RATE};
+use serde_json::{Value, json};
 
 const FILE: &str = "audio/tone.wav";
 const HZ: f64 = 441.0;
@@ -60,6 +61,127 @@ fn playback(project: &Project, pool: &AudioPool) -> Vec<f32> {
     let written = render.read(&mut out);
     out.truncate(written * 2);
     out.into_iter().step_by(2).collect()
+}
+
+fn kit(data: &mut Value) {
+    data["kits"] = json!([{ "name": "beats", "pads": [
+        { "note": 36, "label": "Kick", "patch": "pad", "pitch": 69 },
+        { "note": 38, "label": "Snare", "patch": "pad", "pitch": 69 }
+    ] }]);
+    data["tracks"][0]["patch"] = json!("beats");
+}
+
+fn read(mut render: Render) -> Vec<f32> {
+    let mut stereo = vec![0.0; render.max_frames() * 2];
+    let frames = render.read(&mut stereo);
+    stereo.truncate(frames * 2);
+    stereo
+}
+
+#[test]
+fn mapped_sample_keeps_pitch_velocity_tails_and_scoped_output() {
+    let mut doc = Document::new(song("69", FILE));
+    for (name, args) in [
+        ("cable remove", &["pad", "sampler1.out", "out.in"][..]),
+        ("block add", &["pad", "reverb"]),
+        ("cable add", &["pad", "sampler1.out", "reverb1.in"]),
+        ("cable add", &["pad", "reverb1.out", "out.in"]),
+        ("return add", &["space", "--effect", "reverb"]),
+        ("send set", &["t1", "r1", "-6"]),
+        ("clip loop", &["c1", "2"]),
+    ] {
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
+    }
+    let mut data = serde_json::to_value(doc.project()).unwrap();
+    data["tracks"][0]["clips"][0]["notes"][0]["vel"] = json!(77);
+    let plain: Project = serde_json::from_value(data.clone()).unwrap();
+    kit(&mut data);
+    data["tracks"][0]["clips"][0]["notes"][0]["pitch"] = json!(36);
+    let mapped: Project = serde_json::from_value(data.clone()).unwrap();
+    data["tracks"][0]["clips"][0]["notes"][0]["pitch"] = json!(37);
+    let unmapped: Project = serde_json::from_value(data).unwrap();
+    let pool = tone(SAMPLE_RATE, 0.5);
+    let track = |project, from, tail| {
+        Render::with_audio(project, &pool, Some("t1"), from, None, tail, SAMPLE_RATE).unwrap()
+    };
+    let wet = read(track(&plain, Ticks::ZERO, None));
+    assert_ne!(wet[0], 0.0);
+    assert!(wet.chunks_exact(2).any(|pair| pair[0] != pair[1]));
+    assert!(wet.len() > 8 * 24_000 * 2);
+    assert_eq!(read(track(&mapped, Ticks::ZERO, None)), wet);
+    let from = Ticks::ceil_beats(4.5).unwrap();
+    assert_eq!(read(track(&mapped, from, None)), wet[108_000 * 2..]);
+    assert!(
+        read(track(&unmapped, Ticks::ZERO, None))
+            .iter()
+            .all(|&x| x == 0.0)
+    );
+
+    let send = |project| {
+        Render::return_with_audio(project, &pool, "r1", Ticks::ZERO, None, None, SAMPLE_RATE)
+            .unwrap()
+    };
+    let expected = send(&plain).measure();
+    assert!(expected.peak_dbfs.is_some());
+    assert_eq!(send(&mapped).measure(), expected);
+    assert_eq!(send(&mapped).measure(), expected);
+    assert_eq!(expected.clipped_samples, 0);
+}
+
+#[test]
+fn mapped_pads_steal_independently_even_when_both_play_the_same_pitch() {
+    let mut data = serde_json::to_value(song("69", FILE)).unwrap();
+    kit(&mut data);
+    let mut kick = (1..=17)
+        .map(|id| json!({"id":format!("n{id}"), "pitch":36, "start":0, "length":0.5, "vel":id}))
+        .collect::<Vec<_>>();
+    let mut snare = json!({"id":"n18", "pitch":38, "start":0, "length":1, "vel":7});
+    kick[0]["vel"] = json!(127); // First voice is stolen on the same frame.
+    let mut notes = kick.clone();
+    notes.push(snare.clone());
+    data["next_id"]["note"] = json!(19);
+    data["tracks"][0]["clips"][0]["notes"] = json!(notes);
+    let mapped: Project = serde_json::from_value(data.clone()).unwrap();
+
+    data["tracks"][0]["patch"] = json!("pad");
+    for note in &mut kick[1..] {
+        note["pitch"] = json!(69);
+    }
+    data["tracks"][0]["clips"][0]["notes"] = json!(&kick[1..]);
+    let kicks: Project = serde_json::from_value(data.clone()).unwrap();
+    snare["pitch"] = json!(69);
+    data["tracks"][0]["clips"][0]["notes"] = json!([snare]);
+    let snares: Project = serde_json::from_value(data).unwrap();
+
+    let pool = tone(SAMPLE_RATE, 1.0);
+    let scoped = |project| {
+        read(
+            Render::with_audio(
+                project,
+                &pool,
+                Some("t1"),
+                Ticks::ZERO,
+                None,
+                None,
+                SAMPLE_RATE,
+            )
+            .unwrap(),
+        )
+    };
+    let mut expected = scoped(&snares);
+    for (total, kick) in expected.iter_mut().zip(scoped(&kicks)) {
+        *total += kick;
+    }
+    let actual = scoped(&mapped);
+    assert_eq!(actual.len(), expected.len());
+    assert!(
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-7)
+    );
+    assert_eq!(actual, scoped(&mapped));
 }
 
 fn frequency(samples: &[f32]) -> f64 {
