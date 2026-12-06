@@ -29,6 +29,9 @@ use crate::{
 };
 
 mod hum;
+#[cfg(test)]
+mod tests;
+
 use hum::{Fence, HumOutput};
 pub use hum::{HumClock, HumStamp, HumWorker};
 
@@ -247,29 +250,7 @@ impl LiveEngine {
                 break;
             };
             match message {
-                Message::Transport(command, sequence) => {
-                    if matches!(command, TransportCommand::Stop) {
-                        self.state.mixer.release_audition();
-                    }
-                    let was_playing = self.state.transport.playing;
-                    let jumped = self.state.transport.command(command);
-                    if jumped {
-                        self.invalidate_hum(self.state.transport.beat());
-                        self.state.mixer.release_live();
-                        if !was_playing || matches!(command, TransportCommand::Seek(_)) {
-                            self.state.mixer.snap_lanes();
-                        }
-                        self.click.silence();
-                    }
-                    if jumped || !was_playing {
-                        self.restart_audio();
-                    }
-                    if !was_playing || !matches!(command, TransportCommand::Play) {
-                        self.click.sync(&self.state.transport);
-                    }
-                    self.applied = sequence;
-                    self.reposition();
-                }
+                Message::Transport(command, sequence) => self.apply_transport(command, sequence),
                 Message::Click(on) => {
                     self.click.on = on;
                     self.click.silence();
@@ -346,6 +327,30 @@ impl LiveEngine {
             _state: state,
             _lane_fades: lane_fades,
         });
+    }
+
+    fn apply_transport(&mut self, command: TransportCommand, sequence: u64) {
+        if matches!(command, TransportCommand::Stop) {
+            self.state.mixer.release_audition();
+        }
+        let was_playing = self.state.transport.playing;
+        let jumped = self.state.transport.command(command);
+        if jumped {
+            self.invalidate_hum(self.state.transport.beat());
+            self.state.mixer.release_live();
+            if !was_playing || matches!(command, TransportCommand::Seek(_)) {
+                self.state.mixer.snap_lanes();
+            }
+            self.click.silence();
+        }
+        if jumped || !was_playing {
+            self.restart_audio();
+        }
+        if !was_playing || !matches!(command, TransportCommand::Play) {
+            self.click.sync(&self.state.transport);
+        }
+        self.applied = sequence;
+        self.reposition();
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
