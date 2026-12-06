@@ -524,5 +524,21 @@ mod tests {
             files(assigned.project()),
             ["audio/local.wav", "audio/factory.wav"]
         );
+
+        let mut mapped = Document::new(document.project().clone());
+        for (name, args) in [
+            ("kit new", &["beats"][..]),
+            ("kit pad set", &["beats", "36", "factory:warm-pad"]),
+            ("kit pad set", &["beats", "38", "factory:warm-pad"]),
+            ("track patch", &["t1", "beats"]),
+        ] {
+            mapped
+                .execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        assert_eq!(
+            files(mapped.project()),
+            ["audio/local.wav", "audio/factory.wav"]
+        );
     }
 }

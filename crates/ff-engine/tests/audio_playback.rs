@@ -198,6 +198,78 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
 }
 
 #[test]
+fn save_as_bundles_pad_only_samples_and_keeps_the_render_identical() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("source");
+    fs::create_dir(&source).unwrap();
+    let path = source.join("song.ffp");
+    let mut doc = Document::new(Project::new("kit playback"));
+    for (name, args) in [
+        ("patch new", &["pad"][..]),
+        ("block add", &["pad", "sampler"]),
+        ("cable add", &["pad", "sampler1.out", "out.in"]),
+        ("kit new", &["beats"]),
+        ("kit pad set", &["beats", "36", "pad", "--pitch", "C4"]),
+        ("kit pad set", &["beats", "38", "pad", "--pitch", "C4"]),
+        ("track add", &["drums", "--patch", "beats"]),
+        ("note add", &["t1", "36", "0", "1"]),
+        ("note add", &["t1", "38", "1", "1"]),
+    ] {
+        doc.execute(command(name, args)).unwrap();
+    }
+    let mut sample = command(
+        "sample set",
+        &["pad", "sampler1", &format!("{FIXTURES}tone-stereo.flac")],
+    );
+    media::prepare_for_project(&mut sample, Some(&source), doc.project()).unwrap();
+    doc.execute(sample).unwrap();
+    doc.project().save(&path).unwrap();
+    let expected = offline(&doc, &path, "48000");
+    assert!(expected.frames.iter().any(|frame| frame[0].abs() > 0.01));
+
+    let open = |path| {
+        Session::start_with_options(
+            Some(path),
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+        )
+        .unwrap()
+    };
+    let bundle = dir.path().join("bundle");
+    fs::create_dir(&bundle).unwrap();
+    let copied = bundle.join("song.ffp");
+    let session = open(path);
+    assert!(session.status().missing_audio.is_empty());
+    let saved = session.execute(command("save", &[copied.to_str().unwrap()]).into());
+    assert_eq!(saved.result.unwrap()["copied"], 1);
+    drop(session);
+    fs::remove_dir_all(source).unwrap();
+    let reopened = open(copied.clone());
+    assert!(reopened.status().missing_audio.is_empty());
+    let saved = Document::new(reopened.snapshot().as_ref().clone());
+    assert_same_audio(&offline(&saved, &copied, "48000").frames, &expected.frames);
+
+    fs::remove_file(bundle.join("audio/tone-stereo.flac")).unwrap();
+    let out = bundle.join("missing.wav");
+    let error = query::execute(
+        saved.project(),
+        Some(&copied),
+        0,
+        &command("render", &[out.to_str().unwrap()]),
+    )
+    .unwrap_err();
+    let error = error.downcast_ref::<CommandError>().unwrap();
+    assert_eq!(error.code(), "missing_audio");
+    assert_eq!(
+        error.message(),
+        "missing audio: audio/tone-stereo.flac (pad.sampler1)."
+    );
+}
+
+#[test]
 fn resampling_preserves_rms_and_onset_time() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
