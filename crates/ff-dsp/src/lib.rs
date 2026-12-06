@@ -6,6 +6,7 @@ mod automation;
 pub mod blocks;
 mod effects;
 mod graph;
+mod instrument;
 mod master;
 mod measure;
 mod meter;
@@ -20,9 +21,10 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use effects::Stereo;
-use ff_core::{Cursor, Patch, Project, Return, Track, TrackKind};
+use ff_core::{Cursor, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
+use instrument::Instrument;
 pub use master::Master;
 pub use measure::{Measurement, measure};
 use meter::Peak;
@@ -231,7 +233,7 @@ impl Mixer {
 struct TrackMixer {
     events: Vec<Event>,
     next: usize,
-    patch: Box<CompiledPatch>,
+    instrument: Instrument,
     // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
     volume_lane: Option<VolumeLane>,
@@ -245,6 +247,7 @@ struct TrackMixer {
 
 #[derive(Debug)]
 struct Event {
+    graph: usize,
     slot: usize,
     note: NoteOn,
 }
@@ -263,29 +266,33 @@ impl TrackMixer {
         if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
+            let instrument = if live {
+                // Live graph edits still address one plain patch until kit live routing.
+                Instrument::plain(project.patch(track.patch()).ok(), rate, pool)
+            } else {
+                Instrument::compile(project, track.patch(), rate, pool)
+            };
             Self::notes(
                 track,
-                project.patch(track.patch()).ok(),
+                instrument,
                 seconds_per_beat,
                 rate,
                 if live { Some(0.0) } else { end },
                 gain,
-                pool,
             )
         }
     }
 
     fn notes(
         track: &Track,
-        patch: Option<&Patch>,
+        instrument: Instrument,
         seconds_per_beat: f64,
         rate: u32,
         cutoff: Option<f64>,
         gain: Stereo,
-        pool: &AudioPool,
     ) -> Self {
-        let patch = Box::new(graph::build(patch, rate, pool));
-        let mut slots = [(0, 0); POLYPHONY];
+        // Simulate the allocated gates to find the last surviving release.
+        let mut slots = vec![[(0, 0); POLYPHONY]; instrument.graph_count()];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
         let mut cursor = Cursor::default();
@@ -296,31 +303,25 @@ impl TrackMixer {
         })
         .take_while(|&(_, start)| cutoff_frame.is_none_or(|end| start < end))
         .enumerate()
-        .map(|(order, (note, start))| {
+        .filter_map(|(order, (note, start))| {
             let end = voice::end_beat(note) * seconds_per_beat;
             let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
             last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
             let end = frames(end, rate).max(start);
-            let slot = slots
-                .iter()
-                .position(|&(free, _)| free <= start)
-                .unwrap_or_else(|| {
-                    slots
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(_, (_, order))| *order)
-                        .expect("a track always has voice slots")
-                        .0
-                });
-            slots[slot] = (end.saturating_add(patch.release), order);
-            Event {
-                slot,
-                note: NoteOn::new(note, start, end),
-            }
+            let (graph, note) = instrument.route(NoteOn::new(note, start, end))?;
+            let slots = &mut slots[graph];
+            let slot = voice::slot(
+                slots
+                    .iter()
+                    .map(|&(free, order)| (free > start).then_some(order)),
+            );
+            slots[slot] = (end.saturating_add(instrument.release(graph)), order);
+            Some(Event { graph, slot, note })
         })
         .collect();
         let auto_end = slots
             .iter()
+            .flatten()
             .map(|&(free, _)| free)
             .max()
             .unwrap_or(0)
@@ -328,7 +329,7 @@ impl TrackMixer {
         Self {
             events,
             next: 0,
-            patch,
+            instrument,
             last_end,
             auto_end,
             live: None,
@@ -355,7 +356,7 @@ impl TrackMixer {
         Self {
             events: Vec::new(),
             next: 0,
-            patch: Box::new(graph::build(None, rate, pool)),
+            instrument: Instrument::plain(None, rate, pool),
             gain,
             volume_lane: None,
             sends: Sends::default(),
@@ -379,14 +380,14 @@ impl TrackMixer {
             .get(self.next)
             .filter(|event| event.note.start == frame)
         {
-            self.patch.start(event.slot, event.note);
+            self.instrument.start(event.graph, event.slot, event.note);
             self.next += 1;
         }
         if self.live.is_some() {
             return self.sample_live(frame, project_frame);
         }
         let out = self.audio.as_mut().map_or_else(
-            || self.patch.sample(frame),
+            || self.instrument.sample(frame),
             |audio| project_frame.map_or([0.0; 2], |frame| audio.sample(frame)),
         );
         if let Some(lane) = &self.volume_lane {
@@ -398,7 +399,7 @@ impl TrackMixer {
 
     fn pending(&self) -> bool {
         // The pan gains of an audible automated strip are never both zero.
-        self.gain.iter().any(|&gain| gain != 0.0) && self.patch.pending()
+        self.gain.iter().any(|&gain| gain != 0.0) && self.instrument.pending()
     }
 }
 

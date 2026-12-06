@@ -225,18 +225,13 @@ impl CompiledPatch {
         if note.is_project_note() && self.voices.iter().any(|voice| voice.holds(&note, frame)) {
             return;
         }
-        let slot = self
-            .voices
-            .iter()
-            .position(|voice| voice.free_at(frame))
-            .unwrap_or_else(|| {
-                self.voices
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, voice)| voice.order())
-                    .expect("a track always has voice slots")
-                    .0
-            });
+        let slot = crate::voice::slot(self.voices.iter().map(|voice| {
+            if voice.free_at(frame) {
+                None
+            } else {
+                voice.order()
+            }
+        }));
         self.start(slot, note);
     }
 

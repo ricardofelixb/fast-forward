@@ -22,6 +22,7 @@ pub(crate) struct NoteOn {
     pub(crate) start: usize,
     end: usize,
     midi: u8,
+    play_pitch: u8,
     velocity: f32,
     seed: u32,
     id: u64,
@@ -56,6 +57,7 @@ impl NoteOn {
             start,
             end,
             midi: note.pitch().midi(),
+            play_pitch: note.pitch().midi(),
             velocity: f32::from(note.vel()) / 127.0,
             seed,
             id: note_id(note),
@@ -65,11 +67,20 @@ impl NoteOn {
         }
     }
 
+    pub(crate) fn receive_pitch(&self) -> u8 {
+        self.midi
+    }
+
+    pub(crate) fn with_play_pitch(self, play_pitch: u8) -> Self {
+        Self { play_pitch, ..self }
+    }
+
     pub(crate) fn keyboard(midi: u8, velocity: u8, start: usize) -> Self {
         Self {
             start,
             end: usize::MAX,
             midi,
+            play_pitch: midi,
             velocity: f32::from(velocity) / 127.0,
             seed: u32::from(midi),
             id: 0,
@@ -94,6 +105,19 @@ impl NoteOn {
             ..Self::keyboard(midi, velocity, start)
         }
     }
+}
+
+pub(crate) fn slot(orders: impl Iterator<Item = Option<usize>> + Clone) -> usize {
+    orders
+        .clone()
+        .position(|order| order.is_none())
+        .unwrap_or_else(|| {
+            orders
+                .enumerate()
+                .min_by_key(|&(_, order)| order)
+                .expect("a graph always has voice slots")
+                .0
+        })
 }
 
 pub(crate) fn end_beat(sounding: Sounding<'_>) -> f64 {
@@ -252,7 +276,7 @@ impl Voice {
         }
         let note = active.note;
         let context = NoteFrame {
-            midi: note.midi,
+            midi: note.play_pitch,
             velocity: note.velocity,
             age: frame - note.start,
             held: note.end - note.start,

@@ -107,7 +107,12 @@ fn mapped_sample_keeps_pitch_velocity_tails_and_scoped_output() {
     };
     let wet = read(track(&plain, Ticks::ZERO, None));
     assert_ne!(wet[0], 0.0);
-    assert!(wet.chunks_exact(2).any(|pair| pair[0] != pair[1]));
+    assert!(
+        wet.as_chunks::<2>()
+            .0
+            .iter()
+            .any(|[l, r]| (l - r).abs() > 1e-6)
+    );
     assert!(wet.len() > 8 * 24_000 * 2);
     assert_eq!(read(track(&mapped, Ticks::ZERO, None)), wet);
     let from = Ticks::ceil_beats(4.5).unwrap();

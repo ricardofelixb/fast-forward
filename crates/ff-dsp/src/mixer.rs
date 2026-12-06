@@ -267,7 +267,8 @@ impl Mixer {
             && let Some(track) = self.live_track(|id| id == track)
         {
             track
-                .patch
+                .instrument
+                .plain_mut()
                 .trigger(NoteOn::keyboard(pitch, velocity, frame), frame);
         }
     }
@@ -276,7 +277,7 @@ impl Mixer {
     pub fn release_keyboard(&mut self, track: &str, pitch: Option<u8>) {
         let frame = self.frame;
         if let Some(track) = self.live_track(|id| id == track) {
-            track.patch.release_keyboard(pitch, frame);
+            track.instrument.plain_mut().release_keyboard(pitch, frame);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
                 fade.source.release_keyboard(pitch, frame);
             }
@@ -296,7 +297,7 @@ impl Mixer {
         let frame = self.frame;
         if let Some(track) = self.live_track(track_matches) {
             let end = frame_index(frame_at(end_beat)).max(frame.saturating_add(1));
-            track.patch.trigger(
+            track.instrument.plain_mut().trigger(
                 NoteOn::preview(pitch, velocity, serial, frame, end, end_beat),
                 frame,
             );
@@ -320,7 +321,7 @@ impl Mixer {
                 })
             };
             let end = |beat| frame_index(frame_at(beat));
-            track.patch.adopt(frame, sounding, end);
+            track.instrument.plain_mut().adopt(frame, sounding, end);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
                 fade.source.adopt(frame, sounding, end);
             }
@@ -343,7 +344,7 @@ impl Mixer {
     /// Releases scheduled notes before a stop or playhead jump.
     pub fn release_live(&mut self) {
         for track in self.tracks.iter_mut().flatten() {
-            track.patch.release(self.frame);
+            track.instrument.plain_mut().release(self.frame);
         }
     }
 
@@ -372,7 +373,8 @@ impl Mixer {
     pub fn retime_live(&mut self, frame_at: impl Fn(f64) -> f64) {
         for track in self.tracks.iter_mut().flatten() {
             track
-                .patch
+                .instrument
+                .plain_mut()
                 .retime(self.frame, |beat| frame_index(frame_at(beat)));
         }
     }
@@ -488,13 +490,17 @@ impl Mixer {
                     });
             }
             Change::Block(_, block, values) => {
-                track.patch.configure(block, values, self.fade_frames);
+                track
+                    .instrument
+                    .plain_mut()
+                    .configure(block, values, self.fade_frames);
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
                 live.position(self.frame, &frame_at);
                 track
-                    .patch
+                    .instrument
+                    .plain_mut()
                     .notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
                 return Some(Retired {
                     _data: Change::Notes(index, old),
@@ -512,7 +518,7 @@ impl Mixer {
                     });
                 }
                 live.fading = Some(Fading {
-                    source: mem::replace(&mut track.patch, patch),
+                    source: mem::replace(track.instrument.plain_mut(), patch),
                     start: self.frame,
                     end: self.frame + self.fade_frames,
                 });
@@ -581,7 +587,7 @@ impl TrackMixer {
             let [l, r] = project_frame.map_or([0.0; 2], |frame| audio.sample(frame));
             return [l * self.gain[0], r * self.gain[1]];
         }
-        let [mut l, mut r] = self.patch.sample(frame);
+        let [mut l, mut r] = self.instrument.sample(frame);
         if let Some(fade) = &mut live.fading
             && frame < fade.end
         {
@@ -601,7 +607,9 @@ impl TrackMixer {
             }
             live.next = live.track.after(live.next);
             // A tempo edit can round a previously due onset to an earlier frame.
-            self.patch.trigger(note_on(note, frame, &frame_at), frame);
+            self.instrument
+                .plain_mut()
+                .trigger(note_on(note, frame, &frame_at), frame);
         }
     }
 }
