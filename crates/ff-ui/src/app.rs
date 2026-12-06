@@ -457,7 +457,10 @@ impl App {
                     project,
                     selected_id,
                     &header,
-                    &self.palette,
+                    track_list::Paint {
+                        palette: &self.palette,
+                        char_width,
+                    },
                 ) && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
                 {
