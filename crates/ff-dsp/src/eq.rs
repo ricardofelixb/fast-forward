@@ -192,8 +192,9 @@ impl Equalizer {
     }
 
     /// Submits prepared settings without allocating or computing coefficients.
-    /// The old and new cascades crossfade over 10 ms at the new settings' rate.
-    /// Nearby retunes keep filter history where the input path is still compatible.
+    /// The old and new paths crossfade over 10 ms at the new settings' rate.
+    /// Bands after the last edit keep running on the blended signal. Nearby
+    /// retunes also keep history where the input path is still compatible.
     /// During a fade, only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
@@ -221,11 +222,9 @@ impl Equalizer {
                 .step()
                 .expect("completed fades are removed immediately");
             if mix < 1.0 {
-                let old = process_cascade(&mut self.sections, input);
-                let new = process_cascade(&mut fade.next, input);
-                return std::array::from_fn(|ch| old[ch] + (new[ch] - old[ch]) * mix);
+                return fade.process(&mut self.sections, input, mix);
             }
-            self.sections = fade.next;
+            self.sections[..fade.prefix_len].copy_from_slice(&fade.next[..fade.prefix_len]);
             self.fade = None;
             let output = process_cascade(&mut self.sections, input);
             if let Some(settings) = self.queued.take() {
@@ -237,7 +236,7 @@ impl Equalizer {
     }
 }
 
-fn process_cascade(sections: &mut [Section; BAND_COUNT], input: [f64; 2]) -> [f64; 2] {
+fn process_cascade(sections: &mut [Section], input: [f64; 2]) -> [f64; 2] {
     sections
         .iter_mut()
         .fold(input, |frame, section| section.process(frame))
@@ -247,22 +246,23 @@ fn process_cascade(sections: &mut [Section; BAND_COUNT], input: [f64; 2]) -> [f6
 struct Fade {
     target: EqSettings,
     next: [Section; BAND_COUNT],
+    prefix_len: usize,
     blend: Ramp<1>,
 }
 
 impl Fade {
     fn new(active: &[Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
-        // Blend only the complete responses so reciprocal bands keep cancelling.
-        if active
+        let last_changed = active
             .iter()
             .zip(target.coefficients)
-            .all(|(section, coefficients)| section.matches(coefficients))
-        {
-            return None;
-        }
-        // Do not reuse state driven by a substantially different upstream band.
+            .rposition(|(section, coefficients)| !section.matches(coefficients))?;
+        let prefix_len = last_changed + 1;
+        // Do not reuse parallel state driven by a substantially different upstream band.
         let mut compatible = true;
         let next = std::array::from_fn(|i| {
+            if i >= prefix_len {
+                return Section::new(None);
+            }
             let coefficients = target.coefficients[i];
             if compatible && let Some(section) = active[i].retune(coefficients) {
                 return section;
@@ -275,7 +275,23 @@ impl Fade {
         Some(Self {
             target,
             next,
+            prefix_len,
             blend,
         })
+    }
+
+    fn process(
+        &mut self,
+        active: &mut [Section; BAND_COUNT],
+        input: [f64; 2],
+        mix: f64,
+    ) -> [f64; 2] {
+        // Mix after all the edited bands so reciprocal pairs keep cancelling.
+        // Run the common tail once, keeping its history across the fade.
+        let (old, tail) = active.split_at_mut(self.prefix_len);
+        let old = process_cascade(old, input);
+        let new = process_cascade(&mut self.next[..self.prefix_len], input);
+        let blended = std::array::from_fn(|ch| old[ch] + (new[ch] - old[ch]) * mix);
+        process_cascade(tail, blended)
     }
 }
