@@ -5,8 +5,8 @@
 mod roll;
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape,
-    TouchPhase, epaint::RectShape, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Shape, TouchPhase, epaint::RectShape, pos2, vec2,
 };
 use egui_kittest::Harness;
 use ff_ui::{App, Palette};
@@ -79,11 +79,20 @@ fn scroll(ui: &mut RollFrame, delta: f32, modifiers: Modifiers) {
     ui.step();
 }
 
-fn press(ui: &mut RollFrame, at: Pos2) {
+fn press_with(ui: &mut RollFrame, at: Pos2, modifiers: Modifiers) {
     ui.hover_at(at);
     ui.step();
-    ui.drag_at(at);
+    ui.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
     ui.step();
+}
+
+fn press(ui: &mut RollFrame, at: Pos2) {
+    press_with(ui, at, Modifiers::NONE);
 }
 
 fn click(ui: &mut RollFrame, at: Pos2) {
@@ -113,7 +122,7 @@ fn lane_reserves_four_rows_only_when_the_drawer_has_room() {
 }
 
 #[test]
-fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
+fn empty_lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "16"]);
     execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
@@ -150,6 +159,48 @@ fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     let near_divider = pos2(at.x, roll_bounds(&ui).bottom() - 4.0 * note.height() + 1.0);
     click(&mut ui, near_divider);
     assert!(selected(&ui), "a click near the divider stays in the lane");
+}
+
+#[test]
+fn stem_press_replaces_or_extends_selection_before_release() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "16"]);
+    for beat in ["1", "2", "3"] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", "C4", beat, "0.5", "--vel", "127"],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let positions: Vec<_> = stems(&ui).map(|stem| stem.rect.left_center()).collect();
+    let selected = |ui: &RollFrame| {
+        stems(ui)
+            .filter(|stem| !stem.stroke.is_empty())
+            .map(|stem| stem.rect.left_center())
+            .collect::<Vec<_>>()
+    };
+    let base = handle.status();
+    for (at, modifiers, expected) in [
+        (positions[0], Modifiers::NONE, &positions[..1]),
+        (positions[1], Modifiers::SHIFT, &positions[..2]),
+        (positions[0], Modifiers::NONE, &positions[..2]),
+        (positions[2], Modifiers::NONE, &positions[2..]),
+        (
+            positions[2] + vec2(5.0, 0.0),
+            Modifiers::NONE,
+            &positions[2..],
+        ),
+    ] {
+        press_with(&mut ui, at, modifiers);
+        assert_eq!(selected(&ui), expected);
+        ui.drop_at(at);
+        ui.step();
+        assert_eq!(selected(&ui), expected);
+    }
+    assert_eq!(handle.status().revision, base.revision);
+    assert_eq!(handle.status().undo_depth, base.undo_depth);
 }
 
 #[test]
