@@ -235,32 +235,8 @@ impl Session {
                             let _sent = respond.send(reader);
                         }
                         Ok(Message::Execute(request, generation, respond)) => {
-                            let revision = session.document.revision();
-                            let saved = session.saved_revision;
-                            let path = session.project_path.clone();
-                            let opening =
-                                matches!(&request, Request::Command(Command::Open { .. }));
-                            let transport = changes_live_status(&request);
-                            let input_change = changes_input_status(&request);
-                            let reply = session.execute_reply(request, generation);
-                            let edited = revision != reply.revision;
-                            let path_changed = path != session.project_path;
-                            let opened = opening && reply.result.is_ok();
-                            if opened || edited {
-                                session
-                                    .input
-                                    .project_changed(session.document.project(), opened);
-                            }
-                            session.sync_engine(opened, edited, path_changed);
-                            if edited
-                                || saved != session.saved_revision
-                                || path_changed
-                                || ((opening || transport) && reply.result.is_ok())
-                                || input_change
-                                || session.quit
-                            {
-                                session.publish(&published, &callbacks);
-                            }
+                            let reply =
+                                session.handle_request(request, generation, &published, &callbacks);
                             let _sent = respond.send(reply);
                             if session.quit {
                                 break;
@@ -286,6 +262,40 @@ impl Session {
                 callback(&status);
             }
         }
+    }
+
+    fn handle_request(
+        &mut self,
+        request: Request,
+        generation: Option<u64>,
+        published: &RwLock<Snapshot>,
+        callbacks: &[Callback],
+    ) -> Reply {
+        let revision = self.document.revision();
+        let saved = self.saved_revision;
+        let path = self.project_path.clone();
+        let opening = matches!(&request, Request::Command(Command::Open { .. }));
+        let transport = changes_live_status(&request);
+        let input_change = changes_input_status(&request);
+        let reply = self.execute_reply(request, generation);
+        let edited = revision != reply.revision;
+        let path_changed = path != self.project_path;
+        let opened = opening && reply.result.is_ok();
+        if opened || edited {
+            self.input.project_changed(self.document.project(), opened);
+        }
+        self.sync_engine(opened, edited, path_changed);
+        if edited
+            || saved != self.saved_revision
+            || path_changed
+            || opened
+            || (transport && reply.result.is_ok())
+            || input_change
+            || self.quit
+        {
+            self.publish(published, callbacks);
+        }
+        reply
     }
 
     fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
@@ -756,11 +766,7 @@ impl SessionHandle {
             return reply;
         }
         Reply {
-            result: Err(RequestError::new(
-                "session_closed",
-                "the session has ended.",
-                "Start a session with ff serve.",
-            )),
+            result: Err(session_closed()),
             revision: self.view().status.revision,
             soloed: None,
             limiter: None,
@@ -822,18 +828,11 @@ impl SessionHandle {
     /// # Errors
     /// Fails if the track is missing, a reader is already attached, or the session stopped.
     pub fn attach_input(&self, track: &str) -> Result<InputReader, RequestError> {
-        let stopped = || {
-            RequestError::new(
-                "session_closed",
-                "The session has stopped.",
-                "Start a new session.",
-            )
-        };
         let (send, receive) = mpsc::sync_channel(1);
         self.send
             .send(Message::AttachInput(track.into(), send))
-            .map_err(|_| stopped())?;
-        receive.recv().map_err(|_| stopped())?
+            .map_err(|_disconnected| session_closed())?;
+        receive.recv().map_err(|_disconnected| session_closed())?
     }
 
     /// Returns the current project's status.
@@ -853,7 +852,8 @@ impl SessionHandle {
     }
 
     /// Registers a callback for project revisions, status changes, and when stopped meters wake.
-    /// The callback runs on the owner thread and must not execute commands, read `status`, or panic.
+    /// The callback runs on the owner thread and must not execute commands, read `status`,
+    /// attach input, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
     }
@@ -864,6 +864,14 @@ impl SessionHandle {
             .expect("snapshot writer holds no user code")
             .clone()
     }
+}
+
+fn session_closed() -> RequestError {
+    RequestError::new(
+        "session_closed",
+        "the session has ended.",
+        "Start a session with ff serve.",
+    )
 }
 
 #[cfg(test)]

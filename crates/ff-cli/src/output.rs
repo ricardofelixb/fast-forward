@@ -357,6 +357,11 @@ fn write_input_summary(mut out: impl Write, status: &InputStatus) -> io::Result<
 fn input_status(status: &InputStatus) -> Result<()> {
     let mut out = io::stdout().lock();
     write_input_summary(&mut out, status)?;
+    writeln!(
+        out,
+        "  Capture: generation {}, dropped frames: {}, xruns: {}",
+        status.generation, status.dropped_frames, status.xruns
+    )?;
     for (index, peak) in status.peaks_dbfs.iter().enumerate() {
         let channel = index + 1;
         if let Some(peak) = peak {

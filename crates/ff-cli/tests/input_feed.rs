@@ -42,7 +42,7 @@ impl InputBackend for Input {
                 samples.f32(&[0.0]);
                 self.0
                     .send((samples, errors))
-                    .map_err(|_| InputFailure::Stream)
+                    .map_err(|_disconnected| InputFailure::Stream)
             },
         )
     }
@@ -94,4 +94,13 @@ fn input_status_distinguishes_known_drops_from_xruns_after_loss() {
     );
     success(root, &["quit", "--force"]);
     server.join().unwrap().unwrap();
+}
+
+#[test]
+fn input_status_reports_zero_diagnostics_before_any_capture() {
+    let temp = live::dirs();
+    let root = temp.path();
+    let _live = live::Live::start(root);
+    let text = String::from_utf8(success(root, &["input", "status"])).unwrap();
+    assert!(text.contains("  Capture: generation 0, dropped frames: 0, xruns: 0\n"));
 }

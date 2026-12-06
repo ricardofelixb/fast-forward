@@ -113,11 +113,14 @@ fn lists_and_selects_exact_ids_and_prints_levels() {
     let status = String::from_utf8(success(root, &["status"])).unwrap();
     assert!(status.contains("Audio: silent (disabled by --no-audio)."));
     assert!(status.contains("Input: active, test:mic:b, 2 channels, 48000 Hz, f32."));
-    assert_eq!(success(root, &["input", "off"]), b"Input: off.\n");
+    let text = String::from_utf8(success(root, &["input", "off"])).unwrap();
+    assert!(text.starts_with("Input: off.\n  Capture: generation "));
     let off: Value = serde_json::from_slice(&success(root, &["input", "off", "--json"])).unwrap();
+    assert!(off["generation"].as_u64().unwrap() > selected["generation"].as_u64().unwrap());
     assert_eq!(
         off,
-        json!({"selected":null,"state":"off","reason":null,"config":null,"peaks_dbfs":[],"tracks":[]})
+        json!({"selected":null,"state":"off","reason":null,"config":null,"peaks_dbfs":[],"tracks":[],
+               "generation":off["generation"],"dropped_frames":0,"xruns":0})
     );
     error(
         &live::run(root, &["input", "select", "Microphone", "--json"]),
@@ -161,16 +164,16 @@ fn input_is_live_only_and_no_audio_cannot_select() {
         serde_json::from_slice(&success(root, &["input", "status", "--json"])).unwrap();
     assert_eq!(
         status,
-        json!({"selected":MIC,"state":"error","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[]})
+        json!({"selected":MIC,"state":"error","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[],
+               "generation":status["generation"],"dropped_frames":0,"xruns":0})
     );
-    assert_eq!(
-        success(root, &["input", "status"]),
-        b"Input: error, test:mic:b. Audio input is disabled.\n"
-    );
+    let text = String::from_utf8(success(root, &["input", "status"])).unwrap();
+    assert!(text.starts_with("Input: error, test:mic:b. Audio input is disabled.\n"));
     let off: Value = serde_json::from_slice(&success(root, &["input", "off", "--json"])).unwrap();
     assert_eq!(
         off,
-        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[]})
+        json!({"selected":null,"state":"off","reason":"disabled","config":null,"peaks_dbfs":[],"tracks":[],
+               "generation":off["generation"],"dropped_frames":0,"xruns":0})
     );
     for args in [&["list"][..], &["select", MIC], &["off"], &["status"]] {
         let command = [&["-p", "absent.ffp", "input"][..], args, &["--json"]].concat();

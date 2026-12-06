@@ -86,11 +86,11 @@ impl InputReader {
         }
         let shared = self.feed.lock();
         let mut route = shared.route.clone()?;
-        let counts = shared.diagnostics();
+        let (counts, failure) = shared.observe();
         route.generation = counts.generation;
         route.dropped_frames = counts.dropped_frames;
         route.xruns = counts.xruns;
-        if let Some(failure) = shared.failure() {
+        if let Some(failure) = failure {
             route.state = InputRouteState::DeviceUnavailable(failure);
             route.sample_rate_hz = None;
         }
@@ -106,31 +106,13 @@ impl InputReader {
         let mut shared = self.feed.0.try_lock().ok()?;
         let stream = shared.stream.as_mut()?;
         let generation = stream.errors.active()?.0;
-        let read = &mut stream.read;
-        let mut span = None::<InputSpan>;
-        for _ in 0..read.slots() {
-            let Ok(&frame) = read.peek() else { break };
-            if frame.generation > generation {
-                break;
-            }
-            if frame.generation < generation {
-                let _old = read.pop();
-                continue;
-            }
-            let span = span.get_or_insert_with(|| InputSpan {
-                generation,
-                first_frame: frame.index,
-                frames: 0,
-                discontinuity: self.next != Some((generation, frame.index)),
-            });
-            if span.frames == out.len() || frame.index != span.first_frame + span.frames as u64 {
-                break;
-            }
-            out[span.frames] = frame.value;
-            span.frames += 1;
-            let _copied = read.pop();
-        }
-        let span = span?;
+        let (first_frame, frames) = stream.copy(generation, out)?;
+        let span = InputSpan {
+            generation,
+            first_frame,
+            frames,
+            discontinuity: self.next != Some((generation, first_frame)),
+        };
         if stream.errors.active()?.0 != generation {
             return None;
         }
@@ -155,6 +137,7 @@ impl InputReader {
     pub fn release(&mut self) {
         if !self.released {
             let mut shared = self.feed.lock();
+            // Retain the route strings until a control-side replacement or teardown.
             shared.attached = false;
             shared.set_channel(None);
             self.released = true;
@@ -210,20 +193,22 @@ impl ReadSide {
         self.route = Some(route);
     }
 
-    fn failure(&self) -> Option<InputFailure> {
-        self.stream.as_ref()?.errors.failure()
+    pub(super) fn diagnostics(&self) -> Diagnostics {
+        self.observe().0
     }
 
-    pub(super) fn diagnostics(&self) -> Diagnostics {
-        self.stream.as_ref().map_or(self.previous, |stream| {
-            let signals = &stream.errors.0;
-            Diagnostics {
-                generation: signals.route.load(Acquire) / EPOCH
-                    + u64::from(stream.errors.failure().is_some()),
-                dropped_frames: self.previous.dropped_frames + signals.dropped.load(Relaxed),
-                xruns: self.previous.xruns + signals.xruns.load(Acquire),
-            }
-        })
+    fn observe(&self) -> (Diagnostics, Option<InputFailure>) {
+        let Some(stream) = &self.stream else {
+            return (self.previous, None);
+        };
+        let signals = &stream.errors.0;
+        let failure = stream.errors.failure();
+        let counts = Diagnostics {
+            generation: signals.route.load(Acquire) / EPOCH + u64::from(failure.is_some()),
+            dropped_frames: self.previous.dropped_frames + signals.dropped.load(Relaxed),
+            xruns: self.previous.xruns + signals.xruns.load(Acquire),
+        };
+        (counts, failure)
     }
 
     pub(super) fn set_channel(&mut self, channel: Option<NonZeroU16>) {
@@ -256,6 +241,38 @@ pub(super) struct Receiver {
 }
 
 impl Receiver {
+    fn copy(&mut self, generation: u64, out: &mut [f32]) -> Option<(u64, usize)> {
+        let chunk = self.read.read_chunk(self.read.slots()).ok()?;
+        let (head, tail) = chunk.as_slices();
+        let mut queued = head.iter().chain(tail).peekable();
+        let mut stale = 0;
+        while queued
+            .next_if(|frame| frame.generation < generation)
+            .is_some()
+        {
+            stale += 1;
+        }
+        let Some(first) = queued
+            .peek()
+            .filter(|frame| frame.generation == generation)
+            .map(|frame| frame.index)
+        else {
+            chunk.commit(stale);
+            return None;
+        };
+        let mut frames = 0;
+        for (output, frame) in out.iter_mut().zip(queued) {
+            if frame.generation != generation || frame.index != first + frames as u64 {
+                break;
+            }
+            *output = frame.value;
+            frames += 1;
+        }
+        // Do not consume the first frame of the next span, even if it is from an xrun.
+        chunk.commit(stale + frames);
+        Some((first, frames))
+    }
+
     fn set_channel(&mut self, channel: Option<NonZeroU16>) {
         // Discard queued old data before enabling the new route. An in-flight callback
         // may still publish old frames; the reader compares their generation as well.
@@ -332,10 +349,12 @@ impl Writer {
             ))
         });
         self.index += frames as u64;
-        self.errors
-            .0
-            .dropped
-            .fetch_add((frames - written) as u64, Relaxed);
+        if written < frames {
+            self.errors
+                .0
+                .dropped
+                .fetch_add((frames - written) as u64, Relaxed);
+        }
     }
 }
 

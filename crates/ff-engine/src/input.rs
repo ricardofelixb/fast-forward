@@ -339,7 +339,6 @@ pub(crate) struct Capture {
     backend: Option<Box<dyn InputBackend>>,
     status: InputStatus,
     feed: feed::Feed,
-    observed_xruns: u64,
 }
 
 impl Drop for Capture {
@@ -363,7 +362,6 @@ impl Capture {
             backend,
             stream: None,
             feed: feed::Feed::default(),
-            observed_xruns: 0,
             status: InputStatus {
                 reason,
                 ..InputStatus::default()
@@ -460,8 +458,7 @@ impl Capture {
             self.sync(&mut self.feed.lock(), project, false);
             return true;
         }
-        let xruns = self.feed.lock().diagnostics().xruns;
-        std::mem::replace(&mut self.observed_xruns, xruns) != xruns
+        false
     }
 
     pub(crate) fn attach(

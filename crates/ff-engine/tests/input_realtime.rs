@@ -34,7 +34,7 @@ fn producer_and_reader_neither_allocate_nor_free_across_overflow_xrun_and_releas
             allocation_free(|| {
                 input.i16(&samples); // partial write
                 input.i16(&samples[..8]); // full queue
-            })
+            });
         });
         let generation = reader.snapshot().unwrap().generation;
         allocation_free(|| {

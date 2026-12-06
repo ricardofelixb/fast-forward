@@ -16,6 +16,15 @@ use ff_engine::{
 
 use fake::{FakeInput, command, select};
 
+fn span(generation: u64, first_frame: u64, frames: usize, discontinuity: bool) -> InputSpan {
+    InputSpan {
+        generation,
+        first_frame,
+        frames,
+        discontinuity,
+    }
+}
+
 #[test]
 fn attaching_while_off_does_not_open_an_input_and_only_one_reader_can_attach() {
     let (fake, session) = FakeInput::session();
@@ -37,26 +46,16 @@ fn attaching_while_off_does_not_open_an_input_and_only_one_reader_can_attach() {
     let mut output = [0.0; 4];
     assert_eq!(reader.try_read(&mut output), None);
     fake.samples(0, |input| {
-        input.i16(&[i16::MIN, 8192, 0, -16384, 1, 32767, -1])
+        input.i16(&[i16::MIN, 8192, 0, -16384, 1, 32767, -1]);
     });
     assert_eq!(
         reader.try_read(&mut output[..2]),
-        Some(InputSpan {
-            generation: route.generation,
-            first_frame: 0,
-            frames: 2,
-            discontinuity: true,
-        })
+        Some(span(route.generation, 0, 2, true))
     );
     assert_eq!(&output[..2], &[0.25, -0.5]);
     assert_eq!(
         reader.try_read(&mut output),
-        Some(InputSpan {
-            generation: route.generation,
-            first_frame: 2,
-            frames: 1,
-            discontinuity: false,
-        })
+        Some(span(route.generation, 2, 1, false))
     );
     assert_eq!(output[0], f32::from(i16::MAX) / 32768.0);
 }
@@ -121,12 +120,7 @@ fn route_changes_fence_queued_samples_even_when_project_and_device_ids_are_reuse
         if let Some(value) = sample {
             assert_eq!(
                 reader.try_read(&mut out),
-                Some(InputSpan {
-                    generation,
-                    first_frame: 0,
-                    frames: 1,
-                    discontinuity: true,
-                })
+                Some(span(generation, 0, 1, true))
             );
             assert_eq!(out[0], value);
         } else {
@@ -147,12 +141,7 @@ fn route_changes_fence_queued_samples_even_when_project_and_device_ids_are_reuse
     fake.samples(0, |input| input.u16(&[16384, 32768]));
     assert_eq!(
         next.try_read(&mut out),
-        Some(InputSpan {
-            generation: route.generation,
-            first_frame: 0,
-            frames: 1,
-            discontinuity: true,
-        })
+        Some(span(route.generation, 0, 1, true))
     );
     assert_eq!(out[0], -0.5);
 }
@@ -176,34 +165,19 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
     let mut out = vec![0.0; 8195];
     assert_eq!(
         reader.try_read(&mut out[..3]),
-        Some(InputSpan {
-            generation,
-            first_frame: 0,
-            frames: 3,
-            discontinuity: true,
-        })
+        Some(span(generation, 0, 3, true))
     );
     fake.samples(0, |input| {
-        input.f32(&[0.0, 0.75, 0.0, 0.5, 0.0, 0.125, 0.0, -1.0])
+        input.f32(&[0.0, 0.75, 0.0, 0.5, 0.0, 0.125, 0.0, -1.0]);
     });
     assert_eq!(
         reader.try_read(&mut out),
-        Some(InputSpan {
-            generation,
-            first_frame: 3,
-            frames: 8189,
-            discontinuity: false,
-        })
+        Some(span(generation, 3, 8189, false))
     );
     assert_eq!(out[8188], -0.5);
     assert_eq!(
         reader.try_read(&mut out),
-        Some(InputSpan {
-            generation,
-            first_frame: 8202,
-            frames: 3,
-            discontinuity: true,
-        })
+        Some(span(generation, 8202, 3, true))
     );
     assert_eq!(&out[..3], &[0.75, 0.5, 0.125]);
     assert_eq!(reader.snapshot().unwrap().dropped_frames, 11);
@@ -219,12 +193,7 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
     fake.samples(0, |input| input.f32(&[0.0, 0.5]));
     assert_eq!(
         reader.try_read(&mut out),
-        Some(InputSpan {
-            generation: after_xrun.generation,
-            first_frame: 0,
-            frames: 1,
-            discontinuity: true,
-        })
+        Some(span(after_xrun.generation, 0, 1, true))
     );
 
     fake.samples(0, |input| input.f32(&source));
@@ -252,12 +221,7 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
     fake.samples(1, |input| input.f32(&[0.0, -0.25]));
     assert_eq!(
         reader.try_read(&mut out),
-        Some(InputSpan {
-            generation: restarted.generation,
-            first_frame: 0,
-            frames: 1,
-            discontinuity: true,
-        })
+        Some(span(restarted.generation, 0, 1, true))
     );
     assert_eq!(out[0], -0.25);
     command(&session, "input off", &[]);
@@ -286,7 +250,7 @@ fn a_test_marker_uses_the_next_output_boundary_after_seek_and_loop_wrap() {
     }
     let (mut output, mut playback) = engine::new(document.project(), 48_000);
     let mut midi = playback.midi_router();
-    let mut out = [0.0; 12_000];
+    let mut out = vec![0.0; 12_000];
     let source = [0; 882];
     let mut mono = [0.0; 441];
     let route = reader.snapshot().unwrap();
@@ -294,12 +258,13 @@ fn a_test_marker_uses_the_next_output_boundary_after_seek_and_loop_wrap() {
     // The fake capture stamps two 10 ms callbacks using its own nonzero origin.
     // The capture API deliberately does not use that origin or the output clock.
     let mut capture_time = Duration::from_secs(10);
-    let mut capture = |stamp| {
-        assert_eq!(stamp, capture_time);
+    let mut capture = || {
+        let stamp = capture_time;
         fake.samples(0, |input| input.i16(&source));
         capture_time += Duration::from_millis(10);
+        stamp
     };
-    capture(Duration::from_secs(10));
+    let first_stamp = capture();
     let first = reader.try_read(&mut mono).unwrap();
     assert_eq!(first.first_frame, 0);
     assert_eq!(first.frames, 441);
@@ -311,10 +276,16 @@ fn a_test_marker_uses_the_next_output_boundary_after_seek_and_loop_wrap() {
     assert!(playback.record());
     output.process(&mut out); // 6,000 output frames advance a quarter beat and wrap to 1.
     assert_eq!(playback.status().position.to_bits(), 1.0_f64.to_bits());
-    capture(Duration::from_millis(10_010));
+    let next_stamp = capture();
     let next = reader.try_read(&mut mono).unwrap();
     assert_eq!(next.generation, first.generation);
     assert_eq!(next.first_frame, 441);
+    let frames = u32::try_from(next.first_frame - first.first_frame).unwrap();
+    let capture_hz = f64::from(route.sample_rate_hz.unwrap());
+    assert_eq!(
+        Duration::from_secs_f64(f64::from(frames) / capture_hz),
+        next_stamp.checked_sub(first_stamp).unwrap()
+    );
     assert!(!next.discontinuity);
     assert!(reader.is_current(next.generation));
 
