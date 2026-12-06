@@ -1,0 +1,169 @@
+//! Validate an import and store its source beside the project.
+
+use std::{
+    fs::{self, File},
+    io::{self, BufReader, Read},
+    path::Path,
+};
+
+use ff_core::{Command, CommandError, Ticks};
+
+use super::{Source, read};
+
+/// Prepares file-backed edits before they reach the document. Other commands are unchanged.
+///
+/// # Errors
+/// Returns an error if the project has no file or the audio cannot be read or stored.
+pub fn prepare(
+    command: &mut Command,
+    project_dir: Option<&Path>,
+    tempo: f64,
+) -> Result<(), CommandError> {
+    let Command::AudioImport {
+        file,
+        length,
+        seconds,
+        ..
+    } = command
+    else {
+        return Ok(());
+    };
+    let dir = project_dir.ok_or_else(|| {
+        CommandError::new(
+            "project_unsaved",
+            "the project has no file yet, so its audio has no folder.",
+            "Save it first: ff save song.ffp",
+        )
+    })?;
+    let path = Path::new(file);
+    // Verify the samples, not just the header, without retaining the decoded PCM.
+    let info = read(path, true, None)?;
+    let source = Source(info.file);
+    if info.frames == 0 {
+        return Err(source.unreadable("the file has no audio frames").into());
+    }
+    let duration = match *length {
+        Some(length) => length,
+        None => Ticks::ceil_beats(info.seconds * tempo / 60.0).map_err(|error| {
+            CommandError::new(
+                "invalid_length",
+                error.to_string(),
+                "Pass a length in beats.",
+            )
+        })?,
+    };
+    let input = path
+        .canonicalize()
+        .map_err(|error| source.unreadable(error))?;
+    let dir = dir
+        .canonicalize()
+        .map_err(|error| copy_error(&source, error))?;
+    let reference = if let Ok(relative) = input.strip_prefix(&dir) {
+        relative_reference(relative, &source)?
+    } else {
+        copy_into_project(&input, path, &dir, &source)?
+    };
+    *file = reference;
+    *length = Some(duration);
+    *seconds = Some(info.seconds);
+    Ok(())
+}
+
+fn relative_reference(path: &Path, source: &Source) -> Result<String, CommandError> {
+    let reference = path
+        .components()
+        .map(|part| part.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()
+        .map(|parts| parts.join("/"));
+    reference
+        .filter(|path| !path.is_empty() && path.len() <= 255 && !path.contains('\\'))
+        .ok_or_else(|| copy_error(source, "invalid project-relative audio path"))
+}
+
+fn copy_into_project(
+    input: &Path,
+    path: &Path,
+    dir: &Path,
+    source: &Source,
+) -> Result<String, CommandError> {
+    let copy_error = |error| copy_error(source, error);
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| self::copy_error(source, "file name is not valid UTF-8"))?;
+    let audio = dir.join("audio");
+    let mut number = 1_u64;
+    loop {
+        let candidate = if number == 1 {
+            name.to_owned()
+        } else {
+            let stem = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(name);
+            let suffix = path.extension().and_then(|ext| ext.to_str());
+            suffix.map_or_else(
+                || format!("{stem}-{number}"),
+                |ext| format!("{stem}-{number}.{ext}"),
+            )
+        };
+        let relative = Path::new("audio").join(candidate);
+        let reference = relative_reference(&relative, source)?;
+        if number == 1 {
+            match fs::create_dir(&audio) {
+                Ok(()) => {}
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && fs::symlink_metadata(&audio).map_err(copy_error)?.is_dir() => {}
+                Err(error) => return Err(copy_error(error)),
+            }
+        }
+        let target = dir.join(relative);
+        match File::create_new(&target) {
+            Ok(mut output) => {
+                let result =
+                    File::open(input).and_then(|mut input| io::copy(&mut input, &mut output));
+                if let Err(error) = result {
+                    drop(output);
+                    drop(fs::remove_file(target));
+                    return Err(copy_error(error));
+                }
+                return Ok(reference);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if fs::symlink_metadata(&target).map_err(copy_error)?.is_file()
+                    && same_bytes(input, &target).map_err(copy_error)?
+                {
+                    return Ok(reference);
+                }
+            }
+            Err(error) => return Err(copy_error(error)),
+        }
+        number += 1;
+    }
+}
+
+fn same_bytes(input: &Path, target: &Path) -> io::Result<bool> {
+    let left = File::open(input)?;
+    let right = File::open(target)?;
+    if left.metadata()?.len() != right.metadata()?.len() {
+        return Ok(false);
+    }
+    for (left, right) in BufReader::new(left)
+        .bytes()
+        .zip(BufReader::new(right).bytes())
+    {
+        if left? != right? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn copy_error(source: &Source, error: impl std::fmt::Display) -> CommandError {
+    CommandError::new(
+        "patch_file",
+        format!("cannot store {}: {error}", source.0),
+        "Check that the project folder and its audio folder are writable.",
+    )
+}

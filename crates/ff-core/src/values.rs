@@ -68,6 +68,14 @@ impl Ticks {
         }
     }
 
+    /// Converts a beat count, rounding up to the next whole tick if needed.
+    ///
+    /// # Errors
+    /// Returns an error if the beat count is outside the supported range.
+    pub fn ceil_beats(beats: f64) -> Result<Self, ValueError> {
+        Self::from_rounded_ticks((beats * 960.0).ceil(), Self::INPUT_LIMIT.0)
+    }
+
     /// Returns this time in beats.
     pub fn beats(self) -> f64 {
         self.0 as f64 / 960.0

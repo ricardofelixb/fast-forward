@@ -141,14 +141,17 @@ pub enum ParamType {
 }
 
 macro_rules! commands {
-    ($($variant:ident $({$($(#[$attr:meta])* $field:ident: $ty:ty => $param:expr),+ $(,)?})?
+    ($($variant:ident $({$($(#[$attr:meta])* $field:ident: $ty:ty => $param:expr),+ $(,)?
+        $(; $prepared:ident: $prepared_ty:ty)?})?
         => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
         /// An operation described by the registry.
         #[derive(Debug, PartialEq, Serialize)]
         #[serde(tag = "cmd", content = "args")]
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
-                $($(#[$attr])* #[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty),+
+                $($(#[$attr])* #[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty,)+
+                $(#[doc = "Filled in by media preparation, never accepted from the wire."]
+                  #[serde(skip)] $prepared: Option<$prepared_ty>,)?
             })?),*
         }
         enum Slot { $($variant),* }
@@ -166,7 +169,7 @@ macro_rules! commands {
 
         fn build(spec: &CommandSpec, mut args: Map<String, Value>) -> Result<Command, CommandError> {
             let cmd = match spec.name {
-                $($name => Command::$variant $({$($field: field(&mut args, $param.name)?),+})?,)*
+                $($name => Command::$variant $({$($field: field(&mut args, $param.name)?,)+ $($prepared: None,)?})?,)*
                 _ => return Err(unknown_command(spec.name)),
             };
             Ok(cmd)
@@ -363,6 +366,13 @@ commands! {
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
+    AudioImport {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+        track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Audio track; defaults to a new track"),
+        start: Option<Ticks> => param("start", Beats, false, Some("0"), Flag("B"), "Start in beats"),
+        length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; defaults to the file duration");
+        seconds: f64
+    } => "audio import", Edit, "Import an audio file as a clip", "ff audio import ~/samples/loop.wav --track t2 --start 8";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
@@ -678,6 +688,7 @@ impl Command {
                 Err(pan_error())
             }
             Self::ClipAdd { start, length, .. } => check_timing(Some(*start), Some(*length)),
+            Self::AudioImport { start, length, .. } => check_timing(*start, *length),
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
                 check_timing(Some(*start), None)
             }

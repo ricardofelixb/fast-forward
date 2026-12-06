@@ -11,7 +11,7 @@ tasks:
       project_unsaved, seconds and default length; cases in crates/ff-engine/tests/media.rs.
     verify: cargo nextest run -p ff-engine --locked -E 'binary(media)'
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: >
       audio import registry entry and apply arm (new audio track when --track is absent, one undo step,

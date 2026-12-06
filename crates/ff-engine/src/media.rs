@@ -1,9 +1,11 @@
 //! Probe and decode audio files off the audio thread.
 
+mod import;
 mod lossless;
 mod ogg;
 mod rate;
 
+pub use import::prepare;
 pub use rate::resample;
 
 use std::{
@@ -166,7 +168,7 @@ impl Source {
 /// # Errors
 /// Returns an error if the file cannot be read or exceeds a supported limit.
 pub fn probe(path: &Path) -> Result<AudioInfo, MediaError> {
-    read(path, None)
+    read(path, false, None)
 }
 
 /// Decodes a file to stereo PCM at its native sample rate.
@@ -175,7 +177,7 @@ pub fn probe(path: &Path) -> Result<AudioInfo, MediaError> {
 /// Returns an error if the file cannot be read or exceeds a supported limit.
 pub fn decode(path: &Path) -> Result<Pcm, MediaError> {
     let mut frames = Vec::new();
-    let info = read(path, Some(&mut frames))?;
+    let info = read(path, true, Some(&mut frames))?;
     Ok(Pcm {
         rate: info.rate,
         frames: frames.into_boxed_slice(),
@@ -185,11 +187,15 @@ pub fn decode(path: &Path) -> Result<Pcm, MediaError> {
 type LayoutAndLength = (u16, u32, u64);
 type Frames = Vec<[f32; 2]>;
 
-fn read(path: &Path, output: Option<&mut Frames>) -> Result<AudioInfo, MediaError> {
+fn read(
+    path: &Path,
+    verify_samples: bool,
+    output: Option<&mut Frames>,
+) -> Result<AudioInfo, MediaError> {
     let (source, format, reader) = Source::open(path)?;
     let (channels, rate, frames) = match format {
-        Format::Wav => lossless::wav(&source, reader, output)?,
-        Format::Flac => lossless::flac(&source, reader, output)?,
+        Format::Wav => lossless::wav(&source, reader, verify_samples, output)?,
+        Format::Flac => lossless::flac(&source, reader, verify_samples, output)?,
         Format::Mp3 => read_mp3(&source, reader, output)?,
         Format::Ogg => ogg::read(&source, reader, output)?,
     };
