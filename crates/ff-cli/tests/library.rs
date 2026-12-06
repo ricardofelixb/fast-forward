@@ -57,7 +57,7 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
         json!({"patches":[{
             "name":"warm-pad", "factory":true, "tracks":[], "id":"factory:warm-pad",
             "origin":"factory", "kind":"patch", "category":"pad", "tags":["triangle","reverb"],
-            "preview":"melodic"
+            "preview":"melodic", "reference":"warm-pad", "kits":[]
         }]})
     );
     assert_eq!(

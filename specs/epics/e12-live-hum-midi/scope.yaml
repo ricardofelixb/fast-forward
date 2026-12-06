@@ -1,0 +1,32 @@
+feature_name: Live hum to MIDI
+core_value: Sing one note at a time, hear the armed track's instrument and keep the performance as editable notes.
+summary: |
+  Detect notes locally from the explicitly routed mono input. Turning on a mic and turning its signal into notes are separate, session-only choices. Monitoring does not require recording.
+
+  Deliver receive pitches, not patch-specific sounds. The existing instrument or kit determines what plays. Verify the path from synthetic samples to saved notes without using a person's microphone.
+in_scope:
+  - 'e12s01: Estimate pitch or reject an unvoiced synthetic frame at the actual input rate.'
+  - 'e12s02: Turn streaming estimates into stable, timed note edges.'
+  - 'e12s03: Hear and record the same edges in a device-free live session.'
+  - 'e12s04: Opt in from the CLI using the routed e11 feed; inspect and stop it.'
+  - 'e12s05: Control the same live state from the window.'
+  - 'e12s06: Verify mapped and unmapped pitches against the real rack routing.'
+out_of_scope:
+  - Device selection and channel routing belong to e11; never open a parallel stream.
+  - No voice recording or raw monitoring; the output is instrument sound and note data only.
+  - No AI, chord inference or beatbox classification; one pitched voice drives one receive note.
+  - No external plugin, MIDI-out port, pitch bend, transcription from files or new kit maps; none is needed for live note entry.
+constraints:
+  - Session starts disabled, independent of project contents. No new runtime dependencies.
+  - No hardware in automated checks, scenes or implementation jobs. Optional musician-run check only.
+  - Serial story PRs in the shared checkout. Synthetic stories do not wait for e11. Real input waits for e11s04; rack acceptance waits for e09s04.
+success_criteria:
+  - Original multirate fixtures meet the pitch, stability and decision-delay gates in s01/s02 without special-casing fixtures.
+  - One audible onset per accepted attack; a nonempty take or loop pass produces one undo step with the same receive pitches and velocities.
+  - Loss cannot strand a voice. Neither audio callback allocates, frees, blocks or runs detection.
+  - Both clients show actual state; opening the project, status or window does not enable capture.
+references:
+  - ../e11-audio-input/capture-contract.md
+  - ../e09-drum-rack/e09s04-live-routing.md
+  - fast-forward-448225 impact map, relevant dependents and uncovered paths in story specs
+  - detector-options.md

@@ -4,8 +4,9 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogFilter, CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType,
-    Project, Ticks, Track, TrackKind, VOLUME, block_catalog, registry,
+    CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
+    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, VOLUME, block_catalog,
+    registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -150,6 +151,8 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::NoteList { .. }
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
+            | Command::KitList
+            | Command::KitShow { .. }
             | Command::PatchExport { .. }
             | Command::Measure { .. }
             | Command::Render { .. }
@@ -209,8 +212,10 @@ pub fn execute(
                 origin: *origin,
                 search: search.as_deref(),
             },
-        ),
+        )?,
         Command::PatchShow { patch } => json!(project.patch(patch)?),
+        Command::KitList => kit_list(project)?,
+        Command::KitShow { kit } => kit_show(project, kit)?,
         Command::PatchExport { patch, file } => export_patch(project, patch, file)?,
         Command::Measure {
             track,
@@ -410,13 +415,31 @@ fn export_patch(project: &Project, patch: &str, file: &str) -> Result<Value> {
     Ok(json!({"file": file}))
 }
 
-fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Value {
-    let mut usage = BTreeMap::<_, Vec<_>>::new();
+fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
+    let mut tracks = BTreeMap::<_, Vec<_>>::new();
     for track in project.tracks() {
         if track.kind() == TrackKind::Notes
             && let Ok(entry) = project.resolve_sound(track.patch())
         {
-            usage.entry(entry.id).or_default().push(track.id());
+            tracks.entry(entry.id).or_default().push(track.id());
+        }
+    }
+    tracks
+}
+
+fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, CommandError> {
+    let tracks = sound_tracks(project);
+    let mut users = BTreeMap::<_, Vec<_>>::new();
+    for entry in project.catalog() {
+        if let CatalogPayload::Kit(kit) = entry.payload {
+            let reference = project.sound_reference(entry.id);
+            for pad in kit.pads() {
+                let (_, target) = project.resolve_pad(entry.id.origin, pad)?;
+                users
+                    .entry(target)
+                    .or_default()
+                    .push((reference.clone(), pad.note));
+            }
         }
     }
     let patches: Vec<_> = project
@@ -424,14 +447,62 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Value {
         // Patch audition does not support kits yet.
         .filter(|entry| entry.patch().is_some())
         .map(|entry| {
-            let tracks = usage.remove(&entry.id).unwrap_or_default();
+            let mut pads = users.remove(&entry.id).unwrap_or_default();
+            pads.sort_unstable();
+            let kits: Vec<_> = pads
+                .into_iter()
+                .map(|(kit, note)| json!({"kit": kit, "note": note}))
+                .collect();
             json!({
-                "name": entry.id.name, "factory": entry.id.origin == CatalogOrigin::Factory,
-                "tracks": tracks, "id": entry.id.reference(), "origin": entry.id.origin,
-                "kind": entry.kind(), "category": entry.category, "tags": entry.tags,
+                "name": entry.id.name,
+                "factory": entry.id.origin == CatalogOrigin::Factory,
+                "reference": project.sound_reference(entry.id),
+                "tracks": tracks.get(&entry.id).map_or(&[][..], Vec::as_slice),
+                "kits": kits,
+                "id": entry.id.reference(),
+                "origin": entry.id.origin,
+                "kind": entry.kind(),
+                "category": entry.category,
+                "tags": entry.tags,
                 "preview": entry.preview,
             })
         })
         .collect();
-    json!({"patches": patches})
+    Ok(json!({"patches": patches}))
+}
+
+fn kit_list(project: &Project) -> Result<Value, CommandError> {
+    let tracks = sound_tracks(project);
+    let mut kits = Vec::new();
+    for entry in project.catalog() {
+        if let CatalogPayload::Kit(kit) = entry.payload {
+            kits.push(kit_row(project, kit, entry.id, &tracks)?);
+        }
+    }
+    Ok(json!({"kits": kits}))
+}
+
+fn kit_show(project: &Project, kit: &str) -> Result<Value, CommandError> {
+    let (kit, id) = project.resolve_kit(kit)?;
+    kit_row(project, kit, id, &sound_tracks(project))
+}
+
+fn kit_row(
+    project: &Project,
+    kit: &Kit,
+    id: CatalogId<'_>,
+    tracks: &BTreeMap<CatalogId<'_>, Vec<&str>>,
+) -> Result<Value, CommandError> {
+    let mut pads = Vec::new();
+    for pad in kit.pads() {
+        let (_, target) = project.resolve_pad(id.origin, pad)?;
+        pads.push(json!({
+            "note": pad.note, "label": pad.label,
+            "patch": project.sound_reference(target), "pitch": pad.pitch,
+        }));
+    }
+    Ok(json!({
+        "name": id.name, "origin": id.origin.as_str(), "reference": project.sound_reference(id),
+        "tracks": tracks.get(&id).map_or(&[][..], Vec::as_slice), "pads": pads,
+    }))
 }

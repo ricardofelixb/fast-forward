@@ -15,7 +15,7 @@ Usage: ff track [OPTIONS] <COMMAND>
 
 Commands:
   add     Add a track
-  patch   Assign a sound to a track
+  patch   Assign a patch or kit to a note track
   remove  Remove a track and its notes
   rename  Rename a track
   volume  Set track volume

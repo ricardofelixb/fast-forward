@@ -8,7 +8,7 @@ use crate::{
     patch::{check_name, choices, invalid},
 };
 
-const FACTORY_PREFIX: &str = "factory:";
+pub(crate) const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -444,7 +444,11 @@ impl Project {
     pub(crate) fn unknown_sound(&self, reference: &str, kind: &str) -> CommandError {
         let names: Vec<_> = self
             .catalog()
-            .filter(|entry| kind != "patch" || entry.kind() == CatalogKind::Patch)
+            .filter(|entry| match kind {
+                "patch" => entry.kind() == CatalogKind::Patch,
+                "kit" => entry.kind() == CatalogKind::Kit,
+                _ => true,
+            })
             .map(|entry| self.sound_reference(entry.id))
             .collect();
         invalid(format!(

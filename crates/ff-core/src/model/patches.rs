@@ -41,7 +41,13 @@ impl Project {
                 preview,
                 ..
             }) => Ok((patch, id, preview)),
-            Some(_) => Err(invalid(format!("{name:?} is a kit, not a patch"))),
+            Some(_) => Err(CommandError::new(
+                "invalid_command",
+                format!(
+                    "{name:?} is a kit, not a patch. Use ff kit show {name} to find the patch assigned to a pad."
+                ),
+                "Pass a pad's patch reference instead.",
+            )),
             None => Err(self.unknown_sound(name, "patch")),
         }
     }

@@ -44,6 +44,23 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
             .message()
             .contains("t3")
     );
+    let mut copy = Document::new(project.clone());
+    let error = copy
+        .execute(Command::parse_text("kit remove", &["factory:stub-rack"]).unwrap())
+        .unwrap_err();
+    assert!(error.message().contains("ff kit new"));
+    assert!(error.message().contains("--from factory:stub-rack"));
+    assert_eq!(copy.project(), &project);
+    copy.execute(Command::parse_text("kit new", &["copy", "--from", "factory:stub-rack"]).unwrap())
+        .unwrap();
+    let pad = &copy.project().kits()[1].pads()[0];
+    assert_eq!(pad.patch, "factory:init");
+    assert_eq!(
+        copy.project()
+            .pad_patch(CatalogOrigin::Project, pad)
+            .unwrap(),
+        init_patch()
+    );
     assert!(project.rename_kit("init", "stub-rack".into()).is_err());
     project.rename_kit("init", "renamed-kit".into()).unwrap();
     check_shadows(&project);
@@ -109,6 +126,26 @@ fn check_shadows(project: &Project) {
     assert_eq!(sound(2).id.origin, CatalogOrigin::Project);
     assert_eq!(sound(3).patch(), Some(init_patch()));
     assert_eq!(sound(3).id.origin, CatalogOrigin::Factory);
+}
+
+#[test]
+fn factory_kit_copy_keeps_its_pad_target_after_a_project_shadow_appears() {
+    let mut doc = Document::new(Project::new("copy"));
+    doc.execute(Command::parse_text("kit new", &["copy", "--from", "factory:stub-rack"]).unwrap())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("copy.ffp");
+    doc.project().save(&file).unwrap();
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    data["patches"] = json!([{"name":"init","blocks":[],"cables":[]}]);
+    std::fs::write(&file, data.to_string()).unwrap();
+
+    let reopened = Project::load(&file).unwrap();
+    let pad = &reopened.kits()[0].pads()[0];
+    let (_, target) = reopened.resolve_pad(CatalogOrigin::Project, pad).unwrap();
+    assert_eq!(target.origin, CatalogOrigin::Factory, "saved pad: {pad:?}");
+    assert_eq!(pad.patch, "factory:init");
 }
 
 #[test]

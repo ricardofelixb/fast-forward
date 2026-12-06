@@ -8,18 +8,23 @@ use super::{
 };
 use crate::keys;
 
-pub(crate) struct Edit {
-    pub(crate) request: Request,
-    pub(crate) length: Option<Ticks>,
+pub(crate) enum Edit {
+    Request {
+        request: Request,
+        length: Option<Ticks>,
+        message: Option<String>,
+    },
+    Message(&'static str),
 }
 
 pub(crate) type EditResult = Result<Option<Edit>, ValueError>;
 
 impl From<Command> for Edit {
     fn from(command: Command) -> Self {
-        Self {
+        Self::Request {
             request: command.into(),
             length: None,
+            message: None,
         }
     }
 }
@@ -41,6 +46,8 @@ pub(crate) enum KeyAction {
     Remove,
     Enter,
     All,
+    Quantize,
+    Swing(i8),
     Grid(isize),
     Zoom(f64),
     Seek,
@@ -67,10 +74,10 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             _ => None,
         };
         if modifiers.matches_exact(Modifiers::SHIFT) {
-            return if *key == Key::L {
-                Some(KeyAction::Loop)
-            } else {
-                direction.map(|(x, y)| KeyAction::Move(x, y))
+            return match key {
+                Key::L => Some(KeyAction::Loop),
+                Key::G => Some(KeyAction::Swing(-10)),
+                _ => direction.map(|(x, y)| KeyAction::Move(x, y)),
             };
         }
         if modifiers.matches_exact(Modifiers::ALT) {
@@ -81,6 +88,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         if modifiers.matches_exact(Modifiers::CTRL) {
             return match key {
                 Key::A => Some(KeyAction::All),
+                Key::U => Some(KeyAction::Quantize),
                 Key::Equals | Key::Plus => Some(KeyAction::Zoom(0.8)),
                 Key::Minus => Some(KeyAction::Zoom(1.25)),
                 _ => None,
@@ -99,6 +107,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             Key::OpenBracket => Some(KeyAction::Grid(-1)),
             Key::CloseBracket => Some(KeyAction::Grid(1)),
             Key::P => Some(KeyAction::Seek),
+            Key::G => Some(KeyAction::Swing(10)),
             _ => direction.map(|(x, y)| KeyAction::Cursor(x, y)),
         }
     })
@@ -137,6 +146,8 @@ impl Editor {
                 }
             }
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
+            KeyAction::Quantize => return self.timing(notes, None),
+            KeyAction::Swing(delta) => return self.timing(notes, Some(delta)),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
             KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
             KeyAction::Seek => {
@@ -173,6 +184,47 @@ impl Editor {
             KeyAction::Remove => return self.change(notes, Change::Remove, None),
         }
         Ok(None)
+    }
+
+    fn timing(&mut self, notes: &[Note], swing_delta: Option<i8>) -> EditResult {
+        let note: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
+        if note.is_empty() {
+            return Ok(Some(Edit::Message(
+                "Select notes first (Ctrl+A selects the clip).",
+            )));
+        }
+        let grid = Ticks::try_from(self.view.step())?;
+        let grid_name = match self.view.divisions() {
+            1 => "1 beat".into(),
+            divisions => format!("1/{divisions} beat"),
+        };
+        let (command, message) = if let Some(delta) = swing_delta {
+            self.swing = self.swing.saturating_add_signed(delta).min(100);
+            (
+                Command::NoteSwing {
+                    note,
+                    grid,
+                    amount: f64::from(self.swing),
+                },
+                format!("Swing {}% on {grid_name}.", self.swing),
+            )
+        } else {
+            let count = note.len();
+            let noun = if count == 1 { "note" } else { "notes" };
+            (
+                Command::NoteQuantize {
+                    note,
+                    grid,
+                    amount: 100.0,
+                },
+                format!("Quantized {count} {noun} to {grid_name}."),
+            )
+        };
+        Ok(Some(Edit::Request {
+            request: command.into(),
+            length: None,
+            message: Some(message),
+        }))
     }
 
     fn add(&self, track: &str) -> Result<Edit, ValueError> {
@@ -257,9 +309,10 @@ impl Editor {
                 });
             }
         }
-        Ok(request(commands).map(|request| Edit {
+        Ok(request(commands).map(|request| Edit::Request {
             request,
             length: new_length,
+            message: None,
         }))
     }
 }
@@ -479,12 +532,13 @@ impl Editor {
             }
             Preview::Loop(start, end) => {
                 let (start, end) = (Ticks::try_from(start)?, Ticks::try_from(end)?);
-                Ok((start < end).then(|| Edit {
+                Ok((start < end).then(|| Edit::Request {
                     request: Request::Batch(vec![
                         (1, Command::LoopSet { start, end }),
                         (2, Command::LoopOn),
                     ]),
                     length: None,
+                    message: None,
                 }))
             }
         }

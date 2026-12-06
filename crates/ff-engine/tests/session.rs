@@ -27,7 +27,10 @@ fn request(name: &str, args: &[&str]) -> Request {
 }
 
 fn patch_usage(row: &Value) -> Value {
-    json!({"id": row["id"], "name": row["name"], "factory": row["factory"], "tracks": row["tracks"]})
+    json!({
+        "id": row["id"], "name": row["name"], "factory": row["factory"],
+        "reference": row["reference"], "tracks": row["tracks"], "kits": row["kits"],
+    })
 }
 
 #[test]
@@ -91,10 +94,19 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
             .iter()
             .map(patch_usage)
             .collect();
-        assert!(rows.contains(&json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true, "tracks": ["t2"]})));
-        assert!(rows.contains(
-            &json!({"id": project_name, "name": project_name, "factory": false, "tracks": ["t1"]})
-        ));
+        let factory_reference = if project_name == "warm-pad" {
+            "factory:warm-pad"
+        } else {
+            "warm-pad"
+        };
+        assert!(rows.contains(&json!({
+            "id": "factory:warm-pad", "name": "warm-pad", "factory": true,
+            "reference": factory_reference, "tracks": ["t2"], "kits": [],
+        })));
+        assert!(rows.contains(&json!({
+            "id": project_name, "name": project_name, "factory": false,
+            "reference": project_name, "tracks": ["t1"], "kits": [],
+        })));
         assert_eq!(measure("t1"), local);
         assert_eq!(measure("t2"), factory);
     }
@@ -127,9 +139,12 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
     assert_eq!(
         rows,
         [
-            json!({"id": "factory:init", "name": "init", "factory": true, "tracks": []}),
-            json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true, "tracks": ["t2"]}),
-            json!({"id": "warm-pad", "name": "warm-pad", "factory": false, "tracks": ["t1", "t4"]}),
+            json!({"id": "factory:init", "name": "init", "factory": true,
+                   "reference": "init", "tracks": [], "kits": []}),
+            json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true,
+                   "reference": "factory:warm-pad", "tracks": ["t2"], "kits": []}),
+            json!({"id": "warm-pad", "name": "warm-pad", "factory": false,
+                   "reference": "warm-pad", "tracks": ["t1", "t4"], "kits": []}),
         ]
     );
 }

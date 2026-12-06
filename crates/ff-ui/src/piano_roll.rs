@@ -48,6 +48,7 @@ struct Editor {
     view: view::View,
     cursor: (f64, u8),
     length: Ticks,
+    swing: u8,
     selected: BTreeSet<String>,
     snapshot: Weak<Track>,
     clip: Option<String>,
@@ -171,6 +172,7 @@ impl Roll {
                     cursor: (0.0, pitch),
                     length: Ticks::try_from(view.step())
                         .expect("the default grid is representable"),
+                    swing: 0,
                     selected: BTreeSet::new(),
                     snapshot: Weak::new(),
                     clip: None,
