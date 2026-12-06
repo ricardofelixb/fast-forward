@@ -22,7 +22,7 @@ use std::{
     time::SystemTime,
 };
 
-use ff_core::{CommandError, Project, Sound, SoundOrigin, TrackKind};
+use ff_core::{CatalogEntry, CatalogOrigin, CommandError, Project, TrackKind};
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
@@ -74,21 +74,24 @@ fn audio_references(project: &Project) -> impl Iterator<Item = (&str, Option<&st
             .iter()
             .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
     });
-    let factory = project.tracks().iter().filter_map(|track| {
-        if track.kind() != TrackKind::Notes {
-            return None;
-        }
-        let item = project.resolve_sound(track.patch()).ok()?;
-        match item.sound {
-            Sound::Patch(patch) if item.origin == SoundOrigin::Factory => Some(patch),
-            _ => None,
-        }
-    });
-    let samplers = project
-        .patches()
+    let factory_assignments: BTreeSet<_> = project
+        .tracks()
         .iter()
-        .map(Arc::as_ref)
-        .chain(factory)
+        .filter(|track| track.kind() == TrackKind::Notes)
+        .filter_map(|track| {
+            project
+                .resolve_sound(track.patch())
+                .ok()
+                .map(|entry| entry.id)
+        })
+        .filter(|id| id.origin == CatalogOrigin::Factory)
+        .collect();
+    let samplers = project
+        .catalog()
+        .filter(move |entry| {
+            entry.id.origin == CatalogOrigin::Project || factory_assignments.contains(&entry.id)
+        })
+        .filter_map(CatalogEntry::patch)
         .flat_map(|patch| {
             patch.blocks().iter().filter_map(move |block| {
                 let file = block

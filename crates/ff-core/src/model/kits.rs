@@ -5,12 +5,11 @@ mod tests;
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    Project, ResolvedSound, Sound, SoundOrigin,
-    sounds::{check_unique_names, find_factory},
-};
+use super::{Project, sounds::check_unique_names};
 use crate::{
-    CommandError, Patch, Pitch, factory_patches,
+    CatalogKind, CatalogOrigin, CommandError, Patch, Pitch,
+    catalog::resolve_factory,
+    factory_patches,
     patch::{check_name, invalid},
 };
 
@@ -80,8 +79,7 @@ impl TryFrom<KitData> for Kit {
     }
 }
 
-/// Returns the read-only embedded kits in catalog order.
-pub fn factory_kits() -> &'static [Kit] {
+pub(crate) fn factory_kits() -> &'static [Kit] {
     static KITS: LazyLock<Vec<Kit>> = LazyLock::new(|| {
         let definitions: &[&str] = &[
             #[cfg(test)]
@@ -113,14 +111,10 @@ fn validate_factory_kits(kits: &[Kit]) -> Result<(), CommandError> {
 }
 
 fn factory_pad_patch<'a>(kits: &'a [Kit], reference: &str) -> Result<&'a Patch, CommandError> {
-    match find_factory(kits, reference) {
-        Some(ResolvedSound {
-            sound: Sound::Patch(patch),
-            ..
-        }) => Ok(patch),
-        Some(_) => Err(invalid(format!("{reference:?} is a kit, not a patch"))),
-        None => Err(invalid(format!("unknown factory patch {reference:?}"))),
-    }
+    let item = resolve_factory(kits, reference)
+        .ok_or_else(|| invalid(format!("unknown factory patch {reference:?}")))?;
+    item.patch()
+        .ok_or_else(|| invalid(format!("{reference:?} is a kit, not a patch")))
 }
 
 impl Project {
@@ -133,36 +127,30 @@ impl Project {
     ///
     /// # Errors
     /// Returns an error for a missing target or a reference to another kit.
-    pub fn pad_patch(&self, origin: SoundOrigin, pad: &Pad) -> Result<&Patch, CommandError> {
+    pub fn pad_patch(&self, origin: CatalogOrigin, pad: &Pad) -> Result<&Patch, CommandError> {
         match origin {
-            SoundOrigin::Factory => factory_pad_patch(factory_kits(), &pad.patch),
-            SoundOrigin::Project => self.patch(&pad.patch),
+            CatalogOrigin::Factory => factory_pad_patch(factory_kits(), &pad.patch),
+            CatalogOrigin::Project => self.patch(&pad.patch),
         }
     }
 
     fn editable_kit(&self, name: &str) -> Result<usize, CommandError> {
-        match self.resolve_sound(name)? {
-            ResolvedSound {
-                sound: Sound::Kit(_),
-                origin: SoundOrigin::Project,
-            } => Ok(self
-                .kits
-                .iter()
-                .position(|kit| kit.name() == name)
-                .expect("the resolver found a project kit")),
-            ResolvedSound {
-                sound: Sound::Kit(_),
-                origin: SoundOrigin::Factory,
-            } => Err(CommandError::new(
+        let entry = self.resolve_sound(name)?;
+        if entry.kind() != CatalogKind::Kit {
+            return Err(invalid(format!("{name:?} is a patch, not a kit")));
+        }
+        if entry.id.origin == CatalogOrigin::Factory {
+            return Err(CommandError::new(
                 "factory_kit",
                 format!("{name} is a factory kit."),
                 "Edit a project copy instead.",
-            )),
-            ResolvedSound {
-                sound: Sound::Patch(_),
-                ..
-            } => Err(invalid(format!("{name:?} is a patch, not a kit"))),
+            ));
         }
+        Ok(self
+            .kits
+            .iter()
+            .position(|kit| kit.name() == entry.id.name)
+            .expect("the resolver found a project kit"))
     }
 
     /// Renames a project kit and all of its track assignments.

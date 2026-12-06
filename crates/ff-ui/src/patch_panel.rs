@@ -1,6 +1,7 @@
 use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
 use ff_core::{
-    Block, BlockParam, BlockParamType, Cable, Command, Patch, Project, Sound, SoundOrigin, Track,
+    Block, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin, Command, Patch, Project,
+    Track,
 };
 use ff_engine::Request;
 use serde_json::Value;
@@ -88,9 +89,7 @@ impl PatchPanel {
         track: &Track,
     ) -> Option<Edit> {
         let item = project.resolve_sound(track.patch()).ok()?;
-        let Sound::Patch(patch) = item.sound else {
-            return None;
-        };
+        let patch = item.patch()?;
         self.sync(Some(track), Some(patch));
         self.reveal_cursor();
         if matches!(action, PatchAction::Row) {
@@ -105,16 +104,16 @@ impl PatchPanel {
         let PatchAction::Step(large) = action else {
             return Some(Edit::Prompt(format!(
                 "{BLOCK_SET} {} {parameter}",
-                project.sound_reference(item)
+                project.sound_reference(item.id)
             )));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
-        if item.origin == SoundOrigin::Factory {
-            let copy = (1..=project.sounds().count() + 1)
+        if item.id.origin == CatalogOrigin::Factory {
+            let copy = (1..=project.catalog().count() + 1)
                 .map(|n| format!("{}-{n}", patch.name()))
-                .find(|name| !project.sounds().any(|item| item.sound.name() == name))?;
+                .find(|name| !project.catalog().any(|entry| entry.id.name == name))?;
             self.pending = Some(FactoryEdit {
-                source: project.sound_reference(item).into_owned(),
+                source: project.sound_reference(item.id).into_owned(),
                 copy,
                 track: track.id().into(),
                 parameter,
@@ -139,25 +138,19 @@ impl PatchPanel {
         focused: bool,
     ) {
         let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
-        self.sync(
-            track,
-            sound.and_then(|item| match item.sound {
-                Sound::Patch(patch) => Some(patch),
-                Sound::Kit(_) => None,
-            }),
-        );
+        self.sync(track, sound.and_then(CatalogEntry::patch));
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let Some(item) = sound else {
                 ui.label("No track selected");
                 return;
             };
-            let origin = if item.origin == SoundOrigin::Factory {
+            let origin = if item.id.origin == CatalogOrigin::Factory {
                 " (factory)"
             } else {
                 ""
             };
-            let Sound::Patch(patch) = item.sound else {
-                heading(ui, format!("{} (kit){origin}", item.sound.name()));
+            let Some(patch) = item.patch() else {
+                heading(ui, format!("{} (kit){origin}", item.id.name));
                 return;
             };
             heading(ui, format!("{}{origin}", patch.name()));

@@ -1,0 +1,22 @@
+story_id: e08s01
+title: Quantize note starts with a command
+spec: e08s01-note-quantize.md
+repo: fast-forward
+status: passing
+bcps: 5
+tasks:
+  - id: 1
+    description: Add the grid arithmetic in crates/ff-core/src/model/timing.rs (editable range of a note from its clip and the next clip; nearest grid line inside that range with ties to the later line; partial amount rounded to ticks). Write crates/ff-core/tests/note_quantize.rs first, driving it through the command.
+    verify: cargo test -p ff-core --locked --test note_quantize
+    risk: P1
+    status: passing
+  - id: 2
+    description: Register note quantize (Rest of note IDs, --grid, --amount) with help and example, validate its arguments, and apply it in Project::apply as one staged edit that reuses set_note's clip growth and sorting. Cover unknown and repeated IDs, bad grid and amount, batch failure and one-step undo.
+    verify: cargo test -p ff-core --locked --test note_quantize --test registry --test commands --test undo
+    risk: P1
+    status: passing
+  - id: 3
+    description: Add crates/ff-cli/tests/notes.rs for the text and JSON replies on disk, re-accept the commands snapshots (only note quantize added), and add the README timing paragraph.
+    verify: cargo test -p ff-cli --locked --test notes --test commands
+    risk: P3
+    status: passing

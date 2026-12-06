@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::LazyLock,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,28 +11,6 @@ use crate::{
 mod file;
 
 const MAX_BLOCKS: usize = 32;
-pub(crate) const INIT: &str = "init";
-
-/// The embedded read-only default patch.
-pub fn init_patch() -> &'static Patch {
-    &factory_patches()[0]
-}
-
-/// The embedded read-only patches, with the default patch first.
-pub fn factory_patches() -> &'static [Patch] {
-    static PATCHES: LazyLock<[Patch; 6]> = LazyLock::new(|| {
-        [
-            include_str!("../../../patches/init.json"),
-            include_str!("../../../patches/warm-pad.json"),
-            include_str!("../../../patches/sub-bass.json"),
-            include_str!("../../../patches/pluck.json"),
-            include_str!("../../../patches/lead.json"),
-            include_str!("../../../patches/keys.json"),
-        ]
-        .map(|data| serde_json::from_str(data).expect("the embedded factory patch is valid"))
-    });
-    &*PATCHES
-}
 
 /// A validated graph of voice and track blocks and cables.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

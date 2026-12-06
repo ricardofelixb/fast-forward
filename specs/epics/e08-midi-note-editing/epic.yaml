@@ -1,0 +1,92 @@
+id: e08
+slug: midi-note-editing
+title: "MIDI note editing: quantize, swing, copy and paste, and a velocity lane"
+status: planned
+scope: specs/epics/e08-midi-note-editing/scope.yaml
+updated: 2026-12-06
+goal: >
+  Selected notes can be quantized, swung, copied to another beat or clip, and have their velocity shaped, from the
+  piano roll and from the command line with the same typed commands. Every gesture is one undo step, notes stay in
+  their clip's editable range, and pasted notes get fresh IDs.
+bcps: 27
+# Independent of e07 (automation). Builds on shipped work only: e03s10 (the roll edits the chosen clip and its
+# selection holds that clip's notes) and e06s06 (velocity shading, roll.scene).
+#
+# Waves: 1: s01, s06; 2: s02, s07; 3: s03; 4: s04; 5: s05.
+# The runner works in one folder, so stories run in id order unless they are given worktrees.
+# s01, s02 and s03 all add a command in crates/ff-core/src/registry.rs, crates/ff-core/src/model/document.rs and
+# crates/ff-cli/src/output.rs and re-accept the same commands snapshot, so they run one after another.
+# s04, s05 and s07 all add to crates/ff-ui/src/piano_roll/input.rs and crates/ff-ui/src/keys/help.rs, so they run
+# one after another too. The lane stories (s06, s07) touch only ff-ui and can run beside the command stories;
+# apart from README edits there is no overlap.
+parallel_groups:
+  - [e08s01, e08s06]
+  - [e08s02, e08s07]
+stories:
+  - id: e08s01
+    title: Quantize note starts with a command
+    spec: e08s01-note-quantize.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: []
+    parallel_with: [e08s06]
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test note_quantize --test registry --test commands && cargo test -p ff-cli --locked --test notes --test commands"
+  - id: e08s02
+    title: Swing notes with a command
+    spec: e08s02-note-swing.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e08s01]
+    parallel_with: [e08s07]
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test note_swing --test note_quantize --test registry --test commands && cargo test -p ff-cli --locked --test notes --test commands"
+  - id: e08s03
+    title: Copy notes to another beat or clip with a command
+    spec: e08s03-note-copy.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e08s02]
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test note_copy --test registry --test commands --test undo && cargo test -p ff-cli --locked --test notes --test commands"
+  - id: e08s04
+    title: Quantize and swing the selection from the roll
+    spec: e08s04-roll-quantize-swing.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e08s01, e08s02]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys --test piano_roll_mouse --test shell"
+  - id: e08s05
+    title: Copy and paste the selection in the roll
+    spec: e08s05-roll-copy-paste.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e08s03, e08s04]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test piano_roll_clipboard --test piano_roll_keys --test piano_roll_timing --test shell"
+  - id: e08s06
+    title: A velocity lane under the roll
+    spec: e08s06-velocity-lane.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: []
+    parallel_with: [e08s01]
+    delta: MODIFIED
+    verify: "cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll --test piano_roll_clip --test piano_roll_keys --test piano_roll_mouse --test piano_roll_view --test piano_roll_keyboard && cargo test -p ff-ui --locked --release --test piano_roll_speed && bash tools/shot.sh roll velocity"
+  - id: e08s07
+    title: Drag velocities in the lane
+    spec: e08s07-velocity-drag.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e08s06]
+    parallel_with: [e08s02]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll_mouse --test piano_roll_keys && cargo test -p ff-ui --locked --release --test piano_roll_speed && bash tools/shot.sh velocity"

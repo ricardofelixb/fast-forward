@@ -3,12 +3,12 @@ use std::{collections::BTreeSet, fs, io, path::Path, sync::Arc};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Clip, Note, Project, Sound, SoundOrigin, TrackKind,
+    Clip, Note, Project, TrackKind,
     clip::{INVALID_CLIP, valid_audio_path},
     sounds::check_unique_names,
 };
 use crate::{
-    Ticks,
+    CatalogKind, CatalogOrigin, Ticks,
     registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME},
     write_atomic,
 };
@@ -65,6 +65,9 @@ pub enum FileError {
     /// Return or send settings are inconsistent.
     #[error("invalid project: {0}")]
     Mixer(String),
+    /// A track's automation lanes or breakpoints are inconsistent.
+    #[error("invalid project: {0}")]
+    Automation(String),
 }
 
 impl From<serde_json::Error> for FileError {
@@ -160,6 +163,7 @@ impl Project {
             if !PAN.contains(&track.pan) {
                 return Err(FileError::Data("track pan must be from -1 to 1"));
             }
+            track.validate_automation()?;
             track.clips.sort_unstable_by_key(Clip::start);
             let mut end = Ticks::ZERO;
             for clip in &mut track.clips {
@@ -201,7 +205,7 @@ impl Project {
                     track.patch()
                 )));
             };
-            if track.kind() == TrackKind::Audio && matches!(item.sound, Sound::Kit(_)) {
+            if track.kind() == TrackKind::Audio && item.kind() == CatalogKind::Kit {
                 return Err(FileError::Patch(format!(
                     "audio track {} cannot use kit {:?}",
                     track.id(),
@@ -211,7 +215,7 @@ impl Project {
         }
         for kit in &self.kits {
             for pad in kit.pads() {
-                self.pad_patch(SoundOrigin::Project, pad).map_err(|err| {
+                self.pad_patch(CatalogOrigin::Project, pad).map_err(|err| {
                     FileError::Patch(format!(
                         "kit {:?}, pad {}: {err}",
                         kit.name(),

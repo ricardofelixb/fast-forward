@@ -1,0 +1,22 @@
+story_id: e08s04
+title: Quantize and swing the selection from the roll
+spec: e08s04-roll-quantize-swing.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Write crates/ff-ui/tests/piano_roll_timing.rs, then add the Ctrl+U key action that sends note quantize for the selection at the roll grid, with the empty-selection message and the status line.
+    verify: cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys
+    risk: P2
+    status: failing
+  - id: 2
+    description: Add the per-editor swing amount and the G and Shift+G actions that step it by 10 and send note swing. Test stepping up and down, limits, undo steps and no action during a drag.
+    verify: cargo test -p ff-ui --locked --test piano_roll_timing --test piano_roll_keys --test piano_roll_mouse
+    risk: P2
+    status: failing
+  - id: 3
+    description: Add the two rows to ROLL_KEYS and the README key table.
+    verify: cargo test -p ff-ui --locked --test shell --test piano_roll_timing
+    risk: P3
+    status: failing

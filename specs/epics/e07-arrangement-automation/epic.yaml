@@ -1,0 +1,110 @@
+id: e07
+slug: arrangement-automation
+title: "Arrangement automation: fades and filter sweeps on the track timeline"
+status: planned
+scope: specs/epics/e07-arrangement-automation/scope.yaml
+updated: 2026-12-06
+goal: >
+  A track gets automation lanes at song beats, for its volume and for the cutoff of a filter in its patch. A lane
+  spans every repeat of the clips under it, changes that track only and never the shared patch, is edited with
+  `ff automation ...` commands live and on disk, is undone and saved like any edit, sounds the same in playback,
+  `render` and `measure`, and is drawn and edited in the arrangement in an automation mode modelled on Ableton
+  Live's (specs/epics/e07-arrangement-automation/ableton-reference.md).
+bcps: 39
+# Runs on main after e06 (all merged). Earlier stories this one builds on:
+#   e03 (clips and repeats), e05 (strips, sends, meters, format-in-place rule), e06s01 (tools/shot.sh),
+#   e06s05 (two-line track headers), e06s02 (Palette::mix).
+#
+# The stories form one chain, s01 to s09, and run in id order: each one extends the lane model, the sound path
+# or the automation mode of the one before, so none is planned to run beside another.
+#
+# Shared with e08 (MIDI note editing, planned separately; neither epic depends on the other). Both add rows or
+# arms to these, so the second to merge rebases:
+#   crates/ff-core/src/registry.rs (`commands!` table), crates/ff-core/src/model/document.rs (`Project::apply`),
+#   crates/ff-engine/src/query.rs, crates/ff-cli/src/output.rs, crates/ff-ui/src/keys.rs and keys/help.rs,
+#   AGENTS.md, README.md, crates/ff-cli/tests/snapshots/{commands__commands_json, commands__commands_text,
+#   cli__help}.snap.
+# e08 works in the piano roll and its velocity lane; e07 works in the arrangement. They share no key: e07's
+# keys (E, V, U, G, Enter, arrows) apply only while the timeline has focus and automation mode is on.
+parallel_groups: []
+stories:
+  - id: e07s01
+    title: Volume lanes are stored, edited and listed
+    spec: e07s01-lanes-and-commands.md
+    bcps: 5
+    risk: P0
+    status: planned
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test automation --test file --test undo --test registry && cargo test -p ff-engine --locked --test session && cargo test -p ff-cli --locked --test automation --test commands --test cli"
+  - id: e07s02
+    title: A volume lane is heard in render and measure
+    spec: e07s02-volume-offline.md
+    bcps: 3
+    risk: P0
+    status: planned
+    depends_on: [e07s01]
+    delta: MODIFIED
+    verify: "cargo test -p ff-dsp --locked --test automation_volume --test render --test returns --test pan_solo && cargo test -p ff-cli --locked --test automation_measure --test measure"
+  - id: e07s03
+    title: A volume lane plays live like the render
+    spec: e07s03-volume-live.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e07s02]
+    delta: MODIFIED
+    verify: "cargo test -p ff-engine --locked --test live_automation --test realtime --test transport --test live_mixer && cargo test -p ff-cli --locked --test automation_live"
+  - id: e07s04
+    title: Switch a lane off and on, and move a breakpoint
+    spec: e07s04-override-and-move.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e07s03]
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test automation_override && cargo test -p ff-dsp --locked --test automation_override && cargo test -p ff-engine --locked --test live_automation_override && cargo test -p ff-cli --locked --test automation_override --test commands --test cli"
+  - id: e07s05
+    title: Filter cutoff as a lane target
+    spec: e07s05-patch-targets.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e07s04]
+    delta: ADDED
+    verify: "cargo test -p ff-core --locked --test automation_targets --test patches --test file && cargo test -p ff-cli --locked --test automation_targets --test commands --test cli"
+  - id: e07s06
+    title: A cutoff lane sweeps one track's filter
+    spec: e07s06-cutoff-sound.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e07s05]
+    delta: MODIFIED
+    verify: "cargo test -p ff-dsp --locked --test automation_filter --test patch_engine && cargo test -p ff-engine --locked --test live_automation_filter --test realtime --test live_edits --test live_clips && cargo test -p ff-cli --locked --test automation_sweep"
+  - id: e07s07
+    title: Automation mode shows envelopes over the clips
+    spec: e07s07-automation-mode.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e07s06]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test automation_view --test timeline --test timeline_clips --test track_header --test timeline_keys && cargo test -p ff-ui --locked --release --test timeline_speed && bash tools/shot.sh automation"
+  - id: e07s08
+    title: Edit breakpoints with the keyboard
+    spec: e07s08-keyboard-editing.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e07s07]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test automation_keys --test automation_view --test timeline_keys --test timeline_cursor && bash tools/shot.sh automation automation-keys"
+  - id: e07s09
+    title: Edit breakpoints with the mouse
+    spec: e07s09-mouse-editing.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e07s08]
+    delta: ADDED
+    verify: "cargo test -p ff-ui --locked --test automation_mouse --test automation_keys --test timeline_mouse --test timeline_cursor"

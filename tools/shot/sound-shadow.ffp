@@ -11,7 +11,7 @@
     {"note": 38, "label": "Factory", "patch": "factory:init", "pitch": 60}
   ]}],
   "tracks": [
-    {"id": "t1", "name": "Drums", "kind": "notes", "patch": "drums", "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "clips": []}
+    {"id": "t1", "name": "Drums", "kind": "notes", "patch": "drums", "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [], "clips": []}
   ],
   "returns": [],
   "next_id": {"track": 2, "note": 1, "clip": 1, "return": 1}

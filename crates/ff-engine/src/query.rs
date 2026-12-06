@@ -4,8 +4,8 @@ use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    Command, CommandError, FileError, Kind, ParamSpec, ParamType, Project, Sound, SoundOrigin,
-    Ticks, block_catalog, registry,
+    CatalogKind, CatalogOrigin, Command, CommandError, FileError, Kind, ParamSpec, ParamType,
+    Project, Ticks, Track, VOLUME, block_catalog, registry,
 };
 use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,49 @@ fn mixer(project: &Project) -> Value {
     json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
 }
 
+fn track_list(project: &Project) -> Value {
+    let tracks: Vec<_> = project
+        .tracks()
+        .iter()
+        .map(|track| {
+            json!({
+                "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
+                "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
+                "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
+            })
+        })
+        .collect();
+    json!({"tracks": tracks})
+}
+
+fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) -> Result<Value> {
+    let row = |track: &Track| {
+        let lanes: Vec<_> = track
+            .automation()
+            .iter()
+            .map(|lane| {
+                let volume = lane.target() == "volume";
+                let mut data = json!({
+                    "target": lane.target(), "enabled": lane.enabled(), "status": "active",
+                    "unit": volume.then_some("dB"), "min": volume.then_some(VOLUME.start()),
+                    "max": volume.then_some(VOLUME.end()), "scale": "linear",
+                    "base": volume.then(|| track.volume_db()), "points": lane.points(),
+                });
+                if let Some(beat) = at {
+                    data["value"] = json!(lane.value_at(beat.beats()));
+                }
+                data
+            })
+            .collect();
+        json!({"id": track.id(), "name": track.name(), "lanes": lanes})
+    };
+    let tracks = match track {
+        Some(id) => vec![row(project.track(id)?)],
+        None => project.tracks().iter().map(|track| row(track)).collect(),
+    };
+    Ok(json!({"tracks": tracks}))
+}
+
 pub(crate) fn meters(reading: &MeterReading) -> Value {
     let round = |db: f64| (db * 10.0).round() / 10.0;
     let dbfs = |peak: f32| (peak > 0.0).then(|| round(20.0 * f64::from(peak).log10()));
@@ -101,6 +144,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::ProjectNew { .. }
             | Command::State
             | Command::Mixer
+            | Command::AutomationList { .. }
             | Command::TrackList
             | Command::ClipList { .. }
             | Command::NoteList { .. }
@@ -137,20 +181,11 @@ pub fn execute(
             serde_json::from_slice(&json)?
         }
         Command::Mixer => mixer(project),
-        Command::TrackList => {
-            let tracks: Vec<_> = project
-                .tracks()
-                .iter()
-                .map(|track| {
-                    json!({
-                        "id": track.id(), "name": track.name(), "kind": track.kind(), "volume_db": track.volume_db(),
-                        "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
-                        "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
-                    })
-                })
-                .collect();
-            json!({"tracks": tracks})
+        Command::AutomationList { track, at } => {
+            command.validate()?;
+            automation_list(project, track.as_deref(), *at)?
         }
+        Command::TrackList => track_list(project),
         Command::ClipList { track } => {
             let folder = path.and_then(Path::parent);
             let missing = media::missing_audio(project, |file| {
@@ -338,7 +373,7 @@ fn parameter(param: &ParamSpec) -> Value {
     json!({
         "name": param.name, "type": ty["type"], "required": param.required, "default": param.default,
         "min": ty["min"], "max": ty["max"], "help": param.help,
-        "unit": if matches!(param.ty, ParamType::Beats) { json!("beats") } else { ty["unit"].clone() },
+        "unit": if matches!(param.ty, ParamType::Beats | ParamType::SongBeat) { json!("beats") } else { ty["unit"].clone() },
         "values": if matches!(param.ty, ParamType::OnOff) { json!(["on", "off"]) } else { ty["values"].clone() },
     })
 }
@@ -364,22 +399,23 @@ fn patch_list(project: &Project) -> Value {
     let assignments: Vec<_> = project
         .tracks()
         .iter()
-        .filter_map(
-            |track| match project.resolve_sound(track.patch()).ok()?.sound {
-                Sound::Patch(patch) => Some((track.id(), patch)),
-                Sound::Kit(_) => None,
-            },
-        )
+        .filter_map(|track| {
+            let entry = project.resolve_sound(track.patch()).ok()?;
+            Some((track.id(), entry.id))
+        })
         .collect();
-    let patches: Vec<_> = project.sounds()
-        .filter_map(|item| {
-            let Sound::Patch(patch) = item.sound else { return None };
+    let patches: Vec<_> = project
+        .catalog()
+        .filter(|entry| entry.kind() == CatalogKind::Patch)
+        .map(|entry| {
+            let name = entry.id.name;
+            let factory = entry.id.origin == CatalogOrigin::Factory;
             let tracks: Vec<_> = assignments
                 .iter()
-                .filter(|(_, assigned)| std::ptr::eq(*assigned, patch))
-                .map(|(id, _)| id)
+                .filter(|(_, assigned)| *assigned == entry.id)
+                .map(|(track, _)| track)
                 .collect();
-            Some(json!({"name": patch.name(), "factory": item.origin == SoundOrigin::Factory, "tracks": tracks}))
+            json!({"name": name, "factory": factory, "tracks": tracks})
         })
         .collect();
     json!({"patches": patches})

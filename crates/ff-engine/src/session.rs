@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Command, Document, Kind, Project};
+use ff_core::{Command, CommandError, Document, Kind, Project};
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -313,6 +313,10 @@ impl Session {
         }
         match request {
             Request::Batch(commands) => {
+                for (line, command) in &commands {
+                    self.guard_recording_edit(command)
+                        .map_err(|error| error.at_line(*line, command.spec().name))?;
+                }
                 if commands
                     .iter()
                     .any(|(_, command)| self.removes_armed(command))
@@ -327,6 +331,7 @@ impl Session {
                 )?))
             }
             Request::Command(mut command) => {
+                self.guard_recording_edit(&command)?;
                 let folder = self.project_path.as_deref().and_then(Path::parent);
                 media::prepare_for_project(&mut command, folder, self.document.project())?;
                 self.execute_command(command)
@@ -469,6 +474,17 @@ impl Session {
         self.engine.transport(command);
         self.await_audio()?;
         Ok(json!({"command":name}))
+    }
+
+    fn guard_recording_edit(&self, command: &Command) -> Result<(), CommandError> {
+        if matches!(command, Command::NoteQuantize { .. }) && self.engine.recording() {
+            return Err(CommandError::new(
+                "recording_active",
+                "cannot quantize notes while recording.",
+                "End the take before quantizing.",
+            ));
+        }
+        Ok(())
     }
 
     fn removes_armed(&self, command: &Command) -> bool {

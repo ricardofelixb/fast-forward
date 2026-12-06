@@ -4,7 +4,8 @@ use egui::{
 };
 
 use super::{
-    Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, TIMELINE_KEYS, TRACK_KEYS,
+    Action, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS,
+    TRACK_KEYS,
 };
 
 const TIMELINE_POINTER: &[HelpRow] = &[
@@ -90,6 +91,7 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 .filter(|b| !matches!(b.3, Action::ResizeDrawer(_)))
                 .map(|b| b.2)
                 .chain([
+                    SETTINGS_KEY.2,
                     ("Tab", "Focus next visible panel"),
                     ("Alt+Up/Down", "Resize drawer or drag top edge"),
                 ]),

@@ -12,8 +12,9 @@ impl Ticks {
     pub const ZERO: Self = Self(0);
     /// One tick, the shortest note duration.
     pub const ONE: Self = Self(1);
+    pub(crate) const BEAT: Self = Self(960);
     /// One bar of four quarter-note beats.
-    pub const BAR: Self = Self(4 * 960);
+    pub const BAR: Self = Self(4 * Self::BEAT.0);
     pub(crate) const SIXTEEN_BEATS: Self = Self(16 * 960);
     pub(crate) const INPUT_LIMIT: Self = Self(1 << 51);
 
@@ -28,6 +29,15 @@ impl Ticks {
     pub(crate) fn times(self, count: u32) -> Self {
         // Even 1000 times the largest supported clip length fits in i64.
         Self(self.0 * i64::from(count))
+    }
+
+    /// Scales by a ratio from zero to one, rounding half ticks away from zero.
+    /// The product of the tick magnitude and numerator plus half the denominator must fit `i128`.
+    pub(crate) fn scale(self, numerator: i128, denominator: i128) -> Self {
+        let magnitude = i128::from(self.0.unsigned_abs());
+        let rounded = (magnitude * numerator + denominator / 2) / denominator;
+        let signed = rounded * i128::from(self.0.signum());
+        Self(i64::try_from(signed).expect("scaling by a fraction keeps the tick count in range"))
     }
 
     pub(crate) fn remainder(self, length: Self) -> Self {
@@ -143,6 +153,8 @@ impl TryFrom<PitchInput> for Pitch {
 }
 
 impl Pitch {
+    pub(crate) const MIDDLE_C: Self = Self(60);
+
     /// Returns the MIDI note number.
     pub fn midi(self) -> u8 {
         self.0

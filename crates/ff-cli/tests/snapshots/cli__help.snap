@@ -13,42 +13,43 @@ Fast Forward: the AI+Human DAW
 Usage: ff [OPTIONS] <COMMAND>
 
 Commands:
-  blocks    List voice and track blocks and their parameters
-  state     Show the project
-  mixer     Show master, track and return mixer settings
-  meters    Show current track, return and master peaks
-  commands  List commands and their parameters
-  batch     Apply edits from JSON lines on stdin as one step
-  undo      Undo the last edit
-  redo      Redo the last undone edit
-  save      Save the running project
-  open      Open a project or start the window
-  quit      Quit the running app
-  status    Show the running project's status
-  play      Play from the current beat
-  record    Start or end a MIDI take
-  stop      Stop playback; stop again to rewind
-  seek      Move the playhead
-  serve     Start a headless live session
-  measure   Measure levels and brightness
-  render    Render a stereo WAV
-  audio     audio commands
-  block     block commands
-  cable     cable commands
-  click     click commands
-  clip      clip commands
-  launcher  launcher commands
-  loop      loop commands
-  master    master commands
-  midi      midi commands
-  note      note commands
-  patch     patch commands
-  project   project commands
-  return    return commands
-  sample    sample commands
-  send      send commands
-  tempo     tempo commands
-  track     track commands
+  blocks      List voice and track blocks and their parameters
+  state       Show the project
+  mixer       Show master, track and return mixer settings
+  meters      Show current track, return and master peaks
+  commands    List commands and their parameters
+  batch       Apply edits from JSON lines on stdin as one step
+  undo        Undo the last edit
+  redo        Redo the last undone edit
+  save        Save the running project
+  open        Open a project or start the window
+  quit        Quit the running app
+  status      Show the running project's status
+  play        Play from the current beat
+  record      Start or end a MIDI take
+  stop        Stop playback; stop again to rewind
+  seek        Move the playhead
+  serve       Start a headless live session
+  measure     Measure levels and brightness
+  render      Render a stereo WAV
+  audio       audio commands
+  automation  automation commands
+  block       block commands
+  cable       cable commands
+  click       click commands
+  clip        clip commands
+  launcher    launcher commands
+  loop        loop commands
+  master      master commands
+  midi        midi commands
+  note        note commands
+  patch       patch commands
+  project     project commands
+  return      return commands
+  sample      sample commands
+  send        send commands
+  tempo       tempo commands
+  track       track commands
 
 Options:
   -p, --project <FILE>  Edit a project file

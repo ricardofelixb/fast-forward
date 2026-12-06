@@ -1,13 +1,14 @@
 use std::{path::Path, sync::Arc};
 
-use super::{Project, ResolvedSound, Sound, SoundOrigin};
+use super::Project;
 use crate::{
-    BlockKind, CommandError, Patch,
-    patch::{INIT, check_name, invalid},
+    BlockKind, CatalogEntry, CatalogKind, CatalogOrigin, CatalogPayload, CommandError, Patch,
+    catalog::INIT_NAME,
+    patch::{check_name, invalid},
 };
 
 pub(super) fn default_patch() -> String {
-    INIT.into()
+    INIT_NAME.into()
 }
 
 impl Project {
@@ -24,12 +25,13 @@ impl Project {
         self.resolved_patch(name).map(|(patch, _)| patch)
     }
 
-    fn resolved_patch(&self, name: &str) -> Result<(&Patch, SoundOrigin), CommandError> {
+    fn resolved_patch(&self, name: &str) -> Result<(&Patch, CatalogOrigin), CommandError> {
         match self.find_sound(name) {
-            Some(ResolvedSound {
-                sound: Sound::Patch(patch),
-                origin,
-            }) => Ok((patch, origin)),
+            Some(CatalogEntry {
+                payload: CatalogPayload::Patch(patch),
+                id,
+                ..
+            }) => Ok((patch, id.origin)),
             Some(_) => Err(invalid(format!("{name:?} is a kit, not a patch"))),
             None => Err(self.unknown_sound(name, "patch")),
         }
@@ -38,10 +40,12 @@ impl Project {
     fn vacant_patch(&self, name: &str) -> Result<(), CommandError> {
         check_name("patch name", name)?;
         match self.find_sound(name) {
-            Some(ResolvedSound {
-                sound: Sound::Patch(_),
-                origin: SoundOrigin::Factory,
-            }) => Err(factory_error(name)),
+            Some(entry)
+                if entry.id.origin == CatalogOrigin::Factory
+                    && entry.kind() == CatalogKind::Patch =>
+            {
+                Err(factory_error(name))
+            }
             Some(_) => Err(invalid(format!("sound {name:?} already exists"))),
             None => Ok(()),
         }
@@ -49,7 +53,7 @@ impl Project {
 
     fn editable_patch(&self, name: &str) -> Result<usize, CommandError> {
         let (patch, origin) = self.resolved_patch(name)?;
-        if origin == SoundOrigin::Factory {
+        if origin == CatalogOrigin::Factory {
             return Err(factory_error(name));
         }
         Ok(self

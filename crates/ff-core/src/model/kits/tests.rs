@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::{Kit, validate_factory_kits};
-use crate::{Command, Document, Project, Sound, SoundOrigin, init_patch};
+use crate::{CatalogOrigin, CatalogPayload, Command, Document, Project, init_patch};
 
 #[test]
 fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
@@ -35,23 +35,23 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
                 .resolve_sound(project.tracks()[index].patch())
                 .expect("valid track")
         };
-        assert!(matches!(sound(0).sound, Sound::Patch(patch) if patch.blocks().is_empty()));
-        assert_eq!(sound(0).origin, SoundOrigin::Project);
-        let Sound::Kit(factory) = sound(1).sound else {
+        assert!(sound(0).patch().unwrap().blocks().is_empty());
+        assert_eq!(sound(0).id.origin, CatalogOrigin::Project);
+        let CatalogPayload::Kit(factory) = sound(1).payload else {
             panic!("expected factory kit")
         };
-        assert_eq!(sound(1).origin, SoundOrigin::Factory);
+        assert_eq!(sound(1).id.origin, CatalogOrigin::Factory);
         // The embedded pad uses a bare name, but cannot see the project kit named init.
         assert_eq!(
             project
-                .pad_patch(sound(1).origin, &factory.pads()[0])
+                .pad_patch(sound(1).id.origin, &factory.pads()[0])
                 .expect("factory pad"),
             init_patch()
         );
-        assert!(matches!(sound(2).sound, Sound::Kit(kit) if kit.pads().is_empty()));
-        assert_eq!(sound(2).origin, SoundOrigin::Project);
-        assert_eq!(sound(3).sound, Sound::Patch(init_patch()));
-        assert_eq!(sound(3).origin, SoundOrigin::Factory);
+        assert!(matches!(sound(2).payload, CatalogPayload::Kit(kit) if kit.pads().is_empty()));
+        assert_eq!(sound(2).id.origin, CatalogOrigin::Project);
+        assert_eq!(sound(3).patch(), Some(init_patch()));
+        assert_eq!(sound(3).id.origin, CatalogOrigin::Factory);
     };
     check(&project);
     assert!(

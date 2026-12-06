@@ -29,6 +29,12 @@ pub(crate) enum Action {
 
 type HelpRow = (&'static str, &'static str);
 
+const SETTINGS_KEY: (Key, Modifiers, HelpRow) = (
+    Key::Comma,
+    Modifiers::CTRL,
+    ("Ctrl+,", "Audio output settings"),
+);
+
 struct Binding(&'static [Key], Modifiers, HelpRow, Action);
 
 #[derive(Clone, Copy, Debug)]
@@ -568,6 +574,16 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
+}
+
+pub(crate) fn settings_pressed(ctx: &Context) -> bool {
+    let (bound, mods, _) = SETTINGS_KEY;
+    take_shortcut(ctx, |event| {
+        matches!(event, Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+            if *key == bound && modifiers.matches_exact(mods))
+        .then_some(())
+    })
+    .is_some()
 }
 
 pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {

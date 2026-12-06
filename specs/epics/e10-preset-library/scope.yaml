@@ -1,0 +1,44 @@
+epic: e10
+slug: preset-library
+core_value: Find a playable sound by role or by typing, hear it before choosing, and recall exactly that sound when reopening the song.
+summary: Ship 60 new original synthesized patches alongside the six existing patches. The patch library works without racks. After e09 ships, its original kits participate in the same catalog.
+in_scope:
+  - {story: e10s01, item: Ordered embedded catalog and shared project view}
+  - {story: e10s02, item: Stable qualified identity and old project compatibility}
+  - {story: e10s03, item: CLI filters and shared preview defaults}
+  - {story: e10s04, item: Category browsing in B}
+  - {story: e10s05, item: Keyboard search and empty states in B}
+  - {story: e10s06, item: Nine new bass and nine lead patches and rendered sound checks}
+  - {story: e10s07, item: Nine new patches each for keys, pluck and pad}
+  - {story: e10s08, item: Fifteen playable drum patches with fixed preview hits}
+  - {story: e10s09, item: Original design credits and installed binary checks}
+  - {story: e10s10, item: Browse and use e09 kits after their playback and maps land}
+out_of_scope:
+  - {item: Rack model and playback and kit maps, why: Owned by e09}
+  - {item: Sample packs or new DSP blocks, why: e10 designs use existing synthesis blocks only}
+  - {item: Favorites and user tags and saved searches, why: No new user settings or project metadata needed for this library}
+  - {item: License changes, why: Record authorship without granting or changing rights}
+constraints:
+  - No external packages, third-party sounds, assets, names or preset conversions. Do not collect reference audio. Use the official manual for interaction design only.
+  - Embed the patch assets. No runtime repository access or second list of patch or kit IDs. Preserve the six legacy graphs and their order.
+  - Each entry has an address, name, kind, category (nullable for project patches), origin, tags and preview. Origin plus name identifies an entry across kinds. Kind selects playback, not a second namespace.
+  - Before e09, expose only usable patches. After the gate, expose the actual playable kit definitions without copying maps or names into a second table.
+success_criteria:
+  - The 66 named library members comprise ten each for bass, lead, keys, pluck and pad, fifteen drum patches and one basic init. Count and validate this named subset, not the global catalog or directory. Additional e09 ordinary voices remain discoverable as ordinary factory patches and do not change these expectations.
+  - Every new sound has an original design note, an audible role and a tested preview. Listen to close neighbors as well as testing rendered audio.
+  - Existing songs load without a rewrite. B and CLI can select either origin of a colliding name, and saving and reopening preserves the selection.
+  - Equivalent CLI and picker filters produce identical ordered IDs. Search handles both empty input and zero matches. Preview never edits; choosing another sound is one undo step.
+  - Review dark and light picker scenes; install ff outside the checkout and list, assign and render the sounds from an empty working directory.
+decisions:
+  - decision: Unqualified names resolve project first, otherwise factory. An explicit factory:<name> reference always resolves factory and stays qualified on save. Apply this to kits too.
+    why: A new library entry cannot hijack an existing track. The colon is not legal in literal patch names; parse qualification on references only. No escaping or file migration.
+  - decision: Use one matcher for category, origin, kind and case-insensitive all-word substring search over name, category and tags. Keep category active while typing.
+    why: Live's labels and search narrow a long list; composition lets players search within basses and lets the CLI reproduce the view.
+  - decision: Use B to open, Ctrl+F or slash to focus text, Down or Enter to leave the field, then Enter in results to choose. Esc clears the query before closing. Keep J/K and Space in list focus.
+    why: Adopt the manual's keyboard route from field to results, preview on highlight and separation of preview from loading. Preserve existing Fast Forward list shortcuts.
+  - decision: Preserve first track note or C4 for pitched picker preview; drum patches use their designed hit; kits use a short fixed phrase on mapped pads. CLI note overrides remain available.
+    why: A melody note is useful for comparing melodic patches but may miss a drum or unmapped kit pad.
+references:
+  - 'Ableton Live 12 Reference Manual, Working with the Browser: https://www.ableton.com/en/live-manual/12/working-with-the-browser/ . Searching for Files: all terms match and Down moves to results. Library labels: Sounds and Drums. Previewing Files: hear selection without loading. Adding Content from the Browser to a Live Set: Enter loads onto the selected track. No assets or preset examples used.'
+  - 'Impact map: fast-forward-be3da7. See dependents and missing regression coverage in each story.'
+  - specs/epics/archive/e02-instrument-picker/scope.yaml

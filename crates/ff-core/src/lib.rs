@@ -3,6 +3,7 @@
 
 mod atomic_file;
 mod blocks;
+mod catalog;
 mod model;
 mod patch;
 mod registry;
@@ -13,12 +14,15 @@ pub use blocks::{
     BlockKind, BlockParam, BlockParamType, BlockSpec, FACTORY_SAMPLES, Modulation, NOTE_VELOCITY,
     VOICE_OUTPUT, block_catalog,
 };
-pub use model::{
-    AudioClip, Clip, CommandError, Cursor, Document, FileError, Kit, LoopRegion, Master, Note,
-    Outcome, Pad, Project, ResolvedSound, Return, Send, Sound, SoundOrigin, Sounding, Track,
-    TrackKind, factory_kits,
+pub use catalog::{
+    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, PreviewNote,
+    PreviewPolicy, factory_patches, init_patch,
 };
-pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
+pub use model::{
+    AudioClip, Clip, CommandError, Cursor, Document, FileError, Kit, Lane, LoopRegion, Master,
+    Note, Outcome, Pad, Point, Project, Return, Send, Sounding, Track, TrackKind,
+};
+pub use patch::{Block, Cable, Patch};
 pub use registry::{
     Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, PAN, ParamSpec, ParamType, VOLUME,
     registry,

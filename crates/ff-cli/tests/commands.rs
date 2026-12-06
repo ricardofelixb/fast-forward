@@ -66,6 +66,32 @@ fn command_list_and_generated_help_match_the_registry() {
     let list: Value = serde_json::from_slice(&run(dir, &["commands", "--json"])).unwrap();
     let commands = list["commands"].as_array().unwrap();
     assert_eq!(commands.len(), registry().len());
+    for (name, kind, example) in [
+        (
+            "automation set",
+            "edit",
+            "ff automation set t1 volume 32 -60",
+        ),
+        (
+            "automation remove",
+            "edit",
+            "ff automation remove t1 volume 32",
+        ),
+        (
+            "automation clear",
+            "edit",
+            "ff automation clear t1 volume --from 8 --to 24",
+        ),
+        ("automation list", "query", "ff automation list t1 --at 16"),
+    ] {
+        let command = commands
+            .iter()
+            .find(|command| command["name"] == name)
+            .unwrap();
+        assert_eq!(command["kind"], kind);
+        assert_eq!(command["example"], example);
+        assert_eq!(command["needs_app"], false);
+    }
     let audio = commands
         .iter()
         .find(|entry| entry["name"] == "audio info")
@@ -109,6 +135,17 @@ fn command_list_and_generated_help_match_the_registry() {
     assert!(leaf.contains(meta.example));
 }
 
+fn copy_tone(destination: &Path) {
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ff-engine/tests/fixtures/tone-mono.wav"
+        ),
+        destination,
+    )
+    .expect("copy the fixture recording");
+}
+
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
@@ -133,14 +170,7 @@ fn each_registry_example_runs_against_a_fixture() {
                     ("samples", "loop.wav")
                 };
                 fs::create_dir(dir.join(folder)).unwrap();
-                fs::copy(
-                    concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../ff-engine/tests/fixtures/tone-mono.wav"
-                    ),
-                    dir.join(folder).join(file),
-                )
-                .unwrap();
+                copy_tone(&dir.join(folder).join(file));
                 if matches!(spec.name, "audio offset" | "audio gain") {
                     for start in ["0", "4", "8"] {
                         edit(
@@ -161,14 +191,12 @@ fn each_registry_example_runs_against_a_fixture() {
             "sample set" => {
                 edit(dir, &["patch", "new", "pad"]);
                 edit(dir, &["block", "add", "pad", "sampler"]);
-                fs::copy(
-                    concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../ff-engine/tests/fixtures/tone-mono.wav"
-                    ),
-                    dir.join("choir.wav"),
-                )
-                .unwrap();
+                copy_tone(&dir.join("choir.wav"));
+            }
+            "automation remove" | "automation clear" => {
+                for beat in ["16", "32"] {
+                    edit(dir, &["automation", "set", "t1", "volume", beat, "-12"]);
+                }
             }
             "send remove" => {
                 edit(dir, &["send", "set", "t1", "r1", "-12"]);

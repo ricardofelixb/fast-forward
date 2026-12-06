@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
     path::Path,
     sync::Arc,
@@ -10,8 +10,10 @@ use std::{
 
 use serde::Serialize;
 
-use super::{AudioClip, Clip, Note, Project, Track, TrackKind, clip::bar_end};
+use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
+
+use super::timing::{editable_range, nearest_grid, percent_ratio};
 
 /// The result of a successful edit.
 #[derive(Debug, Serialize)]
@@ -21,6 +23,13 @@ pub enum Outcome {
     Track {
         /// The new track's ID.
         track: String,
+    },
+    /// A track's automation was edited.
+    Automation {
+        /// The edited track's ID.
+        track: String,
+        /// The lane after the edit, or none if it was removed.
+        lane: Option<Lane>,
     },
     /// A return was created.
     Return {
@@ -73,6 +82,12 @@ pub enum Outcome {
         /// Number of edits applied.
         applied: usize,
     },
+}
+
+#[derive(Clone, Copy)]
+enum LaneResponse {
+    Include,
+    Skip,
 }
 
 /// An edit that was rejected without changing the project.
@@ -181,7 +196,7 @@ impl Document {
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
         let before = self.project.clone();
-        let outcome = self.project.apply(cmd)?;
+        let outcome = self.project.apply(cmd, LaneResponse::Include)?;
         self.record_edit(before);
         Ok(outcome)
     }
@@ -224,7 +239,7 @@ impl Document {
         for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
             prepare(&staged, &mut cmd)
-                .and_then(|()| staged.apply(cmd))
+                .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
             applied += 1;
         }
@@ -276,10 +291,20 @@ impl Project {
         clippy::too_many_lines,
         reason = "one exhaustive dispatch keeps all edits accounted for"
     )]
-    fn apply(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+    fn apply(
+        &mut self,
+        cmd: Command,
+        lane_response: LaneResponse,
+    ) -> Result<Outcome, CommandError> {
         cmd.validate()?;
-        let changed = Outcome::Changed {
-            command: cmd.spec().name,
+        let command = cmd.spec().name;
+        let changed = Outcome::Changed { command };
+        let automation_outcome = |track, lane: Option<&Lane>| match lane_response {
+            LaneResponse::Include => Outcome::Automation {
+                track,
+                lane: lane.cloned(),
+            },
+            LaneResponse::Skip => Outcome::Changed { command },
         };
         let outcome = match cmd {
             Command::TrackAdd { name, patch, audio } => {
@@ -294,6 +319,32 @@ impl Project {
                 self.tracks
                     .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
                 Outcome::Track { track }
+            }
+            Command::AutomationSet {
+                track,
+                target,
+                beat,
+                value,
+            } => {
+                let lane = self.track_mut(&track)?.set_point(target, beat, value);
+                automation_outcome(track, Some(lane))
+            }
+            Command::AutomationRemove {
+                track,
+                target,
+                beat,
+            } => {
+                let lane = self.track_mut(&track)?.remove_point(&target, beat)?;
+                automation_outcome(track, lane)
+            }
+            Command::AutomationClear {
+                track,
+                target,
+                from,
+                to,
+            } => {
+                let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
+                automation_outcome(track, lane)
             }
             Command::ClipAdd {
                 track,
@@ -464,6 +515,10 @@ impl Project {
                 self.set_note(&note, pitch, start, length, vel)?;
                 changed
             }
+            Command::NoteQuantize { note, grid, amount } => {
+                self.quantize_notes(&note, grid, amount)?;
+                changed
+            }
             Command::NoteRemove { note } => {
                 self.remove_notes(&note)?;
                 changed
@@ -548,6 +603,7 @@ impl Project {
             | Command::ClipList { .. }
             | Command::State
             | Command::Mixer
+            | Command::AutomationList { .. }
             | Command::Meters
             | Command::Commands
             | Command::ProjectNew { .. }
@@ -928,11 +984,13 @@ impl Project {
             })
     }
 
-    fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {
-        let mut remove = BTreeSet::new();
+    fn unique_note_indices<'a>(
+        &self,
+        ids: &'a [String],
+    ) -> Result<BTreeMap<&'a String, (usize, usize, usize)>, CommandError> {
+        let mut notes = BTreeMap::new();
         for id in ids {
-            self.note_index(id)?;
-            if !remove.insert(id) {
+            if notes.insert(id, self.note_index(id)?).is_some() {
                 return Err(CommandError::new(
                     "invalid_argument",
                     format!("duplicate note ID {id:?}."),
@@ -940,12 +998,64 @@ impl Project {
                 ));
             }
         }
+        Ok(notes)
+    }
+
+    fn remove_notes(&mut self, ids: &[String]) -> Result<(), CommandError> {
+        let remove = self.unique_note_indices(ids)?;
         for track in &mut self.tracks {
-            if track.stored_notes().any(|note| remove.contains(&note.id)) {
+            if track
+                .stored_notes()
+                .any(|note| remove.contains_key(&note.id))
+            {
                 for clip in &mut Arc::make_mut(track).clips {
-                    clip.notes.retain(|note| !remove.contains(&note.id));
+                    clip.notes.retain(|note| !remove.contains_key(&note.id));
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn quantize_notes(
+        &mut self,
+        ids: &[String],
+        grid: Ticks,
+        amount: f64,
+    ) -> Result<(), CommandError> {
+        let mut starts_by_clip = BTreeMap::<_, Vec<_>>::new();
+        let (numerator, denominator) = percent_ratio(amount);
+        // Resolve every start before editing any clip, so an error cannot leave partial changes.
+        for (id, (track, clip, index)) in self.unique_note_indices(ids)? {
+            let clips = &self.tracks[track].clips;
+            let range = editable_range(&clips[clip], clips.get(clip + 1).map(Clip::start));
+            let start = clips[clip].notes[index].start;
+            let target = nearest_grid(grid, start, range).unwrap_or(start);
+            let new_start = start.plus(target.minus(start).scale(numerator, denominator));
+            if new_start > Ticks::INPUT_LIMIT {
+                return Err(CommandError::new(
+                    "invalid_start",
+                    format!("quantizing note {id} would move it beyond the beat limit."),
+                    "Choose a smaller grid or amount.",
+                ));
+            }
+            // Even an unchanged start can need room after a neighbouring clip is removed.
+            starts_by_clip
+                .entry((track, clip))
+                .or_default()
+                .push((index, new_start));
+        }
+        for ((track, clip), starts) in starts_by_clip {
+            let clips = &mut Arc::make_mut(&mut self.tracks[track]).clips;
+            let next_start = clips.get(clip + 1).map(Clip::start);
+            let clip = &mut clips[clip];
+            let mut end = clip.window_end();
+            for (index, start) in starts {
+                let note = &mut clip.notes[index];
+                note.start = start;
+                end = end.max(note.end());
+            }
+            clip.length = clip.end_to_fit(end, next_start).minus(clip.start);
+            clip.notes.sort_unstable_by(Note::order);
         }
         Ok(())
     }
@@ -1058,6 +1168,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         pan: 0.0,
         soloed: false,
         sends: Vec::new(),
+        automation: Vec::new(),
         patch,
         clips: Vec::new(),
     }
