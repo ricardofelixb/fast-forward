@@ -12,6 +12,6 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-{"clips":[{"end":4.0,"id":"c1","length":4.0,"loops":1,"notes":0,"start":0.0,"track":"t1"},{"end":8.0,"file":"audio/kick.wav","gain_db":-3.0,"id":"c2","length":4.0,"loops":2,"notes":0,"offset":0.25,"start":0.0,"track":"t2"}]}
+{"clips":[{"end":4.0,"id":"c1","length":4.0,"loops":1,"notes":0,"start":0.0,"track":"t1"},{"end":8.0,"file":"audio/kick.wav","gain_db":-3.0,"id":"c2","length":4.0,"loops":2,"missing":true,"notes":0,"offset":0.25,"start":0.0,"track":"t2"}]}
 
 ----- stderr -----

@@ -194,16 +194,11 @@ impl Session {
                             let reply = session.execute_reply(request);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
-                            if path_changed {
-                                session
-                                    .engine
-                                    .set_project_path(session.project_path.as_deref());
-                            }
-                            if opening && reply.result.is_ok() {
-                                session.engine.reset(session.document.project());
-                            } else if edited || path_changed {
-                                session.engine.update(session.document.project());
-                            }
+                            session.sync_engine(
+                                opening && reply.result.is_ok(),
+                                edited,
+                                path_changed,
+                            );
                             if edited
                                 || saved != session.saved_revision
                                 || path_changed
@@ -227,6 +222,17 @@ impl Session {
             snapshot,
             meters: (!audio.no_audio).then_some(meters),
         })
+    }
+
+    fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
+        if path_changed {
+            self.engine.set_project_path(self.project_path.as_deref());
+        }
+        if opened {
+            self.engine.reset(self.document.project());
+        } else if edited || path_changed {
+            self.engine.update(self.document.project());
+        }
     }
 
     fn status(&self) -> Status {

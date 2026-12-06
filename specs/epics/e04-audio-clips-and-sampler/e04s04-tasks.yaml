@@ -2,7 +2,7 @@ story_id: e04s04
 title: Hear audio clips
 spec: e04s04-play-audio-clips.md
 repo: fast-forward
-status: failing
+status: passing
 bcps: 8
 tasks:
   - id: 1
@@ -33,4 +33,4 @@ tasks:
       Run the spec's verification script. The whole gate passes.
     verify: bash tools/check.sh
     risk: P2
-    status: failing
+    status: passing
