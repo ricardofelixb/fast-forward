@@ -53,7 +53,7 @@ impl Coefficients {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Section {
     coefficients: Option<Coefficients>,
     state: [[f64; 2]; 2],

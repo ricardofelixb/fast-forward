@@ -192,8 +192,8 @@ impl Equalizer {
     }
 
     /// Submits prepared settings without allocating or computing coefficients.
-    /// Changed bands crossfade over 10 ms at the new settings' rate. Unchanged
-    /// bands keep their history. During a fade, only the latest edit is queued.
+    /// The old and new cascades crossfade over 10 ms at the new settings' rate.
+    /// Unchanged bands keep their history. During a fade, only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
@@ -220,39 +220,42 @@ impl Equalizer {
                 .step()
                 .expect("completed fades are removed immediately");
             if mix < 1.0 {
-                return fade.process(&mut self.sections, input, mix);
+                let old = process_cascade(&mut self.sections, input);
+                let new = process_cascade(&mut fade.next, input);
+                return std::array::from_fn(|ch| old[ch] + (new[ch] - old[ch]) * mix);
             }
-            for (active, next) in self.sections.iter_mut().zip(&mut fade.next) {
-                if let Some(next) = next.take() {
-                    *active = next;
-                }
-            }
+            self.sections = fade.next;
             self.fade = None;
             if let Some(settings) = self.queued.take() {
                 self.set_settings(settings);
             }
         }
-        self.sections
-            .iter_mut()
-            .fold(input, |frame, section| section.process(frame))
+        process_cascade(&mut self.sections, input)
     }
+}
+
+fn process_cascade(sections: &mut [Section; BAND_COUNT], input: [f64; 2]) -> [f64; 2] {
+    sections
+        .iter_mut()
+        .fold(input, |frame, section| section.process(frame))
 }
 
 #[derive(Debug)]
 struct Fade {
     target: EqSettings,
-    next: [Option<Section>; BAND_COUNT],
+    next: [Section; BAND_COUNT],
     blend: Ramp<1>,
 }
 
 impl Fade {
     fn new(active: &[Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
-        // Run two stable filters for each edited band. Interpolating the
-        // coefficients would put the changing filter inside the feedback loop.
-        let next = std::array::from_fn(|i| active[i].replacement(target.coefficients[i]));
-        if next.iter().all(Option::is_none) {
+        // Blend only the complete responses so reciprocal bands keep cancelling.
+        let replacements: [_; BAND_COUNT] =
+            std::array::from_fn(|i| active[i].replacement(target.coefficients[i]));
+        if replacements.iter().all(Option::is_none) {
             return None;
         }
+        let next = std::array::from_fn(|i| replacements[i].unwrap_or(active[i]));
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Some(Self {
@@ -260,23 +263,5 @@ impl Fade {
             next,
             blend,
         })
-    }
-
-    fn process(
-        &mut self,
-        active: &mut [Section; BAND_COUNT],
-        input: [f64; 2],
-        mix: f64,
-    ) -> [f64; 2] {
-        active
-            .iter_mut()
-            .zip(&mut self.next)
-            .fold(input, |input, (old, next)| {
-                let dry = old.process(input);
-                next.as_mut().map_or(dry, |next| {
-                    let wet = next.process(input);
-                    std::array::from_fn(|ch| dry[ch] + (wet[ch] - dry[ch]) * mix)
-                })
-            })
     }
 }
