@@ -278,6 +278,44 @@ fn swapping_reciprocal_bands_stays_flat_during_the_fade() {
 }
 
 #[test]
+fn small_bass_retune_preserves_the_sustained_note() {
+    const RATE: u32 = 48_000;
+    const HZ: f64 = 50.0;
+    let mut bands = FLAT_BANDS;
+    bands[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: HZ,
+        gain_db: 24.0,
+    };
+    let settings = EqSettings::new(RATE, bands).unwrap();
+    let mut eq = Equalizer::new(settings);
+    let mut unchanged = Equalizer::new(settings);
+    let warmup = RATE * 2;
+    for i in 0..warmup {
+        let input = [0.4 * sine(i, RATE, HZ), 0.0];
+        eq.process(input);
+        unchanged.process(input);
+    }
+    bands[1].frequency_hz = 50.01;
+    eq.set_settings(EqSettings::new(RATE, bands).unwrap());
+    let mut worst = (0.0_f32, 0.0_f32, 0.0_f32, 0);
+    for i in 0..RATE / 20 {
+        let input = [0.4 * sine(warmup + i, RATE, HZ), 0.0];
+        let [reference, _] = unchanged.process(input);
+        let [output, _] = eq.process(input);
+        let error = (output - reference).abs();
+        if error > worst.0 {
+            worst = (error, reference, output, i);
+        }
+    }
+    let (error, reference, output, frame) = worst;
+    assert!(
+        error < 0.01,
+        "bass retune: got {output} vs {reference} at frame {frame}"
+    );
+}
+
+#[test]
 fn flat_eq_passes_stereo_samples_bit_for_bit() {
     for rate in RATES {
         for settings in [
