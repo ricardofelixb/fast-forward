@@ -7,6 +7,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 cd "$(dirname -- "$0")/.." || exit 1
 
+resolution=${FF_SHOT_SIZE:-1280x720}
+if [[ ! $resolution =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]]; then
+    printf 'shot: invalid FF_SHOT_SIZE: %s\n' "$resolution" >&2
+    exit 1
+fi
+suffix=${FF_SHOT_SIZE:+-$resolution}
 scenes=("$@")
 if (( $# == 0 )); then
     shopt -s nullglob
@@ -222,7 +228,7 @@ check_colour() {
 check_picture() {
     local image=$1 size kind key minimum extra
     size=$(magick identify -ping -format '%wx%h' "$image") || { fail 'could not read screenshot size'; return 1; }
-    [[ $size == 1280x720 ]] || { fail "screenshot is $size, expected 1280x720"; return 1; }
+    [[ $size == "$resolution" ]] || { fail "screenshot is $size, expected $resolution"; return 1; }
     run magick "$image" -alpha off -depth 8 -format %c histogram:info:- > "$scratch/histogram" \
         || { fail 'could not count screenshot colours'; return 1; }
     check_colour has background 1 || return 1
@@ -302,7 +308,7 @@ quit_window() {
 run_shot() {
     local scene_file="tools/shot/$scene.scene" palette="tools/shot/$theme.toml"
     local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0
-    local image="target/shots/$scene-$theme.png"
+    local image="target/shots/$scene-$theme$suffix.png"
     local -a isolated session expectations=()
 
     # Let mktemp hand off the path before the parent's signal trap cleans up.
@@ -320,7 +326,7 @@ run_shot() {
     run env -C "$scratch" "${isolated[@]}" "$sandbox" "$ff" --version > /dev/null \
         || { fail 'could not run ff with Linux Landlock ABI 3 write restrictions'; return 1; }
 
-    printf '%s\n' 'xwayland disable' 'output HEADLESS-1 resolution 1280x720' 'default_border none' > "$scratch/sway.conf" \
+    printf '%s\n' 'xwayland disable' "output HEADLESS-1 resolution $resolution" 'default_border none' > "$scratch/sway.conf" \
         || { fail 'could not write sway config'; return 1; }
     env "${isolated[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
         sway --unsupported-gpu -c "$scratch/sway.conf" > "$scratch/sway.log" 2>&1 &
