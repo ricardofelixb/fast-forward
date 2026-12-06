@@ -113,10 +113,12 @@ fn arg(param: &ParamSpec) -> Arg {
 }
 
 pub(crate) fn value_label(param: &ParamSpec) -> &'static str {
-    match param.ty {
-        ParamType::OnOff => "on|off",
-        ParamType::InputChannel { .. } => "channel|off",
-        _ => param.name,
+    if matches!(param.ty, ParamType::OnOff) {
+        "on|off"
+    } else if matches!(param.ty, ParamType::InputChannel { .. }) {
+        "channel|off"
+    } else {
+        param.name
     }
 }
 

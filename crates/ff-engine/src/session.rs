@@ -312,9 +312,13 @@ impl Session {
             }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
-            input: self.input.status(),
+            input: self.input_status(),
             missing_audio: self.engine.missing_audio(),
         }
+    }
+
+    fn input_status(&self) -> InputStatus {
+        self.input.status(self.document.project())
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -367,14 +371,14 @@ impl Session {
         // Capture controls do not consume MIDI recording errors or prepare project edits.
         let request = match request {
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
-            Request::Command(Command::InputStatus) => return Ok(json!(self.input.status())),
+            Request::Command(Command::InputStatus) => return Ok(json!(self.input_status())),
             Request::Command(Command::InputSelect { device_id }) => {
                 self.input.select(device_id)?;
-                return Ok(json!(self.input.status()));
+                return Ok(json!(self.input_status()));
             }
             Request::Command(Command::InputOff) => {
                 self.input.off();
-                return Ok(json!(self.input.status()));
+                return Ok(json!(self.input_status()));
             }
             request => request,
         };

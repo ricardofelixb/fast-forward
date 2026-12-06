@@ -1,10 +1,13 @@
 //! Session-owned audio input, separate from playback and project edits.
 
 use std::{
-    fmt, thread,
+    fmt,
+    num::NonZeroU16,
+    thread,
     time::{Duration, Instant},
 };
 
+use ff_core::{Project, Track};
 use serde::{Deserialize, Serialize};
 
 use crate::RequestError;
@@ -170,7 +173,61 @@ impl InputFailure {
     }
 }
 
-/// Capture status for the session, unrelated to project revision and output meters.
+/// Whether a track's assignment resolves against the current input stream.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackInputState {
+    /// The track has no assigned channel.
+    Off,
+    /// The assigned channel exists on the active stream.
+    Active,
+    /// The assigned channel cannot be used with the current input.
+    Unavailable,
+}
+
+impl fmt::Display for TrackInputState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Off => "off",
+            Self::Active => "active",
+            Self::Unavailable => "unavailable",
+        })
+    }
+}
+
+/// A project track's current route and input level, before any mixer or transport controls.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TrackInputStatus {
+    /// Stable project track ID.
+    pub track: String,
+    /// The project's 1-based channel, even when the input cannot provide it.
+    pub channel: Option<NonZeroU16>,
+    /// Whether this channel can currently be used.
+    pub state: TrackInputState,
+    /// Latest channel peak in dBFS, or none when silent or unavailable.
+    pub peak_dbfs: Option<f32>,
+}
+
+impl TrackInputStatus {
+    fn resolve(track: &Track, active_peaks: &[Option<f32>]) -> Self {
+        let channel = track.input_channel();
+        let (state, peak_dbfs) = match channel {
+            None => (TrackInputState::Off, None),
+            Some(channel) => match active_peaks.get(usize::from(channel.get()) - 1) {
+                Some(&peak) => (TrackInputState::Active, peak),
+                None => (TrackInputState::Unavailable, None),
+            },
+        };
+        Self {
+            track: track.id().to_owned(),
+            channel,
+            state,
+            peak_dbfs,
+        }
+    }
+}
+
+/// Capture status joined to the current project, separate from output meters.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct InputStatus {
     /// Requested device ID, retained even when unavailable.
@@ -183,6 +240,9 @@ pub struct InputStatus {
     pub config: Option<InputConfig>,
     /// Latest peak per channel in dBFS, starting at channel 1; null when no level is available.
     pub peaks_dbfs: Vec<Option<f32>>,
+    /// Current track assignments in project order.
+    #[serde(default)]
+    pub tracks: Vec<TrackInputStatus>,
 }
 
 /// Device I/O used by the owner thread. Construction must not probe or open a device.
@@ -357,7 +417,7 @@ impl Capture {
         true
     }
 
-    pub(crate) fn status(&self) -> InputStatus {
+    pub(crate) fn status(&self, project: &Project) -> InputStatus {
         let mut status = self.status.clone();
         status.peaks_dbfs = self.stream.as_ref().map_or_else(
             || {
@@ -367,6 +427,16 @@ impl Capture {
             },
             |stream| stream.peaks.dbfs(),
         );
+        let active_peaks = if status.state == InputState::Active {
+            status.peaks_dbfs.as_slice()
+        } else {
+            &[]
+        };
+        status.tracks = project
+            .tracks()
+            .iter()
+            .map(|track| TrackInputStatus::resolve(track, active_peaks))
+            .collect();
         status
     }
 }

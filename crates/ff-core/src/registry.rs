@@ -634,7 +634,7 @@ commands! {
     InputSelect { device_id: String => param("device_id", Text, true, None, Positional, "Host-qualified input device ID") }
         => "input select", Session, "Capture from one pinned audio input", "ff input select pipewire:alsa_input.usb-Mic";
     InputOff => "input off", Session, "Stop capturing audio input", "ff input off";
-    InputStatus => "input status", Query, "Show audio input state and channel peaks", "ff input status --json";
+    InputStatus => "input status", Query, "Show audio input state, track assignments and peaks", "ff input status --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "ff seek 8";
@@ -710,6 +710,11 @@ fn lookup(name: &str) -> Result<&'static CommandSpec, CommandError> {
         .ok_or_else(|| unknown_command(name))
 }
 
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde serialize_with borrows the field as declared"
+)]
 fn serialize_input_channel<S: Serializer>(
     channel: &Option<NonZeroU16>,
     serializer: S,

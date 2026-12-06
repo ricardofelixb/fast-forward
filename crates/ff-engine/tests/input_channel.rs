@@ -20,7 +20,13 @@ struct Interface(Arc<Mutex<Vec<InputErrors>>>);
 
 impl InputBackend for Interface {
     fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
-        Ok(Vec::new())
+        Ok(["fake:mono", "fake:stereo"]
+            .into_iter()
+            .map(|id| InputDevice {
+                id: id.into(),
+                name: id.into(),
+            })
+            .collect())
     }
 
     fn open(&mut self, id: &str) -> Result<OpenedInput, InputFailure> {
@@ -132,6 +138,8 @@ fn resolves_the_same_file_on_different_interfaces_without_mutating_it() {
     interface.0.lock().unwrap()[1].report(InputFailure::Disconnected);
     assert_eq!(routes(&session), json!([first, second, off]));
     assert_eq!(session.status().input.state.to_string(), "lost");
+    run(&session, "input select", &["fake:stereo"]);
+    assert_eq!(routes(&session), stereo);
     run(&session, "input off", &[]);
     assert_eq!(routes(&session), json!([first, second, off]));
     run(&session, "save", &[]);

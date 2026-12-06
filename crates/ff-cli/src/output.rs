@@ -363,6 +363,17 @@ fn input_status(status: &InputStatus) -> Result<()> {
             writeln!(out, "  Channel {channel}: -")?;
         }
     }
+    for track in &status.tracks {
+        write!(out, "  {}: ", track.track)?;
+        if let Some(channel) = track.channel {
+            write!(out, "channel {channel}, ")?;
+        }
+        write!(out, "{}", track.state)?;
+        if let Some(peak) = track.peak_dbfs {
+            write!(out, ", {peak:.1} dBFS")?;
+        }
+        writeln!(out)?;
+    }
     Ok(())
 }
 

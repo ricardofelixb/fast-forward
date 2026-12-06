@@ -35,11 +35,17 @@ fn live_history_and_disk_edits_agree_and_failed_batch_is_atomic() {
         read(root, &["-p", "portable.ffp", "state", "--json"])["tracks"][0]["input_channel"],
         2
     );
-    fs::copy(
-        root.join("client/portable.ffp"),
-        root.join("server/live.ffp"),
-    )
-    .unwrap();
+    let file = root.join("client/portable.ffp");
+    let saved = fs::read(&file).unwrap();
+    let rejected = live::run(
+        root,
+        &["-p", "portable.ffp", "track", "input", "t1", "-1", "--json"],
+    );
+    assert_eq!(rejected.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_argument");
+    assert_eq!(fs::read(&file).unwrap(), saved);
+    fs::copy(&file, root.join("server/live.ffp")).unwrap();
     let _session = live::Live::start(root);
     success(root, &["open", "../server/live.ffp"]);
     assert_eq!(read(root, &["track", "list", "--json"]), disk);

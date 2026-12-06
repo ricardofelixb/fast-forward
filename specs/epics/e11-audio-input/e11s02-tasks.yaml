@@ -19,7 +19,7 @@ tasks:
 - id: 2
   description: Join current assignments to device readings and exercise live changes.
   verify: cargo nextest run --locked -p ff-engine --test input_channel
-  status: failing
+  status: passing
   risk: P0
   allure:
     severity: critical

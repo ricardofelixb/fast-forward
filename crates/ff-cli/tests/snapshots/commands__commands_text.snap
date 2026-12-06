@@ -53,7 +53,7 @@ clip loop <clip> <count>   Set how many times a clip plays
 input list   List concrete audio inputs
 input select <device_id>   Capture from one pinned audio input
 input off   Stop capturing audio input
-input status   Show audio input state and channel peaks
+input status   Show audio input state, track assignments and peaks
 kit new <name> [--from KIT]   Create an empty kit or copy one
 kit list   List kits, their tracks and pads
 kit show <kit>   Show a kit's tracks and pad map
