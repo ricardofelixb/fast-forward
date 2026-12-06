@@ -287,6 +287,60 @@ const FACTORY: &[FactoryPatch] = &[
         &["motion", "lfo", "square"],
         include_str!("../../../patches/restless-floor.json"),
     ),
+    patch(
+        "narrow-beam",
+        "lead",
+        &["thin", "highpass", "saw"],
+        include_str!("../../../patches/narrow-beam.json"),
+    ),
+    patch(
+        "curled-wire",
+        "lead",
+        &["motion", "vibrato", "triangle"],
+        include_str!("../../../patches/curled-wire.json"),
+    ),
+    patch(
+        "split-flare",
+        "lead",
+        &["detuned", "saw", "square"],
+        include_str!("../../../patches/split-flare.json"),
+    ),
+    patch(
+        "dry-edge",
+        "lead",
+        &["driven", "rasp"],
+        include_str!("../../../patches/dry-edge.json"),
+    ),
+    patch(
+        "soft-spire",
+        "lead",
+        &["rounded", "slow attack"],
+        include_str!("../../../patches/soft-spire.json"),
+    ),
+    patch(
+        "pulse-thread",
+        "lead",
+        &["motion", "square", "tremolo"],
+        include_str!("../../../patches/pulse-thread.json"),
+    ),
+    patch(
+        "dusk-whistle",
+        "lead",
+        &["sine", "breath"],
+        include_str!("../../../patches/dusk-whistle.json"),
+    ),
+    patch(
+        "bent-glint",
+        "lead",
+        &["motion", "pitch envelope"],
+        include_str!("../../../patches/bent-glint.json"),
+    ),
+    patch(
+        "echo-ribbon",
+        "lead",
+        &["space", "delay"],
+        include_str!("../../../patches/echo-ribbon.json"),
+    ),
 ];
 
 /// The embedded read-only patch graphs in catalog order.

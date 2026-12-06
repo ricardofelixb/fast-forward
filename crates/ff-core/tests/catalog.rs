@@ -59,10 +59,7 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
             .filter(|(_, group, _)| *group == category)
             .filter_map(|(_, _, family)| *family)
             .collect();
-        assert!(
-            families.is_empty() || families.len() >= 3,
-            "{category}: {families:?}"
-        );
+        assert!(families.len() >= 3, "{category}: {families:?}");
     }
     for &(name, category, family) in EXPECTED {
         let id = factory_id(name);
@@ -93,7 +90,7 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     let path = dir.path().join("references.ffp");
     doc.project().save(&path).unwrap();
     let reopened = Project::load(&path).unwrap();
-    assert!(reopened.patches().is_empty());
+    assert_eq!(reopened.patches(), []);
     assert_eq!(reopened.tracks().len(), EXPECTED.len());
     for (track, &(name, _, _)) in reopened.tracks().iter().zip(EXPECTED) {
         assert_eq!(track.patch(), factory_id(name).reference());
@@ -118,7 +115,10 @@ fn an_extra_factory_voice_does_not_change_the_expected_subset() {
         .chain(project.catalog())
         .collect::<Vec<_>>();
     check_expected_subset(&view);
-    assert!(ptr::eq(listed(&view, extra.id).patch().unwrap(), &graph));
+    assert!(ptr::eq(
+        listed(&view, extra.id).patch().unwrap(),
+        ptr::from_ref(&graph)
+    ));
 }
 
 #[test]

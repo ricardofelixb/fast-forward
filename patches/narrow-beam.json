@@ -1,0 +1,15 @@
+{
+  "name": "narrow-beam",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "highpass", "cutoff": 1560, "resonance": 0.32, "keytrack": 0.65}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.009, "decay": 0.16, "sustain": 0.7, "release": 0.08}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.92}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}
