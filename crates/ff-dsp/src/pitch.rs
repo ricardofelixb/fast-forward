@@ -14,7 +14,9 @@ const OCTAVE_TOLERANCE: f64 = 0.05;
 pub(super) const MIN_RMS_DBFS: f64 = -60.0;
 const MAX_RATE: u32 = 96_000;
 const WINDOW_MS: u32 = 64;
+const HOP_MS: u32 = 10;
 pub(super) const MAX_WINDOW_FRAMES: usize = frames_at(MAX_RATE, WINDOW_MS);
+pub(super) const MAX_HOP_FRAMES: usize = frames_at(MAX_RATE, HOP_MS);
 
 const fn frames_at(rate: u32, ms: u32) -> usize {
     ((rate * ms + 500) / 1_000) as usize
@@ -69,7 +71,7 @@ impl PitchDetector {
         Some(Self {
             rate: f64::from(rate),
             window: frames_at(rate, WINDOW_MS),
-            hop: frames_at(rate, 10),
+            hop: frames_at(rate, HOP_MS),
             first_lag: min_period.floor() as usize,
             last_short_lag: (f64::from(rate) / SHORT_MIN_HZ).ceil() as usize,
             last_mid_lag: (f64::from(rate) / MID_MIN_HZ).ceil() as usize,
@@ -138,31 +140,29 @@ impl PitchDetector {
         ))
     }
 
-    // Only score the newest hop against an earlier, non-overlapping hop at
-    // the held period. A long trailing pitch window can stay voiced through a
-    // click, even when the fresh energy that triggered the rise is not voiced.
+    // Compare at a whole number of held periods, but look back past the rise
+    // and its lead-in. Otherwise both hops can contain the same periodic click.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the held MIDI range and input rate bound the delay to positive frames"
     )]
-    pub(super) fn matches_latest_hop(&self, pcm: &[f32], hz: f64) -> bool {
+    pub(super) fn matches_before_rise(&self, pcm: &[f32], hz: f64, rise_age: u8) -> bool {
         let period = self.rate / hz;
-        let lag = (period * (self.hop as f64 / period).ceil()).round() as usize;
-        if pcm.len() < self.hop + lag {
-            return false;
-        }
-        let tail = pcm.len() - self.hop;
-        let (mut fresh_energy, mut old_energy, mut dot) = (0.0, 0.0, 0.0);
-        for (&fresh, &old) in pcm[tail..].iter().zip(&pcm[tail - lag..]) {
-            let (fresh, old) = (f64::from(fresh), f64::from(old));
-            fresh_energy += fresh * fresh;
-            old_energy += old * old;
-            dot += fresh * old;
-        }
-        // Normalize out the gain change: a new syllable need not be as loud as
-        // the old one. Use this only to check the rise, not as a pitch estimate.
-        dot > 0.60 * (fresh_energy * old_energy).sqrt()
+        // The rise can cross the level threshold partway through a 20 ms click.
+        let lookback = (usize::from(rise_age) + 3) * self.hop;
+        let cycles = (lookback as f64 / period).ceil();
+        // A new syllable need not preserve the old vowel's phase. Compare two
+        // phases (and their inverses), all from before the rise.
+        [cycles, cycles + 0.25].into_iter().any(|reference_cycles| {
+            let lag = (period * reference_cycles).round() as usize;
+            if pcm.len() < self.hop + lag {
+                return false;
+            }
+            let tail = pcm.len() - self.hop;
+            let reference = tail - lag;
+            similar_waveform(&pcm[tail..], &pcm[reference..reference + self.hop])
+        })
     }
 
     fn in_window(&self, pcm: &[f32], rms_dbfs: f64, last_lag: usize) -> Option<PitchEstimate> {
@@ -242,6 +242,18 @@ impl PitchDetector {
                 || 2.0 * period * (1.0 + OCTAVE_TOLERANCE) <= last_lag as f64
         })
     }
+}
+
+fn similar_waveform(fresh: &[f32], earlier: &[f32]) -> bool {
+    let (mut fresh_energy, mut old_energy, mut dot) = (0.0, 0.0, 0.0);
+    for (&fresh, &old) in fresh.iter().zip(earlier) {
+        let (fresh, old) = (f64::from(fresh), f64::from(old));
+        fresh_energy += fresh * fresh;
+        old_energy += old * old;
+        dot += fresh * old;
+    }
+    // Normalize the gain: the attack should be louder than the old vowel.
+    dot.abs() > 0.60 * (fresh_energy * old_energy).sqrt()
 }
 
 pub(super) fn level(pcm: &[f32]) -> Option<f64> {

@@ -5,7 +5,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::pitch::{
-    MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, PitchEstimate, level,
+    MAX_HOP_FRAMES, MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, PitchEstimate,
+    level,
 };
 
 #[cfg(test)]
@@ -35,6 +36,8 @@ const CENTER_FOLLOW: f64 = 0.025;
 const CENTER_LIMIT: f64 = 0.35;
 const HIGH_TRANSIENT_HZ: f64 = 659.255; // E5; the click can alias into this register.
 const TRANSIENT_SPREAD_DB: f64 = 6.0;
+const REBOUND_HOPS: u8 = 8;
+const MAX_HISTORY_FRAMES: usize = MAX_WINDOW_FRAMES + REBOUND_HOPS as usize * MAX_HOP_FRAMES;
 
 /// Consecutive mono input frames from one capture route.
 #[derive(Debug, Clone, Copy)]
@@ -125,7 +128,7 @@ struct Input {
 impl Default for HumNoteStream {
     fn default() -> Self {
         Self {
-            window: vec![0.0; MAX_WINDOW_FRAMES].into_boxed_slice(),
+            window: vec![0.0; MAX_HISTORY_FRAMES].into_boxed_slice(),
             filled: 0,
             next_window: 0,
             input: None,
@@ -191,7 +194,10 @@ impl HumNoteStream {
         let Some(input) = &mut self.input else {
             return;
         };
-        let window = &mut self.window[..input.detector.window_frames()];
+        // Keep pre-attack samples in reach even when voicing returns late in a rise.
+        let history = input.detector.window_frames()
+            + usize::from(REBOUND_HOPS) * input.detector.hop_frames();
+        let window = &mut self.window[..history];
         while !samples.is_empty() {
             let count = (self.next_window - self.filled).min(samples.len());
             let (head, tail) = samples.split_at(count);
@@ -299,7 +305,8 @@ enum Run {
 impl Notes {
     fn analyze(&mut self, detector: &PitchDetector, pcm: &[f32]) -> bool {
         let newest = level(&pcm[pcm.len() - detector.hop_frames()..]);
-        let analysis = detector.analyze(pcm).map(|(dbfs, pitch)| {
+        let pitch_window = &pcm[pcm.len().saturating_sub(detector.window_frames())..];
+        let analysis = detector.analyze(pitch_window).map(|(dbfs, pitch)| {
             let pitch = pitch.filter(|pitch| {
                 pitch.hz < HIGH_TRANSIENT_HZ
                     || self.held.is_some_and(|held| {
@@ -310,8 +317,9 @@ impl Notes {
             (dbfs, pitch)
         });
         let center = self.center;
-        self.observe(analysis, newest, || {
-            detector.matches_latest_hop(pcm, 440.0 * 2.0_f64.powf((center - 69.0) / 12.0))
+        self.observe(analysis, newest, |rise_age| {
+            let hz = 440.0 * 2.0_f64.powf((center - 69.0) / 12.0);
+            detector.matches_before_rise(pcm, hz, rise_age)
         })
     }
 
@@ -319,7 +327,7 @@ impl Notes {
         &mut self,
         analysis: Option<(f64, Option<PitchEstimate>)>,
         newest: Option<f64>,
-        rise_matches: impl FnOnce() -> bool,
+        rise_matches: impl FnOnce(u8) -> bool,
     ) -> bool {
         let previous = self.held;
         let threshold = (self.noise_dbfs + NOISE_MARGIN_DB).clamp(MIN_RMS_DBFS, MAX_ATTACK_DBFS);
@@ -490,12 +498,12 @@ impl Articulation {
         level: f64,
         threshold: f64,
         holding: bool,
-        rise_matches: impl FnOnce() -> bool,
+        rise_matches: impl FnOnce(u8) -> bool,
     ) {
         self.since_start = self.since_start.saturating_add(1);
         if let Some(rebound) = &mut self.rebound {
             rebound.age += 1;
-            if rebound.age > 8 || (!rebound.voiced && level < rebound.valley + 4.0) {
+            if rebound.age > REBOUND_HOPS || (!rebound.voiced && level < rebound.valley + 4.0) {
                 self.rebound = None;
             }
         }
@@ -529,7 +537,7 @@ impl Articulation {
         if let Some(rebound) = &mut self.rebound
             && !rebound.voiced
         {
-            rebound.voiced = rise_matches();
+            rebound.voiced = rise_matches(rebound.age);
         }
         self.last = level;
     }
