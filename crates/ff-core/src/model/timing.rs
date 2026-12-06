@@ -27,3 +27,22 @@ pub(super) fn nearest_grid(
         (before, None) => before,
     }
 }
+
+pub(super) fn percent_ratio(amount: f64) -> (i128, i128) {
+    // A grid step is at most 2^51 ticks, so a smaller percentage cannot move half a tick.
+    if amount < 1e-14 {
+        return (0, 1);
+    }
+    // Use the round-trippable decimal so inputs such as 0.7% preserve exact half ticks.
+    // The cutoff limits the denominator to 10^32 and the numerator to fewer than 20 digits.
+    let decimal = amount.to_string();
+    let places = decimal
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len());
+    let places = u32::try_from(places).expect("a percent in range has at most 30 decimal places");
+    let numerator = decimal
+        .replace('.', "")
+        .parse()
+        .expect("decimal digits fit in i128");
+    (numerator, 100 * 10_i128.pow(places))
+}

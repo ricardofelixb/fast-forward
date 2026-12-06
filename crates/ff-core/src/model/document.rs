@@ -15,7 +15,7 @@ use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::{
     patches::default_patch,
-    timing::{editable_range, nearest_grid},
+    timing::{editable_range, nearest_grid, percent_ratio},
 };
 
 /// The result of a successful edit.
@@ -976,13 +976,14 @@ impl Project {
         amount: f64,
     ) -> Result<(), CommandError> {
         let mut moves = BTreeMap::<_, Vec<_>>::new();
+        let (numerator, denominator) = percent_ratio(amount);
         // Resolve every start before editing any clip, so an error cannot leave partial changes.
         for (id, (track, clip, index)) in self.unique_note_indices(ids)? {
             let clips = &self.tracks[track].clips;
             let range = editable_range(&clips[clip], clips.get(clip + 1).map(Clip::start));
             let start = clips[clip].notes[index].start;
             if let Some(target) = nearest_grid(grid, start, range) {
-                let new_start = start.plus(target.minus(start).percent(amount));
+                let new_start = start.plus(target.minus(start).scale(numerator, denominator));
                 if new_start > Ticks::INPUT_LIMIT {
                     return Err(CommandError::new(
                         "invalid_start",

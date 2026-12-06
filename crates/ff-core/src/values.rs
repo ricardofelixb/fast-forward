@@ -30,18 +30,13 @@ impl Ticks {
         Self(self.0 * i64::from(count))
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the scaled tick count is rounded and no larger than its input"
-    )]
-    pub(crate) fn percent(self, amount: f64) -> Self {
-        let ticks = self.0.unsigned_abs() as f64;
-        let whole = (ticks * amount / 100.0).floor();
-        // Compare the remainder before rounding the product, including at large tick counts.
-        let base = whole * 100.0;
-        let remainder = ticks.mul_add(amount, -base) - whole.mul_add(100.0, -base);
-        let rounded = whole + f64::from(remainder >= 50.0);
-        Self(rounded as i64 * self.0.signum())
+    /// Scales by a ratio from zero to one, rounding half ticks away from zero.
+    /// The product of the tick magnitude and numerator plus half the denominator must fit `i128`.
+    pub(crate) fn scale(self, numerator: i128, denominator: i128) -> Self {
+        let magnitude = i128::from(self.0.unsigned_abs());
+        let rounded = (magnitude * numerator + denominator / 2) / denominator;
+        let signed = rounded * i128::from(self.0.signum());
+        Self(i64::try_from(signed).expect("scaling by a fraction keeps the tick count in range"))
     }
 
     pub(crate) fn remainder(self, length: Self) -> Self {
