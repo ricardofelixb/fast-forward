@@ -572,8 +572,11 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
 
 pub(crate) fn timeline_pressed(ctx: &Context) -> Option<TimelineKey> {
     take_shortcut(ctx, |event| {
-        // A following timeline shortcut must see the new track selection.
-        if let Some(Action::Run(name @ "track add", args)) = bound_action(event, false) {
+        // Import must see the new audio track; leave bare A to the global pass
+        // so a preceding colon can open the prompt before that letter is handled.
+        if let Some(Action::Run(name @ "track add", args @ ["--audio"])) =
+            bound_action(event, false)
+        {
             return Some(TimelineKey::Run(name, args));
         }
         let Event::Key {
