@@ -22,7 +22,7 @@ for scene in "${scenes[@]}"; do
         exit 1
     fi
 done
-for tool in sway grim wtype magick setpriv; do
+for tool in sway grim wtype magick; do
     if ! command -v "$tool" >/dev/null; then
         printf 'shot: missing tool: %s\n' "$tool" >&2
         exit 1
@@ -30,7 +30,7 @@ for tool in sway grim wtype magick setpriv; do
 done
 
 ff="$PWD/target/debug/ff"
-write_rights=write-file,truncate,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
+sandbox="$PWD/target/debug/ff-shot-sandbox"
 scratch=
 cleanup() {
     # Snapshot all our job groups, even if interrupted just after a launch.
@@ -71,11 +71,7 @@ run() {
     wait "$!"
 }
 
-run setpriv --nnp --landlock-access "fs:$write_rights" true || {
-    echo 'shot: setpriv with Linux Landlock write restrictions is required' >&2
-    exit 1
-}
-CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli || exit 1
+CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli -p ff-shot-sandbox || exit 1
 mkdir -p target/shots || exit 1
 
 fail() {
@@ -214,7 +210,7 @@ wait_for_ff() {
 capture_scene() {
     play_scene || return 1
     line_no=0
-    sleep 0.4
+    run sleep 0.4 || { fail 'settle delay failed'; return 1; }
     run env "${isolated[@]}" grim -o HEADLESS-1 "$image" || { fail 'grim could not capture the window'; return 1; }
     check_picture "$image"
 }
@@ -247,6 +243,9 @@ run_shot() {
     isolated=(-u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
         -u FONTCONFIG_FILE -u FONTCONFIG_PATH "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
         "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
+    # Apply the same write boundary to CLI steps and commands typed into the window.
+    run env -C "$scratch" "${isolated[@]}" "$sandbox" "$ff" --version > /dev/null \
+        || { fail 'could not run ff with Linux Landlock ABI 3 write restrictions'; return 1; }
 
     printf '%s\n' 'xwayland disable' 'output HEADLESS-1 resolution 1280x720' 'default_border none' > "$scratch/sway.conf" \
         || { fail 'could not write sway config'; return 1; }
@@ -255,9 +254,7 @@ run_shot() {
     sway_pid=$!
     wait_for_display || { tail -n 20 "$scratch/sway.log" >&2; return 1; }
 
-    # Apply the same write boundary to CLI steps and commands typed into the window.
-    session=(env -C "$scratch" "${isolated[@]}"
-        setpriv --nnp --landlock-access "fs:$write_rights" --landlock-rule "path-beneath:$write_rights:$scratch" "$ff")
+    session=(env -C "$scratch" "${isolated[@]}" "$sandbox" "$ff")
     "${session[@]}" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
     ff_pid=$!
     wait_for_ff || { tail -n 20 "$scratch/ff.log" >&2; return 1; }

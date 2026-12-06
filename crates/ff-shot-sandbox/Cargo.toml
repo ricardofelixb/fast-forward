@@ -1,0 +1,13 @@
+[package]
+name = "ff-shot-sandbox"
+description = "The write confinement launcher for Fast Forward screenshots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+landlock.workspace = true
+
+[lints]
+workspace = true

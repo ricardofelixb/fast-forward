@@ -1,4 +1,4 @@
-"""Local regression checks. Pass the path to an already-built ff binary."""
+"""Local regression checks. Pass the path to ff, built next to ff-shot-sandbox."""
 
 import os
 from pathlib import Path
@@ -37,8 +37,9 @@ def check_paths(repo, env, ff):
         assert (original.read_bytes(), outside.read_bytes()) == before, steps
         assert result.returncode == int(rejected), result.stderr
         if rejected:
-            last = steps.splitlines()[-1]
-            assert result.stderr.count(f'tools/shot/writes.scene:{1 + len(steps.splitlines())}: {last}') == 2, result.stderr
+            lines = steps.splitlines()
+            failed_line = f'tools/shot/writes.scene:{1 + len(lines)}: {lines[-1]}'
+            assert result.stderr.count(failed_line) == 2, result.stderr
 
 
 def running(pid):
