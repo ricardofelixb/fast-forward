@@ -36,8 +36,11 @@ fn edit(dir: &Path, args: &[&str]) -> Vec<u8> {
     run(dir, &[&["-p", "song.ffp"], args].concat())
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 fn project(dir: &Path) {
-    run(dir, &["project", "new", "song.ffp"]);
+    fixture::save_empty(&dir.join("song.ffp"));
     edit(dir, &["track", "add", "lead"]);
 }
 

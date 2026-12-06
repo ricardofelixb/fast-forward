@@ -313,6 +313,34 @@ impl Document {
 }
 
 impl Project {
+    /// Starts a song with an empty MIDI track and an empty audio track, in that order.
+    ///
+    /// # Panics
+    /// Panics if the built-in default preset is missing or a fresh project cannot allocate two IDs.
+    pub fn with_starter_tracks(name: impl Into<String>) -> Self {
+        let mut project = Self::new(name);
+        for (name, kind) in [("MIDI", TrackKind::Notes), ("Audio", TrackKind::Audio)] {
+            project
+                .add_track(Some(name.into()), kind, None)
+                .expect("a new project has the factory sounds and unused track IDs");
+        }
+        project
+    }
+
+    fn add_track(
+        &mut self,
+        name: Option<String>,
+        kind: TrackKind,
+        patch: Option<String>,
+    ) -> Result<String, CommandError> {
+        let patch = patch.unwrap_or_else(|| self.default_track_patch(kind));
+        self.resolve_sound(&patch)?;
+        let track = next_id(&mut self.next_id.track, 't')?;
+        self.tracks
+            .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
+        Ok(track)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one exhaustive dispatch keeps all edits accounted for"
@@ -339,11 +367,7 @@ impl Project {
                 } else {
                     TrackKind::Notes
                 };
-                let patch = patch.unwrap_or_else(|| self.default_track_patch(kind));
-                self.resolve_sound(&patch)?;
-                let track = next_id(&mut self.next_id.track, 't')?;
-                self.tracks
-                    .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
+                let track = self.add_track(name, kind, patch)?;
                 Outcome::Track { track }
             }
             Command::AutomationSet {

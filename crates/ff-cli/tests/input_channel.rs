@@ -27,7 +27,6 @@ fn live_history_and_disk_edits_agree_and_failed_batch_is_atomic() {
     let temp = live::dirs();
     let root = temp.path();
     success(root, &["project", "new", "portable.ffp"]);
-    success(root, &["-p", "portable.ffp", "track", "add", "keys"]);
     success(root, &["-p", "portable.ffp", "track", "input", "t1", "2"]);
     let disk = read(root, &["-p", "portable.ffp", "track", "list", "--json"]);
     assert_eq!(disk["tracks"][0]["input_channel"], 2);

@@ -309,7 +309,7 @@ run_shot() {
     local scene_file="tools/shot/$scene.scene" palette="tools/shot/$theme.toml"
     local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0
     local image="target/shots/$scene-$theme$suffix.png"
-    local -a isolated session expectations=()
+    local -a isolated session project=() expectations=()
 
     # Let mktemp hand off the path before the parent's signal trap cleans up.
     scratch=$(trap '' HUP INT TERM; mktemp -d "${TMPDIR:-/tmp}/ff-shot.XXXXXXXX") \
@@ -333,11 +333,15 @@ run_shot() {
     sway_pid=$!
     wait_for_display || { run tail -n 20 "$scratch/sway.log" >&2; return 1; }
 
+    # Arrangement scenes build their own track layout. The starter scene exercises untitled startup.
+    if [[ $(head -n 1 "$scene_file") != '# start untitled' ]]; then
+        run cp -- tools/shot/empty.ffp "$scratch/song.ffp" || { fail 'could not copy empty project'; return 1; }
+        project=(song.ffp)
+    fi
     session=(env -C "$scratch" "${isolated[@]}" "$sandbox")
-    "${session[@]}" "$ff" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
+    "${session[@]}" "$ff" open "${project[@]}" --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
     ff_pid=$!
     wait_for_ff || { run tail -n 20 "$scratch/ff.log" >&2; return 1; }
-    run "${session[@]}" "$ff" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
     if [[ -f tools/shot/$scene.ffp ]]; then
         run cp -- "tools/shot/$scene.ffp" "$scratch/fixture.ffp" || { fail 'could not copy scene project'; return 1; }
     fi

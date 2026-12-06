@@ -15,6 +15,9 @@ use tempfile::tempdir;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ff-engine/tests/fixtures");
 
+#[path = "support/project.rs"]
+mod project_fixture;
+
 fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
     ff.current_dir(dir).env("XDG_RUNTIME_DIR", ".").args(args);
@@ -63,7 +66,7 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
         &["block", "add", "pad", "amp"],
         &["cable", "add", "pad", "sampler1.out", "amp1.in"],
         &["cable", "add", "pad", "amp1.out", "out.in"],
-        &["track", "add", "lead", "--patch", "pad"],
+        &["track", "patch", "t1", "pad"],
         &["note", "add", "t1", "C4", "0", "1"],
     ] {
         ok(run(args));
@@ -133,7 +136,7 @@ fn scoped_measure_uses_a_sample_reached_only_through_a_kit() {
         &["cable", "add", "pad", "sampler1.out", "out.in"],
         &["kit", "new", "beats"],
         &["kit", "pad", "set", "beats", "36", "pad", "--pitch", "C4"],
-        &["track", "add", "drums", "--patch", "beats"],
+        &["track", "patch", "t1", "beats"],
         &["note", "add", "t1", "36", "0", "1"],
         &["return", "add", "space", "--effect", "reverb"],
         &["send", "set", "t1", "r1", "-6"],
@@ -255,7 +258,7 @@ fn imports_from_another_working_directory_and_adds_to_existing_audio_tracks() {
     fs::create_dir(&project).unwrap();
     let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
     fs::copy(&fixture, client.join("tone-stereo.flac")).unwrap();
-    ok(ff(&project, &["project", "new", "song.ffp"]));
+    project_fixture::save_empty(&project.join("song.ffp"));
     let args = [
         "-p",
         "../project/song.ffp",
@@ -336,7 +339,7 @@ fn names_tracks_after_the_source_even_when_the_copy_needs_a_suffix() {
     let source = tempdir().unwrap();
     let file = source.path().join("loop.wav");
     let args = ["-p", "song.ffp", "audio", "import", file.to_str().unwrap()];
-    ok(ff(dir.path(), &["project", "new", "song.ffp"]));
+    project_fixture::save_empty(&dir.path().join("song.ffp"));
     fs::copy(Path::new(FIXTURES).join("tone-mono.wav"), &file).unwrap();
     ok(ff(dir.path(), &args));
     fs::copy(Path::new(FIXTURES).join("tone-stereo.flac"), &file).unwrap();
@@ -353,7 +356,6 @@ fn refuses_to_import_onto_a_note_track_without_copying_or_saving() {
     let dir = tempdir().unwrap();
     let path = dir.path();
     ok(ff(path, &["project", "new", "song.ffp"]));
-    ok(ff(path, &["-p", "song.ffp", "track", "add", "lead"]));
     let song = path.join("song.ffp");
     let before = fs::read(&song).unwrap();
     let fixture = Path::new(FIXTURES).join("tone-mono.wav");
@@ -389,7 +391,7 @@ fn batch_checks_the_target_added_on_an_earlier_line_before_copying() {
         root.path().join("loop.wav"),
     )
     .unwrap();
-    ok(ff(&project, &["project", "new", "song.ffp"]));
+    project_fixture::save_empty(&project.join("song.ffp"));
     let output = batch(
         &project,
         r#"{"cmd":"track add","args":{"name":"lead"}}
@@ -424,7 +426,7 @@ fn overlapping_imports_do_not_copy_in_single_commands_or_batches() {
     ] {
         fs::copy(Path::new(FIXTURES).join(name), destination.join(name)).unwrap();
     }
-    ok(ff(&project, &["project", "new", "song.ffp"]));
+    project_fixture::save_empty(&project.join("song.ffp"));
     let import = |file| ff(&project, &["-p", "song.ffp", "audio", "import", file]);
     let mut initial = import("tone-mono.wav");
     initial.args(["--start", "0.5"]);
@@ -463,8 +465,8 @@ fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
         root.path().join("loop.wav"),
     )
     .unwrap();
-    ok(ff(&project, &["project", "new", "song.ffp"]));
     let song = project.join("song.ffp");
+    project_fixture::save_empty(&song);
     let before = fs::read(&song).unwrap();
     let failed = batch(
         &project,
@@ -522,7 +524,15 @@ fn render_and_measure_include_imports_and_report_missing_sources() {
         cmd.args(args);
         cmd
     };
-    ok(run(&["audio", "import", "loop.flac", "--start", "1"]));
+    ok(run(&[
+        "audio",
+        "import",
+        "loop.flac",
+        "--track",
+        "t2",
+        "--start",
+        "1",
+    ]));
     let measure: Value = serde_json::from_slice(&ok(run(&["measure", "--json"]))).unwrap();
     assert!((measure["peak_dbfs"].as_f64().unwrap() + 6.0).abs() < 0.3);
     let render: Value = serde_json::from_slice(&ok(run(&["render", "out.wav", "--json"]))).unwrap();

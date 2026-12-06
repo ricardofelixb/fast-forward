@@ -24,7 +24,6 @@ or `pipewire`, `clang`, and `alsa-lib` on Arch. The launcher tests also need `de
 ```bash
 cargo run --locked -p ff-cli -- project new song.ffp
 ff=./target/debug/ff
-"$ff" -p song.ffp track add lead
 "$ff" -p song.ffp tempo set 100
 "$ff" -p song.ffp note add t1 C4 0 1
 "$ff" -p song.ffp note add t1 E4 0 1 --vel 90
@@ -39,8 +38,13 @@ after the last note instead of stopping when the envelope finishes.
 
 ## Open the window
 
-Run `ff open song.ffp` to open a project, or `ff open` to start empty. On Omarchy the window follows
-live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
+Run `ff open song.ffp` to open a project, or `ff open` with no session running to start a new untitled
+project. New projects start with an armed MIDI track (`t1`, using the `init` preset) and an empty
+audio track (`t2`). Plug in a MIDI keyboard and play without starting transport or recording. These
+tracks are part of the initial project, so you can close an untouched window without a save prompt.
+Opening a saved project keeps its existing tracks, even if it has none.
+
+On Omarchy the window follows live theme, text size, and monospace font changes. The arrangement shows each track's clips next to the
 track list, with a bar ruler, the song loop, and the playhead. Each track has a colour from the theme,
 shown on its clips, its header stripe, and its mixer strip. A clip shows its title in a padded strip,
 with its notes or waveform below. Repeats keep the same preview in dimmer colours, without the title.
@@ -142,13 +146,14 @@ then **Show all** for the full list. In the timeline:
 | Alt+wheel | Resize all track rows; wheel up makes them taller |
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
-Save a new project before importing audio.
+Save a new project before importing audio. Select its audio track or pass `--track t2` to
+`ff audio import` to import onto that track.
 
 The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
 changes only when you release the mouse button.
 
-To lay out a short arrangement from an empty project, press A to add a track, Tab to focus the timeline,
-then Enter to add a clip at bar 1. Press Esc to return to the timeline, `.` to repeat the clip across
+To lay out a short arrangement in a new project, press Tab to focus the timeline on the starter MIDI
+track, then Enter to add a clip at bar 1. Press Esc to return to the timeline, `.` to repeat the clip across
 bars 1 and 2, then D to make a copy at bar 3. Press Shift+Right to move the copy to bar 4, `,` to bring
 it back to one pass, and Alt+Right to extend it through bar 5. Press Enter on the copy to open the
 piano roll. Each clip edit takes one undo step. If an edit would overlap another clip, the status line
@@ -315,11 +320,11 @@ credits, see [Factory voice provenance](patches/PROVENANCE.md).
 
 ## Edit a live project
 
-Run `ff open song.ffp` for a window or `ff serve song.ffp` for a headless session. Omit the filename to
-start empty. `ff serve` prints `listening` when ready. In another terminal, leave off `-p`:
+Run `ff open song.ffp` for a window or `ff serve song.ffp` for a headless session. To start fresh,
+omit the filename or use `ff project new song.ffp` to create a file with the same two starter tracks.
+`ff serve` prints `listening` when ready. In another terminal, leave off `-p`:
 
 ```bash
-ff track add lead
 ff note add t1 C4 0 1
 ff undo
 ff redo

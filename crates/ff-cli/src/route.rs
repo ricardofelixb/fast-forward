@@ -51,7 +51,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     {
         let socket = ipc::socket_path()?;
         let server = ipc::Server::bind(&socket)?;
-        let session = Session::start_with_options(
+        let session = Session::open_with_options(
             file.map(PathBuf::from),
             AudioOptions::from_preference(buffer, no_audio),
             no_midi,
@@ -163,7 +163,7 @@ fn open(command: Command, json: bool) -> Result<()> {
 #[cfg(feature = "ui")]
 fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Result<()> {
     let server = ipc::Server::bind(&ipc::socket_path()?)?;
-    let session = Session::start_with_options(file.map(PathBuf::from), audio, no_midi)?;
+    let session = Session::open_with_options(file.map(PathBuf::from), audio, no_midi)?;
     let handle = session.clone();
     let shutdown = server.shutdown_handle();
     let ipc = std::thread::Builder::new()

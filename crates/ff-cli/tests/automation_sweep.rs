@@ -31,12 +31,15 @@ fn centroid(dir: &Path, range: &str) -> f64 {
         .expect("the track has sound")
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 #[test]
 fn a_sweep_changes_only_the_automated_tracks_measurement() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
+    fixture::save_empty(&dir.join("song.ffp"));
     for args in [
-        "project new song.ffp",
         "tempo set 120",
         "patch new shared --from init",
         "track add lead --patch shared",

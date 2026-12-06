@@ -30,7 +30,6 @@ fn a_saved_off_lane_still_lists_its_value_but_measures_the_base() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     run(dir, &["project", "new", "song.ffp"]);
-    run(dir, &["track", "add", "lead"]);
     run(dir, &["note", "add", "t1", "C4", "0", "4"]);
     run(dir, &["track", "volume", "t1", "-6"]);
     let measure = || run_json(dir, &["measure", "--track", "t1"]);
@@ -47,7 +46,7 @@ fn a_saved_off_lane_still_lists_its_value_but_measures_the_base() {
     assert_eq!(lane["status"], "off");
     assert_eq!(lane["value"], -30.0);
     assert_eq!(lane["base"], -6.0);
-    assert!(run(dir, &args).starts_with(b"t1  lead  volume off = -30.0 dB\n"));
+    assert!(run(dir, &args).starts_with(b"t1  MIDI  volume off = -30.0 dB\n"));
     assert_eq!(measure(), base);
     assert_eq!(off, b"Updated t1 volume automation.\n");
 

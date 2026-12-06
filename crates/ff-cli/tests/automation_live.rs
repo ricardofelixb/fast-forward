@@ -78,7 +78,6 @@ fn volume_lane_uses_live_history_and_survives_save_and_reopen() {
     let disk = |args: &[&str]| run(dir, &["-p", "song.ffp"], args);
     let live = |args: &[&str]| run(dir, &[], args);
     disk(&["project", "new", "song.ffp"]);
-    disk(&["track", "add", "lead"]);
     disk(&["note", "add", "t1", "C4", "0", "2"]);
     let server = Server::start(dir);
     let measure = ["measure", "--track", "t1", "--tail", "0"];

@@ -112,6 +112,40 @@ fn keyboard_and_other_clients_change_the_same_project() {
 }
 
 #[test]
+fn untouched_starter_project_closes_without_a_discard_prompt() {
+    let handle = Session::open_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    ui.get_by_label_contains("> t1 MIDI  init");
+    ui.get_by_label_contains("t2 Audio  audio");
+    assert!(ui.query_by_label_contains("> t2 Audio").is_none());
+    ui.input_mut()
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .events
+        .push(ViewportEvent::Close);
+    ui.step();
+    assert!(handle.is_quitting());
+    assert!(
+        ui.output().viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Close)
+    );
+}
+
+#[test]
 fn window_close_over_shortcut_help_accepts_discard() {
     let handle = Session::start_with_options(
         None,

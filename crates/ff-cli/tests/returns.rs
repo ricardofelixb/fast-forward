@@ -16,6 +16,9 @@ fn ok(command: &mut Command) -> String {
     String::from_utf8(output.stdout).expect("ff writes UTF-8")
 }
 
+#[path = "support/project.rs"]
+mod fixture;
+
 #[test]
 fn mixer_lists_ordered_strips_with_sends_and_effects() {
     let root = tempfile::tempdir().unwrap();
@@ -31,7 +34,7 @@ fn mixer_lists_ordered_strips_with_sends_and_effects() {
         command.args(["-p", "song.ffp"]).args(args);
         command
     };
-    ok(ff().args(["project", "new", "song.ffp"]));
+    fixture::save_empty(&root.path().join("song.ffp"));
     for args in [
         &["track", "add", "lead"][..],
         &["track", "add", "keys"],

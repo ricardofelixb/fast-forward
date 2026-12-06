@@ -17,4 +17,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-error: track "t9" does not exist. Tracks: t1 (lead).
+error: track "t9" does not exist. Tracks: t1 (MIDI), t2 (Audio).

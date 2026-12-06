@@ -41,7 +41,6 @@ fn project(dir: &Path) {
         .output()
         .expect("ff starts");
     assert!(create.status.success());
-    ok(dir, &["track", "add", "lead"]);
 }
 
 #[test]
