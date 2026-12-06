@@ -90,6 +90,40 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
 }
 
 #[test]
+fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("growth.ffp");
+    std::fs::write(
+        &path,
+        include_bytes!("../../ff-core/tests/fixtures/pre-growth.ffp"),
+    )
+    .unwrap();
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("open", &[path.to_str().unwrap()]);
+    run("track patch", &["t2", "factory:warm-pad"]);
+    run("track add", &["Drums", "--audio"]);
+    run("track add", &["Second local", "--patch", "warm-pad"]);
+
+    let list = run("patch list", &[]);
+    let rows: Vec<_> = list["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["name"] == "init" || row["name"] == "warm-pad")
+        .cloned()
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            json!({"name": "init", "factory": true, "tracks": []}),
+            json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]}),
+            json!({"name": "warm-pad", "factory": false, "tracks": ["t1", "t4"]}),
+        ]
+    );
+}
+
+#[test]
 fn one_document_orders_edits_undo_and_redo() {
     let session = silent_session();
     let other = session.clone();
