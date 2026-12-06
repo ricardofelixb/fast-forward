@@ -22,7 +22,7 @@ for scene in "${scenes[@]}"; do
         exit 1
     fi
 done
-for tool in sway grim wtype magick; do
+for tool in sway swaymsg grim wtype magick; do
     if ! command -v "$tool" >/dev/null; then
         printf 'shot: missing tool: %s\n' "$tool" >&2
         exit 1
@@ -103,6 +103,28 @@ run_in_window() {
     wait "$pid"
 }
 
+wait_for_focus() {
+    local socket="$scratch/run/sway-ipc.$UID.$sway_pid.sock" deadline=$((SECONDS + 10)) remaining
+    while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && window_alive; do
+        # Sway rejects this no-op unless the original window matches.
+        if run_in_window timeout --foreground "${remaining}s" env "${isolated[@]}" \
+            swaymsg -q -s "$socket" "[con_id=__focused__ pid=$ff_pid] nop"; then
+            return 0
+        fi
+        run sleep 0.1 || return 1
+    done
+    return 1
+}
+
+send_input() {
+    local error=$1
+    shift
+    wait_for_focus || { fail_step 'Fast Forward window did not receive focus'; return 1; }
+    # wtype can exit before the window handles the input it sent.
+    run_in_window env "${isolated[@]}" wtype -s 400 "$@" \
+        && run_in_window sleep 0.2 || fail_step "$error"
+}
+
 press_key() {
     local key=$1 mod
     local -a press=() release=()
@@ -110,14 +132,14 @@ press_key() {
         mod=${key%%+*}
         case $mod in
             ctrl|shift|alt) ;;
-            *) return 1 ;;
+            *) fail 'key press failed'; return 1 ;;
         esac
         press+=(-M "$mod")
         release=(-m "$mod" "${release[@]}")
         key=${key#*+}
     done
-    [[ $key =~ ^[a-zA-Z0-9_]+$ ]] || return 1
-    run_in_window env "${isolated[@]}" wtype -s 400 "${press[@]}" -k "$key" "${release[@]}"
+    [[ $key =~ ^[a-zA-Z0-9_]+$ ]] || { fail 'key press failed'; return 1; }
+    send_input 'key press failed' "${press[@]}" -k "$key" "${release[@]}"
 }
 
 play_scene() {
@@ -134,12 +156,12 @@ play_scene() {
                     || { fail_step 'ff command failed'; return 1; }
                 ;;
             key)
-                press_key "$args" || { fail_step 'key press failed'; return 1; }
+                press_key "$args" || return 1
                 ;;
             type)
                 text=${line#*type?}
-                [[ $text != "$line" && -n $text ]] && run_in_window env "${isolated[@]}" wtype -s 400 -- "$text" \
-                    || { fail_step 'typing failed'; return 1; }
+                [[ $text != "$line" && -n $text ]] || { fail 'typing failed'; return 1; }
+                send_input 'typing failed' -- "$text" || return 1
                 ;;
             wait)
                 [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] && run_in_window sleep "$args" \
