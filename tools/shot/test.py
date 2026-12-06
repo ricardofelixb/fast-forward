@@ -82,16 +82,25 @@ wait
         shot.wait(timeout=5)
 
 
-def check_settle(repo, env):
-    sleep = repo / 'bin/sleep'
-    sleep.write_text(f'''#!/usr/bin/env bash
+def check_window_interrupt(repo, env, stage):
+    if stage == 'startup':
+        tool = repo / 'bin/mktemp'
+        tool.write_text(f'''#!/usr/bin/env bash
+path=$({shlex.quote(shutil.which('mktemp'))} "$@") || exit 1
+echo "$BASHPID" > startup
+sleep 2
+printf '%s\\n' "$path"
+''')
+    else:
+        tool = repo / 'bin/sleep'
+        tool.write_text(f'''#!/usr/bin/env bash
 if [[ $1 == 0.4 ]]; then
-    echo "$BASHPID" > settling
+    echo "$BASHPID" > settle
     set -- 60
 fi
 exec {shlex.quote(shutil.which('sleep'))} "$@"
 ''')
-    sleep.chmod(0o700)
+    tool.chmod(0o700)
     pid, terminal = pty.fork()
     if pid == 0:
         os.chdir(repo)
@@ -101,11 +110,12 @@ exec {shlex.quote(shutil.which('sleep'))} "$@"
     try:
         for _ in range(200):
             try:
-                child = int((repo / 'settling').read_text())
+                child = int((repo / stage).read_text())
                 break
             except (FileNotFoundError, ValueError):
                 time.sleep(0.05)
-        assert child and running(child), 'shot did not reach the settle delay'
+        assert child and running(child), f'shot did not reach {stage}'
+        assert len(list(repo.parent.glob('ff-shot.*'))) == 1
         children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
         os.write(terminal, b'\x03')
         for _ in range(100):
@@ -114,10 +124,10 @@ exec {shlex.quote(shutil.which('sleep'))} "$@"
                 status = os.waitstatus_to_exitcode(result)
                 break
             time.sleep(0.05)
-        assert status == 130, f'Ctrl+C during settle exited {status}, expected 130'
+        assert status == 130, f'Ctrl+C during {stage} exited {status}, expected 130'
         assert not any(running(member) for member in children)
         assert not list(repo.glob('target/shots/*.png'))
-        assert not list(repo.parent.glob('ff-shot.*'))
+        assert not list(repo.parent.glob('ff-shot.*')), f'Ctrl+C during {stage} left scratch behind'
     finally:
         os.close(terminal)
         if status is None:
@@ -151,8 +161,8 @@ mkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff &&
             check_paths(repo, env, ff)
         elif mode == 'interrupt':
             check_interrupt(repo, env, cargo)
-        elif mode == 'settle':
-            check_settle(repo, env)
+        elif mode in ('startup', 'settle'):
+            check_window_interrupt(repo, env, mode)
         else:
             raise ValueError(mode)
         print(f'{mode}: passed')
