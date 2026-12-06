@@ -1,0 +1,14 @@
+{
+  "name": "drifting-pick",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "level": 0.83}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "octave": 1, "level": 0.45}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.005, "decay": 0.25, "sustain": 0, "release": 0.095}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.009, "decay": 0.45, "sustain": 0.025, "release": 0.14}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.11}}
+  ],
+  "cables": [
+    {"from": "env2.out", "to": "osc1.pitch", "amount": 3.0}, {"from": "env2.out", "to": "osc2.pitch", "amount": 7.0},
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "osc2.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

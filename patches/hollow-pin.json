@@ -1,0 +1,14 @@
+{
+  "name": "hollow-pin",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "square", "level": 0.76}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "semi": 7, "level": 0.36}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "bandpass", "cutoff": 1130, "resonance": 0.61, "keytrack": 0.64}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.007, "decay": 0.38, "sustain": 0, "release": 0.084}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.26}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "osc2.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

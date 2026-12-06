@@ -1,0 +1,14 @@
+{
+  "name": "skipping-thread",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle"}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "octave": 1, "semi": 7, "level": 0.21}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.003, "decay": 0.156, "sustain": 0, "release": 0.06}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.36}},
+    {"id": "delay1", "kind": "delay", "params": {"time": 0.153, "feedback": 0.5, "mix": 0.46}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "osc2.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "delay1.in"}, {"from": "delay1.out", "to": "out.in"}
+  ]
+}
