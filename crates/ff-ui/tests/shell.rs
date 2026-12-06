@@ -123,8 +123,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     )
     .unwrap();
     let mut app = None;
+    // Include enough height for all rows, including the Automation group.
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 820.0))
+        .with_size(vec2(940.0, 1200.0))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);
@@ -166,6 +167,9 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Duplicate clip after its span",
         "Set loop to clip span",
         "Tracks / bars; Shift pans, Ctrl zooms",
+        "Automation",
+        "Type an exact breakpoint value",
+        "Leave automation mode",
         "Select volume, pan or send",
         "Toggle master limiter",
         "Shift+R",
@@ -182,7 +186,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.hover_at(first.center());
     let down = || Event::MouseWheel {
         unit: MouseWheelUnit::Point,
-        delta: vec2(0.0, -1400.0),
+        delta: vec2(0.0, -2400.0),
         phase: TouchPhase::Move,
         source: MouseWheelSource::Wheel,
         modifiers: Modifiers::NONE,
