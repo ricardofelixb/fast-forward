@@ -349,8 +349,8 @@ which the repository's dependency policy rejects.
 Every session starts with input off. In Settings (`Ctrl+,`), open the microphone menu and select
 an explicit device (the ID is next to the name), or choose **Off**. Tab to a menu, press Enter,
 then use the arrow keys and Enter to choose. **Refresh inputs** updates the list without opening
-an input. If a selection fails, reopen the menu to refresh and retry. Esc closes the dropdown
-before closing Settings.
+an input. If a selection fails, reopen the menu and choose **Refresh inputs** before trying again.
+Esc closes the dropdown before closing Settings.
 
 Use **Track input** to choose a track without arming it, then select a channel or **Off**. Use
 **Other channel…** to enter a channel number that isn't listed. Settings shows the saved channel

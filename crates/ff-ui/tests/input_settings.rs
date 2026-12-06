@@ -135,7 +135,9 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     assert_eq!(input_status(&handle)["state"], "error");
     backend.inventory().ids = vec![A, B];
     click(&mut ui, "Input device");
+    assert_eq!(backend.inventory().lists, 2);
     click(&mut ui, "Refresh inputs");
+    assert_eq!(backend.inventory().lists, 3);
     assert_eq!(backend.inventory().opens, [B, A]);
     click(&mut ui, "Microphone [fake:a]");
     assert_eq!(input_status(&handle)["state"], "active");
