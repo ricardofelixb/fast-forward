@@ -111,4 +111,8 @@ fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     click(&mut ui, at);
     assert!(selected(&ui), "a lane click leaves the selection in place");
     assert!(at.y > grid.bottom());
+    // egui can give clicks just outside a widget to the closest interactive widget.
+    let near_divider = pos2(at.x, roll_bounds(&ui).bottom() - 4.0 * note.height() + 1.0);
+    click(&mut ui, near_divider);
+    assert!(selected(&ui), "a click near the divider stays in the lane");
 }

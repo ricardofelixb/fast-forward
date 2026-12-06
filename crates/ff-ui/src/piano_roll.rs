@@ -160,7 +160,29 @@ impl Roll {
         } else {
             Sense::hover()
         };
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
+        let (widget, rect) = ui.allocate_space(ui.available_size());
+        let font = egui::TextStyle::Monospace.resolve(ui.style());
+        let row_height = font.size + 6.0;
+        let mut grid =
+            Rect::from_min_max(rect.min + egui::vec2(font.size * 3.4, row_height), rect.max);
+        let lane_height = 4.0 * row_height;
+        let lane = (target.is_some() && grid.height() >= 2.0 * lane_height + 1.0)
+            .then(|| rect.with_min_y(rect.bottom() - lane_height));
+        let edit_area = if let Some(lane) = lane {
+            grid = grid.with_max_y(lane.top() - 1.0);
+            rect.with_max_y(grid.bottom())
+        } else {
+            rect
+        };
+        let response = ui.interact(edit_area, widget, sense);
+        // Give the lane its own hit target so egui's click radius cannot reach the grid.
+        let lane_response = lane.map(|lane| {
+            ui.interact(
+                lane.with_min_y(grid.bottom()),
+                widget.with("velocity"),
+                sense,
+            )
+        });
         let id = target.map(|target| target.track.id());
         if self.active.as_deref() != id {
             if let Some(editor) = self.active.as_ref().and_then(|id| self.editors.get_mut(id)) {
@@ -168,7 +190,11 @@ impl Roll {
             }
             self.active = id.map(str::to_owned);
         }
-        if enabled && (response.clicked() || response.drag_started()) && !*focused {
+        let focus_on = |response: &egui::Response| response.clicked() || response.drag_started();
+        if enabled
+            && !*focused
+            && (focus_on(&response) || lane_response.as_ref().is_some_and(focus_on))
+        {
             *focused = true;
             ui.ctx().request_repaint();
         }
@@ -176,14 +202,9 @@ impl Roll {
         if let Some(target) = target {
             let notes = target.notes();
             let track = target.track.id();
-            let font = egui::TextStyle::Monospace.resolve(ui.style());
-            let grid = Rect::from_min_max(
-                rect.min + egui::vec2(font.size * 3.4, font.size + 6.0),
-                rect.max,
-            );
             let editor = self.editors.entry(track.to_owned()).or_insert_with(|| {
                 let mut view = view::View::default();
-                view.row_height = font.size + 6.0;
+                view.row_height = row_height;
                 let pitch = view.center(notes, grid.height());
                 Editor {
                     view,
@@ -202,9 +223,10 @@ impl Roll {
             });
             editor.sync(target);
             editor.size = grid.size();
-            editor.view.row_height = font.size + 6.0;
+            editor.view.row_height = row_height;
             if enabled && grid.is_positive() {
-                edit = editor.pointer(&response, grid, track, notes);
+                let lane_hover = lane_response.as_ref().and_then(egui::Response::hover_pos);
+                edit = editor.pointer(&response, lane_hover, grid, track, notes);
             } else {
                 editor.drag = None;
             }

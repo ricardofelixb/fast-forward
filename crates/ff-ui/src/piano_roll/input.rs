@@ -466,6 +466,7 @@ impl Editor {
     pub(super) fn pointer(
         &mut self,
         response: &Response,
+        lane_hover: Option<Pos2>,
         grid: Rect,
         track: &str,
         notes: &[Note],
@@ -519,7 +520,7 @@ impl Editor {
             }
             return Ok(None);
         }
-        if let Some(hover) = response.hover_pos() {
+        if let Some(hover) = response.hover_pos().or(lane_hover) {
             response
                 .ctx
                 .input(|input| self.scroll(&input.events, local(hover).x));
