@@ -77,9 +77,9 @@ audio and limiter reduction appear beside the master meter at the right. As the 
 project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
 for the full readouts.
 
-Press `Ctrl+,` to open Settings. It shows the current output host, device, sample rate, host-reported
-buffer size in frames (or Unknown), and callback error count. If audio is silent, it shows why.
-The panel is read-only. Press Esc to return to the panel you were using.
+Press `Ctrl+,` to open Settings. Choose and check an input under **Audio input**. The separate
+**Audio output** section shows the host, device, sample rate, host buffer size (or Unknown),
+and callback errors. If output is silent, it shows why. Press Esc to dismiss Settings.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
@@ -96,7 +96,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
-| Ctrl+, | View audio output settings |
+| Ctrl+, | Open audio input and output settings |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
@@ -276,8 +276,18 @@ which the repository's dependency policy rejects.
 
 ### Check an audio input
 
-Every session starts with input off. Copy the exact host-qualified ID from the list, not the display
-name. For example, if the list shows `pipewire:alsa_input.usb-Mic`:
+Every session starts with input off. In Settings (`Ctrl+,`), click **Choose input** and select the
+explicit ID shown beside the device name, or choose **Off**. You can also Tab to an option and
+press Enter. **Refresh inputs** only updates the list; it never starts a stream. If a selection
+fails, the picker stays open so you can refresh and retry. Esc cancels the picker before closing
+Settings.
+
+Use **Choose track** to select a track ID without arming it. Enter a channel number or `off` and
+click **Apply channel**. Settings shows the saved channel even if it is unavailable, plus the
+selected track's input peak separately from audio output.
+
+From the CLI, copy the exact host-qualified ID from the list, not the display name. For example,
+if the list shows `pipewire:alsa_input.usb-Mic`:
 
 ```bash
 ff input list --json
@@ -304,6 +314,19 @@ the selected device. See assignments in `ff track list` or `ff state`.
 `ff input status` lists each track by ID with its assignment, availability and peak. Unassigned
 tracks are `off`; an assigned channel that the current input can't provide stays assigned and is
 `unavailable`. Track input peaks are measured before mute, solo, pan and volume.
+
+#### Optional hardware check (not run)
+
+1. With permission, connect an interface with two distinguishable inputs. Start a scratch session
+   with `ff open` and compare Settings with `ff input status --json`: both should show Off. Note
+   the OS, host, interface and reported configuration without publishing local device IDs.
+2. Add a track, select that interface and assign channel 2 to the track. With playback stopped,
+   send a signal to channel 1 only, then channel 2 only. Compare the track peak in Settings and the
+   CLI. It should respond only to channel 2. No input should play through, create a clip or save samples.
+3. Unplug during signal and check that both clients report loss and clear the peak. Change the
+   system default, then reconnect. Neither should resume capture; select the input again to restart.
+4. Select Off, save and restart. Check that channel 2 is still assigned and no device is selected.
+   Log what you actually observed, including skips, errors and the backend used.
 
 ### Play and record from a MIDI keyboard
 

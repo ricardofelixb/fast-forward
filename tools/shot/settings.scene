@@ -1,8 +1,13 @@
-# The screenshot session starts without audio, so Settings shows the silent reason.
+# The screenshot session starts without audio; show a saved, unavailable channel.
 ff track add Lead
+ff track input t1 2
 ff clip add t1 0 4
 key Tab
 key ctrl+comma
-# Capture the panel after closing and reopening it.
+# Reopen, tab to the channel field and select its text to show keyboard focus.
 key Escape
 key ctrl+comma
+key Tab
+key Tab
+key Tab
+key ctrl+a
