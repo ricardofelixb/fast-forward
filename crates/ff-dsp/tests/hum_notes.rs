@@ -31,6 +31,21 @@ fn span(samples: &[f32], rate: u32, generation: u64, first_frame: u64) -> HumSpa
 }
 
 #[test]
+fn hum_note_stream_attacks_high_notes_within_40_ms() {
+    for rate in RATES {
+        for lead_ms in [0, 203, 207] {
+            let lead = rate as usize * lead_ms / 1_000;
+            let mut pcm = vec![0.0; lead];
+            pcm.extend(tone(rate, rate as usize / 5, 72.0, -20.0));
+            let edges = replay(&pcm, rate, &[127]);
+            assert_eq!(pitches(&edges), [(72, 100)], "{rate} Hz: {edges:?}");
+            let delay_ms = (edges[0].frame - lead as u64) * 1_000 / u64::from(rate);
+            assert!(delay_ms <= 40, "{rate} Hz at {lead_ms} ms: {delay_ms} ms");
+        }
+    }
+}
+
+#[test]
 fn hum_note_edges_attack_on_second_full_hop() {
     let rate = 48_000;
     let detector = PitchDetector::new(rate).unwrap();
