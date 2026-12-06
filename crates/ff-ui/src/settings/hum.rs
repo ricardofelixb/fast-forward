@@ -1,14 +1,9 @@
-use egui::{Button, RichText, Ui};
-use ff_core::Command;
-use ff_dsp::PitchDetector;
-use ff_engine::{
-    HumMode, Status,
-    input::{InputState, TrackInputState, TrackInputStatus},
-};
+use egui::{RichText, Ui};
+use ff_engine::{HumMode, Status};
 
 use crate::{Palette, piano_roll::pitch_name};
 
-pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) -> Option<Command> {
+pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) {
     let hum = &status.hum;
     let mode = match hum.mode {
         HumMode::Off => "Off",
@@ -46,37 +41,5 @@ pub(super) fn show(ui: &mut Ui, status: &Status, palette: &Palette) -> Option<Co
         let note = hum.held_pitch.map_or_else(|| "Silence".into(), pitch_name);
         ui.label(format!("Detected note: {note}"));
         ui.label("MIDI keyboard paused.");
-        return ui
-            .button("Disable Hum to MIDI")
-            .clicked()
-            .then_some(Command::HumDisable);
-    }
-    let blocker = enable_blocker(status, route);
-    let enable = ui.add_enabled(blocker.is_none(), Button::new("Enable Hum to MIDI"));
-    if let Some(step) = blocker {
-        ui.label(step);
-    }
-    enable.clicked().then_some(Command::HumEnable)
-}
-
-fn enable_blocker(status: &Status, route: Option<&TrackInputStatus>) -> Option<&'static str> {
-    if status.audio.is_none() {
-        Some("Start Fast Forward with working audio output.")
-    } else if status.armed.is_none() {
-        Some("Add and arm a note track.")
-    } else if status.input.state != InputState::Active {
-        Some("Select a working microphone.")
-    } else if !route.is_some_and(|route| route.state == TrackInputState::Active) {
-        Some("Assign an available input channel to the armed track.")
-    } else if !status
-        .input
-        .config
-        .is_some_and(|config| PitchDetector::supports_rate(config.sample_rate_hz))
-    {
-        Some("Choose an input device with a sample rate from 32000 to 96000 Hz.")
-    } else if status.recording {
-        Some("Stop recording before enabling Hum to MIDI.")
-    } else {
-        None
     }
 }

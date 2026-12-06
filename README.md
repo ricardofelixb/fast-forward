@@ -78,8 +78,9 @@ project name drops first, then loop, click, and arm, then total beats. Use `ff s
 for the full readouts.
 
 Press `Ctrl+,` to open Settings. Choose a microphone and a track input channel, check the input
-peak, or turn on Hum to MIDI. Expand **Details** for the audio host, device, sample rate, buffer
-size and callback errors. If output is silent, Settings shows why. Press Esc to close.
+peak, or see whether Hum to MIDI is listening. Expand **Details** for the audio host, device,
+sample rate, buffer size and callback errors. If output is silent, Settings shows why. Press Esc
+to close.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
@@ -94,6 +95,7 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | Shift+A | Add an audio track |
 | Delete, M, - / = | Remove a track, toggle mute, lower or raise volume by 1 dB |
 | S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
+| H (track list or timeline) | Toggle Hum to MIDI on the selected note track |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
 | Ctrl+, | Open audio input and output settings |
@@ -429,7 +431,14 @@ It does not quantize or capture pedals, pitch bend, or other controllers.
 
 Hum converts one pitched voice into notes on the armed note track. It does not play back or
 save the incoming audio. Start a live session with working audio output; no MIDI device is needed.
-Choose an input ID from `ff input list --json`, then assign its channel explicitly:
+
+In the window, choose a microphone and assign an input channel to the note track in Settings
+(`Ctrl+,`). Close Settings and click **H** in that track's header, or select the track and press
+`H` in the track list or timeline. The header shows whether hum is off, listening, or lost.
+Click or press `H` again to turn listening off. Enabling hum on another note track moves it there.
+
+On the command line, choose an input ID from `ff input list --json`, then assign its channel
+explicitly:
 
 ```bash
 ff input select '<device-id>'

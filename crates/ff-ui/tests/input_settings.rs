@@ -335,7 +335,7 @@ fn hum_follows_the_clicked_or_keyboard_selected_note_track() {
     ui.get_by_label("Choose a microphone in Settings (Ctrl+,).");
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     assert_eq!(hum()["mode"], "off");
-    assert!(backend.inventory().opens.is_empty());
+    assert_eq!(backend.inventory().opens, Vec::<String>::new());
 
     execute(&handle, "input select", &[A]);
     press(&mut ui, Key::H);
@@ -348,13 +348,29 @@ fn hum_follows_the_clicked_or_keyboard_selected_note_track() {
     assert_eq!(hum()["track"], "t2");
     assert_eq!(hum()["channel"], 2);
 
+    execute(&handle, "track input", &["t1", "off"]);
+    click(&mut ui, "Hum t1: Off");
+    ui.get_by_label("Assign an available input channel in Settings (Ctrl+,).");
+    assert_eq!(hum()["track"], "t2");
+    assert_eq!(hum()["mode"], "active");
+
+    execute(&handle, "track input", &["t2", "off"]);
+    ui.run();
+    ui.get_by_label("Hum t2: Lost");
+    execute(&handle, "track input", &["t2", "2"]);
+    click(&mut ui, "Hum t2: Lost");
+    ui.get_by_label("Hum t2: Listening");
+    assert_eq!(hum()["mode"], "active");
+
     click(&mut ui, "Hum t2: Listening");
     ui.get_by_label("Hum t2: Off");
     assert_eq!(hum()["mode"], "off");
 
+    execute(&handle, "track input", &["t1", "1"]);
     press(&mut ui, Key::Tab); // Tracks → Timeline
+    ui.key_press(Key::ArrowUp);
     press(&mut ui, Key::H);
-    assert_eq!(hum()["track"], "t2");
+    assert_eq!(hum()["track"], "t1");
     assert_eq!(hum()["mode"], "active");
     press(&mut ui, Key::H);
     assert_eq!(hum()["mode"], "off");
@@ -383,8 +399,7 @@ fn hum_settings_matches_the_session_during_a_take_without_opening_input() {
         ui.get_by_label("Armed track: t1, channel 2");
         assert!(handle.status().recording);
     }
-    ui.get_by_label("Enable Hum to MIDI").click();
-    ui.step();
+    assert!(ui.query_by_label("Enable Hum to MIDI").is_none());
     press(&mut ui, Key::Escape);
     ui.step();
     assert!(ui.query_by_label("Settings").is_none());

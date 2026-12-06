@@ -12,6 +12,7 @@ pub(crate) enum Action {
     Toggle(&'static str, &'static str, fn(&Status) -> bool),
     Move(i8),
     Track(&'static str),
+    Hum,
     Solo,
     Pan(f64),
     Volume(f64),
@@ -251,6 +252,13 @@ const KEYS: &[Binding] = &[
     Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
 ];
 
+const HUM_KEY: Binding = Binding(
+    &[Key::H],
+    Modifiers::NONE,
+    ("H", "Toggle Hum to MIDI"),
+    Action::Hum,
+);
+
 const TRACK_KEYS: &[Binding] = &[
     Binding(
         &[Key::J, Key::ArrowDown],
@@ -276,6 +284,7 @@ const TRACK_KEYS: &[Binding] = &[
         ("M", "Mute / unmute"),
         Action::Track("track mute"),
     ),
+    HUM_KEY,
     Binding(
         &[Key::S],
         Modifiers::NONE,
@@ -702,6 +711,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .flat_map(|binding| match binding.3 {
             Action::Run(name, _) | Action::Track(name) | Action::Prompt(name) => [name, ""],
             Action::Toggle(on, off, _) => [on, off],
+            Action::Hum => ["hum enable", "hum disable"],
             Action::Move(_) => ["track arm", ""],
             Action::Volume(_) => ["track volume", ""],
             Action::Solo => ["track solo", ""],
