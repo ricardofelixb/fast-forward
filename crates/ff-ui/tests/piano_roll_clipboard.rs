@@ -211,7 +211,15 @@ fn the_open_prompt_requests_and_receives_text_paste_instead_of_pasting_notes() {
     let mut ui = selected_phrase(&handle);
     press(&mut ui, Modifiers::NONE, Key::Colon);
     let base = handle.status();
-    press(&mut ui, Modifiers::COMMAND, Key::V);
+    // A queued key release would overwrite the frame's viewport output.
+    ui.event(Event::Key {
+        key: Key::V,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    ui.step();
     assert!(
         ui.output().viewport_output[&egui::ViewportId::ROOT]
             .commands

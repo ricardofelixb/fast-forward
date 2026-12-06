@@ -7,8 +7,8 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RichText, ScrollArea,
-    Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput,
+    RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
@@ -48,6 +48,8 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
         viewport: ViewportBuilder::default()
             .with_app_id(APP_ID)
             .with_inner_size([940.0, 600.0]),
+        // egui-winit otherwise swallows Ctrl+V when its text clipboard is empty.
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     eframe::run_native(
@@ -623,6 +625,7 @@ impl App {
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
         ui.horizontal_centered(|ui| {
             if self.prompt.active {
+                prompt_clipboard(ui.ctx());
                 ui.label(":");
                 let width = ui.available_width() * if self.error { 0.5 } else { 1.0 };
                 if let Some(result) = self
@@ -894,7 +897,7 @@ impl App {
             let fresh = self.handle.snapshot();
             if let Some(track) = fresh.tracks().iter().find(|t| Some(t.id()) == armed) {
                 let target = self.roll_target(track);
-                let edit = self.roll.key(key, target);
+                let edit = self.roll.key(key, target, &fresh);
                 self.apply_roll(Some(track.id()), edit);
             }
         }
@@ -1143,13 +1146,10 @@ impl App {
                 length,
                 message,
             })) => {
-                if let Some(reply) = self.execute(request) {
-                    if let Some(track) = track {
-                        self.roll.committed(track, length, &reply);
-                    }
-                    if let Some(message) = message {
-                        self.message = message;
-                    }
+                if let Some(reply) = self.execute_with_message(request, message)
+                    && let Some(track) = track
+                {
+                    self.roll.committed(track, length, &reply);
                 }
             }
             Ok(Some(piano_roll::Edit::Message(message))) => {
@@ -1162,6 +1162,10 @@ impl App {
     }
 
     fn execute(&mut self, request: Request) -> Option<Value> {
+        self.execute_with_message(request, None)
+    }
+
+    fn execute_with_message(&mut self, request: Request, message: Option<String>) -> Option<Value> {
         let name = match &request {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
@@ -1193,10 +1197,15 @@ impl App {
                     motion.accept_local(self.handle.snapshot(), &status, name == "open");
                 }
                 self.error = false;
+                if name == "open" {
+                    self.roll.clear_clipboard();
+                }
                 if adds_audio && let Some(track) = value["track"].as_str() {
                     self.select_audio_track(track);
                 }
-                if name == "audio import"
+                if let Some(message) = message {
+                    self.message = message;
+                } else if name == "audio import"
                     && let (Some(track), Some(clip), Some(file), Some(seconds)) = (
                         value["track"].as_str(),
                         value["clip"].as_str(),
@@ -1251,7 +1260,56 @@ impl App {
     }
 }
 
+// Only the prompt forwards clipboard keys to the text clipboard. Keep copy
+// and cut in event order; eframe delivers requested paste text on a later frame.
+fn prompt_clipboard(ctx: &Context) {
+    let mut paste_requests = 0;
+    ctx.input_mut(|input| {
+        input.events.retain_mut(|event| {
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = *event
+            else {
+                return true;
+            };
+            let command = modifiers.command_only();
+            if key == Key::Paste
+                || (command && key == Key::V)
+                || (cfg!(windows) && modifiers.shift && key == Key::Insert)
+            {
+                paste_requests += 1;
+                return false;
+            }
+            *event = match key {
+                Key::Copy => Event::Copy,
+                Key::Cut => Event::Cut,
+                Key::C if command => Event::Copy,
+                Key::X if command => Event::Cut,
+                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
+                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
+                _ => return true,
+            };
+            true
+        });
+    });
+    for _ in 0..paste_requests {
+        ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+    }
+}
+
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
+        // A deferred prompt paste must not become a note paste if it closed.
+        if !self.prompt.active {
+            input
+                .events
+                .retain(|event| !matches!(event, Event::Paste(_) | Event::PasteImage(_)));
+        }
+    }
+
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.logic(ctx);
     }

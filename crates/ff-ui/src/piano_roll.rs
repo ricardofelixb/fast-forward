@@ -7,7 +7,7 @@ use std::{
 };
 
 use egui::{Rect, Sense, Ui, Vec2};
-use ff_core::{Clip, Note, Ticks, Track};
+use ff_core::{Clip, Note, Project, Ticks, Track};
 use ff_engine::Status;
 use serde_json::Value;
 
@@ -110,17 +110,32 @@ impl Roll {
             .is_some_and(|editor| editor.drag.take().is_some())
     }
 
-    pub(crate) fn key(&mut self, key: KeyAction, target: Target<'_>) -> EditResult {
+    pub(crate) fn key(
+        &mut self,
+        key: KeyAction,
+        target: Target<'_>,
+        project: &Project,
+    ) -> EditResult {
         let Some(editor) = self.editors.get_mut(target.track.id()) else {
             return Ok(None);
         };
         editor.sync(target);
-        editor.keyboard(key, target.track.id(), target.notes(), &mut self.copied)
+        editor.keyboard(key, target, &mut self.copied, project)
+    }
+
+    pub(crate) fn clear_clipboard(&mut self) {
+        self.copied.clear();
     }
 
     pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {
         if let Some(editor) = self.editors.get_mut(track) {
-            if let Some(id) = reply.get("note").and_then(Value::as_str) {
+            if let Some(ids) = reply.get("notes").and_then(Value::as_array) {
+                editor.selected = ids
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+            } else if let Some(id) = reply.get("note").and_then(Value::as_str) {
                 editor.selected = BTreeSet::from([id.into()]);
             }
             if let Some(length) = length {
