@@ -1,5 +1,8 @@
-//! Note commands against a saved project.
+//! Note commands against saved and live projects.
 #![forbid(unsafe_code)]
+
+#[path = "support/live.rs"]
+mod live;
 
 use std::{
     fs,
@@ -19,7 +22,10 @@ fn saved(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
-    let output = saved(dir, args);
+    succeeded(saved(dir, args), args)
+}
+
+fn succeeded(output: Output, args: &[&str]) -> Vec<u8> {
     assert!(
         output.status.success(),
         "{args:?}: {}",
@@ -106,4 +112,40 @@ fn swing_reports_the_edit_and_saves_the_delayed_start() {
     );
     let list: Value = serde_json::from_slice(&ok(dir, &["note", "list", "t1", "--json"])).unwrap();
     assert_eq!(list["notes"][0]["start"], 0.3);
+}
+
+fn assert_copy_output(run: impl Fn(&[&str]) -> Vec<u8>) {
+    run(&["note", "add", "t1", "C4", "0", "1"]);
+    run(&["note", "add", "t1", "E4", "0.5", "1"]);
+    assert_eq!(
+        run(&["note", "copy", "n1", "--to", "4"]),
+        b"Copied 1 note: n3.\n"
+    );
+    assert_eq!(
+        run(&["note", "copy", "n2", "n1", "--to", "8"]),
+        b"Copied 2 notes: n4 n5.\n"
+    );
+    let response = run(&["note", "copy", "n2", "n1", "--to", "12", "--json"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&response).expect("copy reply is JSON"),
+        json!({"notes": ["n6", "n7"]})
+    );
+}
+
+#[test]
+fn copy_reports_ids_on_disk() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    assert_copy_output(|args| ok(dir, args));
+}
+
+#[test]
+fn copy_reports_ids_over_a_live_session() {
+    let temp = live::dirs();
+    let root = temp.path();
+    let _session = live::Live::start(root);
+    let run = |args: &[&str]| succeeded(live::run(root, args), args);
+    run(&["track", "add", "lead"]);
+    assert_copy_output(run);
 }
