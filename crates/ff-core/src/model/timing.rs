@@ -57,7 +57,9 @@ pub(super) fn nearest_swing(
 
 pub(super) fn swing_delay(grid: Ticks, amount: f64) -> Ticks {
     let (numerator, denominator) = percent_ratio(amount);
-    grid.scale(numerator, 3 * denominator)
+    // A whole-tick delay must stay strictly below half a step to keep the same nearest line.
+    let limit = grid.scale(1, 2).minus(Ticks::ONE);
+    grid.scale(numerator, 3 * denominator).min(limit)
 }
 
 pub(super) fn percent_ratio(amount: f64) -> (i128, i128) {
