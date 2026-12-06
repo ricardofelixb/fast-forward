@@ -7,13 +7,16 @@
     reason = "these tests use the window fixture, not the piano roll's notes"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use std::fs;
 
 use egui::{Color32, CornerRadius, Event, Key, Modifiers, PointerButton, Rect, Shape, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
-use roll::{execute, frame, session, track_colour};
+use roll::{execute, frame, session};
+use track_colours::track_colour;
 
 fn outlined_pane(ui: &Harness<'_, Option<App>>) -> Rect {
     ui.output()

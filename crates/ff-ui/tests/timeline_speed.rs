@@ -7,13 +7,16 @@
     reason = "this test times the arrangement, not the piano roll"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use std::time::{Duration, Instant};
 
 use egui::Shape;
 use ff_core::Command;
 use ff_engine::Request;
-use roll::{execute, frame, session, track_colour};
+use roll::{execute, frame, session};
+use track_colours::track_colour;
 
 #[test]
 fn dense_arrangement_frame_takes_under_four_milliseconds() {

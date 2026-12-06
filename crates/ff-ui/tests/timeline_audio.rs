@@ -7,6 +7,8 @@
     reason = "only the session command and frame helpers are needed"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use std::{fs, path::PathBuf};
 
@@ -21,8 +23,9 @@ use egui_kittest::{
 use ff_core::{Ticks, TrackKind};
 use ff_engine::SessionHandle;
 use ff_ui::{App, Palette};
-use roll::{execute, frame, session, track_colour};
+use roll::{execute, frame, session};
 use tempfile::TempDir;
+use track_colours::track_colour;
 
 type Window = Harness<'static, Option<App>>;
 

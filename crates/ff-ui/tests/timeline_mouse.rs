@@ -7,12 +7,15 @@
     reason = "these tests use the timeline, not the roll fixture's notes"
 )]
 mod roll;
+#[path = "fixtures/track_colour.rs"]
+mod track_colours;
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Ticks;
 use ff_ui::{App, Palette};
-use roll::{execute, frame, session, track_colour};
+use roll::{execute, frame, session};
+use track_colours::track_colour;
 
 type Window = Harness<'static, Option<App>>;
 
