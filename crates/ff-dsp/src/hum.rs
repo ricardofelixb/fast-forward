@@ -1,0 +1,188 @@
+//! Stable note edges from successive mono capture windows.
+
+use crate::pitch::{MAX_WINDOW_FRAMES, MIN_CLARITY, MIN_RMS_DBFS, PitchDetector, PitchEstimate};
+
+const ATTACK_DBFS: f64 = -42.0;
+const ATTACK_CLARITY: f64 = 0.85;
+const HOLD_SEMITONES: f64 = 0.65;
+
+/// Consecutive mono input frames from one capture route.
+#[derive(Debug, Clone, Copy)]
+pub struct HumSpan<'a> {
+    /// Capture route generation.
+    pub generation: u64,
+    /// Index of the first sample in this generation.
+    pub first_frame: u64,
+    /// Actual capture rate in Hz.
+    pub rate: u32,
+    /// Whether to discard prior evidence even if the frame indices are consecutive.
+    pub discontinuity: bool,
+    /// Mono PCM, one sample per input frame.
+    pub samples: &'a [f32],
+}
+
+/// A note transition on the input clock, not an inferred onset or a song time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HumNoteEdge {
+    /// Capture route generation in which the note was detected.
+    pub generation: u64,
+    /// Exclusive end of the analysis window that produced the transition.
+    pub frame: u64,
+    /// Rounded MIDI pitch.
+    pub pitch: u8,
+    /// 100 for note on, 0 for note off.
+    pub velocity: u8,
+}
+
+/// Analyzes a stream at its capture rate and emits at most one held note at a time.
+///
+/// Owns one fixed-capacity window and the note state independently of the input
+/// span size. Creation allocates the window; processing does not allocate.
+#[derive(Debug)]
+pub struct HumNoteStream {
+    window: Box<[f32]>,
+    filled: usize,
+    input: Option<Input>,
+    notes: Notes,
+}
+
+#[derive(Debug)]
+struct Input {
+    detector: PitchDetector,
+    generation: u64,
+    rate: u32,
+    next_frame: u64,
+}
+
+impl Default for HumNoteStream {
+    fn default() -> Self {
+        Self {
+            window: vec![0.0; MAX_WINDOW_FRAMES].into_boxed_slice(),
+            filled: 0,
+            input: None,
+            notes: Notes::default(),
+        }
+    }
+}
+
+impl HumNoteStream {
+    /// Feeds samples and emits transitions in order, with off before on at a switch.
+    /// Unsupported rates or spans whose exclusive end does not fit in `u64` are ignored.
+    pub fn push(&mut self, span: HumSpan<'_>, mut emit: impl FnMut(HumNoteEdge)) {
+        if span.discontinuity
+            || !self.input.as_ref().is_some_and(|input| {
+                input.generation == span.generation
+                    && input.rate == span.rate
+                    && input.next_frame == span.first_frame
+            })
+        {
+            self.input = PitchDetector::new(span.rate).map(|detector| Input {
+                detector,
+                generation: span.generation,
+                rate: span.rate,
+                next_frame: span.first_frame,
+            });
+            self.filled = 0;
+            self.notes = Notes::default();
+        }
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        let mut samples = span.samples;
+        if input.next_frame.checked_add(samples.len() as u64).is_none() {
+            return;
+        }
+        let window = &mut self.window[..input.detector.window_frames()];
+        while !samples.is_empty() {
+            let count = (window.len() - self.filled).min(samples.len());
+            let (head, tail) = samples.split_at(count);
+            samples = tail;
+            window[self.filled..self.filled + count].copy_from_slice(head);
+            input.next_frame += count as u64;
+            self.filled += count;
+            if self.filled == window.len() {
+                let previous = self.notes.held;
+                self.notes.observe(input.detector.estimate(window));
+                if previous != self.notes.held {
+                    if let Some(pitch) = previous {
+                        emit(input.edge(pitch, 0));
+                    }
+                    if let Some(pitch) = self.notes.held {
+                        emit(input.edge(pitch, 100));
+                    }
+                }
+                let hop = input.detector.hop_frames();
+                window.copy_within(hop.., 0);
+                self.filled -= hop;
+            }
+        }
+    }
+}
+
+impl Input {
+    fn edge(&self, pitch: u8, velocity: u8) -> HumNoteEdge {
+        HumNoteEdge {
+            generation: self.generation,
+            frame: self.next_frame,
+            pitch,
+            velocity,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Notes {
+    held: Option<u8>,
+    run: Run,
+}
+
+#[derive(Debug, Default)]
+enum Run {
+    #[default]
+    None,
+    Attack(u8),
+    Unvoiced(u8),
+}
+
+impl Notes {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pitch is rounded and checked against the MIDI bounds before conversion"
+    )]
+    fn observe(&mut self, estimate: Option<PitchEstimate>) {
+        let previous = std::mem::take(&mut self.run);
+        let voiced = estimate.and_then(|estimate| {
+            let midi = 69.0 + 12.0 * (estimate.hz / 440.0).log2();
+            let pitch = midi.round();
+            ((36.0..=84.0).contains(&pitch)
+                && estimate.rms_dbfs >= MIN_RMS_DBFS
+                && estimate.clarity >= MIN_CLARITY)
+                .then_some((estimate, midi, pitch))
+        });
+        let Some((estimate, midi, pitch)) = voiced else {
+            if self.held.is_some() {
+                match previous {
+                    Run::Unvoiced(2) => self.held = None,
+                    Run::Unvoiced(count) => self.run = Run::Unvoiced(count + 1),
+                    _ => self.run = Run::Unvoiced(1),
+                }
+            }
+            return;
+        };
+        if self.held.is_some_and(|held| {
+            let held = f64::from(held);
+            (held - HOLD_SEMITONES..=held + HOLD_SEMITONES).contains(&midi)
+        }) || estimate.rms_dbfs < ATTACK_DBFS
+            || estimate.clarity < ATTACK_CLARITY
+        {
+            return;
+        }
+        let pitch = pitch as u8;
+        if matches!(previous, Run::Attack(candidate) if candidate == pitch) {
+            self.held = Some(pitch);
+        } else {
+            self.run = Run::Attack(pitch);
+        }
+    }
+}

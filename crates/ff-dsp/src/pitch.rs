@@ -2,8 +2,15 @@
 
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
-const MIN_CLARITY: f64 = 0.75;
-const MIN_RMS_DBFS: f64 = -48.0;
+pub(super) const MIN_CLARITY: f64 = 0.75;
+pub(super) const MIN_RMS_DBFS: f64 = -48.0;
+const MAX_RATE: u32 = 96_000;
+const WINDOW_MS: u32 = 64;
+pub(super) const MAX_WINDOW_FRAMES: usize = frames_at(MAX_RATE, WINDOW_MS);
+
+const fn frames_at(rate: u32, ms: u32) -> usize {
+    ((rate * ms + 500) / 1_000) as usize
+}
 
 /// A periodic component measured in a mono capture window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,15 +44,15 @@ impl PitchDetector {
         reason = "the validated rate bounds the periods to small positive lags"
     )]
     pub fn new(rate: u32) -> Option<Self> {
-        if !(32_000..=96_000).contains(&rate) {
+        if !(32_000..=MAX_RATE).contains(&rate) {
             return None;
         }
         let min_period = f64::from(rate) / MAX_HZ;
         let max_period = f64::from(rate) / MIN_HZ;
         Some(Self {
             rate: f64::from(rate),
-            window: ((rate * 64 + 500) / 1_000) as usize,
-            hop: ((rate * 10 + 500) / 1_000) as usize,
+            window: frames_at(rate, WINDOW_MS),
+            hop: frames_at(rate, 10),
             first_lag: min_period.floor() as usize,
             last_lag: max_period.ceil() as usize,
         })
