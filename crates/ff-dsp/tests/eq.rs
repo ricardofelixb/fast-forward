@@ -335,6 +335,21 @@ fn near_unity_shelf_edits_preserve_a_downstream_bass_peak() {
     }
 }
 
+#[test]
+fn modest_peak_gain_edit_preserves_the_sustained_note() {
+    let mut bands = FLAT_BANDS;
+    bands[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 50.0,
+        gain_db: 24.0,
+    };
+    let before = EqSettings::new(48_000, bands).unwrap();
+    bands[1].gain_db = 23.5;
+    let after = EqSettings::new(48_000, bands).unwrap();
+    // The requested cut changes the peak by about 0.044, not by 0.7.
+    assert_sustained_bass_edit(before, after, 0.065);
+}
+
 fn assert_sustained_bass_edit(before: EqSettings, after: EqSettings, limit: f32) {
     const RATE: u32 = 48_000;
     const WARMUP: u32 = RATE * 2;
