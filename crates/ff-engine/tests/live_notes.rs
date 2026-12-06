@@ -127,6 +127,36 @@ fn keys_sound_while_stopped_and_both_off_messages_release_them() {
 }
 
 #[test]
+fn held_keys_cross_a_song_loop_wrap_and_still_respond_to_note_off() {
+    let mut plain = Document::new(Project::new("live"));
+    edit(&mut plain, "track add", &["lead"]);
+    for (mut document, key) in [(plain, 60), (kit(), 36)] {
+        edit(&mut document, "loop set", &["0", "1"]);
+        edit(&mut document, "loop on", &[]);
+        let (mut engine, mut input) = engine::new(document.project(), 48_000);
+        let mut midi = input.midi_router();
+        let mut block = [0.0; 512];
+        input.transport(TransportCommand::Play);
+        midi.handle(&[0x90, key, 100]);
+        for _ in 0..80 {
+            engine.process(&mut block);
+        }
+        assert!(!silent(&block));
+        let before_wrap = input.status().position;
+        for _ in 0..80 {
+            engine.process(&mut block);
+        }
+        assert!(input.status().position < before_wrap, "the loop wrapped");
+        assert!(!silent(&block), "held key {key} fell silent after wrap");
+        midi.handle(&[0x80, key, 0]);
+        for _ in 0..400 {
+            engine.process(&mut block);
+        }
+        assert!(silent(&block), "note-off did not release key {key}");
+    }
+}
+
+#[test]
 fn arming_moves_the_keyboard_and_releases_the_old_patch() {
     let mut project = Document::new(Project::new("arm"));
     edit(&mut project, "track add", &["lead"]);
