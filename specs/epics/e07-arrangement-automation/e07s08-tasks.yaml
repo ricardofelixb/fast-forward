@@ -19,4 +19,4 @@ tasks:
     description: Add the keys-only scene, document the group in README.md, and inspect the dark and light captures for a clear cursor and outlined point.
     verify: bash tools/shot.sh automation automation-keys
     risk: P3
-    status: failing
+    status: passing

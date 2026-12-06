@@ -117,7 +117,8 @@ impl Envelope {
             )
             .chain(std::iter::once(right))
             .collect();
-        painter.add(Shape::line(line, (1.0, color)));
+        // Keep a solid core even when the envelope falls between pixel rows.
+        painter.add(Shape::line(line, (2.0, color)));
         for (beat, point) in self.points {
             let rect = Rect::from_center_size(point, vec2(5.0, 5.0));
             painter.rect_filled(rect, 0, color);

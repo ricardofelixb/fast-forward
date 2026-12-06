@@ -5,7 +5,7 @@
 #[expect(dead_code, reason = "only the arrangement fixture is needed here")]
 mod roll;
 
-use egui::{Color32, Event, Key, Modifiers, Role, Shape};
+use egui::{Color32, Event, Key, Modifiers, Pos2, Role, Shape, epaint::PathStroke};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -276,12 +276,26 @@ fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
     assert_eq!(points(&handle, "t1", "volume"), []);
 
     let enabled = || handle.snapshot().track("t2").unwrap().automation()[0].enabled();
+    let red = Color32::from_rgb(255, 95, 87);
+    let muted = Color32::from_rgb(74, 74, 74);
+    let lines = |ui: &Window, color| -> Vec<Vec<Pos2>> {
+        ui.output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::Path(path) if path.stroke == PathStroke::new(2.0, color) => {
+                    Some(path.points.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let active = lines(&ui, red);
+    assert_eq!(active.len(), 1);
     key(&mut ui, Key::U);
     assert!(!enabled());
-    let red = Color32::from_rgb(255, 95, 87);
-    assert!(!ui.output().shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, Shape::Path(path) if path.stroke == egui::epaint::PathStroke::new(1.0, red))
-    }));
+    assert_eq!(lines(&ui, red), Vec::<Vec<Pos2>>::new());
+    assert!(lines(&ui, muted).contains(&active[0]));
     assert!(has_text(&ui, "filter1.cutoff 424 Hz off"));
     key(&mut ui, Key::U);
     assert!(enabled());
