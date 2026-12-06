@@ -9,7 +9,7 @@ tasks:
     description: Override the resolved filter block's cutoff per frame on the track's own compiled patch in every render scope, keeping modulation, keytrack, tails and every other track and patch unchanged.
     verify: cargo test -p ff-dsp --locked --test automation_filter --test patch_engine
     risk: P0
-    status: failing
+    status: passing
   - id: 2
     description: Apply the override live at the transport's project frame, resolve the block off the audio thread on lane and patch changes with the 10 ms move, and prove the callback neither allocates nor frees.
     verify: cargo test -p ff-engine --locked --test live_automation_filter --test realtime --test live_edits --test live_clips

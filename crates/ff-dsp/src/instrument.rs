@@ -1,6 +1,8 @@
-use ff_core::{CatalogPayload, Patch, Project};
+use ff_core::{CatalogPayload, Project, Track};
 
-use crate::{AudioPool, CompiledPatch, effects::Stereo, graph, voice::NoteOn};
+use crate::{
+    AudioPool, CompiledPatch, automation::AutomationFrame, effects::Stereo, graph, voice::NoteOn,
+};
 
 /// The graphs and receive routing are prepared together before playback.
 #[derive(Debug)]
@@ -22,13 +24,22 @@ struct PadGraph {
 }
 
 impl Instrument {
-    pub(crate) fn compile(project: &Project, sound: &str, rate: u32, pool: &AudioPool) -> Self {
-        let Ok(entry) = project.resolve_sound(sound) else {
-            return Self::plain(None, rate, pool);
+    pub(crate) fn compile(
+        project: &Project,
+        track: &Track,
+        rate: u32,
+        pool: &AudioPool,
+        live: bool,
+    ) -> Self {
+        let Ok(entry) = project.resolve_sound(track.patch()) else {
+            return Self::silent(rate, pool);
         };
         match entry.payload {
-            CatalogPayload::Patch(patch) => Self::plain(Some(patch), rate, pool),
-            CatalogPayload::Kit(kit) => {
+            CatalogPayload::Patch(patch) => {
+                Self::Plain(Box::new(graph::build_track(patch, track, rate, pool)))
+            }
+            // Live graph edits still address one plain patch until kit live routing.
+            CatalogPayload::Kit(kit) if !live => {
                 let mut receive = [None; 128];
                 let mut pads = Vec::with_capacity(kit.pads().len());
                 for pad in kit.pads() {
@@ -44,12 +55,12 @@ impl Instrument {
                 }
                 Self::Kit(Box::new(DrumKit { receive, pads }))
             }
-            _ => Self::plain(None, rate, pool),
+            _ => Self::silent(rate, pool),
         }
     }
 
-    pub(crate) fn plain(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Self {
-        Self::Plain(Box::new(graph::build(patch, rate, pool)))
+    pub(crate) fn silent(rate: u32, pool: &AudioPool) -> Self {
+        Self::Plain(Box::new(graph::build(None, rate, pool)))
     }
 
     pub(crate) fn plain_mut(&mut self) -> &mut Box<CompiledPatch> {
@@ -90,11 +101,11 @@ impl Instrument {
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize) -> Stereo {
+    pub(crate) fn sample(&mut self, frame: usize, time: AutomationFrame) -> Stereo {
         match self {
-            Self::Plain(patch) => patch.sample(frame),
+            Self::Plain(patch) => patch.sample(frame, Some(time)),
             Self::Kit(kit) => kit.pads.iter_mut().fold([0.0; 2], |[l, r], pad| {
-                let [a, b] = pad.graph.sample(frame);
+                let [a, b] = pad.graph.sample(frame, None);
                 [l + a, r + b]
             }),
         }

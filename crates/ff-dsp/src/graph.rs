@@ -1,9 +1,13 @@
 use std::{array, collections::BTreeMap, sync::Arc};
 
-use ff_core::{Block, BlockKind, Cable, NOTE_VELOCITY, Patch, Sounding, Track, VOICE_OUTPUT};
+use ff_core::{
+    AutomationScale, Block, BlockKind, Cable, Lane, NOTE_VELOCITY, Patch, Sounding, Track,
+    VOICE_OUTPUT,
+};
 
 use crate::{
     AudioPool, Pcm, SAMPLE_RATE,
+    automation::{AutomationFrame, cutoff_lane, value_at_frame},
     blocks::BlockDsp,
     effects::{Effect, Stereo},
     frames,
@@ -33,6 +37,7 @@ pub struct CompiledPatch {
 pub(crate) struct Node {
     index: usize,
     settings: Ramp<6>,
+    cutoff: Option<Arc<Lane>>,
     pub(crate) template: BlockDsp,
     pub(crate) inputs: [Vec<Route>; 3],
     pub(crate) defaults: [f64; 3],
@@ -63,6 +68,20 @@ impl Route {
 /// Resolves cable endpoints, orders the blocks and allocates all 16 voices.
 pub fn compile(patch: &Patch) -> CompiledPatch {
     build(Some(patch), SAMPLE_RATE, &AudioPool::default())
+}
+
+pub(crate) fn build_track(
+    patch: &Patch,
+    track: &Track,
+    rate: u32,
+    pool: &AudioPool,
+) -> CompiledPatch {
+    let mut graph = build(Some(patch), rate, pool);
+    for node in &mut graph.nodes {
+        node.cutoff =
+            cutoff_lane(track, &patch.blocks()[node.index]).map(|lane| Arc::new(lane.clone()));
+    }
+    graph
 }
 
 pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> CompiledPatch {
@@ -103,6 +122,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
             nodes.push(Node {
                 index,
                 settings: Ramp::new(template.settings()),
+                cutoff: None,
                 template,
                 inputs,
                 defaults,
@@ -279,10 +299,15 @@ impl CompiledPatch {
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize) -> Stereo {
+    pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
         let mut envelope_changed = false;
         for (index, node) in self.nodes.iter_mut().enumerate() {
-            if let Some(settings) = node.settings.step() {
+            let mut settings = node.settings.step();
+            if let (Some(lane), Some(time)) = (&node.cutoff, time) {
+                settings.get_or_insert(node.settings.value)[0] =
+                    value_at_frame(lane, time, AutomationScale::Exponential);
+            }
+            if let Some(settings) = settings {
                 let before = node.template.release();
                 node.template.configure(settings);
                 envelope_changed |= node.template.release() != before;

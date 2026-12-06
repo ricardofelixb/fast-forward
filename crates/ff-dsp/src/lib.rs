@@ -21,6 +21,7 @@ mod voice;
 
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
+use automation::AutomationFrame;
 use effects::Stereo;
 use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
@@ -271,12 +272,7 @@ impl TrackMixer {
         if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
-            let instrument = if live {
-                // Live graph edits still address one plain patch until kit live routing.
-                Instrument::plain(project.patch(track.patch()).ok(), rate, pool)
-            } else {
-                Instrument::compile(project, track.patch(), rate, pool)
-            };
+            let instrument = Instrument::compile(project, track, rate, pool, live);
             Self::notes(
                 track,
                 instrument,
@@ -361,7 +357,7 @@ impl TrackMixer {
         Self {
             events: Vec::new(),
             next: 0,
-            instrument: Instrument::plain(None, rate, pool),
+            instrument: Instrument::silent(rate, pool),
             gain,
             volume_lane: None,
             sends: Sends::default(),
@@ -397,8 +393,12 @@ impl TrackMixer {
         if self.live.is_some() {
             return self.sample_live(frame, project_frame, playing, frames_per_beat);
         }
+        let time = AutomationFrame {
+            project_frame,
+            frames_per_beat,
+        };
         let out = self.audio.as_mut().map_or_else(
-            || self.instrument.sample(frame),
+            || self.instrument.sample(frame, time),
             |audio| {
                 if playing {
                     audio.sample(project_frame)

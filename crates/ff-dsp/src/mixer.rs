@@ -11,6 +11,7 @@ use ff_core::{
 use crate::{
     AudioPool, CompiledPatch, Mixer, TrackMixer,
     audio::AudioLane,
+    automation::AutomationFrame,
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
@@ -152,7 +153,7 @@ impl Audition {
         }
         let out = self
             .patch
-            .sample(self.elapsed)
+            .sample(self.elapsed, None)
             .map(|sample| sample * self.gain);
         if self.elapsed >= self.length {
             if out.iter().all(|sample| sample.abs() < QUIET) {
@@ -777,16 +778,20 @@ impl TrackMixer {
         let live = self.live.as_mut().expect("live track has a schedule");
         live.pan.step();
         live.static_gain.step();
+        let time = AutomationFrame {
+            project_frame,
+            frames_per_beat,
+        };
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(project_frame),
             Some(_) => [0.0; 2],
-            None => self.instrument.sample(frame),
+            None => self.instrument.sample(frame, time),
         };
         if let Some(fade) = &mut live.fading
             && frame < fade.end
         {
             let gain = fade.gain(frame);
-            let [l, r] = fade.source.sample(frame);
+            let [l, r] = fade.source.sample(frame, Some(time));
             out[0] += l * gain;
             out[1] += r * gain;
         }

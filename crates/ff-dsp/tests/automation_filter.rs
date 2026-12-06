@@ -100,12 +100,10 @@ fn each_repeat_of_the_sweep_is_brighter_on_the_automated_track_only() {
     // A plain track sent at unity through a transparent return uses the same sweep.
     edit(
         &mut doc,
-        &[
-            "return add wet --effect drive",
-            "return effect set r1 drive1.amount 0",
-            "send set t1 r1 0",
-        ],
+        &["return add wet --effect drive", "send set t1 r1 0"],
     );
+    doc.execute(Command::parse_text("return effect set", &["r1", "drive1.amount", "0"]).unwrap())
+        .unwrap();
     let wet = read(
         Render::return_range(doc.project(), "r1", Ticks::ZERO, None, None, SAMPLE_RATE).unwrap(),
     );
