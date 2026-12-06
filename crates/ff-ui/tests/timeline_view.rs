@@ -3,7 +3,7 @@
 
 use egui::{Rect, pos2};
 use ff_core::{Clip, Track};
-use ff_ui::timeline::view::{ClipPart, Hit, View};
+use ff_ui::timeline::view::{ClipPart, Hit, Rows, View};
 use serde_json::json;
 
 fn clip(start: f64, length: f64, loops: u32) -> Clip {
@@ -77,7 +77,8 @@ fn hit_test_distinguishes_the_ruler_empty_lane_and_loop_span() {
     let tracks = [std::sync::Arc::new(track)];
     let view = View::new(8.0);
     let pane = Rect::from_min_max(pos2(10.0, 20.0), pos2(170.0, 56.0));
-    let hit = |beat, y| view.hit_test(pane, 18.0, &tracks, pos2(10.0 + view.x_of(beat), y));
+    let rows = Rows::new(12.0, 24.0);
+    let hit = |beat, y| view.hit_test(pane, rows, &tracks, pos2(10.0 + view.x_of(beat), y));
     assert!(matches!(hit(9.0, 29.0), Some(Hit::Ruler { bar: 3 })));
     for (beat, expected) in [
         (7.0, ClipPart::Body),

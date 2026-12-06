@@ -311,7 +311,7 @@ fn keyboard_moves_keep_the_clip_selected_after_a_beat_snapped_drag() {
     point(&mut ui, pos2(left, y));
     ui.event(Event::MouseWheel {
         unit: egui::MouseWheelUnit::Line,
-        delta: vec2(0.0, -12.0),
+        delta: vec2(0.0, 12.0),
         modifiers: Modifiers::CTRL,
         source: egui::MouseWheelSource::Wheel,
         phase: egui::TouchPhase::Move,

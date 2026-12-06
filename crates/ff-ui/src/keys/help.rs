@@ -13,8 +13,10 @@ const TIMELINE_POINTER: &[HelpRow] = &[
     ("Ruler click", "Seek to bar under pointer"),
     (
         "Wheel (vertical/horizontal)",
-        "Tracks / bars; Shift pans, Ctrl zooms",
+        "Tracks / bars; Shift pans time",
     ),
+    ("Ctrl+wheel", "Zoom time at pointer"),
+    ("Alt+wheel", "Zoom track height"),
 ];
 
 const AUTOMATION_POINTER: &[HelpRow] = &[
@@ -39,6 +41,8 @@ const ROLL_KEYS: &[HelpRow] = &[
     ("G / Shift+G", "More / less swing on selection"),
     ("[ / ]", "Finer / coarser grid"),
     ("Ctrl+= / -", "Zoom time"),
+    ("Ctrl+wheel", "Zoom time at pointer"),
+    ("Alt+wheel", "Zoom pitch row height"),
     ("P", "Seek to cursor"),
     ("Shift+L", "Set loop from selection"),
 ];

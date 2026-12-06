@@ -13,8 +13,7 @@ use ff_core::{
 use super::{
     Timeline,
     input::{AfterCommand, PointAction, TimelineAction, seek},
-    row,
-    view::{Hit, View},
+    view::{Hit, Rows, View},
 };
 use crate::{Palette, keys::AutomationEdit};
 
@@ -224,19 +223,18 @@ impl Timeline {
     pub(super) fn automation_pointer(
         &mut self,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
             && let Some(Hit::Lane { index, .. }) =
-                self.view
-                    .hit_test(response.rect, row_height, tracks, origin)
+                self.view.hit_test(response.rect, rows, tracks, origin)
         {
             let track = &tracks[index];
             let envelope = self.envelope(project, track);
-            let lane = row(response.rect, row_height, index + 1);
+            let lane = rows.lane(response.rect, index);
             if let Some(target) = envelope.target
                 && let Some(beat) =
                     Envelope::visible(lane, self.view, target, envelope.lane, None).point_at(origin)
@@ -256,16 +254,16 @@ impl Timeline {
             }
         }
         if let Some(drag) = self.breakpoint_drag.take() {
-            return self.drag_breakpoint(drag, response, row_height, tracks, project);
+            return self.drag_breakpoint(drag, response, rows, tracks, project);
         }
-        self.automation_click(response, row_height, tracks, project)
+        self.automation_click(response, rows, tracks, project)
     }
 
     fn drag_breakpoint(
         &mut self,
         mut drag: BreakpointDrag,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
@@ -286,7 +284,7 @@ impl Timeline {
         let (mods, down) = response
             .ctx
             .input(|input| (input.modifiers, input.pointer.primary_down()));
-        let lane = row(response.rect, row_height, index + 1);
+        let lane = rows.lane(response.rect, index);
         let delta = pointer - drag.origin;
         let axis = ValueAxis::new(lane, target);
         let beat = if delta.x.abs() < f32::EPSILON {
@@ -335,7 +333,7 @@ impl Timeline {
     fn automation_click(
         &mut self,
         response: &Response,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
     ) -> Result<Option<TimelineAction>, ValueError> {
@@ -347,7 +345,7 @@ impl Timeline {
             return Ok(None);
         };
         let pane = response.rect;
-        let (index, beat) = match self.view.hit_test(pane, row_height, tracks, pointer) {
+        let (index, beat) = match self.view.hit_test(pane, rows, tracks, pointer) {
             Some(Hit::Ruler { bar }) if primary => {
                 return Ok(Some(TimelineAction::run(seek(bar)?)));
             }
@@ -359,7 +357,7 @@ impl Timeline {
         let Some(target) = envelope.target else {
             return Ok(None);
         };
-        let lane = row(pane, row_height, index + 1);
+        let lane = rows.lane(pane, index);
         let hit = Envelope::visible(lane, self.view, target, envelope.lane, None).hit(pointer);
         if !primary {
             return Ok(match hit {

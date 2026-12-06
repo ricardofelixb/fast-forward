@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Pos2, Rect, pos2};
+use egui::{Pos2, Rect, pos2, vec2};
 use ff_core::{Clip, Ticks, Track};
 
 /// The part of the full clip span under the pointer.
@@ -33,6 +33,50 @@ pub enum Hit<'a> {
         /// Clip occupying this beat and the part under the pointer, if any.
         clip: Option<(&'a Clip, ClipPart)>,
     },
+}
+
+/// Vertical geometry shared by the ruler, track headers and lanes.
+#[derive(Clone, Copy, Debug)]
+pub struct Rows {
+    pub(super) ruler: f32,
+    pub(super) track: f32,
+}
+
+impl Rows {
+    /// Set the heights of the ruler and all track rows, in points.
+    pub const fn new(ruler: f32, track: f32) -> Self {
+        Self { ruler, track }
+    }
+
+    pub(crate) fn unscaled(self) -> Self {
+        Self::new(self.ruler, self.ruler)
+    }
+
+    pub(crate) fn ruler(self, pane: Rect) -> Rect {
+        pane.with_max_y(pane.top() + self.ruler)
+    }
+
+    pub(crate) fn lane(self, pane: Rect, index: usize) -> Rect {
+        Rect::from_min_size(
+            pos2(
+                pane.left(),
+                self.ruler(pane).bottom() + self.track * index as f32,
+            ),
+            vec2(pane.width(), self.track),
+        )
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the nonnegative viewport holds only whole lanes"
+    )]
+    pub(crate) fn count(self, height: f32) -> usize {
+        if self.track <= 0.0 {
+            return 0;
+        }
+        ((height - self.ruler).max(0.0) / self.track) as usize
+    }
 }
 
 /// Horizontal scale and scroll of the arrangement.
@@ -143,21 +187,25 @@ impl View {
     pub fn hit_test(
         self,
         pane: Rect,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         point: Pos2,
     ) -> Option<Hit<'_>> {
-        if row_height <= 0.0 || !pane.is_positive() || !pane.contains(point) {
+        if !pane.is_positive() || !pane.contains(point) {
             return None;
         }
         let x = point.x - pane.left();
         let beat = self.beat_at(x);
-        let row = ((point.y - pane.top()) / row_height) as usize;
-        let Some(index) = row.checked_sub(1) else {
+        let y = point.y - rows.ruler(pane).bottom();
+        if y < 0.0 {
             return Some(Hit::Ruler {
                 bar: Self::bar_of(beat),
             });
-        };
+        }
+        if rows.track <= 0.0 {
+            return None;
+        }
+        let index = (y / rows.track) as usize;
         let track = tracks.get(index)?;
         let clip = clip_at(track, beat).map(|clip| {
             let left = self.x_of(clip.start().beats());

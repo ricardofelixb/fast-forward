@@ -31,7 +31,7 @@ use crate::{
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     settings,
-    timeline::{self, Selection, Timeline},
+    timeline::{self, Selection, Timeline, view::Rows},
     track_list, transport_bar,
 };
 
@@ -548,42 +548,34 @@ impl App {
             .show(ui, |ui| {
                 let height = ui.available_height();
                 let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
-                let row_height = preferred.min(height / (timeline::MIN_LANES + 1) as f32);
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "the nonnegative viewport holds only whole rows"
-                )]
-                let lane_count = ((height / preferred) as usize)
-                    .saturating_sub(1)
-                    .max(timeline::MIN_LANES);
-                ui.spacing_mut().interact_size.y = row_height;
-                let (list, lanes) = ui
-                    .max_rect()
-                    .split_left_right_at_x(ui.max_rect().left() + width.min(ui.available_width()));
-                self.timeline.layout(lanes, char_width, lane_count);
+                let pane = ui.max_rect();
+                let (list, lanes) =
+                    pane.split_left_right_at_x(pane.left() + width.min(ui.available_width()));
+                self.timeline.layout(lanes, char_width);
+                let mut rows = self.timeline.rows(height, preferred);
+                let scroll = if self.pane_input_enabled() && ui.rect_contains_pointer(pane) {
+                    let scroll = self.timeline.wheel(ui, lanes, rows);
+                    rows = self.timeline.rows(height, preferred);
+                    scroll
+                } else {
+                    0.0
+                };
 
                 let tracks = project.tracks();
                 let selected_id = selected.map(|index| tracks[index].id());
-                let size = (ui.ctx().content_rect().size(), lane_count);
-                let mut visible = self.track_window(size, selected_id, selected, tracks.len(), 0.0);
-                if self.pane_input_enabled()
-                    && row_height > 0.0
-                    && ui.rect_contains_pointer(list.union(lanes))
-                {
-                    let (scroll, gains) =
-                        self.timeline
-                            .wheel(ui, lanes, row_height, &tracks[visible.clone()]);
-                    if scroll != 0.0 {
-                        visible =
-                            self.track_window(size, selected_id, selected, tracks.len(), scroll);
-                    }
-                    for command in gains {
-                        if self.execute(command.into()).is_none() {
-                            break;
-                        }
-                    }
-                }
+                // Row zoom changes capacity, but doesn't resize the arrangement.
+                let size = (
+                    ui.ctx().content_rect().size(),
+                    rows.unscaled().count(height),
+                );
+                let visible = self.track_window(
+                    size,
+                    rows.count(height),
+                    selected_id,
+                    selected,
+                    tracks.len(),
+                    scroll,
+                );
                 let clip = selected.and_then(|index| self.timeline.chosen_clip(&tracks[index]));
                 let selection = selected
                     .filter(|index| visible.contains(index))
@@ -601,6 +593,7 @@ impl App {
                     selected_id,
                     &header,
                     &track_list::Paint {
+                        rows,
                         palette: &self.palette,
                         char_width,
                         recording: status.armed.as_deref().filter(|_| status.recording),
@@ -610,10 +603,11 @@ impl App {
                     },
                 );
                 self.apply_header_click(ui, header_click, status, generation);
-                let hover = self.timeline_pointer(ui, lanes, row_height, tracks, project);
+                let hover = self.timeline_pointer(ui, lanes, rows, tracks, project);
                 self.timeline.draw(
                     ui,
                     lanes,
+                    rows,
                     tracks,
                     selection,
                     timeline::PaintState {
@@ -637,7 +631,7 @@ impl App {
         &mut self,
         ui: &Ui,
         lanes: Rect,
-        row_height: f32,
+        rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
     ) -> Option<egui::Pos2> {
@@ -650,9 +644,7 @@ impl App {
             ui.scope_id().with("timeline"),
             Sense::click_and_drag(),
         );
-        let result = self
-            .timeline
-            .pointer(&response, row_height, tracks, project);
+        let result = self.timeline.pointer(&response, rows, tracks, project);
         if !matches!(result, Ok(None)) {
             self.apply_timeline(result);
             ui.ctx().request_repaint();
@@ -663,17 +655,18 @@ impl App {
     fn track_window(
         &mut self,
         size: (Vec2, usize),
+        lane_count: usize,
         selected_id: Option<&str>,
         selected: Option<usize>,
         track_count: usize,
         scroll: f64,
     ) -> Range<usize> {
-        let (_, lane_count) = size;
         let selection_changed = self.last_selected.as_deref() != selected_id;
         if selection_changed {
             self.last_selected = selected_id.map(str::to_owned);
         }
-        if (selection_changed || size != self.arrangement_size)
+        if lane_count > 0
+            && (selection_changed || size != self.arrangement_size)
             && let Some(index) = selected
         {
             self.track_offset = self

@@ -215,7 +215,7 @@ fn shift_wheel_scrolls_time_and_ctrl_wheel_zooms_around_the_pointer() {
         &mut ui,
         pointer,
         MouseWheelUnit::Line,
-        vec2(0.0, -4.0),
+        vec2(0.0, 4.0),
         Modifiers::CTRL,
     );
     let zoomed = cursor(&ui);
@@ -250,9 +250,101 @@ fn ctrl_wheel_zooms_by_the_vertical_delta_despite_horizontal_jitter() {
         );
         cursor(&ui).width() - before
     };
-    let vertical = zoom(vec2(0.0, -40.0));
+    let vertical = zoom(vec2(0.0, 40.0));
     assert!(vertical > 0.0);
-    assert!((zoom(vec2(0.5, -40.0)) - vertical).abs() < 0.01);
+    assert!((zoom(vec2(0.5, 40.0)) - vertical).abs() < 0.01);
+    assert!(zoom(vec2(0.0, -40.0)) < 0.0);
+}
+
+#[test]
+fn alt_wheel_resizes_track_headers_and_lanes_without_panning_or_editing() {
+    let handle = session();
+    for _ in 1..4 {
+        execute(&handle, "track add", &[]);
+    }
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let original = cursor(&ui);
+    let pointer = original.center();
+    let header = |ui: &Window, label| ui.get_by_label_contains(label).rect();
+    let scroll = |ui: &mut Window, unit, delta| {
+        wheel(ui, pointer, unit, vec2(0.0, delta), Modifiers::ALT);
+    };
+    scroll(&mut ui, MouseWheelUnit::Point, original.height());
+    let taller = cursor(&ui);
+    assert!(taller.height() > original.height());
+    assert!((taller.top() - original.top()).abs() < 0.01);
+    assert!((taller.width() - original.width()).abs() < 0.01);
+    let second = header(&ui, "t2 ");
+    assert!((second.top() - taller.bottom()).abs() < 0.01);
+    assert!((second.height() - taller.height()).abs() < 0.01);
+    click(&mut ui, pos2(pointer.x, second.bottom() - 2.0));
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    assert!((cursor(&ui).top() - second.top()).abs() < 0.01);
+
+    scroll(&mut ui, MouseWheelUnit::Line, 100.0);
+    let upper = header(&ui, "t2 ").height();
+    assert!(upper >= taller.height() && upper <= 2.0 * original.height() + 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, 100.0);
+    assert!((header(&ui, "t2 ").height() - upper).abs() < 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, -100.0);
+    let lower = header(&ui, "t2 ").height();
+    assert!(lower < original.height() && lower >= 0.5 * original.height() - 0.01);
+    scroll(&mut ui, MouseWheelUnit::Line, -100.0);
+    assert!((header(&ui, "t2 ").height() - lower).abs() < 0.01);
+
+    for (delta, bar) in [(-100.0, 2_u8), (100.0, 3)] {
+        scroll(&mut ui, MouseWheelUnit::Line, delta);
+        click(
+            &mut ui,
+            pos2(
+                pointer.x + f32::from(bar) * original.width(),
+                original.top() - 1.0,
+            ),
+        );
+        assert!((handle.status().transport.position - f64::from(bar) * 4.0).abs() < 0.01);
+        assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    }
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn alt_wheel_keeps_the_first_visible_track_when_the_selection_is_offscreen() {
+    let handle = session();
+    for _ in 1..24 {
+        execute(&handle, "track add", &[]);
+    }
+    let mut ui = frame(&handle);
+    let pointer = cursor(&ui).center();
+    let header = |ui: &Window| ui.get_by_label_contains("t9 ").rect();
+    wheel(
+        &mut ui,
+        pointer,
+        MouseWheelUnit::Line,
+        vec2(0.0, -8.0),
+        Modifiers::NONE,
+    );
+    assert!(ui.query_by_label_contains("t8 ").is_none());
+    let before = header(&ui);
+    let mut height = before.height();
+    for delta in [-1.0, 1.0] {
+        wheel(
+            &mut ui,
+            pointer,
+            MouseWheelUnit::Line,
+            vec2(0.0, delta),
+            Modifiers::ALT,
+        );
+        assert!(
+            ui.query_by_label_contains("t8 ").is_none(),
+            "Alt scroll must not reveal tracks above t9"
+        );
+        let after = header(&ui);
+        assert!((after.top() - before.top()).abs() < 0.01);
+        assert!((after.height() - height) * delta > 0.0);
+        height = after.height();
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+    }
 }
 
 #[test]

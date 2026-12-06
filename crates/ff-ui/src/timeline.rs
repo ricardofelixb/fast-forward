@@ -12,9 +12,9 @@ pub(crate) use paint::PaintState;
 
 use std::collections::BTreeMap;
 
-use egui::{Rect, pos2, vec2};
+use egui::Rect;
 use ff_core::{Clip, Project, Ticks, Track};
-use view::{View, clip_at};
+use view::{Rows, View, clip_at};
 
 pub(crate) const MIN_LANES: usize = 3;
 
@@ -28,7 +28,7 @@ pub(crate) struct Timeline {
     clip_anchor: Option<ClipAnchor>,
     view: View,
     width: f32,
-    lane_count: usize,
+    row_scale: f32,
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
     automation_cursor: Option<Ticks>,
@@ -55,7 +55,7 @@ impl Default for Timeline {
             clip_anchor: None,
             view: View::new(1.0),
             width: 0.0,
-            lane_count: MIN_LANES,
+            row_scale: 1.0,
             drag: None,
             preview: None,
             automation_cursor: None,
@@ -110,10 +110,14 @@ impl Timeline {
         }
     }
 
-    pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32, lane_count: usize) {
+    pub(crate) fn layout(&mut self, pane: Rect, cell_width: f32) {
         self.view.set_cell_width(cell_width);
         self.width = pane.width();
-        self.lane_count = lane_count;
+    }
+
+    pub(crate) fn rows(&self, height: f32, preferred: f32) -> Rows {
+        let ruler = preferred.min(height / (MIN_LANES + 1) as f32);
+        Rows::new(ruler, (ruler * self.row_scale).min(height - ruler))
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {
@@ -149,11 +153,4 @@ fn clip_label(clip: &Clip) -> String {
     } else {
         clip.id().to_owned()
     }
-}
-
-pub(crate) fn row(pane: Rect, height: f32, index: usize) -> Rect {
-    Rect::from_min_size(
-        pos2(pane.left(), pane.top() + height * index as f32),
-        vec2(pane.width(), height),
-    )
 }

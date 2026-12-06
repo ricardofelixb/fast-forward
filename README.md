@@ -117,6 +117,7 @@ then **Show all** for the full list. In the timeline:
 | P | Seek to the bar cursor |
 | O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
 | G | Edit the selected audio clip's gain in dB |
+| Ctrl+Up / Down | Raise or lower the selected audio clip's gain by 1 dB |
 | Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |
 | Shift+Left / Right | Move the clip by one bar |
 | Shift+Up / Down | Move the clip to the adjacent track of the same kind and select it |
@@ -137,7 +138,8 @@ then **Show all** for the full list. In the timeline:
 | Click the ruler | Seek to the start of the clicked bar |
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
-| Ctrl+wheel | Change gain by 1 dB per notch over an audio clip; otherwise zoom time around the pointer |
+| Ctrl+wheel | Zoom time around the pointer; wheel up zooms in |
+| Alt+wheel | Resize all track rows; wheel up makes them taller |
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio.
@@ -218,8 +220,9 @@ Swing snaps selected notes to the grid before delaying every other grid line.
 
 Click a note to select it or Shift+click to add to the selection. Double-click an empty cell to add a note.
 Drag note bodies to move them, right edges to resize them, or empty space to select a box. Right-click a
-note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time, or
-Ctrl+scroll to zoom around the pointer. Click the ruler to seek or drag across it to set and enable a loop.
+note to remove it. Hold Alt to turn off snap. Scroll to change pitch range, Shift+scroll to pan time,
+Ctrl+scroll to zoom around the pointer, or Alt+scroll to change pitch row height. Click the ruler to
+seek or drag across it to set and enable a loop.
 A drag previews the edit and saves one undo step on release.
 
 The keyboard strip labels each C and outlines the pitch under the pointer. It doesn't audition or

@@ -79,6 +79,7 @@ struct Editor {
     size: Vec2,
     drag: Option<input::Drag>,
     wheel_rows: f32,
+    row_scale: f32,
 }
 
 impl Editor {
@@ -254,11 +255,12 @@ impl Roll {
                     size: grid.size(),
                     drag: None,
                     wheel_rows: 0.0,
+                    row_scale: 1.0,
                 }
             });
             editor.sync(target);
             editor.size = grid.size();
-            editor.view.row_height = row_height;
+            editor.view.row_height = row_height * editor.row_scale;
             if enabled && grid.is_positive() {
                 if let Some((at, extend)) = lane_press
                     && layout

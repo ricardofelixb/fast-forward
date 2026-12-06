@@ -347,6 +347,7 @@ pub(crate) enum TimelineShortcut {
     Enter,
     ImportAudio,
     AudioGain,
+    StepAudioGain(i8),
     TrimStart(i8),
     Remove,
     MoveClip(i8),
@@ -416,6 +417,15 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             Modifiers::NONE,
             &[(Key::G, S::AudioGain)],
             ("G", "Set audio clip gain"),
+            &["audio gain"],
+        ),
+        TimelineBinding(
+            Modifiers::CTRL,
+            &[
+                (Key::ArrowUp, S::StepAudioGain(1)),
+                (Key::ArrowDown, S::StepAudioGain(-1)),
+            ],
+            ("Ctrl+Up/Down", "Raise / lower audio clip gain by 1 dB"),
             &["audio gain"],
         ),
         TimelineBinding(
