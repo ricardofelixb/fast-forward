@@ -28,6 +28,8 @@ exit_code: 0
       "kind": "notes",
       "volume_db": 0.0,
       "muted": false,
+      "pan": 0.0,
+      "soloed": false,
       "patch": "init",
       "clips": [
         {
@@ -46,6 +48,8 @@ exit_code: 0
       "kind": "audio",
       "volume_db": 0.0,
       "muted": false,
+      "pan": 0.0,
+      "soloed": false,
       "patch": "init",
       "clips": [
         {

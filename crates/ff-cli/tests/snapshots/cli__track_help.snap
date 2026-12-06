@@ -31,7 +31,7 @@ Options:
   -h, --help            Print help
 
 Examples:
-  ff track add lead
+  ff track add drums --audio
   ff track patch t1 init
   ff track remove t1
   ff track rename t1 bass
