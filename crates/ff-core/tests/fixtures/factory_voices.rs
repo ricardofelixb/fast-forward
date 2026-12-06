@@ -15,4 +15,13 @@ pub(super) const EXPECTED: &[(&str, &str, Option<&str>)] = &[
     ("round-knock", "bass", Some("percussive")),
     ("slow-throat", "bass", Some("motion")),
     ("restless-floor", "bass", Some("motion")),
+    ("narrow-beam", "lead", Some("thin")),
+    ("curled-wire", "lead", Some("motion")),
+    ("split-flare", "lead", Some("detuned")),
+    ("dry-edge", "lead", Some("driven")),
+    ("soft-spire", "lead", Some("rounded")),
+    ("pulse-thread", "lead", Some("motion")),
+    ("dusk-whistle", "lead", Some("sine")),
+    ("bent-glint", "lead", Some("motion")),
+    ("echo-ribbon", "lead", Some("space")),
 ];
