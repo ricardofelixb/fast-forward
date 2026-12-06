@@ -32,6 +32,10 @@ audio import <file> [--track T] [--start B] [--length B]   Import an audio file 
 audio offset <clip> <seconds>   Set where an audio clip starts in its source file
 audio gain <clip> <db>   Set the gain of an audio clip
 audio list   List audio files used by the project
+automation set <track> <target> <beat> <value>   Set a breakpoint at a song beat
+automation remove <track> <target> <beat>   Remove a breakpoint
+automation clear <track> <target> [--from B] [--to B]   Clear a lane or a range of breakpoints
+automation list [track] [--at B]   List track automation lanes
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables
 block set <patch> <parameter> <value>   Set a block parameter

@@ -21,9 +21,9 @@ fn song() -> Value {
         "loop": {"on":false,"start":0,"end":16},
         "master": {"volume_db":0.0,"limiter":true},
         "tracks": [
-            {"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],"patch":"init",
+            {"id":"t1","name":"lead","kind":"notes","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],"automation":[],"patch":"init",
              "clips":[{"id":"c1","start":0,"length":4,"loops":1,"audio":null,"notes":[]}]},
-            {"id":"t2","name":"drums","kind":"audio","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],"patch":"init",
+            {"id":"t2","name":"drums","kind":"audio","volume_db":0,"muted":false,"pan":0.0,"soloed":false,"sends":[],"automation":[],"patch":"init",
              "clips":[{"id":"c2","start":0,"length":4,"loops":1,"audio":audio_value(),"notes":[]}]}
         ],
         "returns": [],

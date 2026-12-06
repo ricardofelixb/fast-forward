@@ -641,6 +641,193 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff automation set t1 volume 32 -60",
+      "group": "automation",
+      "kind": "edit",
+      "name": "automation set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Control to automate (volume)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Breakpoint position in song beats",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Volume value in dB",
+          "max": 6.0,
+          "min": -60.0,
+          "name": "value",
+          "required": true,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Set a breakpoint at a song beat",
+      "undoable": true
+    },
+    {
+      "example": "ff automation remove t1 volume 32",
+      "group": "automation",
+      "kind": "edit",
+      "name": "automation remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Control to automate (volume)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Breakpoint position in song beats",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Remove a breakpoint",
+      "undoable": true
+    },
+    {
+      "example": "ff automation clear t1 volume --from 8 --to 24",
+      "group": "automation",
+      "kind": "edit",
+      "name": "automation clear",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Control to automate (volume)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Include points at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Exclude points at this beat or later",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Clear a lane or a range of breakpoints",
+      "undoable": true
+    },
+    {
+      "example": "ff automation list t1 --at 16",
+      "group": "automation",
+      "kind": "query",
+      "name": "automation list",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "List lanes on this track only",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Show each lane's value at this song beat",
+          "max": null,
+          "min": null,
+          "name": "at",
+          "required": false,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "List track automation lanes",
+      "undoable": false
+    },
+    {
       "example": "ff block add pad osc --id osc2",
       "group": "block",
       "kind": "edit",

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Patch, Pitch, Ticks};
 
+mod automation;
 mod clip;
 mod document;
 mod file;
@@ -11,6 +12,7 @@ mod patches;
 mod returns;
 mod timing;
 mod walk;
+pub use automation::{Lane, Point};
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
 pub use document::{CommandError, Document, Outcome};
@@ -171,6 +173,7 @@ pub struct Track {
     pan: f64,
     soloed: bool,
     sends: Vec<Send>,
+    automation: Vec<Lane>,
     #[serde(default = "patches::default_patch")]
     patch: String,
     clips: Vec<Clip>,
@@ -195,6 +198,11 @@ impl Track {
     /// Returns this track's post-fader sends in project return order.
     pub fn sends(&self) -> &[Send] {
         &self.sends
+    }
+
+    /// Returns the track's automation lanes.
+    pub fn automation(&self) -> &[Lane] {
+        &self.automation
     }
 
     /// Returns the track gain in decibels.

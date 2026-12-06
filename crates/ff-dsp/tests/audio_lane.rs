@@ -13,7 +13,7 @@ fn song(length: f64, loops: u32, offset: f64, gain: f64, volume: f64, muted: boo
         "loop": {"on":false,"start":0,"end":16},
         "master": {"volume_db":0,"limiter":false},
         "tracks": [{"id":"t1","name":"ramp","kind":"audio","volume_db":volume,"muted":muted,
-            "pan":0,"soloed":false,"sends":[],"patch":"init",
+            "pan":0,"soloed":false,"sends":[],"automation":[],"patch":"init",
             "clips":[{"id":"c1","start":2,"length":length,"loops":loops,"notes":[],
                 "audio":{"file":"audio/ramp.wav","seconds":1,"offset":offset,"gain_db":gain}}]}],
         "returns": [], "next_id": {"track":2,"note":1,"clip":2,"return":1}

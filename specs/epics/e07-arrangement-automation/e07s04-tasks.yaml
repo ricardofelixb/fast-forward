@@ -1,0 +1,22 @@
+story_id: e07s04
+title: Switch a lane off and on, and move a breakpoint
+spec: e07s04-override-and-move.md
+repo: fast-forward
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: Add automation enable and automation move to the registry and Project::apply with their refusals, undo steps and saved flag.
+    verify: cargo test -p ff-core --locked --test automation_override
+    risk: P1
+    status: failing
+  - id: 2
+    description: Prove a lane that is off is silent offline and live, with the 10 ms move when switched while playing.
+    verify: cargo test -p ff-dsp --locked --test automation_override && cargo test -p ff-engine --locked --test live_automation_override
+    risk: P1
+    status: failing
+  - id: 3
+    description: Report the off status in automation list, accept the help snapshots and update AGENTS.md.
+    verify: cargo test -p ff-cli --locked --test automation_override --test commands --test cli
+    risk: P2
+    status: failing

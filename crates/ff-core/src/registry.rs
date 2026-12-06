@@ -110,6 +110,8 @@ pub enum ParamType {
     Pitch,
     /// A decimal count of quarter notes.
     Beats,
+    /// A nonnegative count of quarter notes from the start of the song.
+    SongBeat,
     /// A finite decimal with inclusive bounds and a unit.
     Float {
         /// Lower bound.
@@ -251,6 +253,15 @@ const NO_MIDI: ParamSpec = param(
     Some("off"),
     Argument::Switch,
     "Disable MIDI input",
+);
+const AUTOMATION_TARGET: ParamSpec = text("target", "Control to automate (volume)");
+const AUTOMATION_BEAT: ParamSpec = param(
+    "beat",
+    ParamType::SongBeat,
+    true,
+    None,
+    Positional,
+    "Breakpoint position in song beats",
 );
 const NOTE: ParamSpec = param("note", NoteId, true, None, Positional, "Note ID");
 const FROM: ParamSpec = param(
@@ -584,6 +595,28 @@ commands! {
         rate: String => param("rate", ParamType::OneOf { values: &["44100", "48000", "96000"] }, false, Some("48000"), Flag("HZ"), "Sample rate in Hz"),
         bits: String => param("bits", ParamType::OneOf { values: &["16", "24", "32f"] }, false, Some("32f"), Flag("BITS"), "WAV sample encoding"),
     } => "render", Session, "Render a stereo WAV", "ff render out.wav";
+
+    AutomationSet {
+        track: String => TRACK,
+        target: String => AUTOMATION_TARGET,
+        beat: Ticks => AUTOMATION_BEAT,
+        value: f64 => param("value", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Volume value in dB"),
+    } => "automation set", Edit, "Set a breakpoint at a song beat", "ff automation set t1 volume 32 -60";
+    AutomationRemove {
+        track: String => TRACK,
+        target: String => AUTOMATION_TARGET,
+        beat: Ticks => AUTOMATION_BEAT,
+    } => "automation remove", Edit, "Remove a breakpoint", "ff automation remove t1 volume 32";
+    AutomationClear {
+        track: String => TRACK,
+        target: String => AUTOMATION_TARGET,
+        from: Option<Ticks> => param("from", ParamType::SongBeat, false, None, Flag("B"), "Include points at this beat or later"),
+        to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "Exclude points at this beat or later"),
+    } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "ff automation clear t1 volume --from 8 --to 24";
+    AutomationList {
+        track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
+        at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
+    } => "automation list", Query, "List track automation lanes", "ff automation list t1 --at 16";
 }
 
 /// Lists all commands and their documentation.
@@ -773,6 +806,31 @@ impl Command {
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. } => check_range(*from, *to),
             Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
+            Self::AutomationSet {
+                target,
+                beat,
+                value,
+                ..
+            } => {
+                check_automation_target(target)?;
+                check_song_beats(Some(*beat))?;
+                if VOLUME.contains(value) {
+                    Ok(())
+                } else {
+                    Err(automation_value_error())
+                }
+            }
+            Self::AutomationRemove { target, beat, .. } => {
+                check_automation_target(target)?;
+                check_song_beats(Some(*beat))
+            }
+            Self::AutomationClear {
+                target, from, to, ..
+            } => {
+                check_automation_target(target)?;
+                check_song_beats([*from, *to].into_iter().flatten())
+            }
+            Self::AutomationList { at, .. } => check_song_beats(*at),
             Self::TrackPatch { .. }
             | Self::PatchNew { .. }
             | Self::PatchImport { .. }
@@ -842,6 +900,46 @@ impl Command {
             | Self::ProjectNew { .. } => Ok(()),
         }
     }
+}
+
+fn check_automation_target(target: &str) -> Result<(), CommandError> {
+    if target == "volume" {
+        Ok(())
+    } else {
+        Err(CommandError::new(
+            "unknown_target",
+            format!("unknown automation target {target:?}"),
+            "Use the volume target.",
+        ))
+    }
+}
+
+fn automation_value_error() -> CommandError {
+    CommandError::new(
+        "invalid_value",
+        format!(
+            "volume automation takes {} to {} dB",
+            VOLUME.start(),
+            VOLUME.end()
+        ),
+        "Pass a gain in that range.",
+    )
+}
+
+fn check_song_beats(beats: impl IntoIterator<Item = Ticks>) -> Result<(), CommandError> {
+    if beats.into_iter().any(|beat| beat < Ticks::ZERO) {
+        Err(song_beat_error("must not be negative"))
+    } else {
+        Ok(())
+    }
+}
+
+fn song_beat_error(detail: &str) -> CommandError {
+    CommandError::new(
+        "invalid_beat",
+        format!("invalid song beat: {detail}."),
+        "Pass a song beat at zero or later.",
+    )
 }
 
 fn check_note_set(
@@ -1036,6 +1134,7 @@ impl ParamSpec {
                     self.ty,
                     ParamType::Pitch
                         | Beats
+                        | ParamType::SongBeat
                         | Float { .. }
                         | Integer { .. }
                         | ParamType::OneOf { .. }
@@ -1072,6 +1171,17 @@ impl ParamSpec {
                 let time = text
                     .parse::<Ticks>()
                     .map_err(|error| self.invalid(&error.to_string()))?;
+                Ok(Value::from(time.beats()))
+            }
+            ParamType::SongBeat => {
+                let beat = text
+                    .parse::<f64>()
+                    .map_err(|_parse| self.invalid("expected a number"))?;
+                if beat < 0.0 {
+                    return Err(self.invalid("must not be negative"));
+                }
+                let time =
+                    Ticks::try_from(beat).map_err(|error| self.invalid(&error.to_string()))?;
                 Ok(Value::from(time.beats()))
             }
             Float { min, max, unit } => text
@@ -1127,6 +1237,10 @@ impl ParamSpec {
             {
                 return volume_error(min, max);
             }
+            "value" if matches!(self.ty, Float { unit: "dB", .. }) => {
+                return automation_value_error();
+            }
+            _ if matches!(self.ty, ParamType::SongBeat) => return song_beat_error(detail),
             "seconds" => return offset_error(),
             "pan" => return pan_error(),
             "bpm" => return tempo_error(),
