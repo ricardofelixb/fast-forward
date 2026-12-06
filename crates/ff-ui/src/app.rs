@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput, Rect,
     RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Track, TrackKind};
@@ -584,22 +584,7 @@ impl App {
                     },
                 );
                 self.apply_header_click(ui, header_click);
-                if self.pane_input_enabled() && lanes.is_positive() {
-                    let response = ui.interact(
-                        lanes,
-                        ui.scope_id().with("timeline"),
-                        Sense::click_and_drag(),
-                    );
-                    let result = self
-                        .timeline
-                        .pointer(&response, row_height, tracks, project);
-                    if !matches!(result, Ok(None)) {
-                        self.apply_timeline(result);
-                        ui.ctx().request_repaint();
-                    }
-                } else {
-                    self.timeline.cancel_drag();
-                }
+                let hover = self.timeline_pointer(ui, lanes, row_height, tracks, project);
                 self.timeline.draw(
                     ui,
                     lanes,
@@ -611,6 +596,7 @@ impl App {
                         project,
                         palette: &self.palette,
                         motion: self.motion.as_ref(),
+                        hover,
                     },
                 );
                 match self.focus {
@@ -619,6 +605,33 @@ impl App {
                     Focus::Roll | Focus::Mixer | Focus::Patch => {}
                 }
             });
+    }
+
+    fn timeline_pointer(
+        &mut self,
+        ui: &Ui,
+        lanes: Rect,
+        row_height: f32,
+        tracks: &[Arc<Track>],
+        project: &Project,
+    ) -> Option<egui::Pos2> {
+        if !self.pane_input_enabled() || !lanes.is_positive() {
+            self.timeline.cancel_drag();
+            return None;
+        }
+        let response = ui.interact(
+            lanes,
+            ui.scope_id().with("timeline"),
+            Sense::click_and_drag(),
+        );
+        let result = self
+            .timeline
+            .pointer(&response, row_height, tracks, project);
+        if !matches!(result, Ok(None)) {
+            self.apply_timeline(result);
+            ui.ctx().request_repaint();
+        }
+        response.hover_pos()
     }
 
     fn track_window(
@@ -1157,10 +1170,10 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::SetAutomation(Ok(command)) => {
+                    PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
-                    PointAction::SetAutomation(Err(message)) => self.fail(message.into()),
+                    PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
                     PointAction::AudioClip(id) => self.fail(format!("{id} is an audio clip.")),
                     PointAction::FocusRoll => self.open_roll(),
                 }

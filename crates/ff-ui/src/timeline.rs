@@ -32,6 +32,7 @@ pub(crate) struct Timeline {
     drag: Option<input::Drag>,
     preview: Option<input::Preview>,
     automation_cursor: Option<Ticks>,
+    breakpoint_drag: Option<automation::BreakpointDrag>,
     shown_targets: BTreeMap<String, String>,
 }
 
@@ -58,6 +59,7 @@ impl Default for Timeline {
             drag: None,
             preview: None,
             automation_cursor: None,
+            breakpoint_drag: None,
             shown_targets: BTreeMap::new(),
         }
     }
@@ -70,6 +72,7 @@ impl Timeline {
 
     pub(crate) fn leave_automation_mode(&mut self) {
         if let Some(cursor) = self.automation_cursor.take() {
+            self.breakpoint_drag = None;
             self.follow_bar(View::bar_of(cursor.beats()), None);
         }
     }

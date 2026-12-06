@@ -22,7 +22,7 @@ pub(crate) enum TimelineAction {
 pub(crate) enum PointAction {
     Stay,
     Add(Ticks),
-    SetAutomation(Result<Command, &'static str>),
+    EditAutomation(Result<Command, &'static str>),
     AudioClip(String),
     FocusRoll,
 }
@@ -399,7 +399,8 @@ impl Timeline {
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.preview = None;
-        self.drag.take().is_some()
+        let clip = self.drag.take().is_some();
+        self.breakpoint_drag.take().is_some() || clip
     }
 
     pub(crate) fn pointer(

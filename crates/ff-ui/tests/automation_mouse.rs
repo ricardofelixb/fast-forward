@@ -169,7 +169,7 @@ fn base_line_creates_a_lane_and_points_win_the_hit() {
     }));
 
     click(&mut ui, base, PointerButton::Secondary, 1, Modifiers::NONE);
-    assert!(points(&handle, "t1", "volume").is_empty());
+    assert_eq!(points(&handle, "t1", "volume"), [] as [Point; 0]);
     click(
         &mut ui,
         pos2(bar.center().x, lane.center().y),
@@ -208,7 +208,7 @@ fn double_click_uses_the_row_scale_and_nearest_grid() {
         let added = points.last().unwrap();
         near(added.beat().beats(), expected_beat, 0.0);
         near(added.value(), expected_value, tolerance);
-        assert!(handle.snapshot().track("t1").unwrap().clips().is_empty());
+        assert_eq!(handle.snapshot().track("t1").unwrap().clips(), []);
     }
 }
 
@@ -265,7 +265,7 @@ fn modal_and_unresolved_rows_ignore_mouse_edits() {
     click(&mut ui, empty, PointerButton::Primary, 2, Modifiers::NONE);
     ui.get_by_label("bar 1");
     assert_eq!(handle.status().undo_depth, depth);
-    assert!(points(&handle, "t1", "volume").is_empty());
+    assert_eq!(points(&handle, "t1", "volume"), [] as [Point; 0]);
 }
 
 fn press_point(ui: &mut Window, pos: Pos2, mods: Modifiers) {
@@ -337,7 +337,7 @@ fn drag_stays_on_its_track_and_within_neighbor_and_value_limits() {
     );
     near(pushed[0].value(), -60.0, 0.0);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
-    assert!(points(&handle, "t1", "volume").is_empty());
+    assert_eq!(points(&handle, "t1", "volume"), [] as [Point; 0]);
 
     let from = pos2(bar.left() + 2.0 * bar.width(), volume_y(lane, -60.0));
     let left = pos2(bar.left() - 20.0, from.y);
