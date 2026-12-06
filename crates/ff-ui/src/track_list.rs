@@ -1,12 +1,21 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, Sense, TextStyle, Ui,
+    Align2, Color32, FontId, Label, Painter, Rect, RichText, Role, Sense, TextStyle, Ui,
     WidgetInfo, pos2, text::LayoutJob, vec2,
 };
-use ff_core::{Project, Track, TrackKind};
+use ff_core::{Command, Project, Track, TrackKind};
 
-use crate::{Palette, mixer_view::pan_label, timeline};
+use crate::{
+    Palette,
+    mixer_view::{flag_cell, pan_label},
+    timeline,
+};
+
+pub(crate) enum Click<'a> {
+    Select(&'a str),
+    Edit(Command),
+}
 
 pub(crate) struct Paint<'a> {
     pub(crate) palette: &'a Palette,
@@ -22,7 +31,7 @@ pub(crate) fn draw<'a>(
     selected_id: Option<&str>,
     header: &str,
     paint: Paint<'_>,
-) -> Option<&'a str> {
+) -> Option<Click<'a>> {
     let row_height = ui.spacing().interact_size.y;
     ui.put(
         timeline::row(pane, row_height, 0),
@@ -38,24 +47,28 @@ pub(crate) fn draw<'a>(
     let mut clicked = None;
     for (index, track) in tracks.iter().enumerate() {
         let row = timeline::row(pane, row_height, index + 1);
-        if paint
-            .row(
-                ui,
-                row,
-                track,
-                selected_id == Some(track.id()),
-                project.audible(track),
-            )
-            .clicked()
-        {
-            clicked = Some(track.id());
+        if let Some(click) = paint.row(
+            ui,
+            row,
+            track,
+            selected_id == Some(track.id()),
+            project.audible(track),
+        ) {
+            clicked = Some(click);
         }
     }
     clicked
 }
 
 impl Paint<'_> {
-    fn row(&self, ui: &Ui, row: Rect, track: &Track, selected: bool, audible: bool) -> Response {
+    fn row<'a>(
+        &self,
+        ui: &Ui,
+        row: Rect,
+        track: &'a Track,
+        selected: bool,
+        audible: bool,
+    ) -> Option<Click<'a>> {
         let palette = self.palette;
         let id = track.id();
         let recording = self.recording == Some(id);
@@ -119,10 +132,9 @@ impl Paint<'_> {
             |a, b| Rect::from_min_max(pos2(a, middle - height), pos2(b, middle)).intersect(body);
         let bottom =
             |a, b| Rect::from_min_max(pos2(a, middle), pos2(b, middle + height)).intersect(body);
+        let dim = if audible { 1.0 } else { 0.5 };
         let mut text = ui.painter().with_clip_rect(row);
-        if !audible {
-            text.multiply_opacity(0.5);
-        }
+        text.multiply_opacity(dim);
         let start = left + cell;
         let name_start = start + 4.0 * cell;
         let mute_start = right - 6.0 * cell;
@@ -185,53 +197,44 @@ impl Paint<'_> {
             fg,
             Align2::RIGHT_CENTER,
         );
-        let mute = top(mute_start, mute_start + 2.0 * cell);
-        let solo = top(right - 3.0 * cell, right - cell);
-        paint_flag(
-            ui,
-            &text,
-            mute,
+        let flag = |rect: Rect, verb, letter, fill| {
+            rect.is_positive()
+                && flag_cell(
+                    ui,
+                    &ui.interact(rect, response.id.with(verb), Sense::click()),
+                    letter,
+                    &format!("{verb} {id}"),
+                    fill,
+                    palette,
+                    dim,
+                )
+        };
+        let mute = flag(
+            top(mute_start, mute_start + 2.0 * cell),
+            "mute",
             "M",
             track.muted().then_some(palette.yellow),
-            palette,
         );
-        paint_flag(
-            ui,
-            &text,
-            solo,
+        let solo = flag(
+            top(right - 3.0 * cell, right - cell),
+            "solo",
             "S",
             track.soloed().then_some(palette.green),
-            palette,
         );
-        response
+        if mute {
+            Some(Click::Edit(Command::TrackMute {
+                track: id.into(),
+                on: None,
+            }))
+        } else if solo {
+            Some(Click::Edit(Command::TrackSolo {
+                track: id.into(),
+                on: None,
+            }))
+        } else {
+            response.clicked().then_some(Click::Select(id))
+        }
     }
-}
-
-fn paint_flag(
-    ui: &Ui,
-    dimmed: &Painter,
-    rect: Rect,
-    letter: &str,
-    fill: Option<Color32>,
-    palette: &Palette,
-) {
-    if !rect.is_positive() {
-        return;
-    }
-    let (painter, color) = if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, 0, fill);
-        (ui.painter(), palette.on(fill))
-    } else {
-        (dimmed, palette.muted)
-    };
-    paint_text(
-        painter,
-        rect,
-        &TextStyle::Monospace.resolve(ui.style()),
-        letter,
-        color,
-        Align2::CENTER_CENTER,
-    );
 }
 
 fn paint_text(

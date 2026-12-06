@@ -450,7 +450,7 @@ impl App {
                     });
                 let tracks = &tracks[visible];
                 let header = self.timeline.header(clip);
-                if let Some(id) = track_list::draw(
+                let header_click = track_list::draw(
                     ui,
                     list,
                     tracks,
@@ -462,12 +462,20 @@ impl App {
                         char_width,
                         recording: status.armed.as_deref().filter(|_| status.recording),
                     },
-                ) && self.patch_panel.pending.is_none()
-                    && self.patch_picker.is_none()
-                {
-                    self.focus = Focus::Tracks;
-                    self.select_track(id);
-                    ui.ctx().request_repaint();
+                );
+                match header_click {
+                    Some(track_list::Click::Select(id))
+                        if self.patch_panel.pending.is_none() && self.patch_picker.is_none() =>
+                    {
+                        self.focus = Focus::Tracks;
+                        self.select_track(id);
+                        ui.ctx().request_repaint();
+                    }
+                    Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
+                        self.execute(command.into());
+                        ui.ctx().request_repaint();
+                    }
+                    _ => {}
                 }
                 if self.pane_input_enabled() && lanes.is_positive() {
                     let response = ui.interact(

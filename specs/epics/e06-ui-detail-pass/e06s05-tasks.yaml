@@ -14,7 +14,7 @@ tasks:
     description: Share the mute and solo cell paint with the mixer. Dispatch header clicks through existing commands, preserve row arming and verify one undo step per click.
     verify: cargo test -p ff-ui --locked --test track_header --test mixer_mouse --test shell
     risk: P2
-    status: failing
+    status: passing
   - id: 3
     description: Document the columns and existing commands behind the new clicks. Add the headers scene and inspect alignment, dimming and active cells under both themes.
     verify: bash tools/shot.sh headers

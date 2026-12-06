@@ -1,6 +1,6 @@
 use egui::{
-    Align, Label, Layout, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextStyle,
-    Ui, vec2,
+    Align, Align2, Color32, Label, Layout, PointerButton, Rect, Response, RichText, Role,
+    ScrollArea, Sense, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
 use ff_dsp::MeterReading;
@@ -259,16 +259,38 @@ impl StripPaint<'_> {
     }
 
     fn flag(&mut self, ui: &mut Ui, strip: Strip<'_>, label: &str, on: bool, key: MixerKey) {
-        let color = if on {
-            self.palette.accent()
-        } else {
-            self.palette.dark_foreground
+        let active_fill = match key {
+            MixerKey::Mute => Some(self.palette.yellow),
+            MixerKey::Solo => Some(self.palette.green),
+            _ => None,
         };
-        let label = Label::new(RichText::new(label).color(color))
-            .truncate()
-            .selectable(false)
-            .sense(Sense::click());
-        if ui.add(label).clicked_by(PointerButton::Primary) {
+        let clicked = if let Some(fill) = active_fill {
+            let font = TextStyle::Monospace.resolve(ui.style());
+            let width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
+            let height = ui.text_style_height(&TextStyle::Monospace);
+            let (_, response) = ui.allocate_exact_size(vec2(width * 2.0, height), Sense::click());
+            flag_cell(
+                ui,
+                &response,
+                label,
+                label,
+                on.then_some(fill),
+                self.palette,
+                1.0,
+            )
+        } else {
+            let color = if on {
+                self.palette.accent()
+            } else {
+                self.palette.dark_foreground
+            };
+            let label = Label::new(RichText::new(label).color(color))
+                .truncate()
+                .selectable(false)
+                .sense(Sense::click());
+            ui.add(label).clicked_by(PointerButton::Primary)
+        };
+        if clicked {
             self.mixer.choose(
                 strip,
                 self.mixer.row.min(strip.last_row(self.project)),
@@ -277,6 +299,37 @@ impl StripPaint<'_> {
             self.input.commands.extend(strip.toggle(key));
         }
     }
+}
+
+pub(crate) fn flag_cell(
+    ui: &Ui,
+    response: &Response,
+    letter: &str,
+    label: &str,
+    fill: Option<Color32>,
+    palette: &Palette,
+    dim: f32,
+) -> bool {
+    response.widget_info(|| {
+        WidgetInfo::selected(Role::Button, response.enabled(), fill.is_some(), label)
+    });
+    let rect = response.rect;
+    let mut painter = ui.painter().with_clip_rect(rect);
+    let color = if let Some(fill) = fill {
+        painter.rect_filled(rect, 0, fill);
+        palette.on(fill)
+    } else {
+        painter.multiply_opacity(dim);
+        palette.muted
+    };
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        letter,
+        TextStyle::Monospace.resolve(ui.style()),
+        color,
+    );
+    response.clicked()
 }
 
 fn text(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
