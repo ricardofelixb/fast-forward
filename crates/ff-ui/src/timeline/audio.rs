@@ -28,6 +28,8 @@ impl Trim {
         let delta = start.checked_sub(clip.start())?;
         let length = clip.length().checked_sub(delta)?;
         let seconds = audio.offset() + delta.beats() * (60.0 / tempo);
+        // Repeated trims can leave sub-nanosecond residue when returning to zero.
+        let seconds = if seconds.abs() < 1e-9 { 0.0 } else { seconds };
         let error = if start < Ticks::ZERO || seconds < 0.0 {
             Some("past the start of the source or timeline")
         } else if delta > Ticks::ZERO && length < minimum {
