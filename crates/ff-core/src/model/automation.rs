@@ -5,7 +5,7 @@ use serde_json::value::RawValue;
 
 use super::{FileError, Project, Track, TrackKind};
 use crate::{
-    BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks, registry::VOLUME,
+    Block, BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks, registry::VOLUME,
 };
 
 /// Interpolation between automation breakpoints.
@@ -55,6 +55,24 @@ impl AutomationTarget {
     }
 }
 
+fn filter_cutoff_target(base: Option<f64>) -> Option<AutomationTarget> {
+    let param = BlockKind::Filter
+        .spec()
+        .params
+        .iter()
+        .find(|param| param.name == "cutoff")?;
+    let BlockParamType::Float { default, min, max } = param.ty else {
+        return None;
+    };
+    Some(AutomationTarget {
+        unit: param.unit,
+        min,
+        max,
+        scale: AutomationScale::Exponential,
+        base: base.unwrap_or(default),
+    })
+}
+
 impl Project {
     /// Resolves a target against a track's current patch or mixer settings.
     pub fn resolve_automation_target(
@@ -77,22 +95,7 @@ impl Project {
             .blocks()
             .iter()
             .find(|block| block.id() == id && block.kind() == BlockKind::Filter)?;
-        let param = block
-            .kind()
-            .spec()
-            .params
-            .iter()
-            .find(|param| param.name == "cutoff")?;
-        let BlockParamType::Float { min, max, .. } = param.ty else {
-            return None;
-        };
-        Some(AutomationTarget {
-            unit: param.unit,
-            min,
-            max,
-            scale: AutomationScale::Exponential,
-            base: block.value("cutoff")?.as_f64()?,
-        })
+        filter_cutoff_target(Some(block.value("cutoff")?.as_f64()?))
     }
 
     /// Lists the track's available automation controls, in mixer then patch block order.
@@ -387,7 +390,13 @@ impl Project {
                     lane.target
                 ))
             };
-            let resolved = self.resolve_automation_target(track, lane.target());
+            let control = self
+                .resolve_automation_target(track, lane.target())
+                .or_else(|| {
+                    // A missing filter does not change the units of a saved cutoff lane.
+                    Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
+                    filter_cutoff_target(None)
+                });
             if !targets.insert(&lane.target) {
                 return Err(invalid("has duplicate lanes"));
             }
@@ -406,7 +415,7 @@ impl Project {
                 if !point.value.is_finite() {
                     return Err(invalid("has a nonfinite value"));
                 }
-                if let Some(target) = resolved.filter(|target| !target.contains(point.value)) {
+                if let Some(target) = control.filter(|target| !target.contains(point.value)) {
                     return Err(invalid(&target.range_description()));
                 }
             }
