@@ -3,10 +3,10 @@ use std::{
     sync::Arc,
 };
 
-use ff_core::{Lane, Return, Track};
+use ff_core::{AutomationScale, Lane, Return, Track};
 
 use crate::{
-    automation::value_at_frame,
+    automation::{AutomationFrame, value_at_frame},
     effects::Stereo,
     master::{volume_gain, volume_gain_f64},
 };
@@ -46,8 +46,12 @@ pub(crate) fn volume_lane(track: &Track) -> Option<&Lane> {
         .find(|lane| lane.enabled() && lane.target() == "volume")
 }
 
-pub(crate) fn automated_gain(lane: &Lane, frame: usize, frames_per_beat: f64) -> f64 {
-    volume_gain_f64(value_at_frame(lane, frame, frames_per_beat))
+pub(crate) fn automated_gain(lane: &Lane, project_frame: usize, frames_per_beat: f64) -> f64 {
+    let time = AutomationFrame {
+        project_frame,
+        frames_per_beat,
+    };
+    volume_gain_f64(value_at_frame(lane, time, AutomationScale::Linear))
 }
 
 #[expect(

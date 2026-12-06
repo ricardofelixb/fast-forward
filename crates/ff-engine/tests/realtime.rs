@@ -238,6 +238,51 @@ fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_with_cutoff_lanes() {
+    let mut doc = Document::new(Project::new("realtime cutoff sweep"));
+    edit(&mut doc, "track add", &["lead"]);
+    edit(&mut doc, "note add", &["t1", "C3", "0", "1"]);
+    edit(&mut doc, "loop set", &["0", "2"]);
+    edit(&mut doc, "loop on", &[]);
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "filter1.cutoff", "0", "200"],
+    );
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "filter1.cutoff", "2", "8000"],
+    );
+    let (mut engine, mut input) = engine::new(doc.project(), 48_000);
+    let pool = AudioPool::default();
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 128];
+    for block in 0..750 {
+        if block == 375 {
+            // The seek should wrap within the same 64-frame callback.
+            input.transport(TransportCommand::Seek(Ticks::try_from(1.999).unwrap()));
+        }
+        let before = doc.project().clone();
+        let hz = if block % 2 == 0 { "300" } else { "200" };
+        edit(
+            &mut doc,
+            "automation set",
+            &["t1", "filter1.cutoff", "0", hz],
+        );
+        let changes = live_changes(&before, doc.project(), 48_000, (&pool, &pool));
+        assert_eq!(changes.len(), 1, "one prepared change per cutoff edit");
+        assert_eq!(changes[0].notes_track(), None);
+        input.update(doc.project());
+        process(&mut engine, &mut out);
+        input.reclaim();
+        if block == 375 {
+            assert!(input.status().position < 0.01);
+        }
+    }
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_with_lane_edits() {
     let mut doc = Document::new(Project::new("realtime automation"));
     edit(&mut doc, "track add", &["lead"]);
