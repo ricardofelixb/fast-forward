@@ -386,6 +386,26 @@ const FACTORY: &[FactoryPatch] = &[
     embedded_patch!("slow-orbit", "pad", &["tremolo", "lfo", "reverb"]),
     embedded_patch!("shifting-mist", "pad", &["filter motion", "noise"]),
     embedded_patch!("trailing-glow", "pad", &["delay", "reverb", "swell"]),
+    embedded_patch!("hit-studio-kick", "drum", &["kick", "short", "sine"]),
+    embedded_patch!("hit-studio-snare", "drum", &["snare", "dry", "noise"]),
+    embedded_patch!("hit-studio-closed-hat", "drum", &["hat", "short", "noise"]),
+    embedded_patch!("hit-studio-rim", "drum", &["rim", "bandpass"]),
+    embedded_patch!("hit-studio-clap", "drum", &["clap", "noise", "delay"]),
+    embedded_patch!("hit-studio-tom", "drum", &["tom", "triangle"]),
+    embedded_patch!("hit-studio-open-hat", "drum", &["hat", "long", "noise"]),
+    embedded_patch!("hit-boom-kick", "drum", &["kick", "sub", "pitch fall"]),
+    embedded_patch!("hit-boom-snare", "drum", &["snare", "soft", "sine"]),
+    embedded_patch!("hit-boom-closed-hat", "drum", &["hat", "soft", "bandpass"]),
+    embedded_patch!("hit-chip-kick", "drum", &["kick", "short", "square"]),
+    embedded_patch!("hit-chip-snare", "drum", &["snare", "stepped", "bright"]),
+    embedded_patch!("hit-chip-closed-hat", "drum", &["hat", "short", "square"]),
+    embedded_patch!("hit-velvet-kick", "drum", &["kick", "muted", "triangle"]),
+    embedded_patch!("hit-velvet-snare", "drum", &["snare", "brush", "lowpass"]),
+    embedded_patch!(
+        "hit-velvet-closed-hat",
+        "drum",
+        &["hat", "soft", "slow attack"]
+    ),
 ];
 
 /// The embedded read-only patch graphs in catalog order.

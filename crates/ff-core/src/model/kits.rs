@@ -95,6 +95,10 @@ impl TryFrom<KitData> for Kit {
 pub(crate) fn factory_kits() -> &'static [Kit] {
     static KITS: LazyLock<Vec<Kit>> = LazyLock::new(|| {
         let definitions: &[&str] = &[
+            include_str!("../../../../patches/rack-studio.json"),
+            include_str!("../../../../patches/rack-boom.json"),
+            include_str!("../../../../patches/rack-chip.json"),
+            include_str!("../../../../patches/rack-velvet.json"),
             #[cfg(test)]
             r#"{"name":"stub-rack","pads":[{"note":36,"label":"Kick","patch":"init","pitch":60}]}"#,
         ];

@@ -1,0 +1,17 @@
+{
+  "name": "hit-boom-snare",
+  "blocks": [
+    {"id": "noise1", "kind": "noise", "params": {"level": 0.72}},
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.48}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 1970, "resonance": 0.1}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.004, "decay": 0.177, "sustain": 0, "release": 0.083}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.83}}
+  ],
+  "cables": [
+    {"from": "noise1.out", "to": "filter1.in"},
+    {"from": "osc1.out", "to": "amp1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "out.in"}
+  ]
+}

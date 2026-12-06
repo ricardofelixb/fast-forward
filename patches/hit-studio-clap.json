@@ -1,0 +1,17 @@
+{
+  "name": "hit-studio-clap",
+  "blocks": [
+    {"id": "noise1", "kind": "noise", "params": {"level": 0.99}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "bandpass", "cutoff": 1330, "resonance": 0.36}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.001, "decay": 0.083, "sustain": 0, "release": 0.038}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.44}},
+    {"id": "delay1", "kind": "delay", "params": {"time": 0.018, "feedback": 0.28, "mix": 0.42}}
+  ],
+  "cables": [
+    {"from": "noise1.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"},
+    {"from": "env1.out", "to": "amp1.cv"},
+    {"from": "amp1.out", "to": "delay1.in"},
+    {"from": "delay1.out", "to": "out.in"}
+  ]
+}
