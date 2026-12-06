@@ -1,6 +1,6 @@
 use egui::{
-    Frame as Surface, Label, Margin, PointerButton, RichText, Role, ScrollArea, Ui, WidgetInfo,
-    style::ScrollAnimation,
+    Frame as Surface, Label, Margin, PointerButton, RichText, Role, ScrollArea, TextStyle,
+    TextWrapMode, Ui, WidgetInfo, WidgetText, style::ScrollAnimation,
 };
 use ff_core::{
     Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin,
@@ -516,7 +516,15 @@ fn parameter_label(
     if selected {
         text = text.color(palette.accent());
     }
-    ui.add(Label::new(text).extend())
+    // Keep a short parameter together when moving it to the next row, but let a
+    // value wider than the whole row wrap without expanding the scroll area.
+    let text = WidgetText::from(text).into_galley(
+        ui,
+        Some(TextWrapMode::Wrap),
+        ui.available_width(),
+        TextStyle::Body,
+    );
+    ui.add(Label::new(text))
 }
 
 fn parameters(patch: &Patch) -> impl Iterator<Item = (&Block, &BlockParam)> {
