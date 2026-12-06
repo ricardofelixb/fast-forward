@@ -2,7 +2,7 @@ id: e08
 slug: midi-note-editing
 title: "MIDI note editing: quantize, swing, copy and paste, and a velocity lane"
 status: planned
-scope: specs/epics/e08-midi-note-editing/scope.yaml
+scope: specs/epics/archive/e08-midi-note-editing/scope.yaml
 updated: 2026-12-06
 goal: >
   Selected notes can be quantized, swung, copied to another beat or clip, and have their velocity shaped, from the

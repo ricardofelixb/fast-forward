@@ -1,14 +1,15 @@
-//! The display-only velocity lane leaves note gestures in the grid.
+//! Velocity lane gestures preview locally and commit on release.
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
 mod roll;
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape,
-    TouchPhase, epaint::RectShape, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Shape, TouchPhase, epaint::RectShape, pos2, vec2,
 };
 use egui_kittest::Harness;
+use ff_engine::SessionHandle;
 use ff_ui::{App, Palette};
 use roll::{execute, focus_roll, frame, notes_painted, session};
 
@@ -79,17 +80,47 @@ fn scroll(ui: &mut RollFrame, delta: f32, modifiers: Modifiers) {
     ui.step();
 }
 
-fn press(ui: &mut RollFrame, at: Pos2) {
-    ui.hover_at(at);
+fn press_with(ui: &mut RollFrame, at: Pos2, modifiers: Modifiers) {
+    point(ui, at);
+    ui.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
     ui.step();
-    ui.drag_at(at);
+}
+
+fn press(ui: &mut RollFrame, at: Pos2) {
+    press_with(ui, at, Modifiers::NONE);
+}
+
+fn point(ui: &mut RollFrame, at: Pos2) {
+    ui.event(Event::PointerMoved(at));
+    ui.step();
+}
+
+fn release(ui: &mut RollFrame, at: Pos2) {
+    ui.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
     ui.step();
 }
 
 fn click(ui: &mut RollFrame, at: Pos2) {
     press(ui, at);
-    ui.drop_at(at);
-    ui.step();
+    release(ui, at);
+}
+
+fn velocities(handle: &SessionHandle) -> Vec<u8> {
+    handle.snapshot().tracks()[0]
+        .notes()
+        .into_iter()
+        .map(ff_core::Note::vel)
+        .collect()
 }
 
 #[test]
@@ -113,7 +144,7 @@ fn lane_reserves_four_rows_only_when_the_drawer_has_room() {
 }
 
 #[test]
-fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
+fn empty_lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "16"]);
     execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
@@ -150,6 +181,237 @@ fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     let near_divider = pos2(at.x, roll_bounds(&ui).bottom() - 4.0 * note.height() + 1.0);
     click(&mut ui, near_divider);
     assert!(selected(&ui), "a click near the divider stays in the lane");
+}
+
+#[test]
+fn stem_press_replaces_or_extends_selection_before_release() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "16"]);
+    for beat in ["1", "2", "3"] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", "C4", beat, "0.5", "--vel", "127"],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let positions: Vec<_> = stems(&ui).map(|stem| stem.rect.left_center()).collect();
+    let selected = |ui: &RollFrame| {
+        stems(ui)
+            .filter(|stem| !stem.stroke.is_empty())
+            .map(|stem| stem.rect.left_center())
+            .collect::<Vec<_>>()
+    };
+    let base = handle.status();
+    for (at, modifiers, expected) in [
+        (positions[0], Modifiers::NONE, &positions[..1]),
+        (positions[1], Modifiers::SHIFT, &positions[..2]),
+        (positions[0], Modifiers::NONE, &positions[..2]),
+        (positions[2], Modifiers::NONE, &positions[2..]),
+        (
+            positions[2] + vec2(5.0, 0.0),
+            Modifiers::NONE,
+            &positions[2..],
+        ),
+    ] {
+        press_with(&mut ui, at, modifiers);
+        assert_eq!(selected(&ui), expected);
+        ui.drop_at(at);
+        ui.step();
+        assert_eq!(selected(&ui), expected);
+    }
+    assert_eq!(handle.status().revision, base.revision);
+    assert_eq!(handle.status().undo_depth, base.undo_depth);
+}
+
+#[test]
+fn dragging_an_unselected_stem_edits_only_its_note_and_undo_restores_it() {
+    let handle = session();
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1", "0.5", "--vel", "64"],
+    );
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "2", "0.5", "--vel", "100"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let positions: Vec<_> = stems(&ui).map(|stem| stem.rect.left_center()).collect();
+    click(&mut ui, positions[1]);
+    let base = handle.status();
+
+    let from = positions[0];
+    let to = from - vec2(0.0, 20.0);
+    press(&mut ui, from);
+    point(&mut ui, to);
+    assert_eq!(velocities(&handle), [64, 100]);
+    assert_eq!(handle.status().revision, base.revision);
+    release(&mut ui, to);
+    assert_eq!(velocities(&handle), [84, 100]);
+    assert_eq!(handle.status().undo_depth, base.undo_depth + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(velocities(&handle), [64, 100]);
+    assert_eq!(handle.status().undo_depth, base.undo_depth);
+
+    // A one-pixel motion still edits, below egui's normal drag threshold.
+    press(&mut ui, from);
+    release(&mut ui, from - vec2(0.0, 1.0));
+    assert_eq!(velocities(&handle), [65, 100]);
+}
+
+#[test]
+fn selected_velocities_stay_relative_until_release_and_share_one_undo() {
+    let handle = session();
+    for (beat, vel) in [("1", "30"), ("2", "64"), ("3", "120")] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", "C4", beat, "0.5", "--vel", vel],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    ui.step();
+    let from = stems(&ui).nth(1).unwrap().rect.left_center();
+    let to = from - vec2(0.0, 20.0);
+    let base = handle.status();
+
+    press(&mut ui, from);
+    point(&mut ui, from - vec2(0.0, 200.0));
+    point(&mut ui, to);
+    release(&mut ui, to);
+    assert_eq!(velocities(&handle), [50, 84, 127]);
+    assert_eq!(handle.status().undo_depth, base.undo_depth + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(velocities(&handle), [30, 64, 120]);
+    assert_eq!(handle.status().undo_depth, base.undo_depth);
+
+    let down = from + vec2(0.0, 200.0);
+    press(&mut ui, from);
+    point(&mut ui, down);
+    release(&mut ui, down);
+    assert_eq!(velocities(&handle), [1, 1, 1]);
+    assert_eq!(handle.status().undo_depth, base.undo_depth + 1);
+
+    ui.step();
+    let pinned = stems(&ui).nth(1).unwrap().rect.left_center();
+    let before = handle.status();
+    press(&mut ui, pinned);
+    point(&mut ui, down);
+    release(&mut ui, down);
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(handle.status().undo_depth, before.undo_depth);
+}
+
+#[test]
+fn escape_and_return_to_origin_leave_no_edit_and_roll_keys_wait() {
+    let handle = session();
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1.125", "0.5", "--vel", "64"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let from = stems(&ui).next().unwrap().rect.left_center();
+    let to = from - vec2(0.0, 20.0);
+    let base = handle.status();
+
+    press(&mut ui, from);
+    point(&mut ui, to);
+    ui.key_press(Key::Period);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::U);
+    ui.key_press(Key::V);
+    ui.step();
+    assert_eq!(
+        stems(&ui).count(),
+        1,
+        "V cannot hide the lane during a drag"
+    );
+    assert_eq!(handle.status().revision, base.revision);
+    ui.key_press(Key::Escape);
+    ui.step();
+    release(&mut ui, to);
+    assert_eq!(velocities(&handle), [64]);
+
+    press(&mut ui, from);
+    point(&mut ui, to);
+    point(&mut ui, from);
+    release(&mut ui, from);
+    assert_eq!(handle.status().revision, base.revision);
+    assert_eq!(handle.status().undo_depth, base.undo_depth);
+}
+
+#[test]
+fn drag_previews_stem_note_and_gutter_until_escape() {
+    let handle = session();
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1", "0.5", "--vel", "64"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let stem = stems(&ui).next().unwrap();
+    let height = stem.rect.height();
+    let from = stem.rect.left_center();
+    let base = handle.status();
+    assert_eq!(notes_painted(&ui).count(), 0);
+
+    press(&mut ui, from);
+    let to = from - vec2(0.0, 63.0);
+    point(&mut ui, to);
+    assert_eq!(velocities(&handle), [64]);
+    assert_eq!(handle.status().revision, base.revision);
+    let stem = stems(&ui).next().unwrap();
+    assert!((stem.rect.height() - height * 127.0 / 64.0).abs() < 0.01);
+    let loud_note = notes_painted(&ui).next().unwrap();
+    assert!((loud_note.left() - from.x).abs() < 0.01);
+    assert!(has_label(&ui, "vel 127"));
+
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!((stems(&ui).next().unwrap().rect.height() - height).abs() < 0.01);
+    assert_eq!(notes_painted(&ui).count(), 0);
+    assert!(!has_label(&ui, "vel 127"));
+    release(&mut ui, to);
+    assert_eq!(handle.status().revision, base.revision);
+}
+
+#[test]
+fn drag_keeps_press_velocities_and_commits_only_surviving_notes() {
+    let handle = session();
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "1", "0.5", "--vel", "30"],
+    );
+    execute(
+        &handle,
+        "note add",
+        &["t1", "C4", "2", "0.5", "--vel", "64"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    ui.step();
+    let from = stems(&ui).next().unwrap().rect.left_center();
+    let to = from - vec2(0.0, 20.0);
+    press(&mut ui, from);
+    point(&mut ui, to);
+    execute(&handle, "note remove", &["n1"]);
+    execute(&handle, "note set", &["n2", "--vel", "90"]);
+    let before_release = handle.status();
+    release(&mut ui, to);
+    assert_eq!(velocities(&handle), [84]);
+    assert_eq!(handle.status().undo_depth, before_release.undo_depth + 1);
 }
 
 #[test]
@@ -222,7 +484,7 @@ fn stems_follow_note_starts_in_time_but_not_in_pitch() {
 }
 
 #[test]
-fn selected_stems_draw_last_and_win_a_hover_tie() {
+fn selected_stems_draw_last_and_win_hover_and_press_ties() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "16"]);
     execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "96"]);
@@ -272,6 +534,12 @@ fn selected_stems_draw_last_and_win_a_hover_tie() {
         has_label(&ui, "vel 64"),
         "the nearest start beats selection"
     );
+
+    let to = at - vec2(0.0, 20.0);
+    press(&mut ui, at);
+    point(&mut ui, to);
+    release(&mut ui, to);
+    assert_eq!(velocities(&handle), [116, 127, 64]);
 }
 
 #[test]
