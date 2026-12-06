@@ -349,7 +349,12 @@ impl App {
             ctx.request_repaint();
         }
         if self.info_panel == Some(InfoPanel::Help) {
-            keys::show_help(&ctx, char_width, self.palette.accent());
+            keys::show_help(
+                &ctx,
+                char_width,
+                self.palette.accent(),
+                self.timeline.in_automation_mode(),
+            );
         } else if self.info_panel == Some(InfoPanel::Settings) {
             self.show_settings(&ctx, &status, generation, char_width);
         } else if let Some(text) = &self.overlay {

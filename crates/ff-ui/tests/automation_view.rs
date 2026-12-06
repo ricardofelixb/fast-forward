@@ -44,6 +44,8 @@ fn automation_mode_consumes_clip_edits_until_escape() {
 fn help_lists_automation_keys_and_pointer_gestures() {
     let handle = session();
     let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::E);
     press(&mut ui, Key::Questionmark);
     for label in [
         "Automation mode",

@@ -172,8 +172,17 @@ outlines the breakpoint there, if any. Clip edits are disabled until you leave a
 | U | Switch the lane off or on without losing its breakpoints |
 | Ctrl+Z / Ctrl+Shift+Z | Undo or redo one edit |
 
-A breakpoint cannot move before beat zero or closer than one tick to its neighbour. A red volume
-value in the track header marks an enabled volume envelope; the number is still the base value.
+| Mouse | Action |
+| --- | --- |
+| Envelope click | Add point at the envelope's value |
+| Empty space double-click | Add point at the pointer's height |
+| Point click | Select point |
+| Point drag | Move point; hold Shift for finer value changes |
+| Point right-click | Remove point |
+
+Mouse edits snap to bars, or beats with Alt. Press Esc to cancel a drag. Hover over a point to see its
+value. A breakpoint cannot move before beat zero or closer than one tick to its neighbour. A red
+volume value in the track header marks an enabled volume envelope; the number is still the base value.
 
 ### Piano roll
 

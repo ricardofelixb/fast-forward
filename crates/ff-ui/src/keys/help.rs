@@ -17,6 +17,12 @@ const TIMELINE_POINTER: &[HelpRow] = &[
     ),
 ];
 
+const AUTOMATION_POINTER: &[HelpRow] = &[
+    ("Envelope click", "Add point"),
+    ("Point drag", "Move point"),
+    ("Point right-click", "Remove point"),
+];
+
 const ROLL_KEYS: &[HelpRow] = &[
     ("Arrows", "Move cell cursor"),
     ("Page Up/Down", "Move cursor an octave"),
@@ -121,7 +127,8 @@ fn sections(char_width: f32) -> [Section; 8] {
                     ("J / K", "Next / previous track"),
                     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo edit"),
                     ("Esc", "Leave automation mode"),
-                ]),
+                ])
+                .chain(AUTOMATION_POINTER.iter().copied()),
             char_width,
         ),
         Section::new("Piano roll", ROLL_KEYS.iter().copied(), char_width),
@@ -152,7 +159,7 @@ fn sections(char_width: f32) -> [Section; 8] {
     ]
 }
 
-pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
+pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32, automation_mode: bool) {
     let [
         general,
         tracks,
@@ -204,25 +211,28 @@ pub(crate) fn show_help(ctx: &Context, char_width: f32, accent: Color32) {
                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                 ui.horizontal_top(|ui| {
                     draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
-                    draw_column(ui, right, [&roll, &timeline, &automation, &mixer], accent);
+                    let mut sections = [&roll, &timeline, &automation, &mixer];
+                    if automation_mode {
+                        sections[..3].rotate_right(1);
+                    }
+                    draw_column(ui, right, sections, accent);
                 });
             } else {
                 let width = ui.available_width();
-                draw_column(
-                    ui,
-                    width,
-                    [
-                        &general,
-                        &tracks,
-                        &timeline,
-                        &automation,
-                        &roll,
-                        &mixer,
-                        &patch,
-                        &picker,
-                    ],
-                    accent,
-                );
+                let mut sections = [
+                    &general,
+                    &tracks,
+                    &timeline,
+                    &automation,
+                    &roll,
+                    &mixer,
+                    &patch,
+                    &picker,
+                ];
+                if automation_mode {
+                    sections[..4].rotate_right(1);
+                }
+                draw_column(ui, width, sections, accent);
             }
         });
 }
