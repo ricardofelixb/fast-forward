@@ -45,6 +45,11 @@ track list, with a bar ruler, the song loop, and the playhead. Each track has a 
 shown on its clips, its header stripe, and its mixer strip. A clip shows its title in a padded strip,
 with its notes or waveform below. Repeats keep the same preview in dimmer colours, without the title.
 
+Each track header has two lines: arm mark, ID, name, mute (`M`), and solo (`S`) above; instrument,
+volume, and pan below. The columns line up across tracks, and long names and instruments end in `…`.
+An unnamed track shows its ID once. Click `M` or `S` to run `track mute <id>` or `track solo <id>`
+without arming the track. Each click is one undo step. Click elsewhere in the header to arm the track.
+
 As you zoom out, bar numbers and grid lines thin out in steps of four. Strong grid lines mark bars
 1, 5, 9 and so on when visible. The space below the last track has no grid. The playhead uses the
 accent colour when stopped, green when playing, and red when recording.

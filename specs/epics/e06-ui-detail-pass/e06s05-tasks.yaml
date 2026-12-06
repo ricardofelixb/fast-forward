@@ -19,4 +19,4 @@ tasks:
     description: Document the columns and existing commands behind the new clicks. Add the headers scene and inspect alignment, dimming and active cells under both themes.
     verify: bash tools/shot.sh headers
     risk: P3
-    status: failing
+    status: passing
