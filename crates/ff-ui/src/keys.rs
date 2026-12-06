@@ -32,7 +32,7 @@ type HelpRow = (&'static str, &'static str);
 const SETTINGS_KEY: (Key, Modifiers, HelpRow) = (
     Key::Comma,
     Modifiers::CTRL,
-    ("Ctrl+,", "Audio output settings"),
+    ("Ctrl+,", "Audio input and output settings"),
 );
 
 struct Binding(&'static [Key], Modifiers, HelpRow, Action);

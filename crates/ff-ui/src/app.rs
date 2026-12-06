@@ -275,7 +275,9 @@ impl App {
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
         }
-        let project = self.handle.snapshot();
+        // Capture the generation before reading any live track status. A route
+        // edit then cannot apply to a replacement project with the same IDs.
+        let (project, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
@@ -344,10 +346,14 @@ impl App {
             keys::show_help(&ctx, char_width, self.palette.accent());
         } else if self.info_panel == Some(InfoPanel::Settings) {
             // Keep the panes blocked for the whole frame that handles Escape.
-            if self
-                .settings
-                .show(&ctx, &self.handle, &status, &self.palette, char_width)
-            {
+            if self.settings.show(
+                &ctx,
+                &self.handle,
+                &status,
+                generation,
+                &self.palette,
+                char_width,
+            ) {
                 self.info_panel = None;
                 ctx.request_repaint();
             }

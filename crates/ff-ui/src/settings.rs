@@ -12,10 +12,15 @@ use ff_engine::{
 
 use crate::Palette;
 
+mod track;
+
+use track::TrackRoute;
+
 #[derive(Debug, Default)]
 pub(crate) struct Settings {
     devices: Option<Vec<InputDevice>>,
     device_error: Option<String>,
+    track: TrackRoute,
 }
 
 #[derive(Debug)]
@@ -33,38 +38,53 @@ impl Settings {
         ctx: &Context,
         handle: &SessionHandle,
         status: &Status,
+        generation: u64,
         palette: &Palette,
         char_width: f32,
     ) -> bool {
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let action = modal(ctx, palette, char_width, |ui| {
+        self.track.update(generation, &status.input.tracks);
+        let (action, channel_edit) = modal(ctx, palette, char_width, |ui| {
             if escape {
                 ui.disable();
             }
             ui.label(RichText::new("Settings").strong());
             ui.separator();
             let action = self.show_input(ui, &status.input, palette);
+            let channel_edit = ui
+                .add_enabled_ui(self.devices.is_none(), |ui| {
+                    self.track.show(ui, &status.input.tracks)
+                })
+                .inner;
             ui.separator();
             show_output_section(ui, status, palette, char_width);
             ui.add_space(6.0);
             let escape = if self.devices.is_some() {
                 "Esc cancel input picker"
+            } else if self.track.picking() {
+                "Esc cancel track picker"
             } else {
                 "Esc close"
             };
             ui.label(RichText::new(escape).color(palette.dark_foreground));
-            action
+            (action, channel_edit)
         });
         if escape {
             ctx.memory_mut(|memory| memory.stop_text_input());
             ctx.request_repaint();
-            if self.devices.is_none() {
-                return true;
+            if self.devices.is_some() {
+                self.device_action(handle, DeviceAction::Close);
+            } else {
+                return !self.track.cancel_picker();
             }
-            self.device_action(handle, DeviceAction::Close);
         } else if let Some(action) = action {
+            self.track.cancel_picker();
             self.device_action(handle, action);
+            ctx.request_repaint();
+        } else if let Some(command) = channel_edit {
+            let reply = handle.execute_in_generation(command.into(), generation);
+            self.track.finish_edit(reply.result.map(|_| ()));
             ctx.request_repaint();
         }
         false

@@ -130,7 +130,7 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     ui.get_by_label("44100 Hz");
 
     click(&mut ui, "Choose input");
-    patch::press(&mut ui, Key::Escape);
+    press(&mut ui, Key::Escape);
     ui.run();
     ui.get_by_label("Settings");
     assert!(ui.query_by_label("Refresh inputs").is_none());
@@ -140,7 +140,7 @@ fn selects_by_id_and_retries_explicitly_after_removal() {
     assert_eq!(input_status(&handle)["state"], "off");
     assert_eq!(handle.status().undo_depth, before.undo_depth);
     assert_eq!(handle.status().revision, before.revision);
-    patch::press(&mut ui, Key::Escape);
+    press(&mut ui, Key::Escape);
     assert!(ui.query_by_label("Settings").is_none());
 }
 
@@ -179,7 +179,7 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     ui.get_by_label("Track: t2");
     ui.get_by_label("Channel 2: unavailable");
     edit_channel(&mut ui, "0");
-    ui.get_by_label("input channel must be between 1 and 65535 or off");
+    ui.get_by_label("invalid channel: expected an integer from 1 to 65535 or off.");
     assert_eq!(input_status(&handle)["tracks"][1]["channel"], 2);
     edit_channel(&mut ui, "65535");
     let status = input_status(&handle);
@@ -214,8 +214,8 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
 }
 
 fn edit_channel(ui: &mut Harness<'_>, text: &str) {
-    click(ui, "Input channel");
-    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    click(ui, "Input channel (or off)");
+    ui.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::A);
     ui.event(Event::Text(text.into()));
     ui.run();
     click(ui, "Apply channel");

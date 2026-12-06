@@ -80,7 +80,7 @@ fn settings_does_not_open_over_help_or_the_instrument_picker() {
     ui.run();
     ui.get_by_label("Keys");
     ui.get_by_label("Ctrl+,");
-    ui.get_by_label("Audio output settings");
+    ui.get_by_label("Audio input and output settings");
     assert!(ui.query_by_label("Settings").is_none());
     press(&mut ui, Key::Escape);
 
