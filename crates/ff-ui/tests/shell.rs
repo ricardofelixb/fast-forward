@@ -6,7 +6,7 @@ use egui::{
     ViewportId, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
-use ff_core::{Command, registry};
+use ff_core::{Command, TrackKind, registry};
 use ff_engine::{Session, audio::AudioOptions};
 use ff_ui::{APP_ID, App, UiOptions, shortcut_commands};
 
@@ -18,6 +18,44 @@ fn wayland_app_id_matches_the_launcher_entry() {
 fn options() -> UiOptions {
     UiOptions {
         parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+    }
+}
+
+#[test]
+fn adds_midi_and_audio_tracks_from_tracks_timeline_and_mixer() {
+    for focus_key in [None, Some(Key::Tab), Some(Key::X)] {
+        let handle = Session::start_with_options(
+            None,
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+        )
+        .unwrap();
+        let mut app = None;
+        let mut ui = Harness::new_ui(|ui| {
+            app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+                .show(ui);
+        });
+        if let Some(key) = focus_key {
+            ui.key_press(key);
+            ui.step();
+        }
+        assert_eq!(handle.snapshot().tracks(), []);
+
+        ui.key_press(Key::A);
+        ui.step();
+        let midi_only = handle.snapshot();
+        assert_eq!(midi_only.tracks().len(), 1, "focus key: {focus_key:?}");
+        assert_eq!(midi_only.tracks()[0].kind(), TrackKind::Notes);
+
+        ui.key_press_modifiers(Modifiers::SHIFT, Key::A);
+        ui.step();
+        let both = handle.snapshot();
+        assert_eq!(both.tracks().len(), 2, "focus key: {focus_key:?}");
+        assert_eq!(both.tracks()[1].kind(), TrackKind::Audio);
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     }
 }
 
@@ -105,6 +143,10 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let first = ui.get_by_label("Play / stop").rect();
     let bottom = ui.get_by_label("Keys").rect().bottom();
     for label in [
+        "A",
+        "Add MIDI track",
+        "Shift+A",
+        "Add audio track",
         "Rename track",
         "Solo / unsolo",
         "Pan left 0.1",
@@ -113,7 +155,6 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Move bar cursor",
         "Seek to bar cursor",
         "Open note roll (add clip if empty)",
-        "Add audio track",
         "Import audio at bar cursor",
         "Set audio clip gain",
         "Trim audio clip start by one bar",

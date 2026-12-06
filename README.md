@@ -66,16 +66,18 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | Space, R, Home | Play or stop, record, seek to beat zero |
 | L, C, I, X | Toggle loop, click, patch panel, or mixer |
 | J / Down, K / Up | Select and arm the next or previous track |
-| A, Delete, M, - / = | Add a track, remove it, toggle mute, lower or raise volume by 1 dB |
+| A | Add a MIDI track |
+| Shift+A | Add an audio track |
+| Delete, M, - / = | Remove a track, toggle mute, lower or raise volume by 1 dB |
 | S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
 
+A and Shift+A work in the track list at startup and in the timeline and mixer.
 Press Tab to cycle through the visible panels: track list, timeline, drawer (piano roll or mixer),
-and patch panel.
-The focused panel has an accent outline. In the timeline:
+and patch panel. The focused panel has an accent outline. In the timeline:
 
 | Input | Action |
 | --- | --- |
@@ -83,7 +85,6 @@ The focused panel has an accent outline. In the timeline:
 | Up / Down or K / J | Select the previous or next track without changing the bar; arm it if it's a note track |
 | Ctrl+`=` / Ctrl+`-` | Zoom time around the bar cursor |
 | P | Seek to the bar cursor |
-| Shift+A | Add an audio track |
 | O | Open the audio import prompt at the cursor, using the selected track if it's an audio track |
 | G | Edit the selected audio clip's gain in dB |
 | Enter | Open the piano roll on a note track, adding a one-bar clip if the bar is empty |

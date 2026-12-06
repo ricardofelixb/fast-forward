@@ -152,6 +152,41 @@ fn audio_shortcuts_open_contextual_prompts_and_refuse_the_roll() {
 }
 
 #[test]
+fn add_audio_track_before_import_uses_that_track_in_the_same_frame() {
+    let (_dir, handle) = saved_session();
+    let mut ui = frame(&handle);
+    press(&mut ui, Modifiers::NONE, Key::Tab);
+
+    // Harness key helpers deliver each event in a separate frame.
+    for (key, modifiers, text) in [
+        (Key::A, Modifiers::SHIFT, "A"),
+        (Key::O, Modifiers::NONE, "o"),
+    ] {
+        ui.input_mut().events.extend([
+            Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+            Event::Text(text.into()),
+        ]);
+    }
+    ui.step();
+
+    assert_eq!(
+        handle.snapshot().track("t2").unwrap().kind(),
+        TrackKind::Audio
+    );
+    ui.get(
+        By::new()
+            .role(Role::TextInput)
+            .value("audio import --track t2 --start 0 "),
+    );
+}
+
+#[test]
 fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
     let (_dir, handle) = saved_session();
     let path = fixture();
