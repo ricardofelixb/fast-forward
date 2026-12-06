@@ -1,10 +1,15 @@
 //! The top line stays in its slots as the window and transport change.
 #![forbid(unsafe_code)]
 
-use egui::vec2;
+use egui::{Color32, FontId, Rect, Shape, epaint::TextShape, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use ff_engine::{Session, audio::AudioOptions};
-use ff_ui::{App, UiOptions};
+use ff_dsp::{MeterReading, StripLevel};
+use ff_engine::{
+    Session, Status,
+    audio::AudioOptions,
+    live::{Loop, TransportStatus},
+};
+use ff_ui::{App, Palette, UiOptions, transport_bar};
 
 #[test]
 fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
@@ -41,4 +46,222 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
             "{width}: {meter:?}"
         );
     }
+}
+
+fn row() -> Harness<'static, Status> {
+    let status = Status {
+        name: "Night Shift".into(),
+        project_path: Some("not-the-name.ffp".into()),
+        revision: 1,
+        dirty: true,
+        undo_depth: 1,
+        redo_depth: 0,
+        pid: 0,
+        transport: TransportStatus {
+            playing: false,
+            position: 3.0,
+            tempo: 20.0,
+            loop_region: Loop {
+                on: true,
+                start: 0.0,
+                end: 16.0,
+            },
+        },
+        armed: Some("t7".into()),
+        recording: false,
+        click: true,
+        midi: None,
+        audio: None,
+        audio_reason: None,
+        missing_audio: vec!["audio/loop.wav".into()],
+    };
+    let meters = MeterReading {
+        strips: vec![],
+        master: StripLevel {
+            id: "master".into(),
+            left: 0.0,
+            right: 0.0,
+        },
+        reduction_db: -1.2,
+    };
+    let palette = Palette::default();
+    Harness::builder()
+        .with_size(vec2(1100.0, 44.0))
+        .build_ui_state(
+            move |ui, status| {
+                ui.style_mut().override_font_id = Some(FontId::monospace(12.0));
+                transport_bar::draw(ui, status, &meters, &palette);
+            },
+            status,
+        )
+}
+
+fn text<'a>(harness: &'a Harness<'_, Status>, label: &str) -> &'a TextShape {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text().trim() == label => Some(text),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("did not paint {label:?}"))
+}
+
+fn color(text: &TextShape) -> Color32 {
+    text.galley.job.sections[0].format.color
+}
+
+fn lamps(harness: &Harness<'_, Status>) -> Vec<(Rect, Color32)> {
+    // The meter is to the right of the transport word, beat lamps and position.
+    let bar = harness.get_by_label_contains(" beats").rect();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Rect(rect)
+                if rect.rect.right() < bar.left()
+                    && rect.rect.width() > 1.0
+                    && (rect.rect.width() - rect.rect.height()).abs() < 0.01 =>
+            {
+                Some((rect.rect, rect.fill))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn position_and_tempo_keep_their_slots_and_lamps_follow_transport() {
+    let mut harness = row();
+    let selection = Color32::from_rgb(0x33, 0x33, 0x33);
+    let green = Color32::from_rgb(0x5f, 0xd7, 0x87);
+    let red = Color32::from_rgb(0xff, 0x5f, 0x57);
+    let initial = lamps(&harness);
+    assert_eq!(
+        initial.iter().map(|lamp| lamp.1).collect::<Vec<_>>(),
+        [selection; 4]
+    );
+    assert_eq!(color(text(&harness, "STOP")), Palette::default().accent());
+    let x = |harness: &Harness<'_, Status>, labels: [&str; 4]| {
+        labels.map(|label| text(harness, label).pos.x)
+    };
+    let start = x(&harness, ["STOP", "1.4", "3.00 beats", "20.0 BPM"]);
+    let meter = harness.get_by_label("Master meter").rect();
+    for (position, tempo, recording, bar, total, bpm, lit) in [
+        (40.0, 400.0, false, "11.1", "40.00 beats", "400.0 BPM", 0),
+        (398.0, 120.0, false, "100.3", "398.00 beats", "120.0 BPM", 2),
+        (3997.0, 20.0, true, "1000.2", "3997.00 beats", "20.0 BPM", 1),
+        (100_000.0, 20.0, true, "…", "… beats", "20.0 BPM", 0),
+    ] {
+        let status = harness.state_mut();
+        status.transport.playing = true;
+        status.transport.position = position;
+        status.transport.tempo = tempo;
+        status.recording = recording;
+        harness.step();
+        assert_eq!(x(&harness, ["PLAY", bar, total, bpm]), start);
+        assert_eq!(harness.get_by_label("Master meter").rect(), meter);
+        assert_eq!(color(text(&harness, "PLAY")), green);
+        if recording {
+            assert_eq!(color(text(&harness, "REC")), red);
+        } else {
+            assert!(harness.query_by_label("REC").is_none());
+        }
+        let mut expected = initial.clone();
+        expected[lit].1 = if recording { red } else { green };
+        assert_eq!(lamps(&harness), expected);
+    }
+    harness.state_mut().transport.playing = false;
+    harness.state_mut().recording = false;
+    harness.step();
+    assert_eq!(lamps(&harness), initial);
+}
+
+#[test]
+fn unicode_project_name_keeps_its_dirty_mark_without_moving_the_meter() {
+    let mut harness = row();
+    harness.get_by_label("Night Shift*");
+    let master = harness.get_by_label("Master meter").rect();
+    let name = "夜明け🎵".repeat(100);
+    harness.state_mut().name.clone_from(&name);
+    harness.step();
+    let painted = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(text) => text
+                .galley
+                .text()
+                .strip_suffix("…*")
+                .map(|prefix| (prefix, text.visual_bounding_rect(), shape.clip_rect)),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!painted.0.is_empty() && name.starts_with(painted.0));
+    assert!(painted.1.right() <= painted.2.right() + 0.5);
+    assert_eq!(harness.get_by_label("Master meter").rect(), master);
+    harness.state_mut().dirty = false;
+    harness.step();
+    assert!(harness.query_by_label_contains("*").is_none());
+}
+
+#[test]
+fn groups_drop_whole_and_warning_and_limiter_fit_on_the_same_row() {
+    let mut harness = row();
+    let warning = "missing audio: 1 file";
+    assert_eq!(
+        color(text(&harness, warning)),
+        Color32::from_rgb(0xff, 0x5f, 0x57)
+    );
+    assert_eq!(
+        color(text(&harness, "LIM -1.2")),
+        Color32::from_rgb(0xff, 0xd6, 0x0a)
+    );
+    let mut seen = Vec::new();
+    for width in (64..=1104).rev().step_by(8) {
+        harness.set_size(vec2(f32::from(width as u16), 44.0)).step();
+        let visible = ["Night Shift", "click on", " beats"]
+            .map(|label| harness.query_by_label_contains(label).is_some());
+        if seen.last() != Some(&visible) {
+            seen.push(visible);
+        }
+        let meter = harness.get_by_label("Master meter").rect();
+        let mut text_bounds: Vec<_> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                let Shape::Text(text) = &shape.shape else {
+                    return None;
+                };
+                assert_eq!(text.galley.rows.len(), 1, "{}", text.galley.text());
+                Some(text.visual_bounding_rect().intersect(shape.clip_rect))
+                    .filter(|rect| rect.is_positive())
+            })
+            .collect();
+        text_bounds.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert!(
+            text_bounds
+                .windows(2)
+                .all(|pair| pair[0].right() <= pair[1].left())
+        );
+        assert!(
+            text_bounds
+                .iter()
+                .all(|rect| rect.right() <= meter.left()
+                    && rect.y_range().intersects(meter.y_range()))
+        );
+    }
+    assert_eq!(
+        seen,
+        [
+            [true, true, true],
+            [false, true, true],
+            [false, false, true],
+            [false, false, false]
+        ]
+    );
 }
