@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Compare mapped pads and unmapped silence against the keyboard using original synthetic tones."
     verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_kit_render)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
