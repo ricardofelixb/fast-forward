@@ -1,10 +1,12 @@
-use ff_core::{Document, Project};
-use ff_engine::live::LiveEngine;
+use ff_core::{Document, Note, Project};
+use ff_engine::live::{LiveEngine, TransportCommand};
 
 use super::{Singer, edit, engine, render, tone};
 
 const FRAMES: usize = 2_000;
 const KEYS: [u8; 3] = [36, 38, 40];
+const LOOP_FRAMES: usize = 24_000; // One beat at 120 BPM and 48 kHz.
+const AFTER_PHRASE: usize = LOOP_FRAMES - KEYS.len() * 3 * FRAMES;
 
 fn project_kit() -> Document {
     let mut doc = Document::new(Project::new("hum kit"));
@@ -113,4 +115,92 @@ fn hum_kit_render_matches_keys_and_leaves_unmapped_pitch_silent() {
         "unmapped 40 sounded after the tails cleared"
     );
     assert_ne!(actual[0], actual[1], "the two pads must sound different");
+}
+
+fn record_keyboard_pass(doc: &mut Document) {
+    let (mut output, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi = input.midi_router();
+    assert!(input.record());
+    drop(perform(&mut output, |key, down| {
+        midi.handle(&[0x90, key, if down { 100 } else { 0 }]);
+    }));
+    drop(render(&mut output, AFTER_PHRASE));
+    assert!(input.commit_recording(doc).expect("keyboard pass commits"));
+}
+
+#[test]
+fn hum_kit_take_preserves_receive_notes_through_wrap_commit_and_undo() {
+    const BEFORE_WRAP: usize = 128;
+    const AFTER_WRAP: usize = 400;
+    const NO_NOTES: [&Note; 0] = [];
+
+    let mut doc = project_kit();
+    edit(&mut doc, "tempo set", &["120"]);
+    edit(&mut doc, "loop set", &["0", "1"]);
+    edit(&mut doc, "loop on", &[]);
+    let history = doc.history_depths().0;
+    let mut key_doc = Document::new(doc.project().clone());
+    record_keyboard_pass(&mut key_doc);
+
+    let (mut output, mut input) = engine::new(doc.project(), 48_000);
+    let mut singer = Singer::enable(&mut input);
+    assert!(input.record());
+    output.process(&mut []);
+    drop(perform(&mut output, |key, down| {
+        sense(&mut singer, key, down);
+    }));
+    assert!(!audible(&render(&mut output, AFTER_PHRASE - BEFORE_WRAP)));
+    let across = render(&mut output, BEFORE_WRAP + AFTER_WRAP);
+    let (tail, preview) = across.split_at(BEFORE_WRAP * 2);
+    assert!(!audible(tail));
+    assert!(
+        audible(preview),
+        "the downbeat sounds before publishing the pass"
+    );
+    assert_eq!(doc.project().tracks()[0].notes(), NO_NOTES);
+
+    assert!(input.commit_recording(&mut doc).unwrap());
+    assert_eq!(doc.history_depths().0, history + 1);
+    let notes = doc.project().tracks()[0].notes();
+    let pitches_and_velocities: Vec<_> = notes
+        .iter()
+        .map(|note| (note.pitch().midi(), note.vel()))
+        .collect();
+    assert_eq!(pitches_and_velocities, [(36, 100), (38, 100), (40, 100)]);
+    assert_eq!(notes, key_doc.project().tracks()[0].notes());
+
+    // Play the keyboard take from its stored beats without any pending previews.
+    let (mut reference, mut keyboard) = engine::new(key_doc.project(), 48_000);
+    keyboard.transport(TransportCommand::Play);
+    let replay = render(&mut reference, LOOP_FRAMES);
+    assert_eq!(onsets(&replay), 2);
+    let (downbeat, rest) = replay.split_at(AFTER_WRAP * 2);
+    assert_samples(preview, downbeat);
+    // Publishing mid-note must neither restart the downbeat nor double later hits.
+    assert_samples(&render(&mut output, LOOP_FRAMES - AFTER_WRAP), rest);
+    assert_samples(&render(&mut output, LOOP_FRAMES), &replay);
+
+    assert!(input.record()); // End the still-armed, empty pass.
+    output.process(&mut []);
+    assert!(!input.commit_recording(&mut doc).unwrap());
+    doc.undo().unwrap();
+    assert_eq!(doc.project().tracks()[0].notes(), NO_NOTES);
+    input.update(doc.project());
+    assert!(
+        !audible(&render(&mut output, LOOP_FRAMES)),
+        "the undone pass must stop replaying"
+    );
+
+    singer.sing(&tone(36));
+    assert!(
+        audible(&render(&mut output, FRAMES)),
+        "pad is held before disarm"
+    );
+    // Arming the other track disarms the kit without deleting it or sending a note off.
+    assert!(input.arm("t2"));
+    drop(render(&mut output, FRAMES)); // Let the ordinary voice release finish.
+    assert!(
+        !audible(&render(&mut output, FRAMES)),
+        "the disarmed pad is still sounding"
+    );
 }

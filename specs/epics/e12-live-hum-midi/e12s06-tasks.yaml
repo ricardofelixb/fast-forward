@@ -1,7 +1,7 @@
 story_id: e12s06
 title: "Hear kit pads and keep receive pitches"
 spec: e12s06-rack.md
-status: failing
+status: passing
 bcps: 3
 verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_kit_render)' && cargo nextest run --locked -p ff-engine -E 'test(hum_kit_take)'"
 tasks:
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Verify record, replay, loop adoption and undo preserve receive pitches."
     verify: "cargo nextest run --locked -p ff-engine -E 'test(hum_kit_take)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
