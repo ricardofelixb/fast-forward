@@ -26,6 +26,8 @@ const ROLL_KEYS: &[HelpRow] = &[
     (", / .", "Lower / raise velocity by 10"),
     ("Delete / Backspace", "Remove selected notes"),
     ("Ctrl+A", "Select all notes in clip"),
+    ("Ctrl+U", "Quantize selection to grid"),
+    ("G / Shift+G", "More / less swing on selection"),
     ("[ / ]", "Finer / coarser grid"),
     ("Ctrl+= / -", "Zoom time"),
     ("P", "Seek to cursor"),
@@ -60,7 +62,7 @@ impl Section {
 
     fn show(&self, ui: &mut Ui, accent: Color32) {
         ui.label(RichText::new(self.title).strong());
-        ui.add(Separator::default().spacing(4.0));
+        ui.add(Separator::default().spacing(2.0));
         let width = (ui.available_width() - CELL_GAP).max(0.0);
         let key_width = self.key_width.min(width * 0.45);
         let cell = |ui: &mut Ui, width, text| {
@@ -189,7 +191,7 @@ fn draw_column<const N: usize>(ui: &mut Ui, width: f32, sections: [&Section; N],
         ui.set_width(width);
         for (index, section) in sections.into_iter().enumerate() {
             if index > 0 {
-                ui.add_space(6.0);
+                ui.add_space(4.0);
             }
             section.show(ui, accent);
         }

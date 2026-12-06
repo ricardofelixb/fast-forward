@@ -1911,6 +1911,50 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff note copy n1 n2 n3 --to 8",
+      "group": "note",
+      "kind": "edit",
+      "name": "note copy",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "One or more note IDs",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "note_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Start of the earliest copy in beats",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Destination clip; defaults to the source clip",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": false,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Copy notes so the earliest starts at a beat",
+      "undoable": true
+    },
+    {
       "example": "ff note remove n1 n2",
       "group": "note",
       "kind": "edit",
