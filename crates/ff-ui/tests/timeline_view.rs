@@ -24,6 +24,18 @@ fn one_cell_per_beat_and_four_beats_per_bar() {
 }
 
 #[test]
+fn grid_strides_choose_the_first_power_of_four_that_fits() {
+    let view = View::new(8.0);
+    let bar = view.x_of(View::beat_of_bar(2));
+    for (width, stride) in [(bar, 1), (bar + 1.0, 4), (4.0 * bar + 1.0, 16)] {
+        assert_eq!(view.label_stride(width), stride);
+        assert!(f64::from(bar) * f64::from(stride) >= f64::from(width));
+    }
+    assert_eq!(View::new(1.5).line_stride(), 1);
+    assert_eq!(View::new(1.25).line_stride(), 4);
+}
+
+#[test]
 fn clip_rectangles_fill_one_lane_and_identify_the_first_pass() {
     let view = View::new(8.0);
     let lane = Rect::from_min_max(pos2(10.0, 20.0), pos2(170.0, 38.0));
