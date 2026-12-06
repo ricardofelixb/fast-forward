@@ -168,7 +168,8 @@ fn resets_controls_and_wheel_steps_once_per_notch() {
         unit: MouseWheelUnit::Line,
         delta: vec2(0.0, 1.0),
         modifiers: Modifiers::NONE,
-        source: MouseWheelSource::Mouse,
+        phase: egui::TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
     });
     ui.step();
     assert_eq!(
