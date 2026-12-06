@@ -2,7 +2,7 @@ use ff_core::{Document, Note, Project, Ticks};
 use ff_dsp::{HumNoteStream, HumSpan};
 use ff_engine::live::{EngineInput, LiveEngine, TransportCommand};
 
-use super::{Singer, direct, edit, engine, level, render, tone};
+use super::{REST, Singer, direct, edit, engine, level, render, tone};
 
 const NO_NOTES: [&Note; 0] = [];
 
@@ -82,11 +82,10 @@ fn hum_take_uses_fresh_evidence_and_the_consuming_tempo_then_saves_and_undoes() 
     let mut singer = Singer::enable(&mut input);
     let _ = level(&mut output);
     let tone = tone(69);
-    let silence = [0.0; 4096];
     singer.sing(&tone);
     assert!(level(&mut output).abs() > 0.1);
     let old = singer.clock.stamp().unwrap();
-    singer.sing(&silence);
+    singer.sing(&REST);
     singer.sing(&tone);
     assert!(input.record());
     assert!(input.enable_hum().is_none());
@@ -103,10 +102,10 @@ fn hum_take_uses_fresh_evidence_and_the_consuming_tempo_then_saves_and_undoes() 
     edit(&mut doc, "tempo set", &["180"]);
     input.update(doc.project());
     assert!(render(&mut output, 480).last().unwrap().abs() > 0.1);
-    singer.sing(&silence);
+    singer.sing(&REST);
     drop(render(&mut output, 480));
     singer.sing(&tone);
-    singer.sing(&silence);
+    singer.sing(&REST);
     drop(render(&mut output, 480));
     assert!(input.record());
     let _ = level(&mut output);
@@ -144,7 +143,7 @@ fn hum_take_finishes_on_the_old_arm_and_can_disable_during_a_take() {
     let note = tone(69);
     singer.sing(&note);
     assert!(level(&mut output).abs() > 0.1);
-    singer.sing(&[0.0; 4096]);
+    singer.sing(&REST);
     singer.sing(&note);
     assert!(input.arm("t2"));
     assert!(!input.recording());
@@ -157,7 +156,7 @@ fn hum_take_finishes_on_the_old_arm_and_can_disable_during_a_take() {
     let _ = level(&mut output);
     singer.sing(&note);
     assert!(level(&mut output).abs() > 0.1);
-    singer.sing(&[0.0; 4096]);
+    singer.sing(&REST);
     singer.sing(&note);
     let disable_at = Ticks::try_from(input.status().position).unwrap();
     input.disable_hum();
@@ -196,7 +195,7 @@ fn hum_take_loop_preview_is_adopted_once_and_outlives_the_live_source() {
         let old = singer.clock.stamp().unwrap();
         singer.sing(&note);
         assert!(level(&mut output).abs() > 0.1);
-        singer.sing(&[0.0; 4096]);
+        singer.sing(&REST);
         drop(render(&mut output, 128));
         drop(render(&mut output, 6000 - 2048 - 256));
         let across = render(&mut output, 256);

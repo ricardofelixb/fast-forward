@@ -113,20 +113,20 @@ fn callback_neither_allocates_nor_frees_with_hum_edges_saturation_and_reset() {
         first_frame += samples.len() as u64;
     };
     let tone = hum::tone(69);
-    let silence = [0.0; 4096];
+    let silence = &hum::REST;
     for _ in 0..16 {
         send(&mut worker, &tone);
-        send(&mut worker, &silence);
+        send(&mut worker, silence);
     }
     assert_eq!(worker.dropped(), 0);
     process(&mut engine, &mut out); // All 32 edges and their recorder slots.
     send(&mut worker, &tone);
     process(&mut engine, &mut out);
     assert!(out[4095].abs() > 0.1);
-    send(&mut worker, &silence);
+    send(&mut worker, silence);
     for _ in 0..16 {
         send(&mut worker, &tone);
-        send(&mut worker, &silence);
+        send(&mut worker, silence);
     }
     assert_eq!(worker.dropped(), 1);
     process(&mut engine, &mut out); // Overflow releases without a new block.
@@ -134,7 +134,7 @@ fn callback_neither_allocates_nor_frees_with_hum_edges_saturation_and_reset() {
     send(&mut worker, &tone);
     process(&mut engine, &mut out);
     assert!(out[4095].abs() > 0.1);
-    send(&mut worker, &silence);
+    send(&mut worker, silence);
     send(&mut worker, &tone);
     input.reset(&Project::new("replacement"));
     process(&mut engine, &mut out);
