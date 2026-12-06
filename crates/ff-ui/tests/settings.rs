@@ -4,9 +4,31 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui::{Event, Key, Modifiers, PointerButton};
+use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
+
+fn chord(key: Key, modifiers: Modifiers) -> impl Iterator<Item = Event> {
+    [true, false].into_iter().map(move |pressed| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    })
+}
+
+fn click_second_track(ui: &mut Harness<'_>) {
+    let pos = ui.get_by_label_contains("t2 Second track").rect().center();
+    let events = &mut ui.input_mut().events;
+    events.push(Event::PointerMoved(pos));
+    events.extend([true, false].map(|pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }));
+}
 
 #[test]
 fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
@@ -17,10 +39,10 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     execute(&handle, "clip loop", &["c1", "3"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::Tab);
-    let track = ui.get_by_label_contains("t2 Second track");
-    track.click();
-    ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
-    ui.key_press(Key::Comma);
+    click_second_track(&mut ui);
+    ui.input_mut()
+        .events
+        .extend(chord(Key::Comma, Modifiers::CTRL).chain(chord(Key::Comma, Modifiers::NONE)));
     ui.run();
     ui.get_by_label("Settings");
     ui.get_by_label("Audio output");
@@ -35,10 +57,33 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     assert!(!handle.status().transport.playing);
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);
 
-    ui.get_by_label_contains("t2 Second track").click();
-    press(&mut ui, Key::Escape);
+    click_second_track(&mut ui);
+    ui.input_mut()
+        .events
+        .extend(chord(Key::Escape, Modifiers::NONE).chain(chord(Key::Comma, Modifiers::NONE)));
+    ui.run();
     assert!(ui.query_by_label("Settings").is_none());
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 3);
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     press(&mut ui, Key::Comma);
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 2);
+}
+
+#[test]
+fn settings_does_not_open_over_help_or_the_instrument_picker() {
+    let mut ui = frame(&session());
+    press(&mut ui, Key::Questionmark);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
+    ui.run();
+    ui.get_by_label("Keys");
+    ui.get_by_label("Ctrl+,");
+    ui.get_by_label("Audio output settings");
+    assert!(ui.query_by_label("Settings").is_none());
+    press(&mut ui, Key::Escape);
+
+    press(&mut ui, Key::B);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
+    ui.run();
+    ui.get_by_label("Enter choose  Space hear  Esc close");
+    assert!(ui.query_by_label("Settings").is_none());
 }

@@ -27,6 +27,7 @@ use crate::{
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
+    settings,
     timeline::{self, Selection, Timeline},
     track_list, transport_bar,
 };
@@ -86,6 +87,7 @@ pub struct App {
     error: bool,
     overlay: Option<String>,
     help: bool,
+    settings: bool,
     prompt: Prompt,
     roll: Roll,
     drawer: Drawer,
@@ -120,6 +122,7 @@ impl App {
             error: false,
             overlay: None,
             help: false,
+            settings: false,
             prompt: Prompt::default(),
             roll: Roll::default(),
             drawer: Drawer::default(),
@@ -237,6 +240,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.settings = false;
             self.quit(false);
             if self.handle.is_quitting() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -336,6 +340,14 @@ impl App {
                         .show(ui, |ui| ui.label(text));
                 });
         }
+        if self.settings {
+            settings::show(&ctx, &status, &self.palette, char_width);
+            // Keep the panes blocked for the whole frame that handles Escape.
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                self.settings = false;
+                ctx.request_repaint();
+            }
+        }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -357,6 +369,9 @@ impl App {
                 .resizable(false)
                 .exact_size(char_width * patch_panel::WIDTH_CHARS + 16.0)
                 .show(ui, |ui| {
+                    if self.settings {
+                        ui.disable();
+                    }
                     self.patch_panel.draw(
                         ui,
                         project,
@@ -434,6 +449,7 @@ impl App {
             || self.confirm_quit
             || self.overlay.is_some()
             || self.help
+            || self.settings
             || self.patch_panel.pending.is_some()
             || self.patch_picker.is_some())
     }
@@ -441,7 +457,9 @@ impl App {
     fn apply_header_click(&mut self, ui: &Ui, click: Option<track_list::Click<'_>>) {
         match click {
             Some(track_list::Click::Select(id))
-                if self.patch_panel.pending.is_none() && self.patch_picker.is_none() =>
+                if !self.settings
+                    && self.patch_panel.pending.is_none()
+                    && self.patch_picker.is_none() =>
             {
                 self.focus = Focus::Tracks;
                 self.select_track(id);
@@ -652,7 +670,11 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if self.modal_or_drag_input(ctx, project, status) {
+        if self.modal_or_drag_input(ctx, project, status) || self.settings {
+            return;
+        }
+        if keys::settings_pressed(ctx) {
+            self.settings = true;
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
