@@ -1,4 +1,4 @@
-use ff_core::{Command, Project, TrackKind};
+use ff_core::{Command, PAN, Project, TrackKind, VOLUME};
 
 use super::{Mixer, Strip, send_level, strips};
 use crate::keys::MixerKey;
@@ -59,11 +59,24 @@ impl Mixer {
     }
 }
 
+fn clamp_gain(db: f64) -> f64 {
+    db.clamp(*VOLUME.start(), *VOLUME.end())
+}
+
+fn clamp_pan(pan: f64) -> f64 {
+    pan.clamp(*PAN.start(), *PAN.end())
+}
+
+pub(crate) fn step_pan(pan: f64, delta: f64) -> f64 {
+    // Step in tenths so starting on a tenth reaches the end stops exactly.
+    clamp_pan((pan * 10.0 + delta) / 10.0)
+}
+
 fn adjust(project: &Project, strip: Strip<'_>, row: usize, step: Option<f64>) -> Option<Command> {
     let id = || strip.id().to_owned();
     Some(match row {
         0 => {
-            let db = step.map_or(0.0, |delta| strip.volume() + delta);
+            let db = step.map_or(0.0, |delta| clamp_gain(strip.volume() + delta));
             match strip {
                 Strip::Track(_) => Command::TrackVolume { track: id(), db },
                 Strip::Return(_) => Command::ReturnVolume { ret: id(), db },
@@ -72,8 +85,7 @@ fn adjust(project: &Project, strip: Strip<'_>, row: usize, step: Option<f64>) ->
         }
         1 => {
             let current = strip.pan()?;
-            // Step in tenths so starting on a tenth reaches the end stops exactly.
-            let pan = step.map_or(0.0, |delta| (current * 10.0 + delta) / 10.0);
+            let pan = step.map_or(0.0, |delta| step_pan(current, delta));
             match strip {
                 Strip::Track(_) => Command::TrackPan { track: id(), pan },
                 Strip::Return(_) => Command::ReturnPan { ret: id(), pan },
@@ -87,7 +99,7 @@ fn adjust(project: &Project, strip: Strip<'_>, row: usize, step: Option<f64>) ->
             let ret = project.returns().get(row - 2)?;
             if let Some(delta) = step {
                 let db = match send_level(track, ret) {
-                    Some(level) => level + delta,
+                    Some(level) => clamp_gain(level + delta),
                     None if delta > 0.0 => -12.0,
                     None => return None,
                 };

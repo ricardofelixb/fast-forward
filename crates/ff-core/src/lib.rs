@@ -19,6 +19,7 @@ pub use model::{
 };
 pub use patch::{Block, Cable, Patch, factory_patches, init_patch};
 pub use registry::{
-    Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, ParamSpec, ParamType, registry,
+    Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, PAN, ParamSpec, ParamType, VOLUME,
+    registry,
 };
 pub use values::{Pitch, Ticks, ValueError};
