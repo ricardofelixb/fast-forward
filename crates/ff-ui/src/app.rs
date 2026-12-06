@@ -596,7 +596,7 @@ impl App {
                     timeline::PaintState {
                         handle: &self.handle,
                         status,
-                        tempo: project.tempo(),
+                        project,
                         palette: &self.palette,
                         motion: self.motion.as_ref(),
                     },

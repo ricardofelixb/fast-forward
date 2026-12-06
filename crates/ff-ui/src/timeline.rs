@@ -1,6 +1,7 @@
 //! The track arrangement on a shared beat grid.
 
 mod audio;
+mod automation;
 mod clip_paint;
 mod input;
 mod paint;

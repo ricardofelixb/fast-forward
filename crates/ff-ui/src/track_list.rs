@@ -110,7 +110,8 @@ impl Paint<'_> {
             self.char_width,
         );
         let dim = if audible { 1.0 } else { 0.5 };
-        let mut text = ui.painter().with_clip_rect(row);
+        let full_text = ui.painter().with_clip_rect(row);
+        let mut text = full_text.clone();
         text.multiply_opacity(dim);
         let font = TextStyle::Monospace.resolve(ui.style());
         let fg = palette.foreground;
@@ -138,11 +139,27 @@ impl Paint<'_> {
                 palette.dark_foreground,
                 Align2::LEFT_CENTER,
             ),
-            (columns.volume, &volume, fg, Align2::RIGHT_CENTER),
-            (columns.pan, &pan, fg, Align2::RIGHT_CENTER),
         ] {
             paint_text(&text, rect, &font, value, color, align);
         }
+        let automated = track
+            .automation()
+            .iter()
+            .any(|lane| lane.target() == "volume" && lane.enabled());
+        let (volume_text, volume_color) = if automated {
+            (&full_text, palette.red)
+        } else {
+            (&text, fg)
+        };
+        paint_text(
+            volume_text,
+            columns.volume,
+            &font,
+            &volume,
+            volume_color,
+            Align2::RIGHT_CENTER,
+        );
+        paint_text(&text, columns.pan, &font, &pan, fg, Align2::RIGHT_CENTER);
         self.flag_click(ui, &response, &columns, track, dim)
             .map(Click::Edit)
             .or_else(|| response.clicked().then_some(Click::Select(id)))

@@ -96,8 +96,9 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "track volume", &["t2", "-6"]);
+    execute(&handle, "clip add", &["t1", "0", "8"]);
     execute(&handle, "note add", &["t1", "C4", "0", "1"]);
-    execute(&handle, "clip loop", &["c1", "8"]);
+    execute(&handle, "clip loop", &["c1", "4"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::Tab);
     let t1 = ui.get_by_label_contains("> t1 ").rect();
@@ -131,7 +132,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
 
     press(&mut ui, Key::E);
     let points = line(&ui, RED, t1).expect("volume fade");
-    let end = strip.left() + 8.0 * strip.width();
+    let end = strip.left() + 4.0 * strip.width();
     near(points[0].x, strip.left());
     near(points[0].y, db_y(t1, 0.0));
     let last_point = points[points.len() - 2];
@@ -149,7 +150,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
         near(point.y, db_y(t2, -6.0));
     }
     assert_eq!(clip_fills(&ui, true), original);
-    assert_eq!(text(&ui, "c1 ×8").unwrap().fallback_color, MUTED);
+    assert_eq!(text(&ui, "c1 ×4").unwrap().fallback_color, MUTED);
     assert!(text(&ui, "volume 0.0 dB").is_some());
 
     press(&mut ui, Key::E);
@@ -159,7 +160,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     ui.event(Event::PointerMoved(strip.center()));
     ui.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
-        delta: vec2(-strip.width() * 4.0, 0.0),
+        delta: vec2(-strip.width() * 2.0, 0.0),
         modifiers: Modifiers::NONE,
         source: egui::MouseWheelSource::Wheel,
         phase: egui::TouchPhase::Move,
@@ -213,8 +214,8 @@ fn cutoff_uses_its_scale_and_a_missing_block_remains_selectable() {
         .to_vec();
     press(&mut ui, Key::V);
     let points = line(&ui, RED, row).unwrap();
-    let middle_hz = (20.0_f64 * 20_000.0).sqrt();
-    let fraction = ((middle_hz / 200.0).ln() / 40.0_f64.ln()) as f32;
+    let middle_hz = (20.0_f32 * 20_000.0).sqrt();
+    let fraction = (middle_hz / 200.0).ln() / 40.0_f32.ln();
     near(
         egui::lerp(points[0].y..=points[1].y, fraction),
         row.center().y,
@@ -227,7 +228,9 @@ fn cutoff_uses_its_scale_and_a_missing_block_remains_selectable() {
     press(&mut ui, Key::V);
     assert!(text(&ui, "volume 0.0 dB").is_some());
 
-    execute(&handle, "track patch", &["t1", "init"]);
+    execute(&handle, "patch new", &["pad", "--from", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "block remove", &["pad", "filter1"]);
     press(&mut ui, Key::V);
     assert!(text(&ui, "filter1.cutoff unresolved").is_some());
     assert!(line(&ui, RED, row).is_none() && line(&ui, MUTED, row).is_none());
