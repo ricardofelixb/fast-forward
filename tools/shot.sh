@@ -234,7 +234,9 @@ run_shot() {
     local image="target/shots/$scene-$theme.png"
     local -a isolated session expectations=()
 
-    scratch=$(mktemp -d "${TMPDIR:-/tmp}/ff-shot.XXXXXXXX") || { fail 'could not make private directory'; return 1; }
+    # Let mktemp hand off the path before the parent's signal trap cleans up.
+    scratch=$(trap '' HUP INT TERM; mktemp -d "${TMPDIR:-/tmp}/ff-shot.XXXXXXXX") \
+        || { fail 'could not make private directory'; return 1; }
     [[ $scratch == /* ]] || scratch=$PWD/$scratch
     home_dir="$scratch/home"
     theme_dir="$home_dir/.local/state/omarchy/current/theme"
