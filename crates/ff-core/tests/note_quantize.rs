@@ -184,6 +184,26 @@ fn grows_a_clip_to_fit_an_already_aligned_note() {
 }
 
 #[test]
+fn grows_a_clip_to_fit_a_note_when_no_grid_line_fits() {
+    let mut doc = fixture();
+    for start in ["1", "2", "3"] {
+        edit(&mut doc, "clip add", &["t1", start, "1"]);
+    }
+    edit(&mut doc, "note add", &["t1", "C4", "1.5", "2"]);
+    edit(&mut doc, "clip remove", &["c2"]);
+    assert_eq!(doc.project().clip("c1").unwrap().1.length(), ticks(960));
+
+    let mut expected = Document::new(doc.project().clone());
+    edit(&mut expected, "note set", &["n1", "--start", "1.5"]);
+    edit(&mut doc, "note quantize", &["n1", "--grid", "4"]);
+
+    let (_, clip) = doc.project().clip("c1").unwrap();
+    assert_eq!(clip.notes()[0].start(), ticks(1440));
+    assert_eq!(clip.length(), ticks(1920));
+    assert_eq!(doc.project(), expected.project());
+}
+
+#[test]
 fn leaves_a_note_in_place_when_its_repeated_clip_contains_no_grid_line() {
     let mut doc = fixture();
     edit(&mut doc, "clip add", &["t1", "1", "2"]);
