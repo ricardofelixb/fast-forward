@@ -22,6 +22,7 @@ pub(crate) struct LiveSchedule {
     next: Cursor,
     pan: Ramp<2>,
     base: Ramp<1>,
+    static_gain: Ramp<2>,
     lane: Option<Arc<Lane>>,
     lane_fade: Option<Fading<f64>>,
     fading: Option<Fading<Box<CompiledPatch>>>,
@@ -172,8 +173,7 @@ pub struct LiveChange(Change);
 #[derive(Debug)]
 enum Change {
     Master { gain: f32, limiter: bool },
-    Pan(usize, Stereo),
-    Volume(usize, f32),
+    Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
     Block(usize, usize, [f64; 6]),
     Notes(usize, Arc<Track>),
@@ -184,6 +184,13 @@ enum Change {
     ReturnGain(usize, Stereo),
     ReturnBlock(usize, usize, [f64; 3]),
     Returns(ReturnLayout),
+}
+
+#[derive(Debug)]
+struct StripChange {
+    pan: Option<Stereo>,
+    base: Option<f32>,
+    static_gain: Option<Stereo>,
 }
 
 /// Callback-owned data to be destroyed off the audio thread.
@@ -479,8 +486,7 @@ impl Mixer {
                 }
                 return None;
             }
-            Change::Pan(index, _)
-            | Change::Volume(index, _)
+            Change::Strip(index, _)
             | Change::Lane(index, _)
             | Change::Block(index, ..)
             | Change::Notes(index, _)
@@ -528,8 +534,7 @@ impl Mixer {
             return Some(Retired { _data: change });
         };
         match change {
-            Change::Pan(_, pan) => live.pan.set(pan.map(f64::from), self.fade_frames),
-            Change::Volume(_, gain) => live.base.set([f64::from(gain)], self.fade_frames),
+            Change::Strip(_, strip) => live.change_strip(&strip, self.fade_frames),
             Change::Lane(_, lane) => {
                 let from = live.volume_at(project_frame, self.frames_per_beat, self.frame);
                 let old = mem::replace(&mut live.lane, lane);
@@ -610,6 +615,18 @@ impl Mixer {
 }
 
 impl LiveSchedule {
+    fn change_strip(&mut self, strip: &StripChange, fade_frames: usize) {
+        if let Some(pan) = strip.pan {
+            self.pan.set(pan.map(f64::from), fade_frames);
+        }
+        if let Some(base) = strip.base {
+            self.base.set([f64::from(base)], fade_frames);
+        }
+        if let Some(gain) = strip.static_gain {
+            self.static_gain.set(gain.map(f64::from), fade_frames);
+        }
+    }
+
     fn volume_at(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> f64 {
         let target = self.lane.as_deref().map_or(self.base.value[0], |lane| {
             automated_gain(lane, project_frame, frames_per_beat)
@@ -641,11 +658,14 @@ impl LiveSchedule {
 
 impl TrackMixer {
     fn init_live(&mut self, project: &Project, track: &Arc<Track>) {
+        let pan = audible_pan(project, track);
+        let base = base_gain(track);
         self.live = Some(LiveSchedule {
             track: Arc::clone(track),
             next: track.seek(|_| false),
-            pan: Ramp::new(audible_pan(project, track).map(f64::from)),
-            base: Ramp::new([f64::from(base_gain(track))]),
+            pan: Ramp::new(pan.map(f64::from)),
+            base: Ramp::new([f64::from(base)]),
+            static_gain: Ramp::new(pan.map(|gain| f64::from(gain * base))),
             lane: prepared_lane(track),
             lane_fade: None,
             fading: None,
@@ -664,12 +684,9 @@ impl TrackMixer {
         frames_per_beat: f64,
     ) -> Stereo {
         let live = self.live.as_mut().expect("live track has a schedule");
-        let pan = live
-            .pan
-            .step()
-            .unwrap_or(live.pan.value)
-            .map(|value| value as f32);
+        live.pan.step();
         live.base.step();
+        live.static_gain.step();
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(project_frame),
             Some(_) => [0.0; 2],
@@ -690,12 +707,13 @@ impl TrackMixer {
         if live.lane.is_some() || live.lane_fade.is_some() {
             apply_volume(
                 out,
-                pan,
+                live.pan.value.map(|value| value as f32),
                 live.volume_at(project_frame, frames_per_beat, next),
             )
         } else {
-            let base = live.base.value[0] as f32;
-            [out[0] * (pan[0] * base), out[1] * (pan[1] * base)]
+            // Ramping the product avoids a spike when mute and volume change together.
+            let [left, right] = live.static_gain.value.map(|value| value as f32);
+            [out[0] * left, out[1] * right]
         }
     }
 
@@ -758,14 +776,10 @@ pub fn live_changes(
         let Some(old) = old.map(|i| &before.tracks()[i]) else {
             continue;
         };
-        if strip_changed {
-            let pan = audible_pan(after, track);
-            if pan.map(f32::to_bits) != audible_pan(before, old).map(f32::to_bits) {
-                send(Change::Pan(index, pan));
-            }
-        }
-        if track.volume_db().to_bits() != old.volume_db().to_bits() {
-            send(Change::Volume(index, base_gain(track)));
+        if (strip_changed || track.volume_db().to_bits() != old.volume_db().to_bits())
+            && let Some(strip) = strip_change(before, after, old, track)
+        {
+            send(Change::Strip(index, strip));
         }
         if lane_changed(old, track) {
             send(Change::Lane(index, prepared_lane(track)));
@@ -910,6 +924,28 @@ fn return_changes(
         }
     }
     changed
+}
+
+fn strip_change(
+    before: &Project,
+    after: &Project,
+    old: &Track,
+    new: &Track,
+) -> Option<StripChange> {
+    let pan = audible_pan(after, new);
+    let old_pan = audible_pan(before, old);
+    let base = base_gain(new);
+    let old_base = base_gain(old);
+    let static_gain = pan.map(|gain| gain * base);
+    let old_static = old_pan.map(|gain| gain * old_base);
+    let change = StripChange {
+        pan: (pan.map(f32::to_bits) != old_pan.map(f32::to_bits)).then_some(pan),
+        base: (base.to_bits() != old_base.to_bits()).then_some(base),
+        static_gain: (static_gain.map(f32::to_bits) != old_static.map(f32::to_bits))
+            .then_some(static_gain),
+    };
+    (change.pan.is_some() || change.base.is_some() || change.static_gain.is_some())
+        .then_some(change)
 }
 
 fn audible_pan(project: &Project, track: &Track) -> Stereo {
