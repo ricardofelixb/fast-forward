@@ -326,26 +326,29 @@ fn a_harmonic_bass_vowel_does_not_flip_octaves() {
 #[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
 fn click_bleed_does_not_retrigger_a_quiet_vowel() {
     let rate = 48_000;
-    let mut pcm: Vec<_> = (0..120_000)
-        .map(|i| {
-            let phase = TAU * 185.0 * f64::from(i - 4_800) / f64::from(rate);
-            if i < 4_800 {
-                0.0
-            } else {
-                (0.025 * (phase.sin() + 0.4 * (2.0 * phase).sin())) as f32
+    // A 250 Hz vowel shares harmonics with both beats of the click.
+    for (vowel_hz, midi) in [(185.0, 54), (250.0, 59)] {
+        let mut pcm: Vec<_> = (0..120_000)
+            .map(|i| {
+                let phase = TAU * vowel_hz * f64::from(i - 4_800) / f64::from(rate);
+                if i < 4_800 {
+                    0.0
+                } else {
+                    (0.025 * (phase.sin() + 0.4 * (2.0 * phase).sin())) as f32
+                }
+            })
+            .collect();
+        let gain = 10.0_f64.powf(-24.0 / 20.0);
+        for (beat, start) in (0..pcm.len()).step_by(24_000).enumerate() {
+            let hz = if beat % 4 == 0 { 1_500.0 } else { 1_000.0 };
+            let step = TAU * hz / f64::from(rate);
+            for (i, sample) in pcm[start..start + 960].iter_mut().enumerate() {
+                *sample += (gain * (step * i as f64).sin()) as f32;
             }
-        })
-        .collect();
-    let gain = 10.0_f64.powf(-24.0 / 20.0);
-    for (beat, start) in (0..pcm.len()).step_by(24_000).enumerate() {
-        let hz = if beat % 4 == 0 { 1_500.0 } else { 1_000.0 };
-        let step = TAU * hz / f64::from(rate);
-        for (i, sample) in pcm[start..start + 960].iter_mut().enumerate() {
-            *sample += (gain * (step * i as f64).sin()) as f32;
         }
+        let edges = replay(&pcm, rate, &[64]);
+        assert_eq!(pitches(&edges), [(midi, 100)], "{vowel_hz} Hz: {edges:?}");
     }
-    let edges = replay(&pcm, rate, &[64]);
-    assert_eq!(pitches(&edges), [(54, 100)], "{edges:?}");
 }
 
 #[test]
