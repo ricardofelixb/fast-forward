@@ -84,6 +84,53 @@ fn callback_neither_allocates_nor_frees_with_edit_and_recording_traffic() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_when_replacing_sampler_pcm() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let fixture = |name| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    };
+    let mut doc = Document::new(Project::new("realtime sampler"));
+    edit(&mut doc, "patch new", &["pad"]);
+    edit(&mut doc, "block add", &["pad", "sampler"]);
+    edit(&mut doc, "cable add", &["pad", "sampler1.out", "out.in"]);
+    edit(
+        &mut doc,
+        "block set",
+        &["pad", "sampler1.sample", "sample.wav"],
+    );
+    edit(&mut doc, "track add", &["lead", "--patch", "pad"]);
+    std::fs::copy(fixture("tone-mono.wav"), path.with_file_name("sample.wav")).unwrap();
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), 48_000, Arc::default(), Some(&path));
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 60, 100]);
+    let mut out = [0.0; 256];
+    process(&mut engine, &mut out);
+    let first = out;
+    assert!(first.iter().any(|sample| sample.abs() > 0.01));
+
+    // Change the bytes but not the sampler's reference, forcing a pool-only rebuild.
+    std::fs::copy(
+        fixture("tone-stereo.flac"),
+        path.with_file_name("sample.wav"),
+    )
+    .unwrap();
+    input.update(doc.project());
+    midi.handle(&[0x80, 60, 0]);
+    for _ in 0..8 {
+        process(&mut engine, &mut out);
+        input.reclaim();
+    }
+    midi.handle(&[0x90, 60, 100]);
+    process(&mut engine, &mut out);
+    assert!(out.iter().any(|sample| sample.abs() > 0.01));
+    assert_ne!(out, first);
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_with_clip_loop_edits_and_song_wraps() {
     let mut document = Document::new(Project::new("realtime clip loops"));
     edit(&mut document, "track add", &["lead"]);

@@ -48,6 +48,70 @@ fn batch(dir: &Path, input: &str) -> Output {
 }
 
 #[test]
+fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    let run = |args: &[&str]| {
+        let mut command = ff(path, &["-p", "song.ffp"]);
+        command.args(args);
+        command
+    };
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    for args in [
+        &["patch", "new", "pad"][..],
+        &["block", "add", "pad", "sampler"],
+        &["block", "add", "pad", "amp"],
+        &["cable", "add", "pad", "sampler1.out", "amp1.in"],
+        &["cable", "add", "pad", "amp1.out", "out.in"],
+        &["track", "add", "lead", "--patch", "pad"],
+        &["note", "add", "t1", "C4", "0", "1"],
+    ] {
+        ok(run(args));
+    }
+    let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
+    let read =
+        |args: &[&str]| serde_json::from_slice::<Value>(&ok(run(args).arg("--json"))).unwrap();
+    assert_eq!(
+        read(&[
+            "sample",
+            "set",
+            "pad",
+            "sampler1",
+            fixture.to_str().unwrap()
+        ]),
+        json!({"block":"sampler1", "patch":"pad", "sample":"audio/tone-stereo.flac"})
+    );
+    assert_eq!(
+        fs::read(path.join("audio/tone-stereo.flac")).unwrap(),
+        fs::read(fixture).unwrap()
+    );
+    assert!(read(&["measure"])["peak_dbfs"].is_number());
+    assert_eq!(
+        read(&["audio", "list"])["files"][0]["used_by"],
+        json!(["pad.sampler1"])
+    );
+    assert_cmd_snapshot!(
+        "sample_set",
+        run(&["sample", "set", "pad", "sampler1", "audio/tone-stereo.flac"])
+    );
+    assert_cmd_snapshot!("sampler_catalog", run(&["blocks"]));
+
+    let reply = batch(
+        path,
+        "{\"cmd\":\"patch new\",\"args\":{\"name\":\"choir\"}}\n{\"cmd\":\"block add\",\"args\":{\"patch\":\"choir\",\"kind\":\"sampler\"}}\n{\"cmd\":\"sample set\",\"args\":{\"patch\":\"choir\",\"block\":\"sampler1\",\"file\":\"audio/tone-stereo.flac\"}}\n",
+    );
+    assert!(
+        reply.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reply.stderr)
+    );
+    assert_eq!(
+        read(&["audio", "list"])["files"][0]["used_by"],
+        json!(["choir.sampler1", "pad.sampler1"])
+    );
+}
+
+#[test]
 fn info_reads_relative_paths_without_a_project() {
     let dir = tempdir().unwrap();
     let recordings = dir.path().join("recordings");
