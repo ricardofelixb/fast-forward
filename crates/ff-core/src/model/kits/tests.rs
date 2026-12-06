@@ -129,6 +129,26 @@ fn check_shadows(project: &Project) {
 }
 
 #[test]
+fn factory_kit_copy_keeps_its_pad_target_after_a_project_shadow_appears() {
+    let mut doc = Document::new(Project::new("copy"));
+    doc.execute(Command::parse_text("kit new", &["copy", "--from", "factory:stub-rack"]).unwrap())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("copy.ffp");
+    doc.project().save(&file).unwrap();
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    data["patches"] = json!([{"name":"init","blocks":[],"cables":[]}]);
+    std::fs::write(&file, data.to_string()).unwrap();
+
+    let reopened = Project::load(&file).unwrap();
+    let pad = &reopened.kits()[0].pads()[0];
+    let (_, target) = reopened.resolve_pad(CatalogOrigin::Project, pad).unwrap();
+    assert_eq!(target.origin, CatalogOrigin::Factory, "saved pad: {pad:?}");
+    assert_eq!(pad.patch, "factory:init");
+}
+
+#[test]
 fn factory_kit_targets_must_be_graphs_in_the_factory() {
     for (name, patch, error) in [
         ("rack", "project-only", "unknown factory patch"),
