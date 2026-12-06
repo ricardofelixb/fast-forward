@@ -8,7 +8,9 @@
 )]
 mod roll;
 
-use egui::{Color32, Key, Modifiers, Pos2, Rect, Shape};
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -103,7 +105,7 @@ fn bar_labels_stay_visible_in_a_short_window() {
     let expected = bar_numbers(&ui);
     assert!(expected.len() > 1);
 
-    ui.set_size(egui::vec2(940.0, 180.0));
+    ui.set_size(vec2(940.0, 180.0));
     ui.step();
     assert_eq!(bar_numbers(&ui), expected);
 }
@@ -117,14 +119,34 @@ fn bar_ticks_are_short_and_track_grid_emphasizes_the_labelled_bars() {
     ui.step();
     zoom(&mut ui, Key::Minus);
     zoom(&mut ui, Key::Minus);
-    let ruler = ruler(&ui);
-    let labels = labels(&ui);
+    let time_ruler = ruler(&ui);
+    let lane_height = ui.get_by_label_contains("t1 ").rect().height();
+    ui.hover_at(time_ruler.center());
+    for (delta, scale) in [(-100.0, 0.5), (100.0, 2.0)] {
+        ui.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, delta),
+            modifiers: Modifiers::ALT,
+            source: MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+        });
+        ui.run_steps(2);
+        assert_eq!(ruler(&ui), time_ruler);
+        let lane = ui.get_by_label_contains("t1 ").rect();
+        assert!((lane.height() - scale * lane_height).abs() < 0.01);
+        assert_ticks_and_grid(&ui);
+    }
+}
+
+fn assert_ticks_and_grid(ui: &Window) {
+    let ruler = ruler(ui);
+    let labels = labels(ui);
     let first = ui.get_by_label_contains("t1 ").rect();
     let second = ui.get_by_label_contains("t2 ").rect();
     let style = Palette::default().visuals();
     let muted = style.window_stroke.color;
     let lanes = ruler.left_bottom();
-    let dark_fills: Vec<_> = fills(&ui, style.faint_bg_color)
+    let dark_fills: Vec<_> = fills(ui, style.faint_bg_color)
         .filter(|rect| rect.left() >= lanes.x && rect.top() >= lanes.y)
         .collect();
     assert_eq!(dark_fills.len(), 1, "only the first track has a dark fill");
@@ -132,7 +154,7 @@ fn bar_ticks_are_short_and_track_grid_emphasizes_the_labelled_bars() {
 
     let mut ticks: Vec<_> = [muted, style.weak_text_color()]
         .into_iter()
-        .flat_map(|color| vertical_lines(&ui, color))
+        .flat_map(|color| vertical_lines(ui, color))
         .filter(|[top, bottom]| ruler.contains(*top) && (bottom.y - ruler.bottom()).abs() < 0.01)
         .collect();
     ticks.sort_by(|a, b| a[0].x.total_cmp(&b[0].x));

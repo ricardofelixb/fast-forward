@@ -292,6 +292,19 @@ fn alt_wheel_resizes_track_headers_and_lanes_without_panning_or_editing() {
     assert!(lower < original.height() && lower >= 0.5 * original.height() - 0.01);
     scroll(&mut ui, MouseWheelUnit::Line, -100.0);
     assert!((header(&ui, "t2 ").height() - lower).abs() < 0.01);
+
+    for (delta, bar) in [(-100.0, 2_u8), (100.0, 3)] {
+        scroll(&mut ui, MouseWheelUnit::Line, delta);
+        click(
+            &mut ui,
+            pos2(
+                pointer.x + f32::from(bar) * original.width(),
+                original.top() - 1.0,
+            ),
+        );
+        assert!((handle.status().transport.position - f64::from(bar) * 4.0).abs() < 0.01);
+        assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    }
     assert_eq!(handle.status().undo_depth, base);
 }
 

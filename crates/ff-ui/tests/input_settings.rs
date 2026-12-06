@@ -9,7 +9,9 @@ use std::{
     time::Duration,
 };
 
-use egui::{Event, Key, Modifiers, ViewportId};
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Shape, ViewportId, pos2, vec2,
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
@@ -376,6 +378,42 @@ fn hum_follows_the_clicked_or_keyboard_selected_note_track() {
     assert_eq!(hum()["mode"], "off");
 
     assert!(ui.query_by_label_contains("Hum t3:").is_none());
+    let header = ui.get_by_label_contains("Bass").rect();
+    let lane = pos2(header.right() + 30.0, header.center().y);
+    for (delta, scale) in [(-100.0, 0.5), (100.0, 2.0)] {
+        ui.hover_at(lane);
+        ui.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, delta),
+            modifiers: Modifiers::ALT,
+            source: MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+        });
+        ui.run_steps(2);
+        let resized = ui.get_by_label_contains("Bass").rect();
+        assert!((resized.height() - scale * header.height()).abs() < 0.01);
+        for (label, mode) in [("Hum t2: Off", "active"), ("Hum t2: Listening", "off")] {
+            let rect = ui.get_by_label(label).rect();
+            assert!(resized.contains_rect(rect));
+            assert!(ui.output().shapes.iter().any(|clipped| {
+                if let Shape::Text(text) = &clipped.shape {
+                    let ink = text.galley.mesh_bounds.translate(text.pos.to_vec2());
+                    text.galley.text() == "H"
+                        && rect.intersect(clipped.clip_rect).contains_rect(ink)
+                } else {
+                    false
+                }
+            }));
+            let point = rect.center();
+            ui.hover_at(point);
+            ui.drag_at(point);
+            ui.step();
+            ui.drop_at(point);
+            ui.run_steps(2);
+            assert_eq!(hum()["mode"], mode);
+        }
+    }
+
     ui.get_by_label_contains("Kick  audio").click();
     ui.run();
     press(&mut ui, Key::H);
