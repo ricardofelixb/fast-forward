@@ -113,7 +113,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     let clip_fills = |ui: &Window, dim| {
         colors.map(|color| {
             fills(ui, if dim { palette.mix(color, 0.35) } else { color })
-                .filter(|rect| rect.left() >= t1.right() && t1.contains_y(rect.center().y))
+                .filter(|rect| rect.left() >= t1.right() && t1.y_range().contains(rect.center().y))
                 .collect::<Vec<_>>()
         })
     };
@@ -161,6 +161,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
         unit: MouseWheelUnit::Point,
         delta: vec2(-strip.width() * 4.0, 0.0),
         modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
         phase: egui::TouchPhase::Move,
     });
     ui.step();
