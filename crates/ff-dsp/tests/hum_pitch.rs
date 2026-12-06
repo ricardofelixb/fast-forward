@@ -210,10 +210,11 @@ fn hum_pitch_limits_rate_and_window() {
 #[test]
 fn hum_pitch_limits_nonfinite_and_rms() {
     let detector = PitchDetector::new(32_000).unwrap();
-    let pcm = tone(32_000, detector.window_frames(), 125.0, "sine");
+    // 93.75 Hz needs the full 64 ms, which spans exactly six periods.
+    let pcm = tone(32_000, detector.window_frames(), 93.75, "sine");
     let pitch = detector.estimate(&pcm).unwrap();
     assert!((pitch.rms_dbfs - 20.0 * (0.5 / 2.0_f64.sqrt()).log10()).abs() < 1e-6);
-    assert!((pitch.hz - 125.0).abs() < 0.1);
+    assert!((pitch.hz - 93.75).abs() < 0.1);
     assert!((0.99..=1.0).contains(&pitch.clarity));
 
     for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
@@ -228,7 +229,18 @@ fn hum_pitch_limits_nonfinite_and_rms() {
     let loud: Vec<_> = pcm.iter().map(|sample| sample * f32::MAX).collect();
     let pitch = detector.estimate(&loud).unwrap();
     assert!(pitch.rms_dbfs.is_finite());
-    assert!((pitch.hz - 125.0).abs() < 0.1);
+    assert!((pitch.hz - 93.75).abs() < 0.1);
+}
+
+#[test]
+fn hum_pitch_reports_rms_of_the_window_used() {
+    let detector = PitchDetector::new(32_000).unwrap();
+    let pcm = tone(32_000, detector.window_frames(), 125.0, "sine");
+    let mid = &pcm[pcm.len() - 34 * 32..];
+    let energy: f64 = mid.iter().map(|&x| f64::from(x).powi(2)).sum();
+    let rms_dbfs = 10.0 * (energy / mid.len() as f64).log10();
+    let pitch = detector.estimate(&pcm).unwrap();
+    assert!((pitch.rms_dbfs - rms_dbfs).abs() < 1e-6);
 }
 
 #[test]

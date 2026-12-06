@@ -82,6 +82,114 @@ fn level(output: &mut LiveEngine) -> f32 {
 }
 
 #[test]
+fn hum_ignores_the_live_metronome_alone_and_over_a_sustained_voice() {
+    use std::f32::consts::TAU;
+
+    use ff_dsp::HumNoteStream;
+
+    let mut doc = Document::new(Project::new("click bleed"));
+    doc.execute(Command::TempoSet { bpm: 120.0 }).unwrap();
+    let rate = 48_000;
+    let (mut output, mut input) = engine::new(doc.project(), rate);
+    input.click(true);
+    input.transport(TransportCommand::Play);
+    let click = render(&mut output, 120_000);
+    for singing in [false, true] {
+        let mut dsp = HumNoteStream::default();
+        let mut edges = Vec::new();
+        for (block, output) in click.chunks(128).enumerate() {
+            let start = block * 64;
+            let mut pcm = [0.0; 64];
+            for (i, (x, stereo)) in pcm.iter_mut().zip(output.as_chunks::<2>().0).enumerate() {
+                let frame = start + i;
+                let phase = TAU * 185.0 * frame as f32 / rate as f32;
+                *x = stereo[0];
+                if singing && (4_800..100_800).contains(&frame) {
+                    *x += 0.22 * (phase.sin() + 0.4 * (2.0 * phase).sin());
+                }
+            }
+            dsp.push(
+                HumSpan {
+                    generation: 1,
+                    first_frame: start as u64,
+                    rate,
+                    discontinuity: false,
+                    samples: &pcm[..output.len() / 2],
+                },
+                |edge| edges.push((edge.pitch, edge.velocity)),
+            );
+        }
+        if singing {
+            assert_eq!(edges, [(54, 100), (54, 0)]);
+        } else {
+            assert!(edges.is_empty(), "{edges:?}");
+        }
+    }
+}
+
+#[test]
+fn capture_decision_and_output_buffer_wait_are_separate() {
+    use ff_dsp::HumNoteStream;
+
+    const CAPTURE_BLOCK: usize = 64;
+    let rate = 44_100;
+    let pcm = tone(69);
+    let mut direct_dsp = HumNoteStream::default();
+    let mut decision = None;
+    for (block, samples) in pcm.chunks(CAPTURE_BLOCK).enumerate() {
+        direct_dsp.push(
+            HumSpan {
+                generation: 1,
+                first_frame: (block * CAPTURE_BLOCK) as u64,
+                rate,
+                discontinuity: false,
+                samples,
+            },
+            |edge| {
+                assert_eq!((edge.pitch, edge.velocity), (69, 100));
+                assert!(decision.replace(edge.frame).is_none());
+            },
+        );
+    }
+    let decision = usize::try_from(decision.unwrap()).unwrap();
+    assert_eq!(decision, 1_499); // 34 ms since audio began, before either buffer.
+    let published = decision.next_multiple_of(CAPTURE_BLOCK);
+    assert_eq!(published - decision, 37);
+
+    let mut doc = direct();
+    edit(&mut doc, "master limiter", &["off"]);
+    for (buffer, output_wait) in [(64, 0), (1024, 512)] {
+        let (mut output, mut input) = engine::new(doc.project(), rate);
+        let mut singer = Singer::enable(&mut input);
+        output.process(&mut []);
+        let mut heard = None;
+        let mut captured = 0;
+        for boundary in (0..pcm.len()).step_by(buffer) {
+            while captured + CAPTURE_BLOCK <= boundary {
+                singer.sing(&pcm[captured..captured + CAPTURE_BLOCK]);
+                captured += CAPTURE_BLOCK;
+            }
+            let out = render(&mut output, buffer);
+            if let Some(offset) = out
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .position(|f| f[0].abs() > 1e-6)
+            {
+                heard = Some((boundary, offset));
+                break;
+            }
+        }
+        // The mixer has a fixed ~1 ms delay even with the limiter bypassed.
+        assert_eq!(
+            heard,
+            Some((published + output_wait, 44)),
+            "buffer {buffer}"
+        );
+    }
+}
+
+#[test]
 fn hum_handoff_rejects_queued_samples_from_a_disconnected_attachment() {
     let doc = direct();
     let (mut output, mut input) = engine::new(doc.project(), 48_000);

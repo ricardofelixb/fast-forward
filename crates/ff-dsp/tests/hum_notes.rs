@@ -100,11 +100,16 @@ fn hum_note_stream_uses_the_fundamental_when_the_second_harmonic_dominates() {
     }
 }
 
+fn first_analysis(detector: &PitchDetector) -> usize {
+    // The ~24 ms short window is four hops shorter than the ~64 ms window.
+    detector.window_frames() - 4 * detector.hop_frames()
+}
+
 #[test]
-fn hum_note_edges_attack_on_second_full_hop() {
+fn hum_note_edges_attack_on_second_voiced_hop() {
     let rate = 48_000;
     let detector = PitchDetector::new(rate).unwrap();
-    let decision = detector.window_frames() + detector.hop_frames();
+    let decision = first_analysis(&detector) + detector.hop_frames();
     let pcm = tone(rate, decision + 4 * detector.hop_frames(), 57.49, -41.0);
     let mut stream = HumNoteStream::default();
     let mut edges = Vec::new();
@@ -252,6 +257,130 @@ fn hum_note_stream_bridges_short_dips_but_releases_on_a_stop() {
     }
 }
 
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn singing_holds_a_vowel_during_a_brief_dip_but_follows_a_semitone_step() {
+    let rate = 48_000;
+    let mut phase: f64 = 0.37;
+    // Model the continuous, well-voiced dip in Vocadito 10 near 4.23 s.
+    // The rounded pitch falls for several hops without a new vocal attack.
+    let pcm: Vec<_> = (0..rate * 4 / 5)
+        .map(|frame| {
+            let ms = f64::from(frame) * 1_000.0 / f64::from(rate);
+            let midi = if (235.0..355.0).contains(&ms) {
+                47.0 - 0.92 * (TAU * (ms - 235.0) / 240.0).sin().powi(2)
+            } else if ms >= 500.0 {
+                46.0
+            } else {
+                47.0
+            };
+            let sample = (0.16 * (phase.sin() + 0.4 * (2.0 * phase).sin())) as f32;
+            phase += TAU * hz(midi) / f64::from(rate);
+            sample
+        })
+        .collect();
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(
+        pitches(&edges),
+        [(47, 100), (47, 0), (46, 100)],
+        "{edges:?}"
+    );
+    assert_delay(edges[2].frame, u64::from(rate) / 2, rate);
+}
+
+#[test]
+fn a_low_sung_note_does_not_wait_for_old_samples_to_leave_the_window() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    let mut pcm = harmonic_tone(rate, frames(200), 51.4, -14.0, 0.5, 0.25);
+    let step = pcm.len() as u64;
+    pcm.extend(harmonic_tone(rate, frames(180), 48.3, -18.0, 0.5, 0.25));
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(
+        pitches(&edges),
+        [(51, 100), (51, 0), (48, 100)],
+        "{edges:?}"
+    );
+    assert!(
+        (step..=step + frames(45) as u64).contains(&edges[2].frame),
+        "{edges:?}"
+    );
+}
+
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn a_harmonic_bass_vowel_does_not_flip_octaves() {
+    let rate = 48_000;
+    let hz = 440.0 * 2.0_f64.powf((40.0 - 69.0) / 12.0);
+    let pcm: Vec<_> = (0..16_000)
+        .map(|i| {
+            let phase = TAU * hz * f64::from(i) / f64::from(rate);
+            (0.3 / 3.5 * phase.sin() + 0.3 * (2.0 * phase).sin()) as f32
+        })
+        .collect();
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(pitches(&edges), [(40, 100)], "{edges:?}");
+}
+
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "capture samples are f32")]
+fn click_bleed_does_not_retrigger_a_quiet_vowel() {
+    let rate = 48_000;
+    // A 250 Hz vowel shares harmonics with both beats of the click.
+    for (vowel_hz, midi) in [(185.0, 54), (250.0, 59)] {
+        let mut pcm: Vec<_> = (0..120_000)
+            .map(|i| {
+                let phase = TAU * vowel_hz * f64::from(i - 4_800) / f64::from(rate);
+                if i < 4_800 {
+                    0.0
+                } else {
+                    (0.025 * (phase.sin() + 0.4 * (2.0 * phase).sin())) as f32
+                }
+            })
+            .collect();
+        let gain = 10.0_f64.powf(-24.0 / 20.0);
+        for (beat, start) in (0..pcm.len()).step_by(24_000).enumerate() {
+            let hz = if beat % 4 == 0 { 1_500.0 } else { 1_000.0 };
+            let step = TAU * hz / f64::from(rate);
+            for (i, sample) in pcm[start..start + 960].iter_mut().enumerate() {
+                *sample += (gain * (step * i as f64).sin()) as f32;
+            }
+        }
+        let edges = replay(&pcm, rate, &[64]);
+        assert_eq!(pitches(&edges), [(midi, 100)], "{vowel_hz} Hz: {edges:?}");
+    }
+}
+
+#[test]
+fn a_quick_sung_rearticulation_restarts_the_same_key() {
+    let rate = 48_000;
+    let frames = |ms| rate as usize * ms / 1_000;
+    let mut pcm = harmonic_tone(rate, frames(460), 54.1, -15.0, 0.45, 0.3);
+    for (onset, amplitude) in [(200, 2.7_f32), (320, 2.8_f32)] {
+        let dip = &mut pcm[frames(onset - 40)..frames(onset)];
+        let len = dip.len() as f32;
+        for (i, x) in dip.iter_mut().enumerate() {
+            *x *= 1.0 - 0.65 * i as f32 / len;
+        }
+        for x in &mut pcm[frames(onset)..frames(onset + 28)] {
+            *x *= amplitude;
+        }
+    }
+    let edges = replay(&pcm, rate, &[64]);
+    assert_eq!(
+        pitches(&edges),
+        [(54, 100), (54, 0), (54, 100), (54, 0), (54, 100)],
+        "{edges:?}"
+    );
+    for (off, on, onset) in [(1, 2, 200), (3, 4, 320)] {
+        assert_eq!(edges[off].frame, edges[on].frame);
+        assert!(
+            (frames(onset) as u64..=frames(onset + 65) as u64).contains(&edges[on].frame),
+            "{edges:?}"
+        );
+    }
+}
+
 fn assert_release_delay(frame: u64, stop: u64, rate: u32) {
     let allowed = stop..=stop + u64::from(rate) * 180 / 1_000;
     assert!(
@@ -338,7 +467,7 @@ fn hum_note_stream_phrase_edges_and_timing() {
                 "{rate} Hz, {vibrato_ms} ms of vibrato: {edges:?}"
             );
             let detector = PitchDetector::new(rate).unwrap();
-            let window = detector.window_frames() as u64;
+            let window = first_analysis(&detector) as u64;
             let hop = detector.hop_frames() as u64;
             assert_eq!(edges[0].frame, window + hop);
             assert_eq!(edges[1].frame, edges[2].frame);
@@ -388,7 +517,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
         edges.clear();
 
         let detector = PitchDetector::new(rate).unwrap();
-        let decision = detector.window_frames() + detector.hop_frames();
+        let decision = first_analysis(&detector) + detector.hop_frames();
         let pcm = tone(rate, decision, 59.0, -20.0);
         stream.push(
             HumSpan {
@@ -429,7 +558,7 @@ fn hum_note_stream_breaks_release_once_and_require_fresh_evidence() {
 fn hum_note_stream_explicit_reset_clears_pending_attack_and_held_note() {
     let rate = 32_000;
     let detector = PitchDetector::new(rate).unwrap();
-    let window = detector.window_frames();
+    let window = first_analysis(&detector);
     let decision = window + detector.hop_frames();
     let pcm = tone(rate, decision, 57.0, -20.0);
     let mut stream = HumNoteStream::default();

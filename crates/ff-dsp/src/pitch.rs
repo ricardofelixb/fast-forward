@@ -1,7 +1,10 @@
 //! Single-window pitch estimation at the capture rate.
 
 const MIN_HZ: f64 = 65.406_391_325_149_66; // MIDI 36
-const SHORT_MIN_HZ: f64 = 261.625_565_300_598_6; // MIDI 60
+const SHORT_MIN_HZ: f64 = 130.812_782_650_299_3; // MIDI 48
+const MID_MIN_HZ: f64 = 110.0; // MIDI 45
+// Require a stronger match when a shorter search cannot see the lower octave.
+const TRUNCATED_OCTAVE_CLARITY: f64 = 0.88;
 const MAX_HZ: f64 = 1_046.502_261_202_394_5; // MIDI 84
 pub(super) const MIN_CLARITY: f64 = 0.75;
 const STRONG_CLARITY: f64 = 0.85;
@@ -11,7 +14,9 @@ const OCTAVE_TOLERANCE: f64 = 0.05;
 pub(super) const MIN_RMS_DBFS: f64 = -60.0;
 const MAX_RATE: u32 = 96_000;
 const WINDOW_MS: u32 = 64;
+const HOP_MS: u32 = 10;
 pub(super) const MAX_WINDOW_FRAMES: usize = frames_at(MAX_RATE, WINDOW_MS);
+pub(super) const MAX_HOP_FRAMES: usize = frames_at(MAX_RATE, HOP_MS);
 
 const fn frames_at(rate: u32, ms: u32) -> usize {
     ((rate * ms + 500) / 1_000) as usize
@@ -39,6 +44,7 @@ pub struct PitchDetector {
     hop: usize,
     first_lag: usize,
     last_short_lag: usize,
+    last_mid_lag: usize,
     last_lag: usize,
 }
 
@@ -65,9 +71,10 @@ impl PitchDetector {
         Some(Self {
             rate: f64::from(rate),
             window: frames_at(rate, WINDOW_MS),
-            hop: frames_at(rate, 10),
+            hop: frames_at(rate, HOP_MS),
             first_lag: min_period.floor() as usize,
             last_short_lag: (f64::from(rate) / SHORT_MIN_HZ).ceil() as usize,
+            last_mid_lag: (f64::from(rate) / MID_MIN_HZ).ceil() as usize,
             last_lag: max_period.ceil() as usize,
         })
     }
@@ -88,7 +95,7 @@ impl PitchDetector {
     }
 
     /// Estimates pitch from exactly one full trailing window of mono samples.
-    /// C4 and above can use just the newest ~24 ms.
+    /// Clear higher pitches can use just the newest ~24 or ~34 ms.
     /// Returns `None` for a wrong window size, nonfinite samples, or when no
     /// pitch meets the RMS and clarity floors of -60 dBFS and 0.75.
     pub fn estimate(&self, pcm: &[f32]) -> Option<PitchEstimate> {
@@ -101,9 +108,29 @@ impl PitchDetector {
     pub(super) fn analyze(&self, pcm: &[f32]) -> Option<(f64, Option<PitchEstimate>)> {
         let short = &pcm[pcm.len() - self.short_frames()..];
         let short_level = level(short)?;
-        let short_pitch = self.in_window(short, short_level, self.last_short_lag);
-        if short_pitch.is_some() || pcm.len() < self.window {
+        let short_pitch = self
+            .in_window(short, short_level, self.last_short_lag)
+            .filter(|pitch| {
+                pitch.hz >= 2.0 * SHORT_MIN_HZ || pitch.clarity >= TRUNCATED_OCTAVE_CLARITY
+            });
+        if short_pitch.is_some() {
             return Some((short_level, short_pitch));
+        }
+        let mid_frames = self.short_frames() + self.hop;
+        if pcm.len() >= mid_frames {
+            let mid = &pcm[pcm.len() - mid_frames..];
+            let mid_level = level(mid)?;
+            if let Some(pitch) = self
+                .in_window(mid, mid_level, self.last_mid_lag)
+                .filter(|pitch| {
+                    pitch.hz >= 2.0 * MID_MIN_HZ || pitch.clarity >= TRUNCATED_OCTAVE_CLARITY
+                })
+            {
+                return Some((mid_level, Some(pitch)));
+            }
+        }
+        if pcm.len() < self.window {
+            return Some((short_level, None));
         }
         let long_level = level(pcm)?;
         let long_pitch = self.in_window(pcm, long_level, self.last_lag);
@@ -111,6 +138,31 @@ impl PitchDetector {
             long_pitch.map_or(short_level, |pitch| pitch.rms_dbfs),
             long_pitch,
         ))
+    }
+
+    // Compare at a whole number of held periods, but look back past the rise
+    // and its lead-in. Otherwise both hops can contain the same periodic click.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the held MIDI range and input rate bound the delay to positive frames"
+    )]
+    pub(super) fn matches_before_rise(&self, pcm: &[f32], hz: f64, rise_age: u8) -> bool {
+        let period = self.rate / hz;
+        // The rise can cross the level threshold partway through a 20 ms click.
+        let lookback = (usize::from(rise_age) + 3) * self.hop;
+        let cycles = (lookback as f64 / period).ceil();
+        // A new syllable need not preserve the old vowel's phase. Compare two
+        // phases (and their inverses), all from before the rise.
+        [cycles, cycles + 0.25].into_iter().any(|reference_cycles| {
+            let lag = (period * reference_cycles).round() as usize;
+            if pcm.len() < self.hop + lag {
+                return false;
+            }
+            let tail = pcm.len() - self.hop;
+            let reference = tail - lag;
+            similar_waveform(&pcm[tail..], &pcm[reference..reference + self.hop])
+        })
     }
 
     fn in_window(&self, pcm: &[f32], rms_dbfs: f64, last_lag: usize) -> Option<PitchEstimate> {
@@ -192,7 +244,19 @@ impl PitchDetector {
     }
 }
 
-fn level(pcm: &[f32]) -> Option<f64> {
+fn similar_waveform(fresh: &[f32], earlier: &[f32]) -> bool {
+    let (mut fresh_energy, mut old_energy, mut dot) = (0.0, 0.0, 0.0);
+    for (&fresh, &old) in fresh.iter().zip(earlier) {
+        let (fresh, old) = (f64::from(fresh), f64::from(old));
+        fresh_energy += fresh * fresh;
+        old_energy += old * old;
+        dot += fresh * old;
+    }
+    // Normalize the gain: the attack should be louder than the old vowel.
+    dot.abs() > 0.60 * (fresh_energy * old_energy).sqrt()
+}
+
+pub(super) fn level(pcm: &[f32]) -> Option<f64> {
     let energy: f64 = pcm.iter().map(|&sample| f64::from(sample).powi(2)).sum();
     // Keep digital silence finite for the noise tracker and status readout.
     energy
