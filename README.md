@@ -170,12 +170,15 @@ select notes. During playback, keys light for scheduled notes in the displayed c
 repeats. Notes use the track's colour; quieter notes blend further into the background.
 
 The right edge of each track header shows left and right levels, even with the mixer closed.
-The bars show current levels and the thin peak marks fall back as the sound fades.
+The headers, mixer strips and master meter in the transport bar all show current levels, with thin
+peak marks that fall back as the sound fades. A red tip marks a channel whose current reading is
+above 0 dBFS. It clears on the next reading at or below 0 dBFS, even if the peak mark is still at
+full scale. This is a live sample-peak indicator (after limiting on the master), not a true-peak
+meter or a latched clip indicator.
 
 Press X to open and focus the mixer in the drawer, replacing the piano roll if it is open. Press X
 again to close the mixer, or Enter on a clip in the timeline to bring back the roll. The mixer shows
-tracks and returns in order with the master pinned on the right. Its stereo peak meters and the
-master meter in the transport bar update during playback.
+tracks and returns in order with the master pinned on the right.
 
 | Mixer keys | Action |
 | --- | --- |

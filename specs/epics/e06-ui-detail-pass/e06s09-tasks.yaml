@@ -14,4 +14,4 @@ tasks:
     description: Document the marks and add the master scene. Inspect wells, top master orientation and controls in the dark and light drawer captures.
     verify: bash tools/shot.sh master
     risk: P3
-    status: failing
+    status: passing
