@@ -134,7 +134,6 @@ fn patch_list_uses_catalog_order_and_preserves_origin_labels() {
     let project = Project::load(&dir.join("song.ffp")).unwrap();
     let expected = project
         .catalog()
-        .filter(|entry| entry.patch().is_some())
         .map(|entry| (entry.id.name, entry.id.origin == CatalogOrigin::Factory))
         .collect::<Vec<_>>();
     let list = data(&edit(dir, &["patch", "list", "--json"]));
