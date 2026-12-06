@@ -813,20 +813,7 @@ impl App {
             }
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
             Some(Action::Save) => self.save(status),
-            Some(Action::Help) => {
-                use keys::HelpContext;
-                let context = match self.focus {
-                    Focus::Tracks => HelpContext::Tracks,
-                    Focus::Timeline if self.timeline.in_automation_mode() => {
-                        HelpContext::Automation
-                    }
-                    Focus::Timeline => HelpContext::Timeline,
-                    Focus::Roll => HelpContext::Roll,
-                    Focus::Mixer => HelpContext::Mixer,
-                    Focus::Patch => HelpContext::Patch,
-                };
-                self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
-            }
+            Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
                 if !self.patch_panel.visible && self.focus == Focus::Patch {
@@ -850,6 +837,19 @@ impl App {
             Some(Action::Escape) => self.timeline.leave_automation_mode(),
             None => {}
         }
+    }
+
+    fn open_help(&mut self) {
+        use keys::HelpContext;
+        let context = match self.focus {
+            Focus::Tracks => HelpContext::Tracks,
+            Focus::Timeline if self.timeline.in_automation_mode() => HelpContext::Automation,
+            Focus::Timeline => HelpContext::Timeline,
+            Focus::Roll => HelpContext::Roll,
+            Focus::Mixer => HelpContext::Mixer,
+            Focus::Patch => HelpContext::Patch,
+        };
+        self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
     }
 
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {

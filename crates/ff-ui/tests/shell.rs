@@ -220,6 +220,68 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
 }
 
 #[test]
+fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    for (name, args) in [
+        ("track add", &["Lead"][..]),
+        ("clip add", &["t1", "0", "4"][..]),
+    ] {
+        handle
+            .execute(Command::parse_text(name, args).unwrap().into())
+            .result
+            .unwrap();
+    }
+    let before = handle.status();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    let mut check = |keys: &[Key], expected: &str, hidden: &str, dismiss: Key| {
+        for key in keys.iter().copied().chain([Key::Questionmark]) {
+            ui.key_press(key);
+            ui.run();
+        }
+        ui.get_by_label(expected);
+        assert!(ui.query_by_label(hidden).is_none());
+        ui.key_press(Key::Delete);
+        ui.run();
+        ui.key_press(dismiss);
+        ui.run();
+        assert!(ui.query_by_label("Show all").is_none());
+    };
+    check(&[Key::Tab], "Timeline", "Automation", Key::Escape);
+    check(
+        &[Key::E],
+        "Automation",
+        "Move bar cursor",
+        Key::Questionmark,
+    );
+    check(&[Key::E, Key::Enter], "Piano roll", "Tracks", Key::Escape);
+    check(&[Key::Tab], "Tracks", "Piano roll", Key::Escape);
+    check(&[Key::X], "Toggle master limiter", "Tracks", Key::Escape);
+    check(
+        &[Key::I, Key::Tab],
+        "Type an exact value",
+        "Toggle master limiter",
+        Key::Escape,
+    );
+    let after = handle.status();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.undo_depth, before.undo_depth);
+    assert_eq!(after.armed, before.armed);
+    assert!(!after.transport.playing);
+}
+
+#[test]
 fn tab_reaches_the_mixer_only_while_it_is_open() {
     let handle = Session::start_with_options(
         None,

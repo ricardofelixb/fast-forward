@@ -249,25 +249,7 @@ impl Help {
             .show(ctx, |ui| {
                 ui.set_width(width);
                 ui.set_max_height(bounds.height() - margin.y);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Keys").strong());
-                    // Keep the button ID stable as its label changes.
-                    let button = ui
-                        .push_id("show all", |ui| {
-                            ui.button(if self.all { "Show fewer" } else { "Show all" })
-                        })
-                        .inner;
-                    if self.focus_button {
-                        button.request_focus();
-                        self.focus_button = false;
-                        ui.ctx().request_repaint();
-                    }
-                    if button.clicked() {
-                        self.all = !self.all;
-                        ui.ctx().request_repaint();
-                    }
-                    ui.label("Esc close");
-                });
+                self.header(ui);
                 ui.separator();
                 ScrollArea::vertical()
                     .id_salt(all)
@@ -312,6 +294,23 @@ impl Help {
                         scroll_with_keys(ui, text_height);
                     });
             });
+    }
+
+    fn header(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Keys").strong());
+            let button = ui.button(if self.all { "Show fewer" } else { "Show all" });
+            if std::mem::take(&mut self.focus_button) {
+                button.request_focus();
+                ui.ctx().request_repaint();
+            }
+            crate::theme::show_focus(ui, &button);
+            if button.clicked() {
+                self.all = !self.all;
+                ui.ctx().request_repaint();
+            }
+            ui.label("Esc close");
+        });
     }
 }
 
