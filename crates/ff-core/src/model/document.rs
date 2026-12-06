@@ -600,6 +600,32 @@ impl Project {
                 self.rename_patch(&name, new)?;
                 changed
             }
+            Command::KitNew { name, from } => {
+                self.add_kit(name, from.as_deref())?;
+                changed
+            }
+            Command::KitRename { kit, name } => {
+                self.rename_kit(&kit, name)?;
+                changed
+            }
+            Command::KitRemove { kit } => {
+                self.remove_kit(&kit)?;
+                changed
+            }
+            Command::KitPadSet {
+                kit,
+                note,
+                patch,
+                pitch,
+                label,
+            } => {
+                self.set_pad(&kit, note, patch, pitch, label)?;
+                changed
+            }
+            Command::KitPadRemove { kit, note } => {
+                self.remove_pad(&kit, note)?;
+                changed
+            }
             Command::BlockAdd { patch, kind, id } => {
                 self.patch_mut(&patch)?.add_block(parse_kind(&kind)?, id)?;
                 changed
@@ -643,8 +669,10 @@ impl Project {
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioList
-            | Command::PatchList
+            | Command::PatchList { .. }
             | Command::PatchShow { .. }
+            | Command::KitList
+            | Command::KitShow { .. }
             | Command::PatchExport { .. }
             | Command::PatchAudition { .. }
             | Command::NoteList { .. }
@@ -670,6 +698,10 @@ impl Project {
             | Command::MidiList
             | Command::MidiConnect { .. }
             | Command::MidiRescan
+            | Command::InputList
+            | Command::InputSelect { .. }
+            | Command::InputOff
+            | Command::InputStatus
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }

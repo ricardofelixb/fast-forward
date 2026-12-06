@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
+    input::{Capture, InputBackend, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
     midi::{MidiStatus, Ports},
@@ -53,6 +54,9 @@ pub struct Status {
     /// Why no device is open, when running silently.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_reason: Option<String>,
+    /// The live capture selection and its latest channel levels.
+    #[serde(default)]
+    pub input: InputStatus,
     /// Sorted project-relative paths that could not be loaded for playback.
     #[serde(default)]
     pub missing_audio: Vec<String>,
@@ -67,6 +71,7 @@ pub struct Session {
     saved_revision: u64,
     quit: bool,
     output: AudioOutput,
+    input: Capture,
     engine: EngineInput,
     midi: Option<Ports>,
     capture_error: Option<RequestError>,
@@ -114,13 +119,51 @@ impl Session {
         audio: AudioOptions,
         no_midi: bool,
     ) -> Result<SessionHandle> {
-        Self::start_with_audio(project_path, audio, no_midi, AudioOutput::open_with_audio)
+        Self::start_with_audio(
+            project_path,
+            audio,
+            no_midi,
+            cpal_input(),
+            AudioOutput::open_with_audio,
+        )
+    }
+
+    /// Starts a session on the silent output clock without MIDI, using an injected input backend.
+    ///
+    /// # Errors
+    /// Returns an error if the project, silent clock, or session cannot start.
+    pub fn start_with_input(
+        project_path: Option<PathBuf>,
+        no_audio: bool,
+        backend: impl InputBackend + 'static,
+    ) -> Result<SessionHandle> {
+        Self::start_with_audio(
+            project_path,
+            AudioOptions {
+                no_audio,
+                ..AudioOptions::default()
+            },
+            true,
+            backend,
+            |project, options, meters, path| {
+                AudioOutput::open_with_audio(
+                    project,
+                    AudioOptions {
+                        no_audio: true,
+                        ..options
+                    },
+                    meters,
+                    path,
+                )
+            },
+        )
     }
 
     fn start_with_audio(
         project_path: Option<PathBuf>,
         audio: AudioOptions,
         no_midi: bool,
+        backend: impl InputBackend + 'static,
         open: impl FnOnce(
             &Project,
             AudioOptions,
@@ -140,6 +183,8 @@ impl Session {
             project_path.as_deref(),
         )?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
+        let input_backend =
+            (!audio.no_audio).then(|| -> Box<dyn InputBackend> { Box::new(backend) });
         let mut session = Self {
             document: Document::new(project),
             load_generation: 0,
@@ -147,6 +192,7 @@ impl Session {
             saved_revision: 0,
             quit: false,
             output,
+            input: Capture::new(input_backend),
             engine,
             midi,
             capture_error: None,
@@ -174,7 +220,11 @@ impl Session {
                     }
                     session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
                     let poll = if session.engine.recording() { 1 } else { 10 };
-                    match receive.recv_timeout(Duration::from_millis(poll)) {
+                    let message = receive.recv_timeout(Duration::from_millis(poll));
+                    if session.input.poll() {
+                        session.publish(&published, &callbacks);
+                    }
+                    match message {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
@@ -186,6 +236,7 @@ impl Session {
                             let opening =
                                 matches!(&request, Request::Command(Command::Open { .. }));
                             let transport = changes_live_status(&request);
+                            let input_change = changes_input_status(&request);
                             let reply = session.execute_reply(request, generation);
                             let edited = revision != reply.revision;
                             let path_changed = path != session.project_path;
@@ -198,6 +249,7 @@ impl Session {
                                 || saved != session.saved_revision
                                 || path_changed
                                 || ((opening || transport) && reply.result.is_ok())
+                                || input_change
                                 || session.quit
                             {
                                 session.publish(&published, &callbacks);
@@ -260,6 +312,7 @@ impl Session {
             }),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
+            input: self.input.status(),
             missing_audio: self.engine.missing_audio(),
         }
     }
@@ -324,6 +377,20 @@ impl Session {
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
+        // Capture controls do not consume MIDI recording errors or prepare project edits.
+        let request = match request {
+            Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
+            Request::Command(Command::InputStatus) => return Ok(json!(self.input.status())),
+            Request::Command(Command::InputSelect { device_id }) => {
+                self.input.select(device_id)?;
+                return Ok(json!(self.input.status()));
+            }
+            Request::Command(Command::InputOff) => {
+                self.input.off();
+                return Ok(json!(self.input.status()));
+            }
+            request => request,
+        };
         if let Some(error) = self.capture_error.take() {
             return Err(error);
         }
@@ -396,9 +463,13 @@ impl Session {
                 length,
                 track,
             } => {
-                self.engine
+                let note = self
+                    .engine
                     .audition(&patch, pitch, vel, length, track.as_deref())?;
-                Ok(json!({"command":"patch audition","patch":patch}))
+                Ok(json!({
+                    "command": "patch audition", "patch": patch, "pitch": note.pitch,
+                    "vel": note.velocity, "length": note.length,
+                }))
             }
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
@@ -548,6 +619,13 @@ impl Session {
         }
         Ok(())
     }
+}
+
+fn changes_input_status(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Command(Command::InputSelect { .. } | Command::InputOff)
+    )
 }
 
 fn changes_live_status(request: &Request) -> bool {
@@ -766,26 +844,11 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use super::{AudioOptions, AudioOutput, Command, Request, Session, SessionHandle, Value};
+    use super::{Command, Request, Session, SessionHandle, Value, cpal_input};
 
     fn metered_session(path: Option<PathBuf>) -> SessionHandle {
-        Session::start_with_audio(
-            path,
-            AudioOptions::default(),
-            true,
-            |p, options, meters, path| {
-                AudioOutput::open_with_audio(
-                    p,
-                    AudioOptions {
-                        no_audio: true,
-                        ..options
-                    },
-                    meters,
-                    path,
-                )
-            },
-        )
-        .expect("start session on the silent clock with live meters enabled")
+        Session::start_with_input(path, false, cpal_input())
+            .expect("start session on the silent clock with live meters enabled")
     }
 
     #[test]

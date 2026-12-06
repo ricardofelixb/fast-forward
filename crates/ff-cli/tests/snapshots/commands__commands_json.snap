@@ -1310,6 +1310,277 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff input list --json",
+      "group": "input",
+      "kind": "query",
+      "name": "input list",
+      "needs_app": true,
+      "params": [],
+      "summary": "List concrete audio inputs",
+      "undoable": false
+    },
+    {
+      "example": "ff input select pipewire:alsa_input.usb-Mic",
+      "group": "input",
+      "kind": "session",
+      "name": "input select",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Host-qualified input device ID",
+          "max": null,
+          "min": null,
+          "name": "device_id",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Capture from one pinned audio input",
+      "undoable": false
+    },
+    {
+      "example": "ff input off",
+      "group": "input",
+      "kind": "session",
+      "name": "input off",
+      "needs_app": true,
+      "params": [],
+      "summary": "Stop capturing audio input",
+      "undoable": false
+    },
+    {
+      "example": "ff input status --json",
+      "group": "input",
+      "kind": "query",
+      "name": "input status",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show audio input state and channel peaks",
+      "undoable": false
+    },
+    {
+      "example": "ff kit new beats",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit new",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "New kit name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Existing kit to copy without copying its patches",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Create an empty kit or copy one",
+      "undoable": true
+    },
+    {
+      "example": "ff kit list",
+      "group": "kit",
+      "kind": "query",
+      "name": "kit list",
+      "needs_app": false,
+      "params": [],
+      "summary": "List kits, their tracks and pads",
+      "undoable": false
+    },
+    {
+      "example": "ff kit show beats",
+      "group": "kit",
+      "kind": "query",
+      "name": "kit show",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Show a kit's tracks and pad map",
+      "undoable": false
+    },
+    {
+      "example": "ff kit rename beats drums",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit rename",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New kit name",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Rename a kit and update its tracks",
+      "undoable": true
+    },
+    {
+      "example": "ff kit remove beats",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove an unassigned kit",
+      "undoable": true
+    },
+    {
+      "example": "ff kit pad set beats C2 init --pitch C3 --label Kick",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit pad set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Receive note name or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Patch name",
+          "max": null,
+          "min": null,
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Play pitch; keeps the existing pitch or starts at C4",
+          "max": null,
+          "min": null,
+          "name": "pitch",
+          "required": false,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Pad label; keeps the existing label or starts with the patch name",
+          "max": null,
+          "min": null,
+          "name": "label",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Add a pad or replace its patch",
+      "undoable": true
+    },
+    {
+      "example": "ff kit pad remove beats C2",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit pad remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Receive note name or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": true,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a pad by receive note",
+      "undoable": true
+    },
+    {
       "example": "ff launcher install",
       "group": "launcher",
       "kind": "session",
@@ -1945,7 +2216,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch audition warm-pad --pitch C3",
+      "example": "ff patch audition factory:warm-pad --pitch C3",
       "group": "patch",
       "kind": "session",
       "name": "patch audition",
@@ -1953,7 +2224,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Patch ID from ff patch list, or a bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -1963,8 +2234,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "C4",
-          "help": "Note name or MIDI pitch",
+          "default": null,
+          "help": "Note name or MIDI pitch; melodic default: C4",
           "max": null,
           "min": null,
           "name": "pitch",
@@ -1974,8 +2245,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "100",
-          "help": "MIDI velocity from 1 to 127",
+          "default": null,
+          "help": "MIDI velocity from 1 to 127; melodic default: 100",
           "max": 127,
           "min": 1,
           "name": "vel",
@@ -1985,8 +2256,8 @@ exit_code: 0
           "values": null
         },
         {
-          "default": "1",
-          "help": "Length in beats",
+          "default": null,
+          "help": "Length in beats; melodic default: 1",
           "max": null,
           "min": null,
           "name": "length",
@@ -2066,13 +2337,64 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch list",
+      "example": "ff patch list --category pad --search reverb",
       "group": "patch",
       "kind": "query",
       "name": "patch list",
       "needs_app": false,
-      "params": [],
-      "summary": "List available patches and their tracks",
+      "params": [
+        {
+          "default": null,
+          "help": "Match a catalog category",
+          "max": null,
+          "min": null,
+          "name": "category",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Match a sound kind",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "patch",
+            "kit"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Match a sound origin",
+          "max": null,
+          "min": null,
+          "name": "origin",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "factory",
+            "project"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Match all words across name, category and tags, ignoring case",
+          "max": null,
+          "min": null,
+          "name": "search",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List and filter patches with their tracks and kit pads",
       "undoable": false
     },
     {
@@ -2560,7 +2882,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Patch name; defaults to init",
+          "help": "Patch or kit reference; defaults to init",
           "max": null,
           "min": null,
           "name": "patch",
@@ -2588,7 +2910,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track patch t1 init",
+      "example": "ff track patch t1 factory:init",
       "group": "track",
       "kind": "edit",
       "name": "track patch",
@@ -2607,7 +2929,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Patch ID from ff patch list, kit reference, or bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -2617,7 +2939,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Assign a patch to a track",
+      "summary": "Assign a patch or kit to a note track",
       "undoable": true
     },
     {

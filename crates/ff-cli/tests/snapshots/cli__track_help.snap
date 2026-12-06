@@ -15,7 +15,7 @@ Usage: ff track [OPTIONS] <COMMAND>
 
 Commands:
   add     Add a track
-  patch   Assign a patch to a track
+  patch   Assign a patch or kit to a note track
   remove  Remove a track and its notes
   rename  Rename a track
   volume  Set track volume
@@ -32,7 +32,7 @@ Options:
 
 Examples:
   ff track add drums --audio
-  ff track patch t1 init
+  ff track patch t1 factory:init
   ff track remove t1
   ff track rename t1 bass
   ff track volume t1 -6

@@ -7,7 +7,7 @@ use std::{
 
 use ff_core::{CatalogOrigin, Project};
 use hound::WavReader;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::tempdir;
 
 fn ff(dir: &Path, args: &[&str]) -> Output {
@@ -69,7 +69,7 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
 }
 
 #[test]
-fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
+fn patch_list_counts_qualified_note_tracks_and_pads_separately() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     run(dir, &["project", "new", "song.ffp"]);
@@ -79,15 +79,47 @@ fn patch_list_counts_qualified_and_shadowing_tracks_separately() {
     fs::write(&file, project.to_string()).unwrap();
     edit(dir, &["track", "add", "Local", "--patch", "init"]);
     edit(dir, &["track", "add", "Factory", "--patch", "factory:init"]);
+    edit(dir, &["track", "add", "Field", "--audio"]);
+    edit(dir, &["track", "add", "Second local", "--patch", "init"]);
 
-    let list = data(&edit(dir, &["patch", "list", "--json"]));
+    for (kit, note, reference) in [
+        ("z-beats", "36", "init"),
+        ("a-beats", "41", "init"),
+        ("a-beats", "40", "init"),
+        ("a-beats", "42", "factory:init"),
+    ] {
+        if matches!(note, "36" | "41") {
+            edit(dir, &["kit", "new", kit]);
+        }
+        edit(dir, &["kit", "pad", "set", kit, note, reference]);
+    }
+    let list = data(&edit(dir, &["patch", "list", "--search", "INIT", "--json"]));
     let rows = list["patches"].as_array().unwrap();
-    for (factory, track) in [(true, "t2"), (false, "t1")] {
+    assert_eq!(rows.len(), 2);
+    for (factory, tracks, reference, kits) in [
+        (
+            true,
+            json!(["t2"]),
+            "factory:init",
+            json!([{"kit":"a-beats","note":42}]),
+        ),
+        (
+            false,
+            json!(["t1", "t4"]),
+            "init",
+            json!([
+                {"kit":"a-beats","note":40}, {"kit":"a-beats","note":41}, {"kit":"z-beats","note":36}
+            ]),
+        ),
+    ] {
         let row = rows
             .iter()
             .find(|row| row["name"] == "init" && row["factory"] == factory)
             .unwrap();
-        assert_eq!(row["tracks"], serde_json::json!([track]));
+        assert_eq!(row["tracks"], tracks);
+        assert_eq!(row["id"], reference);
+        assert_eq!(row["reference"], reference);
+        assert_eq!(row["kits"], kits);
     }
 }
 
@@ -102,6 +134,7 @@ fn patch_list_uses_catalog_order_and_preserves_origin_labels() {
     let project = Project::load(&dir.join("song.ffp")).unwrap();
     let expected = project
         .catalog()
+        .filter(|entry| entry.patch().is_some())
         .map(|entry| (entry.id.name, entry.id.origin == CatalogOrigin::Factory))
         .collect::<Vec<_>>();
     let list = data(&edit(dir, &["patch", "list", "--json"]));
@@ -116,6 +149,104 @@ fn patch_list_uses_catalog_order_and_preserves_origin_labels() {
         })
         .collect::<Vec<_>>();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn kit_edits_on_disk_preserve_the_arrangement() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let apply = |line: &str| edit(dir, &line.split_whitespace().collect::<Vec<_>>());
+    for line in [
+        "track add drums",
+        "track add accents",
+        "track add audio --audio",
+        "note add t1 C2 0.25 0.5 --vel 71",
+        "note add t2 D2 1 0.25 --vel 85",
+        "clip loop c1 3",
+        "kit new beats",
+    ] {
+        apply(line);
+    }
+    let show = |name| data(&edit(dir, &["kit", "show", name, "--json"]));
+    assert_eq!(
+        show("beats"),
+        json!({
+            "name":"beats", "reference":"beats", "origin":"project", "tracks":[], "pads":[]
+        })
+    );
+    let arrangement = || {
+        [
+            apply("clip list --json"),
+            apply("note list t1 --json"),
+            apply("note list t2 --json"),
+        ]
+    };
+    let before = arrangement();
+    for line in [
+        "kit pad set beats D2 init",
+        "kit pad set beats C2 init --pitch C3 --label Kick",
+        "kit pad set beats C2 pluck",
+        "track patch t1 beats",
+        "track patch t2 beats",
+    ] {
+        apply(line);
+    }
+    let shared = show("beats");
+    assert_eq!(shared["tracks"], json!(["t1", "t2"]));
+    assert_eq!(
+        shared["pads"],
+        json!([
+            {"note":36,"patch":"pluck","pitch":48,"label":"Kick"},
+            {"note":38,"patch":"init","pitch":60,"label":"init"}
+        ])
+    );
+    apply("kit new copy --from beats");
+    apply("track patch t2 copy");
+    let original = show("beats");
+    let copy = show("copy");
+    assert_eq!(original["tracks"], json!(["t1"]));
+    assert_eq!(copy["tracks"], json!(["t2"]));
+    assert_eq!(original["pads"], copy["pads"]);
+    assert_eq!(
+        data(&apply("kit list --json"))["kits"],
+        json!([original, copy])
+    );
+    let text = apply("kit show beats");
+    assert!(text.contains("beats (project): t1"));
+    assert!(text.contains("36  \"Kick\" → pluck at MIDI 48"));
+    assert_eq!(arrangement(), before);
+    let file = dir.join("song.ffp");
+    let saved = fs::read(&file).unwrap();
+    assert_eq!(
+        data(&apply("state --json"))["kits"],
+        data(std::str::from_utf8(&saved).unwrap())["kits"]
+    );
+    for (args, message) in [
+        (
+            &["kit", "pad", "set", "beats", "C2", "copy"][..],
+            "not a patch",
+        ),
+        (&["track", "patch", "t3", "beats"], "audio track"),
+        (
+            &["track", "add", "bad", "--audio", "--patch", "beats"],
+            "audio track",
+        ),
+        (&["kit", "remove", "beats"], "t1"),
+        (&["block", "add", "beats", "osc"], "ff kit show beats"),
+        (
+            &["cable", "remove", "beats", "osc1.out", "filter1.in"],
+            "ff kit show beats",
+        ),
+    ] {
+        let output = ff(dir, &[&["-p", "song.ffp"], args].concat());
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(message), "{error}");
+        assert_eq!(fs::read(&file).unwrap(), saved);
+    }
+    apply("track add percussion --patch beats");
+    assert_eq!(show("beats")["tracks"], json!(["t1", "t4"]));
 }
 
 #[test]

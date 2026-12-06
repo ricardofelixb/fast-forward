@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use anyhow::Result;
-use ff_core::{BlockParam, NOTE_VELOCITY, Patch, VOICE_OUTPUT, block_catalog};
+use ff_core::{BlockParam, NOTE_VELOCITY, Pad, Patch, VOICE_OUTPUT, block_catalog};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -71,26 +71,88 @@ fn parameter(param: &BlockParam) -> Value {
 
 pub(crate) fn list(data: Value) -> Result<()> {
     #[derive(Deserialize)]
+    struct KitUse {
+        kit: String,
+        note: u8,
+    }
+    #[derive(Deserialize)]
     struct PatchRow {
-        name: String,
-        factory: bool,
+        id: String,
+        origin: String,
+        kind: String,
         tracks: Vec<String>,
+        kits: Vec<KitUse>,
     }
     let patches: Vec<PatchRow> = serde_json::from_value(data)?;
+    let mut out = io::stdout().lock();
+    if patches.is_empty() {
+        writeln!(out, "No matching sounds.")?;
+        return Ok(());
+    }
     rows(
-        io::stdout().lock(),
+        out,
         patches.into_iter().map(|patch| {
+            let mut users = patch.tracks;
+            users.extend(
+                patch
+                    .kits
+                    .into_iter()
+                    .map(|pad| format!("{} pad {}", pad.kit, pad.note)),
+            );
             [
-                patch.name,
-                if patch.factory { "factory" } else { "project" }.into(),
-                if patch.tracks.is_empty() {
+                patch.id,
+                patch.origin,
+                patch.kind,
+                if users.is_empty() {
                     "unused".into()
                 } else {
-                    patch.tracks.join(", ")
+                    users.join(", ")
                 },
             ]
         }),
     )
+}
+
+#[derive(Deserialize)]
+struct KitRow {
+    reference: String,
+    origin: String,
+    tracks: Vec<String>,
+    pads: Vec<Pad>,
+}
+
+pub(crate) fn kits(data: Value, list: bool) -> Result<()> {
+    let kits: Vec<KitRow> = if list {
+        serde_json::from_value(data)?
+    } else {
+        vec![serde_json::from_value(data)?]
+    };
+    let mut out = io::stdout().lock();
+    if kits.is_empty() {
+        writeln!(out, "No kits. Create one with ff kit new NAME.")?;
+    }
+    for kit in kits {
+        let tracks = if kit.tracks.is_empty() {
+            "unused".into()
+        } else {
+            kit.tracks.join(", ")
+        };
+        writeln!(out, "{} ({}): {tracks}", kit.reference, kit.origin)?;
+        if kit.pads.is_empty() {
+            writeln!(out, "  No pads.")?;
+        }
+        for pad in kit.pads {
+            writeln!(
+                out,
+                "  {}  {:?} → {} at MIDI {}",
+                pad.note.midi(),
+                pad.label,
+                pad.patch,
+                pad.pitch.midi()
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn show(patch: &Patch, json: bool) -> Result<()> {

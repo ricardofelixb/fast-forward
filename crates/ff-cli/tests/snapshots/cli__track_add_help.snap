@@ -19,7 +19,7 @@ Arguments:
 
 Options:
   -p, --project <FILE>  Edit a project file
-      --patch <PATCH>   Patch name; defaults to init
+      --patch <PATCH>   Patch or kit reference; defaults to init
       --audio           Add an audio track instead of a note track
       --json            Print JSON instead of text
   -h, --help            Print help

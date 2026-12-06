@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use ff_core::{Argument, Master, Note, ParamSpec, ParamType, Project, Return, Send, TrackKind};
 use ff_engine::{
     RequestError, Status,
+    input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
     query::{MeasureReport, WavReport, command_catalog},
@@ -100,6 +101,10 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "audio list" => audio_list(&data),
+        "input list" => input_devices(&serde_json::from_value::<Vec<InputDevice>>(data)?),
+        "input select" | "input off" | "input status" => {
+            input_status(&serde_json::from_value(data)?)
+        }
         "automation set" | "automation remove" | "automation clear" => automation_edit(&data),
         "automation list" => automation_list(&data),
         "sample set" => sample_set(&data),
@@ -111,6 +116,8 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
+        "kit list" => patches::kits(data["kits"].take(), true),
+        "kit show" => patches::kits(data, false),
         "patch export" => {
             let file = data["file"]
                 .as_str()
@@ -309,6 +316,55 @@ fn edited(outcome: &Value) -> Result<()> {
     Ok(())
 }
 
+fn input_devices(devices: &[InputDevice]) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if devices.is_empty() {
+        writeln!(out, "No pinned audio inputs found.")?;
+    }
+    for device in devices {
+        writeln!(out, "{}  {}", device.id, device.name)?;
+    }
+    Ok(())
+}
+
+fn write_input_summary(mut out: impl Write, status: &InputStatus) -> io::Result<()> {
+    write!(out, "Input: {}", status.state)?;
+    if let Some(id) = &status.selected {
+        write!(out, ", {id}")?;
+    }
+    if let Some(config) = status.config {
+        let channels = if config.channels == 1 {
+            "channel"
+        } else {
+            "channels"
+        };
+        write!(
+            out,
+            ", {} {channels}, {} Hz, {}",
+            config.channels, config.sample_rate_hz, config.format
+        )?;
+    }
+    if let Some(reason) = status.reason {
+        writeln!(out, ". {reason}")
+    } else {
+        writeln!(out, ".")
+    }
+}
+
+fn input_status(status: &InputStatus) -> Result<()> {
+    let mut out = io::stdout().lock();
+    write_input_summary(&mut out, status)?;
+    for (index, peak) in status.peaks_dbfs.iter().enumerate() {
+        let channel = index + 1;
+        if let Some(peak) = peak {
+            writeln!(out, "  Channel {channel}: {peak:.1} dBFS")?;
+        } else {
+            writeln!(out, "  Channel {channel}: -")?;
+        }
+    }
+    Ok(())
+}
+
 fn status(status: &Status, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
@@ -352,6 +408,7 @@ fn status(status: &Status, json: bool) -> Result<()> {
     } else if let Some(reason) = &status.audio_reason {
         writeln!(out, "Audio: silent ({reason}).")?;
     }
+    write_input_summary(&mut out, &status.input)?;
     for file in &status.missing_audio {
         writeln!(out, "missing audio: {file}")?;
     }

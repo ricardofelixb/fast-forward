@@ -1,0 +1,27 @@
+story_id: e11s04
+repo: fast-forward
+title: Read one routed mono channel without blocking capture
+spec: e11s04-mono-feed.md
+bcps: 8
+risk: P0
+status: failing
+verify: cargo nextest run --locked -p ff-engine --test input_feed && cargo nextest run --locked -p ff-engine --test input_realtime && cargo nextest run --locked -p ff-engine --test realtime && cargo nextest run --locked -p ff-cli --test input_feed
+tasks:
+- id: 1
+  description: Deliver the contract and verify samples, clocks, overflow and restart with an in-process consumer.
+  verify: cargo nextest run --locked -p ff-engine --test input_feed
+  status: failing
+  risk: P0
+  allure:
+    severity: critical
+    categories:
+    - integration
+- id: 2
+  description: Prove realtime bounds and expose loss counters through live command output.
+  verify: cargo nextest run --locked -p ff-engine --test input_realtime && cargo nextest run --locked -p ff-engine --test realtime && cargo nextest run --locked -p ff-cli --test input_feed
+  status: failing
+  risk: P0
+  allure:
+    severity: critical
+    categories:
+    - integration

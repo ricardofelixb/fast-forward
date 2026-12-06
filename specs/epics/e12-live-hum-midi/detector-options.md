@@ -1,0 +1,11 @@
+# Detector choice and evidence gate
+
+The MIT/Apache-2.0 `pitch-detection` 0.3.0 release documents both [YIN](https://docs.rs/pitch-detection/0.3.0/pitch_detection/detector/yin/struct.YINDetector.html) and [McLeod](https://docs.rs/pitch-detection/0.3.0/pitch_detection/detector/mcleod/struct.McLeodDetector.html). Both expose `new(size: usize, padding: usize)` and `get_pitch(&mut self, signal: &[T], sample_rate: usize, power_threshold: T, clarity_threshold: T) -> Option<Pitch<T>>`. The [published manifest](https://docs.rs/crate/pitch-detection/0.3.0/source/Cargo.toml) declares rustfft ^6.0.1 without default features; criterion and hound are dev dependencies. The workspace already locks rustfft 6.4.1; this does not make the detector a workspace dependency or prove its performance.
+
+YIN selects the first sufficiently deep minimum of a cumulative-mean normalized difference; McLeod selects a strong early peak of the normalized square difference function. A stronger second harmonic can fool either into choosing half the period. Clarity scores are algorithm-specific, not calibrated probabilities. Neither API decides when to release a MIDI key.
+
+Prefer original safe Rust time-domain YIN, limited to the sung range, on a worker. It needs no FFT plan, transitive dependencies or borrowed implementation. Compare against an original test-only McLeod calculation on identical frames; keep only the chosen algorithm in production. Use bounded anti-aliased analysis decimation if needed, converting lag using the effective rate and counting filter delay in the latency budget. Select YIN if both pass; use McLeod if only it passes. If neither meets the fixed gates, do not ship or relax fixtures. Record per-rate errors, octave misses, rejection counts, decision frames and a separate release-mode processing-time measurement with machine and margin against hop duration before integration. No claimed benchmark or deny pass at planning time.
+
+Dependency review: [OK] pitch-detection 0.3.0 as documentation only, not installed or vendored. [OK] existing rtrb 0.4.1 for bounded delivery. Require no Cargo.lock additions and `bash tools/check.sh deny` at detector acceptance. No license, duplicate-version or advisory exceptions.
+
+See [the measurements](detector-results.md) for the selected detector, fixtures, thresholds and release timings.
