@@ -156,8 +156,13 @@ fn live_mixer_shows_returns_and_undoes_sends() {
         b"Sent t1 to r1 at -12.0 dB.\n"
     );
     let mixer = || json_ok(run(root, &["mixer", "--json"]));
+    let before = mixer();
     assert_eq!(
-        mixer()["tracks"][0]["sends"],
+        before["master"],
+        serde_json::json!({"volume_db": 0.0, "limiter": true})
+    );
+    assert_eq!(
+        before["tracks"][0]["sends"],
         serde_json::json!([{"return": "r1", "level_db": -12.0}])
     );
     ok(run(root, &["undo"]));

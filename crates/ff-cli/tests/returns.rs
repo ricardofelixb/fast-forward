@@ -39,6 +39,8 @@ fn mixer_lists_ordered_strips_with_sends_and_effects() {
         &["track", "pan", "t1", "-0.3"],
         &["track", "mute", "t1"],
         &["track", "solo", "t1"],
+        &["master", "volume", "-3"],
+        &["master", "limiter", "off"],
     ] {
         ok(&mut song(args));
     }
@@ -60,6 +62,7 @@ fn mixer_lists_ordered_strips_with_sends_and_effects() {
     assert_eq!(
         mixer(),
         json!({
+            "master": {"volume_db": -3.0, "limiter": false},
             "tracks": [
                 {"id": "t1", "name": "lead", "volume_db": -6.0, "pan": -0.3, "muted": true, "soloed": true,
                  "audible": true, "sends": [{"return": "r1", "level_db": -12.0}]},
