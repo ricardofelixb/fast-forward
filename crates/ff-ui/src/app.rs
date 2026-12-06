@@ -757,8 +757,7 @@ impl App {
                     }
                 }
             }
-            Focus::Roll if self.audio_track.is_none() => self.roll_keys(ctx, armed),
-            Focus::Roll => {}
+            Focus::Roll => self.roll_keys(ctx, armed),
             Focus::Mixer => {
                 while let Some(key) = keys::mixer_pressed(ctx) {
                     let project = self.handle.snapshot();
@@ -908,6 +907,16 @@ impl App {
             .or_else(|| tracks.iter().position(|track| Some(track.id()) == armed))
     }
 
+    fn select_audio_track(&mut self, track: &str) {
+        self.audio_track = Some(track.to_owned());
+        if self.drawer.content == DrawerContent::Roll {
+            self.drawer.open = false;
+        }
+        if self.focus == Focus::Roll {
+            self.focus = Focus::Timeline;
+        }
+    }
+
     fn select_track(&mut self, track: &str) -> bool {
         if self
             .handle
@@ -915,7 +924,7 @@ impl App {
             .track(track)
             .is_ok_and(|track| track.kind() == TrackKind::Audio)
         {
-            self.audio_track = Some(track.to_owned());
+            self.select_audio_track(track);
             return true;
         }
         if self.handle.status().armed.as_deref() == Some(track)
@@ -1036,8 +1045,8 @@ impl App {
         match self.handle.execute(request).result {
             Ok(value) => {
                 self.error = false;
-                if adds_audio {
-                    self.audio_track = value["track"].as_str().map(str::to_owned);
+                if adds_audio && let Some(track) = value["track"].as_str() {
+                    self.select_audio_track(track);
                 }
                 if name == "audio import"
                     && let (Some(track), Some(clip), Some(file), Some(seconds)) = (

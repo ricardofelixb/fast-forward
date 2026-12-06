@@ -69,7 +69,7 @@ fn imports(
                 source_stem: None,
             },
         ));
-        start += length.beats();
+        start = beat.beats() + length.beats();
     }
     Ok(Request::Batch(commands))
 }

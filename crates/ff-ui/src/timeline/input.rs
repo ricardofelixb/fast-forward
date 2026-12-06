@@ -226,21 +226,7 @@ impl Timeline {
         let track = &tracks[index];
         let clip = self.chosen_clip(track);
         if matches!(shortcut, Shortcut::Enter) {
-            return Ok(if track.kind() == TrackKind::Audio {
-                clip.map(audio_roll_refused)
-            } else if clip.is_some() {
-                Some(TimelineAction::FocusRoll)
-            } else {
-                Some(TimelineAction::Run(
-                    Command::ClipAdd {
-                        track: track.id().to_owned(),
-                        start: Ticks::try_from(View::beat_of_bar(self.bar))?,
-                        length: Ticks::BAR,
-                    }
-                    .into(),
-                    AfterCommand::FocusRoll,
-                ))
-            });
+            return self.enter(track, clip);
         }
         let Some(clip) = clip else { return Ok(None) };
         let action = match shortcut {
@@ -331,6 +317,28 @@ impl Timeline {
             _ => return Ok(None),
         };
         Ok(Some(action))
+    }
+
+    fn enter(
+        &self,
+        track: &Track,
+        clip: Option<&Clip>,
+    ) -> Result<Option<TimelineAction>, ValueError> {
+        if track.kind() == TrackKind::Audio {
+            return Ok(clip.map(audio_roll_refused));
+        }
+        if clip.is_some() {
+            return Ok(Some(TimelineAction::FocusRoll));
+        }
+        Ok(Some(TimelineAction::Run(
+            Command::ClipAdd {
+                track: track.id().to_owned(),
+                start: Ticks::try_from(View::beat_of_bar(self.bar))?,
+                length: Ticks::BAR,
+            }
+            .into(),
+            AfterCommand::FocusRoll,
+        )))
     }
 
     fn offset_bar(&self, step: i8) -> u64 {
@@ -460,7 +468,7 @@ impl Timeline {
                 {
                     let db = last_gain
                         .filter(|(id, _)| *id == clip.id())
-                        .map_or(audio.gain_db(), |(_, db)| db);
+                        .map_or_else(|| audio.gain_db(), |(_, db)| db);
                     last_gain = Some((
                         clip.id(),
                         gain_notches(clip.id(), db, *unit, delta.y, &mut gains),
@@ -580,12 +588,17 @@ fn gain_notches(
     }
     let step = f64::from(delta.signum());
     // Line events carry a notch count; point and page events have no such count.
-    let mut notches = if unit == MouseWheelUnit::Line {
-        delta.abs().round().max(1.0)
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the absolute rounded line count becomes a saturating unsigned count"
+    )]
+    let notches = if unit == MouseWheelUnit::Line {
+        delta.abs().round().max(1.0) as u32
     } else {
-        1.0
+        1
     };
-    while notches > 0.0 {
+    for _ in 0..notches {
         let next = (db + step).clamp(*CLIP_GAIN.start(), *CLIP_GAIN.end());
         if (db - next).abs() < f64::EPSILON {
             break;
@@ -595,7 +608,6 @@ fn gain_notches(
             clip: clip.to_owned(),
             db,
         });
-        notches -= 1.0;
     }
     db
 }
