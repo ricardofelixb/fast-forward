@@ -9,7 +9,7 @@ mod factory_voices;
 
 use factory_voices::EXPECTED;
 
-fn play(reference: &str, pitch: u8) -> Vec<f32> {
+fn play(reference: &str, pitches: &[u8]) -> Vec<f32> {
     let mut doc = Document::new(Project::new("Factory voice"));
     for command in [
         Command::TempoSet { bpm: 120.0 },
@@ -19,15 +19,19 @@ fn play(reference: &str, pitch: u8) -> Vec<f32> {
             patch: Some(reference.into()),
             audio: false,
         },
-        Command::NoteAdd {
+    ] {
+        doc.execute(command)
+            .expect("the factory voice can be assigned for rendering");
+    }
+    for pitch in pitches {
+        doc.execute(Command::NoteAdd {
             track: "t1".into(),
             pitch: pitch.to_string().parse().expect("valid MIDI pitch"),
             start: Ticks::ZERO,
             length: Ticks::try_from(2.0).expect("two beats fit in ticks"),
             vel: 100,
-        },
-    ] {
-        doc.execute(command).expect("the factory note is playable");
+        })
+        .expect("the factory note is playable");
     }
     render(doc.project(), Some(2.0))
 }
@@ -54,13 +58,19 @@ fn distinct(left: &[f32], right: &[f32]) -> bool {
 
 #[test]
 fn original_voices_have_usable_levels_and_distinct_renders() {
-    for (category, pitch) in [("bass", 36), ("lead", 60)] {
+    for (category, pitch) in [
+        ("bass", 36),
+        ("lead", 60),
+        ("keys", 60),
+        ("pluck", 60),
+        ("pad", 60),
+    ] {
         let mut renders = Vec::<(&str, Vec<f32>)>::new();
         for &(name, _, _) in EXPECTED
             .iter()
             .filter(|(_, group, family)| *group == category && family.is_some())
         {
-            let audio = play(&format!("factory:{name}"), pitch);
+            let audio = play(&format!("factory:{name}"), &[pitch]);
             assert_eq!(audio.len(), 3 * SAMPLE_RATE as usize * 2, "{name}");
             assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
             let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
@@ -76,9 +86,64 @@ fn original_voices_have_usable_levels_and_distinct_renders() {
 }
 
 #[test]
+fn original_keys_articulate_a_c_major_chord() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "keys" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60, 64, 67]);
+        assert!(audio.iter().all(|x| x.is_finite()), "{name} is not finite");
+        let peak = audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        assert!(
+            peak < 1.0 - f32::EPSILON,
+            "{name} chord hits the hard ceiling at {peak:.3}"
+        );
+        let onset_rms = rms_window_ms(&audio, 0, 100);
+        assert!(
+            onset_rms > 0.03,
+            "{name} chord starts at {onset_rms:.3} RMS"
+        );
+    }
+}
+
+fn rms_window_ms(audio: &[f32], from_ms: usize, to_ms: usize) -> f64 {
+    let samples_per_ms = SAMPLE_RATE as usize * 2 / 1000;
+    let window = &audio[from_ms * samples_per_ms..to_ms * samples_per_ms];
+    rms(window.iter().copied().map(f64::from), window.len())
+}
+
+#[test]
+fn original_plucks_decay_while_the_note_is_held() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "pluck" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60]);
+        let early = rms_window_ms(&audio, 0, 300);
+        let late = rms_window_ms(&audio, 700, 1000);
+        assert!(early > 0.02, "{name} has no clear attack: {early:.3} RMS");
+        assert!(late < early * 0.18, "{name} lingers at {:.3}", late / early);
+    }
+}
+
+#[test]
+fn original_pads_are_still_audible_late_in_the_hold() {
+    for &(name, _, _) in EXPECTED
+        .iter()
+        .filter(|(_, category, family)| *category == "pad" && family.is_some())
+    {
+        let audio = play(&format!("factory:{name}"), &[60]);
+        let early = rms_window_ms(&audio, 0, 300);
+        let late = rms_window_ms(&audio, 700, 1000);
+        assert!(late > 0.03, "{name} fades to {late:.3} RMS");
+        assert!(late > early * 0.55, "{name} decays like a pluck");
+    }
+}
+
+#[test]
 fn gain_only_duplicates_fail_the_comparison() {
-    let original = play("factory:sub-bass", 36);
+    let original = play("factory:sub-bass", &[36]);
     let quieter = original.iter().map(|x| x * 0.25).collect::<Vec<_>>();
     assert!(!distinct(&original, &quieter));
-    assert!(distinct(&original, &play("factory:lead", 36)));
+    assert!(distinct(&original, &play("factory:lead", &[36])));
 }

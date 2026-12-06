@@ -1,7 +1,10 @@
 //! The ordered catalog is the common source of sound identities and graphs.
 #![forbid(unsafe_code)]
 
-use std::{collections::BTreeSet, ptr};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ptr,
+};
 
 use ff_core::{
     BlockKind, CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload,
@@ -29,9 +32,14 @@ fn listed<'a>(view: &[CatalogEntry<'a>], id: CatalogId<'_>) -> CatalogEntry<'a> 
 }
 
 fn check_expected_subset(view: &[CatalogEntry<'_>]) {
+    let mut categories = BTreeMap::new();
+    let mut ids = BTreeSet::new();
     for &(name, category, family) in EXPECTED {
+        assert!(ids.insert(name), "repeated expected name: {name}");
         let entry = listed(view, factory_id(name));
-        assert_eq!(entry.category, Some(category), "{name}");
+        let actual = entry.category.expect("factory voices have categories");
+        assert_eq!(actual, category, "{name}");
+        *categories.entry(actual).or_insert(0) += 1;
         let patch = entry.patch().expect("the listed voice is a patch");
         assert_eq!(patch.name(), name);
         assert!(patch.reaches_output(), "{name} has no path to output");
@@ -46,6 +54,17 @@ fn check_expected_subset(view: &[CatalogEntry<'_>]) {
             assert!(entry.tags.contains(&family), "{name} lacks family {family}");
         }
     }
+    assert_eq!(
+        categories,
+        BTreeMap::from([
+            ("basic", 1),
+            ("bass", 10),
+            ("lead", 10),
+            ("keys", 10),
+            ("pluck", 10),
+            ("pad", 10),
+        ])
+    );
 }
 
 #[test]
@@ -53,7 +72,7 @@ fn expected_factory_voices_list_assign_and_reload_by_identity() {
     let mut doc = Document::new(Project::new("Factory voice references"));
     let project = doc.project();
     check_expected_subset(&project.catalog().collect::<Vec<_>>());
-    for category in ["bass", "lead"] {
+    for category in ["bass", "lead", "keys", "pluck", "pad"] {
         let families: BTreeSet<_> = EXPECTED
             .iter()
             .filter(|(_, group, _)| *group == category)
@@ -263,7 +282,7 @@ fn filter_search_case_folds_terms_for_ascii_metadata() {
     for (search, names) in [
         ("ſub-baß", &["sub-bass"][..]),
         (" ſUB-BAẞ\tſine ", &["sub-bass"]),
-        ("\u{212a}eys", &["keys"]),
+        ("\u{212a}eys sine triangle delay", &["keys"]),
         ("ınıt", &[]),
     ] {
         let matches = project

@@ -1,0 +1,14 @@
+{
+  "name": "paired-wire",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "detune": -12, "level": 0.8}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "saw", "detune": 18, "level": 0.54}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 2260, "resonance": 0.24, "keytrack": 0.51}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.005, "decay": 0.46, "sustain": 0.015, "release": 0.076}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.97}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "osc2.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

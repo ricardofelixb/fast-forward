@@ -1,0 +1,15 @@
+{
+  "name": "velvet-stack",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw", "detune": -15, "level": 0.53}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "saw", "detune": 21, "level": 0.51}},
+    {"id": "osc3", "kind": "osc", "params": {"wave": "triangle", "level": 0.66}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 1120, "keytrack": 0.42}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.29, "decay": 0.26, "sustain": 0.81, "release": 0.67}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.04}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "osc2.out", "to": "filter1.in"}, {"from": "osc3.out", "to": "filter1.in"},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

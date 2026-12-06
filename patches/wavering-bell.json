@@ -1,0 +1,14 @@
+{
+  "name": "wavering-bell",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.78}},
+    {"id": "osc2", "kind": "osc", "params": {"wave": "sine", "octave": 1, "semi": 7, "level": 0.27}},
+    {"id": "lfo1", "kind": "lfo", "params": {"shape": "sine", "rate": 4.8}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.008, "decay": 0.56, "sustain": 0.37, "release": 0.25}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 0.91}}
+  ],
+  "cables": [
+    {"from": "lfo1.out", "to": "osc1.pitch", "amount": 0.22}, {"from": "lfo1.out", "to": "osc2.pitch", "amount": 0.48},
+    {"from": "osc1.out", "to": "amp1.in"}, {"from": "osc2.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}

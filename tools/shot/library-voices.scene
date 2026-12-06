@@ -1,4 +1,4 @@
 # The expanded factory list scrolls to its highlighted last row.
-ff track add Lead --patch factory:echo-ribbon
+ff track add Pad --patch factory:trailing-glow
 key b
 key End

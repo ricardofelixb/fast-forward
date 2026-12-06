@@ -196,6 +196,17 @@ const fn patch(
     }
 }
 
+macro_rules! embedded_patch {
+    ($name:literal, $category:literal, $tags:expr) => {
+        patch(
+            $name,
+            $category,
+            $tags,
+            include_str!(concat!("../../../patches/", $name, ".json")),
+        )
+    };
+}
+
 const FACTORY: &[FactoryPatch] = &[
     patch(
         INIT_NAME,
@@ -341,6 +352,33 @@ const FACTORY: &[FactoryPatch] = &[
         &["space", "delay"],
         include_str!("../../../patches/echo-ribbon.json"),
     ),
+    embedded_patch!("chalk-tine", "keys", &["tine", "percussive"]),
+    embedded_patch!("muted-prism", "keys", &["muted", "filter envelope"]),
+    embedded_patch!("dry-reed", "keys", &["reed", "bandpass"]),
+    embedded_patch!("twin-chime", "keys", &["chime", "detuned", "reverb"]),
+    embedded_patch!("hollow-board", "keys", &["hollow", "sub"]),
+    embedded_patch!("low-glass", "keys", &["glass", "drive"]),
+    embedded_patch!("wavering-bell", "keys", &["vibrato", "bell"]),
+    embedded_patch!("trailing-felt", "keys", &["echo", "delay"]),
+    embedded_patch!("breathing-keys", "keys", &["breath", "noise", "reverb"]),
+    embedded_patch!("pin-drop", "pluck", &["ping", "sine"]),
+    embedded_patch!("clipped-string", "pluck", &["string", "filter envelope"]),
+    embedded_patch!("cork-tick", "pluck", &["noise", "bandpass"]),
+    embedded_patch!("paired-wire", "pluck", &["detuned", "saw", "triangle"]),
+    embedded_patch!("amber-tooth", "pluck", &["drive", "sub"]),
+    embedded_patch!("hollow-pin", "pluck", &["hollow", "bandpass"]),
+    embedded_patch!("skipping-thread", "pluck", &["echo", "delay"]),
+    embedded_patch!("drifting-pick", "pluck", &["pitch fall", "motion"]),
+    embedded_patch!("fading-spark", "pluck", &["reverb", "highpass"]),
+    embedded_patch!("veiled-sine", "pad", &["sine", "dry"]),
+    embedded_patch!("muted-bank", "pad", &["filtered", "saw"]),
+    embedded_patch!("quiet-reed", "pad", &["reed", "bandpass"]),
+    embedded_patch!("split-horizon", "pad", &["layered", "swell", "reverb"]),
+    embedded_patch!("velvet-stack", "pad", &["detuned", "saw"]),
+    embedded_patch!("hollow-cloud", "pad", &["bandpass", "hollow", "reverb"]),
+    embedded_patch!("slow-orbit", "pad", &["tremolo", "lfo", "reverb"]),
+    embedded_patch!("shifting-mist", "pad", &["filter motion", "noise"]),
+    embedded_patch!("trailing-glow", "pad", &["delay", "reverb", "swell"]),
 ];
 
 /// The embedded read-only patch graphs in catalog order.

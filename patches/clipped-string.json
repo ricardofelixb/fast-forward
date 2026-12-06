@@ -1,0 +1,14 @@
+{
+  "name": "clipped-string",
+  "blocks": [
+    {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
+    {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 650, "keytrack": 0.62}},
+    {"id": "env2", "kind": "env", "params": {"attack": 0.001, "decay": 0.114, "sustain": 0, "release": 0.04}},
+    {"id": "env1", "kind": "env", "params": {"attack": 0.004, "decay": 0.223, "sustain": 0, "release": 0.038}},
+    {"id": "amp1", "kind": "amp", "params": {"gain": 1.28}}
+  ],
+  "cables": [
+    {"from": "osc1.out", "to": "filter1.in"}, {"from": "env2.out", "to": "filter1.cutoff", "amount": 26.0},
+    {"from": "filter1.out", "to": "amp1.in"}, {"from": "env1.out", "to": "amp1.cv"}, {"from": "amp1.out", "to": "out.in"}
+  ]
+}
