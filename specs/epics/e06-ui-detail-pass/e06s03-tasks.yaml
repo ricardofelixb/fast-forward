@@ -19,4 +19,4 @@ tasks:
     description: Document the clip look, add the clips scene, and inspect the padded title, melody, repeat and selection in both themes.
     verify: bash tools/shot.sh clips
     risk: P3
-    status: failing
+    status: passing
