@@ -602,15 +602,29 @@ impl Project {
         length: Ticks,
         audio: Option<AudioClip>,
     ) -> Result<String, CommandError> {
-        let track = &mut self.tracks[index];
-        let mut next_clip = self.next_id.clip;
-        let clip = next_id(&mut next_clip, 'c')?;
-        let slot = track.clip_slot(format_args!("clip {clip}"), start, start.plus(length), None)?;
-        Arc::make_mut(track)
+        let (clip, slot, next_clip) = self.clip_insertion_slot(index, start, length)?;
+        Arc::make_mut(&mut self.tracks[index])
             .clips
             .insert(slot, Clip::empty(clip.clone(), start, length, audio));
         self.next_id.clip = next_clip;
         Ok(clip)
+    }
+
+    fn clip_insertion_slot(
+        &self,
+        index: usize,
+        start: Ticks,
+        length: Ticks,
+    ) -> Result<(String, usize, u64), CommandError> {
+        let mut next_clip = self.next_id.clip;
+        let clip = next_id(&mut next_clip, 'c')?;
+        let slot = self.tracks[index].clip_slot(
+            format_args!("clip {clip}"),
+            start,
+            start.plus(length),
+            None,
+        )?;
+        Ok((clip, slot, next_clip))
     }
 
     fn move_clip(
@@ -934,6 +948,21 @@ impl Project {
     /// Returns an error if the track does not exist or holds notes.
     pub fn audio_track(&self, id: &str) -> Result<&Track, CommandError> {
         Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Audio)?])
+    }
+
+    /// Checks whether an audio clip can be inserted without editing the project.
+    ///
+    /// # Errors
+    /// Returns an error if the track is not an audio track, the clip overlaps, or IDs are exhausted.
+    pub fn check_audio_import_slot(
+        &self,
+        track: &str,
+        start: Ticks,
+        length: Ticks,
+    ) -> Result<(), CommandError> {
+        let index = self.track_index_of_kind(track, TrackKind::Audio)?;
+        self.clip_insertion_slot(index, start, length)?;
+        Ok(())
     }
 
     fn track_index_of_kind(&self, id: &str, kind: TrackKind) -> Result<usize, CommandError> {

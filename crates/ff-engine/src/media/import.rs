@@ -24,40 +24,22 @@ pub fn execute_batch(
     })
 }
 
-/// Checks the destination track before preparing an import.
+/// Validates an import and stores its source. Other commands are unchanged.
 ///
 /// # Errors
-/// Returns an error if the target is not an audio track or the import cannot be prepared.
+/// Returns an error if the project is unsaved, the clip cannot be placed, or the audio cannot be read or stored.
 pub fn prepare_for_project(
     command: &mut Command,
     project_dir: Option<&Path>,
     project: &Project,
 ) -> Result<(), CommandError> {
-    if let Command::AudioImport {
-        track: Some(track), ..
-    } = command
-        && project_dir.is_some()
-    {
-        project.audio_track(track)?;
-    }
-    prepare(command, project_dir, project.tempo())
-}
-
-/// Prepares file-backed edits before they reach the document. Other commands are unchanged.
-///
-/// # Errors
-/// Returns an error if the project has no file or the audio cannot be read or stored.
-pub fn prepare(
-    command: &mut Command,
-    project_dir: Option<&Path>,
-    tempo: f64,
-) -> Result<(), CommandError> {
     let Command::AudioImport {
         file,
+        track,
+        start,
         length,
         seconds,
         source_stem,
-        ..
     } = command
     else {
         return Ok(());
@@ -69,19 +51,37 @@ pub fn prepare(
             "Save it first: ff save song.ffp",
         )
     })?;
-    let dir = if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
-    };
+    if let Some(track) = track.as_deref() {
+        project.audio_track(track)?;
+    }
     let path = Path::new(file);
+    let (source, duration, source_seconds) = probe_import(path, *length, project.tempo())?;
+    if let Some(track) = track.as_deref() {
+        project.check_audio_import_slot(track, start.unwrap_or(Ticks::ZERO), duration)?;
+    }
+    let reference = store(path, dir, &source)?;
+    *source_stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::to_owned);
+    *file = reference;
+    *length = Some(duration);
+    *seconds = Some(source_seconds);
+    Ok(())
+}
+
+fn probe_import(
+    path: &Path,
+    length: Option<Ticks>,
+    tempo: f64,
+) -> Result<(Source, Ticks, f64), CommandError> {
     // Verify the samples, not just the header, without retaining the decoded PCM.
     let info = read(path, true, None)?;
     let source = Source(info.file);
     if info.frames == 0 {
         return Err(source.unreadable("the file has no audio frames").into());
     }
-    let duration = match *length {
+    let duration = match length {
         Some(length) => length,
         None => Ticks::ceil_beats(info.seconds * tempo / 60.0).map_err(|error| {
             CommandError::new(
@@ -91,25 +91,26 @@ pub fn prepare(
             )
         })?,
     };
+    Ok((source, duration, info.seconds))
+}
+
+fn store(path: &Path, dir: &Path, source: &Source) -> Result<String, CommandError> {
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
     let input = path
         .canonicalize()
         .map_err(|error| source.unreadable(error))?;
     let dir = dir
         .canonicalize()
-        .map_err(|error| copy_error(&source, error))?;
-    let reference = if let Ok(relative) = input.strip_prefix(&dir) {
-        relative_reference(relative, &source)?
+        .map_err(|error| copy_error(source, error))?;
+    if let Ok(relative) = input.strip_prefix(&dir) {
+        relative_reference(relative, source)
     } else {
-        copy_into_project(&input, path, &dir, &source)?
-    };
-    *source_stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(str::to_owned);
-    *file = reference;
-    *length = Some(duration);
-    *seconds = Some(info.seconds);
-    Ok(())
+        copy_into_project(&input, path, &dir, source)
+    }
 }
 
 fn relative_reference(path: &Path, source: &Source) -> Result<String, CommandError> {

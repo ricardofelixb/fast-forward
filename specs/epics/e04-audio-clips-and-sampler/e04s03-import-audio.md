@@ -19,12 +19,11 @@ live session refuses imports (`project_unsaved`).
 ## 3. Context
 
 `ff-core` cannot read files or know the project folder, so an import is "prepared" before it becomes an edit:
-`media::prepare(&mut Command, project_dir: Option<&Path>, tempo: f64)` in `crates/ff-engine/src/media.rs` decodes
-the file (e04s01's `probe`), copies it into `<project folder>/audio/`, and rewrites the command with the stored
-reference and the file's length. Then `Document::execute` applies it like any edit, with undo. The two places
-that execute edits call `prepare` first: `Session::execute` (`crates/ff-engine/src/session.rs:245`, single and
-batch) and `route::headless` (`crates/ff-cli/src/route.rs`, single and batch). The live session knows its folder
-from `project_path`; `-p` from its file argument.
+`media::prepare_for_project` in `crates/ff-engine/src/media/import.rs` decodes the file, checks clip placement,
+stores the source, and rewrites the command with the stored reference and the clip length. Then
+`Document::execute` applies it like any edit, with undo. Both `Session::execute` and `route::headless`
+prepare single and batched imports. The live session gets its folder from `project_path`; `-p` gets it
+from its file argument.
 
 Purpose of `route::headless`: run a command against a project file without a session — load, query or apply,
 save. Contract: one load and at most one save per invocation; a batch applies all or nothing.
@@ -54,11 +53,12 @@ No new external packages.
   beats rounded up to a whole tick.
 - Without `--track`: adds an audio track named after the file stem and the clip on it, one undo step. With
   `--track`: Fast Forward checks that the target is an audio track before copying (`note_track` otherwise).
-  The clip follows the e03 overlap rules (`clip_overlap`).
+  It checks the e03 overlap rules with the resolved clip length before copying (`clip_overlap`).
 - `--start` defaults to 0. Reply `{"track", "clip", "file", "seconds"}`; text
   `Added clip c4 (audio/loop.wav, 2.00 s) to t3.`
 - Fails with `project_unsaved` (architecture.md §2) when there is no project file, `audio_copy_failed` when
-  the project cannot store the audio file reference or copy, and with the e04s01 media errors for source files.
+  the project cannot store the audio file reference or copy, and with the e04s01 media errors for source files,
+  including `audio_not_found` for a missing source.
   An unprepared `audio import` (no `seconds`) reaching core fails with `invalid_command`.
 - Example: `ff audio import ~/samples/loop.wav --track t2 --start 8`.
 
@@ -67,7 +67,7 @@ No new external packages.
 **Before:** commands go straight to `Document::execute`.
 
 **After:** `audio import` checks the target and prepares the source before applying the edit. In a batch,
-preparation uses the track list and tempo after earlier lines. Other commands are untouched.
+preparation uses the tracks, clips, and tempo after earlier lines. Other commands are untouched.
 `absolute_file` makes the `audio import` file absolute on the client.
 
 #### MODIFIED: Documents
@@ -81,7 +81,7 @@ relative path; AGENTS.md adds one line on importing audio and on saving a new se
 
 `bash tools/check.sh` passes and the pull request's `ci` check is green.
 
-Checked by tests in `crates/ff-engine/tests/media.rs` (`prepare` cases, using temp folders):
+Checked by tests in `crates/ff-engine/tests/media.rs` (import preparation cases, using temp folders):
 
 - A file outside the folder is copied to `audio/tone-stereo.flac`; importing it again reuses the copy; a different
   file of the same name becomes `audio/tone-stereo-2.flac`, and a third `-3`.
@@ -95,7 +95,8 @@ Checked by tests in `crates/ff-cli/tests/audio.rs`:
 - `ff -p song.ffp audio import <fixture>` from another working directory copies the file, adds track `t1` named
   `tone-stereo` of kind audio and clip `c1`; the JSON reply and the text line are pinned by snapshots.
 - `--track t1 --start 4` adds a second clip to the same track; `--track` naming a note track fails with
-  `note_track` and leaves the project file unchanged.
+  `note_track` and leaves the project file unchanged. An overlapping clip fails with `clip_overlap` without
+  copying its source, including when an earlier batch line moved the clip it would overlap.
 - A batch with `track add drums --audio` and two `audio import` lines applies both; a batch whose second import
   names a missing file applies nothing and reports line 2.
 - In a live session (`ff serve --no-audio --no-midi song.ffp`): `audio import` then `ff undo` removes the track and

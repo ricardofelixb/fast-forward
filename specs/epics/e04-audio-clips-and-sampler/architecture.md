@@ -66,13 +66,15 @@ AudioClip { file: String,       project-relative path, "/" separators, e.g. "aud
 ## 2. Files on disk
 
 - The project folder is the `.ffp` file's parent. Imported files are copied to `<project folder>/audio/`.
-- `prepare_import` (in `crates/ff-engine/src/media.rs`, §3) turns a user path into a stored reference:
+- Import preparation (in `crates/ff-engine/src/media/import.rs`) turns a user path into a stored reference:
   1. A file already inside the project folder is referenced in place by its relative path.
   2. Otherwise it is copied to `audio/<file name>`. If that name exists with the same bytes, the existing file is
      reused; with other bytes, `-2`, `-3`, … is added before the extension until a free or identical name is
      found.
-  3. The file is decoded before anything is copied, so an unreadable file leaves no copy behind.
-- The copy is not undone by `ff undo`, and a failed batch can leave a copied file. `audio/` is never cleaned.
+  3. The file is decoded and clip placement checked before copying, so an unreadable file or an overlap
+     leaves no copy behind.
+- `ff undo` does not remove the copy. A batch that fails on a later line can leave copies from earlier
+  lines. `audio/` is never cleaned.
 - No project file yet (a session started without a file and never saved): `audio import` and `sample set` with
   a file fail with `project_unsaved`, message `the project has no file yet, so its audio has no folder.`, hint
   `Save it first: ff save song.ffp`.
@@ -115,8 +117,8 @@ pub struct Peaks { per: usize, min_max: Box<[[i8; 2]]> }         // mono min/max
 ```
 
 - Mono is copied to both channels; stereo stays; more than two channels: `unsupported_audio`. Integer samples
-  are scaled to -1..1. Decode errors: `unreadable_audio` with the decoder's message. Files longer than 20
-  minutes at their own rate: `audio_too_long`.
+  are scaled to -1..1. Missing source files: `audio_not_found`. Decode errors: `unreadable_audio` with the
+  decoder's message. Files longer than 20 minutes at their own rate: `audio_too_long`.
 - `AudioCache` (engine-owned, not on the audio thread): `BTreeMap<String, Entry>` keyed by the stored reference,
   holding the native `Pcm`, the peaks, the file's modification time and length, and resampled copies per rate.
   A reference is reloaded when its file's time or length changes. Decode happens on the session thread (import,
@@ -206,12 +208,10 @@ pub struct Peaks { per: usize, min_max: Box<[[i8; 2]]> }         // mono min/max
 | `audio list` | Query | `{"files":[…]}` | e04s05 |
 | `sample set <patch> <block> <file>` | Edit (prepared) | `{"patch","block","sample"}` | e04s07 |
 
-- "Prepared" edits pass through `media::prepare(&mut Command, project_dir: Option<&Path>, tempo: f64)` before
-  `Document::execute`, in `Session::execute` (single and batch) and in `route::headless` in
-  `crates/ff-cli/src/route.rs` (single and batch). It decodes, copies (§2), rewrites `file` to the stored
-  reference, and for `audio import` fills `seconds` (a param of the command, not shown in the help: "filled in
-  by ff") and `length` when absent (`seconds × tempo / 60` beats, rounded up to a whole tick). Core rejects an
-  unprepared `audio import` (no `seconds`) with `invalid_command`.
+- Audio imports pass through `media::prepare_for_project` before `Document::execute`, on both the live and
+  headless (single and batch) paths. It decodes, checks placement, stores the source (§2), rewrites `file`
+  to the stored reference, and fills `seconds` and `length` when absent (`seconds × tempo / 60` beats,
+  rounded up to a whole tick). Core rejects an unprepared `audio import` (no `seconds`) with `invalid_command`.
 - Without `--track`, `audio import` adds an audio track named after the file stem and puts the clip on it, in
   one undo step. Default `--start` is 0.
 - `absolute_file` in `crates/ff-cli/src/route.rs` makes `audio info`, `audio import` and `sample set` file

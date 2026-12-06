@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ff_core::{Command, CommandError, Ticks};
-use ff_engine::media::{decode, prepare, probe, resample};
+use ff_core::{Command, CommandError, Document, Project, Ticks};
+use ff_engine::media::{decode, prepare_for_project, probe, resample};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use tempfile::tempdir;
 
@@ -32,6 +32,12 @@ fn import(path: &Path, length: Option<Ticks>) -> Command {
         seconds: None,
         source_stem: None,
     }
+}
+
+fn prepare(command: &mut Command, dir: Option<&Path>, tempo: f64) -> Result<(), CommandError> {
+    let mut document = Document::new(Project::new("Song"));
+    document.execute(Command::TempoSet { bpm: tempo })?;
+    prepare_for_project(command, dir, document.project())
 }
 
 #[test]
@@ -202,8 +208,9 @@ fn probe_reports_file_errors_without_leaking_paths() {
 
     let path = directory.path().join("missing.wav");
     let error = CommandError::from(probe(&path).unwrap_err());
-    assert_eq!(error.code(), "patch_file");
-    assert!(error.message().starts_with("cannot import missing.wav: "));
+    assert_eq!(error.code(), "audio_not_found");
+    assert_eq!(error.message(), "audio file missing.wav was not found.");
+    assert_eq!(error.hint(), "Check the path to the audio file.");
 }
 
 #[test]
