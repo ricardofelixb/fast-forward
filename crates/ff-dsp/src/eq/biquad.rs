@@ -2,8 +2,28 @@ use std::f64::consts::TAU;
 
 use realfft::num_complex::Complex64;
 
-use super::{EqBand, EqBandKind};
+use super::{BAND_COUNT, EqBand, EqBandKind};
 use crate::master::volume_gain_f64;
+
+pub(super) fn prepare_coefficients(
+    bands: [EqBand; BAND_COUNT],
+    rate: f64,
+) -> [Option<Coefficients>; BAND_COUNT] {
+    let mut paired = [false; BAND_COUNT];
+    std::array::from_fn(|i| {
+        let band = bands[i];
+        if band.gain_db == 0.0 || paired[i] {
+            return None;
+        }
+        // Inverse transfer functions multiply to unity even with other bands
+        // between them. Omit both so live edits need not transfer their history.
+        if let Some(j) = (i + 1..BAND_COUNT).find(|&j| !paired[j] && band.is_reciprocal(bands[j])) {
+            paired[j] = true;
+            return None;
+        }
+        Some(Coefficients::for_band(band, rate))
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Coefficients {
@@ -29,7 +49,7 @@ impl Coefficients {
         clippy::cast_possible_truncation,
         reason = "the f32 metadata is only used to warm-start live edits"
     )]
-    pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
+    fn for_band(band: EqBand, rate: f64) -> Self {
         let cutoff = band.frequency_hz / rate;
         let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
         let gain = volume_gain_f64(band.gain_db / 2.0);

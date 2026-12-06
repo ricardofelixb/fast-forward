@@ -28,7 +28,7 @@ mod biquad;
 
 use std::fmt;
 
-use biquad::{Coefficients, Section};
+use biquad::{Coefficients, Section, prepare_coefficients};
 
 use crate::{effects::Stereo, frames, ramp::Ramp};
 
@@ -131,6 +131,8 @@ impl EqSettings {
 
     /// Validates the bands and computes their coefficients at `rate` Hz.
     /// Each slot can use any filter shape. The shelves use a fixed slope.
+    /// Bands with identical shape, frequency and Q but opposite gains cancel
+    /// exactly and are omitted from the cascade.
     ///
     /// # Errors
     /// Returns the first invalid setting, even for bands at zero gain. Rates must be
@@ -142,21 +144,30 @@ impl EqSettings {
             return Err(EqError::SampleRate);
         }
         let rate_hz = f64::from(rate);
-        let mut coefficients = [None; BAND_COUNT];
         for (i, band) in bands.into_iter().enumerate() {
             band.validate(rate_hz, i)?;
-            if band.gain_db != 0.0 {
-                coefficients[i] = Some(Coefficients::for_band(band, rate_hz));
-            }
         }
         Ok(Self {
-            coefficients,
+            coefficients: prepare_coefficients(bands, rate_hz),
             fade_frames: frames(0.01, rate),
         })
     }
 }
 
 impl EqBand {
+    fn is_reciprocal(self, other: Self) -> bool {
+        self.frequency_hz.to_bits() == other.frequency_hz.to_bits()
+            && self.gain_db.to_bits() == (-other.gain_db).to_bits()
+            && match (self.kind, other.kind) {
+                (EqBandKind::LowShelf, EqBandKind::LowShelf)
+                | (EqBandKind::HighShelf, EqBandKind::HighShelf) => true,
+                (EqBandKind::Peak { q }, EqBandKind::Peak { q: other_q }) => {
+                    q.to_bits() == other_q.to_bits()
+                }
+                _ => false,
+            }
+    }
+
     fn validate(self, rate: f64, index: usize) -> Result<(), EqError> {
         if !(20.0..=(0.49 * rate).min(20_000.0)).contains(&self.frequency_hz) {
             return Err(EqError::Frequency(index));
