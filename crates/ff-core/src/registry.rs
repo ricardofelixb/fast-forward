@@ -376,12 +376,13 @@ commands! {
     } => "audio import", Edit, "Import an audio file as a clip", "ff audio import ~/samples/loop.wav --track t2 --start 8";
     AudioOffset {
         clip: String => CLIP,
-        seconds: f64 => param("seconds", Float { min: -f64::MAX, max: None, unit: "s" }, true, None, Positional, "Start within the source file in seconds"),
+        seconds: f64 => param("seconds", Float { min: 0.0, max: None, unit: "s" }, true, None, Positional, "Start within the source file in seconds"),
     } => "audio offset", Edit, "Set where an audio clip starts in its source file", "ff audio offset c4 0.35";
     AudioGain {
         clip: String => CLIP,
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "ff audio gain c4 -4.5";
+    AudioList => "audio list", Query, "List audio files used by the project", "ff audio list --json";
     PatchList => "patch list", Query, "List available patches and their tracks", "ff patch list";
     PatchShow { patch: String => PATCH }
         => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
@@ -701,6 +702,9 @@ impl Command {
             | Self::ReturnVolume { db, .. }
             | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
             Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
+            Self::AudioOffset { seconds, .. } if !seconds.is_finite() || *seconds < 0.0 => {
+                Err(offset_error())
+            }
             Self::TrackPan { pan, .. } | Self::ReturnPan { pan, .. } if !PAN.contains(pan) => {
                 Err(pan_error())
             }
@@ -764,6 +768,7 @@ impl Command {
             | Self::Blocks
             | Self::AudioInfo { .. }
             | Self::AudioOffset { .. }
+            | Self::AudioList
             | Self::PatchList
             | Self::PatchShow { .. }
             | Self::TrackRemove { .. }
@@ -921,6 +926,14 @@ fn volume_error(min: f64, max: f64) -> CommandError {
         "invalid_volume",
         format!("volume must be between {min} and {max} dB"),
         "Pass a gain in that range.",
+    )
+}
+
+fn offset_error() -> CommandError {
+    CommandError::new(
+        "invalid_offset",
+        "offset must be a nonnegative number of seconds.",
+        "Pass an offset from zero to just before the end of the file.",
     )
 }
 
@@ -1093,6 +1106,7 @@ impl ParamSpec {
             {
                 return volume_error(min, max);
             }
+            "seconds" => return offset_error(),
             "pan" => return pan_error(),
             "bpm" => return tempo_error(),
             "start" if matches!(self.ty, Beats) => (

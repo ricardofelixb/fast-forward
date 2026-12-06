@@ -1,0 +1,19 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - audio
+    - list
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+audio/tone-mono.wav  ok  0.50 s  c3
+audio/tone-stereo.flac  ok  0.50 s  c1, c2
+
+----- stderr -----

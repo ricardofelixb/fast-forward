@@ -1,0 +1,35 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - audio
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+audio commands
+
+Usage: ff audio [OPTIONS] <COMMAND>
+
+Commands:
+  info    Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+  import  Import an audio file as a clip
+  offset  Set where an audio clip starts in its source file
+  gain    Set the gain of an audio clip
+  list    List audio files used by the project
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Examples:
+  ff audio info drums/kick.wav --json
+  ff audio import ~/samples/loop.wav --track t2 --start 8
+  ff audio offset c4 0.35
+  ff audio gain c4 -4.5
+  ff audio list --json
+
+----- stderr -----

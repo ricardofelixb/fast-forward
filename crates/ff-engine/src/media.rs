@@ -1,10 +1,12 @@
 //! Probe and decode audio files off the audio thread.
 
+mod bundle;
 mod import;
 mod lossless;
 mod ogg;
 mod rate;
 
+pub(crate) use bundle::save_with_audio;
 pub use import::{execute_batch, prepare_for_project};
 pub use rate::resample;
 
@@ -36,14 +38,19 @@ fn audio_references(project: &Project) -> impl Iterator<Item = (&str, &AudioClip
     })
 }
 
-pub(crate) fn missing_audio(
-    project: &Project,
-    mut available: impl FnMut(&str) -> bool,
-) -> BTreeMap<&str, BTreeSet<&str>> {
+pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut files = BTreeMap::<_, BTreeSet<_>>::new();
     for (id, audio) in audio_references(project) {
         files.entry(audio.file()).or_default().insert(id);
     }
+    files
+}
+
+pub(crate) fn missing_audio(
+    project: &Project,
+    mut available: impl FnMut(&str) -> bool,
+) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut files = references(project);
     files.retain(|file, _| !available(file));
     files
 }

@@ -29,6 +29,9 @@ measure [--track T] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure 
 render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 audio import <file> [--track T] [--start B] [--length B]   Import an audio file as a clip
+audio offset <clip> <seconds>   Set where an audio clip starts in its source file
+audio gain <clip> <db>   Set the gain of an audio clip
+audio list   List audio files used by the project
 block add <patch> <kind> [--id ID]   Add a block to a patch
 block remove <patch> <block>   Remove a block and its cables
 block set <patch> <parameter> <value>   Set a block parameter

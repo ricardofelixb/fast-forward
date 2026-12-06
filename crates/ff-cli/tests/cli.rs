@@ -34,6 +34,16 @@ fn clip_help() {
 }
 
 #[test]
+fn audio_help() {
+    assert_cmd_snapshot!(ff().args(["audio", "--help"]));
+    assert_cmd_snapshot!(
+        "audio_offset_help",
+        ff().args(["audio", "offset", "--help"])
+    );
+    assert_cmd_snapshot!("audio_gain_help", ff().args(["audio", "gain", "--help"]));
+}
+
+#[test]
 fn audio_import_help() {
     assert_cmd_snapshot!(ff().args(["audio", "import", "--help"]));
 }

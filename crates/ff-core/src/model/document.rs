@@ -522,6 +522,7 @@ impl Project {
             Command::TrackList
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioList
             | Command::PatchList
             | Command::PatchShow { .. }
             | Command::PatchExport { .. }

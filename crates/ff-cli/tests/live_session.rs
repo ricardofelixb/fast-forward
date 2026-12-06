@@ -253,6 +253,10 @@ fn save_as_bundles_referenced_audio_without_overwriting_conflicts() {
     let status = || json_ok(run(root, &["status", "--json"]));
     let before = status();
     assert_eq!(before["dirty"], true);
+    fails(
+        run(root, &["save", "../server/audio/tone-mono.wav"]),
+        "audio/tone-mono.wav already exists in the new folder with different contents.",
+    );
     let target_audio = root.join("client/other/audio");
     fs::create_dir_all(&target_audio).unwrap();
     let conflict = target_audio.join(files[1]);

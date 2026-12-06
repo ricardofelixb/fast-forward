@@ -125,7 +125,7 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
         match spec.name {
-            "audio info" | "audio import" => {
+            "audio info" | "audio import" | "audio offset" | "audio gain" => {
                 let (folder, file) = if spec.name == "audio info" {
                     ("drums", "kick.wav")
                 } else {
@@ -141,6 +141,22 @@ fn each_registry_example_runs_against_a_fixture() {
                     dir.join(folder).join(file),
                 )
                 .unwrap();
+                if matches!(spec.name, "audio offset" | "audio gain") {
+                    for start in ["0", "4", "8"] {
+                        edit(
+                            dir,
+                            &[
+                                "audio",
+                                "import",
+                                "samples/loop.wav",
+                                "--track",
+                                "t2",
+                                "--start",
+                                start,
+                            ],
+                        );
+                    }
+                }
             }
             "send remove" => {
                 edit(dir, &["send", "set", "t1", "r1", "-12"]);

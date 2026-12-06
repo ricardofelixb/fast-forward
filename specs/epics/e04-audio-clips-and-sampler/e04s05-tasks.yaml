@@ -19,7 +19,7 @@ tasks:
       crates/ff-cli/tests/audio.rs; command and help snapshots reviewed and committed.
     verify: 'cargo nextest run -p ff-cli --locked -E ''binary(audio) | binary(live_session) | binary(open) | binary(commands) | binary(cli)'' && cargo nextest run -p ff-engine --locked -E ''binary(session)'''
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: >
       README rows for the three commands and the save-as copy; run the spec's verification script. The whole gate

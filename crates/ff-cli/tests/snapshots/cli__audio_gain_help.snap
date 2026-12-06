@@ -1,0 +1,28 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: ff
+  args:
+    - audio
+    - gain
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Set the gain of an audio clip
+
+Usage: ff audio gain [OPTIONS] <clip> <db>
+
+Arguments:
+  <clip>  Clip ID
+  <db>    Clip gain in decibels
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Example: ff audio gain c4 -4.5
+
+----- stderr -----
