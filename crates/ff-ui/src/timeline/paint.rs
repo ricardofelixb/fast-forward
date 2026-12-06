@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use egui::{Color32, FontId, Painter, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
+use egui::{Color32, FontId, Painter, Pos2, Rect, StrokeKind, TextStyle, Ui, pos2, vec2};
 use ff_core::{Clip, Project, Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
 
 use super::{
     Selection, Timeline,
+    automation::EnvelopePaint,
     clip_paint::ClipPainter,
     row,
     view::{Hit, View},
@@ -19,6 +20,7 @@ pub(crate) struct PaintState<'a> {
     pub(crate) project: &'a Project,
     pub(crate) palette: &'a Palette,
     pub(crate) motion: Option<&'a Motion>,
+    pub(crate) hover: Option<Pos2>,
 }
 
 impl Timeline {
@@ -97,11 +99,20 @@ impl Timeline {
                 let envelope = self.envelope(state.project, track);
                 let armed = state.status.armed.as_deref() == Some(track.id());
                 let cursor = self.automation_cursor.filter(|_| armed);
-                let painter = painter.with_clip_rect(lane);
-                envelope.draw(&painter, full_row, view, cursor, palette);
-                if let Some(beat) = cursor {
-                    envelope.readout(&painter, full_row, beat.beats(), &font, palette);
-                }
+                envelope.draw(
+                    &painter.with_clip_rect(lane),
+                    full_row,
+                    view,
+                    EnvelopePaint {
+                        cursor,
+                        hover: state
+                            .hover
+                            .filter(|&point| lane.contains(point) && point.y < full_row.bottom()),
+                        preview: self.breakpoint_preview(track),
+                        font: &font,
+                        palette,
+                    },
+                );
             }
         }
         self.draw_foreground(&painter, pane, row_height, ruler, state);
@@ -113,7 +124,7 @@ impl Timeline {
         pane: Rect,
         row_height: f32,
         tracks: &'a [Arc<Track>],
-    ) -> Option<(usize, &'a Clip, egui::Pos2)> {
+    ) -> Option<(usize, &'a Clip, Pos2)> {
         if self.in_automation_mode() || self.drag.is_some() || !ui.rect_contains_pointer(pane) {
             return None;
         }

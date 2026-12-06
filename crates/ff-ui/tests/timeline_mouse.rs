@@ -134,7 +134,7 @@ fn enter_selects_a_new_clip_after_deleting_the_mouse_selection() {
 }
 
 #[test]
-fn automation_mode_keeps_pointer_gestures_read_only() {
+fn automation_mode_keeps_clip_pointer_gestures_read_only() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
@@ -149,7 +149,6 @@ fn automation_mode_keeps_pointer_gestures_read_only() {
     let before = handle.status().undo_depth;
     begin_drag(&mut ui, inside, empty);
     release(&mut ui, empty);
-    click(&mut ui, empty, PointerButton::Primary, 2);
     click(&mut ui, inside, PointerButton::Secondary, 1);
     assert_eq!(handle.status().undo_depth, before);
     assert!(handle.snapshot().clip("c1").is_ok());

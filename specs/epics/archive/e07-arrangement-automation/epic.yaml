@@ -2,14 +2,14 @@ id: e07
 slug: arrangement-automation
 title: "Arrangement automation: fades and filter sweeps on the track timeline"
 status: planned
-scope: specs/epics/e07-arrangement-automation/scope.yaml
+scope: specs/epics/archive/e07-arrangement-automation/scope.yaml
 updated: 2026-12-06
 goal: >
   A track gets automation lanes at song beats, for its volume and for the cutoff of a filter in its patch. A lane
   spans every repeat of the clips under it, changes that track only and never the shared patch, is edited with
   `ff automation ...` commands live and on disk, is undone and saved like any edit, sounds the same in playback,
   `render` and `measure`, and is drawn and edited in the arrangement in an automation mode modelled on Ableton
-  Live's (specs/epics/e07-arrangement-automation/ableton-reference.md).
+  Live's (specs/epics/archive/e07-arrangement-automation/ableton-reference.md).
 bcps: 39
 # Runs on main after e06 (all merged). Earlier stories this one builds on:
 #   e03 (clips and repeats), e05 (strips, sends, meters, format-in-place rule), e06s01 (tools/shot.sh),
