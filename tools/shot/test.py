@@ -1,0 +1,103 @@
+"""Local regression checks. Pass the path to an already-built ff binary."""
+
+import os
+from pathlib import Path
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def check_paths(repo, env, ff):
+    original = repo / 'original.ffp'
+    outside = repo.parent / 'outside.ffp'
+    for project in (original, outside):
+        subprocess.run([ff, 'project', 'new', project], env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([ff, '-p', project, 'track', 'add', 'Original'],
+                       env=env, check=True, stdout=subprocess.DEVNULL)
+    before = original.read_bytes(), outside.read_bytes()
+    for steps, rejected in (
+        ('ff save original.ffp\nff open original.ffp\n', False),
+        ('ff save ../outside.ffp\n', True),
+        (f'ff save {outside}\n', True),
+    ):
+        (repo / 'tools/shot/writes.scene').write_text('ff track add Screenshot\n' + steps)
+        result = subprocess.run(['bash', 'tools/shot.sh', 'writes'], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert (original.read_bytes(), outside.read_bytes()) == before, steps
+        assert result.returncode == int(rejected), result.stderr
+        if rejected:
+            assert result.stderr.count(f'tools/shot/writes.scene:2: {steps.strip()}') == 2, result.stderr
+
+
+def running(pid):
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] != 'Z'
+    except FileNotFoundError:
+        return False
+
+
+def check_interrupt(repo, env, cargo):
+    # Stand in for Cargo and a compiler blocked in the build. The compiler
+    # ignores TERM so the script must track the group even after Cargo exits.
+    cargo.write_text('''#!/usr/bin/env bash
+bash -c 'trap "" TERM; echo "$BASHPID" > compiler; exec sleep 60' &
+echo "$BASHPID" > cargo-pid
+wait
+''')
+    (repo / 'tools/shot/interrupt.scene').write_text('wait 0\n')
+    shot = subprocess.Popen(['bash', 'tools/shot.sh', 'interrupt'], cwd=repo, env=env,
+                            start_new_session=True)
+    pids = []
+    try:
+        for _ in range(100):
+            time.sleep(0.05)
+            try:
+                pids = [int((repo / name).read_text()) for name in ('cargo-pid', 'compiler')]
+                break
+            except (FileNotFoundError, ValueError):
+                pass
+        assert pids and all(map(running, pids)), 'build did not start'
+        shot.terminate()
+        status = shot.wait(timeout=5)
+        survivors = [pid for pid in pids if running(pid)]
+        assert not survivors, f'build processes survived SIGTERM: {survivors}'
+        assert status == 143, status
+    finally:
+        for pid in [shot.pid, *pids]:
+            if running(pid):
+                os.kill(pid, signal.SIGKILL)
+        shot.wait(timeout=5)
+
+
+def main():
+    mode, binary = sys.argv[1:]
+    ff = Path(binary).resolve(strict=True)
+    tools = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix='shot-regression.') as scratch:
+        repo = Path(scratch) / 'repo'
+        shutil.copytree(tools / 'shot', repo / 'tools/shot', ignore=shutil.ignore_patterns('test.py'))
+        shutil.copy2(tools / 'shot.sh', repo / 'tools/shot.sh')
+        bin_dir = repo / 'bin'
+        bin_dir.mkdir()
+        cargo = bin_dir / 'cargo'
+        cargo.write_text(f'#!/usr/bin/env bash\nmkdir -p target/debug && ln -sf {shlex.quote(str(ff))} target/debug/ff\n')
+        cargo.chmod(0o700)
+        runtime = repo / 'runtime'
+        runtime.mkdir(mode=0o700)
+        env = os.environ | {'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+                            'XDG_RUNTIME_DIR': str(runtime), 'TMPDIR': scratch}
+        if mode == 'paths':
+            check_paths(repo, env, ff)
+        elif mode == 'interrupt':
+            check_interrupt(repo, env, cargo)
+        else:
+            raise ValueError(mode)
+        print(f'{mode}: passed')
+
+
+if __name__ == '__main__':
+    main()
