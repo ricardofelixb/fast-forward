@@ -29,31 +29,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     }
     std::fs::write(&path, data.to_string()).unwrap();
     let mut project = Project::load(&path).unwrap();
-    let check = |project: &Project| {
-        let sound = |index: usize| {
-            project
-                .resolve_sound(project.tracks()[index].patch())
-                .expect("valid track")
-        };
-        assert!(sound(0).patch().unwrap().blocks().is_empty());
-        assert_eq!(sound(0).id.origin, CatalogOrigin::Project);
-        let CatalogPayload::Kit(factory) = sound(1).payload else {
-            panic!("expected factory kit")
-        };
-        assert_eq!(sound(1).id.origin, CatalogOrigin::Factory);
-        // The embedded pad uses a bare name, but cannot see the project kit named init.
-        assert_eq!(
-            project
-                .pad_patch(sound(1).id.origin, &factory.pads()[0])
-                .expect("factory pad"),
-            init_patch()
-        );
-        assert!(matches!(sound(2).payload, CatalogPayload::Kit(kit) if kit.pads().is_empty()));
-        assert_eq!(sound(2).id.origin, CatalogOrigin::Project);
-        assert_eq!(sound(3).patch(), Some(init_patch()));
-        assert_eq!(sound(3).id.origin, CatalogOrigin::Factory);
-    };
-    check(&project);
+    check_shadows(&project);
     assert!(
         project
             .patch("init")
@@ -70,7 +46,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     );
     assert!(project.rename_kit("init", "stub-rack".into()).is_err());
     project.rename_kit("init", "renamed-kit".into()).unwrap();
-    check(&project);
+    check_shadows(&project);
     let mut doc = Document::new(project);
     for (name, args) in [
         ("patch new", &["copy", "--from", "stub-rack"][..]),
@@ -96,7 +72,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     doc.project().save(&path).unwrap();
     let reopened = Project::load(&path).unwrap();
     assert_eq!(&reopened, doc.project());
-    check(&reopened);
+    check_shadows(&reopened);
     let mut doc = Document::new(reopened);
     doc.execute(Command::TrackPatch {
         track: "t3".into(),
@@ -107,6 +83,32 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     project.remove_kit("renamed-kit").unwrap();
     assert_eq!(project.kits(), []);
     assert_eq!(project.tracks()[3].patch(), "factory:init");
+}
+
+fn check_shadows(project: &Project) {
+    let sound = |index: usize| {
+        project
+            .resolve_sound(project.tracks()[index].patch())
+            .expect("valid track reference")
+    };
+    assert_eq!(sound(0).patch().expect("project graph").blocks(), []);
+    assert_eq!(sound(0).id.origin, CatalogOrigin::Project);
+    let factory = sound(1);
+    let CatalogPayload::Kit(kit) = factory.payload else {
+        panic!("expected factory kit")
+    };
+    assert_eq!(factory.id.origin, CatalogOrigin::Factory);
+    // The embedded pad uses a bare name, but cannot see the project kit named init.
+    assert_eq!(
+        project
+            .pad_patch(factory.id.origin, &kit.pads()[0])
+            .expect("factory pad"),
+        init_patch()
+    );
+    assert!(matches!(sound(2).payload, CatalogPayload::Kit(kit) if kit.pads().is_empty()));
+    assert_eq!(sound(2).id.origin, CatalogOrigin::Project);
+    assert_eq!(sound(3).patch(), Some(init_patch()));
+    assert_eq!(sound(3).id.origin, CatalogOrigin::Factory);
 }
 
 #[test]
