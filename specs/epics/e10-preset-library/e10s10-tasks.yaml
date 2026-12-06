@@ -14,4 +14,4 @@ tasks:
   description: Exercise kit assignment, preview, filtered browsing and outside-checkout rendering across both clients.
   verify: cargo nextest run -p ff-core -p ff-engine -p ff-dsp -p ff-cli -p ff-ui --locked -E 'test(kit_catalog)' && bash tools/installed-library.sh --with-kits
   risk: P1
-  status: failing
+  status: passing

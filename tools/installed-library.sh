@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Install ff and render the expected factory voices without checkout assets or devices.
+# Render the installed factory library without checkout assets or devices.
 set -euo pipefail
+
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --with-kits ) ]]; then
+    echo 'Usage: bash tools/installed-library.sh [--with-kits]' >&2
+    exit 2
+fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 manifest="$PWD/crates/ff-core/tests/fixtures/factory_voices.tsv"
@@ -20,7 +25,7 @@ mkdir -m 700 -- "$HOME" "$XDG_RUNTIME_DIR" "$tmp/work"
 mkdir -m 700 -- "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 cd -- "$tmp/work"
 
-python3 -I - "$tmp/install/bin/ff" "$manifest" <<'PY'
+python3 -I - "$tmp/install/bin/ff" "$manifest" "${1:-}" <<'PY'
 import csv
 import json
 import math
@@ -30,7 +35,7 @@ import struct
 import subprocess
 import sys
 
-ff, manifest = sys.argv[1:]
+ff, manifest, kit_option = sys.argv[1:]
 
 
 def run(*args, read_json=False):
@@ -126,4 +131,32 @@ for voice in expected:
     wav.unlink()
 
 print(f"Installed ff listed, assigned and rendered {len(expected)} factory voices.")
+
+if kit_option == "--with-kits":
+    filters = ("--kind", "kit", "--category", "drum", "--origin", "factory")
+    kit_rows = run("-p", "blank.ffp", "patch", "list", *filters, "--json", read_json=True)["patches"]
+    families = ("studio", "boom", "chip", "velvet", "punch", "dust", "metal", "glass")
+    edit = ("-p", "kit.ffp")
+    wav = Path("kit.wav")
+    for family in families:
+        sound_id = f"factory:rack-{family}"
+        listed(kit_rows, sound_id)
+        shutil.copyfile("blank.ffp", "kit.ffp")
+        run(*edit, "track", "patch", "t1", sound_id)
+        assigned = run(*edit, "patch", "list", *filters, "--json", read_json=True)
+        if listed(assigned["patches"], sound_id)["tracks"] != ["t1"]:
+            sys.exit(f"{sound_id}: assignment did not survive reopening the project")
+        kit = run(*edit, "kit", "show", sound_id, "--json", read_json=True)
+        for step, pad in enumerate(kit["pads"]):
+            run(*edit, "note", "add", "t1", str(pad["note"]), str(step / 4), "0.25", "--vel", "100")
+        render = (*edit, "render", str(wav), "--bits", "32f", "--tail", "1")
+        run(*render)
+        check_wav(wav, sound_id)
+        first = wav.read_bytes()
+        wav.unlink()
+        run(*render)
+        if wav.read_bytes() != first:
+            sys.exit(f"{sound_id}: repeat render differs")
+        wav.unlink()
+    print(f"Installed ff listed, assigned and rendered {len(families)} factory kits.")
 PY
