@@ -134,6 +134,27 @@ fn enter_selects_a_new_clip_after_deleting_the_mouse_selection() {
 }
 
 #[test]
+fn automation_mode_keeps_pointer_gestures_read_only() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    for key in [Key::Tab, Key::E] {
+        ui.key_press(key);
+        ui.step();
+    }
+    let bar = bar_cursor(&ui);
+    let inside = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let empty = inside + vec2(bar.width(), 0.0);
+    let before = handle.status().undo_depth;
+    begin_drag(&mut ui, inside, empty);
+    release(&mut ui, empty);
+    click(&mut ui, empty, PointerButton::Primary, 2);
+    click(&mut ui, inside, PointerButton::Secondary, 1);
+    assert_eq!(handle.status().undo_depth, before);
+    assert!(handle.snapshot().clip("c1").is_ok());
+}
+
+#[test]
 fn plain_click_only_arms_and_points_and_right_click_only_removes_clips() {
     let handle = session();
     execute(&handle, "track add", &[]);
