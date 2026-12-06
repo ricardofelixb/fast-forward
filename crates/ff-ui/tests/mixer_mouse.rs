@@ -130,6 +130,37 @@ fn clicks_choose_and_arm_strips_and_toggle_their_flags() {
 }
 
 #[test]
+fn right_click_does_not_link_two_spaced_primary_clicks() {
+    let handle = session();
+    execute(&handle, "track volume", &["t1", "-10"]);
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let pos = control(&ui, "-10.0 dB", 0);
+    point(&mut ui, pos);
+    for (time, button) in [
+        (1.0, PointerButton::Primary),
+        (1.35, PointerButton::Secondary),
+        (1.5, PointerButton::Primary),
+    ] {
+        for (offset, pressed) in [(0.0, true), (0.01, false)] {
+            ui.input_mut().time = Some(time + offset);
+            ui.event(Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            ui.step();
+        }
+    }
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-10.0_f64).to_bits()
+    );
+}
+
+#[test]
 fn resets_controls_and_wheel_steps_once_per_notch() {
     let handle = session();
     execute(&handle, "return add", &["Verb", "--effect", "reverb"]);
