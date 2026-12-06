@@ -4,7 +4,10 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Color32, Pos2, Rect, Shape, pos2, vec2};
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape,
+    TouchPhase, epaint::RectShape, pos2, vec2,
+};
 use egui_kittest::Harness;
 use ff_ui::{App, Palette};
 use roll::{execute, focus_roll, frame, notes_painted, session};
@@ -46,6 +49,36 @@ fn roll_bounds(ui: &RollFrame) -> Rect {
         .expect("the focus outline surrounds the roll")
 }
 
+fn stems(ui: &RollFrame) -> impl Iterator<Item = &RectShape> {
+    ui.output().shapes.iter().filter_map(|clipped| {
+        let Shape::Rect(stem) = &clipped.shape else {
+            return None;
+        };
+        ((stem.rect.width() - 3.0).abs() < 0.01
+            && (stem.rect.bottom() - clipped.clip_rect.bottom()).abs() < 0.01
+            && stem.fill != Color32::TRANSPARENT)
+            .then_some(stem)
+    })
+}
+
+fn has_label(ui: &RollFrame, label: &str) -> bool {
+    ui.output()
+        .shapes
+        .iter()
+        .any(|clipped| matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == label))
+}
+
+fn scroll(ui: &mut RollFrame, delta: f32, modifiers: Modifiers) {
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, delta),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers,
+    });
+    ui.step();
+}
+
 fn press(ui: &mut RollFrame, at: Pos2) {
     ui.hover_at(at);
     ui.step();
@@ -75,6 +108,8 @@ fn lane_reserves_four_rows_only_when_the_drawer_has_room() {
     let (short_grid, _) = grid_and_note(&ui);
     assert!(short_grid.height() < 8.0 * note.height() + 1.0);
     assert!((roll_bounds(&ui).bottom() - short_grid.bottom()).abs() < 0.01);
+    assert!(!has_label(&ui, "vel"));
+    assert_eq!(stems(&ui).count(), 0);
 }
 
 #[test]
@@ -115,4 +150,148 @@ fn lane_clicks_and_drags_do_not_edit_notes_or_change_the_selection() {
     let near_divider = pos2(at.x, roll_bounds(&ui).bottom() - 4.0 * note.height() + 1.0);
     click(&mut ui, near_divider);
     assert!(selected(&ui), "a click near the divider stays in the lane");
+}
+
+#[test]
+fn stems_follow_note_starts_in_time_but_not_in_pitch() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "16"]);
+    for (beat, vel) in [("1", "1"), ("2", "64"), ("3", "127")] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", "C4", beat, "0.5", "--vel", vel],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let (grid, loud) = grid_and_note(&ui);
+    let lane_height = 4.0 * loud.height();
+    let palette = Palette::default();
+    let colour = palette.track_colour("t1");
+    let fills = [0.4, 0.7, 1.0].map(|share| palette.mix(colour, share));
+    let geometry = |ui: &RollFrame| {
+        let stems: Vec<_> = stems(ui).collect();
+        assert_eq!(stems.len(), 3);
+        for (stem, fill) in stems.iter().zip(fills) {
+            let note = ui
+                .output()
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    Shape::Rect(note)
+                        if clipped.clip_rect.top() < grid.bottom() && note.fill == fill =>
+                    {
+                        Some(note.rect)
+                    }
+                    _ => None,
+                })
+                .expect("each stem has a note of the same fill");
+            assert_eq!(stem.fill, fill);
+            assert!((stem.rect.left() - note.left()).abs() < 0.01);
+        }
+        stems.iter().map(|stem| stem.rect).collect::<Vec<_>>()
+    };
+    let original = geometry(&ui);
+    for (stem, expected) in original
+        .iter()
+        .zip([2.0, lane_height * 64.0 / 127.0, lane_height])
+    {
+        assert!((stem.height() - expected).abs() < 0.01);
+        assert!((stem.bottom() - roll_bounds(&ui).bottom()).abs() < 0.01);
+    }
+    ui.hover_at(pos2(grid.left() + 5.0, original[0].center().y));
+    ui.step();
+    scroll(&mut ui, -1.0, Modifiers::SHIFT);
+    let panned = geometry(&ui);
+    assert!(panned[0].left() < original[0].left());
+    scroll(&mut ui, 1.0, Modifiers::CTRL);
+    let zoomed = geometry(&ui);
+    assert!(zoomed[2].left() - zoomed[0].left() > panned[2].left() - panned[0].left());
+    let note = grid_and_note(&ui).1;
+    scroll(&mut ui, 1.0, Modifiers::NONE);
+    assert!(grid_and_note(&ui).1.top() > note.top());
+    assert_eq!(geometry(&ui), zoomed);
+}
+
+#[test]
+fn selected_stems_draw_last_and_win_a_hover_tie() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "16"]);
+    execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "96"]);
+    execute(&handle, "note add", &["t1", "G4", "2", "1", "--vel", "127"]);
+    execute(
+        &handle,
+        "note add",
+        &["t1", "F4", "2.0625", "1", "--vel", "64"],
+    );
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    assert!(has_label(&ui, "vel"));
+    let palette = Palette::default();
+    let selected_fill = palette.mix(palette.track_colour("t1"), 0.40 + 0.60 * 95.0 / 126.0);
+    let note = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Rect(note) if note.fill == selected_fill => Some(note.rect),
+            _ => None,
+        })
+        .unwrap();
+    click(&mut ui, note.center());
+    let selected = stems(&ui).last().unwrap();
+    assert_eq!(selected.fill, selected_fill);
+    assert_eq!(selected.stroke.color, Color32::from_gray(0xe6));
+    assert!(selected.stroke.width > 0.0);
+    let rect = selected.rect;
+    let at = pos2(rect.left() - 4.0, rect.center().y);
+    ui.hover_at(at);
+    ui.step();
+    assert!(has_label(&ui, "vel 96"));
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Rect(stem) if stem.rect == rect
+            && stem.stroke.color == palette.accent() && stem.stroke.width > 0.0)
+    }));
+    ui.hover_at(at - vec2(1.0, 0.0));
+    ui.step();
+    assert!(has_label(&ui, "vel"));
+    ui.hover_at(at + vec2(7.0, 0.0));
+    ui.step();
+    assert!(
+        has_label(&ui, "vel 64"),
+        "the nearest start beats selection"
+    );
+}
+
+#[test]
+fn bare_v_toggles_the_lane_without_editing_the_project() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "16"]);
+    execute(&handle, "note add", &["t1", "C4", "2", "1", "--vel", "127"]);
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let baseline = handle.status();
+    let (shown, note) = grid_and_note(&ui);
+    assert!(has_label(&ui, "vel"));
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::V);
+    ui.step();
+    assert!(has_label(&ui, "vel"));
+
+    ui.key_press(Key::V);
+    ui.step();
+    let (hidden, same_note) = grid_and_note(&ui);
+    assert_eq!(note, same_note);
+    assert!((hidden.bottom() - roll_bounds(&ui).bottom()).abs() < 0.01);
+    assert!(!has_label(&ui, "vel"));
+    assert_eq!(stems(&ui).count(), 0);
+
+    ui.key_press(Key::V);
+    ui.step();
+    assert_eq!(grid_and_note(&ui).0, shown);
+    assert!(has_label(&ui, "vel"));
+    assert_eq!(stems(&ui).count(), 1);
+    let status = handle.status();
+    assert_eq!(status.revision, baseline.revision);
+    assert_eq!(status.undo_depth, baseline.undo_depth);
 }
