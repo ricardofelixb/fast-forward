@@ -377,6 +377,7 @@ all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`,
 the temporary directory.
 It checks exact theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and
 `<scene>-light.png`. In a scene, use quotes or backslash escapes for `ff` arguments that contain spaces.
-The script does not expand variables or run shell code from scenes.
+The script does not expand variables or run shell code from scenes. After a key that adds a track, use
+`wait track t2` to wait up to 10 seconds for that track to appear before issuing a command that needs it.
 
 This repository has no licence yet.

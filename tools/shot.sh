@@ -2,13 +2,17 @@
 # Capture the real window under both fixture themes without using the desktop session.
 # Give each background job its own process group, including Cargo and its compilers.
 set -muo pipefail
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cd "$(dirname -- "$0")/.." || exit 1
 
 scenes=("$@")
 if (( $# == 0 )); then
     shopt -s nullglob
     for file in tools/shot/*.scene; do
-        scenes+=("$(basename -- "$file" .scene)")
+        file=${file##*/}
+        scenes+=("${file%.scene}")
     done
     shopt -u nullglob
 fi
@@ -32,47 +36,48 @@ done
 ff="$PWD/target/debug/ff"
 sandbox="$PWD/target/debug/ff-shot-sandbox"
 scratch=
+cleanup_groups=()
 cleanup() {
-    # Snapshot all our job groups, even if interrupted just after a launch.
+    # Keep group IDs across an interrupt, even if a leader has already exited.
     local pid i
-    local -a pids=() groups=() running=()
+    local -a pids=() running=()
     mapfile -t pids < <(jobs -p)
-    for pid in "${pids[@]}"; do groups+=("-$pid"); done
-    if (( ${#groups[@]} )); then
-        kill -TERM -- "${groups[@]}" 2>/dev/null || :
+    for pid in "${pids[@]}"; do cleanup_groups+=("-$pid"); done
+    if (( ${#cleanup_groups[@]} )); then
+        kill -TERM -- "${cleanup_groups[@]}" 2>/dev/null || :
         for ((i=0; i<10; i++)); do
             running=()
-            for pid in "${groups[@]}"; do
+            for pid in "${cleanup_groups[@]}"; do
                 if kill -0 -- "$pid" 2>/dev/null; then running+=("$pid"); fi
             done
-            (( ${#running[@]} )) || break
-            sleep 0.1
+            cleanup_groups=("${running[@]}")
+            (( ${#cleanup_groups[@]} )) || break
+            run sleep 0.1
         done
-        if (( ${#running[@]} )); then
-            kill -KILL -- "${running[@]}" 2>/dev/null || :
+        if (( ${#cleanup_groups[@]} )); then
+            kill -KILL -- "${cleanup_groups[@]}" 2>/dev/null || :
         fi
         for pid in "${pids[@]}"; do
             wait "$pid" 2>/dev/null || :
         done
+        cleanup_groups=()
     fi
     if [[ -n $scratch ]]; then
-        rm -rf -- "$scratch" || return 1
+        run rm -rf -- "$scratch" || return 1
         scratch=
     fi
 }
 trap 'trap "" HUP INT TERM; cleanup' EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-# Wait in Bash so its signal traps run even during a long scene step.
+# Keep the terminal with Bash. A foreground job can take Ctrl+C instead,
+# causing Bash to skip its enclosing loops without running the INT trap.
 run() {
     "$@" < /dev/null &
     wait "$!"
 }
 
 CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli -p ff-shot-sandbox || exit 1
-mkdir -p target/shots || exit 1
+run mkdir -p target/shots || exit 1
 
 fail() {
     printf 'shot: %s [%s]' "$scene" "$theme" >&2
@@ -142,6 +147,21 @@ press_key() {
     send_input 'key press failed' "${press[@]}" -k "$key" "${release[@]}"
 }
 
+wait_for_track() {
+    local track=$1 deadline=$((SECONDS + 10)) remaining id
+    while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && window_alive; do
+        # Poll only the read-only list. Track IDs are in its first column.
+        if run_in_window timeout --foreground "${remaining}s" "${session[@]}" "$ff" track list \
+            > "$scratch/tracks" 2>/dev/null; then
+            while read -r id _; do
+                [[ $id != "$track" ]] || return 0
+            done < "$scratch/tracks"
+        fi
+        run sleep 0.1 || return 1
+    done
+    fail_step "track $track did not appear"
+}
+
 play_scene() {
     local step action args text
     while IFS= read -r step || [[ -n $step ]]; do
@@ -164,8 +184,14 @@ play_scene() {
                 send_input 'typing failed' -- "$text" || return 1
                 ;;
             wait)
-                [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] && run_in_window sleep "$args" \
-                    || { fail_step 'wait requires a number of seconds'; return 1; }
+                if [[ $args =~ ^track[[:space:]]+(t[0-9]+)$ ]]; then
+                    wait_for_track "${BASH_REMATCH[1]}" || return 1
+                elif [[ $args =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]]; then
+                    run_in_window sleep "$args" || { fail_step 'wait failed'; return 1; }
+                else
+                    fail 'use wait SECONDS or wait track ID'
+                    return 1
+                fi
                 ;;
             expect) expectations[line_no]=$line ;;
             *) fail 'unknown step'; return 1 ;;
@@ -234,7 +260,7 @@ wait_for_display() {
                 return 0
             fi
         done
-        sleep 0.1
+        run sleep 0.1 || return 1
     done
     fail 'private Wayland socket did not appear'
 }
@@ -245,7 +271,7 @@ wait_for_ff() {
         if run timeout --foreground "${remaining}s" "${session[@]}" "$ff" status --json > /dev/null 2>&1; then
             return 0
         fi
-        sleep 0.1
+        run sleep 0.1 || return 1
     done
     fail 'ff status --json did not answer'
 }
@@ -265,7 +291,7 @@ quit_window() {
     run timeout --foreground 2s "${session[@]}" "$ff" quit --force > /dev/null || { fail 'could not quit ff'; return 1; }
     for ((i=0; i<20; i++)); do
         kill -0 "$ff_pid" 2>/dev/null || break
-        sleep 0.1
+        run sleep 0.1 || return 1
     done
     if kill -0 "$ff_pid" 2>/dev/null || ! wait "$ff_pid"; then
         fail 'ff did not shut down cleanly'
@@ -285,8 +311,8 @@ run_shot() {
     [[ $scratch == /* ]] || scratch=$PWD/$scratch
     home_dir="$scratch/home"
     theme_dir="$home_dir/.local/state/omarchy/current/theme"
-    mkdir -m 700 "$scratch/run" && mkdir -p "$theme_dir" "$home_dir/.config" \
-        && cp -- "$palette" "$theme_dir/colors.toml" || { fail 'could not install fixture theme'; return 1; }
+    run mkdir -m 700 "$scratch/run" && run mkdir -p "$theme_dir" "$home_dir/.config" \
+        && run cp -- "$palette" "$theme_dir/colors.toml" || { fail 'could not install fixture theme'; return 1; }
     isolated=(-u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
         -u FONTCONFIG_FILE -u FONTCONFIG_PATH "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
         "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
@@ -299,12 +325,12 @@ run_shot() {
     env "${isolated[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
         sway --unsupported-gpu -c "$scratch/sway.conf" > "$scratch/sway.log" 2>&1 &
     sway_pid=$!
-    wait_for_display || { tail -n 20 "$scratch/sway.log" >&2; return 1; }
+    wait_for_display || { run tail -n 20 "$scratch/sway.log" >&2; return 1; }
 
     session=(env -C "$scratch" "${isolated[@]}" "$sandbox")
     "${session[@]}" "$ff" open --no-audio --no-midi < /dev/null > "$scratch/ff.log" 2>&1 &
     ff_pid=$!
-    wait_for_ff || { tail -n 20 "$scratch/ff.log" >&2; return 1; }
+    wait_for_ff || { run tail -n 20 "$scratch/ff.log" >&2; return 1; }
     run "${session[@]}" "$ff" save song.ffp > /dev/null || { fail 'could not save fresh project'; return 1; }
     capture_scene || shot_status=1
     line_no=0
