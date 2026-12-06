@@ -59,14 +59,14 @@ fn the_keyboard_skips_audio_tracks() {
     let mut doc = Document::new(Project::new("song"));
     doc.execute(Command::parse_text("track add", &["drums", "--audio"]).unwrap())
         .unwrap();
-    let (engine, _input) = LiveEngine::new(doc.project(), 48_000);
-    assert_eq!(engine.armed(), None);
+    let (_engine, input) = LiveEngine::new(doc.project(), 48_000);
+    assert_eq!(input.armed(), None);
     doc.execute(Command::parse_text("track add", &["lead"]).unwrap())
         .unwrap();
-    let (mut engine, _input) = LiveEngine::new(doc.project(), 48_000);
-    assert_eq!(engine.armed(), Some("t2"));
-    assert!(!engine.arm("t1"));
-    assert_eq!(engine.armed(), Some("t2"));
+    let (_engine, mut input) = LiveEngine::new(doc.project(), 48_000);
+    assert_eq!(input.armed(), Some("t2"));
+    assert!(!input.arm("t1"));
+    assert_eq!(input.armed(), Some("t2"));
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.ffp");
