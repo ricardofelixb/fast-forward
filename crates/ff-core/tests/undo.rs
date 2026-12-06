@@ -36,6 +36,50 @@ fn prepared_audio_import() -> Command {
 }
 
 #[test]
+fn undo_restores_a_pad_shared_by_two_tracks_without_changing_clips() {
+    let mut doc = fixture();
+    for (name, args) in [
+        ("kit new", &["beats"][..]),
+        (
+            "kit pad set",
+            &["beats", "C2", "init", "--pitch", "C3", "--label", "Kick"],
+        ),
+        ("track patch", &["t1", "beats"]),
+        ("track patch", &["t2", "beats"]),
+        ("kit new", &["copy", "--from", "beats"]),
+    ] {
+        doc.execute(edit(name, args)).unwrap();
+    }
+    let before = doc.project().clone();
+    doc.execute(edit("kit pad set", &["beats", "C2", "pluck"]))
+        .unwrap();
+    let after = doc.project().clone();
+    let pad = &after.kits()[0].pads()[0];
+    assert_eq!(
+        (&*pad.patch, &*pad.label, pad.pitch.midi()),
+        ("pluck", "Kick", 48)
+    );
+    assert_eq!(after.kits()[1].pads(), before.kits()[0].pads());
+    for (old, new) in before.tracks().iter().zip(after.tracks()) {
+        assert!(Arc::ptr_eq(old, new));
+        assert_eq!(new.patch(), "beats");
+    }
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+    doc.redo().unwrap();
+    assert_eq!(doc.project(), &after);
+}
+
+fn prepare_kit_edit(doc: &mut Document, command: &str) {
+    doc.execute(edit("kit new", &["beats"]))
+        .expect("fresh fixture has no kit named beats");
+    if command == "kit pad remove" {
+        doc.execute(edit("kit pad set", &["beats", "C2", "init"]))
+            .expect("the fixture kit has an empty pad map");
+    }
+}
+
+#[test]
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
     let patch_file = dir.path().join("pad.json");
@@ -85,6 +129,9 @@ fn every_edit_round_trips_through_history() {
             }
             "sample set" => {
                 doc.execute(edit("block add", &["pad", "sampler"])).unwrap();
+            }
+            "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
+                prepare_kit_edit(&mut doc, spec.name);
             }
             "patch import" => {
                 doc.project()

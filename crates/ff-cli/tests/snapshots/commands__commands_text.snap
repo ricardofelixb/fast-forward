@@ -50,6 +50,13 @@ clip move <clip> <start> [--track T]   Move a clip and its notes
 clip copy <clip> <start> [--track T]   Copy a clip and its notes with new IDs
 clip length <clip> <length>   Set a clip's length
 clip loop <clip> <count>   Set how many times a clip plays
+kit new <name> [--from KIT]   Create an empty kit or copy one
+kit list   List kits, their tracks and pads
+kit show <kit>   Show a kit's tracks and pad map
+kit rename <kit> <name>   Rename a kit and update its tracks
+kit remove <kit>   Remove an unassigned kit
+kit pad set <kit> <note> <patch> [--pitch P] [--label L]   Add a pad or replace its patch
+kit pad remove <kit> <note>   Remove a pad by receive note
 launcher install   Add Fast Forward to the app launcher
 launcher remove   Remove Fast Forward from the app launcher
 loop set <start> <end>   Set the loop range
@@ -74,7 +81,7 @@ patch export <patch> <file>   Export one patch to a JSON file
 patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Play one note on a patch without changing the project
 patch remove <name>   Remove an unused patch
 patch rename <name> <new>   Rename a patch and update its tracks
-patch list   List available patches and their tracks
+patch list   List available patches and the tracks and kit pads that use them
 patch show <patch>   Show blocks, settings and cables
 project new <file>   Create a project
 return add [name] [--effect KIND]   Add a shared effect return
@@ -90,7 +97,7 @@ send set <track> <return> <db>   Add a post-fader send or change its gain
 send remove <track> <return>   Remove a track's send to a return
 tempo set <bpm>   Set the tempo
 track add [name] [--patch PATCH] [--audio]   Add a track
-track patch <track> <patch>   Assign a patch to a track
+track patch <track> <patch>   Assign a patch or kit to a note track
 track remove <track>   Remove a track and its notes
 track rename <track> <name>   Rename a track
 track volume <track> <db>   Set track volume

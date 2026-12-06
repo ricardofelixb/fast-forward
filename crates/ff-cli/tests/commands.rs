@@ -205,6 +205,12 @@ fn each_registry_example_runs_against_a_fixture() {
                 edit(dir, &["track", "add", "bass"]);
                 edit(dir, &["clip", "add", "t1", "8", "4"]);
             }
+            "kit show" | "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
+                edit(dir, &["kit", "new", "beats"]);
+                if spec.name == "kit pad remove" {
+                    edit(dir, &["kit", "pad", "set", "beats", "C2", "init"]);
+                }
+            }
             "patch import" => {
                 edit(dir, &["patch", "export", "init", "pad.json"]);
             }
@@ -288,6 +294,7 @@ fn cli_edits_update_lists_loop_and_render() {
 #[test]
 fn a_batch_saves_once_or_leaves_the_file_untouched() {
     const ADD: &str = "{\"cmd\":\"note add\",\"args\":{\"track\":\"t1\",\"pitch\":\"C4\",\"start\":0,\"length\":1}}\n";
+    const KIT: &str = "{\"cmd\":\"kit new\",\"args\":{\"name\":\"beats\"}}\n";
     let temp = tempdir().unwrap();
     let dir = temp.path();
     project(dir);
@@ -297,19 +304,23 @@ fn a_batch_saves_once_or_leaves_the_file_untouched() {
         r#"{"cmd":"track remove","args":{"track":"t9"}}"#,
         r#"{"cmd":"note set","args":{"note":"n1"}}"#,
         r#"{"cmd":"state"}"#,
+        r#"{"cmd":"kit pad remove","args":{"kit":"beats","note":36}}"#,
         "not JSON",
     ] {
-        let output = batch(dir, &format!("# comment\n{ADD}{tail}\n"));
+        let output = batch(dir, &format!("# comment\n{KIT}{ADD}{tail}\n"));
         assert_eq!(output.status.code(), Some(1));
-        assert!(String::from_utf8(output.stderr).unwrap().contains("line 3"));
+        assert!(String::from_utf8(output.stderr).unwrap().contains("line 4"));
         assert_eq!(fs::read(&path).unwrap(), before);
     }
     let output = ok(
         &["batch"],
-        batch(dir, &format!("# comment\n\n{}", ADD.repeat(64))),
+        batch(dir, &format!("# comment\n\n{KIT}{}", ADD.repeat(64))),
     );
     let reply: Value = serde_json::from_slice(&output).unwrap();
-    assert_eq!(reply["applied"], 64);
+    assert_eq!(reply["applied"], 65);
+    let kit: Value =
+        serde_json::from_slice(&edit(dir, &["kit", "show", "beats", "--json"])).unwrap();
+    assert_eq!(kit["pads"], serde_json::json!([]));
     let list: Value =
         serde_json::from_slice(&edit(dir, &["note", "list", "t1", "--json"])).unwrap();
     assert_eq!(list["notes"].as_array().unwrap().len(), 64);

@@ -82,8 +82,19 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
         }
         let list = run("patch list", &[]);
         let rows = list["patches"].as_array().unwrap();
-        assert!(rows.contains(&json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]})));
-        assert!(rows.contains(&json!({"name": project_name, "factory": false, "tracks": ["t1"]})));
+        let factory_reference = if project_name == "warm-pad" {
+            "factory:warm-pad"
+        } else {
+            "warm-pad"
+        };
+        assert!(rows.contains(&json!({
+            "name": "warm-pad", "factory": true, "reference": factory_reference,
+            "tracks": ["t2"], "kits": [],
+        })));
+        assert!(rows.contains(&json!({
+            "name": project_name, "factory": false, "reference": project_name,
+            "tracks": ["t1"], "kits": [],
+        })));
         assert_eq!(measure("t1"), local);
         assert_eq!(measure("t2"), factory);
     }
@@ -116,9 +127,9 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
     assert_eq!(
         rows,
         [
-            json!({"name": "init", "factory": true, "tracks": []}),
-            json!({"name": "warm-pad", "factory": true, "tracks": ["t2"]}),
-            json!({"name": "warm-pad", "factory": false, "tracks": ["t1", "t4"]}),
+            json!({"name": "init", "factory": true, "reference": "init", "tracks": [], "kits": []}),
+            json!({"name": "warm-pad", "factory": true, "reference": "factory:warm-pad", "tracks": ["t2"], "kits": []}),
+            json!({"name": "warm-pad", "factory": false, "reference": "warm-pad", "tracks": ["t1", "t4"], "kits": []}),
         ]
     );
 }
