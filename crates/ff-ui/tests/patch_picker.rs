@@ -575,6 +575,9 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
 
     press(&mut ui, Key::Questionmark);
     press(&mut ui, Key::B);
+    assert!(ui.query_by_label(HINT).is_none());
+    press(&mut ui, Key::Enter);
+    ui.run();
     let description = ui.get_by_label("Choose instrument").rect();
     let tracks = ui.get_by_label("Tracks").rect();
     let shortcut = ui.get_by_label("B").rect();

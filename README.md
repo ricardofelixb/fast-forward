@@ -77,9 +77,9 @@ audio and limiter reduction appear beside the master meter at the right. As the 
 project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
 for the full readouts.
 
-Press `Ctrl+,` to open Settings. Choose and check an input under **Audio input**. The separate
-**Audio output** section shows the host, device, sample rate, host buffer size (or Unknown),
-and callback errors. If output is silent, it shows why. Press Esc to dismiss Settings.
+Press `Ctrl+,` to open Settings. Choose a microphone and a track input channel, check the input
+peak, or turn on Hum to MIDI. Expand **Details** for the audio host, device, sample rate, buffer
+size and callback errors. If output is silent, Settings shows why. Press Esc to close.
 
 Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
 search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
@@ -98,11 +98,12 @@ command again from its new location. Run `ff launcher remove` to remove the entr
 | B | Choose an instrument for the armed track |
 | Ctrl+, | Open audio input and output settings |
 | Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
-| `:`, `?`, Esc, Q | Open the command prompt, show keys, dismiss, quit |
+| `:`, `?`, Esc, Q | Open the command prompt, show keys for the focused pane, dismiss, quit |
 
 A and Shift+A work in the track list at startup and in the timeline and mixer.
 Press Tab to cycle through the visible panels: track list, timeline, drawer (piano roll or mixer),
-and patch panel. The focused panel has an accent outline. In the timeline:
+and patch panel. The focused panel has an accent outline. Press `?` for that panel's shortcuts,
+then **Show all** for the full list. In the timeline:
 
 | Input | Action |
 | --- | --- |
@@ -345,15 +346,15 @@ which the repository's dependency policy rejects.
 
 ### Check an audio input
 
-Every session starts with input off. In Settings (`Ctrl+,`), click **Choose input** and select the
-explicit ID shown beside the device name, or choose **Off**. You can also Tab to an option and
-press Enter. **Refresh inputs** only updates the list; it never starts a stream. If a selection
-fails, the picker stays open so you can refresh and retry. Esc cancels the picker before closing
-Settings.
+Every session starts with input off. In Settings (`Ctrl+,`), open the microphone menu and select
+an explicit device (the ID is next to the name), or choose **Off**. Tab to a menu, press Enter,
+then use the arrow keys and Enter to choose. **Refresh inputs** updates the list without opening
+an input. If a selection fails, reopen the menu and choose **Refresh inputs** before trying again.
+Esc closes the dropdown before closing Settings.
 
-Use **Choose track** to select a track ID without arming it. Enter a channel number or `off` and
-click **Apply channel**. Settings shows the saved channel even if it is unavailable, plus the
-selected track's input peak separately from audio output.
+Use **Track input** to choose a track without arming it, then select a channel or **Off**. Use
+**Other channel…** to enter a channel number that isn't listed. Settings shows the saved channel
+even when it's unavailable, and shows the selected track's input peak while capture is active.
 
 From the CLI, copy the exact host-qualified ID from the list, not the display name. For example,
 if the list shows `pipewire:alsa_input.usb-Mic`:
@@ -615,7 +616,8 @@ all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`,
 `magick`. It builds a launcher that requires Linux Landlock ABI 3 or later and confines Fast Forward writes to
 the temporary directory.
 It checks exact theme colours and saves 1280×720 PNG files in `target/shots/`, named `<scene>-dark.png` and
-`<scene>-light.png`. In a scene, use quotes or backslash escapes for `ff` arguments that contain spaces.
+`<scene>-light.png`. Set `FF_SHOT_SIZE=480x420` to check a narrower window; the size is added to the filenames.
+In a scene, use quotes or backslash escapes for `ff` arguments that contain spaces.
 The script does not expand variables or run shell code from scenes. After a key that adds a track, use
 `wait track t2` to wait up to 10 seconds for that track to appear before issuing a command that needs it.
 

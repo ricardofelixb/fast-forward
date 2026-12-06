@@ -79,7 +79,7 @@ enum Focus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InfoPanel {
-    Help,
+    Help(keys::Help),
     Settings,
 }
 
@@ -250,9 +250,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.info_panel == Some(InfoPanel::Settings) {
-                self.info_panel = None;
-            }
+            self.info_panel = None;
             self.quit(false);
             if self.handle.is_quitting() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -350,13 +348,12 @@ impl App {
             self.picker_decision(decision);
             ctx.request_repaint();
         }
-        if self.info_panel == Some(InfoPanel::Help) {
-            keys::show_help(
-                &ctx,
-                char_width,
-                self.palette.accent(),
-                self.timeline.in_automation_mode(),
-            );
+        if let Some(InfoPanel::Help(help)) = &mut self.info_panel {
+            // Keep pane input blocked for the frame that dismisses help.
+            if help.show(&ctx, char_width, self.palette.accent()) {
+                self.info_panel = None;
+                ctx.request_repaint();
+            }
         } else if self.info_panel == Some(InfoPanel::Settings) {
             self.show_settings(&ctx, &status, generation, char_width);
         } else if let Some(text) = &self.overlay {
@@ -508,7 +505,7 @@ impl App {
     fn apply_header_click(&mut self, ui: &Ui, click: Option<track_list::Click<'_>>) {
         match click {
             Some(track_list::Click::Select(id))
-                if self.info_panel != Some(InfoPanel::Settings)
+                if self.info_panel.is_none()
                     && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none() =>
             {
@@ -814,7 +811,7 @@ impl App {
             }
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
             Some(Action::Save) => self.save(status),
-            Some(Action::Help) => self.info_panel = Some(InfoPanel::Help),
+            Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
                 if !self.patch_panel.visible && self.focus == Focus::Patch {
@@ -840,16 +837,28 @@ impl App {
         }
     }
 
+    fn open_help(&mut self) {
+        use keys::HelpContext;
+        let context = match self.focus {
+            Focus::Tracks => HelpContext::Tracks,
+            Focus::Timeline if self.timeline.in_automation_mode() => HelpContext::Automation,
+            Focus::Timeline => HelpContext::Timeline,
+            Focus::Roll => HelpContext::Roll,
+            Focus::Mixer => HelpContext::Mixer,
+            Focus::Patch => HelpContext::Patch,
+        };
+        self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
+    }
+
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
         if escape && self.timeline.cancel_drag() {
             return true;
         }
-        if self.prompt.active
-            || self.confirm_quit
-            || self.overlay.is_some()
-            || self.info_panel == Some(InfoPanel::Help)
-        {
+        if self.info_panel.is_some() {
+            return true;
+        }
+        if self.prompt.active || self.confirm_quit || self.overlay.is_some() {
             self.overlay_input(ctx, status);
             return true;
         }
@@ -867,11 +876,8 @@ impl App {
             }
             return true;
         }
-        if self.info_panel == Some(InfoPanel::Settings)
-            || escape
-                && (self.drawer.cancel_drag()
-                    || self.roll.cancel_drag()
-                    || self.mixer.cancel_drag())
+        if escape
+            && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
         {
             return true;
         }
@@ -989,10 +995,6 @@ impl App {
                     self.quit(false);
                 }
             }
-        } else if self.info_panel == Some(InfoPanel::Help)
-            && matches!(keys::pressed(ctx, false), Some(Action::Help))
-        {
-            self.info_panel = None;
         }
     }
 

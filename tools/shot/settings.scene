@@ -1,13 +1,7 @@
-# The screenshot session starts without audio; show a saved, unavailable channel.
+# Keep a saved channel visible without opening an audio device.
 ff track add Lead
 ff track input t1 2
 ff clip add t1 0 4
 key Tab
 key ctrl+comma
-# Reopen, tab to the channel field and select its text to show keyboard focus.
-key Escape
-key ctrl+comma
 key Tab
-key Tab
-key Tab
-key ctrl+a

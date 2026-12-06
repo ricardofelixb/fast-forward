@@ -3,7 +3,7 @@
 
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, ViewportCommand,
-    ViewportId, vec2,
+    ViewportEvent, ViewportId, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::{Command, TrackKind, registry};
@@ -112,6 +112,46 @@ fn keyboard_and_other_clients_change_the_same_project() {
 }
 
 #[test]
+fn window_close_over_shortcut_help_accepts_discard() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    handle
+        .execute(Command::parse_text("track add", &[]).unwrap().into())
+        .result
+        .unwrap();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    ui.key_press(Key::Questionmark);
+    ui.run();
+    ui.get_by_label("Show all");
+
+    ui.input_mut()
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .events
+        .push(ViewportEvent::Close);
+    ui.step();
+    ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    assert!(!handle.is_quitting());
+
+    ui.key_press(Key::D);
+    ui.step();
+    assert!(handle.is_quitting());
+    assert!(ui.query_by_label("Show all").is_none());
+}
+
+#[test]
 fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let handle = Session::start_with_options(
         None,
@@ -133,6 +173,12 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.key_press(Key::Questionmark);
     ui.run_steps(4);
 
+    ui.get_by_label("Tracks");
+    assert!(ui.query_by_label("Piano roll").is_none());
+    assert!(ui.get_by_label("Show all").is_focused());
+    ui.key_press(Key::Enter);
+    ui.run_steps(4);
+
     let general = ui.get_by_label("General / transport").rect();
     let roll = ui.get_by_label("Piano roll").rect();
     assert!(roll.left() > general.right() && (roll.top() - general.top()).abs() < 1.0);
@@ -142,7 +188,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
 
     let first = ui.get_by_label("Play / stop").rect();
-    let bottom = ui.get_by_label("Keys").rect().bottom();
+    let bottom = 1200.0;
     for label in [
         "A",
         "Add MIDI track",
@@ -199,20 +245,80 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.run_steps(4);
     let general = ui.get_by_label("General / transport").rect();
     let roll = ui.get_by_label("Piano roll").rect();
-    let keys = ui.get_by_label("Keys").rect();
     assert!(roll.top() > general.bottom() && (roll.left() - general.left()).abs() < 1.0);
-    assert!(keys.right() <= 390.0 && keys.bottom() <= 280.0);
+    assert!(ui.get_by_label("Show fewer").rect().right() <= 390.0);
 
-    ui.hover_at(ui.get_by_label("Play / stop").rect().center());
-    ui.event(down());
+    ui.key_press(Key::End);
     ui.run_steps(4);
     let last = ui
         .get_by_label("Copy factory patch and edit / cancel")
         .rect();
-    assert!(last.top() > keys.top() && last.bottom() < keys.bottom());
+    assert!(last.top() > ui.get_by_label("Keys").rect().bottom() && last.bottom() < 280.0);
     ui.key_press(Key::Escape);
     ui.step();
     assert!(ui.query_by_label("Keys").is_none());
+}
+
+#[test]
+fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    for (name, args) in [
+        ("track add", &["Lead"][..]),
+        ("clip add", &["t1", "0", "4"][..]),
+    ] {
+        handle
+            .execute(Command::parse_text(name, args).unwrap().into())
+            .result
+            .unwrap();
+    }
+    let before = handle.status();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    let mut check = |keys: &[Key], expected: &str, hidden: &str, dismiss: Key| {
+        for key in keys.iter().copied().chain([Key::Questionmark]) {
+            ui.key_press(key);
+            ui.run();
+        }
+        ui.get_by_label(expected);
+        assert!(ui.query_by_label(hidden).is_none());
+        ui.key_press(Key::Delete);
+        ui.run();
+        ui.key_press(dismiss);
+        ui.run();
+        assert!(ui.query_by_label("Show all").is_none());
+    };
+    check(&[Key::Tab], "Timeline", "Automation", Key::Escape);
+    check(
+        &[Key::E],
+        "Automation",
+        "Move bar cursor",
+        Key::Questionmark,
+    );
+    check(&[Key::E, Key::Enter], "Piano roll", "Tracks", Key::Escape);
+    check(&[Key::Tab], "Tracks", "Piano roll", Key::Escape);
+    check(&[Key::X], "Toggle master limiter", "Tracks", Key::Escape);
+    check(
+        &[Key::I, Key::Tab],
+        "Type an exact value",
+        "Toggle master limiter",
+        Key::Escape,
+    );
+    let after = handle.status();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.undo_depth, before.undo_depth);
+    assert_eq!(after.armed, before.armed);
+    assert!(!after.transport.playing);
 }
 
 #[test]
