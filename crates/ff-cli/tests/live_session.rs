@@ -39,6 +39,50 @@ fn fails(output: Output, message: &str) {
 }
 
 #[test]
+fn untitled_and_explicit_new_projects_share_clean_starter_tracks() {
+    let root = dirs();
+    let root = root.path();
+    let mut live = Live::start_with_project(root, None);
+    let state = || json_ok(run(root, &["state", "--json"]));
+    let status = || json_ok(run(root, &["status", "--json"]));
+    let initial = state();
+    let tracks = initial["tracks"].as_array().unwrap();
+    assert_eq!(tracks.len(), 2);
+    for (track, id, kind) in [(&tracks[0], "t1", "notes"), (&tracks[1], "t2", "audio")] {
+        assert_eq!(track["id"], id);
+        assert_eq!(track["kind"], kind);
+        assert_eq!(track["clips"], serde_json::json!([]));
+    }
+    assert_eq!(tracks[0]["patch"], "init");
+    let before = status();
+    assert_eq!(before["project_path"], Value::Null);
+    assert_eq!(before["armed"], "t1");
+    assert_eq!(before["recording"], false);
+    assert_eq!(before["input"]["selected"], Value::Null);
+    assert_eq!(before["hum"]["mode"], "off");
+    assert_eq!(before["dirty"], false);
+    assert_eq!(before["undo_depth"], 0);
+    assert_eq!(before["redo_depth"], 0);
+    assert_eq!(fs::read_dir(root.join("server")).unwrap().count(), 0);
+    fails(run(root, &["undo"]), "nothing to undo");
+
+    ok(run(root, &["project", "new", "new.ffp"]));
+    let saved = json_ok(run(root, &["-p", "new.ffp", "state", "--json"]));
+    assert_eq!(saved["tracks"], initial["tracks"]);
+    ok(run(root, &["open", "new.ffp"]));
+    assert_eq!(state()["tracks"], initial["tracks"]);
+    assert_eq!(status()["armed"], "t1");
+    assert_eq!(
+        json_ok(run(root, &["track", "add", "extra", "--json"]))["track"],
+        "t3"
+    );
+    ok(run(root, &["undo"]));
+    assert_eq!(state()["tracks"], initial["tracks"]);
+    ok(run(root, &["quit"]));
+    assert!(live.0.wait().unwrap().success());
+}
+
+#[test]
 fn automation_edits_and_queries_use_live_history() {
     let root = dirs();
     let root = root.path();
