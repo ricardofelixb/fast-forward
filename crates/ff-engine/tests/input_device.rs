@@ -1,4 +1,6 @@
-use std::sync::{Arc, Mutex, mpsc};
+//! Live input lifecycle tests using a scripted backend, never an audio device.
+
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 use ff_core::{Command, Project};
@@ -27,22 +29,25 @@ struct Script {
 #[derive(Clone, Default)]
 struct Backend(Arc<Mutex<Script>>);
 
+impl Backend {
+    fn script(&self) -> MutexGuard<'_, Script> {
+        self.0
+            .lock()
+            .expect("the fake backend's script is not poisoned")
+    }
+}
+
 struct Stream(Backend, String);
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.0
-            .0
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("drop {}", self.1));
+        self.0.script().calls.push(format!("drop {}", self.1));
     }
 }
 
 impl InputBackend for Backend {
     fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
-        let mut script = self.0.lock().unwrap();
+        let mut script = self.script();
         script.calls.push("list".into());
         if script.inventory_fails {
             return Err(InputFailure::Inventory);
@@ -57,7 +62,7 @@ impl InputBackend for Backend {
     }
 
     fn open(&mut self, id: &str) -> Result<OpenedInput, InputFailure> {
-        let mut script = self.0.lock().unwrap();
+        let mut script = self.script();
         let default = script.default;
         script.calls.push(format!("open {id} (default {default})"));
         let config = match id {
@@ -79,11 +84,10 @@ impl InputBackend for Backend {
             _ => return Err(InputFailure::NotFound),
         };
         let failure = script.failure;
-        if matches!(
-            failure,
-            Some(InputFailure::PermissionDenied | InputFailure::UnsupportedFormat)
-        ) {
-            return Err(failure.expect("matched a failure"));
+        if let Some(failure @ (InputFailure::PermissionDenied | InputFailure::UnsupportedFormat)) =
+            failure
+        {
+            return Err(failure);
         }
         OpenedInput::start(config, |samples, errors| {
             script.calls.push(format!("play {id}"));
@@ -111,17 +115,26 @@ fn pins_exact_id_without_implicit_open_or_project_edit() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("song.ffp");
     let project = Project::new("A project");
-    ff_core::file::save(&project, &file).unwrap();
+    project.save(&file).unwrap();
     let backend = Backend::default();
     let session = Session::start_with_input(Some(file.clone()), false, backend.clone()).unwrap();
     let other = session.clone();
+    assert_eq!(session.status().input.state, InputState::Off);
+    other
+        .execute(
+            Command::parse_text("open", &[file.to_str().unwrap()])
+                .unwrap()
+                .into(),
+        )
+        .result
+        .unwrap();
     let before = session.status();
     assert_eq!(before.input.state, InputState::Off);
     assert_eq!(
         other.execute(Command::InputStatus.into()).result.unwrap()["state"],
         "off"
     );
-    assert!(backend.0.lock().unwrap().calls.is_empty());
+    assert_eq!(backend.script().calls, Vec::<String>::new());
     assert_eq!(
         other.execute(Command::InputList.into()).result.unwrap(),
         json!([
@@ -228,7 +241,7 @@ fn reports_failures_without_fallback_and_ignores_old_callbacks() {
         assert_eq!(input.state, InputState::Error);
         assert_eq!(input.reason, Some(failure));
         assert_eq!(input.selected.as_deref(), Some(SECOND));
-        assert!(input.peaks_dbfs.is_empty());
+        assert_eq!(input.peaks_dbfs, Vec::<Option<f32>>::new());
     }
     assert!(
         !backend
@@ -245,7 +258,7 @@ fn reports_failures_without_fallback_and_ignores_old_callbacks() {
     session.subscribe(move |status| {
         let _sent = send.send(status.input.clone());
     });
-    session.status();
+    assert!(!session.status().transport.playing);
     {
         let script = backend.0.lock().unwrap();
         script.errors[0].report(InputFailure::DeviceChanged);
@@ -303,5 +316,5 @@ fn no_audio_never_calls_the_input_backend() {
     session.execute(Command::InputOff.into()).result.unwrap();
     assert_eq!(session.status().input.state, InputState::Off);
     assert_eq!(session.status().input.reason, Some(InputFailure::Disabled));
-    assert!(backend.0.lock().unwrap().calls.is_empty());
+    assert_eq!(backend.script().calls, Vec::<String>::new());
 }

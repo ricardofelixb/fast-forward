@@ -1,0 +1,27 @@
+story_id: e11s01
+repo: fast-forward
+title: Select a pinned input and read channel peaks
+spec: e11s01-device.md
+bcps: 8
+risk: P0
+status: failing
+verify: cargo nextest run --locked -p ff-engine --test input_device && cargo nextest run --locked -p ff-cli --test input_device && cargo nextest run --locked -p ff-cli --test commands
+tasks:
+- id: 1
+  description: Implement and test the device lifecycle, peak conversion and error path with a fake backend.
+  verify: cargo nextest run --locked -p ff-engine --test input_device
+  status: passing
+  risk: P0
+  allure:
+    severity: critical
+    categories:
+    - integration
+- id: 2
+  description: Expose session commands and verify registry, CLI replies and help.
+  verify: cargo nextest run --locked -p ff-cli --test input_device && cargo nextest run --locked -p ff-cli --test commands
+  status: failing
+  risk: P0
+  allure:
+    severity: critical
+    categories:
+    - integration

@@ -1,0 +1,134 @@
+use cpal::{
+    DeviceId, ErrorKind, SampleFormat, StreamConfig,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+};
+
+use super::{InputBackend, InputConfig, InputDevice, InputFailure, InputFormat, OpenedInput};
+
+pub(crate) struct CpalInput;
+
+impl InputBackend for CpalInput {
+    fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
+        let mut inputs = Vec::new();
+        for id in cpal::available_hosts() {
+            let host = cpal::host_from_id(id).map_err(|_backend| InputFailure::Inventory)?;
+            let devices = host
+                .input_devices()
+                .map_err(|_backend| InputFailure::Inventory)?;
+            inputs.extend(devices.filter_map(|device| {
+                let id = device.id().ok()?;
+                pinned(&id).then(|| {
+                    let id = id.to_string();
+                    let name = device
+                        .description()
+                        .map_or_else(|_| id.clone(), |info| info.name().to_owned());
+                    InputDevice { id, name }
+                })
+            }));
+        }
+        Ok(inputs)
+    }
+
+    fn open(&mut self, id: &str) -> Result<OpenedInput, InputFailure> {
+        let requested: DeviceId = id.parse().map_err(|_invalid_id| InputFailure::NotFound)?;
+        if requested.to_string() != id || !pinned(&requested) {
+            return Err(InputFailure::NotFound);
+        }
+        let host = cpal::host_from_id(requested.host())
+            .map_err(|e| failure(e.kind(), InputFailure::NotFound))?;
+        let device = host
+            .device_by_id(&requested)
+            .ok_or(InputFailure::NotFound)?;
+        if device.id().ok().as_ref() != Some(&requested) {
+            return Err(InputFailure::NotFound);
+        }
+        let supported = device
+            .default_input_config()
+            .map_err(|e| failure(e.kind(), InputFailure::Config))?;
+        let format = match supported.sample_format() {
+            SampleFormat::F32 => InputFormat::F32,
+            SampleFormat::I16 => InputFormat::I16,
+            SampleFormat::U16 => InputFormat::U16,
+            _ => return Err(InputFailure::UnsupportedFormat),
+        };
+        let config = InputConfig {
+            channels: supported.channels(),
+            sample_rate_hz: supported.sample_rate(),
+            format,
+        };
+        OpenedInput::start(config, |mut samples, errors| {
+            let config = StreamConfig::from(supported);
+            let on_error = move |error: cpal::Error| {
+                let kind = error.kind();
+                if kind != ErrorKind::RealtimeDenied {
+                    errors.report(failure(kind, InputFailure::Stream));
+                }
+            };
+            let stream = match format {
+                InputFormat::F32 => device.build_input_stream(
+                    config,
+                    move |data, _| samples.f32(data),
+                    on_error,
+                    None,
+                ),
+                InputFormat::I16 => device.build_input_stream(
+                    config,
+                    move |data, _| samples.i16(data),
+                    on_error,
+                    None,
+                ),
+                InputFormat::U16 => device.build_input_stream(
+                    config,
+                    move |data, _| samples.u16(data),
+                    on_error,
+                    None,
+                ),
+            }
+            .map_err(|e| failure(e.kind(), InputFailure::Build))?;
+            stream
+                .play()
+                .map_err(|e| failure(e.kind(), InputFailure::Play))?;
+            Ok(stream)
+        })
+    }
+}
+
+fn failure(kind: ErrorKind, otherwise: InputFailure) -> InputFailure {
+    match kind {
+        ErrorKind::PermissionDenied => InputFailure::PermissionDenied,
+        ErrorKind::DeviceChanged => InputFailure::DeviceChanged,
+        ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => InputFailure::Disconnected,
+        ErrorKind::StreamInvalidated => InputFailure::Invalidated,
+        ErrorKind::Xrun => InputFailure::Xrun,
+        _ => otherwise,
+    }
+}
+
+fn pinned(id: &DeviceId) -> bool {
+    let token = id.id();
+    if token.is_empty() || token == "default" {
+        return false;
+    }
+    // Allow only backends with known concrete routes. JACK/browser/Null handles
+    // and ALSA's arbitrary PCM plugins cannot establish a pinned capture route.
+    match id.host().name() {
+        "PipeWire" => !matches!(token, "sink_default" | "input_default" | "output_default"),
+        "ALSA" | "Alsa" => {
+            // ALSA's numbered card aliases can silently target a different card.
+            token
+                .strip_prefix("hw:CARD=")
+                .or_else(|| token.strip_prefix("plughw:CARD="))
+                .and_then(|value| value.split_once(",DEV="))
+                .is_some_and(|(card, dev)| {
+                    !card.is_empty()
+                        && card.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                        && !card.bytes().all(|b| b.is_ascii_digit())
+                        && !dev.is_empty()
+                        && dev.bytes().all(|b| b.is_ascii_digit())
+                })
+        }
+        "AAudio" => token != "-1",
+        "CoreAudio" | "WASAPI" | "ASIO" | "PulseAudio" => true,
+        _ => false,
+    }
+}
