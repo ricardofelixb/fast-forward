@@ -412,9 +412,14 @@ impl App {
         let track = selected.map(|index| &project.tracks()[index]);
         if self.patch_panel.visible {
             let enabled = self.pane_input_enabled();
+            let width = (char_width * patch_panel::WIDTH_CHARS + 16.0).min(ui.available_width());
+            let peak = track.map_or(0.0, |track| {
+                let [left, right] = self.meter_frame.level(track.id());
+                left.max(right)
+            });
             let response = Panel::right("patch")
                 .resizable(false)
-                .exact_size(char_width * patch_panel::WIDTH_CHARS + 16.0)
+                .exact_size(width)
                 .show(ui, |ui| {
                     if !enabled {
                         ui.disable();
@@ -425,10 +430,16 @@ impl App {
                         track.map(AsRef::as_ref),
                         &self.palette,
                         self.focus == Focus::Patch,
+                        patch_panel::Frame {
+                            status,
+                            generation,
+                            peak,
+                            motion: self.motion.is_some(),
+                        },
                     )
                 });
-            let (selected_pad, edit) = response.inner;
-            if selected_pad || edit.is_some() {
+            let (selected, edit) = response.inner;
+            if selected || edit.is_some() {
                 self.focus = Focus::Patch;
                 ui.ctx().request_repaint();
             }
@@ -827,8 +838,11 @@ impl App {
             Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
-                if !self.patch_panel.visible && self.focus == Focus::Patch {
-                    self.focus = Focus::Tracks;
+                if !self.patch_panel.visible {
+                    self.patch_panel.cancel_drag();
+                    if self.focus == Focus::Patch {
+                        self.focus = Focus::Tracks;
+                    }
                 }
             }
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
@@ -865,7 +879,7 @@ impl App {
 
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
-        if escape && self.timeline.cancel_drag() {
+        if escape && (self.timeline.cancel_drag() || self.patch_panel.cancel_drag()) {
             return true;
         }
         if self.info_panel.is_some() {
@@ -1045,13 +1059,15 @@ impl App {
             && let Some(edit) = self.patch_panel.pending.take()
             && copy
         {
-            self.execute(edit.batch());
+            if let Some(edit) = edit.confirm(&self.handle.snapshot()) {
+                self.apply_patch_edit(edit);
+            }
         }
     }
 
     fn patch_keys(&mut self, ctx: &Context) -> bool {
         loop {
-            let project = self.handle.snapshot();
+            let (project, generation) = self.handle.snapshot_with_generation();
             let armed = self.handle.status().armed;
             let Some(track) = self
                 .selected_index(&project, armed.as_deref())
@@ -1066,7 +1082,8 @@ impl App {
             } else if kit.is_none()
                 && let Some((action, delta)) = keys::patch_pressed(ctx)
             {
-                self.patch_panel.key(action, delta, &project, track)
+                self.patch_panel
+                    .key(action, delta, &project, track, generation)
             } else {
                 return false;
             };
@@ -1085,6 +1102,9 @@ impl App {
     fn apply_patch_edit(&mut self, edit: patch_panel::Edit) -> bool {
         match edit {
             patch_panel::Edit::Set(command) => self.execute(command.into()).is_some(),
+            patch_panel::Edit::Parameters(request, generation) => self
+                .execute_with_message(request, None, Some(generation))
+                .is_some(),
             patch_panel::Edit::Prompt(prefix) => {
                 self.open_prompt(&prefix);
                 true
@@ -1466,7 +1486,7 @@ impl App {
                 Some(value)
             }
             Err(error) => {
-                if generation.is_some() && error.code == "project_changed" {
+                if generation.is_some() && name == "note copy" && error.code == "project_changed" {
                     self.message = "Nothing to paste.".into();
                     self.error = false;
                 } else {

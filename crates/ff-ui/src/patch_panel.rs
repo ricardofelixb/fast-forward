@@ -1,4 +1,6 @@
-use egui::{Label, RichText, ScrollArea, Ui, style::ScrollAnimation};
+use egui::{
+    CollapsingHeader, Label, PointerButton, RichText, ScrollArea, Ui, style::ScrollAnimation,
+};
 use ff_core::{
     Block, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin, CatalogPayload, Command,
     Kit, Patch, Project, Track, TrackKind,
@@ -8,6 +10,7 @@ use serde_json::Value;
 
 use crate::{Palette, keys::PatchAction, patch_picker::Mode, piano_roll};
 
+mod graphs;
 pub(crate) mod kit;
 
 pub(crate) const WIDTH_CHARS: f32 = 46.0;
@@ -22,10 +25,20 @@ pub(crate) struct PatchPanel {
     cursor: usize,
     kit_reference: Option<String>,
     reveal: bool,
+    drag: Option<graphs::Drag>,
+    stamp: Option<(u64, u64)>,
+}
+
+pub(crate) struct Frame<'a> {
+    pub(crate) status: &'a ff_engine::Status,
+    pub(crate) generation: u64,
+    pub(crate) peak: f32,
+    pub(crate) motion: bool,
 }
 
 pub(crate) enum Edit {
     Set(Command),
+    Parameters(Request, u64),
     Prompt(String),
     Form(kit::Form, Option<String>),
     Pick(String, Mode),
@@ -38,8 +51,8 @@ pub(crate) struct FactoryEdit {
     source: String,
     copy: String,
     track: String,
-    parameter: String,
-    value: Value,
+    changes: Vec<(String, Value)>,
+    generation: u64,
 }
 
 impl FactoryEdit {
@@ -50,7 +63,12 @@ impl FactoryEdit {
         )
     }
 
-    pub(crate) fn batch(self) -> Request {
+    pub(crate) fn confirm(self, project: &Project) -> Option<Edit> {
+        let track = project.track(&self.track).ok()?;
+        let source = project.resolve_sound(track.patch()).ok()?;
+        if project.sound_reference(source.id) != self.source {
+            return None;
+        }
         let commands = [
             Command::PatchNew {
                 name: self.copy.clone(),
@@ -60,19 +78,24 @@ impl FactoryEdit {
                 track: self.track,
                 patch: self.copy.clone(),
             },
-            Command::BlockSet {
-                patch: self.copy,
-                parameter: self.parameter,
-                value: self.value,
-            },
         ];
-        Request::Batch((1..).zip(commands).collect())
+        let commands = commands
+            .into_iter()
+            .chain(block_sets(&self.copy, self.changes));
+        Some(Edit::Parameters(
+            Request::Batch((1..).zip(commands).collect()),
+            self.generation,
+        ))
     }
 }
 
 impl PatchPanel {
     pub(crate) fn reveal_cursor(&mut self) {
         self.reveal = true;
+    }
+
+    pub(crate) fn cancel_drag(&mut self) -> bool {
+        self.drag.take().is_some()
     }
 
     fn sync(&mut self, track: Option<&Track>, sound: Option<CatalogEntry<'_>>) {
@@ -85,6 +108,7 @@ impl PatchPanel {
             self.track = track.map(|t| t.id().to_owned());
             self.kit_reference = kit_reference.map(std::borrow::Cow::into_owned);
             self.cursor = 0;
+            self.cancel_drag();
             self.reveal_cursor();
         }
         let count = match sound.map(|item| item.payload) {
@@ -125,7 +149,9 @@ impl PatchPanel {
         delta: i8,
         project: &Project,
         track: &Track,
+        generation: u64,
     ) -> Option<Edit> {
+        self.cancel_drag();
         let item = project.resolve_sound(track.patch()).ok()?;
         let patch = item.patch()?;
         self.sync(Some(track), Some(item));
@@ -138,14 +164,36 @@ impl PatchPanel {
             return None;
         }
         let (block, param) = parameters(patch).nth(self.cursor)?;
-        let parameter = format!("{}.{}", block.id(), param.name);
         let PatchAction::Step(large) = action else {
             return Some(Edit::Prompt(format!(
-                "{BLOCK_SET} {} {parameter}",
-                project.sound_reference(item.id)
+                "{BLOCK_SET} {} {}.{}",
+                project.sound_reference(item.id),
+                block.id(),
+                param.name,
             )));
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
+        self.set_values(project, track, generation, block, vec![(param.name, value)])
+    }
+
+    fn set_values(
+        &mut self,
+        project: &Project,
+        track: &Track,
+        generation: u64,
+        block: &Block,
+        values: graphs::Values,
+    ) -> Option<Edit> {
+        let item = project.resolve_sound(track.patch()).ok()?;
+        let patch = item.patch()?;
+        let changes: Vec<_> = values
+            .into_iter()
+            .filter(|(name, value)| block.value(name).as_ref() != Some(value))
+            .map(|(name, value)| (format!("{}.{name}", block.id()), value))
+            .collect();
+        if changes.is_empty() {
+            return None;
+        }
         if item.id.origin == CatalogOrigin::Factory {
             let copy = (1..=project.catalog().count() + 1)
                 .map(|n| format!("{}-{n}", patch.name()))
@@ -154,16 +202,19 @@ impl PatchPanel {
                 source: project.sound_reference(item.id).into_owned(),
                 copy,
                 track: track.id().into(),
-                parameter,
-                value,
+                changes,
+                generation,
             });
             None
         } else {
-            Some(Edit::Set(Command::BlockSet {
-                patch: patch.name().into(),
-                parameter,
-                value,
-            }))
+            let mut commands = block_sets(patch.name(), changes);
+            let first = commands.next()?;
+            let request = if commands.len() == 0 {
+                first.into()
+            } else {
+                Request::Batch((1..).zip(std::iter::once(first).chain(commands)).collect())
+            };
+            Some(Edit::Parameters(request, generation))
         }
     }
 
@@ -173,27 +224,28 @@ impl PatchPanel {
         project: &Project,
         track: Option<&Track>,
         palette: &Palette,
-        focused: bool,
+        mut focused: bool,
+        frame: Frame<'_>,
     ) -> (bool, Option<Edit>) {
         let sound = track.and_then(|track| project.resolve_sound(track.patch()).ok());
         self.sync(track, sound);
+        let stamp = (frame.generation, frame.status.revision);
+        if self.stamp.replace(stamp) != Some(stamp) || !ui.is_enabled() {
+            self.cancel_drag();
+        }
         let is_kit = self.kit_reference.is_some();
         let mut action = track
             .filter(|track| track.kind() == TrackKind::Notes)
             .and_then(|_| kit::toolbar(ui, is_kit));
-        let mut selected_pad = false;
-        let axes = if is_kit {
-            ScrollArea::vertical()
-        } else {
-            ScrollArea::both()
-        };
-        axes.auto_shrink(false).show(ui, |ui| {
-            let Some(item) = sound else {
+        let mut selected = false;
+        let mut edit = None;
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let Some((track, item)) = track.zip(sound) else {
                 ui.label("No track selected");
                 return;
             };
             if let CatalogPayload::Kit(kit) = item.payload {
-                let (selected, pad_action) = kit::draw(
+                let (pad_selected, pad_action) = kit::draw(
                     ui,
                     project,
                     kit,
@@ -201,7 +253,7 @@ impl PatchPanel {
                     &mut self.cursor,
                     &mut self.reveal,
                 );
-                selected_pad = selected;
+                selected = pad_selected;
                 action = action.or(pad_action);
                 return;
             }
@@ -214,52 +266,165 @@ impl PatchPanel {
                 ""
             };
             heading(ui, format!("{}{origin}", patch.name()));
+            let activity = activity(project, track, &frame);
             let mut index = 0;
             for block in patch.blocks() {
                 let spec = block.kind().spec();
-                heading(ui, format!("{} {}", block.id(), spec.name));
-                for param in spec.params {
-                    let editable = editable(param);
-                    let selected = focused && editable && index == self.cursor;
-                    index += usize::from(editable);
-                    let marker = if selected { "> " } else { "  " };
-                    let value = block.value(param.name).map_or_else(
-                        || "modulation only".into(),
-                        |value| {
-                            value.as_str().map_or_else(
-                                || {
-                                    value
-                                        .as_f64()
-                                        .map_or_else(|| value.to_string(), |n| n.to_string())
-                                },
-                                str::to_owned,
-                            )
-                        },
-                    );
-                    let unit = unit_suffix(param.unit);
-                    let mut text = RichText::new(format!("{marker}{}: {value}{unit}", param.name));
-                    if selected {
-                        text = text.color(palette.accent());
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    heading(ui, format!("{} {}", block.id(), spec.name));
+                    if block.kind() == ff_core::BlockKind::Env {
+                        let colour = if activity.strength > 0.0 {
+                            palette.accent()
+                        } else {
+                            palette.dark_foreground
+                        };
+                        ui.label(RichText::new(activity.label).small().color(colour));
                     }
-                    let row = ui.add(Label::new(text).extend());
-                    if selected && std::mem::take(&mut self.reveal) {
-                        row.scroll_to_me_animation(None, ScrollAnimation::none());
+                });
+                let graph = ui
+                    .push_id(block.id(), |ui| {
+                        graphs::draw(ui, block, palette, activity, &mut self.drag)
+                    })
+                    .inner;
+                if let Some(name) = graph.select
+                    && let Some(cursor) = spec
+                        .params
+                        .iter()
+                        .filter(|param| editable(param))
+                        .position(|param| param.name == name)
+                {
+                    self.cursor = index + cursor;
+                    self.reveal = false;
+                    selected = true;
+                    focused = true;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for param in spec.params {
+                        let editable = editable(param);
+                        let selected = focused && editable && index == self.cursor;
+                        index += usize::from(editable);
+                        let value = graph
+                            .values
+                            .iter()
+                            .find(|(name, _)| *name == param.name)
+                            .map(|(_, value)| value.clone())
+                            .or_else(|| block.value(param.name));
+                        let row = parameter_label(ui, param, value, palette, selected);
+                        if selected && std::mem::take(&mut self.reveal) {
+                            row.scroll_to_me_animation(None, ScrollAnimation::none());
+                        }
                     }
+                });
+                if graph.commit {
+                    edit = self.set_values(project, track, frame.generation, block, graph.values);
                 }
             }
-            heading(ui, "CABLES");
-            for cable in patch.cables() {
-                ui.add(Label::new(cable_text(patch, cable)).extend());
-            }
+            ui.separator();
+            ui.scope(|ui| {
+                if !frame.motion {
+                    ui.style_mut().animation_time = 0.0;
+                }
+                CollapsingHeader::new("Routing")
+                    .id_salt((track.id(), item.id.reference()))
+                    .show(ui, |ui| {
+                        if patch.cables().is_empty() {
+                            ui.label("No cables");
+                        }
+                        for cable in patch.cables() {
+                            ui.label(cable_text(patch, cable));
+                        }
+                    });
+            });
         });
+        if !ui.input(|input| input.pointer.button_down(PointerButton::Primary)) {
+            self.cancel_drag();
+        }
         if focused {
             piano_roll::outline(ui, ui.max_rect(), palette);
         }
-        let edit = action
-            .zip(track)
-            .and_then(|(action, track)| kit::edit(action, project, track, self.cursor));
-        (selected_pad, edit)
+        let edit = edit.or_else(|| {
+            action
+                .zip(track)
+                .and_then(|(action, track)| kit::edit(action, project, track, self.cursor))
+        });
+        (selected, edit)
     }
+}
+
+fn activity(project: &Project, track: &Track, frame: &Frame<'_>) -> graphs::Activity {
+    let transport = &frame.status.transport;
+    let position = transport.position;
+    let note = transport.playing
+        && project.audible(track)
+        && track.clips().iter().any(|clip| {
+            (clip.start().beats()..clip.end().beats()).contains(&position) && {
+                let beat = piano_roll::view::playhead(clip, position);
+                clip.notes()
+                    .iter()
+                    .any(|note| (note.start().beats()..note.end().beats()).contains(&beat))
+            }
+        });
+    let db = crate::live_meters::dbfs(frame.peak);
+    let floor = ff_dsp::METER_FLOOR_DBFS;
+    let signal = db > floor;
+    let label = if note {
+        "NOTE"
+    } else if signal {
+        "SIGNAL"
+    } else {
+        "IDLE"
+    };
+    let strength = if signal && frame.motion {
+        ((db - floor) / -floor).clamp(0.08, 1.0)
+    } else if note || signal {
+        1.0
+    } else {
+        0.0
+    };
+    graphs::Activity { label, strength }
+}
+
+fn block_sets(
+    patch: &str,
+    changes: Vec<(String, Value)>,
+) -> impl ExactSizeIterator<Item = Command> + '_ {
+    changes
+        .into_iter()
+        .map(move |(parameter, value)| Command::BlockSet {
+            patch: patch.into(),
+            parameter,
+            value,
+        })
+}
+
+fn parameter_label(
+    ui: &mut Ui,
+    param: &BlockParam,
+    value: Option<Value>,
+    palette: &Palette,
+    selected: bool,
+) -> egui::Response {
+    let marker = if selected { "> " } else { "  " };
+    let value = value.map_or_else(
+        || "modulation only".into(),
+        |value| {
+            value.as_str().map_or_else(
+                || {
+                    value
+                        .as_f64()
+                        .map_or_else(|| value.to_string(), |n| n.to_string())
+                },
+                str::to_owned,
+            )
+        },
+    );
+    let unit = unit_suffix(param.unit);
+    let mut text = RichText::new(format!("{marker}{}: {value}{unit}", param.name));
+    if selected {
+        text = text.color(palette.accent());
+    }
+    ui.add(Label::new(text).extend())
 }
 
 fn parameters(patch: &Patch) -> impl Iterator<Item = (&Block, &BlockParam)> {
@@ -291,8 +456,7 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
                 (max - min) * if large { 0.1 } else { 0.01 }
             };
             let next = current + f64::from(delta) * amount;
-            // Round to six significant digits before the value reaches the session.
-            let next = format!("{next:.5e}").parse::<f64>().ok()?.clamp(min, max);
+            let next = round_to_catalog_precision(next).clamp(min, max);
             ((next - current).abs() > 0.0).then(|| Value::from(next))
         }
         BlockParamType::Integer { min, max, .. } => {
@@ -313,8 +477,15 @@ fn step(param: &BlockParam, value: &Value, delta: i8, large: bool) -> Option<Val
     }
 }
 
+fn round_to_catalog_precision(value: f64) -> f64 {
+    // Round user gestures to six significant digits before editing the session.
+    format!("{value:.5e}")
+        .parse()
+        .expect("formatted f64 parses as f64")
+}
+
 fn heading(ui: &mut Ui, text: impl Into<RichText>) {
-    ui.add(Label::new(text.into().strong()).extend());
+    ui.label(text.into().strong());
 }
 
 fn unit_suffix(unit: &str) -> String {
