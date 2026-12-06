@@ -1,0 +1,153 @@
+//! Mixer shortcuts edit the live session through the same undo history as commands.
+#![forbid(unsafe_code)]
+
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_core::Command;
+use ff_engine::{Session, SessionHandle, audio::AudioOptions};
+use ff_ui::{App, UiOptions, shortcut_commands};
+
+fn mixer(size: f32) -> (SessionHandle, Harness<'static, Option<App>>) {
+    let handle = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .expect("device-free session starts");
+    for (name, args) in [
+        ("track add", &["Lead"][..]),
+        ("track add", &["Bass"]),
+        ("return add", &["Verb", "--effect", "reverb"]),
+    ] {
+        let cmd = Command::parse_text(name, args).expect("valid fixture command");
+        handle
+            .execute(cmd.into())
+            .result
+            .expect("fixture command succeeds");
+    }
+    let live = handle.clone();
+    let mut ui = Harness::builder()
+        .with_size(vec2(size, 600.0))
+        .build_ui_state(
+            move |ui, app: &mut Option<App>| {
+                let options = UiOptions {
+                    parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                };
+                app.get_or_insert_with(|| App::new(ui.ctx(), live.clone(), options))
+                    .show(ui);
+            },
+            None,
+        );
+    ui.key_press(Key::X);
+    ui.step();
+    (handle, ui)
+}
+
+fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
+    ui.key_press(key);
+    ui.step();
+}
+
+fn repeat(ui: &mut Harness<'_, Option<App>>, key: Key) {
+    ui.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: true,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+}
+
+#[test]
+fn edits_track_volume_pan_and_sends_and_undoes_a_fader_step() {
+    let (handle, mut ui) = mixer(940.0);
+    press(&mut ui, Key::ArrowRight);
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    press(&mut ui, Key::Minus);
+    assert!((handle.snapshot().tracks()[1].volume_db() + 1.0).abs() < f64::EPSILON);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert!(handle.snapshot().tracks()[1].volume_db().abs() < f64::EPSILON);
+
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::Equals);
+    repeat(&mut ui, Key::Equals);
+    assert!((handle.snapshot().tracks()[1].pan() - 0.2).abs() < f64::EPSILON);
+    press(&mut ui, Key::Num0);
+    assert!(handle.snapshot().tracks()[1].pan().abs() < f64::EPSILON);
+
+    repeat(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::Equals);
+    assert!((handle.snapshot().tracks()[1].sends()[0].level_db() + 12.0).abs() < f64::EPSILON);
+    press(&mut ui, Key::Minus);
+    assert!((handle.snapshot().tracks()[1].sends()[0].level_db() + 13.0).abs() < f64::EPSILON);
+    press(&mut ui, Key::Num0);
+    assert!(handle.snapshot().tracks()[1].sends().is_empty());
+}
+
+#[test]
+fn toggles_mute_solo_and_limiter_and_adds_a_reverb_return() {
+    let (handle, mut ui) = mixer(330.0);
+    let master = ui.get_by_label("master").rect();
+    press(&mut ui, Key::M);
+    repeat(&mut ui, Key::M);
+    assert!(handle.snapshot().tracks()[0].muted());
+    press(&mut ui, Key::S);
+    assert!(handle.snapshot().tracks()[0].soloed());
+    press(&mut ui, Key::ArrowRight);
+    repeat(&mut ui, Key::ArrowRight);
+    ui.get_by_label("r1");
+    press(&mut ui, Key::M);
+    assert!(handle.snapshot().returns()[0].muted());
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+    press(&mut ui, Key::Minus);
+    assert!((handle.snapshot().returns()[0].volume_db() + 1.0).abs() < f64::EPSILON);
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::Equals);
+    assert!((handle.snapshot().returns()[0].pan() - 0.1).abs() < f64::EPSILON);
+    press(&mut ui, Key::ArrowRight);
+    assert_eq!(ui.get_by_label("master").rect(), master);
+    press(&mut ui, Key::M);
+    press(&mut ui, Key::S);
+    assert!(handle.snapshot().returns()[0].muted());
+    assert!(handle.snapshot().tracks()[0].soloed());
+    press(&mut ui, Key::Minus);
+    assert!((handle.snapshot().master().volume_db + 1.0).abs() < f64::EPSILON);
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::L);
+    ui.step();
+    assert!(!handle.snapshot().master().limiter);
+    press(&mut ui, Key::L);
+    assert!(handle.snapshot().loop_region().enabled());
+    assert!(!handle.snapshot().master().limiter);
+    press(&mut ui, Key::A);
+    let snapshot = handle.snapshot();
+    assert_eq!(snapshot.tracks().len(), 2);
+    assert_eq!(snapshot.returns()[1].id(), "r2");
+    assert_eq!(snapshot.returns()[1].effects()[0].kind(), "reverb");
+}
+
+#[test]
+fn mixer_shortcuts_are_covered_by_the_registry_contract() {
+    let commands: Vec<_> = shortcut_commands().collect();
+    for name in [
+        "track arm",
+        "track volume",
+        "track pan",
+        "return volume",
+        "return pan",
+        "master volume",
+        "send set",
+        "send remove",
+        "track mute",
+        "return mute",
+        "track solo",
+        "master limiter",
+        "return add",
+    ] {
+        assert!(commands.contains(&name), "{name}");
+    }
+}
