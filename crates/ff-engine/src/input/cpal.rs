@@ -5,6 +5,9 @@ use cpal::{
 
 use super::{InputBackend, InputConfig, InputDevice, InputFailure, InputFormat, OpenedInput};
 
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
 pub(crate) struct CpalInput;
 
 impl InputBackend for CpalInput {
