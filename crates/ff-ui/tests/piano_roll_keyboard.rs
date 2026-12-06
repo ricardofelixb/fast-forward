@@ -1,0 +1,84 @@
+//! The keyboard strip and note grid share rows without sharing hit targets.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/roll.rs"]
+mod roll;
+
+use egui::{
+    Color32, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Shape, TextStyle, TouchPhase, vec2,
+};
+use roll::{execute, focus_roll, frame, notes_painted, session};
+
+#[test]
+fn keys_and_octave_labels_follow_the_grid_after_scrolling() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    for pitch in ["C4", "C#4"] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", pitch, "1", "1", "--vel", "127"],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let before = notes_painted(&ui).next().unwrap();
+    ui.hover_at(before.center());
+    ui.step();
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, 1.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+
+    let mut notes = notes_painted(&ui);
+    let c = notes.next().unwrap();
+    let sharp = notes.next().unwrap();
+    assert!((c.top() - before.bottom()).abs() < 0.01);
+    let font = TextStyle::Monospace.resolve(&ui.ctx.global_style());
+    let cell = ui.ctx.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
+    let key = |top: f32, fill| {
+        ui.output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Rect(key)
+                    if key.fill == fill
+                        && (key.rect.top() - top).abs() < 0.01
+                        && key.rect.right() <= c.left() =>
+                {
+                    Some(key.rect)
+                }
+                _ => None,
+            })
+            .expect("a key starts on the note's row")
+    };
+    let white = key(c.top(), Color32::from_gray(0x1f));
+    let black = key(sharp.top(), Color32::from_gray(0x0b));
+    assert!((white.height() - c.height()).abs() < 0.01);
+    assert!((black.height() - sharp.height()).abs() < 0.01);
+    assert!((white.left() - black.left()).abs() < 0.01);
+    assert!((white.width() - font.size * 3.4).abs() < 0.01);
+    assert!((white.right() - black.right() - cell).abs() < 0.01);
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "C4"
+            && white.contains(text.pos + text.galley.rect.center().to_vec2()))
+    }));
+    drop(notes);
+
+    let before = handle.status();
+    let point = white.center();
+    ui.hover_at(point);
+    ui.step();
+    for _ in 0..2 {
+        ui.drag_at(point);
+        ui.step();
+        ui.drop_at(point);
+        ui.step();
+    }
+    assert_eq!(handle.status().revision, before.revision);
+    assert_eq!(notes_painted(&ui).collect::<Vec<_>>(), [c, sharp]);
+}
