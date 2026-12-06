@@ -315,6 +315,37 @@ fn save_as_bundles_referenced_audio_without_overwriting_conflicts() {
 }
 
 #[test]
+fn failed_save_as_removes_only_audio_directories_it_created() {
+    let tmp = dirs();
+    let root = tmp.path();
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ff-engine/tests/fixtures/tone-mono.wav"
+    );
+    ok(ff(root, "server", &["project", "new", "song.ffp"])
+        .output()
+        .unwrap());
+    let _live = Live::start_with_project(root, Some("song.ffp"));
+    ok(run(root, &["audio", "import", source]));
+    let status = || json_ok(run(root, &["status", "--json"]));
+    let before = status();
+    let bad = root.join("client/bad");
+    fs::create_dir_all(bad.join("song.ffp")).unwrap();
+    let audio = bad.join("audio");
+    let save = || run(root, &["save", "bad/song.ffp"]);
+
+    fails(save(), "could not save");
+    assert!(!audio.exists(), "failed save left a new audio directory");
+    assert_eq!(status(), before);
+
+    fs::create_dir(&audio).unwrap();
+    fails(save(), "could not save");
+    assert_eq!(fs::read_dir(audio).unwrap().count(), 0);
+    assert_eq!(status(), before);
+    assert!(bad.join("song.ffp").is_dir());
+}
+
+#[test]
 fn live_import_requires_a_saved_project() {
     let tmp = dirs();
     let root = tmp.path();
