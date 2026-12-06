@@ -127,7 +127,7 @@ fn outside_edits_outline_the_whole_clip_below_selection_then_fade() {
 
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "clip loop", &["c1", "2"]);
-    at(&mut ui, 1.0);
+    at(&mut ui, 4.0);
     let (index, outline) = cue(&ui, CYAN).expect("new outside clip");
     let foreground = Palette::default().visuals().text_color();
     assert!(ui.output().shapes[index + 1..].iter().any(|clipped| {
@@ -142,23 +142,23 @@ fn outside_edits_outline_the_whole_clip_below_selection_then_fade() {
             && rect.rect.left().to_bits() == span.left().to_bits()
             && ((rect.rect.right() + rect.rect.width()) - span.right()).abs() < 0.01)
     }));
-    at(&mut ui, 1.375);
+    at(&mut ui, 4.375);
     assert!(cue(&ui, CYAN).is_some());
     assert!(repaint(&ui) <= Duration::from_millis(26));
-    at(&mut ui, 1.5);
+    at(&mut ui, 4.5);
     assert!(cue(&ui, CYAN.gamma_multiply(0.25)).is_some());
     assert!(repaint(&ui) < Duration::MAX);
-    at(&mut ui, 1.625);
+    at(&mut ui, 4.6);
     assert!(cue(&ui, CYAN).is_none());
     assert!(cue(&ui, CYAN.gamma_multiply(0.25)).is_none());
     assert_eq!(repaint(&ui), Duration::MAX);
 
     execute(&handle, "note add", &["t1", "C4", "0", "1"]);
-    at(&mut ui, 2.0);
+    at(&mut ui, 5.0);
     assert!(cue(&ui, CYAN).is_some(), "clip contents changed");
     execute(&handle, "clip remove", &["c1"]);
-    at(&mut ui, 2.125);
-    at(&mut ui, 2.25);
+    at(&mut ui, 5.125);
+    at(&mut ui, 5.25);
     assert!(cue(&ui, CYAN).is_none());
     assert_eq!(repaint(&ui), Duration::MAX);
 }
@@ -210,14 +210,24 @@ fn replacements_and_toggling_motion_do_not_replay_edits() {
     let mut ui = frame(&handle);
     enabled(&mut ui, true);
     at(&mut ui, 0.5);
+    let first = temp.path().join("first.ffp");
+    execute(&handle, "save", &[first.to_str().unwrap()]);
+    at(&mut ui, 0.75);
+    assert!(cue(&ui, CYAN).is_none(), "save only changed the path");
+
     execute(&handle, "note add", &["t1", "A4", "0", "1"]);
     at(&mut ui, 1.0);
     assert!(cue(&ui, CYAN).is_some());
-    execute(&handle, "open", &[file, "--discard"]);
+    execute(&handle, "open", &["--discard"]);
     at(&mut ui, 1.125);
     assert_eq!(handle.status().revision, 0);
-    assert!(cue(&ui, CYAN).is_none(), "replacement reuses c1");
+    assert!(cue(&ui, CYAN).is_none(), "same-path replacement reuses c1");
 
+    execute(&handle, "open", &[file]);
+    execute(&handle, "note add", &["t1", "E4", "0", "1"]);
+    at(&mut ui, 1.5);
+    assert_eq!(handle.status().revision, 1);
+    assert!(cue(&ui, CYAN).is_none(), "path changed despite a revision");
     execute(&handle, "note add", &["t1", "A4", "0", "1"]);
     at(&mut ui, 2.0);
     assert!(cue(&ui, CYAN).is_some());
