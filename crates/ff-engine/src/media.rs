@@ -23,7 +23,7 @@ use std::{
 };
 
 use ff_core::{
-    CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Project, TrackKind,
+    CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch, Project, TrackKind,
 };
 use ff_dsp::{AudioPool, Pcm};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
@@ -115,13 +115,17 @@ fn sampler_references<'a>(
         })
         .filter_map(|entry| Some((entry.id, entry.patch()?)))
         .flat_map(|(id, patch)| {
-            patch.blocks().iter().filter_map(move |block| {
-                let file = block
-                    .sample()
-                    .filter(|file| !file.starts_with("factory:"))?;
-                Some((file, Some(id), block.id()))
-            })
+            patch_samples(patch)
+                .filter(|(file, _)| !file.starts_with("factory:"))
+                .map(move |(file, block)| (file, Some(id), block))
         })
+}
+
+fn patch_samples(patch: &Patch) -> impl Iterator<Item = (&str, &str)> {
+    patch
+        .blocks()
+        .iter()
+        .filter_map(|block| Some((block.sample()?, block.id())))
 }
 
 pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<String>> {
@@ -185,44 +189,74 @@ impl AudioCache {
 
     pub(crate) fn sync(&mut self, project: &Project, rate: u32) -> AudioPool {
         let mut pool = AudioPool::default();
-        let Some(folder) = &self.folder else {
+        if self.folder.is_none() {
             return pool;
-        };
+        }
         let files: BTreeSet<_> = audio_references(project).map(|(file, _, _)| file).collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
-            let path = folder.join(file);
-            let Some(metadata) = file_metadata(&path) else {
-                self.entries.remove(file);
-                continue;
-            };
-            let stamp = (metadata.modified().ok(), metadata.len());
-            let load = || {
-                let native = decode(&path).ok();
-                CachedAudio {
-                    stamp,
-                    peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
-                    native: native.map(Arc::new),
-                    rates: BTreeMap::new(),
-                }
-            };
-            let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
-            if entry.stamp != stamp {
-                *entry = load();
-            }
-            if let Some(native) = &entry.native {
-                let pcm = if native.rate == rate {
-                    native
-                } else {
-                    entry
-                        .rates
-                        .entry(rate)
-                        .or_insert_with(|| Arc::new(resample(native, rate)))
-                };
-                pool.insert(file.to_owned(), Arc::clone(pcm));
+            if let Some(pcm) = self.load(file, rate) {
+                pool.insert(file.to_owned(), pcm);
             }
         }
         pool
+    }
+
+    pub(crate) fn preview<'a>(
+        &mut self,
+        patches: impl Iterator<Item = &'a Patch>,
+        rate: u32,
+    ) -> Result<AudioPool, CommandError> {
+        let mut pool = AudioPool::default();
+        for (file, _) in patches.flat_map(patch_samples) {
+            if pool.get(file).is_none() {
+                let pcm = self.load(file, rate).ok_or_else(|| {
+                    CommandError::new(
+                        "missing_audio",
+                        format!("Kit audition cannot load sample {file:?}."),
+                        "Restore the sample or use ff sample set to replace it.",
+                    )
+                })?;
+                pool.insert(file.to_owned(), pcm);
+            }
+        }
+        Ok(pool)
+    }
+
+    fn load(&mut self, file: &str, rate: u32) -> Option<Arc<Pcm>> {
+        if file.starts_with("factory:") {
+            // No embedded PCM is registered yet. Never resolve it as a project file.
+            return None;
+        }
+        let path = self.folder.as_ref()?.join(file);
+        let Some(metadata) = file_metadata(&path) else {
+            self.entries.remove(file);
+            return None;
+        };
+        let stamp = (metadata.modified().ok(), metadata.len());
+        let load = || {
+            let native = decode(&path).ok();
+            CachedAudio {
+                stamp,
+                peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
+                native: native.map(Arc::new),
+                rates: BTreeMap::new(),
+            }
+        };
+        let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
+        if entry.stamp != stamp {
+            *entry = load();
+        }
+        let native = entry.native.as_ref()?;
+        let pcm = if native.rate == rate {
+            native
+        } else {
+            entry
+                .rates
+                .entry(rate)
+                .or_insert_with(|| Arc::new(resample(native, rate)))
+        };
+        Some(Arc::clone(pcm))
     }
 }
 

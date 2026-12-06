@@ -4,8 +4,8 @@ mod tests;
 use std::{mem, sync::Arc};
 
 use ff_core::{
-    Block, CatalogEntry, CatalogOrigin, CatalogPayload, Cursor, Lane, Pad, Patch, Project,
-    Sounding, Track, TrackKind,
+    Block, CatalogEntry, CatalogOrigin, CatalogPayload, Cursor, KitPreview, Lane, Pad, Patch,
+    Project, Sounding, Track, TrackKind,
 };
 
 use crate::{
@@ -85,10 +85,12 @@ impl<T> Fading<T> {
     }
 }
 
-/// A compiled patch with one note, prepared outside the audio callback.
+/// Compiled graphs and their preview notes, prepared outside the audio callback.
 #[derive(Debug)]
 pub struct Audition {
-    patch: Box<CompiledPatch>,
+    instrument: Instrument,
+    hits: Box<[NoteOn]>,
+    next_hit: usize,
     length: usize,
     gain: f32,
     elapsed: usize,
@@ -130,9 +132,55 @@ impl Audition {
     ) -> Self {
         let mut patch = Box::new(graph::build(Some(patch), rate, pool));
         patch.start(0, NoteOn::keyboard(pitch, velocity, 0));
+        Self::prepared(
+            Instrument::Plain(patch),
+            Box::default(),
+            length.max(1),
+            gain,
+            rate,
+        )
+    }
+
+    /// Prepares the routed graphs and absolute-time hits for a kit preview.
+    ///
+    /// # Panics
+    /// Panics if `targets` contains more entries than a validated kit can hold in its routing table.
+    pub fn kit<'a>(
+        preview: KitPreview,
+        targets: impl Iterator<Item = (&'a Pad, &'a Patch)>,
+        rate: u32,
+        pool: &AudioPool,
+    ) -> Self {
+        let at = |ms| frames(f64::from(ms) / 1_000.0, rate);
+        let hits = preview
+            .hits()
+            .map(|hit| {
+                let start = at(hit.start_ms);
+                let end = at(hit.start_ms + hit.length_ms).max(start + 1);
+                NoteOn::timed_keyboard(hit.note.midi(), hit.velocity, start, end)
+            })
+            .collect();
+        Self::prepared(
+            Instrument::kit(targets, rate, pool),
+            hits,
+            at(preview.duration_ms()).max(1),
+            1.0,
+            rate,
+        )
+    }
+
+    fn prepared(
+        instrument: Instrument,
+        hits: Box<[NoteOn]>,
+        length: usize,
+        gain: f32,
+        rate: u32,
+    ) -> Self {
         Self {
-            patch,
-            length: length.max(1),
+            instrument,
+            hits,
+            next_hit: 0,
+            length,
             gain,
             elapsed: 0,
             quiet_frames: frames(0.1, rate).max(1),
@@ -141,7 +189,12 @@ impl Audition {
         }
     }
 
+    fn cancel_hits(&mut self) {
+        self.next_hit = self.hits.len();
+    }
+
     fn release(&mut self) {
+        self.cancel_hits();
         self.length = self.length.min(self.elapsed);
     }
 
@@ -150,10 +203,16 @@ impl Audition {
             return [0.0; 2];
         }
         if self.elapsed == self.length {
-            self.patch.release_keyboard(None, self.elapsed);
+            self.instrument.release_keyboard(None, self.elapsed);
+        }
+        while let Some(&hit) = self.hits.get(self.next_hit)
+            && hit.start == self.elapsed
+        {
+            self.instrument.trigger(hit, self.elapsed);
+            self.next_hit += 1;
         }
         let out = self
-            .patch
+            .instrument
             .sample(self.elapsed, None)
             .map(|sample| sample * self.gain);
         if self.elapsed >= self.length {
@@ -163,8 +222,8 @@ impl Audition {
                 self.quiet = 0;
             }
             self.finished = self.quiet >= self.quiet_frames
-                && self.patch.voices_free(self.elapsed)
-                && !self.patch.pending();
+                && self.instrument.voices_free(self.elapsed)
+                && !self.instrument.pending();
         }
         self.elapsed += 1;
         out
@@ -276,15 +335,14 @@ impl Mixer {
     /// Panics if the mixer is not ready for an audition.
     pub fn audition(&mut self, audition: Audition) {
         assert!(self.audition_ready(), "retire the previous audition first");
-        self.audition.fading = self
-            .audition
-            .current
-            .replace(audition)
-            .map(|source| Fading {
+        self.audition.fading = self.audition.current.replace(audition).map(|mut source| {
+            source.cancel_hits();
+            Fading {
                 source,
                 start: self.frame,
                 end: self.frame + self.fade_frames,
-            });
+            }
+        });
     }
 
     /// Releases audition notes now, leaving their tails to ring.
@@ -802,13 +860,13 @@ impl TrackMixer {
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(project_frame),
             Some(_) => [0.0; 2],
-            None => self.instrument.sample(frame, time),
+            None => self.instrument.sample(frame, Some(time)),
         };
         if let Some(fade) = &mut live.fading
             && frame < fade.end
         {
             let gain = fade.gain(frame);
-            let [l, r] = fade.source.sample(frame, time);
+            let [l, r] = fade.source.sample(frame, Some(time));
             out[0] += l * gain;
             out[1] += r * gain;
         }

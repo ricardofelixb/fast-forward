@@ -8,6 +8,10 @@ use crate::{
     patch::{check_name, choices, invalid},
 };
 
+mod kit_preview;
+
+pub use kit_preview::{KitHit, KitPreview};
+
 pub(crate) const FACTORY_PREFIX: &str = "factory:";
 
 /// The namespace a sound belongs to.
@@ -79,6 +83,8 @@ pub struct CatalogFilter<'a> {
 pub enum PreviewPolicy {
     /// Use a melodic pitch from context, or fall back to the default note.
     Melodic,
+    /// Use the fixed, tempo-independent `KitPreview` recipe.
+    Kit,
 }
 
 /// The fallback note for an audition without explicit note parameters.
@@ -93,29 +99,25 @@ pub struct PreviewNote {
 }
 
 impl PreviewPolicy {
-    /// Returns the default note in the absence of an override or track context.
-    pub fn default_note(self) -> PreviewNote {
-        match self {
-            Self::Melodic => PreviewNote {
-                pitch: Pitch::MIDDLE_C,
-                velocity: 100,
-                length: Ticks::BEAT,
-            },
-        }
+    /// Returns the default melodic note, or none for a pad-based preview.
+    pub fn default_note(self) -> Option<PreviewNote> {
+        self.note(None, None, None)
     }
 
-    /// Fills omitted audition parameters without changing explicit values.
+    /// Fills omitted melodic audition parameters. Kits do not use a melodic note.
     pub fn note(
         self,
         pitch: Option<Pitch>,
         velocity: Option<u8>,
         length: Option<Ticks>,
-    ) -> PreviewNote {
-        let fallback = self.default_note();
-        PreviewNote {
-            pitch: pitch.unwrap_or(fallback.pitch),
-            velocity: velocity.unwrap_or(fallback.velocity),
-            length: length.unwrap_or(fallback.length),
+    ) -> Option<PreviewNote> {
+        match self {
+            Self::Melodic => Some(PreviewNote {
+                pitch: pitch.unwrap_or(Pitch::MIDDLE_C),
+                velocity: velocity.unwrap_or(100),
+                length: length.unwrap_or(Ticks::BEAT),
+            }),
+            Self::Kit => None,
         }
     }
 }
@@ -135,7 +137,7 @@ pub enum CatalogPayload<'a> {
 pub struct CatalogEntry<'a> {
     /// Stable identity within the catalog.
     pub id: CatalogId<'a>,
-    /// Factory category, absent for project patches.
+    /// Sound category, absent for project patches.
     pub category: Option<&'static str>,
     /// Descriptive keywords for the sound.
     pub tags: &'static [&'static str],
@@ -146,6 +148,11 @@ pub struct CatalogEntry<'a> {
 }
 
 impl<'a> CatalogEntry<'a> {
+    /// Returns the name to show to a listener. Use `id.reference()` for playback or assignment.
+    pub fn display_name(self) -> &'a str {
+        self.id.name
+    }
+
     /// Returns the sound kind.
     pub fn kind(self) -> CatalogKind {
         match self.payload {
@@ -417,9 +424,9 @@ fn kit_entry(origin: CatalogOrigin, kit: &Kit) -> CatalogEntry<'_> {
             origin,
             name: kit.name(),
         },
-        category: (origin == CatalogOrigin::Factory).then_some("kit"),
-        tags: &[],
-        preview: PreviewPolicy::Melodic,
+        category: Some("drum"),
+        tags: &["percussion", "pads"],
+        preview: PreviewPolicy::Kit,
         payload: CatalogPayload::Kit(kit),
     }
 }

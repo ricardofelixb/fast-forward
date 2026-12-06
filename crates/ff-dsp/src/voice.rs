@@ -94,6 +94,13 @@ impl NoteOn {
         }
     }
 
+    pub(crate) fn timed_keyboard(midi: u8, velocity: u8, start: usize, end: usize) -> Self {
+        Self {
+            end,
+            ..Self::keyboard(midi, velocity, start)
+        }
+    }
+
     pub(crate) fn preview(
         midi: u8,
         velocity: u8,
@@ -260,7 +267,7 @@ impl Voice {
     pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize, release: usize) {
         if let Some(active) = &mut self.active
             && active.note.origin == Origin::Keyboard
-            && active.note.end == usize::MAX
+            && frame < active.note.end
             && pitch.is_none_or(|pitch| active.note.midi == pitch)
         {
             active.note.end = frame;

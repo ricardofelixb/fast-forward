@@ -132,11 +132,14 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
             writeln!(io::stdout().lock(), "Exported patch to {file}.")?;
             Ok(())
         }
-        "patch audition" => {
-            let patch = data["patch"]
-                .as_str()
-                .context("missing audition patch name")?;
-            writeln!(io::stdout().lock(), "Playing {patch}.")?;
+        "patch audition" | "kit audition" => {
+            let field = if command == "kit audition" {
+                "kit"
+            } else {
+                "patch"
+            };
+            let name = data[field].as_str().context("missing audition name")?;
+            writeln!(io::stdout().lock(), "Playing {name}.")?;
             Ok(())
         }
         _ => edited(&data),
