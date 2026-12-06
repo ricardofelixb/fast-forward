@@ -104,7 +104,7 @@ fn every_edit_round_trips_through_history() {
                 .unwrap();
         }
         match spec.name {
-            "automation remove" | "automation clear" => {
+            "automation remove" | "automation clear" | "automation move" | "automation enable" => {
                 for beat in ["16", "32"] {
                     doc.execute(edit("automation set", &["t1", "volume", beat, "-12"]))
                         .unwrap();
