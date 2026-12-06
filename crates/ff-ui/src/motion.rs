@@ -14,6 +14,7 @@ use ff_engine::Status;
 use crate::Palette;
 
 const HOLD: f64 = 0.4;
+const LIFETIME: f64 = 0.6;
 const FADE: f64 = 0.2;
 const ANIMATION_FRAME: Duration = Duration::from_millis(16);
 
@@ -35,7 +36,7 @@ struct Baseline {
 impl Motion {
     pub(crate) fn frame(&mut self, now: f64) {
         self.now = now;
-        self.edits.retain(|_, start| now - *start < HOLD + FADE);
+        self.edits.retain(|_, start| now < *start + LIFETIME);
     }
 
     pub(crate) fn is_current(&self, project: &Arc<Project>) -> bool {
@@ -133,13 +134,13 @@ impl Motion {
         let start = *self.recording_since.get_or_insert(self.now);
         let phase = (self.now - start) % 1.0;
         let share = if phase < 0.3 {
-            ctx.request_repaint_after(Duration::from_secs_f64(0.3 - phase));
+            ctx.request_repaint_after(delay(0.3 - phase));
             1.0
         } else if phase < 0.5 {
             ctx.request_repaint_after(ANIMATION_FRAME);
             0.75 + 0.25 * remaining((phase - 0.3) / 0.2)
         } else if phase < 0.8 {
-            ctx.request_repaint_after(Duration::from_secs_f64(0.8 - phase));
+            ctx.request_repaint_after(delay(0.8 - phase));
             0.75
         } else {
             ctx.request_repaint_after(ANIMATION_FRAME);
@@ -150,19 +151,22 @@ impl Motion {
 
     /// Ask for another frame only when a cue is actually painted.
     pub(crate) fn outline(&self, ctx: &Context, clip: &str, cyan: Color32) -> Option<Color32> {
-        let elapsed = self.now - self.edits.get(clip)?;
-        if elapsed < HOLD {
-            ctx.request_repaint_after(Duration::from_secs_f64(HOLD - elapsed));
+        let start = self.edits.get(clip)?;
+        let fade = start + HOLD;
+        if self.now < fade {
+            ctx.request_repaint_after(delay(fade - self.now));
             Some(cyan)
-        } else if elapsed < HOLD + FADE {
-            ctx.request_repaint_after(
-                ANIMATION_FRAME.min(Duration::from_secs_f64(HOLD + FADE - elapsed)),
-            );
-            Some(cyan.gamma_multiply(remaining((elapsed - HOLD) / FADE)))
         } else {
-            None
+            let left = start + LIFETIME - self.now;
+            ctx.request_repaint_after(ANIMATION_FRAME.min(delay(left)));
+            Some(cyan.gamma_multiply(remaining(1.0 - left / FADE)))
         }
     }
+}
+
+// egui schedules an extra repaint for zero delays.
+fn delay(seconds: f64) -> Duration {
+    Duration::from_secs_f64(seconds).max(Duration::from_nanos(1))
 }
 
 #[expect(
