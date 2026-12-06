@@ -143,7 +143,13 @@ impl Roll {
             self.load_generation = load_generation;
         }
         if matches!(key, KeyAction::ToggleVelocityLane) {
-            self.velocity_hidden = !self.velocity_hidden;
+            if self
+                .editors
+                .get(target.track.id())
+                .is_none_or(|editor| editor.drag.is_none())
+            {
+                self.velocity_hidden = !self.velocity_hidden;
+            }
             return Ok(None);
         }
         let Some(editor) = self.editors.get_mut(target.track.id()) else {

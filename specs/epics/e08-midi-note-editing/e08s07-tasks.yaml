@@ -14,7 +14,7 @@ tasks:
     description: Add the velocity drag kind that previews Change::Velocity at one step per pixel and commits through Editor::change as one command or batch on release. Cover clamping at both limits, no-op release, Esc, a note removed mid-drag and keys during the drag.
     verify: cargo test -p ff-ui --locked --test piano_roll_velocity --test piano_roll_mouse --test piano_roll_keys
     risk: P1
-    status: failing
+    status: passing
   - id: 3
     description: Paint previewed stems, note shades and the gutter value from the drag preview without a second pass over the notes, add the README sentences, and check the release speed bound and the velocity scene.
     verify: cargo test -p ff-ui --locked --release --test piano_roll_speed && bash tools/shot.sh velocity

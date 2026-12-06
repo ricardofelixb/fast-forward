@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
 use ff_core::{Clip, Command, Note, Pitch, Project, Ticks, ValueError};
@@ -361,7 +361,7 @@ impl Editor {
         );
     }
 
-    fn change(&self, notes: &[Note], change: Change, anchor: Option<&str>) -> EditResult {
+    fn change(&self, notes: &[Note], change: Change, drag: Option<&DragKind>) -> EditResult {
         let mut commands = Vec::new();
         let mut new_length = None;
         for note in self.selection(notes) {
@@ -383,15 +383,25 @@ impl Editor {
                 Change::Resize(delta) => {
                     let target = Ticks::try_from(note.length().beats() + delta)?;
                     if target != note.length() {
-                        if new_length.is_none() || anchor == Some(note.id()) {
+                        if new_length.is_none()
+                            || matches!(drag, Some(DragKind::Resize(id)) if id == note.id())
+                        {
                             new_length = Some(target);
                         }
                         length = Some(target);
                     }
                 }
                 Change::Velocity(delta) => {
-                    let target = midi(i16::from(note.vel()) + delta).max(1);
-                    if target != note.vel() {
+                    let original = if let Some(DragKind::Velocity(drag)) = drag {
+                        let Some(&original) = drag.original.get(note.id()) else {
+                            continue;
+                        };
+                        original
+                    } else {
+                        note.vel()
+                    };
+                    let target = shifted_velocity(original, delta);
+                    if target != original && target != note.vel() {
                         vel = Some(target);
                     }
                 }
@@ -432,8 +442,18 @@ pub(super) struct Drag {
 enum DragKind {
     Move,
     Resize(String),
+    Velocity(VelocityDrag),
     Box,
     Loop,
+}
+
+#[derive(Debug)]
+struct VelocityDrag {
+    original: BTreeMap<String, u8>,
+}
+
+fn shifted_velocity(original: u8, delta: i16) -> u8 {
+    midi(i16::from(original) + delta).max(1)
 }
 
 #[derive(Clone, Copy)]
@@ -444,17 +464,28 @@ pub(super) enum Preview {
 }
 
 impl Drag {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "vertical motion is rounded and bounded to the MIDI velocity span"
+    )]
+    fn velocity_delta(&self) -> i16 {
+        (self.from.y - self.to.y).round().clamp(-126.0, 126.0) as i16
+    }
+
     fn preview(&self, view: View) -> Preview {
-        let beats = view.snap(
-            f64::from(self.to.x - self.from.x) * view.beats_per_px,
-            self.snap,
-        );
+        let beats = || {
+            view.snap(
+                f64::from(self.to.x - self.from.x) * view.beats_per_px,
+                self.snap,
+            )
+        };
         match self.kind {
             DragKind::Move => Preview::Notes(Change::Move(
-                beats,
+                beats(),
                 i16::from(view.pitch_at(self.to.y)) - i16::from(view.pitch_at(self.from.y)),
             )),
-            DragKind::Resize(_) => Preview::Notes(Change::Resize(beats)),
+            DragKind::Resize(_) => Preview::Notes(Change::Resize(beats())),
+            DragKind::Velocity(_) => Preview::Notes(Change::Velocity(self.velocity_delta())),
             DragKind::Box => Preview::Box(Rect::from_two_pos(self.from, self.to)),
             DragKind::Loop => {
                 let at = |x| view.snap(view.beat_at(x).max(0.0), self.snap);
@@ -493,7 +524,7 @@ impl Change {
 impl Editor {
     pub(super) fn preview(&self, notes: &[Note]) -> Option<Preview> {
         let preview = self.drag.as_ref()?.preview(self.view);
-        if let Preview::Notes(change) = preview
+        if let Preview::Notes(change @ (Change::Move(..) | Change::Resize(_))) = preview
             && !self
                 .selection(notes)
                 .all(|note| change.rect(self.view, note, self.range.start).is_some())
@@ -511,6 +542,28 @@ impl Editor {
         track: &str,
         notes: &[Note],
     ) -> EditResult {
+        if let Some(drag) = &mut self.drag
+            && matches!(drag.kind, DragKind::Velocity(_))
+        {
+            let (pos, released, down) = response.ctx.input(|input| {
+                let pointer = &input.pointer;
+                (
+                    pointer.interact_pos(),
+                    pointer.primary_released(),
+                    pointer.primary_down(),
+                )
+            });
+            if let Some(pos) = pos {
+                drag.to = pos;
+            }
+            if released && let Some(drag) = self.drag.take() {
+                return self.finish(notes, &drag, false);
+            }
+            if !down {
+                self.drag = None;
+            }
+            return Ok(None);
+        }
         let local = |pos: Pos2| pos - grid.min.to_vec2();
         let (origin, modifiers, down) = response.ctx.input(|input| {
             (
@@ -616,11 +669,21 @@ impl Editor {
                 best = Some((note, hit));
             }
         }
-        if let Some((note, hit)) = best
-            && !hit.selected
-        {
+        let Some((note, hit)) = best else { return };
+        if !hit.selected {
             self.select(note, extend);
         }
+        self.drag = Some(Drag {
+            from: at,
+            to: at,
+            snap: false,
+            kind: DragKind::Velocity(VelocityDrag {
+                original: self
+                    .selection(notes)
+                    .map(|note| (note.id().into(), note.vel()))
+                    .collect(),
+            }),
+        });
     }
 
     fn select(&mut self, note: &Note, extend: bool) {
@@ -632,14 +695,7 @@ impl Editor {
 
     fn finish(&mut self, notes: &[Note], drag: &Drag, extend: bool) -> EditResult {
         match drag.preview(self.view) {
-            Preview::Notes(change) => self.change(
-                notes,
-                change,
-                match &drag.kind {
-                    DragKind::Resize(id) => Some(id),
-                    _ => None,
-                },
-            ),
+            Preview::Notes(change) => self.change(notes, change, Some(&drag.kind)),
             Preview::Box(rect) => {
                 if !extend {
                     self.selected.clear();
