@@ -43,8 +43,8 @@ fn reopen_preserves_playback_on_refusal_and_hands_it_over_on_success() {
         move |size, mut process| {
             let (slot, frames) = match size {
                 cpal::BufferSize::Fixed(256) => (&host_callback, 256),
-                // This host accepts the request as a hint but grants a different size.
-                cpal::BufferSize::Fixed(64) => (&host_replacement, 128),
+                // While both streams are running, the graph sticks to the old size.
+                cpal::BufferSize::Fixed(512) => (&host_replacement, 256),
                 _ => anyhow::bail!("unsupported quantum"),
             };
             process.process(&mut vec![0.0; frames * 2]);
@@ -72,23 +72,34 @@ fn reopen_preserves_playback_on_refusal_and_hands_it_over_on_success() {
     assert!(after.playing);
     assert!(after.position > before.position);
 
-    let mut saved = false;
-    output
-        .reopen(64, || {
-            assert!(callback.lock().unwrap().is_some());
-            saved = true;
-            Ok(())
-        })
-        .unwrap();
-    assert!(saved);
-    assert!(callback.lock().unwrap().is_none());
-    assert_eq!(output.status().buffer, Some(128));
-    replacement
-        .lock()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .process(&mut [0.0; 256]);
+    thread::scope(|threads| {
+        threads.spawn(|| {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while callback.lock().unwrap().is_some() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert!(callback.lock().unwrap().is_none());
+            // The host renegotiates asynchronously after the old node goes away. It
+            // accepts the request as a hint and grants 384 frames instead of 512.
+            thread::sleep(Duration::from_millis(20));
+            replacement
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .process(&mut [0.0; 768]);
+        });
+        let mut saved = false;
+        output
+            .reopen(512, || {
+                assert!(callback.lock().unwrap().is_some());
+                saved = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(saved);
+        assert_eq!(output.status().buffer, Some(384));
+    });
     assert!(input.status().playing);
     assert!(input.status().position > after.position);
 }
