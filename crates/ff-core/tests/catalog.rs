@@ -33,6 +33,37 @@ fn listed<'a>(view: &[CatalogEntry<'a>], id: CatalogId<'_>) -> CatalogEntry<'a> 
     entry
 }
 
+#[test]
+fn factory_catalog_contains_only_the_basic_sounds() {
+    let project = Project::new("Factory sounds");
+    let mut sounds: Vec<_> = project
+        .catalog()
+        .map(|entry| (entry.id.name, entry.kind(), entry.category))
+        .collect();
+    sounds.sort_unstable_by_key(|sound| sound.0);
+    use CatalogKind::{Kit, Patch};
+    assert_eq!(
+        sounds,
+        [
+            ("bass", Patch, Some("bass")),
+            ("clap", Patch, Some("drums")),
+            ("closed-hat", Patch, Some("drums")),
+            ("drums", Kit, Some("drums")),
+            ("init", Patch, Some("basic")),
+            ("keys", Patch, Some("keys")),
+            ("kick", Patch, Some("drums")),
+            ("lead", Patch, Some("lead")),
+            ("open-hat", Patch, Some("drums")),
+            ("pad", Patch, Some("pad")),
+            ("pluck", Patch, Some("pluck")),
+            ("rim", Patch, Some("drums")),
+            ("snare", Patch, Some("drums")),
+            ("sub-bass", Patch, Some("bass")),
+            ("tom", Patch, Some("drums")),
+        ]
+    );
+}
+
 fn check_expected_subset(view: &[CatalogEntry<'_>]) {
     let mut categories = BTreeMap::new();
     let mut ids = BTreeSet::new();
