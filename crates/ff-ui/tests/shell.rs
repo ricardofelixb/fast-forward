@@ -224,6 +224,10 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let first = ui.get_by_label("Play / stop").rect();
     let bottom = 1200.0;
     for label in [
+        "Ctrl+O",
+        "Open song",
+        "Ctrl+S",
+        "Save song",
         "A",
         "Add MIDI track",
         "Shift+A",
