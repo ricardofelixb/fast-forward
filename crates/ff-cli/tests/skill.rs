@@ -124,6 +124,37 @@ ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
     assert_eq!(reply, serde_json::json!({"applied": 1}));
 }
 
+#[test]
+fn skill_workflow_prints_and_runs_first_draft() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "workflow"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "1. Brief",
+            "2. Project",
+            "3. Draft",
+            "4. Listen",
+            "5. Check",
+            "6. Revise",
+            "7. Export",
+            "Worked example: First draft",
+        ]
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "### What the checks do not prove")
+    );
+    assert!(text.lines().count() <= 200);
+    let replies = run_example(root, &text, "first-draft").unwrap();
+    assert!(replies.contains_key("ff -p song.ffp measure --json"));
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
