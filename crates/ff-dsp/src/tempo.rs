@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 const MIN_BPM: f64 = 60.0;
 const MAX_BPM: f64 = 200.0;
 const COMMON: std::ops::RangeInclusive<f64> = 80.0..=160.0;
+const OCTAVE_TIE_MARGIN: f64 = 0.01;
+// At 180 BPM the third aligns with the hop grid, but the full tempo does not.
+// Linear interpolation can cost the full tempo about 17% of a strong match.
+const THIRD_TIE_RATIO: f64 = 0.80;
 
 /// Pulse and first transient in a decoded audio file.
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -67,11 +71,17 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
     };
 
     // A wide exclusion around the winning peak avoids counting its shoulders.
-    // Octaves are the same pulse, not competing explanations of it.
+    // A lag spanning two or three beats may describe the same pulse.
+    let double = peak * 2.0;
+    let aliases = [peak / 3.0, peak / 2.0, peak, double, peak * 3.0];
+    // The winning half-tempo can also have the full tempo's third as a rival.
+    let double_third =
+        (in_range(double) && score(double) >= strength * THIRD_TIE_RATIO).then_some(double / 3.0);
     let rival = candidates()
         .filter(|bpm| {
-            [peak / 2.0, peak, peak * 2.0]
-                .iter()
+            aliases
+                .into_iter()
+                .chain(double_third)
                 .all(|p| (bpm / p - 1.0).abs() > 0.04)
         })
         .map(score)
@@ -86,6 +96,15 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
     let longest = 4.0 * period;
     let bpm = 240.0 / (hop_s * peak_center(&correlation, longest));
     let bpm = if in_range(bpm) { bpm } else { peak };
+    let triple = (bpm * 3.0).min(MAX_BPM);
+    let bpm = if near.is_none()
+        && bpm <= (MAX_BPM + 0.1) / 3.0
+        && score(triple) >= strength * THIRD_TIE_RATIO
+    {
+        triple
+    } else {
+        bpm
+    };
     let mut chosen = bpm;
     for alias in [bpm / 2.0, bpm * 2.0] {
         if in_range(alias)
@@ -93,7 +112,7 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
                 || {
                     COMMON.contains(&alias)
                         && !COMMON.contains(&chosen)
-                        && score(alias) >= strength - 0.03
+                        && score(alias) >= strength - OCTAVE_TIE_MARGIN
                 },
                 |hint| (alias - hint).abs() < (chosen - hint).abs(),
             )
