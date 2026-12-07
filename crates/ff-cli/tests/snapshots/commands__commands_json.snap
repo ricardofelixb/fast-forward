@@ -1784,6 +1784,17 @@ exit_code: 0
           "type": "file_path",
           "unit": null,
           "values": null
+        },
+        {
+          "default": null,
+          "help": "Name of the sound library copy; requires omitting the file",
+          "max": null,
+          "min": null,
+          "name": "as",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
         }
       ],
       "summary": "Export a kit and its project patches to a JSON file",
@@ -2604,6 +2615,17 @@ exit_code: 0
           "name": "file",
           "required": false,
           "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Name of the sound library copy; requires omitting the file",
+          "max": null,
+          "min": null,
+          "name": "as",
+          "required": false,
+          "type": "text",
           "unit": null,
           "values": null
         }

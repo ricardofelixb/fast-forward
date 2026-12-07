@@ -116,16 +116,31 @@ fn library_exports_can_name_a_copy_without_renaming_the_source() {
         let original = fs::read(&file).unwrap();
         let copy = data(run(&[kind, "show", &format!("library:{alias}"), "--json"]));
         assert_eq!(copy["name"], alias);
-        for field in ["blocks", "cables", "pads"] {
-            assert_eq!(copy[field], shown[field]);
+        if kind == "patch" {
+            assert_eq!(copy["blocks"], shown["blocks"]);
+            assert_eq!(copy["cables"], shown["cables"]);
+        } else {
+            let mut pads = shown["pads"].clone();
+            for pad in pads.as_array_mut().unwrap() {
+                pad["patch"] = json!(format!("factory:{}", pad["patch"].as_str().unwrap()));
+            }
+            assert_eq!(copy["pads"], pads);
         }
         let duplicate = run(&export);
         assert!(!duplicate.status.success());
         let error: Value = serde_json::from_slice(&duplicate.stderr).unwrap();
         assert_eq!(error["error"]["code"], "library_exists");
         assert_eq!(fs::read(&file).unwrap(), original);
-        assert!(!run(&[kind, "export", source, "--as", "../escape"]).status.success());
-        assert!(!run(&[kind, "export", source, "out.json", "--as", &alias]).status.success());
+        assert!(
+            !run(&[kind, "export", source, "--as", "../escape"])
+                .status
+                .success()
+        );
+        assert!(
+            !run(&[kind, "export", source, "out.json", "--as", &alias])
+                .status
+                .success()
+        );
         assert!(!dir.join("out.json").exists());
         assert_eq!(data(run(&[kind, "show", source, "--json"])), shown);
     }

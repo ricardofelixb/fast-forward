@@ -68,7 +68,7 @@ fast-forward kit new <name> [--from KIT]   Create an empty kit or copy one
 fast-forward kit list   List kits, their tracks and pads
 fast-forward kit show <kit>   Show a kit's tracks and pad map
 fast-forward kit import <file> [--as NAME]   Import a kit file and its bundled patches
-fast-forward kit export <kit> [file]   Export a kit and its project patches to a JSON file
+fast-forward kit export <kit> [file] [--as NAME]   Export a kit and its project patches to a JSON file
 fast-forward kit audition <kit> [--pad NOTE]   Play a kit or one pad without changing the project
 fast-forward kit rename <kit> <name>   Rename a kit and update its tracks
 fast-forward kit remove <kit>   Remove an unassigned kit
@@ -94,7 +94,7 @@ fast-forward note clear <track> [--from B] [--to B]   Clear notes from a track
 fast-forward note list <track> [--from B] [--to B]   List notes on a track
 fast-forward patch new <name> [--from PATCH]   Create an empty patch or copy one
 fast-forward patch import <file> [--as NAME]   Import a patch file into the project
-fast-forward patch export <patch> [file]   Export one patch to a JSON file
+fast-forward patch export <patch> [file] [--as NAME]   Export one patch to a JSON file
 fast-forward patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Hear a patch note or a two-second kit beat without changing the project
 fast-forward patch remove <name>   Remove an unused patch
 fast-forward patch rename <name> <new>   Rename a patch and update its tracks

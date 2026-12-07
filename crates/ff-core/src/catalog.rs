@@ -351,10 +351,18 @@ pub(crate) fn resolve_factory<'a>(kits: &'a [Kit], reference: &str) -> Option<Ca
     )
 }
 
+/// Validates an unqualified patch or kit name.
+///
+/// # Errors
+/// Returns an error if the name is not valid for a sound.
+pub fn check_sound_name(name: &str) -> Result<(), CommandError> {
+    check_name("sound name", name)
+}
+
 fn parse_reference(reference: &str) -> Option<(bool, &str)> {
     let qualified = reference.strip_prefix(FACTORY_PREFIX);
     let name = qualified.unwrap_or(reference);
-    check_name("sound name", name).ok()?;
+    check_sound_name(name).ok()?;
     Some((qualified.is_some(), name))
 }
 
