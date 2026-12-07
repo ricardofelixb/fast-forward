@@ -667,6 +667,40 @@ fn skill_targeted_removes_bar_nine_and_reseeds_the_copied_drums() {
     }
 }
 
+#[test]
+fn skill_fantasi_prints_the_linked_guide_and_model_rules() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "fantasi"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "When to use a take",
+            "Limits to tell the user",
+            "Detecting Fantasi",
+            "Models",
+            "Generating a take",
+            "Checking the take",
+            "One copy in the project",
+            "Placing the take",
+            "A rejected take",
+        ]
+    );
+    assert!(run(root, &["skill"]).contains("](references/fantasi.md)"));
+    let (_, models) = text.split_once("\n## Models\n").unwrap();
+    let (models, _) = models.split_once("\n## ").unwrap();
+    let models = models.to_ascii_lowercase();
+    assert!(models.contains("never start"));
+    assert!(models.contains("never install"));
+    assert!(models.contains("never switch"));
+    assert!(models.contains("error: no music model is running"));
+    assert!(!text.replace("`omarchy models …`", "").contains("omarchy models"));
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
