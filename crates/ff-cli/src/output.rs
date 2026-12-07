@@ -144,11 +144,14 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "patch list" => patches::list(data["patches"].take()),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
-        "patch export" => {
-            let file = data["file"]
-                .as_str()
-                .context("missing patch export filename")?;
-            writeln!(io::stdout().lock(), "Exported patch to {file}.")?;
+        "patch export" | "kit export" => {
+            let file = data["file"].as_str().context("missing export filename")?;
+            let sound = if command == "kit export" {
+                "kit"
+            } else {
+                "patch"
+            };
+            writeln!(io::stdout().lock(), "Exported {sound} to {file}.")?;
             Ok(())
         }
         "patch audition" | "kit audition" => {

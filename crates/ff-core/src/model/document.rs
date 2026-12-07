@@ -715,6 +715,10 @@ impl Project {
                 self.add_kit(name, from.as_deref())?;
                 changed
             }
+            Command::KitImport { file, r#as } => {
+                self.import_kit(Path::new(&file), r#as)?;
+                changed
+            }
             Command::KitRename { kit, name } => {
                 self.rename_kit(&kit, name)?;
                 changed
@@ -789,6 +793,7 @@ impl Project {
             | Command::KitList
             | Command::KitShow { .. }
             | Command::PatchExport { .. }
+            | Command::KitExport { .. }
             | Command::PatchAudition { .. }
             | Command::KitAudition { .. }
             | Command::NoteList { .. }

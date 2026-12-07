@@ -257,6 +257,122 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
 }
 
 #[test]
+fn kit_file_round_trips_project_graphs_and_pad_targets() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    fixture::save_empty(&dir.join("song.ffp"));
+    fixture::save_empty(&dir.join("target.ffp"));
+    for line in [
+        "patch new low-hit --from factory:init",
+        "block set low-hit filter1.cutoff 900",
+        "patch new high-hit --from factory:init",
+        "block set high-hit filter1.cutoff 5600",
+        "kit new beats",
+        "kit pad set beats 36 low-hit --pitch C3 --label Low",
+        "kit pad set beats 38 high-hit --pitch E4 --label High",
+        "kit pad set beats 39 low-hit",
+        "kit pad set beats 40 init",
+    ] {
+        edit(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    let reply = edit(dir, &["kit", "export", "beats", "kit.json", "--json"]);
+    assert_eq!(data(&reply), json!({"file":"kit.json"}));
+    let file = fs::read_to_string(dir.join("kit.json")).unwrap();
+    let bundle = data(&file);
+    assert_eq!(bundle["format"], "fast-forward-kit");
+    assert_eq!(bundle["format_version"], 1);
+    assert_eq!(bundle["patches"].as_array().unwrap().len(), 2);
+    assert_eq!(bundle["kit"]["pads"][3]["patch"], "factory:init");
+
+    let dest = |args: &[&str]| run(dir, &[&["-p", "target.ffp"], args].concat());
+    dest(&["kit", "import", "kit.json", "--as", "other-beats"]);
+    let original = data(&edit(dir, &["kit", "show", "beats", "--json"]));
+    let imported = data(&dest(&["kit", "show", "other-beats", "--json"]));
+    assert_eq!(imported["name"], "other-beats");
+    assert_eq!(imported["pads"], original["pads"]);
+    let source = Project::load(&dir.join("song.ffp")).unwrap();
+    let target = Project::load(&dir.join("target.ffp")).unwrap();
+    assert_eq!(target.kits()[0].pads()[3].patch, "factory:init");
+    for patch in ["low-hit", "high-hit"] {
+        assert_eq!(target.patch(patch).unwrap(), source.patch(patch).unwrap());
+    }
+}
+
+#[test]
+fn kit_import_rejects_collisions_atomically_and_reuses_identical_patches() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let target = dir.join("target.ffp");
+    fixture::save_empty(&dir.join("song.ffp"));
+    fixture::save_empty(&target);
+    for line in [
+        "patch new low-hit",
+        "patch new high-hit --from init",
+        "kit new beats",
+        "kit pad set beats 36 low-hit",
+        "kit pad set beats 38 high-hit",
+        "kit export beats kit.json",
+    ] {
+        edit(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    let dest = |args: &[&str]| run(dir, &[&["-p", "target.ffp"], args].concat());
+    let collision = |code: &str, name: &str| {
+        let before = fs::read(&target).unwrap();
+        let reply = ff(
+            dir,
+            &["-p", "target.ffp", "kit", "import", "kit.json", "--json"],
+        );
+        assert_eq!(reply.status.code(), Some(1));
+        let error = data(std::str::from_utf8(&reply.stderr).unwrap());
+        assert_eq!(error["error"]["code"], code);
+        assert!(error["error"]["message"].as_str().unwrap().contains(name));
+        assert_eq!(fs::read(&target).unwrap(), before);
+    };
+
+    dest(&["kit", "new", "beats"]);
+    collision("kit_exists", "beats");
+    dest(&["kit", "remove", "beats"]);
+    dest(&["patch", "new", "high-hit"]);
+    collision("patch_exists", "high-hit");
+    dest(&["patch", "remove", "high-hit"]);
+    dest(&["patch", "new", "high-hit", "--from", "init"]);
+    dest(&["kit", "import", "kit.json"]);
+    let project = Project::load(&target).unwrap();
+    assert_eq!(project.patches().len(), 2);
+    assert_eq!(project.kits()[0].name(), "beats");
+}
+
+#[test]
+fn kit_import_rejects_invalid_headers_before_reading_the_payload() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let song = dir.join("song.ffp");
+    fixture::save_empty(&song);
+    let before = fs::read(&song).unwrap();
+    for (format, version, message) in [
+        ("fast-forward-patch", 1, "not a Fast Forward kit"),
+        ("fast-forward-kit", 2, "unsupported kit format version 2"),
+    ] {
+        let file = json!({"format": format, "format_version": version});
+        fs::write(dir.join("kit.json"), file.to_string()).unwrap();
+        let reply = ff(
+            dir,
+            &["-p", "song.ffp", "kit", "import", "kit.json", "--json"],
+        );
+        assert_eq!(reply.status.code(), Some(1));
+        let error = data(std::str::from_utf8(&reply.stderr).unwrap());
+        assert_eq!(error["error"]["code"], "kit_file");
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message)
+        );
+        assert_eq!(fs::read(&song).unwrap(), before);
+    }
+}
+
+#[test]
 fn warm_pad_round_trips_and_renders() {
     let temp = tempdir().unwrap();
     let dir = temp.path();

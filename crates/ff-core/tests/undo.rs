@@ -1,6 +1,6 @@
 //! Snapshot sharing, undo and atomic batches.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, init_patch, registry};
 
@@ -95,11 +95,30 @@ fn fixture_for_edit(command: &str) -> Document {
     doc
 }
 
+fn write_import_fixtures(patch_file: &Path, kit_file: &Path) {
+    init_patch()
+        .export(patch_file)
+        .expect("write a patch import fixture");
+    let mut source = fixture();
+    for command in [
+        edit("patch new", &["hit", "--from", "init"]),
+        edit("kit new", &["beats"]),
+        edit("kit pad set", &["beats", "C2", "hit"]),
+    ] {
+        source.execute(command).expect("fixture edit succeeds");
+    }
+    source
+        .project()
+        .export_kit("beats", kit_file)
+        .expect("write a kit import fixture");
+}
+
 #[test]
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
     let patch_file = dir.path().join("pad.json");
-    init_patch().export(&patch_file).unwrap();
+    let kit_file = dir.path().join("beats.json");
+    write_import_fixtures(&patch_file, &kit_file);
     // Batch uses stdin rather than command arguments and has a dedicated history test below.
     for spec in registry()
         .iter()
@@ -174,6 +193,8 @@ fn every_edit_round_trips_through_history() {
                 .collect();
             if spec.name == "patch import" {
                 words[0] = patch_file.to_str().unwrap();
+            } else if spec.name == "kit import" {
+                words[0] = kit_file.to_str().unwrap();
             } else if spec.name == "sample set" {
                 // The engine supplies a project-relative path after copying the file.
                 words[2] = "audio/choir.wav";

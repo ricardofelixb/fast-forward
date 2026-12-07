@@ -1724,6 +1724,72 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward kit import beats.json --as new-beats",
+      "group": "kit",
+      "kind": "edit",
+      "name": "kit import",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the kit file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Import the kit under a different name",
+          "max": null,
+          "min": null,
+          "name": "as",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Import a kit file and its bundled patches",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward kit export beats beats.json",
+      "group": "kit",
+      "kind": "session",
+      "name": "kit export",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Kit reference",
+          "max": null,
+          "min": null,
+          "name": "kit",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Path of the new kit file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Export a kit and its project patches to a JSON file",
+      "undoable": false
+    },
+    {
       "example": "fast-forward kit audition beats --pad C2",
       "group": "kit",
       "kind": "session",

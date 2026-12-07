@@ -111,7 +111,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if let Some((track, ret, db)) = send {
         return output::sent(&track, &ret, db);
     }
-    if (matches!(spec.name, "render" | "patch export") || (!json && spec.name == "save"))
+    if (matches!(spec.name, "render" | "patch export" | "kit export")
+        || (!json && spec.name == "save"))
         && let Some(file) = original
     {
         result["file"] = Value::String(file);
@@ -281,7 +282,9 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::AudioTempo { file, .. }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
-    | Command::PatchExport { file, .. } = command
+    | Command::PatchExport { file, .. }
+    | Command::KitImport { file, .. }
+    | Command::KitExport { file, .. } = command
     {
         Some(file)
     } else if let Command::AudioCompare { a, b, .. } = command {

@@ -79,6 +79,8 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ sample set
 @ kit list
 @ kit show
+@ kit export
+@ kit import
 @ kit audition
 @ kit new
 @ kit rename

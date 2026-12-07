@@ -17,6 +17,8 @@ Factory patches are read-only: "is a factory patch. Copy it first". A project pa
 2. Assign only to the track you want to change: `fast-forward track patch t3 darkbass`.
 3. Edit: `fast-forward block set darkbass filter1.cutoff 120`. Use `fast-forward blocks` to look up block kinds and their parameters, and `fast-forward patch show darkbass` to check the setting.
 
+To reuse a kit in another song, run `fast-forward kit export beats beats.json` in the source project and `fast-forward kit import beats.json --as new-beats` in the destination. `--as` changes only the kit name. The file bundles project patches and keeps factory references. Import reuses an identical project patch but refuses a conflicting sound with the same name. Kits that use non-factory sample files cannot be exported.
+
 ## From words to edits
 
 Use the IDs returned by edits and list commands in place of the example insert `i1` and return `r1`.
@@ -37,7 +39,7 @@ A lower `centroid_hz` means the track got darker by that measure. It doesn't tel
 
 ## Limits
 
-There is no time-stretch. Export is WAV only. Kit pads are patches, so you edit a pad sound the same way: copy its patch, edit the copy and assign it to the pad. Copy a factory kit into the project before changing its pad assignments.
+There is no time-stretch. Audio export is WAV only. Kit pads are patches, so you edit a pad sound the same way: copy its patch, edit the copy and assign it to the pad. Copy a factory kit into the project before changing its pad assignments.
 
 ## Worked example: Darker bass
 

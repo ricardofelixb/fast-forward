@@ -1,5 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
+mod file;
 #[cfg(test)]
 mod tests;
 
