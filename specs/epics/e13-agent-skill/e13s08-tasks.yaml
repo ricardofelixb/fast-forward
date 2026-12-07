@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Teach the run harness the `live` mark (device-free session, private runtime folder, clean shutdown) and assert revision, dirty, the saved edit and both quoted messages."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_session)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

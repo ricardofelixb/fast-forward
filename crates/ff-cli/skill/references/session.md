@@ -54,7 +54,7 @@ In another shell, check that `project_path` is the scratch song. Edit without `-
 <!-- run: live-edit live -->
 ```sh
 fast-forward status --json
-fast-forward tempo set 120
+fast-forward tempo set 124
 fast-forward track rename t1 Keys
 fast-forward state --json
 fast-forward save

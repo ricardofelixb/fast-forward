@@ -2,13 +2,14 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader},
     path::Path,
-    process::{Child, Command, Output, Stdio},
-    sync::mpsc,
-    thread,
-    time::Duration,
+    process::{Command, Output},
 };
+
+#[path = "live/server.rs"]
+mod server;
+
+pub(super) use server::Live;
 
 pub(super) fn ff(root: &Path, cwd: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ff"));
@@ -33,8 +34,6 @@ pub(super) fn dirs() -> tempfile::TempDir {
 #[path = "project.rs"]
 pub(super) mod project;
 
-pub(super) struct Live(pub(super) Child);
-
 impl Live {
     /// Start from a deliberately empty saved project for tests that build their own layout.
     pub(super) fn start(root: &Path) -> Self {
@@ -45,36 +44,6 @@ impl Live {
     pub(super) fn start_with_project(root: &Path, project: Option<&str>) -> Self {
         let mut command = ff(root, "server", &["serve", "--no-audio", "--no-midi"]);
         command.args(project);
-        let mut live = Self(
-            command
-                .stdout(Stdio::piped())
-                .spawn()
-                .expect("serve starts"),
-        );
-        let stdout = live.0.stdout.take().expect("serve pipes readiness");
-        let (send, receive) = mpsc::channel();
-        thread::spawn(move || {
-            let _sent = send.send(BufReader::new(stdout).lines().next());
-        });
-        let listening = receive
-            .recv_timeout(Duration::from_secs(5))
-            .expect("serve announces readiness")
-            .expect("serve produced a line")
-            .expect("read serve readiness");
-        assert_eq!(
-            listening,
-            format!(
-                "listening {}",
-                root.join("run/fast-forward/ff.sock").display()
-            )
-        );
-        live
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        drop(self.0.kill());
-        drop(self.0.wait());
+        Self::spawn(command, &root.join("run"))
     }
 }
