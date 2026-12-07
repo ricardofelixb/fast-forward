@@ -211,7 +211,7 @@ fn skill_install_refuses_a_linked_destination() {
 
         let output = ff(root, &["skill", "install", "--json"]).output().unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["error"]["code"], "skill_linked");
         assert_eq!(fs::read_link(&link).unwrap(), target);
@@ -236,7 +236,7 @@ fn skill_install_requires_an_absolute_home() {
         }
         let output = command.output().unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
         let hint = error["error"]["hint"].as_str().unwrap();
         assert!(hint.contains("HOME") && hint.contains("absolute"));
@@ -282,7 +282,7 @@ fn skill_install_help_and_usage_errors_do_not_write() {
     ] {
         let output = ff(root, args).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         assert!(String::from_utf8(output.stderr).unwrap().contains(message));
     }
     assert_eq!(fs::read_dir(root).unwrap().count(), 0);

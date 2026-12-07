@@ -18,7 +18,10 @@ use ff_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{cli, skill, skill::install::ClaudeLink};
+use crate::{
+    cli,
+    skill::{self, install::ClaudeLink},
+};
 
 pub(crate) mod patches;
 
@@ -714,7 +717,7 @@ pub(crate) fn skill_installed(
     writeln!(out, "{action} {}", dir.display())?;
     match claude {
         ClaudeLink::Kept(path) => {
-            writeln!(out, "Left {} alone: it is not a link.", path.display())?
+            writeln!(out, "Left {} alone: it is not a link.", path.display())?;
         }
         ClaudeLink::Linked {
             path,

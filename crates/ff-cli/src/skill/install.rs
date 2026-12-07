@@ -105,7 +105,7 @@ fn remove_stale_references(dir: &Path) -> io::Result<bool> {
         let path = entry.path();
         if path.extension().is_some_and(|ext| ext == "md")
             && !reference_names().any(|name| path.file_stem().is_some_and(|stem| stem == name))
-            && entry.file_type()?.is_file()
+            && entry.metadata()?.is_file()
         {
             fs::remove_file(path)?;
             changed = true;
