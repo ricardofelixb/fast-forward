@@ -9,20 +9,18 @@ pub(super) fn prepare_coefficients(
     bands: [EqBand; BAND_COUNT],
     rate: f64,
 ) -> [Option<Coefficients>; BAND_COUNT] {
-    let mut paired = [false; BAND_COUNT];
-    std::array::from_fn(|i| {
-        let band = bands[i];
-        if band.gain_db == 0.0 || paired[i] {
-            return None;
-        }
-        // Inverse transfer functions multiply to unity even with other bands
-        // between them. Omit both so live edits need not transfer their history.
-        if let Some(j) = (i + 1..BAND_COUNT).find(|&j| !paired[j] && band.is_reciprocal(bands[j])) {
-            paired[j] = true;
-            return None;
-        }
-        Some(Coefficients::for_band(band, rate))
-    })
+    // Group identical tunings at the first slot in each group, retaining slot
+    // order within the group. Gain edits then keep inverse sections adjacent
+    // and can reuse their running history.
+    let mut order: [usize; BAND_COUNT] = std::array::from_fn(|i| i);
+    order.sort_unstable_by_key(|&i| {
+        let group = bands[..i]
+            .iter()
+            .position(|&other| bands[i].same_tuning(other))
+            .unwrap_or(i);
+        (group, i)
+    });
+    order.map(|i| (bands[i].gain_db != 0.0).then(|| Coefficients::for_band(bands[i], rate)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -131,8 +131,8 @@ impl EqSettings {
 
     /// Validates the bands and computes their coefficients at `rate` Hz.
     /// Each slot can use any filter shape. The shelves use a fixed slope.
-    /// Bands with identical shape, frequency and Q but opposite gains cancel
-    /// exactly and are omitted from the cascade.
+    /// Bands with identical shape, frequency and Q run next to each other.
+    /// Changing gains does not change their processing order.
     ///
     /// # Errors
     /// Returns the first invalid setting, even for bands at zero gain. Rates must be
@@ -155,9 +155,8 @@ impl EqSettings {
 }
 
 impl EqBand {
-    fn is_reciprocal(self, other: Self) -> bool {
+    fn same_tuning(self, other: Self) -> bool {
         self.frequency_hz.to_bits() == other.frequency_hz.to_bits()
-            && self.gain_db.to_bits() == (-other.gain_db).to_bits()
             && match (self.kind, other.kind) {
                 (EqBandKind::LowShelf, EqBandKind::LowShelf)
                 | (EqBandKind::HighShelf, EqBandKind::HighShelf) => true,
@@ -204,15 +203,15 @@ impl Equalizer {
 
     /// Submits prepared settings without allocating or computing coefficients.
     /// The old and new paths crossfade over 10 ms at the new settings' rate.
-    /// Unchanged bands keep their history. Between edits, history is scaled by
-    /// the upstream gain change at the band's frequency. Bands after the last
-    /// edit run on the blended signal. Nearby retunes keep history only where
-    /// the input path is compatible. During a fade, only the latest edit is queued.
+    /// An unchanged tail runs on the blended signal without restarting. Before
+    /// it, an unchanged section in the same position keeps its history, scaled
+    /// by the upstream gain change at its frequency. Nearby retunes keep history
+    /// only where the input path is compatible. Only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
         } else {
-            self.fade = Fade::new(&self.sections, settings);
+            self.fade = Fade::new(&mut self.sections, settings);
         }
     }
 
@@ -236,7 +235,7 @@ impl Equalizer {
             if mix < 1.0 {
                 return fade.process(&mut self.sections, input, mix);
             }
-            self.sections[..fade.prefix_len].copy_from_slice(&fade.next[..fade.prefix_len]);
+            self.sections = fade.next;
             self.fade = None;
             let output = process_cascade(&mut self.sections, input);
             if let Some(settings) = self.queued.take() {
@@ -258,47 +257,74 @@ fn process_cascade(sections: &mut [Section], input: [f64; 2]) -> [f64; 2] {
 struct Fade {
     target: EqSettings,
     next: [Section; BAND_COUNT],
-    prefix_len: usize,
+    old_prefix: usize,
+    new_prefix: usize,
     blend: Ramp<1>,
 }
 
 impl Fade {
-    fn new(active: &[Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
-        let last_changed = active
-            .iter()
-            .zip(target.coefficients)
-            .rposition(|(section, coefficients)| !section.matches(coefficients))?;
-        let prefix_len = last_changed + 1;
-        let next = Self::seed_prefix(active, &target, prefix_len);
+    fn new(active: &mut [Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
+        let mut next = target.coefficients.map(Section::new);
+        let (old_prefix, new_prefix) = Self::share_tail(active, &mut next, &target);
+        if old_prefix == 0 && new_prefix == 0 {
+            *active = next;
+            return None;
+        }
+        Self::seed_prefix(&active[..old_prefix], &mut next[..new_prefix], &target);
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Some(Self {
             target,
             next,
-            prefix_len,
+            old_prefix,
+            new_prefix,
             blend,
         })
     }
 
-    fn seed_prefix(
+    fn share_tail(
         active: &[Section; BAND_COUNT],
+        next: &mut [Section; BAND_COUNT],
         target: &EqSettings,
-        prefix_len: usize,
-    ) -> [Section; BAND_COUNT] {
+    ) -> (usize, usize) {
+        // Grouping can move a band across empty slots without changing the
+        // tail of the signal path. Match the filters, not the empty slots.
+        let mut old = active
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, s)| !s.matches(None));
+        let mut new = target
+            .coefficients
+            .into_iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, c)| c.is_some());
+        loop {
+            let (old, new) = (old.next(), new.next());
+            if let (Some((_, section)), Some((i, coefficients))) = (old, new)
+                && section.matches(coefficients)
+            {
+                next[i] = *section;
+            } else {
+                return (old.map_or(0, |(i, _)| i + 1), new.map_or(0, |(i, _)| i + 1));
+            }
+        }
+    }
+
+    fn seed_prefix(active: &[Section], next: &mut [Section], target: &EqSettings) {
         let mut compatible = true;
-        let mut next = [Section::new(None); BAND_COUNT];
-        for i in 0..prefix_len {
+        for i in 0..next.len() {
             let coefficients = target.coefficients[i];
-            next[i] = if active[i].matches(coefficients) {
-                active[i].remap_history(&active[..i], &next[..i])
-            } else if compatible && let Some(section) = active[i].retune(coefficients) {
-                section
+            let old = active.get(i).copied().unwrap_or(Section::new(None));
+            if old.matches(coefficients) {
+                next[i] = old.remap_history(&active[..i.min(active.len())], &next[..i]);
+            } else if compatible && let Some(section) = old.retune(coefficients) {
+                next[i] = section;
             } else {
                 compatible = false;
-                Section::new(coefficients)
-            };
+            }
         }
-        next
     }
 
     fn process(
@@ -309,9 +335,9 @@ impl Fade {
     ) -> [f64; 2] {
         // Mix after all the edited bands so reciprocal pairs keep cancelling.
         // Run the common tail once, keeping its history across the fade.
-        let (old, tail) = active.split_at_mut(self.prefix_len);
-        let old = process_cascade(old, input);
-        let new = process_cascade(&mut self.next[..self.prefix_len], input);
+        let (new, tail) = self.next.split_at_mut(self.new_prefix);
+        let old = process_cascade(&mut active[..self.old_prefix], input);
+        let new = process_cascade(new, input);
         let blended = std::array::from_fn(|ch| old[ch] + (new[ch] - old[ch]) * mix);
         process_cascade(tail, blended)
     }
