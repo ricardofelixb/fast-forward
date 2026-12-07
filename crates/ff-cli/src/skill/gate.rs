@@ -1,6 +1,8 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use ff_core::Command;
 
 use super::{REFERENCES, SOURCE};
+use crate::cli;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Example {
@@ -8,11 +10,162 @@ enum Example {
     Wire(String),
 }
 
-fn examples(_text: &str) -> Vec<(usize, Example)> {
-    Vec::new()
+fn examples(text: &str) -> Vec<(usize, Example)> {
+    let mut found = Vec::new();
+    let mut fence: Option<(&str, &str)> = None;
+    let mut continuation = None::<(usize, String)>;
+    for (index, raw) in text.lines().enumerate() {
+        let number = index + 1;
+        let line = raw.trim_start();
+        let marker = fence_marker(line);
+        match fence {
+            Some((open, _))
+                if marker.is_some_and(|(close, rest)| {
+                    close.starts_with(open) && rest.trim().is_empty()
+                }) =>
+            {
+                finish_shell(&mut found, continuation.take());
+                fence = None;
+            }
+            Some((_, "sh")) if !line.is_empty() && !line.starts_with('#') => {
+                let (_, command) = continuation.get_or_insert_with(|| (number, String::new()));
+                // Keep a pending backslash until there's another line to join to.
+                command.pop();
+                command.push_str(raw);
+                if !command.ends_with('\\') {
+                    finish_shell(&mut found, continuation.take());
+                }
+            }
+            Some((_, "jsonl")) if !line.is_empty() && !line.starts_with('#') => {
+                found.push((number, Example::Wire(line.to_owned())));
+            }
+            Some(_) => {}
+            None => {
+                if let Some((run, info)) = marker {
+                    fence = Some((run, info.trim()));
+                } else {
+                    found.extend(
+                        inline_commands(line)
+                            .map(|command| (number, Example::Cli(command.to_owned()))),
+                    );
+                }
+            }
+        }
+    }
+    finish_shell(&mut found, continuation);
+    found
 }
 
-fn check_commands(_file: &str, _text: &str) -> Result<()> {
+fn fence_marker(line: &str) -> Option<(&str, &str)> {
+    let marker = *line.as_bytes().first()?;
+    if !matches!(marker, b'`' | b'~') {
+        return None;
+    }
+    let length = line.bytes().take_while(|&byte| byte == marker).count();
+    (length >= 3).then(|| line.split_at(length))
+}
+
+fn inline_commands(mut line: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        while let Some((_, open, body)) = backticks(line) {
+            line = body;
+            let mut rest = body;
+            while let Some((prefix, close, after)) = backticks(rest) {
+                if open == close {
+                    line = after;
+                    let length = body.len() - rest.len() + prefix.len();
+                    let span = body.split_at(length).0.trim();
+                    if span.starts_with("ff ") {
+                        return Some(span);
+                    }
+                    break;
+                }
+                rest = after;
+            }
+        }
+        None
+    })
+}
+
+fn backticks(text: &str) -> Option<(&str, &str, &str)> {
+    let (prefix, rest) = text.split_at(text.find('`')?);
+    let length = rest.bytes().take_while(|&byte| byte == b'`').count();
+    let (run, after) = rest.split_at(length);
+    Some((prefix, run, after))
+}
+
+fn finish_shell(found: &mut Vec<(usize, Example)>, command: Option<(usize, String)>) {
+    if let Some((number, command)) = command {
+        found.extend(shell_commands(&command).map(|text| (number, Example::Cli(text.to_owned()))));
+    }
+}
+
+fn shell_commands(line: &str) -> impl Iterator<Item = &str> {
+    let mut start = 0;
+    let mut redirect = None;
+    let mut parts = Vec::new();
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, ch) in line.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match ch {
+            '\\' if quote != Some('\'') => escaped = true,
+            '\'' | '"' if quote == Some(ch) => quote = None,
+            '\'' | '"' if quote.is_none() => quote = Some(ch),
+            _ if quote.is_some() || index < start => {}
+            '<' | '>' => redirect = Some(index),
+            '|' | ';' | '&' => {
+                let rest = line.split_at(index).1;
+                let width = match ch {
+                    '|' if rest.starts_with("||") => 2,
+                    '&' if rest.starts_with("&&") => 2,
+                    '&' => continue,
+                    _ => 1,
+                };
+                parts.push(without_redirect(line, start, index, redirect.take()));
+                start = index + width;
+            }
+            _ => {}
+        }
+    }
+    parts.push(without_redirect(line, start, line.len(), redirect));
+    parts
+        .into_iter()
+        .filter(|part| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
+}
+
+fn without_redirect(line: &str, start: usize, end: usize, redirect: Option<usize>) -> &str {
+    let end = redirect
+        .filter(|&index| {
+            let target = line.split_at(end).0.split_at(index + 1).1;
+            shlex::split(target).is_some_and(|words| words.len() == 1)
+        })
+        .unwrap_or(end);
+    line.split_at(end).0.split_at(start).1.trim()
+}
+
+fn check_commands(file: &str, text: &str) -> Result<()> {
+    for (line, example) in examples(text) {
+        let (source, result) = match &example {
+            Example::Cli(source) => (source, check_cli(source)),
+            Example::Wire(source) => (source, check_wire(source)),
+        };
+        result.with_context(|| format!("{file}:{line}: {source}"))?;
+    }
+    Ok(())
+}
+
+fn check_cli(source: &str) -> Result<()> {
+    let words = shlex::split(source).context("unclosed quote or escape in command")?;
+    let matches = cli::build().try_get_matches_from(words)?;
+    cli::operation(&matches)?.validate()?;
+    Ok(())
+}
+
+fn check_wire(source: &str) -> Result<()> {
+    Command::parse_wire(serde_json::from_str(source)?)?;
     Ok(())
 }
 
@@ -46,7 +199,7 @@ fantasi generate whatever | ff track list
             (1, cli("ff track list")),
             (
                 4,
-                cli("ff -p 'my song.ffp' track rename t1 'lead synth | rhythm' --json")
+                cli("ff -p 'my song.ffp' track rename t1 'lead synth | rhythm'     --json")
             ),
             (4, cli("ff state --json")),
             (6, cli("ff -p song.ffp batch")),

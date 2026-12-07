@@ -28,6 +28,7 @@ shlex = { workspace = true, optional = true }
 ff-dsp.workspace = true
 hound.workspace = true
 insta-cmd.workspace = true
+shlex.workspace = true
 tempfile.workspace = true
 
 [lints]

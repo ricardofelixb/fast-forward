@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Extract `ff` commands from inline spans, `sh` blocks and `jsonl` blocks of every hand-written skill file and parse each with the real clap tree, operation() and validate(); report file and line on failure."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_gate)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
