@@ -7,7 +7,7 @@ mod ogg;
 mod rate;
 
 pub(crate) use bundle::save_with_audio;
-pub use import::{execute_batch, prepare_for_project};
+pub use import::prepare_for_project;
 pub use rate::resample;
 
 use std::{

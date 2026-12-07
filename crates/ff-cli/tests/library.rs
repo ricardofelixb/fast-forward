@@ -137,12 +137,13 @@ fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
 
     text(run(&["block", "add", "kick", "osc", "--id", "extra"]));
     let before = fs::read(dir.join("song.ffp")).unwrap();
-    let conflict = run(&["track", "patch", "t1", "library:kick"]);
+    let conflict = run(&["track", "patch", "t1", "library:kick", "--json"]);
     assert!(!conflict.status.success());
-    assert!(
-        String::from_utf8(conflict.stderr)
-            .unwrap()
-            .contains("Rename")
+    let error: Value = serde_json::from_slice(&conflict.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "library_conflict");
+    assert_eq!(
+        error["error"]["hint"],
+        "Rename the project sound and try again."
     );
     assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), before);
     text(run(&["patch", "rename", "kick", "local-kick"]));

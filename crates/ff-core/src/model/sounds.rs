@@ -19,6 +19,27 @@ impl Project {
         }
     }
 
+    pub(super) fn rename_patch_refs(&mut self, name: &str, new: &str) {
+        self.rename_project_track_refs(name, new);
+        for kit in &mut self.kits {
+            if kit.pads.iter().any(|pad| pad.patch == name) {
+                for pad in &mut Arc::make_mut(kit).pads {
+                    if pad.patch == name {
+                        new.clone_into(&mut pad.patch);
+                    }
+                }
+            }
+        }
+    }
+
+    // A copied library sound may share a name with one in the factory.
+    pub(super) fn preserve_factory_references(&mut self, name: &str) {
+        let reference = format!("factory:{name}");
+        if self.find_sound(&reference).is_some() {
+            self.rename_patch_refs(name, &reference);
+        }
+    }
+
     pub(super) fn check_project_sound_unused(
         &self,
         kind: &str,

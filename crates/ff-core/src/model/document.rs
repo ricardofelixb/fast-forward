@@ -217,8 +217,21 @@ impl Document {
     /// # Errors
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        self.execute_with(cmd, |_, _| Ok(()))
+    }
+
+    /// Prepares and applies one edit in the same undo step.
+    ///
+    /// # Errors
+    /// Leaves the document untouched if preparation or application fails.
+    pub fn execute_with(
+        &mut self,
+        mut cmd: Command,
+        prepare: impl FnOnce(&mut Project, &mut Command) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
         let command = cmd.spec().name;
         let mut staged = self.stage_edit();
+        prepare(&mut staged, &mut cmd)?;
         if let Some(outcome) = staged.apply(cmd, LaneResponse::Include)? {
             self.commit_edit(staged);
             Ok(outcome)
@@ -258,14 +271,14 @@ impl Document {
     pub fn execute_numbered_batch_with(
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
-        mut prepare: impl FnMut(&Project, &mut Command) -> Result<(), CommandError>,
+        mut prepare: impl FnMut(&mut Project, &mut Command) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let mut staged = self.stage_edit();
         let mut applied = 0;
         let mut changed = false;
         for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
-            let outcome = prepare(&staged, &mut cmd)
+            let outcome = prepare(&mut staged, &mut cmd)
                 .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
             changed |= outcome.is_some();

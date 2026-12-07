@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
+    execute_batch, execute_edit,
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
@@ -510,16 +511,10 @@ impl Session {
                     self.finish_recording()?;
                 }
                 let folder = self.project_path.as_deref().and_then(Path::parent);
-                Ok(json!(media::execute_batch(
-                    &mut self.document,
-                    commands,
-                    folder
-                )?))
+                Ok(json!(execute_batch(&mut self.document, commands, folder)?))
             }
-            Request::Command(mut command) => {
+            Request::Command(command) => {
                 self.guard_recording_edit(&command)?;
-                let folder = self.project_path.as_deref().and_then(Path::parent);
-                media::prepare_for_project(&mut command, folder, self.document.project())?;
                 self.execute_command(command)
             }
         }
@@ -611,7 +606,8 @@ impl Session {
                 if self.removes_armed(&edit) {
                     self.finish_recording()?;
                 }
-                Ok(json!(self.document.execute(edit)?))
+                let folder = self.project_path.as_deref().and_then(Path::parent);
+                Ok(json!(execute_edit(&mut self.document, edit, folder)?))
             }
             other => Err(RequestError::new(
                 "invalid_command",

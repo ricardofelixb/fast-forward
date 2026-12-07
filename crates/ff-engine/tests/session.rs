@@ -5,7 +5,7 @@ use std::{path::Path, sync::mpsc};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
-use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, media::execute_batch};
+use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, execute_batch};
 use serde_json::{Value, json};
 
 fn silent_session() -> SessionHandle {

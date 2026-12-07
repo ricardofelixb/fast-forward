@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ff_core::{CatalogEntry, CatalogOrigin, CommandError, LIBRARY_PREFIX, Patch};
+use ff_core::{CatalogEntry, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX, Patch, Project};
 
 use crate::music_folder;
 
@@ -99,6 +99,26 @@ impl Library {
             )
         })
     }
+}
+
+pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<(), CommandError> {
+    let reference = match command {
+        Command::TrackPatch { patch, .. }
+        | Command::TrackAdd {
+            patch: Some(patch), ..
+        }
+        | Command::KitPadSet { patch, .. }
+            if patch.starts_with(LIBRARY_PREFIX) =>
+        {
+            patch
+        }
+        _ => return Ok(()),
+    };
+    let library = Library::read();
+    let patch = library.patch(reference)?;
+    project.reuse_library_patch(patch)?;
+    patch.name().clone_into(reference);
+    Ok(())
 }
 
 fn folder() -> io::Result<PathBuf> {
