@@ -592,6 +592,56 @@ fn skill_targeted_prints_the_revision_loop() {
     }
 }
 
+fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
+    let text = run(root, &["skill", "--reference", "targeted-edits"]);
+    let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
+    // Both phases print the same state and measure commands, so keep their replies separate.
+    let render = "fast-forward -p song.ffp render before.wav --to 64 --tail 0\n";
+    let boundary = script.find(render).context("missing baseline render")? + render.len();
+    let (before, after) = script.split_at(boundary);
+    Ok([
+        run_script(root, &text, before)?,
+        run_script(root, &text, after)?,
+    ])
+}
+
+const TARGETED_COMPARE: &str = "fast-forward -p song.ffp audio compare before.wav after.wav --json";
+
+#[test]
+fn skill_targeted_dips_only_bar_nine_without_replacing_notes() {
+    let tmp = tempdir().unwrap();
+    let [before, after] = run_targeted_example(tmp.path(), "drop-drums-keep-ids").unwrap();
+    let mix: Value = serde_json::from_str(&after[TARGETED_COMPARE]).unwrap();
+    assert_eq!(mix["windows"], 16);
+    let changed = mix["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 1, "{mix}");
+    assert_eq!(changed[0]["from"], 32.0);
+    assert_eq!(changed[0]["to"], 36.0);
+
+    let bass = "fast-forward -p song.ffp measure --track t3 --json";
+    let bass_before: Value = serde_json::from_str(&before[bass]).unwrap();
+    assert_eq!(bass_before["silent"], false);
+    assert_eq!(before[bass], after[bass]);
+
+    let drums = "fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json";
+    let drums_before: Value = serde_json::from_str(&before[drums]).unwrap();
+    let drums_after: Value = serde_json::from_str(&after[drums]).unwrap();
+    let drop =
+        drums_before["peak_dbfs"].as_f64().unwrap() - drums_after["peak_dbfs"].as_f64().unwrap();
+    assert!((drop - 60.0).abs() < 0.01, "drum peak fell by {drop} dB");
+
+    let state = "fast-forward -p song.ffp state --json";
+    let before: Value = serde_json::from_str(&before[state]).unwrap();
+    let mut after: Value = serde_json::from_str(&after[state]).unwrap();
+    assert_eq!(after["tracks"][0]["id"], "t1");
+    assert_ne!(
+        before["tracks"][0]["automation"],
+        after["tracks"][0]["automation"]
+    );
+    after["tracks"][0]["automation"] = before["tracks"][0]["automation"].clone();
+    assert_eq!(before, after);
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
