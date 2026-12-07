@@ -2,6 +2,8 @@ ff track add Lead
 ff click on
 ff loop set 0 16
 ff loop on
+# Show the Open and Save controls beside the saved song name during playback.
+key ctrl+s
 ff play
 expect has green
 expect has selection

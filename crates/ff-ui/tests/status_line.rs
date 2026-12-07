@@ -40,6 +40,16 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
     for width in [940.0, 480.0, 240.0] {
         harness.set_size(vec2(width, 600.0)).step();
         let meter = harness.get_by_label("Master meter").rect();
+        let open = harness.query_by_label("Open");
+        let save = harness.query_by_label("Save");
+        if width >= 940.0 {
+            let open = open.unwrap().rect();
+            let save = save.unwrap().rect();
+            assert!(open.right() <= save.left() && save.right() <= meter.left());
+            assert!(open.y_range().intersects(meter.y_range()));
+        } else {
+            assert!(open.is_none() && save.is_none());
+        }
         assert!(meter.width() > 2.0 * meter.height() && meter.bottom() < 40.0);
         assert!(
             (0.0..=16.0).contains(&(width - meter.right())),

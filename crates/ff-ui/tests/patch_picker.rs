@@ -600,7 +600,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
 
     press(&mut ui, Key::Q);
     press(&mut ui, Key::B);
-    ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    ui.get_by_label("Unsaved changes:");
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 

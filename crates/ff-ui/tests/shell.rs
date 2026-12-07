@@ -99,7 +99,7 @@ fn keyboard_and_other_clients_change_the_same_project() {
     assert!(handle.status().transport.playing);
     harness.key_press(Key::Q);
     harness.step();
-    harness.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    harness.get_by_label("Unsaved changes:");
     assert!(!handle.is_quitting());
     harness.key_down(Key::D);
     harness.step();
@@ -176,7 +176,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
         .events
         .push(ViewportEvent::Close);
     ui.step();
-    ui.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
+    ui.get_by_label("Unsaved changes:");
     assert!(!handle.is_quitting());
 
     ui.key_press(Key::D);

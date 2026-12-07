@@ -12,10 +12,14 @@ egui.workspace = true
 ff-core.workspace = true
 ff-dsp.workspace = true
 ff-engine.workspace = true
+rfd.workspace = true
 serde_json.workspace = true
 notify.workspace = true
 skrifa.workspace = true
 toml.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+xdg-user.workspace = true
 
 [dev-dependencies]
 allocation-counter.workspace = true

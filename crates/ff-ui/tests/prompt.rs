@@ -67,16 +67,29 @@ fn dirty_prompt() -> Harness<'static> {
     window(handle)
 }
 
+type Pick = (SongPickerRequest, Option<PathBuf>);
+
 #[derive(Clone, Debug)]
-struct Picks(Arc<Mutex<VecDeque<(SongPickerRequest, Option<PathBuf>)>>>);
+struct Picks(Arc<Mutex<VecDeque<Pick>>>);
 
 impl Picks {
-    fn new(answers: impl IntoIterator<Item = (SongPickerRequest, Option<PathBuf>)>) -> Self {
+    fn new(answers: impl IntoIterator<Item = Pick>) -> Self {
         Self(Arc::new(Mutex::new(answers.into_iter().collect())))
     }
 
     fn is_empty(&self) -> bool {
         self.0.lock().expect("picker queue").is_empty()
+    }
+
+    fn answer(&self, request: &SongPickerRequest, complete: ff_ui::SongPickerCompletion) {
+        let (expected, answer) = self
+            .0
+            .lock()
+            .expect("picker queue")
+            .pop_front()
+            .expect("unexpected picker request");
+        assert_eq!(*request, expected);
+        complete(Ok(answer));
     }
 }
 
@@ -86,14 +99,7 @@ impl SongPicker for Picks {
         request: SongPickerRequest,
         complete: ff_ui::SongPickerCompletion,
     ) -> std::io::Result<()> {
-        let (expected, answer) = self
-            .0
-            .lock()
-            .expect("picker queue")
-            .pop_front()
-            .expect("unexpected picker request");
-        assert_eq!(request, expected);
-        complete(Ok(answer));
+        self.answer(&request, complete);
         Ok(())
     }
 }
@@ -116,7 +122,9 @@ fn window_with_picks(handle: ff_engine::SessionHandle, picks: Picks) -> Harness<
 }
 
 fn click(harness: &mut Harness<'_>, label: &str) {
-    harness.get_by_label(label).click();
+    harness
+        .get(By::new().label(label).predicate(|node| !node.is_disabled()))
+        .click();
     harness.step();
     harness.step();
 }
@@ -248,7 +256,7 @@ fn open_with_unsaved_changes_obeys_each_confirmation_choice() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("save me.ffp");
     let target = dir.path().join("open me.ffp");
-    ff_core::Project::default().save(&target).unwrap();
+    ff_core::Project::new("Open me").save(&target).unwrap();
     for (choice, open, save) in [
         ("Cancel", false, false),
         ("Discard", true, false),
@@ -277,7 +285,7 @@ fn open_with_unsaved_changes_obeys_each_confirmation_choice() {
                 handle.status().project_path.as_deref(),
                 Some(target.as_path())
             );
-            assert!(handle.snapshot().tracks().is_empty());
+            assert_eq!(handle.snapshot().tracks(), []);
         } else {
             assert_eq!(*handle.snapshot(), *before);
             assert!(handle.status().dirty);
@@ -300,17 +308,20 @@ fn canceled_pickers_leave_a_dirty_song_alone() {
     let picks = Picks::new([
         (save_picker(&handle), None),
         (SongPickerRequest::Open, None),
+        (SongPickerRequest::Open, None),
     ]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
     ui.key_press_modifiers(Modifiers::CTRL, Key::S);
     ui.step();
-    ui.key_press_modifiers(Modifiers::CTRL, Key::O);
-    ui.step();
-    click(&mut ui, "Discard");
+    for choice in ["Discard", "Save"] {
+        ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+        ui.step();
+        click(&mut ui, choice);
+        assert!(handle.status().dirty);
+        assert!(handle.status().project_path.is_none());
+        assert_eq!(*handle.snapshot(), *before);
+    }
     assert!(picks.is_empty());
-    assert!(handle.status().dirty);
-    assert!(handle.status().project_path.is_none());
-    assert_eq!(*handle.snapshot(), *before);
 }
 
 #[test]
