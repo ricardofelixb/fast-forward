@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, FileError, Project};
+use ff_core::{CatalogKind, Command, Document, FileError, Project};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -225,6 +225,50 @@ fn patch_destinations_are_literal_names_even_on_import() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn kit_export_keeps_factory_kit_targets_and_will_not_overwrite() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("kit.json");
+    let project = Project::new("song");
+    let kit = project
+        .catalog()
+        .find(|entry| entry.kind() == CatalogKind::Kit)
+        .unwrap();
+    let reference = kit.id.reference();
+    project.export_kit(&reference, &file).unwrap();
+    let original = fs::read(&file).unwrap();
+    let contents: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(contents["patches"], json!([]));
+    for pad in contents["kit"]["pads"].as_array().unwrap() {
+        assert!(pad["patch"].as_str().unwrap().starts_with("factory:"));
+    }
+    assert!(project.export_kit(&reference, &file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
+
+#[test]
+fn kit_export_refuses_non_factory_sample_files() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("kit.json");
+    let mut doc = Document::new(Project::new("song"));
+    for (command, args) in [
+        ("patch new", &["hit"][..]),
+        ("block add", &["hit", "sampler"]),
+        ("sample set", &["hit", "sampler1", "audio/hit.wav"]),
+        ("kit new", &["beats"]),
+        ("kit pad set", &["beats", "36", "hit"]),
+    ] {
+        doc.execute(Command::parse_text(command, args).unwrap())
+            .unwrap();
+    }
+    let error = doc.project().export_kit("beats", &file).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "patch \"hit\" uses non-factory sample \"audio/hit.wav\""
+    );
+    assert!(!file.exists());
 }
 
 #[test]
