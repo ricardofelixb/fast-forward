@@ -386,7 +386,7 @@ fantasi generate whatever | ff track list
                 4,
                 cli("ff -p 'my song.ffp' track rename t1 'lead synth | rhythm'     --json")
             ),
-            (4, cli("ff state --json")),
+            (5, cli("ff state --json")),
             (6, cli("ff -p song.ffp batch")),
             (6, cli("ff clip list --json")),
             (7, cli("ff track list")),
@@ -407,6 +407,11 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
     for (text, line, detail) in [
         ("Prose\n`ff clip split c1 4`", 2, "unrecognized subcommand"),
         ("```sh\nff state --bogus\n```", 2, "unexpected argument"),
+        (
+            "```sh\nff track list && \\\n# report state\n  ff state --bogus\n```",
+            4,
+            "unexpected argument",
+        ),
         ("```sh\nff track volume \\\n  t1 999\n```", 2, "999"),
         ("`ff track mute <track>`", 1, "<track>"),
         ("`ff render <output>`", 1, "placeholder"),
