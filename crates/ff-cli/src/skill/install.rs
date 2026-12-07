@@ -56,12 +56,8 @@ pub(crate) fn run(json: bool) -> Result<()> {
         changed |= write_if_changed(&dir.join(&name), &contents)?;
         files.push(name);
     }
-    changed |= remove_stale_references(&references).with_context(|| {
-        format!(
-            "could not prune stale references in {}",
-            references.display()
-        )
-    })?;
+    changed |= update_reference_inventory(&references, &files)
+        .with_context(|| format!("could not update references in {}", references.display()))?;
     let claude = link_claude(&home).context("could not link the skill into Claude Code")?;
     changed |= matches!(claude, ClaudeLink::Linked { changed: true, .. });
     output::skill_installed(&dir, &files, changed, &claude, json)
@@ -98,20 +94,41 @@ fn link_claude(home: &Path) -> io::Result<ClaudeLink> {
     })
 }
 
-fn remove_stale_references(dir: &Path) -> io::Result<bool> {
+fn update_reference_inventory(dir: &Path, files: &[String]) -> Result<bool> {
+    // The inventory records what we installed, not everything in the directory.
+    let inventory = dir.join(".ff-bundled");
+    let current = files
+        .iter()
+        .filter_map(|file| file.strip_prefix("references/"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let previous = match fs::symlink_metadata(&inventory) {
+        Ok(metadata) if metadata.is_file() => fs::read_to_string(&inventory)?,
+        Ok(_) => String::new(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
     let mut changed = false;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.extension().is_some_and(|ext| ext == "md")
-            && !reference_names().any(|name| path.file_stem().is_some_and(|stem| stem == name))
-            && entry.metadata()?.is_file()
+    for name in previous.lines() {
+        let file = Path::new(name);
+        if file.extension().is_none_or(|ext| ext != "md")
+            || file.file_name().is_none_or(|base| base != name)
+            || current.lines().any(|bundled| bundled == name)
         {
-            fs::remove_file(path)?;
-            changed = true;
+            continue;
+        }
+        let path = dir.join(file);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {
+                fs::remove_file(path)?;
+                changed = true;
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
     }
-    Ok(changed)
+    Ok(changed | write_if_changed(&inventory, &current)?)
 }
 
 fn write_if_changed(path: &Path, text: &str) -> Result<bool> {

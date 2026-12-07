@@ -175,6 +175,10 @@ fn skill_install_updates_edited_files_and_removes_only_stale_references() {
     let root = tmp.path();
     let dir = root.join(SHARED);
     install(root);
+    let inventory = dir.join("references/.ff-bundled");
+    let current = fs::read_to_string(&inventory).unwrap();
+    assert!(current.lines().any(|name| name == "commands.md"));
+    fs::write(&inventory, format!("{current}\nold.md")).unwrap();
     fs::write(dir.join("references/old.md"), "old reference").unwrap();
     let notes = dir.join("references/my-recording-notes.md");
     fs::write(&notes, "personal notes").unwrap();
@@ -183,6 +187,7 @@ fn skill_install_updates_edited_files_and_removes_only_stale_references() {
 
     assert_eq!(install(root)["changed"], true);
     assert!(!dir.join("references/old.md").exists());
+    assert_eq!(fs::read_to_string(&inventory).unwrap(), current);
     assert_eq!(fs::read_to_string(&notes).unwrap(), "personal notes");
     assert_eq!(
         fs::read_to_string(dir.join("scratch.md")).unwrap(),
