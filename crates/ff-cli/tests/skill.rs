@@ -113,6 +113,27 @@ fn skill_install_links_claude_to_the_shared_skill() {
 }
 
 #[test]
+fn skill_install_links_from_a_symlinked_claude_directory() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let link = root.join(CLAUDE);
+    fs::create_dir_all(root.join("home/dotfiles/claude")).unwrap();
+    symlink("dotfiles/claude", root.join("home/.claude")).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert!(fs::read_link(&link).unwrap().is_relative());
+    assert_eq!(
+        link.canonicalize().unwrap(),
+        root.join(SHARED).canonicalize().unwrap()
+    );
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], false);
+}
+
+#[test]
 fn skill_install_replaces_an_old_claude_link_even_when_only_the_link_changes() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
