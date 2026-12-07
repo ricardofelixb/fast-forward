@@ -8,7 +8,7 @@ ff block set scene-synth filter1.resonance 0.8
 ff clip add t1 0 8
 ff note add t1 C4 0 8
 ff track insert add t1 eq
-ff track insert eq t1 i1 1 --gain-db -6
+ff track insert eq t1 i1 1 --shape peak --gain-db -6 --q 0.8
 ff track insert eq t1 i1 2 --gain-db 7 --q 2.5
 ff track insert eq t1 i1 3 --gain-db -3
 ff track insert eq t1 i1 4 --gain-db 4
