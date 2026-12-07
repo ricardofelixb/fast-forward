@@ -693,7 +693,7 @@ To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash t
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 For factory voice changes, `bash tools/installed-library.sh` uses Python 3 to check that a fresh installation
 lists, assigns and renders all 14 factory patches from an empty directory without a server or audio devices.
-Add `--with-kits` to also check the eight original factory kits.
+Add `--with-kits` to also check the `drums` factory kit.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
 all scenes in `tools/shot/`. The script needs `sway` with its bundled `swaymsg`, `grim`, `wtype` and ImageMagick's
