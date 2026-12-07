@@ -6,6 +6,7 @@ mod automation;
 pub mod blocks;
 mod compressor;
 mod effects;
+pub mod eq;
 mod graph;
 mod hum;
 mod inserts;
