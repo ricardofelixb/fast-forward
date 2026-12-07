@@ -127,6 +127,30 @@ fn manifest(root: &Path) -> Value {
 }
 
 #[test]
+fn skill_commands_is_listed_and_linked() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = manifest(root);
+    assert!(
+        data["references"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from("commands"))
+    );
+    let skill = run(root, &["skill"]);
+    let (_, references) = skill.split_once("## References\n").unwrap();
+    assert!(references.contains("](references/commands.md)"));
+
+    let output = run(root, &["skill", "--reference", "commands", "--json"]);
+    let reference: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(reference["reference"], "commands");
+    assert_eq!(
+        reference["text"],
+        run(root, &["skill", "--reference", "commands"])
+    );
+}
+
+#[test]
 fn skill_print_json_contains_the_same_markdown_and_sorted_references() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
