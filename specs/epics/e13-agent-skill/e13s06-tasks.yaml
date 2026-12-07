@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Check line budgets, front matter keys and that references and links match the bundled table."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

@@ -1,7 +1,9 @@
-use anyhow::{Context, Result};
+use std::collections::BTreeSet;
+
+use anyhow::{Context, Result, ensure};
 use ff_core::Command;
 
-use super::{REFERENCES, SOURCE};
+use super::{NAME, REFERENCES, SOURCE};
 use crate::cli;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -169,8 +171,108 @@ fn check_wire(source: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_shape(_skill: &str, _references: &[(&str, &str)]) -> Result<()> {
+fn check_shape(skill: &str, references: &[(&str, &str)]) -> Result<()> {
+    check_line_budget("SKILL.md", skill, 100)?;
+    check_front_matter(skill)?;
+    let bundled: BTreeSet<_> = references.iter().map(|&(name, _)| name).collect();
+    let linked = check_links("SKILL.md", skill, &bundled)?;
+    for &(name, source) in references {
+        let file = format!("references/{name}.md");
+        ensure!(linked.contains(name), "{file} is not linked from SKILL.md");
+        check_line_budget(&file, source, 200)?;
+        check_links(&file, source, &bundled)?;
+    }
     Ok(())
+}
+
+fn check_line_budget(file: &str, text: &str, limit: usize) -> Result<()> {
+    let lines = text.lines().count();
+    ensure!(
+        lines <= limit,
+        "{file} has {lines} lines; the limit is {limit}"
+    );
+    Ok(())
+}
+
+fn check_front_matter(skill: &str) -> Result<()> {
+    let mut lines = skill.lines();
+    ensure!(
+        lines.next() == Some("---"),
+        "SKILL.md: missing front matter"
+    );
+    let mut remaining = BTreeSet::from(["name", "description", "metadata"]);
+    for line in lines {
+        if line == "---" {
+            ensure!(
+                remaining.is_empty(),
+                "SKILL.md: missing front matter key(s): {remaining:?}"
+            );
+            return Ok(());
+        }
+        // Only top-level keys are restricted. Metadata may contain nested fields.
+        if line.trim().is_empty() || line.starts_with(|ch: char| ch.is_whitespace() || ch == '#') {
+            continue;
+        }
+        let (key, value) = line
+            .split_once(':')
+            .context("SKILL.md: expected a front matter key")?;
+        let key = key.trim_end();
+        ensure!(
+            remaining.remove(key),
+            "SKILL.md: unexpected front matter key {key:?}"
+        );
+        if key == "name" {
+            let value = value.trim();
+            let name = value
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+                .or_else(|| {
+                    value
+                        .strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                })
+                .unwrap_or(value);
+            ensure!(
+                name == NAME,
+                "SKILL.md: front matter name must be {NAME}, got {name:?}"
+            );
+        }
+    }
+    anyhow::bail!("SKILL.md: unterminated front matter")
+}
+
+fn check_links<'a>(
+    file: &str,
+    text: &'a str,
+    bundled: &BTreeSet<&str>,
+) -> Result<BTreeSet<&'a str>> {
+    let mut linked = BTreeSet::new();
+    for (index, line) in text.lines().enumerate() {
+        for target in line.split("](").skip(1) {
+            let Some(name) = reference_target(target) else {
+                continue;
+            };
+            let number = index + 1;
+            ensure!(
+                bundled.contains(name),
+                "{file}:{number}: references/{name}.md is not bundled"
+            );
+            linked.insert(name);
+        }
+    }
+    Ok(linked)
+}
+
+fn reference_target(target: &str) -> Option<&str> {
+    let (destination, _) = target.split_once(')')?;
+    destination
+        .split_whitespace()
+        .next()?
+        .trim_matches(['<', '>'])
+        .strip_prefix("references/")?
+        .split('#')
+        .next()?
+        .strip_suffix(".md")
 }
 
 #[test]
