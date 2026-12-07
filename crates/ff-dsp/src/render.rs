@@ -54,7 +54,8 @@ impl Render {
         )
     }
 
-    /// Renders one track with its patch and gain, even when muted.
+    /// Renders one track with its patch, inserts and gain, even when muted.
+    /// External detector sources do not enter or extend the render.
     /// Range and tail use the same rules as [`Self::range`].
     ///
     /// # Errors
@@ -100,7 +101,8 @@ impl Render {
         Self::return_with_audio(project, &AudioPool::default(), ret, from, to, tail, rate)
     }
 
-    /// Renders the wet signal of one return, including sends from audio clips.
+    /// Renders the wet signal of one return, fed by audible tracks after inserts and strip.
+    /// External detector sources without an audible send do not enter or extend the render.
     ///
     /// # Errors
     /// Returns an error if `ret` is not a project return ID.
@@ -127,7 +129,8 @@ impl Render {
         ))
     }
 
-    /// Renders notes and audio clips, optionally soloing one track.
+    /// Renders notes and audio clips with inserts, optionally isolating one track.
+    /// An isolated track bypasses mute and solo, while its detectors still read their sources.
     ///
     /// # Errors
     /// Returns an error if `track` is supplied and is not a project track ID.

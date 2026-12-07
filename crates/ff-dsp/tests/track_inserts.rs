@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{
-    AudioPool, Compressor, CompressorSettings, Mixer, Pcm, Render, SAMPLE_RATE, live_changes,
+    AudioPool, Compressor, CompressorSettings, Master, Mixer, Pcm, Render, SAMPLE_RATE,
+    live_changes,
 };
 
 const BEAT: usize = SAMPLE_RATE as usize / 2;
@@ -171,15 +172,21 @@ fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
                     .collect::<Vec<_>>()
             );
             assert!(
-                offline[wet.len()..]
+                // The note patch has a short de-click release after its gate ends.
+                offline[wet.len() + SAMPLE_RATE as usize / 100..]
                     .iter()
                     .flatten()
                     .all(|x| x.abs().to_bits() == 0)
             );
             let mut live = Mixer::live_with(doc.project(), SAMPLE_RATE, &pool);
-            for (frame, expected) in offline.into_iter().enumerate() {
+            // Render compensates for the master delay, which live playback keeps even with limiting off.
+            let latency = Master::new(doc.project().master(), SAMPLE_RATE).latency();
+            for frame in 0..offline.len() + latency {
                 live.schedule_live(|beat| beat * f64::from(SAMPLE_RATE) / 2.0);
-                assert_eq!(live.next_live_frame(frame, true), expected, "frame {frame}");
+                let actual = live.next_live_frame(frame, true);
+                if frame >= latency {
+                    assert_eq!(actual, offline[frame - latency], "frame {frame}");
+                }
             }
             edit(&mut doc, "track solo", &[bass, "off"]);
             edit(&mut doc, "track solo", &[kick, "on"]);
@@ -230,42 +237,46 @@ fn live_reorder_and_bypass_keep_the_reduction_with_its_insert_id() {
         SAMPLE_RATE,
     );
     let mut compressor = Compressor::new(CompressorSettings::default(), SAMPLE_RATE);
+    let mut master = Master::new(doc.project().master(), SAMPLE_RATE);
+    let latency = master.latency();
+    for _ in 0..latency {
+        dry.next_live_frame(0, false);
+    }
+    let source = dry.next_live_frame(0, false);
     for _ in 0..4_800 {
-        let source = dry.next_live_frame(0, false);
-        let expected = compressor.process(makeup.process(source, None), None);
+        let expected = master.process(compressor.process(makeup.process(source, None), None));
         assert_eq!(live.next_live_frame(0, false), expected);
     }
-    let mut apply = |name: &str, args: &[&str]| {
+    let mut apply = |name: &str, args: &[&str], process: &mut dyn FnMut() -> [f32; 2]| {
         let before = doc.project().clone();
         edit(&mut doc, name, args);
         for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
             live.change(change, 0, |_| 0.0);
         }
-        (
-            live.next_live_frame(0, false),
-            dry.next_live_frame(0, false),
-        )
+        for _ in 0..=latency {
+            assert_eq!(
+                live.next_live_frame(0, false),
+                master.process(process()),
+                "{name}"
+            );
+        }
     };
-    let (reordered, source) = apply("track insert move", &["t1", "i2", "1"]);
-    assert_eq!(
-        reordered,
+    apply("track insert move", &["t1", "i2", "1"], &mut || {
         makeup.process(compressor.process(source, None), None)
-    );
-    let (bypassed, source) = apply("track insert bypass", &["t1", "i2", "on"]);
-    assert_eq!(bypassed, makeup.process(source, None));
-    let (restored, source) = apply("track insert bypass", &["t1", "i2", "off"]);
-    assert_eq!(
-        restored,
+    });
+    apply("track insert bypass", &["t1", "i2", "on"], &mut || {
+        makeup.process(source, None)
+    });
+    apply("track insert bypass", &["t1", "i2", "off"], &mut || {
         makeup.process(compressor.process(source, None), None)
-    );
-    let settings = CompressorSettings {
+    });
+    compressor.set_settings(CompressorSettings {
         makeup_db: 6.0,
         ..CompressorSettings::default()
-    };
-    compressor.set_settings(settings);
-    let (edited, source) = apply("track insert compressor", &["t1", "i2", "--makeup-db", "6"]);
-    assert_eq!(
-        edited,
-        makeup.process(compressor.process(source, None), None)
+    });
+    apply(
+        "track insert compressor",
+        &["t1", "i2", "--makeup-db", "6"],
+        &mut || makeup.process(compressor.process(source, None), None),
     );
 }

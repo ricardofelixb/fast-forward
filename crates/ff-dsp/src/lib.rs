@@ -8,6 +8,7 @@ mod compressor;
 mod effects;
 mod graph;
 mod hum;
+mod inserts;
 mod instrument;
 mod master;
 mod measure;
@@ -29,6 +30,7 @@ use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
+use inserts::InsertChain;
 use instrument::Instrument;
 pub use master::Master;
 pub use measure::{Measurement, measure};
@@ -53,6 +55,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 #[derive(Debug)]
 pub struct Mixer {
     tracks: Vec<Option<Box<TrackMixer>>>,
+    sources: Vec<Stereo>,
     returns: Vec<Option<ReturnMixer>>,
     audition: AuditionSlot,
     master: Option<Master>,
@@ -100,38 +103,33 @@ impl Mixer {
             Scope::Return(ret) => std::slice::from_ref(ret),
         };
         let frames_per_beat = f64::from(rate) * (60.0 / project.tempo());
-        let compile = |track: &Track| {
-            let sends = strip::send_gains(track, returns);
-            let audible = (matches!(scope, Scope::Track(_)) || project.audible(track))
-                && (!matches!(scope, Scope::Return(_)) || sends[0] != 0.0);
-            let volume_lane = if !live && audible {
-                volume_lane(track).cloned()
-            } else {
-                None
-            };
-            let gain = if live || !audible {
-                [0.0; 2]
-            } else if volume_lane.is_some() {
-                strip::pan_gains(track.pan())
-            } else {
-                strip::strip_gains(track)
-            };
-            let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
-            mixer.volume_lane = volume_lane;
-            mixer.sends = Sends::new(sends);
-            mixer
-        };
-        let tracks: Vec<_> = match scope {
-            Scope::Track(track) => vec![compile(track)],
-            _ => project
-                .tracks()
-                .iter()
-                .map(|track| compile(track))
-                .collect(),
-        };
-        let tracks: Vec<_> = tracks
-            .into_iter()
-            .map(|track| Some(Box::new(track)))
+        let mut tracks: Vec<_> = project
+            .tracks()
+            .iter()
+            .map(|track| {
+                let sends = strip::send_gains(track, returns);
+                let routed = match scope {
+                    Scope::Mix => live || project.audible(track),
+                    Scope::Track(target) => track.id() == target.id(),
+                    Scope::Return(_) => sends[0] != 0.0 && project.audible(track),
+                };
+                if !routed && !matches!(scope, Scope::Mix) {
+                    return None;
+                }
+                let lane = (!live && routed).then(|| volume_lane(track)).flatten();
+                let gain = if live || !routed {
+                    [0.0; 2]
+                } else if lane.is_some() {
+                    strip::pan_gains(track.pan())
+                } else {
+                    strip::strip_gains(track)
+                };
+                let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
+                mixer.routed = routed;
+                mixer.volume_lane = lane.cloned();
+                mixer.sends = Sends::new(sends);
+                Some(Box::new(mixer))
+            })
             .collect();
         let last_end = tracks
             .iter()
@@ -144,7 +142,27 @@ impl Mixer {
             .map(|track| track.auto_end)
             .max()
             .unwrap_or(0);
+        if !matches!(scope, Scope::Mix) {
+            // A detector-only source must not extend the scoped render or feed a strip.
+            let mut detectors = vec![false; tracks.len()];
+            for index in tracks
+                .iter()
+                .flatten()
+                .flat_map(|track| track.inserts.detectors())
+            {
+                detectors[index] = true;
+            }
+            for ((slot, track), needed) in tracks.iter_mut().zip(project.tracks()).zip(detectors) {
+                if needed && slot.is_none() {
+                    let mut mixer =
+                        TrackMixer::compile(project, track, rate, end, [0.0; 2], pool, false);
+                    mixer.routed = false;
+                    *slot = Some(Box::new(mixer));
+                }
+            }
+        }
         Self {
+            sources: vec![[0.0; 2]; tracks.len()],
             tracks,
             returns: returns
                 .iter()
@@ -179,25 +197,38 @@ impl Mixer {
     /// Mixes one frame at the playhead. While stopped, audio clips are silent.
     pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
         let metered = self.master_peak.is_some();
-        let frames_per_beat = self.frames_per_beat;
-        let dry = self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .fold([0.0; 2], |[l, r], track| {
-                let out = track.sample(self.frame, project_frame, playing, frames_per_beat);
-                if metered {
-                    track.peak.add(out);
-                }
-                for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
-                    if gain != 0.0
-                        && let Some(ret) = ret
-                    {
-                        ret.add_input(out, gain);
-                    }
-                }
-                [l + out[0], r + out[1]]
+        let time = AutomationFrame {
+            project_frame,
+            frames_per_beat: self.frames_per_beat,
+        };
+        // Gather every detector input at the same frame, before any insert or strip.
+        for (source, track) in self.sources.iter_mut().zip(&mut self.tracks) {
+            *source = track.as_mut().map_or([0.0; 2], |track| {
+                track.sample_source(self.frame, playing, time)
             });
+        }
+        let dry =
+            self.tracks
+                .iter_mut()
+                .zip(&self.sources)
+                .fold([0.0; 2], |[l, r], (track, &source)| {
+                    let Some(track) = track.as_mut().filter(|track| track.routed) else {
+                        return [l, r];
+                    };
+                    let out = track.inserts.process(source, &self.sources);
+                    let out = track.apply_strip(out, self.frame, time);
+                    if metered {
+                        track.peak.add(out);
+                    }
+                    for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
+                        if gain != 0.0
+                            && let Some(ret) = ret
+                        {
+                            ret.add_input(out, gain);
+                        }
+                    }
+                    [l + out[0], r + out[1]]
+                });
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
             let out = ret.process();
@@ -251,6 +282,8 @@ struct TrackMixer {
     auto_end: usize,
     live: Option<LiveSchedule>,
     audio: Option<Box<AudioLane>>,
+    inserts: InsertChain,
+    routed: bool,
 }
 
 #[derive(Debug)]
@@ -271,7 +304,7 @@ impl TrackMixer {
         live: bool,
     ) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
-        if track.kind() == TrackKind::Audio {
+        let mut mixer = if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
             let instrument = Instrument::compile(project, track, rate, pool);
@@ -283,7 +316,9 @@ impl TrackMixer {
                 if live { Some(0.0) } else { end },
                 gain,
             )
-        }
+        };
+        mixer.inserts = InsertChain::compile(project, track, rate);
+        mixer
     }
 
     fn notes(
@@ -341,6 +376,8 @@ impl TrackMixer {
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             audio: None,
+            inserts: InsertChain::default(),
+            routed: true,
         }
     }
 
@@ -374,16 +411,12 @@ impl TrackMixer {
                 cutoff,
                 pool,
             ))),
+            inserts: InsertChain::default(),
+            routed: true,
         }
     }
 
-    fn sample(
-        &mut self,
-        frame: usize,
-        project_frame: usize,
-        playing: bool,
-        frames_per_beat: f64,
-    ) -> Stereo {
+    fn sample_source(&mut self, frame: usize, playing: bool, time: AutomationFrame) -> Stereo {
         while let Some(event) = self
             .events
             .get(self.next)
@@ -392,28 +425,25 @@ impl TrackMixer {
             self.instrument.start(event.graph, event.slot, event.note);
             self.next += 1;
         }
-        if self.live.is_some() {
-            return self.sample_live(frame, project_frame, playing, frames_per_beat);
-        }
-        let time = AutomationFrame {
-            project_frame,
-            frames_per_beat,
+        let mut out = match &mut self.audio {
+            Some(audio) if playing => audio.sample(time.project_frame),
+            Some(_) => [0.0; 2],
+            None => self.instrument.sample(frame, Some(time)),
         };
-        let out = self.audio.as_mut().map_or_else(
-            || self.instrument.sample(frame, Some(time)),
-            |audio| {
-                if playing {
-                    audio.sample(project_frame)
-                } else {
-                    [0.0; 2]
-                }
-            },
-        );
-        if let Some(lane) = &self.volume_lane {
+        if let Some(live) = &mut self.live {
+            live.mix_fading(frame, time, &mut out);
+        }
+        out
+    }
+
+    fn apply_strip(&mut self, out: Stereo, frame: usize, time: AutomationFrame) -> Stereo {
+        if let Some(live) = &mut self.live {
+            live.apply_strip(out, frame, time)
+        } else if let Some(lane) = &self.volume_lane {
             apply_volume(
                 out,
                 self.gain,
-                automated_gain(lane, project_frame, frames_per_beat),
+                automated_gain(lane, time.project_frame, time.frames_per_beat),
             )
         } else {
             [out[0] * self.gain[0], out[1] * self.gain[1]]
