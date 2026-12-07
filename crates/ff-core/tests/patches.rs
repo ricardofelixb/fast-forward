@@ -272,7 +272,13 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
         assert_eq!(*doc.project(), before);
         assert_eq!(doc.revision(), revision);
     }
-    for _ in 5..32 {
+}
+
+#[test]
+fn patch_rejects_a_block_beyond_its_limit() {
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, "patch new mypad --from init");
+    for _ in 4..32 {
         edit(&mut doc, "block add mypad noise");
     }
     let err = doc

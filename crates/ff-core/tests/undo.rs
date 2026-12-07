@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, registry};
+use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, init_patch, registry};
 
 fn edit(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("fixture command parses")
@@ -99,6 +99,7 @@ fn fixture_for_edit(command: &str) -> Document {
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
     let patch_file = dir.path().join("pad.json");
+    init_patch().export(&patch_file).unwrap();
     // Batch uses stdin rather than command arguments and has a dedicated history test below.
     for spec in registry()
         .iter()
@@ -149,13 +150,6 @@ fn every_edit_round_trips_through_history() {
             }
             "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
                 prepare_kit_edit(&mut doc, spec.name);
-            }
-            "patch import" => {
-                doc.project()
-                    .patch("init")
-                    .unwrap()
-                    .export(&patch_file)
-                    .unwrap();
             }
             _ => {}
         }
