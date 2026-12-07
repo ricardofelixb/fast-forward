@@ -109,6 +109,7 @@ fn skill_workflow_runner_passes_a_marked_file_to_ff() {
 <!-- run: demo -->
 ```sh
 ff project new 'my song.ffp'
+ff -p 'my song.ffp' track add '<'
 ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
 ```
 
@@ -123,6 +124,12 @@ ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
         serde_json::from_str(&replies["ff -p 'my song.ffp' batch --json < 'my edits.jsonl'"])
             .unwrap();
     assert_eq!(reply, serde_json::json!({"applied": 1}));
+    let state: Value = serde_json::from_str(&run(
+        tmp.path(),
+        &["-p", "my song.ffp", "state", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(state["tracks"][2]["name"], "<");
 }
 
 #[test]
