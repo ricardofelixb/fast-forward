@@ -377,17 +377,16 @@ fn reciprocal_low_shelves_do_not_amplify_the_bass_peaks_history() {
 }
 
 #[test]
-fn enabling_nearly_inverse_shelves_does_not_make_the_bass_peak_surge() {
-    let mut target = bass_with_inverse_shelves();
-    let mut bands = target;
-    bands[0].gain_db = 0.0;
-    bands[2].gain_db = 0.0;
-    target[2].frequency_hz = 51.0;
-    assert_sustained_bass_edit(
-        EqSettings::new(48_000, bands).unwrap(),
-        EqSettings::new(48_000, target).unwrap(),
-        0.07,
-    );
+fn switching_nearly_inverse_shelves_preserves_the_bass_peak() {
+    let mut enabled = bass_with_inverse_shelves();
+    enabled[2].frequency_hz = 51.0;
+    let mut bypassed = enabled;
+    bypassed[0].gain_db = 0.0;
+    bypassed[2].gain_db = 0.0;
+    let enabled = EqSettings::new(48_000, enabled).unwrap();
+    let bypassed = EqSettings::new(48_000, bypassed).unwrap();
+    assert_sustained_bass_edit(bypassed, enabled, 0.07);
+    assert_sustained_bass_edit(enabled, bypassed, 0.07);
 }
 
 #[test]
