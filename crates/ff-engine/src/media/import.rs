@@ -6,23 +6,9 @@ use std::{
     path::Path,
 };
 
-use ff_core::{Command, CommandError, Document, Outcome, Project, Ticks};
+use ff_core::{Command, CommandError, Project, Ticks};
 
 use super::{Source, read};
-
-/// Applies a batch, preparing audio edits against the project at their line in the batch.
-///
-/// # Errors
-/// Returns the first failed line. Earlier copies may remain in the project folder.
-pub fn execute_batch(
-    document: &mut Document,
-    commands: Vec<(usize, Command)>,
-    project_dir: Option<&Path>,
-) -> Result<Outcome, CommandError> {
-    document.execute_numbered_batch_with(commands, |project, command| {
-        prepare_for_project(command, project_dir, project)
-    })
-}
 
 /// Validates an audio import or sample assignment and stores its source. Other commands are unchanged.
 ///

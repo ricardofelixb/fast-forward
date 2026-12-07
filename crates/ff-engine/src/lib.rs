@@ -3,6 +3,7 @@
 
 pub mod audio;
 mod click;
+mod edits;
 mod folders;
 pub mod input;
 pub mod ipc;
@@ -16,6 +17,7 @@ mod session;
 mod sound_library;
 mod transport;
 
+pub use edits::{execute_batch, execute_edit};
 pub use folders::music_folder;
 pub use session::{
     HumBindingChange, HumMode, HumReason, HumStatus, Session, SessionHandle, Status,

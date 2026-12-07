@@ -20,7 +20,7 @@ Factory patches are read-only: "is a factory patch. Copy it first". A project pa
 ## Reuse sounds in other songs
 
 - Save a patch with `fast-forward patch export darkbass`. With no filename, this writes `darkbass.json` in `Fast Forward/Sounds` under the XDG Music folder or `~/Music`. It creates the folder on first save and does not replace existing files. The library does not bundle audio files, so patches must use factory samples or no samples.
-- Find saved patches with `fast-forward patch list --origin library`. Inspect one with `fast-forward patch show library:darkbass`. To use it in another song, import the path reported by export, for example `fast-forward patch import "$HOME/Music/Fast Forward/Sounds/darkbass.json"`. The song keeps its own editable copy. Use the imported patch name, not `library:darkbass`, when assigning it to a track.
+- Find saved patches with `fast-forward patch list --origin library`. Inspect one with `fast-forward patch show library:darkbass`. Assign it with `fast-forward track patch t3 library:darkbass`, `fast-forward track add Bass --patch library:darkbass`, or `fast-forward kit pad set beats 36 library:darkbass`. The song keeps an editable copy and reuses an identical project patch. If the name is taken by a different project sound, rename that sound first.
 - To reuse a kit in another song, run `fast-forward kit export beats beats.json` in the source project and `fast-forward kit import beats.json --as new-beats` in the destination. `--as` changes only the kit name. The file bundles project patches and keeps factory references. Import reuses an identical project patch but refuses a conflicting sound with the same name. Kits that use non-factory sample files cannot be exported.
 
 ## From words to edits

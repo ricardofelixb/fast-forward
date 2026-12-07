@@ -5,7 +5,10 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
-use ff_engine::{Request, RequestError, Session, Status, audio::AudioOptions, ipc, media, query};
+use ff_engine::{
+    Request, RequestError, Session, Status, audio::AudioOptions, execute_batch, execute_edit, ipc,
+    query,
+};
 use serde_json::{Value, json};
 
 use crate::output;
@@ -252,11 +255,8 @@ fn headless(
     }
     let mut document = Document::new(project);
     let result = match request(command)? {
-        Request::Command(mut edit) => {
-            media::prepare_for_project(&mut edit, file.parent(), document.project())?;
-            document.execute(edit)?
-        }
-        Request::Batch(commands) => media::execute_batch(&mut document, commands, file.parent())?,
+        Request::Command(edit) => execute_edit(&mut document, edit, file.parent())?,
+        Request::Batch(commands) => execute_batch(&mut document, commands, file.parent())?,
     };
     if document.revision() > 0 {
         document
