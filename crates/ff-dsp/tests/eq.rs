@@ -443,6 +443,33 @@ fn retuning_a_bypassed_peak_does_not_affect_active_bands() {
 }
 
 #[test]
+fn enabling_a_shelf_after_bypassing_another_preserves_the_bass_peak() {
+    let mut bands = FLAT_BANDS;
+    bands[0] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 16_000.0,
+        gain_db: 3.0,
+    };
+    bands[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 50.0,
+        gain_db: 24.0,
+    };
+    bands[2] = bands[0];
+    let mut eq = Equalizer::new(EqSettings::new(48_000, bands).unwrap());
+    bands[2].gain_db = 0.0;
+    let before = EqSettings::new(48_000, bands).unwrap();
+    eq.set_settings(before);
+    bands[3] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 3_000.0,
+        gain_db: 0.001,
+    };
+    let after = EqSettings::new(48_000, bands).unwrap();
+    assert_sustained_bass_edit_from(eq, before, after, 0.001);
+}
+
+#[test]
 fn modest_peak_gain_edit_preserves_the_sustained_note() {
     let mut bands = FLAT_BANDS;
     bands[1] = EqBand {
@@ -458,10 +485,18 @@ fn modest_peak_gain_edit_preserves_the_sustained_note() {
 }
 
 fn assert_sustained_bass_edit(before: EqSettings, after: EqSettings, limit: f32) {
+    assert_sustained_bass_edit_from(Equalizer::new(before), before, after, limit);
+}
+
+fn assert_sustained_bass_edit_from(
+    mut eq: Equalizer,
+    before: EqSettings,
+    after: EqSettings,
+    limit: f32,
+) {
     const RATE: u32 = 48_000;
     const WARMUP: u32 = RATE * 2;
     const END: u32 = WARMUP + RATE * 3;
-    let mut eq = Equalizer::new(before);
     let mut unchanged = Equalizer::new(before);
     let mut target = Equalizer::new(after);
     for i in 0..END {
