@@ -4,6 +4,8 @@ const MIN_BPM: f64 = 60.0;
 const MAX_BPM: f64 = 200.0;
 const COMMON: std::ops::RangeInclusive<f64> = 80.0..=160.0;
 const OCTAVE_TIE_MARGIN: f64 = 0.01;
+const BEAT_MULTIPLES: [f64; 3] = [1.0, 2.0, 4.0];
+const PEAK_RADIUS: usize = 3;
 // At 180 BPM the third aligns with the hop grid, but the full tempo does not.
 // Linear interpolation can cost the full tempo about 17% of a strong match.
 const THIRD_TIE_RATIO: f64 = 0.80;
@@ -51,13 +53,7 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
             && near.is_none_or(|hint| (bpm - hint).abs() <= hint / 3.0)
     };
     let lag = |bpm: f64| 60.0 / (bpm * hop_s);
-    let score = |bpm: f64| {
-        let period = lag(bpm);
-        (at_lag(&correlation, period)
-            + at_lag(&correlation, 2.0 * period)
-            + at_lag(&correlation, 4.0 * period))
-            / 3.0
-    };
+    let score = |bpm: f64| pulse_score(&correlation, lag(bpm));
     let candidates = || {
         (600..=2000)
             .map(|step| f64::from(step) / 10.0)
@@ -90,12 +86,16 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
         return estimate;
     }
 
-    // Fractional reads rank the pulses. The center of the four-beat peak
-    // reduces the bias from hop quantization before rounding the winning BPM.
-    let period = lag(peak);
-    let longest = 4.0 * period;
-    let bpm = 240.0 / (hop_s * peak_center(&correlation, longest));
-    let bpm = if in_range(bpm) { bpm } else { peak };
+    // Use the longest complete peak to reduce hop quantization error.
+    let bpm = BEAT_MULTIPLES
+        .into_iter()
+        .rev()
+        .find_map(|beats| {
+            peak_center(&correlation, beats * lag(peak))
+                .map(|center| 60.0 * beats / (hop_s * center))
+        })
+        .filter(|&bpm| in_range(bpm))
+        .unwrap_or(peak);
     let triple = (bpm * 3.0).min(MAX_BPM);
     let bpm = if near.is_none()
         && bpm <= (MAX_BPM + 0.1) / 3.0
@@ -164,7 +164,9 @@ fn autocorrelation(onsets: &mut [f64], max_lag: usize) -> Vec<f64> {
     for x in &mut *onsets {
         *x -= mean;
     }
-    (0..=max_lag.min(onsets.len() / 2))
+    // Leave room to refine a peak on the half-file boundary.
+    let limit = (onsets.len() / 2 + PEAK_RADIUS).min(onsets.len() - 1);
+    (0..=max_lag.min(limit))
         .map(|lag| {
             let (product, power) = onsets
                 .iter()
@@ -180,6 +182,23 @@ fn autocorrelation(onsets: &mut [f64], max_lag: usize) -> Vec<f64> {
             }
         })
         .collect()
+}
+
+fn pulse_score(correlation: &[f64], period: f64) -> f64 {
+    let last_lag = (correlation.len() - 1) as f64;
+    let (sum, count) = BEAT_MULTIPLES
+        .map(|beats| beats * period)
+        .into_iter()
+        .filter(|&lag| lag <= last_lag)
+        .fold((0.0, 0_u32), |(sum, count), lag| {
+            (sum + at_lag(correlation, lag), count + 1)
+        });
+    // One usable lag is not enough to distinguish a pulse from an alias.
+    if count < 2 {
+        0.0
+    } else {
+        sum / f64::from(count)
+    }
 }
 
 #[expect(
@@ -199,14 +218,16 @@ fn at_lag(correlation: &[f64], lag: f64) -> f64 {
     clippy::cast_sign_loss,
     reason = "four-beat lags are positive and bounded"
 )]
-fn peak_center(correlation: &[f64], lag: f64) -> f64 {
+fn peak_center(correlation: &[f64], lag: f64) -> Option<f64> {
     let center = lag.round() as usize;
+    let start = center.checked_sub(PEAK_RADIUS)?;
+    let window = correlation.get(start..=center + PEAK_RADIUS)?;
     let mut mass = 0.0;
     let mut moment = 0.0;
-    for index in center.saturating_sub(3)..=center + 3 {
-        let weight = correlation.get(index).copied().unwrap_or(0.0).max(0.0);
+    for (offset, value) in window.iter().enumerate() {
+        let weight = value.max(0.0);
         mass += weight;
-        moment += index as f64 * weight;
+        moment += (start + offset) as f64 * weight;
     }
-    if mass > 0.0 { moment / mass } else { lag }
+    (mass > 0.0).then(|| moment / mass)
 }
