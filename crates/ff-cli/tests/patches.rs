@@ -228,6 +228,7 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
         data(&apply("state --json"))["kits"],
         data(std::str::from_utf8(&saved).unwrap())["kits"]
     );
+    let kit_hint = "fast-forward kit show beats";
     for (args, message) in [
         (
             &["kit", "pad", "set", "beats", "C2", "copy"][..],
@@ -239,13 +240,10 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
             "audio track",
         ),
         (&["kit", "remove", "beats"], "t1"),
-        (
-            &["block", "add", "beats", "osc"],
-            "fast-forward kit show beats",
-        ),
+        (&["block", "add", "beats", "osc"], kit_hint),
         (
             &["cable", "remove", "beats", "osc1.out", "filter1.in"],
-            "fast-forward kit show beats",
+            kit_hint,
         ),
     ] {
         let output = ff(dir, &[&["-p", "song.ffp"], args].concat());
