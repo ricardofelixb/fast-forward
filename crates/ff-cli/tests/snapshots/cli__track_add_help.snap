@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - track
     - add
@@ -12,7 +12,7 @@ exit_code: 0
 ----- stdout -----
 Add a track
 
-Usage: ff track add [OPTIONS] [name]
+Usage: fast-forward track add [OPTIONS] [name]
 
 Arguments:
   [name]  Track name; defaults to its ID
@@ -24,6 +24,6 @@ Options:
       --json            Print JSON instead of text
   -h, --help            Print help
 
-Example: ff track add drums --audio
+Example: fast-forward track add drums --audio
 
 ----- stderr -----

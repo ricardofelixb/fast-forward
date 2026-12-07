@@ -40,7 +40,7 @@ impl Kit {
                 CommandError::new(
                     "missing_pad",
                     format!("Kit {name:?} has no pad at MIDI note {}.", note.midi()),
-                    format!("Use ff kit show {name} to list its pads."),
+                    format!("Use fast-forward kit show {name} to list its pads."),
                 )
             })
     }
@@ -195,7 +195,9 @@ impl Project {
         if id.origin == CatalogOrigin::Factory {
             return Err(CommandError::new(
                 "factory_kit",
-                format!("{name} is a factory kit. Copy it first: ff kit new mykit --from {name}"),
+                format!(
+                    "{name} is a factory kit. Copy it first: fast-forward kit new mykit --from {name}"
+                ),
                 "Edit the copy instead.",
             ));
         }

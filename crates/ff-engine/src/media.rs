@@ -214,7 +214,7 @@ impl AudioCache {
                     CommandError::new(
                         "missing_audio",
                         format!("Kit audition cannot load sample {file:?}."),
-                        "Restore the sample or use ff sample set to replace it.",
+                        "Restore the sample or use fast-forward sample set to replace it.",
                     )
                 })?;
                 pool.insert(file.to_owned(), pcm);

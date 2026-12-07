@@ -13,8 +13,10 @@ use insta_cmd::assert_cmd_snapshot;
 use serde_json::Value;
 use tempfile::tempdir;
 
-fn ff(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+const BIN: &str = env!("CARGO_BIN_EXE_fast-forward");
+
+fn fast_forward(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(BIN);
     command
         .current_dir(dir)
         .env("HOME", dir.join("home"))
@@ -34,7 +36,12 @@ fn ok(args: &[&str], output: Output) -> Vec<u8> {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Vec<u8> {
-    ok(args, ff(dir, args).output().expect("test binary can run"))
+    ok(
+        args,
+        fast_forward(dir, args)
+            .output()
+            .expect("test binary can run"),
+    )
 }
 
 fn edit(dir: &Path, args: &[&str]) -> Vec<u8> {
@@ -50,7 +57,7 @@ fn project(dir: &Path) {
 }
 
 fn batch(dir: &Path, input: &str) -> Output {
-    let mut child = ff(dir, &["-p", "song.ffp", "batch", "--json"])
+    let mut child = fast_forward(dir, &["-p", "song.ffp", "batch", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -66,11 +73,18 @@ fn batch(dir: &Path, input: &str) -> Output {
 }
 
 #[test]
+fn command_catalog_snapshots() {
+    // The catalog doesn't use HOME or XDG; keep temp paths out of snapshot metadata.
+    let mut catalog = Command::new(BIN);
+    catalog.arg("commands");
+    assert_cmd_snapshot!("commands_text", catalog);
+    assert_cmd_snapshot!("commands_json", catalog.arg("--json"));
+}
+
+#[test]
 fn command_list_and_generated_help_match_the_registry() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
-    assert_cmd_snapshot!("commands_text", ff(dir, &["commands"]));
-    assert_cmd_snapshot!("commands_json", ff(dir, &["commands", "--json"]));
     let list: Value = serde_json::from_slice(&run(dir, &["commands", "--json"])).unwrap();
     let commands = list["commands"].as_array().unwrap();
     assert_eq!(commands.len(), registry().len());
@@ -78,19 +92,23 @@ fn command_list_and_generated_help_match_the_registry() {
         (
             "automation set",
             "edit",
-            "ff automation set t1 volume 32 -60",
+            "fast-forward automation set t1 volume 32 -60",
         ),
         (
             "automation remove",
             "edit",
-            "ff automation remove t1 volume 32",
+            "fast-forward automation remove t1 volume 32",
         ),
         (
             "automation clear",
             "edit",
-            "ff automation clear t1 volume --from 8 --to 24",
+            "fast-forward automation clear t1 volume --from 8 --to 24",
         ),
-        ("automation list", "query", "ff automation list t1 --at 16"),
+        (
+            "automation list",
+            "query",
+            "fast-forward automation list t1 --at 16",
+        ),
     ] {
         let command = commands
             .iter()
@@ -124,7 +142,7 @@ fn command_list_and_generated_help_match_the_registry() {
         assert_eq!(command["params"][index]["type"], "return_id");
     }
     let nested = String::from_utf8(run(dir, &["return", "effect", "--help"])).unwrap();
-    assert!(nested.contains("ff return effect add r1 delay"));
+    assert!(nested.contains("fast-forward return effect add r1 delay"));
 
     let insert = |verb: &str| {
         let name = format!("track insert {verb}");
@@ -232,6 +250,10 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
+        let example = spec
+            .example
+            .strip_prefix("fast-forward ")
+            .unwrap_or_else(|| panic!("{} must use fast-forward: {}", spec.name, spec.example));
         if spec.needs_app() || spec.name == "serve" || spec.parts().0 == "launcher" {
             continue; // Covered by the live session and launcher tests.
         }
@@ -289,10 +311,8 @@ fn each_registry_example_runs_against_a_fixture() {
             _ => {}
         }
         // The shell expands ~/ against home; use the fixture directory as home here.
-        let args = spec
-            .example
+        let args = example
             .split_whitespace()
-            .skip(1)
             .map(|arg| arg.strip_prefix("~/").unwrap_or(arg))
             .collect::<Vec<_>>();
         if spec.name == "batch" {
@@ -315,7 +335,7 @@ fn cli_edits_update_lists_loop_and_render() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     project(dir);
-    let invalid = ff(dir, &["-p", "song.ffp", "track", "volume", "t1", "9"])
+    let invalid = fast_forward(dir, &["-p", "song.ffp", "track", "volume", "t1", "9"])
         .output()
         .unwrap();
     assert_eq!(invalid.status.code(), Some(1));

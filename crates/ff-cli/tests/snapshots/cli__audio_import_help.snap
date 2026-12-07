@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - audio
     - import
@@ -12,7 +12,7 @@ exit_code: 0
 ----- stdout -----
 Import an audio file as a clip
 
-Usage: ff audio import [OPTIONS] <file>
+Usage: fast-forward audio import [OPTIONS] <file>
 
 Arguments:
   <file>  Path of the audio file
@@ -25,6 +25,6 @@ Options:
       --length <B>      Length in beats; defaults to the file duration
   -h, --help            Print help
 
-Example: ff audio import ~/samples/loop.wav --track t2 --start 8
+Example: fast-forward audio import ~/samples/loop.wav --track t2 --start 8
 
 ----- stderr -----

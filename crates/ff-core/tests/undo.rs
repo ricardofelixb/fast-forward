@@ -171,7 +171,7 @@ fn every_edit_round_trips_through_history() {
         let command = if spec.name == "audio import" {
             prepared_audio_import()
         } else {
-            let example = spec.example.strip_prefix("ff ").unwrap();
+            let example = spec.example.strip_prefix("fast-forward ").unwrap();
             let mut words: Vec<_> = example
                 .strip_prefix(spec.name)
                 .unwrap()

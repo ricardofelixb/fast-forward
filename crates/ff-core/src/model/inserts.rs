@@ -137,7 +137,7 @@ impl Track {
                 CommandError::new(
                     "insert_not_found",
                     format!("{} has no insert {id}.", self.id()),
-                    "Use ff track insert list to find inserts on the track.",
+                    "Use fast-forward track insert list to find inserts on the track.",
                 )
             })
     }
@@ -245,7 +245,7 @@ fn wrong_kind(id: &str, expected: &str) -> CommandError {
     CommandError::new(
         "wrong_insert_kind",
         format!("insert {id} does not accept {expected} settings."),
-        "Use ff track insert list to check the insert's kind.",
+        "Use fast-forward track insert list to check the insert's kind.",
     )
 }
 
@@ -253,6 +253,6 @@ fn invalid_setting(message: &str) -> CommandError {
     CommandError::new(
         "invalid_argument",
         format!("{message}."),
-        "Use ff commands to check the accepted insert settings.",
+        "Use fast-forward commands to check the accepted insert settings.",
     )
 }

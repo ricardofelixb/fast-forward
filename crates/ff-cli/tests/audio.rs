@@ -803,7 +803,7 @@ fn render_and_measure_include_imports_and_report_missing_sources() {
         assert_eq!(error["error"]["code"], "missing_audio");
         assert_eq!(
             error["error"]["hint"],
-            "Put the files back or import them again; ff audio list shows every file."
+            "Put the files back or import them again; fast-forward audio list shows every file."
         );
     }
     assert!(!path.join("missing.wav").exists());

@@ -86,14 +86,14 @@ fn quantize_saves_note_starts_and_reports_edits_and_errors() {
         json!({"error": {
             "code": "unknown_note",
             "message": "note \"n9\" does not exist.",
-            "hint": "Use ff note list to find note IDs."
+            "hint": "Use fast-forward note list to find note IDs."
         }})
     );
     assert_eq!(fs::read(&path).unwrap(), before);
 
     let help = String::from_utf8(ok(dir, &["note", "--help"])).unwrap();
     assert!(help.contains("quantize"));
-    assert!(help.contains("ff note quantize n1 n2 --grid 0.25"));
+    assert!(help.contains("fast-forward note quantize n1 n2 --grid 0.25"));
 }
 
 #[test]

@@ -193,7 +193,7 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
         (
             "patch rename",
             vec!["init", "other"],
-            "Copy it first: ff patch new mypad --from init",
+            "Copy it first: fast-forward patch new mypad --from init",
         ),
         (
             "block add",

@@ -38,7 +38,7 @@ impl KitPreview {
             return Err(CommandError::new(
                 "empty_kit",
                 format!("Kit {:?} has no pads.", kit.name()),
-                "Use ff kit pad set to map a patch to a receive note.",
+                "Use fast-forward kit pad set to map a patch to a receive note.",
             ));
         };
         if let Some(note) = selected {

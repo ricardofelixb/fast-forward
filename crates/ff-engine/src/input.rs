@@ -160,10 +160,12 @@ impl InputFailure {
             Self::Xrun => "input_xrun",
         };
         let hint = match self {
-            Self::Disabled => "Start ff serve without --no-audio.",
+            Self::Disabled => "Start fast-forward serve without --no-audio.",
             Self::PermissionDenied => "Grant microphone access, then select the input again.",
-            Self::Inventory => "Check the audio host, then retry ff input list.",
-            _ => "Use ff input list for concrete input IDs, then select an input explicitly.",
+            Self::Inventory => "Check the audio host, then retry fast-forward input list.",
+            _ => {
+                "Use fast-forward input list for concrete input IDs, then select an input explicitly."
+            }
         };
         RequestError::new(code, self.to_string(), hint)
     }

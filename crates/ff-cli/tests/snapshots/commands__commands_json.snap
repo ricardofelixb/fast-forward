@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/commands.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - commands
     - "--json"
@@ -12,7 +12,7 @@ exit_code: 0
 {
   "commands": [
     {
-      "example": "ff blocks",
+      "example": "fast-forward blocks",
       "group": "",
       "kind": "query",
       "name": "blocks",
@@ -22,7 +22,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff state",
+      "example": "fast-forward state",
       "group": "",
       "kind": "query",
       "name": "state",
@@ -32,7 +32,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff mixer",
+      "example": "fast-forward mixer",
       "group": "",
       "kind": "query",
       "name": "mixer",
@@ -42,7 +42,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff meters --json",
+      "example": "fast-forward meters --json",
       "group": "",
       "kind": "session",
       "name": "meters",
@@ -52,7 +52,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff commands",
+      "example": "fast-forward commands",
       "group": "",
       "kind": "query",
       "name": "commands",
@@ -62,7 +62,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff skill",
+      "example": "fast-forward skill",
       "group": "",
       "kind": "query",
       "name": "skill",
@@ -84,7 +84,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff batch",
+      "example": "fast-forward batch",
       "group": "",
       "kind": "edit",
       "name": "batch",
@@ -94,7 +94,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff undo",
+      "example": "fast-forward undo",
       "group": "",
       "kind": "session",
       "name": "undo",
@@ -104,7 +104,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff redo",
+      "example": "fast-forward redo",
       "group": "",
       "kind": "session",
       "name": "redo",
@@ -114,7 +114,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff save song.ffp",
+      "example": "fast-forward save song.ffp",
       "group": "",
       "kind": "session",
       "name": "save",
@@ -136,7 +136,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff open song.ffp",
+      "example": "fast-forward open song.ffp",
       "group": "",
       "kind": "session",
       "name": "open",
@@ -211,7 +211,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff quit --force",
+      "example": "fast-forward quit --force",
       "group": "",
       "kind": "session",
       "name": "quit",
@@ -236,7 +236,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff status",
+      "example": "fast-forward status",
       "group": "",
       "kind": "query",
       "name": "status",
@@ -246,7 +246,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff play",
+      "example": "fast-forward play",
       "group": "",
       "kind": "session",
       "name": "play",
@@ -256,7 +256,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff record",
+      "example": "fast-forward record",
       "group": "",
       "kind": "session",
       "name": "record",
@@ -266,7 +266,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff stop",
+      "example": "fast-forward stop",
       "group": "",
       "kind": "session",
       "name": "stop",
@@ -276,7 +276,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff seek 8",
+      "example": "fast-forward seek 8",
       "group": "",
       "kind": "session",
       "name": "seek",
@@ -298,7 +298,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff serve song.ffp",
+      "example": "fast-forward serve song.ffp",
       "group": "",
       "kind": "session",
       "name": "serve",
@@ -359,7 +359,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff measure --track t1",
+      "example": "fast-forward measure --track t1",
       "group": "",
       "kind": "query",
       "name": "measure",
@@ -425,7 +425,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff render out.wav",
+      "example": "fast-forward render out.wav",
       "group": "",
       "kind": "session",
       "name": "render",
@@ -510,7 +510,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff audio info drums/kick.wav --json",
+      "example": "fast-forward audio info drums/kick.wav --json",
       "group": "audio",
       "kind": "query",
       "name": "audio info",
@@ -532,7 +532,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff audio tempo take.wav --near 110 --json",
+      "example": "fast-forward audio tempo take.wav --near 110 --json",
       "group": "audio",
       "kind": "query",
       "name": "audio tempo",
@@ -565,7 +565,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff audio compare before.wav after.wav --json",
+      "example": "fast-forward audio compare before.wav after.wav --json",
       "group": "audio",
       "kind": "query",
       "name": "audio compare",
@@ -620,7 +620,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff audio buffer 32",
+      "example": "fast-forward audio buffer 32",
       "group": "audio",
       "kind": "session",
       "name": "audio buffer",
@@ -642,7 +642,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff audio import ~/samples/loop.wav --track t2 --start 8",
+      "example": "fast-forward audio import ~/samples/loop.wav --track t2 --start 8",
       "group": "audio",
       "kind": "edit",
       "name": "audio import",
@@ -697,7 +697,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff audio offset c4 0.35",
+      "example": "fast-forward audio offset c4 0.35",
       "group": "audio",
       "kind": "edit",
       "name": "audio offset",
@@ -730,7 +730,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff audio gain c4 -4.5",
+      "example": "fast-forward audio gain c4 -4.5",
       "group": "audio",
       "kind": "edit",
       "name": "audio gain",
@@ -763,7 +763,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff audio list --json",
+      "example": "fast-forward audio list --json",
       "group": "audio",
       "kind": "query",
       "name": "audio list",
@@ -773,7 +773,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff automation set t1 volume 32 -60",
+      "example": "fast-forward automation set t1 volume 32 -60",
       "group": "automation",
       "kind": "edit",
       "name": "automation set",
@@ -792,7 +792,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see ff automation targets",
+          "help": "Control to automate; see fast-forward automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -828,7 +828,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff automation remove t1 volume 32",
+      "example": "fast-forward automation remove t1 volume 32",
       "group": "automation",
       "kind": "edit",
       "name": "automation remove",
@@ -847,7 +847,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see ff automation targets",
+          "help": "Control to automate; see fast-forward automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -872,7 +872,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff automation clear t1 volume --from 8 --to 24",
+      "example": "fast-forward automation clear t1 volume --from 8 --to 24",
       "group": "automation",
       "kind": "edit",
       "name": "automation clear",
@@ -891,7 +891,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see ff automation targets",
+          "help": "Control to automate; see fast-forward automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -927,7 +927,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff automation move t1 volume 32 --to 24 --value -48",
+      "example": "fast-forward automation move t1 volume 32 --to 24 --value -48",
       "group": "automation",
       "kind": "edit",
       "name": "automation move",
@@ -946,7 +946,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see ff automation targets",
+          "help": "Control to automate; see fast-forward automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -993,7 +993,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff automation enable t1 volume off",
+      "example": "fast-forward automation enable t1 volume off",
       "group": "automation",
       "kind": "edit",
       "name": "automation enable",
@@ -1012,7 +1012,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see ff automation targets",
+          "help": "Control to automate; see fast-forward automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1040,7 +1040,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff automation list t1 --at 16",
+      "example": "fast-forward automation list t1 --at 16",
       "group": "automation",
       "kind": "query",
       "name": "automation list",
@@ -1073,7 +1073,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff automation targets t1",
+      "example": "fast-forward automation targets t1",
       "group": "automation",
       "kind": "query",
       "name": "automation targets",
@@ -1095,7 +1095,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff block add pad osc --id osc2",
+      "example": "fast-forward block add pad osc --id osc2",
       "group": "block",
       "kind": "edit",
       "name": "block add",
@@ -1114,7 +1114,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Block kind from ff blocks",
+          "help": "Block kind from fast-forward blocks",
           "max": null,
           "min": null,
           "name": "kind",
@@ -1139,7 +1139,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff block remove pad osc2",
+      "example": "fast-forward block remove pad osc2",
       "group": "block",
       "kind": "edit",
       "name": "block remove",
@@ -1172,7 +1172,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff block set pad osc2.detune 9",
+      "example": "fast-forward block set pad osc2.detune 9",
       "group": "block",
       "kind": "edit",
       "name": "block set",
@@ -1216,7 +1216,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff cable add pad osc2.out filter1.in",
+      "example": "fast-forward cable add pad osc2.out filter1.in",
       "group": "cable",
       "kind": "edit",
       "name": "cable add",
@@ -1271,7 +1271,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff cable remove pad osc2.out filter1.in",
+      "example": "fast-forward cable remove pad osc2.out filter1.in",
       "group": "cable",
       "kind": "edit",
       "name": "cable remove",
@@ -1315,7 +1315,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff click on",
+      "example": "fast-forward click on",
       "group": "click",
       "kind": "session",
       "name": "click on",
@@ -1325,7 +1325,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff click off",
+      "example": "fast-forward click off",
       "group": "click",
       "kind": "session",
       "name": "click off",
@@ -1335,7 +1335,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff clip add t1 8 4",
+      "example": "fast-forward clip add t1 8 4",
       "group": "clip",
       "kind": "edit",
       "name": "clip add",
@@ -1379,7 +1379,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff clip list",
+      "example": "fast-forward clip list",
       "group": "clip",
       "kind": "query",
       "name": "clip list",
@@ -1401,7 +1401,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff clip remove c1",
+      "example": "fast-forward clip remove c1",
       "group": "clip",
       "kind": "edit",
       "name": "clip remove",
@@ -1423,7 +1423,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff clip move c2 32 --track t2",
+      "example": "fast-forward clip move c2 32 --track t2",
       "group": "clip",
       "kind": "edit",
       "name": "clip move",
@@ -1467,7 +1467,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff clip copy c1 16",
+      "example": "fast-forward clip copy c1 16",
       "group": "clip",
       "kind": "edit",
       "name": "clip copy",
@@ -1511,7 +1511,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff clip length c1 8",
+      "example": "fast-forward clip length c1 8",
       "group": "clip",
       "kind": "edit",
       "name": "clip length",
@@ -1544,7 +1544,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff clip loop c1 4",
+      "example": "fast-forward clip loop c1 4",
       "group": "clip",
       "kind": "edit",
       "name": "clip loop",
@@ -1577,7 +1577,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff hum enable",
+      "example": "fast-forward hum enable",
       "group": "hum",
       "kind": "session",
       "name": "hum enable",
@@ -1587,7 +1587,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff hum disable",
+      "example": "fast-forward hum disable",
       "group": "hum",
       "kind": "session",
       "name": "hum disable",
@@ -1597,7 +1597,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff hum status --json",
+      "example": "fast-forward hum status --json",
       "group": "hum",
       "kind": "query",
       "name": "hum status",
@@ -1607,7 +1607,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff input list --json",
+      "example": "fast-forward input list --json",
       "group": "input",
       "kind": "query",
       "name": "input list",
@@ -1617,7 +1617,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff input select pipewire:alsa_input.usb-Mic",
+      "example": "fast-forward input select pipewire:alsa_input.usb-Mic",
       "group": "input",
       "kind": "session",
       "name": "input select",
@@ -1639,7 +1639,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff input off",
+      "example": "fast-forward input off",
       "group": "input",
       "kind": "session",
       "name": "input off",
@@ -1649,7 +1649,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff input status --json",
+      "example": "fast-forward input status --json",
       "group": "input",
       "kind": "query",
       "name": "input status",
@@ -1659,7 +1659,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff kit new beats",
+      "example": "fast-forward kit new beats",
       "group": "kit",
       "kind": "edit",
       "name": "kit new",
@@ -1692,7 +1692,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff kit list",
+      "example": "fast-forward kit list",
       "group": "kit",
       "kind": "query",
       "name": "kit list",
@@ -1702,7 +1702,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff kit show beats",
+      "example": "fast-forward kit show beats",
       "group": "kit",
       "kind": "query",
       "name": "kit show",
@@ -1724,7 +1724,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff kit audition beats --pad C2",
+      "example": "fast-forward kit audition beats --pad C2",
       "group": "kit",
       "kind": "session",
       "name": "kit audition",
@@ -1757,7 +1757,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff kit rename beats drums",
+      "example": "fast-forward kit rename beats drums",
       "group": "kit",
       "kind": "edit",
       "name": "kit rename",
@@ -1790,7 +1790,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff kit remove beats",
+      "example": "fast-forward kit remove beats",
       "group": "kit",
       "kind": "edit",
       "name": "kit remove",
@@ -1812,7 +1812,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff kit pad set beats C2 init --pitch C3 --label Kick",
+      "example": "fast-forward kit pad set beats C2 init --pitch C3 --label Kick",
       "group": "kit",
       "kind": "edit",
       "name": "kit pad set",
@@ -1878,7 +1878,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff kit pad remove beats C2",
+      "example": "fast-forward kit pad remove beats C2",
       "group": "kit",
       "kind": "edit",
       "name": "kit pad remove",
@@ -1911,7 +1911,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff launcher install",
+      "example": "fast-forward launcher install",
       "group": "launcher",
       "kind": "session",
       "name": "launcher install",
@@ -1921,7 +1921,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff launcher remove",
+      "example": "fast-forward launcher remove",
       "group": "launcher",
       "kind": "session",
       "name": "launcher remove",
@@ -1931,7 +1931,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff loop set 0 4",
+      "example": "fast-forward loop set 0 4",
       "group": "loop",
       "kind": "edit",
       "name": "loop set",
@@ -1964,7 +1964,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff loop on",
+      "example": "fast-forward loop on",
       "group": "loop",
       "kind": "edit",
       "name": "loop on",
@@ -1974,7 +1974,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff loop off",
+      "example": "fast-forward loop off",
       "group": "loop",
       "kind": "edit",
       "name": "loop off",
@@ -1984,7 +1984,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff master volume -3",
+      "example": "fast-forward master volume -3",
       "group": "master",
       "kind": "edit",
       "name": "master volume",
@@ -2006,7 +2006,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff master limiter off",
+      "example": "fast-forward master limiter off",
       "group": "master",
       "kind": "edit",
       "name": "master limiter",
@@ -2031,7 +2031,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff midi list",
+      "example": "fast-forward midi list",
       "group": "midi",
       "kind": "query",
       "name": "midi list",
@@ -2041,7 +2041,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff midi connect UR28M",
+      "example": "fast-forward midi connect UR28M",
       "group": "midi",
       "kind": "session",
       "name": "midi connect",
@@ -2063,7 +2063,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff midi rescan",
+      "example": "fast-forward midi rescan",
       "group": "midi",
       "kind": "session",
       "name": "midi rescan",
@@ -2073,7 +2073,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff note add t1 C4 0 1 --vel 90",
+      "example": "fast-forward note add t1 C4 0 1 --vel 90",
       "group": "note",
       "kind": "edit",
       "name": "note add",
@@ -2139,7 +2139,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note set n1 --length 0.5",
+      "example": "fast-forward note set n1 --length 0.5",
       "group": "note",
       "kind": "edit",
       "name": "note set",
@@ -2205,7 +2205,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note quantize n1 n2 --grid 0.25",
+      "example": "fast-forward note quantize n1 n2 --grid 0.25",
       "group": "note",
       "kind": "edit",
       "name": "note quantize",
@@ -2249,7 +2249,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note swing n1 n2 n3 --grid 0.25 --amount 60",
+      "example": "fast-forward note swing n1 n2 n3 --grid 0.25 --amount 60",
       "group": "note",
       "kind": "edit",
       "name": "note swing",
@@ -2293,7 +2293,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note copy n1 n2 n3 --to 8",
+      "example": "fast-forward note copy n1 n2 n3 --to 8",
       "group": "note",
       "kind": "edit",
       "name": "note copy",
@@ -2337,7 +2337,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note remove n1 n2",
+      "example": "fast-forward note remove n1 n2",
       "group": "note",
       "kind": "edit",
       "name": "note remove",
@@ -2359,7 +2359,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note clear t1 --from 0 --to 4",
+      "example": "fast-forward note clear t1 --from 0 --to 4",
       "group": "note",
       "kind": "edit",
       "name": "note clear",
@@ -2403,7 +2403,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff note list t1 --from 0 --to 4",
+      "example": "fast-forward note list t1 --from 0 --to 4",
       "group": "note",
       "kind": "query",
       "name": "note list",
@@ -2447,7 +2447,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch new pad --from init",
+      "example": "fast-forward patch new pad --from init",
       "group": "patch",
       "kind": "edit",
       "name": "patch new",
@@ -2480,7 +2480,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch import pad.json --as warm",
+      "example": "fast-forward patch import pad.json --as warm",
       "group": "patch",
       "kind": "edit",
       "name": "patch import",
@@ -2513,7 +2513,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch export init init.json",
+      "example": "fast-forward patch export init init.json",
       "group": "patch",
       "kind": "session",
       "name": "patch export",
@@ -2546,7 +2546,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch audition factory:warm-pad --pitch C3",
+      "example": "fast-forward patch audition factory:warm-pad --pitch C3",
       "group": "patch",
       "kind": "session",
       "name": "patch audition",
@@ -2554,7 +2554,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Sound ID from ff patch list, or a bare name",
+          "help": "Sound ID from fast-forward patch list, or a bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -2612,7 +2612,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch remove pad",
+      "example": "fast-forward patch remove pad",
       "group": "patch",
       "kind": "edit",
       "name": "patch remove",
@@ -2634,7 +2634,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch rename pad warm",
+      "example": "fast-forward patch rename pad warm",
       "group": "patch",
       "kind": "edit",
       "name": "patch rename",
@@ -2667,7 +2667,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff patch list --category pad --search reverb",
+      "example": "fast-forward patch list --category pad --search reverb",
       "group": "patch",
       "kind": "query",
       "name": "patch list",
@@ -2728,7 +2728,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff patch show init",
+      "example": "fast-forward patch show init",
       "group": "patch",
       "kind": "query",
       "name": "patch show",
@@ -2750,7 +2750,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff project new fresh.ffp",
+      "example": "fast-forward project new fresh.ffp",
       "group": "project",
       "kind": "session",
       "name": "project new",
@@ -2772,7 +2772,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff return add verb --effect reverb",
+      "example": "fast-forward return add verb --effect reverb",
       "group": "return",
       "kind": "edit",
       "name": "return add",
@@ -2805,7 +2805,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return remove r1",
+      "example": "fast-forward return remove r1",
       "group": "return",
       "kind": "edit",
       "name": "return remove",
@@ -2827,7 +2827,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return volume r1 -6",
+      "example": "fast-forward return volume r1 -6",
       "group": "return",
       "kind": "edit",
       "name": "return volume",
@@ -2860,7 +2860,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return pan r1 0.3",
+      "example": "fast-forward return pan r1 0.3",
       "group": "return",
       "kind": "edit",
       "name": "return pan",
@@ -2893,7 +2893,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return mute r1",
+      "example": "fast-forward return mute r1",
       "group": "return",
       "kind": "edit",
       "name": "return mute",
@@ -2929,7 +2929,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return effect add r1 delay",
+      "example": "fast-forward return effect add r1 delay",
       "group": "return",
       "kind": "edit",
       "name": "return effect add",
@@ -2948,7 +2948,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Track effect kind from ff blocks",
+          "help": "Track effect kind from fast-forward blocks",
           "max": null,
           "min": null,
           "name": "kind",
@@ -2973,7 +2973,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return effect remove r1 reverb1",
+      "example": "fast-forward return effect remove r1 reverb1",
       "group": "return",
       "kind": "edit",
       "name": "return effect remove",
@@ -3006,7 +3006,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff return effect set r1 reverb1.size 0.7",
+      "example": "fast-forward return effect set r1 reverb1.size 0.7",
       "group": "return",
       "kind": "edit",
       "name": "return effect set",
@@ -3050,7 +3050,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff sample set pad sampler1 choir.wav",
+      "example": "fast-forward sample set pad sampler1 choir.wav",
       "group": "sample",
       "kind": "edit",
       "name": "sample set",
@@ -3094,7 +3094,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff send set t1 r1 -12",
+      "example": "fast-forward send set t1 r1 -12",
       "group": "send",
       "kind": "edit",
       "name": "send set",
@@ -3138,7 +3138,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff send remove t1 r1",
+      "example": "fast-forward send remove t1 r1",
       "group": "send",
       "kind": "edit",
       "name": "send remove",
@@ -3171,7 +3171,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff skill install",
+      "example": "fast-forward skill install",
       "group": "skill",
       "kind": "session",
       "name": "skill install",
@@ -3181,7 +3181,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff tempo set 100",
+      "example": "fast-forward tempo set 100",
       "group": "tempo",
       "kind": "edit",
       "name": "tempo set",
@@ -3203,7 +3203,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track add drums --audio",
+      "example": "fast-forward track add drums --audio",
       "group": "track",
       "kind": "edit",
       "name": "track add",
@@ -3250,7 +3250,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track patch t1 factory:init",
+      "example": "fast-forward track patch t1 factory:init",
       "group": "track",
       "kind": "edit",
       "name": "track patch",
@@ -3269,7 +3269,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Patch ID from ff patch list, kit reference, or bare name",
+          "help": "Patch ID from fast-forward patch list, kit reference, or bare name",
           "max": null,
           "min": null,
           "name": "patch",
@@ -3283,7 +3283,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert add t1 eq",
+      "example": "fast-forward track insert add t1 eq",
       "group": "track",
       "kind": "edit",
       "name": "track insert add",
@@ -3319,7 +3319,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert list t1",
+      "example": "fast-forward track insert list t1",
       "group": "track",
       "kind": "query",
       "name": "track insert list",
@@ -3341,7 +3341,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff track insert move t1 i1 2",
+      "example": "fast-forward track insert move t1 i1 2",
       "group": "track",
       "kind": "edit",
       "name": "track insert move",
@@ -3385,7 +3385,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert remove t1 i1",
+      "example": "fast-forward track insert remove t1 i1",
       "group": "track",
       "kind": "edit",
       "name": "track insert remove",
@@ -3418,7 +3418,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert bypass t1 i1 on",
+      "example": "fast-forward track insert bypass t1 i1 on",
       "group": "track",
       "kind": "edit",
       "name": "track insert bypass",
@@ -3465,7 +3465,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2",
+      "example": "fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2",
       "group": "track",
       "kind": "edit",
       "name": "track insert eq",
@@ -3557,7 +3557,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track insert compressor t1 i1 --threshold-db -24 --detector t2",
+      "example": "fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2",
       "group": "track",
       "kind": "edit",
       "name": "track insert compressor",
@@ -3658,7 +3658,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track remove t1",
+      "example": "fast-forward track remove t1",
       "group": "track",
       "kind": "edit",
       "name": "track remove",
@@ -3680,7 +3680,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track rename t1 bass",
+      "example": "fast-forward track rename t1 bass",
       "group": "track",
       "kind": "edit",
       "name": "track rename",
@@ -3713,7 +3713,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track volume t1 -6",
+      "example": "fast-forward track volume t1 -6",
       "group": "track",
       "kind": "edit",
       "name": "track volume",
@@ -3746,7 +3746,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track pan t1 -0.3",
+      "example": "fast-forward track pan t1 -0.3",
       "group": "track",
       "kind": "edit",
       "name": "track pan",
@@ -3779,7 +3779,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track input t1 2",
+      "example": "fast-forward track input t1 2",
       "group": "track",
       "kind": "edit",
       "name": "track input",
@@ -3814,7 +3814,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track mute t1",
+      "example": "fast-forward track mute t1",
       "group": "track",
       "kind": "edit",
       "name": "track mute",
@@ -3850,7 +3850,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track solo t1",
+      "example": "fast-forward track solo t1",
       "group": "track",
       "kind": "edit",
       "name": "track solo",
@@ -3886,7 +3886,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "ff track list",
+      "example": "fast-forward track list",
       "group": "track",
       "kind": "query",
       "name": "track list",
@@ -3896,7 +3896,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "ff track arm t2",
+      "example": "fast-forward track arm t2",
       "group": "track",
       "kind": "session",
       "name": "track arm",

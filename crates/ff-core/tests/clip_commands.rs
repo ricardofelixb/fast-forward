@@ -106,7 +106,7 @@ fn clip_remove_validates_every_id_then_removes_the_clips_and_notes_in_one_step()
         error.message(),
         "clip \"c9\" does not exist. Clips: c1 (t1, beats 0 to 4), c2 (t2, beats 8 to 12)."
     );
-    assert_eq!(error.hint(), "Use ff clip list to find clip IDs.");
+    assert_eq!(error.hint(), "Use fast-forward clip list to find clip IDs.");
     let error = edit(&mut doc, "clip remove", &["c1", "c1"]).unwrap_err();
     assert_eq!(error.code(), "duplicate_clip");
     assert_eq!(doc.project(), &before);

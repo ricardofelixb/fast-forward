@@ -222,7 +222,7 @@ fn resizes_without_leaving_notes_outside_or_overlapping_other_clips() {
     );
     assert_eq!(
         error.hint(),
-        "Move or remove the notes from beat 2 on first, e.g. ff note clear t1 --from 2."
+        "Move or remove the notes from beat 2 on first, e.g. fast-forward note clear t1 --from 2."
     );
 }
 

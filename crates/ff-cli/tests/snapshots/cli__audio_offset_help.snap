@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - audio
     - offset
@@ -12,7 +12,7 @@ exit_code: 0
 ----- stdout -----
 Set where an audio clip starts in its source file
 
-Usage: ff audio offset [OPTIONS] <clip> <seconds>
+Usage: fast-forward audio offset [OPTIONS] <clip> <seconds>
 
 Arguments:
   <clip>     Clip ID
@@ -23,6 +23,6 @@ Options:
       --json            Print JSON instead of text
   -h, --help            Print help
 
-Example: ff audio offset c4 0.35
+Example: fast-forward audio offset c4 0.35
 
 ----- stderr -----

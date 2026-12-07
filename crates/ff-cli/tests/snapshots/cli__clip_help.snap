@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - clip
     - "--help"
@@ -11,7 +11,7 @@ exit_code: 0
 ----- stdout -----
 clip commands
 
-Usage: ff clip [OPTIONS] <COMMAND>
+Usage: fast-forward clip [OPTIONS] <COMMAND>
 
 Commands:
   add     Add an empty clip
@@ -28,12 +28,12 @@ Options:
   -h, --help            Print help
 
 Examples:
-  ff clip add t1 8 4
-  ff clip list
-  ff clip remove c1
-  ff clip move c2 32 --track t2
-  ff clip copy c1 16
-  ff clip length c1 8
-  ff clip loop c1 4
+  fast-forward clip add t1 8 4
+  fast-forward clip list
+  fast-forward clip remove c1
+  fast-forward clip move c2 32 --track t2
+  fast-forward clip copy c1 16
+  fast-forward clip length c1 8
+  fast-forward clip loop c1 4
 
 ----- stderr -----

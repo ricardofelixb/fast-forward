@@ -21,7 +21,10 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
     while let Some((event, range)) = events.next() {
         if let Event::Code(code) = event {
             let code = code.trim();
-            if code.starts_with("ff ") {
+            if code
+                .split_once(' ')
+                .is_some_and(|(program, _)| is_program(program))
+            {
                 let number = source_line(&text, range.start);
                 found.push((number, Example::Cli(code.to_owned())));
             }
@@ -101,6 +104,10 @@ impl ShellExample {
     }
 }
 
+fn is_program(program: &str) -> bool {
+    matches!(program, cli::NAME | "ff")
+}
+
 fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut start = 0;
     let mut redirect = None;
@@ -132,9 +139,12 @@ fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
         }
     }
     parts.push(shell_segment(line, start, line.len(), redirect));
-    parts
-        .into_iter()
-        .filter(|(_, part)| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
+    parts.into_iter().filter(|(_, part)| {
+        shlex::Shlex::new(part)
+            .next()
+            .as_deref()
+            .is_some_and(is_program)
+    })
 }
 
 fn shell_segment(line: &str, start: usize, end: usize, redirect: Option<usize>) -> (usize, &str) {
@@ -335,6 +345,16 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
         ("Prose\n`ff clip split c1 4`", 2, "unrecognized subcommand"),
         ("```sh\nff state --bogus\n```", 2, "unexpected argument"),
         (
+            "Prose\n`fast-forward clip split c1 4`",
+            2,
+            "unrecognized subcommand",
+        ),
+        (
+            "```sh\nfast-forward state --bogus\n```",
+            2,
+            "unexpected argument",
+        ),
+        (
             "> ```sh\n> ff clip split c1 4\n> ```",
             2,
             "unrecognized subcommand",
@@ -347,7 +367,7 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
         ("```sh\nff track volume \\\n  t1 999\n```", 2, "999"),
         ("`ff track mute <track>`", 1, "<track>"),
         ("`ff render <output>`", 1, "placeholder"),
-        ("`ff track`", 1, "Usage: ff track"),
+        ("`ff track`", 1, "Usage: fast-forward track"),
         (
             "```jsonl\n# batch\n\n{\"cmd\":\"clip split\",\"args\":{}}\n```",
             4,

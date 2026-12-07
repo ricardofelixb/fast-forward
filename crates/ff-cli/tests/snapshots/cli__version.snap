@@ -1,13 +1,13 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - "--version"
 ---
 success: true
 exit_code: 0
 ----- stdout -----
-ff 0.1.0
+fast-forward 0.1.0
 
 ----- stderr -----

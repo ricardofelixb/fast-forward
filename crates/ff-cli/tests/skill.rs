@@ -21,8 +21,8 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
-fn ff(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+fn fast_forward(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fast-forward"));
     command
         .current_dir(root)
         .env("HOME", root.join("home"))
@@ -33,10 +33,10 @@ fn ff(root: &Path, args: &[&str]) -> Command {
 }
 
 fn run(root: &Path, args: &[&str]) -> String {
-    let output = ff(root, args).output().expect("run ff");
+    let output = fast_forward(root, args).output().expect("run fast-forward");
     assert!(
         output.status.success(),
-        "ff {args:?}: {}",
+        "fast-forward {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
@@ -94,11 +94,14 @@ fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, S
             .map_or((line, None), |(source, redirect)| (source, Some(redirect)));
         let words = shlex::split(source).with_context(|| format!("invalid command: {line}"))?;
         let Some((program, args)) = words.split_first() else {
-            anyhow::bail!("expected an ff command: {line}");
+            anyhow::bail!("expected a fast-forward command: {line}");
         };
-        ensure!(program == "ff", "expected an ff command: {line}");
+        ensure!(
+            program == "fast-forward",
+            "expected a fast-forward command: {line}"
+        );
         let args: Vec<_> = args.iter().map(String::as_str).collect();
-        let mut command = ff(root, &args);
+        let mut command = fast_forward(root, &args);
         if let Some(redirect) = redirect {
             ensure!(
                 input_redirect(redirect).is_none(),
@@ -135,9 +138,9 @@ fn skill_workflow_runner_passes_a_marked_file_to_ff() {
     let text = r#"
 <!-- run: demo -->
 ```sh
-ff project new 'my song.ffp'
-ff -p 'my song.ffp' track add '<'
-ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
+fast-forward project new 'my song.ffp'
+fast-forward -p 'my song.ffp' track add '<'
+fast-forward -p 'my song.ffp' batch --json < 'my edits.jsonl'
 ```
 
 <!-- file: my edits.jsonl -->
@@ -147,9 +150,10 @@ ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
 "#;
     let tmp = tempdir().unwrap();
     let replies = run_example(tmp.path(), text, "demo").unwrap();
-    let reply: Value =
-        serde_json::from_str(&replies["ff -p 'my song.ffp' batch --json < 'my edits.jsonl'"])
-            .unwrap();
+    let reply: Value = serde_json::from_str(
+        &replies["fast-forward -p 'my song.ffp' batch --json < 'my edits.jsonl'"],
+    )
+    .unwrap();
     assert_eq!(reply, serde_json::json!({"applied": 1}));
     let state: Value =
         serde_json::from_str(&run(tmp.path(), &["-p", "my song.ffp", "state", "--json"])).unwrap();
@@ -185,7 +189,7 @@ fn skill_workflow_prints_and_runs_first_draft() {
     assert!(text.lines().count() <= 200);
     let replies = run_example(root, &text, "first-draft").unwrap();
     let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
-    let clips = reply("ff -p song.ffp clip list --json");
+    let clips = reply("fast-forward -p song.ffp clip list --json");
     let clips = clips["clips"].as_array().unwrap();
     assert_eq!(clips.len(), 3);
     for (clip, (id, track)) in clips.iter().zip([("c1", "t1"), ("c2", "t3"), ("c3", "t4")]) {
@@ -194,20 +198,21 @@ fn skill_workflow_prints_and_runs_first_draft() {
         assert_eq!(clip["notes"], 0);
     }
 
-    let mix = reply("ff -p song.ffp measure --json");
+    let mix = reply("fast-forward -p song.ffp measure --json");
     assert_eq!(mix["silent"], false);
     assert_eq!(mix["clipped_samples"], 0);
     assert!(mix["peak_dbfs"].as_f64().unwrap() <= -1.0);
     assert!(mix["lufs"].is_number());
     assert!(mix["limiter_reduction_db"].is_number());
 
-    let render = reply("ff -p song.ffp render draft.wav --bits 24 --rate 44100 --tail 0.5 --json");
+    let render =
+        reply("fast-forward -p song.ffp render draft.wav --bits 24 --rate 44100 --tail 0.5 --json");
     assert_eq!(render["file"], "draft.wav");
     assert_eq!(render["bits"], "24");
     assert_eq!(render["rate"], 44_100);
     assert_eq!(render["clipped_samples"], 0);
     assert!(render["peak_dbfs"].as_f64().unwrap() <= -1.0);
-    let info = reply("ff audio info draft.wav --json");
+    let info = reply("fast-forward audio info draft.wav --json");
     assert_eq!(info["format"], "wav");
     assert_eq!(info["rate"], 44_100);
     let draft = root.join("draft.wav");
@@ -245,7 +250,7 @@ fn skill_workflow_prints_and_runs_first_draft() {
 fn assert_first_draft_tracks(root: &Path) {
     let json = |args: &[&str]| -> Value {
         let args = [&["-p", "song.ffp", "--json"], args].concat();
-        serde_json::from_str(&run(root, &args)).expect("ff --json prints a JSON reply")
+        serde_json::from_str(&run(root, &args)).expect("fast-forward --json prints a JSON reply")
     };
     let state = json(&["state"]);
     assert_eq!(state["tempo"], 124.0);
@@ -293,7 +298,7 @@ fn skill_workflow_rejects_missing_project_command_and_bad_batch_id() {
     let text = run(tmp.path(), &["skill", "--reference", "workflow"]);
     for (from, to, diagnostics) in [
         (
-            "ff project new song.ffp\n",
+            "fast-forward project new song.ffp\n",
             "",
             ["tempo set 124", "song.ffp"],
         ),
@@ -529,7 +534,9 @@ fn skill_install_refuses_a_linked_destination() {
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         symlink(&target, &link).unwrap();
 
-        let output = ff(root, &["skill", "install", "--json"]).output().unwrap();
+        let output = fast_forward(root, &["skill", "install", "--json"])
+            .output()
+            .unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
@@ -548,7 +555,7 @@ fn skill_install_requires_an_absolute_home() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     for home in [Some("relative"), None] {
-        let mut command = ff(root, &["skill", "install", "--json"]);
+        let mut command = fast_forward(root, &["skill", "install", "--json"]);
         if let Some(home) = home {
             command.env("HOME", home);
         } else {
@@ -589,9 +596,9 @@ fn skill_install_help_and_usage_errors_do_not_write() {
     assert!(help.contains("Print the bundled Fast Forward skill"));
     assert!(help.contains("--reference <NAME>"));
     assert!(help.contains("install"));
-    assert!(help.contains("Example: ff skill\n"));
+    assert!(help.contains("Example: fast-forward skill\n"));
     let help = run(root, &["skill", "install", "--help"]);
-    assert!(help.contains("Example: ff skill install"));
+    assert!(help.contains("Example: fast-forward skill install"));
     for (args, message) in [
         (&["skill", "instal"][..], "'instal'"),
         (&["skill", "install", "extra"][..], "'extra'"),
@@ -600,7 +607,7 @@ fn skill_install_help_and_usage_errors_do_not_write() {
             "arguments for skill are not valid with skill install",
         ),
     ] {
-        let output = ff(root, args).output().unwrap();
+        let output = fast_forward(root, args).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
         assert_eq!(output.stdout, b"");
         assert!(String::from_utf8(output.stderr).unwrap().contains(message));
@@ -692,7 +699,7 @@ fn skill_print_without_a_project_or_session() {
 
     let output = run(root, &["skill"]);
     let version = run(root, &["--version"]);
-    let version = version.trim_end().strip_prefix("ff ").unwrap();
+    let version = version.trim_end().strip_prefix("fast-forward ").unwrap();
     assert!(output.starts_with("---\nname: fast-forward\n"));
     assert_eq!(output.matches(version).count(), 2);
     assert!(!output.contains("{{"));
@@ -762,14 +769,14 @@ fn skill_print_unknown_reference_reports_available_names() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     let mut args = vec!["skill", "--reference", "nope"];
-    let text = ff(root, &args).output().unwrap();
+    let text = fast_forward(root, &args).output().unwrap();
     assert_eq!(text.status.code(), Some(1));
     assert_eq!(text.stdout, b"");
     let text = String::from_utf8(text.stderr).unwrap();
     assert!(text.contains("nope"));
 
     args.push("--json");
-    let output = ff(root, &args).output().unwrap();
+    let output = fast_forward(root, &args).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
     let data: Value = serde_json::from_slice(&output.stderr).unwrap();

@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - measure
     - "--help"
@@ -11,7 +11,7 @@ exit_code: 0
 ----- stdout -----
 Measure levels and brightness
 
-Usage: ff measure [OPTIONS]
+Usage: fast-forward measure [OPTIONS]
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -23,6 +23,6 @@ Options:
       --tail <SECONDS>  Override the automatic release tail
   -h, --help            Print help
 
-Example: ff measure --track t1
+Example: fast-forward measure --track t1
 
 ----- stderr -----

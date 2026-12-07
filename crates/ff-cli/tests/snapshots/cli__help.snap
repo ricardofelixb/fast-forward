@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - "--help"
 ---
@@ -10,7 +10,7 @@ exit_code: 0
 ----- stdout -----
 Fast Forward: the AI+Human DAW
 
-Usage: ff [OPTIONS] <COMMAND>
+Usage: fast-forward [OPTIONS] <COMMAND>
 
 Commands:
   blocks      List voice and track blocks and their parameters

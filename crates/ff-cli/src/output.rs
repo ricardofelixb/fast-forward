@@ -530,7 +530,7 @@ fn write_hum_status(mut out: impl Write, hum: &HumStatus) -> io::Result<()> {
     if let Some(reason) = hum.reason {
         writeln!(
             out,
-            "  {reason} Check ff input status, then run ff hum enable to reattach."
+            "  {reason} Check fast-forward input status, then run fast-forward hum enable to reattach."
         )?;
     }
     if let (Some(track), Some(device), Some(channel), Some(rate), Some(generation)) = (
@@ -730,7 +730,7 @@ pub(crate) fn skill_installed(
 
 pub(crate) fn usage(spec: &CommandSpec) -> String {
     let args = spec.params.iter().map(parameter_usage).collect::<String>();
-    format!("{}{args}", spec.name)
+    format!("{} {}{args}", cli::NAME, spec.name)
 }
 
 fn parameter_usage(param: &ParamSpec) -> String {

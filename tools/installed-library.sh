@@ -17,6 +17,13 @@ trap 'exit 143' TERM
 
 cargo install --locked --path crates/ff-cli --root "$tmp/install"
 
+for name in fast-forward ff; do
+    if [[ ! -x "$tmp/install/bin/$name" ]]; then
+        echo "Cargo did not install the $name executable" >&2
+        exit 1
+    fi
+done
+
 export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime"
 export XDG_CONFIG_HOME="$HOME/config" XDG_CONFIG_DIRS="$HOME/config"
 export XDG_DATA_HOME="$HOME/data" XDG_DATA_DIRS="$HOME/data"
@@ -25,7 +32,15 @@ mkdir -m 700 -- "$HOME" "$XDG_RUNTIME_DIR" "$tmp/work"
 mkdir -m 700 -- "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 cd -- "$tmp/work"
 
-python3 -I - "$tmp/install/bin/ff" "$manifest" "${1:-}" <<'PY'
+# Reproduce Omarchy's alias in a child Bash without reading or changing shell settings.
+PATH="$tmp/install/bin:$PATH" bash --noprofile --norc -eic '
+    alias ff=fzf
+    [[ $(type -t ff) == alias ]]
+    [[ $(type -P fast-forward) == "$1/fast-forward" ]]
+    [[ $(fast-forward --version) == "fast-forward "* ]]
+' bash "$tmp/install/bin"
+
+python3 -I - "$tmp/install/bin/fast-forward" "$tmp/install/bin/ff" "$manifest" "${1:-}" <<'PY'
 import csv
 import json
 import math
@@ -35,16 +50,39 @@ import struct
 import subprocess
 import sys
 
-ff, manifest, kit_option = sys.argv[1:]
+program, legacy, manifest, kit_option = sys.argv[1:]
 
 
 def run(*args, read_json=False):
     result = subprocess.run(
-        [ff, *args], check=True, text=True,
+        [program, *args], check=True, text=True,
         stdout=subprocess.PIPE if read_json else subprocess.DEVNULL,
     )
     if read_json:
         return json.loads(result.stdout)
+
+
+def check_entry_points():
+    subprocess.run([legacy, "project", "new", "compat.ffp"], check=True, stdout=subprocess.DEVNULL)
+    run("-p", "compat.ffp", "tempo", "set", "101")
+    state = ("-p", "compat.ffp", "state", "--json")
+    if run(*state, read_json=True)["tempo"] != 101:
+        sys.exit("fast-forward did not save the tempo in the project created by ff")
+    for status, args in (
+        (0, ("--version",)),
+        (0, ("--help",)),
+        (0, state),
+        (1, ("status", "--json")),
+    ):
+        canonical = subprocess.run([program, *args], capture_output=True)
+        alias = subprocess.run([legacy, *args], capture_output=True)
+        if canonical.returncode != status or (
+            canonical.returncode, canonical.stdout, canonical.stderr
+        ) != (alias.returncode, alias.stdout, alias.stderr):
+            sys.exit(f"Installed entry points differ or failed for {args}: {canonical}, {alias}")
+
+
+check_entry_points()
 
 
 def listed(rows, sound_id):
@@ -129,7 +167,7 @@ for voice in expected:
     check_wav(wav, sound_id)
     wav.unlink()
 
-print(f"Installed ff listed, assigned and rendered {len(expected)} factory voices.")
+print(f"Installed fast-forward listed, assigned and rendered {len(expected)} factory voices.")
 
 if kit_option == "--with-kits":
     filters = ("--kind", "kit", "--category", "drum", "--origin", "factory")
@@ -157,5 +195,5 @@ if kit_option == "--with-kits":
         if wav.read_bytes() != first:
             sys.exit(f"{sound_id}: repeat render differs")
         wav.unlink()
-    print(f"Installed ff listed, assigned and rendered {len(families)} factory kits.")
+    print(f"Installed fast-forward listed, assigned and rendered {len(families)} factory kits.")
 PY

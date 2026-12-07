@@ -37,7 +37,7 @@ impl AudioClip {
             return Err(CommandError::new(
                 "invalid_command",
                 "audio import requires a project-relative path and positive duration.",
-                "Run ff audio import with the path of an audio file.",
+                "Run fast-forward audio import with the path of an audio file.",
             ));
         }
         Ok(Self {
@@ -254,7 +254,7 @@ impl Project {
         CommandError::new(
             "unknown_clip",
             format!("clip {id:?} does not exist. Clips: {names}."),
-            "Use ff clip list to find clip IDs.",
+            "Use fast-forward clip list to find clip IDs.",
         )
     }
 }

@@ -545,7 +545,7 @@ impl Session {
                     RequestError::new(
                         "midi_disabled",
                         "MIDI is disabled. Available ports: none.",
-                        "Start ff serve without --no-midi.",
+                        "Start fast-forward serve without --no-midi.",
                     )
                 })?;
                 midi.connect(&port, &mut self.engine)?;
@@ -686,8 +686,8 @@ impl Session {
         if self.engine.armed().is_none() {
             return Err(RequestError::new(
                 "no_record_track",
-                "there is no track to record on. Add one with ff track add.",
-                "Add one with ff track add.",
+                "there is no track to record on. Add one with fast-forward track add.",
+                "Add one with fast-forward track add.",
             ));
         }
         if !self.engine.record() {
@@ -753,7 +753,7 @@ impl Session {
             return Err(RequestError::new(
                 "unsaved_changes",
                 format!("unsaved changes. Save first or use {switch}."),
-                "Use ff save to keep your changes.",
+                "Use fast-forward save to keep your changes.",
             ));
         }
         Ok(())
@@ -791,7 +791,7 @@ fn audio_timeout() -> RequestError {
     RequestError::new(
         "audio_timeout",
         "the audio clock did not acknowledge the command yet.",
-        "Check ff status or restart with ff serve --no-audio.",
+        "Check fast-forward status or restart with fast-forward serve --no-audio.",
     )
 }
 
@@ -991,7 +991,7 @@ fn session_closed() -> RequestError {
     RequestError::new(
         "session_closed",
         "the session has ended.",
-        "Start a session with ff serve.",
+        "Start a session with fast-forward serve.",
     )
 }
 

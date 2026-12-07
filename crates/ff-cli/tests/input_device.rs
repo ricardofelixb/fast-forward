@@ -159,7 +159,10 @@ fn input_is_live_only_and_no_audio_cannot_select() {
         &live::run(root, &["input", "select", MIC, "--json"]),
         "input_disabled",
     );
-    assert_eq!(data["error"]["hint"], "Start ff serve without --no-audio.");
+    assert_eq!(
+        data["error"]["hint"],
+        "Start fast-forward serve without --no-audio."
+    );
     let status: Value =
         serde_json::from_slice(&success(root, &["input", "status", "--json"])).unwrap();
     assert_eq!(

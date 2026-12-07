@@ -88,6 +88,6 @@ fn the_keyboard_skips_audio_tracks() {
     assert_eq!(err.message, "t1 is an audio track; it holds audio clips.");
     assert_eq!(
         err.hint,
-        "Use a note track, or ff track add NAME for a new one."
+        "Use a note track, or fast-forward track add NAME for a new one."
     );
 }

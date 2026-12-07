@@ -5,6 +5,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command, parser::ValueSource, value_parse
 use ff_core::{Argument, Command as Operation, CommandSpec, ParamSpec, ParamType, registry};
 use serde_json::{Map, Value};
 
+pub(crate) const NAME: &str = "fast-forward";
+
 pub(crate) fn groups() -> BTreeMap<&'static str, Vec<&'static CommandSpec>> {
     let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for spec in registry() {
@@ -14,7 +16,8 @@ pub(crate) fn groups() -> BTreeMap<&'static str, Vec<&'static CommandSpec>> {
 }
 
 pub(crate) fn build() -> Command {
-    branch("ff")
+    branch(NAME)
+        .bin_name(NAME)
         .about("Fast Forward: the AI+Human DAW")
         .version(env!("CARGO_PKG_VERSION"))
         .arg(
@@ -137,7 +140,7 @@ pub(crate) fn value_label(param: &ParamSpec) -> &'static str {
 pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
     let words = shlex::split(line).context("unclosed quote or escape in command")?;
     let matches = build()
-        .try_get_matches_from(std::iter::once("ff").chain(words.iter().map(String::as_str)))
+        .try_get_matches_from(std::iter::once(NAME).chain(words.iter().map(String::as_str)))
         .map_err(|error| {
             anyhow::anyhow!(
                 "{}",

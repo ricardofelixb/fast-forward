@@ -72,6 +72,6 @@ fn open_without_a_window_suggests_serve() {
     assert!(
         String::from_utf8(open.stderr)
             .unwrap()
-            .contains("this ff was built without the window. Use ff serve.")
+            .contains("this build has no window. Use fast-forward serve.")
     );
 }

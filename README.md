@@ -1,8 +1,8 @@
 # Fast Forward
 
 Fast Forward is a digital audio workstation for people and AI agents, written in Rust.
-Play and edit in a window while agents work on the same project through `ff`.
-`ff` also runs headless: it can edit tracks, notes, tempo, and loops, and render a WAV without a display or sound card.
+Play and edit in a window while agents work on the same project through `fast-forward`.
+`fast-forward` also runs headless: it can edit tracks, notes, tempo, and loops, and render a WAV without a display or sound card.
 
 ## Setup
 
@@ -19,17 +19,26 @@ If you do not use mise, install the four versions listed in `mise.toml` and put 
 The Linux build needs `libpipewire-0.3-dev`, `libclang-dev`, and `libasound2-dev` on Debian and Ubuntu,
 or `pipewire`, `clang`, and `alsa-lib` on Arch. The launcher tests also need `desktop-file-utils`.
 
+Install from the checkout:
+
+```bash
+cargo install --locked --path crates/ff-cli
+```
+
+Cargo installs both `fast-forward` and `ff` in its bin directory. Use `fast-forward` in new commands:
+Omarchy's Bash aliases `ff` to `fzf`. Existing scripts can still call the `ff` executable.
+To run from the checkout without installing, use `cargo run --locked -p ff-cli -- <args>`.
+
 ## Render a chord
 
 ```bash
-cargo run --locked -p ff-cli -- project new song.ffp
-ff=./target/debug/ff
-"$ff" -p song.ffp tempo set 100
-"$ff" -p song.ffp note add t1 C4 0 1
-"$ff" -p song.ffp note add t1 E4 0 1 --vel 90
-"$ff" -p song.ffp note add t1 G4 0 1
-"$ff" -p song.ffp state --json
-"$ff" -p song.ffp render out.wav
+fast-forward project new song.ffp
+fast-forward -p song.ffp tempo set 100
+fast-forward -p song.ffp note add t1 C4 0 1
+fast-forward -p song.ffp note add t1 E4 0 1 --vel 90
+fast-forward -p song.ffp note add t1 G4 0 1
+fast-forward -p song.ffp state --json
+fast-forward -p song.ffp render out.wav
 ```
 
 Note times are in beats. Pitches can be note names such as `C4` and `Bb2`, or MIDI numbers from 0 to 127.
@@ -38,7 +47,7 @@ after the last note instead of stopping when the envelope finishes.
 
 ## Open the window
 
-Run `ff open song.ffp` to open a project, or `ff open` with no session running to start a new untitled
+Run `fast-forward open song.ffp` to open a project, or `fast-forward open` with no session running to start a new untitled
 project. New projects start with an armed MIDI track (`t1`, using the `init` preset) and an empty
 audio track (`t2`). Plug in a MIDI keyboard and play without starting transport or recording. These
 tracks are part of the initial project, so you can close an untouched window without a save prompt.
@@ -71,14 +80,14 @@ beats outside the clip's window.
 Press Esc in the roll to close it and return to the same clip in the timeline. If you're dragging,
 Esc cancels the drag first. Drag the drawer's top edge or press Alt+Up / Alt+Down to resize it. Fast
 Forward remembers the height, but always starts with the drawer closed.
-Edits from another `ff` client appear as they land. New or changed clips in view flash a cyan outline.
+Edits from another `fast-forward` client appear as they land. New or changed clips in view flash a cyan outline.
 MIDI notes appear when the take or loop pass ends. The `REC` label pulses while recording. Both cues
 follow Omarchy's animation toggle: with animations off, clips don't flash and `REC` stays red.
 
 The top line shows playback and recording, four beat lamps, bar and beat, total beats, and tempo.
 Next come loop, click, and the armed track, then the project name. A `*` marks unsaved edits. Missing
 audio and limiter reduction appear beside the master meter at the right. As the window narrows, the
-project name drops first, then loop, click, and arm, then total beats. Use `ff status` and `ff meters`
+project name drops first, then loop, click, and arm, then total beats. Use `fast-forward status` and `fast-forward meters`
 for the full readouts.
 
 Press `Ctrl+,` to open Settings. **Output buffer** shows the granted size and its duration at the
@@ -88,9 +97,9 @@ check the input peak, or see whether Hum to MIDI is listening. Expand **Details*
 device, sample rate, buffer size and callback errors. If output is silent, Settings shows why.
 Press Esc to close.
 
-Run `ff launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
-search for Fast Forward, and press Enter to open it. If you move the `ff` binary, run the install
-command again from its new location. Run `ff launcher remove` to remove the entry and its icon.
+Run `fast-forward launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
+search for Fast Forward, and press Enter to open it. If you move the binary you installed from, run the
+install command again from its new location. Run `fast-forward launcher remove` to remove the entry and its icon.
 
 | Keys | Action |
 | --- | --- |
@@ -147,7 +156,7 @@ then **Show all** for the full list. In the timeline:
 
 Audio clips show their source waveform; a hatched `missing` clip marks a file that cannot be read.
 Save a new project before importing audio. Select its audio track or pass `--track t2` to
-`ff audio import` to import onto that track.
+`fast-forward audio import` to import onto that track.
 
 The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
 changes only when you release the mouse button.
@@ -283,7 +292,7 @@ When the patch panel is focused:
 Each nudge is one undo step. To nudge a factory patch, press Y when asked to copy it and edit the copy,
 or Esc to cancel. Use the prompt or shell to add or remove blocks and cables.
 
-In the `:` prompt, type the same command you would after `ff`, such as `note add t1 C4 0 1 --vel 90`.
+In the `:` prompt, type the same command you would after `fast-forward`, such as `note add t1 C4 0 1 --vel 90`.
 Use Up and Down for history. Multi-line results appear in an overlay; Esc closes it. `-p`, `serve`,
 and `batch` are not available at the prompt.
 
@@ -307,11 +316,11 @@ fixed two-second beat using their mapped pads.
 The CLI browses the same catalog. Add `--pitch` to hear a kit's receive pad instead of the beat:
 
 ```bash
-ff patch list --kind kit --category drum --json
-ff patch audition factory:rack-studio
-ff patch audition factory:rack-studio --pitch 38
-ff track patch t1 factory:rack-studio
-ff undo
+fast-forward patch list --kind kit --category drum --json
+fast-forward patch audition factory:rack-studio
+fast-forward patch audition factory:rack-studio --pitch 38
+fast-forward track patch t1 factory:rack-studio
+fast-forward undo
 ```
 
 A bare name resolves to a project sound first if the project and factory library contain the same
@@ -320,43 +329,43 @@ credits, see [Factory voice provenance](patches/PROVENANCE.md).
 
 ## Install the agent skill
 
-Run `ff skill install` once to put the Fast Forward skill and its command reference in
+Run `fast-forward skill install` once to put the Fast Forward skill and its command reference in
 `~/.agents/skills/fast-forward/` for pi, Codex, and Gemini. If `~/.claude/` exists, the command
 links the shared copy from `~/.claude/skills/fast-forward`. No Fast Forward session is needed.
 
 ## Edit a live project
 
-Run `ff open song.ffp` for a window or `ff serve song.ffp` for a headless session. To start fresh,
-omit the filename or use `ff project new song.ffp` to create a file with the same two starter tracks.
-`ff serve` prints `listening` when ready. In another terminal, leave off `-p`:
+Run `fast-forward open song.ffp` for a window or `fast-forward serve song.ffp` for a headless session. To start fresh,
+omit the filename or use `fast-forward project new song.ffp` to create a file with the same two starter tracks.
+`fast-forward serve` prints `listening` when ready. In another terminal, leave off `-p`:
 
 ```bash
-ff note add t1 C4 0 1
-ff undo
-ff redo
-ff status --json
-ff save song.ffp
-ff quit
+fast-forward note add t1 C4 0 1
+fast-forward undo
+fast-forward redo
+fast-forward status --json
+fast-forward save song.ffp
+fast-forward quit
 ```
 
-`ff save` reuses the current file if there is one. `ff open FILE --discard` and `ff quit --force`
+`fast-forward save` reuses the current file if there is one. `fast-forward open FILE --discard` and `fast-forward quit --force`
 throw away unsaved changes; without those flags, the commands refuse to do so. Ctrl+C in the serving
 terminal also discards unsaved changes. The last 500 undo steps are kept in memory and lost on exit.
-Both session types support `ff measure` and `ff render out.wav`. To build without window dependencies,
-run `cargo build -p ff-cli --no-default-features --locked` and start sessions with `ff serve`.
+Both session types support `fast-forward measure` and `fast-forward render out.wav`. To install without window dependencies,
+add `--no-default-features` to the Cargo install command and start sessions with `fast-forward serve`.
 
 ### Play the live project
 
-`ff play` starts at the current beat. `ff stop` releases sounding notes and holds the position;
-stop again to return to the loop start or beat zero. `ff seek 8` moves the playhead to beat eight.
+`fast-forward play` starts at the current beat. `fast-forward stop` releases sounding notes and holds the position;
+stop again to return to the loop start or beat zero. `fast-forward seek 8` moves the playhead to beat eight.
 Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
 
-`ff open` and `ff serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
+`fast-forward open` and `fast-forward serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
 requests the saved buffer size, or 256 frames on first launch. Use `--buffer N` to override it for
 this launch (32–2048 frames); if the request is refused at launch, the host's default is used.
-`ff audio buffer 32` makes the same live change as Settings and remembers it on this machine, not
-in the project. The host can grant a different size; run `ff status` to see the current buffer. If no device opens, or if you pass
-`ff serve --no-audio`, a silent clock keeps the transport and commands working.
+`fast-forward audio buffer 32` makes the same live change as Settings and remembers it on this machine, not
+in the project. The host can grant a different size; run `fast-forward status` to see the current buffer. If no device opens, or if you pass
+`fast-forward serve --no-audio`, a silent clock keeps the transport and commands working.
 
 On the Steinberg UR28M, PipeWire reported 48 kHz and 256 frames. The `ff` stream's `pw-top` error
 count stayed at zero for 60 seconds. `ps -Lo comm,cls,rtprio -p PID` showed the callback thread
@@ -380,13 +389,13 @@ From the CLI, copy the exact host-qualified ID from the list, not the display na
 if the list shows `pipewire:alsa_input.usb-Mic`:
 
 ```bash
-ff input list --json
-ff input select 'pipewire:alsa_input.usb-Mic'
-ff input status --json
-ff input off
+fast-forward input list --json
+fast-forward input select 'pipewire:alsa_input.usb-Mic'
+fast-forward input status --json
+fast-forward input off
 ```
 
-All four commands support text and `--json`. `ff status` also includes the input summary. In JSON,
+All four commands support text and `--json`. `fast-forward status` also includes the input summary. In JSON,
 `peaks_dbfs[0]` is channel 1, and `null` means no level. Check `state`: an `active` input can be silent,
 while `lost` or `error` means capture is unavailable. Selection fails if more than one input reports
 the same ID or if the stream doesn't deliver samples within 500 ms. If the device disconnects, plug
@@ -394,21 +403,21 @@ it in and select it again; Fast Forward never switches to another input or recon
 
 Input peaks work while playback is stopped. These commands don't record audio, change the OS default,
 or edit the project. The choice lasts for the session and isn't saved or undoable. They don't accept
-`-p` or work in `ff batch`. `--no-audio` disables capture as well as playback output.
+`-p` or work in `fast-forward batch`. `--no-audio` disables capture as well as playback output.
 
-Use `ff track input t1 2` to assign a track to channel 2, or `ff track input t1 off` to clear it.
+Use `fast-forward track input t1 2` to assign a track to channel 2, or `fast-forward track input t1 off` to clear it.
 Either kind of track can use any channel from 1 to 65535, and tracks can share a channel. This is
 an undoable project edit and also works with `-p`. The project saves only the channel number, not
-the selected device. See assignments in `ff track list` or `ff state`.
+the selected device. See assignments in `fast-forward track list` or `fast-forward state`.
 
-`ff input status` lists each track by ID with its assignment, availability and peak. Unassigned
+`fast-forward input status` lists each track by ID with its assignment, availability and peak. Unassigned
 tracks are `off`; an assigned channel that the current input can't provide stays assigned and is
 `unavailable`. Track input peaks are measured before mute, solo, pan and volume.
 
 #### Optional hardware check (not run)
 
 1. With permission, connect an interface with two distinguishable inputs. Start a scratch session
-   with `ff open` and compare Settings with `ff input status --json`: both should show Off. Note
+   with `fast-forward open` and compare Settings with `fast-forward input status --json`: both should show Off. Note
    the OS, host, interface and reported configuration without publishing local device IDs.
 2. Add a track, select that interface and assign channel 2 to the track. With playback stopped,
    send a signal to channel 1 only, then channel 2 only. Compare the track peak in Settings and the
@@ -420,26 +429,26 @@ tracks are `off`; an assigned channel that the current input can't provide stays
 
 ### Play and record from a MIDI keyboard
 
-Start the session with the keyboard connected. `ff midi list` shows which inputs are connected.
-After plugging in a keyboard, run `ff midi rescan`, or use `ff midi connect UR28M` with a unique part
-of the port name. To run without MIDI input, use `ff serve --no-midi`. Opening a project with
-`ff open FILE --no-midi` disables MIDI for the rest of that session.
+Start the session with the keyboard connected. `fast-forward midi list` shows which inputs are connected.
+After plugging in a keyboard, run `fast-forward midi rescan`, or use `fast-forward midi connect UR28M` with a unique part
+of the port name. To run without MIDI input, use `fast-forward serve --no-midi`. Opening a project with
+`fast-forward open FILE --no-midi` disables MIDI for the rest of that session.
 
 The first note track is armed by default. To play a different instrument, add another note track
-with `ff track add keys`, then pass the returned track ID to `ff track arm`. The armed track plays
+with `fast-forward track add keys`, then pass the returned track ID to `fast-forward track arm`. The armed track plays
 keys even when the transport is stopped, unless it is muted.
 
 ```bash
-ff click on
-ff record
+fast-forward click on
+fast-forward record
 # Play the keyboard.
-ff stop
-ff note list t1
-ff undo
+fast-forward stop
+fast-forward note list t1
+fast-forward undo
 ```
 
-`ff record` starts playback if needed. Run it again to end the take without stopping, or use
-`ff stop` to do both. Notes appear when the take or loop pass ends, with one undo step per nonempty
+`fast-forward record` starts playback if needed. Run it again to end the take without stopping, or use
+`fast-forward stop` to do both. Notes appear when the take or loop pass ends, with one undo step per nonempty
 pass or take. On the armed track, each note goes into the clip you played over, extends the previous
 unlooped clip if it ended less than a bar ago, or starts a new clip. Playing over a looped clip adds
 your notes to every pass.
@@ -456,31 +465,31 @@ In the window, choose a microphone and assign an input channel to the note track
 `H` in the track list or timeline. The header shows whether hum is off, listening, or lost.
 Click or press `H` again to turn listening off. Enabling hum on another note track moves it there.
 
-On the command line, choose an input ID from `ff input list --json`, then assign its channel
+On the command line, choose an input ID from `fast-forward input list --json`, then assign its channel
 explicitly:
 
 ```bash
-ff input select '<device-id>'
-ff track arm t1
-ff track input t1 2
-ff hum enable
-ff hum status --json
-ff record
+fast-forward input select '<device-id>'
+fast-forward track arm t1
+fast-forward track input t1 2
+fast-forward hum enable
+fast-forward hum status --json
+fast-forward record
 # Hum into channel 2.
-ff stop
-ff note list t1
-ff hum disable
-ff input off
+fast-forward stop
+fast-forward note list t1
+fast-forward hum disable
+fast-forward input off
 ```
 
 While hum is active, it has exclusive use of the armed track's live keyboard input. Physical MIDI
 keys are muted, including keys held when hum starts. After disabling hum, press a key again to
-play it. `ff hum disable` releases the hum reader but leaves the selected input running for meters;
-use `ff input off` to stop capture. Hum is session-only and cannot be used with `-p` or `ff batch`.
+play it. `fast-forward hum disable` releases the hum reader but leaves the selected input running for meters;
+use `fast-forward input off` to stop capture. Hum is session-only and cannot be used with `-p` or `fast-forward batch`.
 
-`ff hum status` reports `off`, `active`, or `lost`, the route and capture generation, held MIDI
+`fast-forward hum status` reports `off`, `active`, or `lost`, the route and capture generation, held MIDI
 pitch (or `null`), and discarded frames and edges. A device loss, device or channel change, arm
-change, or project open releases the binding. Set up the desired route and run `ff hum enable`
+change, or project open releases the binding. Set up the desired route and run `fast-forward hum enable`
 again. There is no fallback mic or automatic re-enable.
 
 The detector accepts 32–96 kHz capture. It analyzes a 64 ms window every 10 ms and requires
@@ -492,17 +501,17 @@ boundary for its timing, not the acoustic onset. There is no round-trip calibrat
 #### Optional human-only check (not run by automation)
 
 Use headphones and an explicitly selected microphone on a scratch project. Follow the commands
-above with its assigned channel, hum two notes during a take, then check `ff note list t1` and
-undo the take with `ff undo`. Finish with `ff hum disable` and `ff input off`. Automated checks use
+above with its assigned channel, hum two notes during a take, then check `fast-forward note list t1` and
+undo the take with `fast-forward undo`. Finish with `fast-forward hum disable` and `fast-forward input off`. Automated checks use
 only synthetic input.
 
 ## Command cheat sheet
 
-`ff commands` lists the commands and `ff commands --json` adds types, ranges, defaults, and examples.
-Use `ff note --help` for the group or `ff note set --help` for a single command.
+`fast-forward commands` lists the commands and `fast-forward commands --json` adds types, ranges, defaults, and examples.
+Use `fast-forward note --help` for the group or `fast-forward note set --help` for a single command.
 
 Omit `-p` to work live, or add `-p song.ffp` before the command to work on disk. You can read the
-saved copy of the live project with `-p`, but cannot edit it that way. In `ff commands --json`,
+saved copy of the live project with `-p`, but cannot edit it that way. In `fast-forward commands --json`,
 `needs_app` marks commands that only work live.
 
 | Command | What it does |
@@ -547,9 +556,9 @@ Pan uses a constant-power law with unity gain on both channels at centre; solo o
 so a muted track still plays when soloed. Post-fader sends route several tracks to a shared effect
 return in both playback and renders.
 
-The master limiter is on by default and caps sample peaks at -1 dBFS. In `ff measure --json`,
-`limiter_reduction_db` shows the largest reduction (0 if none). Use `ff master limiter off` to
-hear the raw sum. `ff measure --track t1` measures before the master. Live playback has 1 ms of
+The master limiter is on by default and caps sample peaks at -1 dBFS. In `fast-forward measure --json`,
+`limiter_reduction_db` shows the largest reduction (0 if none). Use `fast-forward master limiter off` to
+hear the raw sum. `fast-forward measure --track t1` measures before the master. Live playback has 1 ms of
 lookahead delay; renders remove it. The live metronome is added after the limiter. Project files
 must include `"master": {"volume_db": 0.0, "limiter": true}` or equivalent settings.
 
@@ -557,19 +566,19 @@ A track holds either note clips or audio clips. Its kind is fixed when you add i
 `clip add`, `track patch`, and `track arm` refuse audio tracks. Save a new session before importing.
 Fast Forward copies imported files to `audio/` beside the project unless they're already inside the
 project folder, and stores their relative paths. Undo removes the clip but keeps the copied file.
-Imported clips play in live sessions and are included in `ff render` and `ff measure`. They play at their
-original speed regardless of project tempo. `ff status` lists missing files, and renders and measurements fail
+Imported clips play in live sessions and are included in `fast-forward render` and `fast-forward measure`. They play at their
+original speed regardless of project tempo. `fast-forward status` lists missing files, and renders and measurements fail
 until the files are restored or the clips are removed.
 
 A kit maps up to eight receive notes to patches. New pads default to play pitch C4 (MIDI 60)
 with the patch name as the label. Replacing only the patch keeps the pad's label and play pitch.
 Edits to a shared kit apply to all tracks assigned to it. To change one track, use
-`ff kit new alternate --from beats` and `ff track patch t2 alternate`. The copy has its own pad
+`fast-forward kit new alternate --from beats` and `fast-forward track patch t2 alternate`. The copy has its own pad
 map but still references the same patches. These commands save the map; kit playback is not yet available.
 
 A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
 unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song
-during live playback. In `ff state --json`, the project uses `format_version` 2, each track has a
+during live playback. In `fast-forward state --json`, the project uses `format_version` 2, each track has a
 `kind` (`notes` or `audio`) and a `clips` array, and each clip has an `audio` field (`null` for note
 clips). For example, `tracks[0].clips[0]` after adding a note at beat zero:
 
@@ -587,13 +596,13 @@ clips). For example, `tracks[0].clips[0]` after adding a note at beat zero:
 `batch` applies all edits or none. It saves once in headless mode:
 
 ```bash
-ff -p song.ffp batch <<'JSONL'
+fast-forward -p song.ffp batch <<'JSONL'
 {"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}
 {"cmd":"note add","args":{"track":"t1","pitch":"E4","start":1,"length":1}}
 JSONL
 ```
 
-Use `ff batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
+Use `fast-forward batch` without `-p` for one live undo step. Separate headless invocations do not share undo history.
 
 ### Track inserts
 
@@ -601,20 +610,20 @@ Note and audio tracks start with no inserts. EQ and compressors run in chain ord
 playback, rendering, and measurement, before track volume, pan, and post-fader sends.
 
 ```bash
-ff track insert add t1 eq                          # returns i1 on a fresh project
-ff track insert eq t1 i1 2 --frequency-hz 900 --gain-db -4 --q 2
-ff track insert add t1 compressor                  # returns i2
-ff track insert compressor t1 i2 --threshold-db -24 --ratio 3 --detector t2
-ff track insert move t1 i2 1                        # move before the EQ
-ff track insert bypass t1 i1 on
-ff track insert list t1 --json
-ff track insert remove t1 i1
+fast-forward track insert add t1 eq                          # returns i1 on a fresh project
+fast-forward track insert eq t1 i1 2 --frequency-hz 900 --gain-db -4 --q 2
+fast-forward track insert add t1 compressor                  # returns i2
+fast-forward track insert compressor t1 i2 --threshold-db -24 --ratio 3 --detector t2
+fast-forward track insert move t1 i2 1                        # move before the EQ
+fast-forward track insert bypass t1 i1 on
+fast-forward track insert list t1 --json
+fast-forward track insert remove t1 i1
 ```
 
 Use IDs returned by `add` or shown by `list`. IDs are unique within the project; positions count
 from 1 and change when the chain is reordered. The JSON list returns `track` and an ordered
 `inserts` array with each insert's `id`, `kind`, `bypassed` flag, and settings. Both edit commands
-change only the flags you pass. `ff track insert --help` lists the commands, and `ff commands --json`
+change only the flags you pass. `fast-forward track insert --help` lists the commands, and `fast-forward commands --json`
 shows parameter types and ranges.
 
 EQ starts flat with four configurable bands. `--shape` accepts `low_shelf`, `peak`, or `high_shelf`;
@@ -633,7 +642,7 @@ undo restores the track and reference.
 
 Bypass passes the signal through unchanged and pauses the insert's processing. In a running
 session, reordering or bypassing an insert keeps its state with its ID. Editing a compressor also
-keeps its current gain reduction. The same edits work with `-p`, in a live session, and in `ff batch`.
+keeps its current gain reduction. The same edits work with `-p`, in a live session, and in `fast-forward batch`.
 
 Live EQ edits keep the old response audible while the new filters warm up, then crossfade over
 10 ms. Each EQ keeps 1 MiB of stereo history for warming new filters. Extreme bass settings take
@@ -643,17 +652,17 @@ change in tone, not the audio.
 
 ### Timing
 
-`ff note quantize n1 n2 --grid 0.25 --amount 50` moves the selected note starts halfway to the
+`fast-forward note quantize n1 n2 --grid 0.25 --amount 50` moves the selected note starts halfway to the
 nearest sixteenth-note grid line without changing their lengths. Omit `--amount` to move all the
 way, and end the take before quantizing. The grid counts from song beat zero and uses only lines
 inside the first pass of a repeated clip, or from the start of an unrepeated clip to just before
 the next clip on the same track, if there is one.
 
-`ff note swing n1 n2 n3 --grid 0.25 --amount 60` snaps the selected notes to the grid and delays
+`fast-forward note swing n1 n2 n3 --grid 0.25 --amount 60` snaps the selected notes to the grid and delays
 its offbeats. Running swing again replaces the delay instead of stacking it. Delays use whole
 ticks and stay below half a step, so grids of one or two ticks stay straight.
 
-`ff note copy n1 n2 n3 --to 8 --clip c2`
+`fast-forward note copy n1 n2 n3 --to 8 --clip c2`
 
 The earliest copy starts at beat 8 and the rest keep their spacing; omit `--clip` to copy into
 the source clip. If the destination clip repeats, every copy must start in its first pass.
@@ -663,19 +672,19 @@ the source clip. If the destination clip repeats, every copy must start in its f
 On a saved project, make a sampler patch and set its root note:
 
 ```sh
-ff patch new choir
-ff block add choir sampler
-ff sample set choir sampler1 ~/samples/choir-c4.wav
-ff block set choir sampler1.key C4
-ff cable add choir sampler1.out out.in
-ff track add choir --patch choir
+fast-forward patch new choir
+fast-forward block add choir sampler
+fast-forward sample set choir sampler1 ~/samples/choir-c4.wav
+fast-forward block set choir sampler1.key C4
+fast-forward cable add choir sampler1.out out.in
+fast-forward track add choir --patch choir
 ```
 
-With a live session, pass the ID returned by `ff track add` to `ff track arm` to play the sampler
-on your keyboard. Add `-p song.ffp` after `ff` to run the setup commands without a live session.
+With a live session, pass the ID returned by `fast-forward track add` to `fast-forward track arm` to play the sampler
+on your keyboard. Add `-p song.ffp` after `fast-forward` to run the setup commands without a live session.
 `sample set` copies files outside the project folder into `audio/`. The sampler plays the recording
-once per note, sums stereo to mono, and plays faster and shorter above the root note. Use `ff audio
-list --json` to find its file under `choir.sampler1`, or `ff patch audition choir` to hear it live.
+once per note, sums stereo to mono, and plays faster and shorter above the root note. Use `fast-forward audio
+list --json` to find its file under `choir.sampler1`, or `fast-forward patch audition choir` to hear it live.
 
 ## Verification
 
