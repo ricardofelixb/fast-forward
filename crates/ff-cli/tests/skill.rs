@@ -21,6 +21,8 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
+#[path = "support/project.rs"]
+mod project_fixture;
 #[path = "support/live/server.rs"]
 mod server;
 
@@ -698,7 +700,80 @@ fn skill_fantasi_prints_the_linked_guide_and_model_rules() {
     assert!(models.contains("never install"));
     assert!(models.contains("never switch"));
     assert!(models.contains("error: no music model is running"));
-    assert!(!text.replace("`omarchy models …`", "").contains("omarchy models"));
+    assert!(
+        !text
+            .replace("`omarchy models …`", "")
+            .contains("omarchy models")
+    );
+}
+
+#[test]
+fn skill_fantasi_places_and_rejects_a_take_without_copying_it() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("home")).unwrap();
+    project_fixture::save_empty(&root.join("song.ffp"));
+    run(root, &["-p", "song.ffp", "tempo", "set", "110"]);
+    run(root, &["-p", "song.ffp", "track", "add", "Keys"]);
+    run(root, &["-p", "song.ffp", "track", "add", "Take", "--audio"]);
+
+    let audio = root.join("audio");
+    fs::create_dir(&audio).unwrap();
+    let take = audio.join("take.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 8_000,
+        bits_per_sample: 16,
+        sample_format: SampleFormat::Int,
+    };
+    let mut wav = hound::WavWriter::create(&take, spec).unwrap();
+    // A quarter-second lead-in, then 32 beats at 110 BPM with a 10 ms click per beat.
+    let lead_in = spec.sample_rate / 4;
+    let frames_per_minute = spec.sample_rate * 60;
+    for frame in 0..lead_in + (32 * frames_per_minute).div_ceil(110) {
+        let click = frame >= lead_in
+            && (frame - lead_in) * 110 % frames_per_minute < spec.sample_rate / 100 * 110;
+        wav.write_sample(if click { 16_000_i16 } else { 0 })
+            .unwrap();
+    }
+    wav.finalize().unwrap();
+
+    let text = run(root, &["skill", "--reference", "fantasi"]);
+    let replies = run_example(root, &text, "place-take").unwrap();
+    let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
+    let info = reply("fast-forward audio info audio/take.wav --json");
+    assert_eq!(info["format"], "wav");
+    let seconds = info["seconds"].as_f64().unwrap();
+    assert!((seconds - (0.25 + 32.0 * 60.0 / 110.0)).abs() <= 1.0 / 8_000.0);
+    let tempo = reply("fast-forward audio tempo audio/take.wav --near 110 --json");
+    assert!(
+        (tempo["bpm"].as_f64().unwrap() - 110.0).abs() <= 0.5,
+        "{tempo}"
+    );
+    assert!(
+        (tempo["first_onset_s"].as_f64().unwrap() - 0.25).abs() <= 0.01,
+        "{tempo}"
+    );
+    let import =
+        reply("fast-forward -p song.ffp audio import audio/take.wav --track t2 --start 0 --json");
+    assert_eq!(import["file"], "audio/take.wav");
+    assert_eq!(import["track"], "t2");
+    assert_eq!(fs::read_dir(&audio).unwrap().count(), 1);
+    assert_eq!(
+        reply("fast-forward -p song.ffp measure --track t2 --json")["silent"],
+        false
+    );
+    let clips = reply("fast-forward -p song.ffp clip list --json");
+    assert_eq!(clips["clips"][0]["id"], import["clip"]);
+    assert_eq!(clips["clips"][0]["length"], 32.0);
+    assert_eq!(clips["clips"][0]["loops"], 2);
+
+    let clip = import["clip"].as_str().unwrap();
+    run(root, &["-p", "song.ffp", "clip", "remove", clip]);
+    let media: Value =
+        serde_json::from_str(&run(root, &["-p", "song.ffp", "audio", "list", "--json"])).unwrap();
+    assert_eq!(media["files"], serde_json::json!([]));
+    fs::remove_file(take).unwrap();
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";
