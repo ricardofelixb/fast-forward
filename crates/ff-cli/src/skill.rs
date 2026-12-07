@@ -117,3 +117,48 @@ fn write_parameter(text: &mut String, param: &Value) -> fmt::Result {
         .expect("each parameter has help text");
     writeln!(text, "- `{name}`: {help} ({})", fields.join(", "))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{COMMANDS_OUTLINE, render_commands};
+
+    #[test]
+    fn skill_commands_rejects_missing_duplicate_and_unknown_directives() {
+        for (outline, reason, name) in [
+            (
+                COMMANDS_OUTLINE.replace("@ track add\n", ""),
+                "Missing",
+                "track add",
+            ),
+            (
+                format!("{COMMANDS_OUTLINE}@ track add\n"),
+                "Duplicate",
+                "track add",
+            ),
+            (
+                format!("{COMMANDS_OUTLINE}@ clip split\n"),
+                "Unknown",
+                "clip split",
+            ),
+        ] {
+            let error = render_commands(&outline).expect_err("invalid command coverage");
+            assert!(error.message().contains(reason), "{error}");
+            assert!(error.message().contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn skill_commands_line_limit_exempts_only_valid_directives() {
+        let directives = COMMANDS_OUTLINE
+            .lines()
+            .filter(|line| line.starts_with("@ "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let at_limit = format!("{directives}\n{}", "\n".repeat(120));
+        assert!(render_commands(&at_limit).is_ok());
+
+        let oversized = format!("{at_limit}@not-a-directive\n");
+        let error = render_commands(&oversized).expect_err("121 non-directive lines");
+        assert!(error.message().contains("120"), "{error}");
+    }
+}
