@@ -330,6 +330,7 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
         ("```sh\nff state --bogus\n```", 2, "unexpected argument"),
         ("```sh\nff track volume \\\n  t1 999\n```", 2, "999"),
         ("`ff track mute <track>`", 1, "<track>"),
+        ("`ff render <output>`", 1, "placeholder"),
         ("`ff track`", 1, "Usage: ff track"),
         (
             "```jsonl\n# batch\n\n{\"cmd\":\"clip split\",\"args\":{}}\n```",
@@ -407,6 +408,18 @@ fn skill_gate_checks_reference_links() {
         nested
             .to_string()
             .contains("references/guide.md:1: references/extra.md is not bundled")
+    );
+}
+
+#[test]
+fn skill_gate_does_not_count_links_inside_code() {
+    let example = "`[guide](references/guide.md)`\n```text\n[guide](references/guide.md)\n```";
+    let skill = LINKED_SKILL.replace("[Guide](references/guide.md)", example);
+    let error = check_shape(&skill, &[("guide", "")]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("references/guide.md is not linked")
     );
 }
 
