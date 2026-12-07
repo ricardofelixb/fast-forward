@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path, process::Command};
 
-use ff_core::Command as Operation;
+use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
 use serde_json::Value;
 use tempfile::tempdir;
@@ -26,6 +26,67 @@ fn run(root: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+#[test]
+fn skill_commands_matches_the_registry_and_catalog() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "commands"]);
+    let listing = run(root, &["commands"]);
+    let catalog: Value = serde_json::from_str(&run(root, &["commands", "--json"])).unwrap();
+    let catalog = catalog["commands"].as_array().unwrap();
+    let entries: Vec<_> = text
+        .split("\n### ")
+        .skip(1)
+        .map(|entry| entry.split_once('\n').expect("entry has a body"))
+        .collect();
+    assert_eq!(entries.len(), registry().len());
+    assert!(!text.lines().any(|line| line.starts_with("@ ")));
+    assert!(!text.contains("{{"));
+
+    for spec in registry() {
+        let bodies: Vec<_> = entries
+            .iter()
+            .filter_map(|&(name, body)| (name == spec.name).then_some(body))
+            .collect();
+        assert_eq!(bodies.len(), 1, "{} must have one entry", spec.name);
+        let body = bodies[0];
+        let data = catalog
+            .iter()
+            .find(|data| data["name"] == spec.name)
+            .unwrap();
+        let yes_no = |key: &str| if data[key] == true { "yes" } else { "no" };
+        for line in [
+            spec.summary.to_owned(),
+            format!("Example: `{}`", spec.example),
+            format!("Undoable: {}", yes_no("undoable")),
+            format!("Live session required: {}", yes_no("needs_app")),
+        ] {
+            assert!(
+                body.lines().any(|actual| actual == line),
+                "{}: {line}",
+                spec.name
+            );
+        }
+        let usage = body
+            .lines()
+            .find_map(|line| line.strip_prefix("Usage: `")?.strip_suffix('`'))
+            .unwrap();
+        let row = format!("{usage}   {}", spec.summary);
+        assert!(
+            listing.lines().any(|line| line == row),
+            "{}: {row}",
+            spec.name
+        );
+    }
+
+    assert!(text.contains(
+        "- `bpm`: Beats per minute (type: `float`, min: `20.0`, max: `400.0`, unit: `BPM`)"
+    ));
+    assert!(text.contains(
+        "- `vel`: MIDI velocity from 1 to 127 (type: `integer`, min: `1`, max: `127`, default: `100`)"
+    ));
 }
 
 #[test]
@@ -63,6 +124,30 @@ fn skill_print_ignores_the_project_file() {
 
 fn manifest(root: &Path) -> Value {
     serde_json::from_str(&run(root, &["skill", "--json"])).expect("skill manifest is JSON")
+}
+
+#[test]
+fn skill_commands_is_listed_and_linked() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = manifest(root);
+    assert!(
+        data["references"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from("commands"))
+    );
+    let skill = run(root, &["skill"]);
+    let (_, references) = skill.split_once("## References\n").unwrap();
+    assert!(references.contains("](references/commands.md)"));
+
+    let output = run(root, &["skill", "--reference", "commands", "--json"]);
+    let reference: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(reference["reference"], "commands");
+    assert_eq!(
+        reference["text"],
+        run(root, &["skill", "--reference", "commands"])
+    );
 }
 
 #[test]
