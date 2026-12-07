@@ -222,8 +222,11 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
 
     let first = ui.get_by_label("Play / stop").rect();
-    let bottom = 1200.0;
     for label in [
+        "Ctrl+O",
+        "Open song",
+        "Ctrl+S",
+        "Save song",
         "A",
         "Add MIDI track",
         "Shift+A",
@@ -260,10 +263,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();
-        assert!(
-            row.bottom() < bottom,
-            "{label}: {row:?} outside Keys bottom {bottom}"
-        );
+        assert!(row.bottom() < 1200.0, "{label}: {row:?} outside Keys");
     }
     ui.hover_at(first.center());
     let down = || Event::MouseWheel {

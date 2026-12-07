@@ -136,7 +136,7 @@ fn save_picker(handle: &ff_engine::SessionHandle) -> SongPickerRequest {
 }
 
 #[test]
-fn save_button_saves_a_titled_song_in_place() {
+fn save_shortcut_saves_a_titled_song_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("in place.ffp");
     let handle = silent_session();
@@ -158,7 +158,8 @@ fn save_button_saves_a_titled_song_in_place() {
         .unwrap();
 
     let mut ui = window(handle.clone());
-    click(&mut ui, "Save");
+    ui.key_press_modifiers(Modifiers::CTRL, Key::S);
+    ui.step();
 
     assert!(!handle.status().dirty);
     assert_eq!(
@@ -199,7 +200,7 @@ fn timeline_command_prompt_keeps_a_typed_in_the_same_frame() {
 }
 
 #[test]
-fn save_button_uses_the_picked_path_for_an_untitled_song() {
+fn save_shortcut_uses_the_picked_path_for_an_untitled_song() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("first save.ffp");
     let handle = silent_session();
@@ -209,7 +210,8 @@ fn save_button_uses_the_picked_path_for_an_untitled_song() {
         .unwrap();
     let picks = Picks::new([(save_picker(&handle), Some(path.clone()))]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
-    click(&mut ui, "Save");
+    ui.key_press_modifiers(Modifiers::CTRL, Key::S);
+    ui.run_steps(2);
     assert!(picks.is_empty());
     assert!(!handle.status().dirty);
     assert_eq!(
@@ -252,7 +254,7 @@ fn quitting_with_save_uses_the_picker_and_waits_for_a_path() {
 }
 
 #[test]
-fn open_with_unsaved_changes_obeys_each_confirmation_choice() {
+fn open_shortcut_with_unsaved_changes_obeys_each_confirmation_choice() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("save me.ffp");
     let target = dir.path().join("open me.ffp");
@@ -274,7 +276,8 @@ fn open_with_unsaved_changes_obeys_each_confirmation_choice() {
                 .chain(save.then(|| (save_picker(&handle), Some(original.clone())))),
         );
         let mut ui = window_with_picks(handle.clone(), picks.clone());
-        click(&mut ui, "Open");
+        ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+        ui.step();
         ui.get_by_label_contains("Unsaved changes");
         assert_eq!(*handle.snapshot(), *before);
         click(&mut ui, choice);

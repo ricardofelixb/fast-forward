@@ -2,7 +2,9 @@ ff track add Lead
 ff click on
 ff loop set 0 16
 ff loop on
-# Show the Open and Save controls beside the saved song name during playback.
+# Cancel opening the edited song, then save it from the keyboard.
+key ctrl+o
+key Escape
 key ctrl+s
 ff play
 expect has green
