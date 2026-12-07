@@ -121,10 +121,10 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
     let mut doc = Document::new(Project::new("sampler playback"));
     for (name, args) in [
         ("master limiter", &["off"][..]),
-        ("patch new", &["pad"]),
-        ("block add", &["pad", "sampler"]),
-        ("cable add", &["pad", "sampler1.out", "out.in"]),
-        ("track add", &["lead", "--patch", "pad"]),
+        ("patch new", &["mypad"]),
+        ("block add", &["mypad", "sampler"]),
+        ("cable add", &["mypad", "sampler1.out", "out.in"]),
+        ("track add", &["lead", "--patch", "mypad"]),
         ("note add", &["t1", "C4", "0", "1"]),
         ("note add", &["t1", "C4", "2", "1"]),
     ] {
@@ -133,7 +133,7 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
     let set_sample = |doc: &mut Document, filename: &str| {
         let mut cmd = command(
             "sample set",
-            &["pad", "sampler1", &format!("{FIXTURES}{filename}")],
+            &["mypad", "sampler1", &format!("{FIXTURES}{filename}")],
         );
         media::prepare_for_project(&mut cmd, Some(dir.path()), doc.project()).unwrap();
         doc.execute(cmd).unwrap();
@@ -193,7 +193,7 @@ fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media
     assert_eq!(error.code(), "missing_audio");
     assert_eq!(
         error.message(),
-        "missing audio: audio/tone-stereo.ogg (pad.sampler1)."
+        "missing audio: audio/tone-stereo.ogg (mypad.sampler1)."
     );
 }
 
@@ -205,12 +205,12 @@ fn save_as_bundles_pad_only_samples_and_keeps_the_render_identical() {
     let path = source.join("song.ffp");
     let mut doc = Document::new(Project::new("kit playback"));
     for (name, args) in [
-        ("patch new", &["pad"][..]),
-        ("block add", &["pad", "sampler"]),
-        ("cable add", &["pad", "sampler1.out", "out.in"]),
+        ("patch new", &["mypad"][..]),
+        ("block add", &["mypad", "sampler"]),
+        ("cable add", &["mypad", "sampler1.out", "out.in"]),
         ("kit new", &["beats"]),
-        ("kit pad set", &["beats", "36", "pad", "--pitch", "C4"]),
-        ("kit pad set", &["beats", "38", "pad", "--pitch", "C4"]),
+        ("kit pad set", &["beats", "36", "mypad", "--pitch", "C4"]),
+        ("kit pad set", &["beats", "38", "mypad", "--pitch", "C4"]),
         ("track add", &["drums", "--patch", "beats"]),
         ("note add", &["t1", "36", "0", "1"]),
         ("note add", &["t1", "38", "1", "1"]),
@@ -219,7 +219,7 @@ fn save_as_bundles_pad_only_samples_and_keeps_the_render_identical() {
     }
     let mut sample = command(
         "sample set",
-        &["pad", "sampler1", &format!("{FIXTURES}tone-stereo.flac")],
+        &["mypad", "sampler1", &format!("{FIXTURES}tone-stereo.flac")],
     );
     media::prepare_for_project(&mut sample, Some(&source), doc.project()).unwrap();
     doc.execute(sample).unwrap();
@@ -265,7 +265,7 @@ fn save_as_bundles_pad_only_samples_and_keeps_the_render_identical() {
     assert_eq!(error.code(), "missing_audio");
     assert_eq!(
         error.message(),
-        "missing audio: audio/tone-stereo.flac (pad.sampler1)."
+        "missing audio: audio/tone-stereo.flac (mypad.sampler1)."
     );
 }
 

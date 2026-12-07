@@ -1,5 +1,5 @@
 {
-  "name": "bitten-low",
+  "name": "bass",
   "blocks": [
     {"id": "osc1", "kind": "osc", "params": {"wave": "saw"}},
     {"id": "filter1", "kind": "filter", "params": {"cutoff": 410, "resonance": 0.33}},

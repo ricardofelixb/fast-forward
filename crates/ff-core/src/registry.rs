@@ -443,7 +443,7 @@ commands! {
         pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Pad receive note or MIDI pitch; omit to hear a two-second phrase"),
     } => "kit audition", Session, "Play a kit or one pad without changing the project", "fast-forward kit audition beats --pad C2";
     KitRename { kit: String => KIT, name: String => text("name", "New kit name") }
-        => "kit rename", Edit, "Rename a kit and update its tracks", "fast-forward kit rename beats drums";
+        => "kit rename", Edit, "Rename a kit and update its tracks", "fast-forward kit rename beats groove";
     KitRemove { kit: String => KIT }
         => "kit remove", Edit, "Remove an unassigned kit", "fast-forward kit remove beats";
     KitPadSet {
@@ -458,7 +458,7 @@ commands! {
     PatchNew {
         name: String => PATCH_NAME,
         from: Option<String> => param("from", Text, false, None, Flag("PATCH"), "Existing patch to copy"),
-    } => "patch new", Edit, "Create an empty patch or copy one", "fast-forward patch new pad --from init";
+    } => "patch new", Edit, "Create an empty patch or copy one", "fast-forward patch new mypad --from init";
     PatchImport {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the patch file"),
         r#as: Option<String> => param("as", Text, false, None, Flag("NAME"), "Import under a different name"),
@@ -473,34 +473,34 @@ commands! {
         vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "Patch only: MIDI velocity from 1 to 127; default: 100"),
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Patch only: length in beats; melodic default: 1"),
         track: Option<String> => param("track", Text, false, None, Flag("T"), "Patch only: use this track's volume, even if muted"),
-    } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "fast-forward patch audition factory:warm-pad --pitch C3";
+    } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "fast-forward patch audition factory:pad --pitch C3";
     PatchRemove { name: String => PATCH_NAME }
-        => "patch remove", Edit, "Remove an unused patch", "fast-forward patch remove pad";
+        => "patch remove", Edit, "Remove an unused patch", "fast-forward patch remove mypad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
-        => "patch rename", Edit, "Rename a patch and update its tracks", "fast-forward patch rename pad warm";
+        => "patch rename", Edit, "Rename a patch and update its tracks", "fast-forward patch rename mypad warm";
     BlockAdd {
         patch: String => PATCH,
         kind: String => text("kind", "Block kind from fast-forward blocks"),
         id: Option<String> => param("id", Text, false, None, Flag("ID"), "Block ID; defaults to the first free numbered ID"),
-    } => "block add", Edit, "Add a block to a patch", "fast-forward block add pad osc --id osc2";
+    } => "block add", Edit, "Add a block to a patch", "fast-forward block add mypad osc --id osc2";
     BlockRemove { patch: String => PATCH, block: String => text("block", "Block ID") }
-        => "block remove", Edit, "Remove a block and its cables", "fast-forward block remove pad osc2";
+        => "block remove", Edit, "Remove a block and its cables", "fast-forward block remove mypad osc2";
     BlockSet {
         patch: String => PATCH,
         parameter: String => text("parameter", "Parameter as block.param"),
         value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
-    } => "block set", Edit, "Set a block parameter", "fast-forward block set pad osc2.detune 9";
+    } => "block set", Edit, "Set a block parameter", "fast-forward block set mypad osc2.detune 9";
     SampleSet {
         patch: String => PATCH,
         block: String => text("block", "Sampler block ID"),
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file or factory sample reference"),
-    } => "sample set", Edit, "Assign an audio file to a sampler block", "fast-forward sample set pad sampler1 choir.wav";
+    } => "sample set", Edit, "Assign an audio file to a sampler block", "fast-forward sample set mypad sampler1 choir.wav";
     CableAdd {
         patch: String => PATCH, from: String => SOURCE, to: String => TARGET,
         amount: Option<f64> => param("amount", Float { min: -f64::MAX, max: None, unit: "" }, false, None, Flag("A"), "Modulation depth; defaults to 1 for modulation ports"),
-    } => "cable add", Edit, "Connect two ports", "fast-forward cable add pad osc2.out filter1.in";
+    } => "cable add", Edit, "Connect two ports", "fast-forward cable add mypad osc2.out filter1.in";
     CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
-        => "cable remove", Edit, "Disconnect two ports", "fast-forward cable remove pad osc2.out filter1.in";
+        => "cable remove", Edit, "Disconnect two ports", "fast-forward cable remove mypad osc2.out filter1.in";
     Blocks => "blocks", Query, "List voice and track blocks and their parameters", "fast-forward blocks";
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),

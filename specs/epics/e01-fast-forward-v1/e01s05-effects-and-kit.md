@@ -22,7 +22,7 @@ After e01s04 a patch is a graph of voice blocks ending at `out.in`, summed mono 
 
 Files touched: `crates/ff-core/src/{blocks.rs, patch.rs, command.rs, registry.rs}`, new
 `crates/ff-dsp/src/blocks/{drive.rs, delay.rs, reverb.rs}`, `crates/ff-dsp/src/{graph.rs, mixer.rs, render.rs}`,
-new `patches/{warm-pad,sub-bass,pluck,lead,keys}.json`, `crates/ff-cli/src/{route.rs, output.rs}`.
+new `patches/{pad,sub-bass,pluck,lead,keys}.json`, `crates/ff-cli/src/{route.rs, output.rs}`.
 
 No new external packages. hound 3.5.1 already writes 16-bit and 24-bit integer WAV (`SampleFormat::Int`).
 
@@ -47,12 +47,12 @@ No new external packages. hound 3.5.1 already writes 16-bit and 24-bit integer W
 
 #### ADDED: Factory kit
 
-- `patches/warm-pad.json`, `sub-bass.json`, `pluck.json`, `lead.json`, `keys.json`, embedded beside `init`,
+- `patches/pad.json`, `sub-bass.json`, `pluck.json`, `lead.json`, `keys.json`, embedded beside `init`,
   read-only, listed by `ff patch list` with `factory` in the origin column.
 - Each uses only catalog blocks, validates, and gives a usable level: a C major triad at velocity 100 peaks
   between −18 and −3 dBFS.
 - Characters that tests can check: `sub-bass` has the lowest spectral centroid of the kit and `lead` the highest;
-  `warm-pad` reaches full level slower than `pluck`; `pluck` has decayed by 20 dB one second into a held note.
+  `pad` reaches full level slower than `pluck`; `pluck` has decayed by 20 dB one second into a held note.
 
 #### ADDED: Patch files
 
@@ -99,7 +99,7 @@ tmp=$(mktemp -d)
 p="$tmp/song.ffp"
 "$ff" blocks --json | jq -e '[.blocks[] | select(.scope == "track")] | length == 3'
 "$ff" project new "$p"
-"$ff" -p "$p" track add pad --patch warm-pad
+"$ff" -p "$p" track add pad --patch pad
 "$ff" -p "$p" note add t1 C3 0 4
 "$ff" -p "$p" patch new wet --from init
 "$ff" -p "$p" block add wet reverb

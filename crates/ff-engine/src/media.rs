@@ -539,28 +539,19 @@ mod tests {
                 .execute(Command::parse_text(name, args).unwrap())
                 .unwrap()
         };
-        edit("block add", &["warm-pad", "sampler", "--id", "sample1"]);
-        edit(
-            "block set",
-            &["warm-pad", "sample1.sample", "audio/local.wav"],
-        );
-        let local = document.project().resolve_sound("warm-pad").unwrap();
+        edit("block add", &["pad", "sampler", "--id", "sample1"]);
+        edit("block set", &["pad", "sample1.sample", "audio/local.wav"]);
+        let local = document.project().resolve_sound("pad").unwrap();
         let mut factory_graph = Document::new(document.project().clone());
         factory_graph
             .execute(
-                Command::parse_text(
-                    "block set",
-                    &["warm-pad", "sample1.sample", "audio/factory.wav"],
-                )
-                .unwrap(),
+                Command::parse_text("block set", &["pad", "sample1.sample", "audio/factory.wav"])
+                    .unwrap(),
             )
             .unwrap();
         let factory = CatalogEntry {
-            payload: CatalogPayload::Patch(factory_graph.project().patch("warm-pad").unwrap()),
-            ..document
-                .project()
-                .resolve_sound("factory:warm-pad")
-                .unwrap()
+            payload: CatalogPayload::Patch(factory_graph.project().patch("pad").unwrap()),
+            ..document.project().resolve_sound("factory:pad").unwrap()
         };
         let files = |project| {
             sampler_references(project, [local, factory].into_iter())
@@ -571,7 +562,7 @@ mod tests {
 
         let mut assigned = Document::new(document.project().clone());
         assigned
-            .execute(Command::parse_text("track patch", &["t1", "factory:warm-pad"]).unwrap())
+            .execute(Command::parse_text("track patch", &["t1", "factory:pad"]).unwrap())
             .unwrap();
         assert_eq!(
             files(assigned.project()),
@@ -581,8 +572,8 @@ mod tests {
         let mut mapped = Document::new(document.project().clone());
         for (name, args) in [
             ("kit new", &["beats"][..]),
-            ("kit pad set", &["beats", "36", "factory:warm-pad"]),
-            ("kit pad set", &["beats", "38", "factory:warm-pad"]),
+            ("kit pad set", &["beats", "36", "factory:pad"]),
+            ("kit pad set", &["beats", "38", "factory:pad"]),
             ("track patch", &["t1", "beats"]),
         ] {
             mapped

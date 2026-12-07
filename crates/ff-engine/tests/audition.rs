@@ -163,10 +163,10 @@ fn shadowed_auditions_use_the_requested_graph() {
         preview(&mut input, reference, 1.0, None).unwrap();
         samples(&mut engine, 4800)
     };
-    let local = hear(&project, "warm-pad");
-    let factory = hear(&project, "factory:warm-pad");
+    let local = hear(&project, "pad");
+    let factory = hear(&project, "factory:pad");
     assert_eq!(local, hear(&project, "sub-bass"));
-    assert_eq!(factory, hear(&Project::new("empty"), "warm-pad"));
+    assert_eq!(factory, hear(&Project::new("empty"), "pad"));
     assert_ne!(local, factory);
 }
 
@@ -435,7 +435,7 @@ fn a_burst_keeps_only_the_latest_waiting_audition_and_does_not_hold_up_mute() {
     let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
     input.transport(TransportCommand::Play);
     for _ in 0..29 {
-        preview(&mut input, "warm-pad", 1.0, None).unwrap();
+        preview(&mut input, "pad", 1.0, None).unwrap();
     }
     preview(&mut input, "lead", 1.0, None).unwrap();
     document

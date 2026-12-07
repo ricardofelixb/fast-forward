@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, registry};
+use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, init_patch, registry};
 
 fn edit(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("fixture command parses")
@@ -99,6 +99,7 @@ fn fixture_for_edit(command: &str) -> Document {
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
     let patch_file = dir.path().join("pad.json");
+    init_patch().export(&patch_file).unwrap();
     // Batch uses stdin rather than command arguments and has a dedicated history test below.
     for spec in registry()
         .iter()
@@ -108,11 +109,11 @@ fn every_edit_round_trips_through_history() {
         let patch_example = matches!(spec.parts().0, "block" | "cable" | "sample")
             || matches!(spec.name, "patch rename" | "patch remove" | "track patch");
         if patch_example {
-            doc.execute(edit("patch new", &["pad", "--from", "init"]))
+            doc.execute(edit("patch new", &["mypad", "--from", "init"]))
                 .unwrap();
         }
         if matches!(spec.parts().0, "block" | "cable") && spec.name != "block add" {
-            doc.execute(edit("block add", &["pad", "osc", "--id", "osc2"]))
+            doc.execute(edit("block add", &["mypad", "osc", "--id", "osc2"]))
                 .unwrap();
         }
         if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
@@ -137,24 +138,18 @@ fn every_edit_round_trips_through_history() {
                     .unwrap();
             }
             "track patch" => {
-                doc.execute(edit("track patch", &["t1", "pad"])).unwrap();
+                doc.execute(edit("track patch", &["t1", "mypad"])).unwrap();
             }
             "cable remove" => {
-                doc.execute(edit("cable add", &["pad", "osc2.out", "filter1.in"]))
+                doc.execute(edit("cable add", &["mypad", "osc2.out", "filter1.in"]))
                     .unwrap();
             }
             "sample set" => {
-                doc.execute(edit("block add", &["pad", "sampler"])).unwrap();
+                doc.execute(edit("block add", &["mypad", "sampler"]))
+                    .unwrap();
             }
             "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
                 prepare_kit_edit(&mut doc, spec.name);
-            }
-            "patch import" => {
-                doc.project()
-                    .patch("init")
-                    .unwrap()
-                    .export(&patch_file)
-                    .unwrap();
             }
             _ => {}
         }

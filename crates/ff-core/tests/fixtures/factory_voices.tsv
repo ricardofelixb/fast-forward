@@ -1,67 +1,15 @@
-name	category	family	pitch
-init	basic		60
-warm-pad	pad		60
-sub-bass	bass		36
-pluck	pluck		60
-lead	lead		60
-keys	keys		60
-reed-bass	bass	hollow	36
-sinking-root	bass	motion	36
-felt-sub	bass	sine	36
-bitten-low	bass	driven	36
-twin-grain	bass	detuned	36
-hollow-step	bass	hollow	36
-round-knock	bass	percussive	36
-slow-throat	bass	motion	36
-restless-floor	bass	motion	36
-narrow-beam	lead	thin	60
-curled-wire	lead	motion	60
-split-flare	lead	detuned	60
-dry-edge	lead	driven	60
-soft-spire	lead	rounded	60
-pulse-thread	lead	motion	60
-dusk-whistle	lead	sine	60
-bent-glint	lead	motion	60
-echo-ribbon	lead	space	60
-chalk-tine	keys	tine	60
-muted-prism	keys	muted	60
-dry-reed	keys	reed	60
-twin-chime	keys	chime	60
-hollow-board	keys	hollow	60
-low-glass	keys	glass	60
-wavering-bell	keys	vibrato	60
-trailing-felt	keys	echo	60
-breathing-keys	keys	breath	60
-pin-drop	pluck	ping	60
-clipped-string	pluck	string	60
-cork-tick	pluck	noise	60
-paired-wire	pluck	detuned	60
-amber-tooth	pluck	drive	60
-hollow-pin	pluck	hollow	60
-skipping-thread	pluck	echo	60
-drifting-pick	pluck	pitch fall	60
-fading-spark	pluck	reverb	60
-veiled-sine	pad	sine	60
-muted-bank	pad	filtered	60
-quiet-reed	pad	reed	60
-split-horizon	pad	layered	60
-velvet-stack	pad	detuned	60
-hollow-cloud	pad	bandpass	60
-slow-orbit	pad	tremolo	60
-shifting-mist	pad	filter motion	60
-trailing-glow	pad	delay	60
-sinking-hide	drum	kick	36
-blunt-foot	drum	kick	36
-ticking-root	drum	kick	36
-grain-snap	drum	snare	38
-taut-shell	drum	snare	38
-brushed-rim	drum	snare	38
-tight-fizz	drum	hat	42
-tilted-spray	drum	hat	42
-hanging-silk	drum	hat	42
-deep-clay	drum	tom	45
-twin-skin	drum	tom	45
-dry-cup	drum	tom	45
-wood-fleck	drum	percussion	60
-sand-stitch	drum	percussion	60
-bright-rivet	drum	percussion	60
+name	category	pitch
+init	basic	60
+pad	pad	60
+sub-bass	bass	36
+pluck	pluck	60
+lead	lead	60
+keys	keys	60
+bass	bass	36
+kick	drums	31
+snare	drums	50
+clap	drums	60
+rim	drums	82
+closed-hat	drums	79
+open-hat	drums	82
+tom	drums	43

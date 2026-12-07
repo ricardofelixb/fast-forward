@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-open-hat",
+  "name": "open-hat",
   "blocks": [
     {"id": "noise1", "kind": "noise", "params": {"level": 0.88}},
     {"id": "filter1", "kind": "filter", "params": {"mode": "highpass", "cutoff": 5300, "resonance": 0.1}},

@@ -205,7 +205,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
 fn cutoff_uses_its_scale_and_a_missing_block_remains_selectable() {
     let handle = session();
     execute(&handle, "track add", &[]);
-    execute(&handle, "track patch", &["t1", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
     execute(
         &handle,
         "automation set",
@@ -240,9 +240,9 @@ fn cutoff_uses_its_scale_and_a_missing_block_remains_selectable() {
     press(&mut ui, Key::V);
     assert!(text(&ui, "volume 0.0 dB").is_some());
 
-    execute(&handle, "patch new", &["pad", "--from", "warm-pad"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
-    execute(&handle, "block remove", &["pad", "filter1"]);
+    execute(&handle, "patch new", &["mypad", "--from", "pad"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
+    execute(&handle, "block remove", &["mypad", "filter1"]);
     press(&mut ui, Key::V);
     assert!(text(&ui, "filter1.cutoff unresolved").is_some());
     assert!(line(&ui, RED, row).is_none() && line(&ui, MUTED, row).is_none());

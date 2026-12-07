@@ -13,12 +13,12 @@ const HZ: f64 = 441.0;
 fn song(note: &str, reference: &str) -> Project {
     let mut doc = Document::new(Project::new("song"));
     for (name, args) in [
-        ("patch new", &["pad"][..]),
-        ("block add", &["pad", "sampler"]),
-        ("block set", &["pad", "sampler1.key", "69"]),
-        ("block set", &["pad", "sampler1.sample", reference]),
-        ("cable add", &["pad", "sampler1.out", "out.in"]),
-        ("track add", &["lead", "--patch", "pad"]),
+        ("patch new", &["mypad"][..]),
+        ("block add", &["mypad", "sampler"]),
+        ("block set", &["mypad", "sampler1.key", "69"]),
+        ("block set", &["mypad", "sampler1.sample", reference]),
+        ("cable add", &["mypad", "sampler1.out", "out.in"]),
+        ("track add", &["lead", "--patch", "mypad"]),
         ("note add", &["t1", note, "0", "4"]),
     ] {
         doc.execute(Command::parse_text(name, args).expect("valid command"))
@@ -65,8 +65,8 @@ fn playback(project: &Project, pool: &AudioPool) -> Vec<f32> {
 
 fn kit(data: &mut Value) {
     data["kits"] = json!([{ "name": "beats", "pads": [
-        { "note": 36, "label": "Kick", "patch": "pad", "pitch": 69 },
-        { "note": 38, "label": "Snare", "patch": "pad", "pitch": 69 }
+        { "note": 36, "label": "Kick", "patch": "mypad", "pitch": 69 },
+        { "note": 38, "label": "Snare", "patch": "mypad", "pitch": 69 }
     ] }]);
     data["tracks"][0]["patch"] = json!("beats");
 }
@@ -82,10 +82,10 @@ fn read(mut render: Render) -> Vec<f32> {
 fn mapped_sample_keeps_pitch_velocity_tails_and_scoped_output() {
     let mut doc = Document::new(song("69", FILE));
     for (name, args) in [
-        ("cable remove", &["pad", "sampler1.out", "out.in"][..]),
-        ("block add", &["pad", "reverb"]),
-        ("cable add", &["pad", "sampler1.out", "reverb1.in"]),
-        ("cable add", &["pad", "reverb1.out", "out.in"]),
+        ("cable remove", &["mypad", "sampler1.out", "out.in"][..]),
+        ("block add", &["mypad", "reverb"]),
+        ("cable add", &["mypad", "sampler1.out", "reverb1.in"]),
+        ("cable add", &["mypad", "reverb1.out", "out.in"]),
         ("return add", &["space", "--effect", "reverb"]),
         ("send set", &["t1", "r1", "-6"]),
         ("clip loop", &["c1", "2"]),
@@ -149,7 +149,7 @@ fn mapped_pads_steal_independently_even_when_both_play_the_same_pitch() {
     data["tracks"][0]["clips"][0]["notes"] = json!(notes);
     let mapped: Project = serde_json::from_value(data.clone()).unwrap();
 
-    data["tracks"][0]["patch"] = json!("pad");
+    data["tracks"][0]["patch"] = json!("mypad");
     for note in &mut kick[1..] {
         note["pitch"] = json!(69);
     }

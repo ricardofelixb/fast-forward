@@ -53,19 +53,19 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
 
     ui.get_by_label("Assign kit").click();
     ui.run();
-    ui.get_by_label_contains("rack-studio (factory)").click();
+    ui.get_by_label_contains("drums (factory)").click();
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:rack-studio");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
     assert!(ui.query_by_label("Routing").is_none());
     ui.get_by_label_contains("Play:");
     press(&mut ui, Key::ArrowRight);
     assert!(ui.query_by_label_contains("block set").is_none());
     press(&mut ui, Key::P);
-    ui.get_by_label_contains("Playing factory:rack-studio");
+    ui.get_by_label_contains("Playing factory:drums");
     press(&mut ui, Key::Enter);
     ui.get_by_label_contains("Copy factory kit");
     press(&mut ui, Key::Escape);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:rack-studio");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
 
     let history = handle.status().undo_depth;
     ui.get_by_label("Copy kit").click();
@@ -75,11 +75,8 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     assert_eq!(handle.status().undo_depth, history + 1);
     ui.get_by_label("Replace pad").click();
     ui.run_steps(8);
-    assert!(
-        ui.query_by_label_contains("rack-studio (factory)")
-            .is_none()
-    );
-    ui.get_by_label("> * hit-studio-kick (factory)").hover();
+    assert!(ui.query_by_label_contains("drums (factory)").is_none());
+    ui.get_by_label("> * kick (factory)").hover();
     ui.step();
     ui.event(Event::MouseWheel {
         unit: MouseWheelUnit::Line,
@@ -123,18 +120,18 @@ fn submit(ui: &mut Harness<'_>, text: &str) {
 #[test]
 fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "init"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "patch new", &["mypad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
     execute(
         &handle,
         "cable add",
-        &["pad", "note.vel", "filter1.cutoff", "--amount", "12"],
+        &["mypad", "note.vel", "filter1.cutoff", "--amount", "12"],
     );
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
     assert!(ui.query_by_label("Routing").is_none());
     press(&mut ui, Key::I);
-    ui.get_by_label("pad");
+    ui.get_by_label("mypad");
     for label in [
         "osc1 osc",
         "wave: saw",
@@ -190,7 +187,7 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     execute(
         &handle.clone(),
         "block set",
-        &["pad", "filter1.cutoff", "2000"],
+        &["mypad", "filter1.cutoff", "2000"],
     );
     ui.step();
     ui.get_by_label_contains("cutoff: 2000 Hz");
@@ -246,10 +243,10 @@ fn a_long_sampler_path_wraps_inside_the_sidebar() {
 #[test]
 fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "init"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
-    execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
-    execute(&handle, "block set", &["pad", "osc1.wave", "triangle"]);
+    execute(&handle, "patch new", &["mypad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
+    execute(&handle, "block set", &["mypad", "filter1.cutoff", "2000"]);
+    execute(&handle, "block set", &["mypad", "osc1.wave", "triangle"]);
     let mut ui = frame(&handle);
     ui.set_size(vec2(320.0, 760.0));
     ui.step();
@@ -261,7 +258,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     pointer_button(&mut ui, plot, false);
     ui.run();
     assert_eq!(
-        handle.snapshot().patch("pad").unwrap().blocks()[0].value("wave"),
+        handle.snapshot().patch("mypad").unwrap().blocks()[0].value("wave"),
         Some(json!("saw"))
     );
     assert_eq!(handle.status().undo_depth, depth + 1);
@@ -269,13 +266,13 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     ui.run();
     let base = handle.snapshot();
     assert_eq!(
-        base.patch("pad").unwrap().blocks()[0].value("wave"),
+        base.patch("mypad").unwrap().blocks()[0].value("wave"),
         Some(json!("sine"))
     );
     press(&mut ui, Key::ArrowRight);
     let before_drag = handle.snapshot();
     assert_eq!(
-        before_drag.patch("pad").unwrap().blocks()[0].value("wave"),
+        before_drag.patch("mypad").unwrap().blocks()[0].value("wave"),
         Some(json!("square"))
     );
     let history = handle.status().undo_depth;
@@ -292,7 +289,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     pointer_button(&mut ui, end, false);
 
     let after_filter = handle.snapshot();
-    let filter = &after_filter.patch("pad").unwrap().blocks()[1];
+    let filter = &after_filter.patch("mypad").unwrap().blocks()[1];
     assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 2000.0);
     assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
     assert_eq!(handle.status().undo_depth, history + 1);
@@ -319,8 +316,8 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
         assert_eq!(handle.snapshot(), before);
         pointer_button(&mut ui, end, false);
         let after = handle.snapshot();
-        let old = &before.patch("pad").unwrap().blocks()[2];
-        let new = &after.patch("pad").unwrap().blocks()[2];
+        let old = &before.patch("mypad").unwrap().blocks()[2];
+        let new = &after.patch("mypad").unwrap().blocks()[2];
         for name in ["attack", "decay", "sustain", "release"] {
             if name == param {
                 assert!(
@@ -342,8 +339,8 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     execute(&handle, "undo", &[]);
     execute(&handle, "open", &[path, "--discard"]);
     assert_eq!(
-        handle.snapshot().patch("pad").unwrap(),
-        after_envelope.patch("pad").unwrap(),
+        handle.snapshot().patch("mypad").unwrap(),
+        after_envelope.patch("mypad").unwrap(),
     );
 }
 

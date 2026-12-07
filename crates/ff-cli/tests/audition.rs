@@ -102,8 +102,8 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
     let status = || json_output(dir, &["status", "--json"]);
     let before = status();
     assert_eq!(
-        ok(run(dir, &["patch", "audition", "warm-pad"])),
-        b"Playing warm-pad.\n"
+        ok(run(dir, &["patch", "audition", "pad"])),
+        b"Playing pad.\n"
     );
     for id in ["init", "factory:init"] {
         assert_eq!(
@@ -144,7 +144,7 @@ fn audition_requires_a_live_session_and_does_not_edit_it() {
     let unknown = error(run(dir, &["patch", "audition", "nope"]));
     assert!(unknown.contains("unknown patch \"nope\""), "{unknown}");
     assert!(
-        unknown.contains("init") && unknown.contains("warm-pad"),
+        unknown.contains("init") && unknown.contains("pad"),
         "{unknown}"
     );
 }
@@ -161,7 +161,7 @@ fn kit_catalog_cli_auditions_listed_kit_ids_without_editing_or_playing() {
     let _server = serve(dir);
     let before = json_output(dir, &["status", "--json"]);
     let state = json_output(dir, &["state", "--json"]);
-    for id in ["factory:rack-studio", "init"] {
+    for id in ["factory:drums", "init"] {
         assert_eq!(
             audition(dir, id, &[]),
             json!({"command":"patch audition", "patch":id, "pad":null})
@@ -180,10 +180,10 @@ fn kit_catalog_cli_auditions_listed_kit_ids_without_editing_or_playing() {
         }
     }
     assert_eq!(
-        ok(run(dir, &["patch", "audition", "factory:rack-studio"])),
-        b"Playing factory:rack-studio.\n"
+        ok(run(dir, &["patch", "audition", "factory:drums"])),
+        b"Playing factory:drums.\n"
     );
-    assert_eq!(audition(dir, "rack-studio", &[])["pitch"], 60);
+    assert_eq!(audition(dir, "drums", &[])["pitch"], 60);
     assert_eq!(audition(dir, "factory:init", &[])["pitch"], 60);
     assert_eq!(json_output(dir, &["state", "--json"]), state);
     assert_eq!(json_output(dir, &["status", "--json"]), before);
@@ -200,12 +200,12 @@ fn drum_audition_repeats_its_default_hit_and_respects_explicit_options() {
     ok(run(dir, &["note", "add", "t1", "C8", "0", "1"]));
     let before = json_output(dir, &["status", "--json"]);
     let project = json_output(dir, &["state", "--json"]);
-    let id = "factory:grain-snap";
+    let id = "factory:snare";
     let default = audition(dir, id, &["--track", "t1"]);
     assert_eq!(
         default,
         json!({
-            "command":"patch audition", "patch":id, "pitch":38, "vel":100, "length":0.25
+            "command":"patch audition", "patch":id, "pitch":50, "vel":100, "length":0.25
         })
     );
     assert_eq!(default, audition(dir, id, &[]));
@@ -215,7 +215,7 @@ fn drum_audition_repeats_its_default_hit_and_respects_explicit_options() {
     );
     assert_eq!(
         audition(dir, id, &["--vel", "82", "--length", "0.5"]),
-        json!({"command":"patch audition", "patch":id, "pitch":38, "vel":82, "length":0.5})
+        json!({"command":"patch audition", "patch":id, "pitch":50, "vel":82, "length":0.5})
     );
     assert_eq!(json_output(dir, &["state", "--json"]), project);
     let after = json_output(dir, &["status", "--json"]);

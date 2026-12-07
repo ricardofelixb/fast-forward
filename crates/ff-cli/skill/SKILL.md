@@ -26,7 +26,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 ## From brief to export
 
 1. Brief: Before running commands for a new song, write down the tempo, key, length, sections, track roles and assumptions.
-2. Project: Create the `.ffp`, set the tempo and assign each track a sound.
+2. Project: Create the `.ffp`, set the tempo and assign each track a sound, such as `factory:drums`, `factory:bass` or `factory:pad`.
 3. Draft: Create clips, read their IDs, then batch notes and repeat clips where needed.
 4. Listen: Render a draft and share its path, or play the song in a live session with audio.
 5. Check: Confirm the length and levels, then ask the user to listen.

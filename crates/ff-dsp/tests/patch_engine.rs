@@ -4,8 +4,8 @@ use ff_dsp::{Master, Mixer, SAMPLE_RATE, render};
 
 fn song(commands: &[&str]) -> Document {
     let mut song = Document::new(Project::new("patch test"));
-    edit(&mut song, "patch new pad --from init");
-    edit(&mut song, "track add test --patch pad");
+    edit(&mut song, "patch new mypad --from init");
+    edit(&mut song, "track add test --patch mypad");
     for cmd in commands {
         edit(&mut song, cmd);
     }
@@ -54,21 +54,21 @@ fn centroid(stereo: &[f32]) -> f64 {
 
 #[test]
 fn cutoff_and_envelope_shapes_change_brightness() {
-    let mut song = song(&["note add t1 C3 0 2", "block set pad filter1.cutoff 500"]);
+    let mut song = song(&["note add t1 C3 0 2", "block set mypad filter1.cutoff 500"]);
     let dark = render(song.project(), None);
-    edit(&mut song, "block set pad filter1.cutoff 5000");
+    edit(&mut song, "block set mypad filter1.cutoff 5000");
     let bright = render(song.project(), None);
     let window = 14_400 * 2..16_800 * 2;
     assert!(centroid(&dark[window.clone()]) < centroid(&bright[window.clone()]) * 0.8);
 
     for command in [
-        "block set pad filter1.cutoff 500",
-        "block add pad env",
-        "block set pad env2.attack 0.001",
-        "block set pad env2.decay 0.07",
-        "block set pad env2.sustain 0",
-        "block set pad env2.velocity 0",
-        "cable add pad env2.out filter1.cutoff --amount 48",
+        "block set mypad filter1.cutoff 500",
+        "block add mypad env",
+        "block set mypad env2.attack 0.001",
+        "block set mypad env2.decay 0.07",
+        "block set mypad env2.sustain 0",
+        "block set mypad env2.velocity 0",
+        "cable add mypad env2.out filter1.cutoff --amount 48",
     ] {
         edit(&mut song, command);
     }
@@ -97,11 +97,14 @@ fn pitch(stereo: &[f32]) -> f64 {
 fn a_voice_lfo_modulates_pitch_per_note() {
     let mut song = song(&[
         "note add t1 A4 0 2",
-        "block set pad osc1.wave sine",
-        "block add pad lfo",
+        "block set mypad osc1.wave sine",
+        "block add mypad lfo",
     ]);
     let plain = render(song.project(), None);
-    edit(&mut song, "cable add pad lfo1.out osc1.pitch --amount 0.5");
+    edit(
+        &mut song,
+        "cable add mypad lfo1.out osc1.pitch --amount 0.5",
+    );
     let vibrato = render(song.project(), None);
     let difference = |audio: &[f32]| {
         (pitch(&audio[1920 * 2..2880 * 2]) - pitch(&audio[6720 * 2..7680 * 2])).abs()

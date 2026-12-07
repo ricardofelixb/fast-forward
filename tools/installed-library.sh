@@ -139,8 +139,8 @@ def check_wav(path, sound_id):
 
 with open(manifest, encoding="utf-8", newline="") as source:
     expected = list(csv.DictReader(source, delimiter="\t"))
-if len(expected) != 66 or len({row["name"] for row in expected}) != 66:
-    sys.exit("expected manifest must contain 66 distinct factory voices")
+if len(expected) != 14 or len({row["name"] for row in expected}) != 14:
+    sys.exit("expected manifest must contain 14 distinct factory voices")
 
 run("project", "new", "blank.ffp")
 run("-p", "blank.ffp", "tempo", "set", "120")
@@ -161,7 +161,7 @@ for voice in expected:
     assigned = run(*edit, "patch", "list", "--search", name, "--json", read_json=True)
     if listed(assigned["patches"], sound_id)["tracks"] != ["t1"]:
         sys.exit(f"{sound_id}: assignment did not survive reopening the project")
-    length = "0.25" if voice["category"] == "drum" else "2"
+    length = "0.25" if voice["category"] == "drums" else "2"
     run(*edit, "note", "add", "t1", voice["pitch"], "0", length, "--vel", "100")
     run(*edit, "render", str(wav), "--bits", "32f", "--tail", "1")
     check_wav(wav, sound_id)
@@ -170,30 +170,29 @@ for voice in expected:
 print(f"Installed fast-forward listed, assigned and rendered {len(expected)} factory voices.")
 
 if kit_option == "--with-kits":
-    filters = ("--kind", "kit", "--category", "drum", "--origin", "factory")
+    filters = ("--kind", "kit", "--category", "drums", "--origin", "factory")
     kit_rows = run("-p", "blank.ffp", "patch", "list", *filters, "--json", read_json=True)["patches"]
-    families = ("studio", "boom", "chip", "velvet", "punch", "dust", "metal", "glass")
+    sound_id = "factory:drums"
+    if [row["id"] for row in kit_rows] != [sound_id]:
+        sys.exit(f"expected only {sound_id}, got {kit_rows}")
     edit = ("-p", "kit.ffp")
     wav = Path("kit.wav")
-    for family in families:
-        sound_id = f"factory:rack-{family}"
-        listed(kit_rows, sound_id)
-        shutil.copyfile("blank.ffp", "kit.ffp")
-        run(*edit, "track", "patch", "t1", sound_id)
-        assigned = run(*edit, "patch", "list", *filters, "--json", read_json=True)
-        if listed(assigned["patches"], sound_id)["tracks"] != ["t1"]:
-            sys.exit(f"{sound_id}: assignment did not survive reopening the project")
-        kit = run(*edit, "kit", "show", sound_id, "--json", read_json=True)
-        for step, pad in enumerate(kit["pads"]):
-            run(*edit, "note", "add", "t1", str(pad["note"]), str(step / 4), "0.25", "--vel", "100")
-        render = (*edit, "render", str(wav), "--bits", "32f", "--tail", "1")
-        run(*render)
-        check_wav(wav, sound_id)
-        first = wav.read_bytes()
-        wav.unlink()
-        run(*render)
-        if wav.read_bytes() != first:
-            sys.exit(f"{sound_id}: repeat render differs")
-        wav.unlink()
-    print(f"Installed fast-forward listed, assigned and rendered {len(families)} factory kits.")
+    shutil.copyfile("blank.ffp", "kit.ffp")
+    run(*edit, "track", "patch", "t1", sound_id)
+    assigned = run(*edit, "patch", "list", *filters, "--json", read_json=True)
+    if listed(assigned["patches"], sound_id)["tracks"] != ["t1"]:
+        sys.exit(f"{sound_id}: assignment did not survive reopening the project")
+    kit = run(*edit, "kit", "show", sound_id, "--json", read_json=True)
+    for step, pad in enumerate(kit["pads"]):
+        run(*edit, "note", "add", "t1", str(pad["note"]), str(step / 4), "0.25", "--vel", "100")
+    render = (*edit, "render", str(wav), "--bits", "32f", "--tail", "1")
+    run(*render)
+    check_wav(wav, sound_id)
+    first = wav.read_bytes()
+    wav.unlink()
+    run(*render)
+    if wav.read_bytes() != first:
+        sys.exit(f"{sound_id}: repeat render differs")
+    wav.unlink()
+    print(f"Installed fast-forward listed, assigned and rendered {sound_id}.")
 PY

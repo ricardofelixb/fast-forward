@@ -60,7 +60,7 @@ Write or revise a performance, or adjust the timing of a group of notes.
 
 ## Sounds and kits
 
-Find or audition sounds before assigning them. Edit a patch or kit when you want a sound the project does not already have.
+Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it.
 
 @ patch list
 @ patch show

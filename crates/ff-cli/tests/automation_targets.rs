@@ -27,7 +27,7 @@ fn query(dir: &Path, args: &str) -> Value {
 fn setup(dir: &Path) {
     for args in [
         "project new song.ffp",
-        "track patch t1 warm-pad",
+        "track patch t1 pad",
         "track volume t1 -6",
         "automation set t1 volume 0 -12",
     ] {
@@ -60,9 +60,9 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
             ]
         })
     );
-    run(dir, "patch new pad --from warm-pad");
-    run(dir, "block add pad filter --id earlier");
-    run(dir, "track patch t1 pad");
+    run(dir, "patch new mypad --from pad");
+    run(dir, "block add mypad filter --id earlier");
+    run(dir, "track patch t1 mypad");
     let targets = query(dir, "automation targets t1");
     let targets = targets["targets"].as_array().unwrap();
     assert_eq!(targets.len(), 3);
@@ -117,7 +117,7 @@ fn cutoff_list_reports_exponential_values_or_unresolved_status() {
             .unwrap()
             .contains("filter1.cutoff unresolved")
     );
-    run(dir, "track patch t1 warm-pad");
+    run(dir, "track patch t1 pad");
     assert_eq!(list("automation list t1")["status"], "off");
 }
 

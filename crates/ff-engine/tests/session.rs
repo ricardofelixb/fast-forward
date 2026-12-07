@@ -46,10 +46,7 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
     assert_eq!(session.status().revision, 0);
     assert_eq!(std::fs::read(&path).unwrap(), original);
 
-    for (reference, control) in [
-        ("warm-pad", "sub-bass"),
-        ("factory:warm-pad", "factory:warm-pad"),
-    ] {
+    for (reference, control) in [("pad", "sub-bass"), ("factory:pad", "factory:pad")] {
         let represented = run("patch show", &[reference]);
         let graph = session.snapshot().patch(control).unwrap().clone();
         assert_eq!(represented["blocks"], json!(graph.blocks()));
@@ -67,23 +64,23 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
     run("track patch", &["t1", "sub-bass"]);
     assert_eq!(local, measure("t1"));
     run("undo", &[]);
-    run("track patch", &["t2", "factory:warm-pad"]);
+    run("track patch", &["t2", "factory:pad"]);
     let factory = measure("t2");
     assert_ne!(factory, local);
     run("save", &[]);
     run("open", &[]);
     assert!(!session.status().dirty);
-    assert_eq!(session.snapshot().tracks()[1].patch(), "factory:warm-pad");
+    assert_eq!(session.snapshot().tracks()[1].patch(), "factory:pad");
     for (command, project_name) in [
-        (None, "warm-pad"),
+        (None, "pad"),
         (Some("patch rename"), "former-pad"),
-        (Some("undo"), "warm-pad"),
+        (Some("undo"), "pad"),
     ] {
         if let Some(command) = command {
             let args: &[&str] = if command == "undo" {
                 &[]
             } else {
-                &["warm-pad", "former-pad"]
+                &["pad", "former-pad"]
             };
             run(command, args);
         }
@@ -94,13 +91,13 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
             .iter()
             .map(patch_usage)
             .collect();
-        let factory_reference = if project_name == "warm-pad" {
-            "factory:warm-pad"
+        let factory_reference = if project_name == "pad" {
+            "factory:pad"
         } else {
-            "warm-pad"
+            "pad"
         };
         assert!(rows.contains(&json!({
-            "id": "factory:warm-pad", "name": "warm-pad", "factory": true,
+            "id": "factory:pad", "name": "pad", "factory": true,
             "reference": factory_reference, "tracks": ["t2"], "kits": [],
         })));
         assert!(rows.contains(&json!({
@@ -124,16 +121,16 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
     let session = silent_session();
     let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
     run("open", &[path.to_str().unwrap()]);
-    run("track patch", &["t2", "factory:warm-pad"]);
+    run("track patch", &["t2", "factory:pad"]);
     run("track add", &["Drums", "--audio"]);
-    run("track add", &["Second local", "--patch", "warm-pad"]);
+    run("track add", &["Second local", "--patch", "pad"]);
 
     let list = run("patch list", &[]);
     let rows: Vec<_> = list["patches"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|row| row["name"] == "init" || row["name"] == "warm-pad")
+        .filter(|row| row["name"] == "init" || row["name"] == "pad")
         .map(patch_usage)
         .collect();
     assert_eq!(
@@ -141,10 +138,10 @@ fn shadowed_patch_usage_counts_note_tracks_in_track_order() {
         [
             json!({"id": "factory:init", "name": "init", "factory": true,
                    "reference": "init", "tracks": [], "kits": []}),
-            json!({"id": "factory:warm-pad", "name": "warm-pad", "factory": true,
-                   "reference": "factory:warm-pad", "tracks": ["t2"], "kits": []}),
-            json!({"id": "warm-pad", "name": "warm-pad", "factory": false,
-                   "reference": "warm-pad", "tracks": ["t1", "t4"], "kits": []}),
+            json!({"id": "factory:pad", "name": "pad", "factory": true,
+                   "reference": "factory:pad", "tracks": ["t2"], "kits": []}),
+            json!({"id": "pad", "name": "pad", "factory": false,
+                   "reference": "pad", "tracks": ["t1", "t4"], "kits": []}),
         ]
     );
 }
