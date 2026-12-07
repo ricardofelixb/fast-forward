@@ -2598,11 +2598,11 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Path of the new patch file",
+          "help": "Path of the new patch file; omit to save to the sound library",
           "max": null,
           "min": null,
           "name": "file",
-          "required": true,
+          "required": false,
           "type": "file_path",
           "unit": null,
           "values": null
@@ -2775,7 +2775,8 @@ exit_code: 0
           "unit": null,
           "values": [
             "factory",
-            "project"
+            "project",
+            "library"
           ]
         },
         {
@@ -2802,7 +2803,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Patch name, factory:<name>, or library:<name>",
           "max": null,
           "min": null,
           "name": "patch",

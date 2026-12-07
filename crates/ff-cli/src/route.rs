@@ -273,7 +273,10 @@ fn headless(
 }
 
 pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
-    let file = if let Command::Save { file } | Command::Open { file, .. } = command {
+    let file = if let Command::Save { file }
+    | Command::Open { file, .. }
+    | Command::PatchExport { file, .. } = command
+    {
         file.as_mut()
     } else if let Command::SampleSet { file, .. } = command {
         (!file.starts_with("factory:")).then_some(file)
@@ -282,7 +285,6 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::AudioTempo { file, .. }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
-    | Command::PatchExport { file, .. }
     | Command::KitImport { file, .. }
     | Command::KitExport { file, .. } = command
     {

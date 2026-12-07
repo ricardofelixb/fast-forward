@@ -1,6 +1,8 @@
 //! The native picker only returns a path; the app owns the session edit.
 
-use std::{env, fmt::Debug, fs, io, path::PathBuf, thread};
+use std::{fmt::Debug, fs, io, path::PathBuf, thread};
+
+use ff_engine::music_folder;
 
 /// Which song file to ask for.
 #[derive(Debug, PartialEq, Eq)]
@@ -39,14 +41,7 @@ impl SongPicker for NativeSongPicker {
 }
 
 fn pick_file(request: SongPickerRequest) -> io::Result<Option<PathBuf>> {
-    #[cfg(unix)]
-    let xdg_music = xdg_user::music().ok().flatten();
-    #[cfg(not(unix))]
-    let xdg_music: Option<PathBuf> = None;
-    let music = xdg_music
-        .or_else(|| env::home_dir().map(|home| home.join("Music")))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
-    let folder = music.join("Fast Forward");
+    let folder = music_folder()?;
     fs::create_dir_all(&folder)?;
     let dialog = rfd::FileDialog::new()
         .set_directory(folder)

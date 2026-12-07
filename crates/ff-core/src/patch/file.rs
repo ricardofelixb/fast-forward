@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Patch;
-use crate::{CommandError, write_atomic};
+use crate::{Block, CommandError, catalog::FACTORY_PREFIX, write_atomic};
 
 const FORMAT: &str = "fast-forward-patch";
 const VERSION: u32 = 1;
@@ -40,6 +40,14 @@ impl Patch {
             )));
         }
         serde_json::from_value(file.patch).map_err(|err| file_error(err.to_string()))
+    }
+
+    /// Returns the first sample path that a standalone sound file cannot carry.
+    pub fn external_sample(&self) -> Option<&str> {
+        self.blocks()
+            .iter()
+            .filter_map(Block::sample)
+            .find(|sample| !sample.starts_with(FACTORY_PREFIX))
     }
 
     /// Writes a standalone version 1 patch file without overwriting an existing file.

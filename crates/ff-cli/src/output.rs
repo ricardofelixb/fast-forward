@@ -91,6 +91,15 @@ pub(crate) fn listening(socket: &Path) -> Result<()> {
 }
 
 pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
+    if matches!(command, "patch list" | "patch show")
+        && let Some(Value::Array(warnings)) =
+            data.as_object_mut().and_then(|row| row.remove("warnings"))
+    {
+        let mut err = io::stderr().lock();
+        for warning in warnings.iter().filter_map(Value::as_str) {
+            writeln!(err, "warning: {warning}")?;
+        }
+    }
     match command {
         "state" => {
             let revision = data["revision"]
@@ -98,7 +107,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
                 .context("missing state revision")?;
             state(&serde_json::from_value(data)?, revision, json)
         }
-        "patch show" => patches::show(&serde_json::from_value(data)?, json),
+        "patch show" => patches::show(data, json),
         "measure" => measured(&serde_json::from_value(data)?, json),
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
@@ -1070,6 +1079,17 @@ pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {
         drop(write_json(out, &data));
     } else {
         drop(writeln!(out, "error: {error:#}"));
+        let correction = error
+            .downcast_ref::<RequestError>()
+            .map(|error| (error.code.as_str(), error.hint.as_str()))
+            .or_else(|| {
+                error
+                    .downcast_ref::<ff_core::CommandError>()
+                    .map(|error| (error.code(), error.hint()))
+            });
+        if let Some(("library_export", hint)) = correction {
+            drop(writeln!(out, "Hint: {hint}"));
+        }
     }
     ExitCode::FAILURE
 }

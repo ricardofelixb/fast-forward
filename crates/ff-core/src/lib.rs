@@ -14,6 +14,7 @@ pub use blocks::{
     BlockKind, BlockParam, BlockParamType, BlockSpec, FACTORY_SAMPLES, Modulation, NOTE_VELOCITY,
     VOICE_OUTPUT, block_catalog,
 };
+pub use catalog::LIBRARY_PREFIX;
 pub use catalog::{
     CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, KitHit,
     KitPreview, PreviewNote, PreviewPolicy, factory_patches, init_patch,

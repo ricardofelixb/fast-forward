@@ -16,6 +16,8 @@ fn ff(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ff"))
         .current_dir(dir)
         .env("XDG_RUNTIME_DIR", dir)
+        .env("HOME", dir)
+        .env("XDG_CONFIG_HOME", dir)
         .args(args)
         .output()
         .expect("the CLI test binary can run")
@@ -32,6 +34,63 @@ fn text(output: Output) -> String {
 
 fn data(output: Output) -> Value {
     serde_json::from_str(&text(output)).expect("the CLI prints JSON")
+}
+
+#[test]
+fn personal_patch_exports_and_imports_without_library_references() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("user-dirs.dirs"),
+        "XDG_MUSIC_DIR=\"$HOME/My Music\"\n",
+    )
+    .unwrap();
+    let sounds = dir.join("My Music/Fast Forward/Sounds");
+    for file in ["source.ffp", "target.ffp"] {
+        text(ff(dir, &["project", "new", file]));
+    }
+    let source = |args: &[&str]| ff(dir, &[&["-p", "source.ffp"][..], args].concat());
+    let target = |args: &[&str]| ff(dir, &[&["-p", "target.ffp"][..], args].concat());
+    text(source(&["patch", "new", "my-kick", "--from", "kick"]));
+    assert!(!sounds.exists());
+    let file = sounds.join("my-kick.json");
+    let exported = data(source(&["patch", "export", "my-kick", "--json"]));
+    assert_eq!(exported["file"], file.to_str().unwrap());
+    let original = fs::read(&file).unwrap();
+    let again = source(&["patch", "export", "my-kick"]);
+    assert!(!again.status.success());
+    assert!(String::from_utf8(again.stderr).unwrap().contains("Hint:"));
+    assert_eq!(fs::read(&file).unwrap(), original);
+
+    fs::write(sounds.join("broken.json"), "not even JSON").unwrap();
+    let project_list = target(&["patch", "list", "--json"]);
+    assert_eq!(String::from_utf8_lossy(&project_list.stderr), "");
+    assert!(
+        data(project_list)["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["origin"] != "library")
+    );
+    let listed = target(&["patch", "list", "--origin", "library", "--json"]);
+    assert!(String::from_utf8_lossy(&listed.stderr).contains("broken.json"));
+    let rows = data(listed);
+    assert_eq!(rows.as_object().unwrap().len(), 1);
+    let rows = rows["patches"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "library:my-kick");
+    assert_eq!(rows[0]["origin"], "library");
+    assert_eq!(rows[0]["kind"], "patch");
+    assert_eq!(rows[0]["factory"], false);
+    let mut shown = data(target(&["patch", "show", "library:my-kick", "--json"]));
+    let shown = shown.as_object_mut().unwrap();
+    assert_eq!(shown.remove("reference").unwrap(), "library:my-kick");
+    assert_eq!(shown.remove("origin").unwrap(), "library");
+
+    text(target(&["patch", "import", file.to_str().unwrap()]));
+    fs::remove_file(file).unwrap();
+    let imported = data(target(&["patch", "show", "my-kick", "--json"]));
+    assert_eq!(imported.as_object().unwrap(), shown);
 }
 
 #[test]
