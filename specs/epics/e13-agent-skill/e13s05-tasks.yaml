@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Link the skill into ~/.claude/skills when ~/.claude exists: replace a link, keep anything that is not a link, report linked, kept or absent."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
