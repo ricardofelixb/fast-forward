@@ -378,6 +378,29 @@ fn reciprocal_low_shelves_do_not_amplify_the_bass_peaks_history() {
 
 #[test]
 fn trimming_an_active_inverse_pair_preserves_the_sustained_note() {
+    let bands = bass_with_inverse_shelves();
+    let mut target = bands;
+    target[2].gain_db = 23.9;
+    assert_sustained_bass_edit(
+        EqSettings::new(48_000, bands).unwrap(),
+        EqSettings::new(48_000, target).unwrap(),
+        0.02,
+    );
+}
+
+#[test]
+fn retuning_an_active_inverse_pair_preserves_the_sustained_note() {
+    let bands = bass_with_inverse_shelves();
+    let mut target = bands;
+    target[2].frequency_hz = 50.01;
+    assert_sustained_bass_edit(
+        EqSettings::new(48_000, bands).unwrap(),
+        EqSettings::new(48_000, target).unwrap(),
+        0.01,
+    );
+}
+
+fn bass_with_inverse_shelves() -> [EqBand; BAND_COUNT] {
     let mut bands = FLAT_BANDS;
     bands[0] = EqBand {
         kind: EqBandKind::LowShelf,
@@ -393,10 +416,30 @@ fn trimming_an_active_inverse_pair_preserves_the_sustained_note() {
         gain_db: 24.0,
         ..bands[0]
     };
+    bands
+}
+
+#[test]
+fn retuning_a_bypassed_peak_does_not_affect_active_bands() {
+    let mut bands = FLAT_BANDS;
+    bands[2] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 50.0,
+        gain_db: 24.0,
+    };
+    bands[0] = EqBand {
+        gain_db: 0.0,
+        ..bands[2]
+    };
+    bands[1] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 16_000.0,
+        gain_db: 3.0,
+    };
     let before = EqSettings::new(48_000, bands).unwrap();
-    bands[2].gain_db = 23.9;
+    bands[0].frequency_hz = 50.01;
     let after = EqSettings::new(48_000, bands).unwrap();
-    assert_sustained_bass_edit(before, after, 0.02);
+    assert_sustained_bass_edit(before, after, 1e-7);
 }
 
 #[test]
