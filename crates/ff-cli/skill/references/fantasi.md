@@ -99,7 +99,7 @@ fast-forward -p song.ffp clip list --json
 fast-forward -p song.ffp measure --track t2 --json
 ```
 
-Check that `file` is `audio/take.wav`, the clip length is 32 beats and `silent` is `false`. Listen to the loop seam and ask the user to listen in the mix.
+Check that `file` is `audio/take.wav`, the clip length is 32 beats and `silent` is `false`. Ask the user to listen to the loop seam in the mix.
 
 ## A rejected take
 
