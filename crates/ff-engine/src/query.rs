@@ -208,6 +208,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::PatchShow { .. }
             | Command::KitList
             | Command::KitShow { .. }
+            | Command::KitExport { .. }
             | Command::PatchExport { .. }
             | Command::Measure { .. }
             | Command::Render { .. }
@@ -279,6 +280,10 @@ pub fn execute(
         Command::PatchShow { patch } => json!(project.patch(patch)?),
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
+        Command::KitExport { kit, file } => {
+            project.export_kit(kit, Path::new(file))?;
+            json!({"file": file})
+        }
         Command::PatchExport { patch, file } => export_patch(project, patch, file)?,
         Command::Measure {
             track,

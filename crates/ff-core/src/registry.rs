@@ -438,6 +438,14 @@ commands! {
     KitList => "kit list", Query, "List kits, their tracks and pads", "fast-forward kit list";
     KitShow { kit: String => KIT }
         => "kit show", Query, "Show a kit's tracks and pad map", "fast-forward kit show beats";
+    KitImport {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the kit file"),
+        r#as: Option<String> => param("as", Text, false, None, Flag("NAME"), "Import the kit under a different name"),
+    } => "kit import", Edit, "Import a kit file and its bundled patches", "fast-forward kit import beats.json --as new-beats";
+    KitExport {
+        kit: String => KIT,
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new kit file"),
+    } => "kit export", Session, "Export a kit and its project patches to a JSON file", "fast-forward kit export beats beats.json";
     KitAudition {
         kit: String => KIT,
         pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Pad receive note or MIDI pitch; omit to hear a two-second phrase"),
@@ -1127,6 +1135,8 @@ impl Command {
             | Self::KitNew { .. }
             | Self::KitList
             | Self::KitShow { .. }
+            | Self::KitImport { .. }
+            | Self::KitExport { .. }
             | Self::KitAudition { .. }
             | Self::KitRename { .. }
             | Self::KitRemove { .. }

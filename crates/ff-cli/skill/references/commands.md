@@ -79,6 +79,8 @@ Find or audition sounds before assigning them. Edit a patch or kit when you want
 @ sample set
 @ kit list
 @ kit show
+@ kit export
+@ kit import
 @ kit audition
 @ kit new
 @ kit rename

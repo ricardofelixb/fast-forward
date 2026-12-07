@@ -289,10 +289,14 @@ fn each_registry_example_runs_against_a_fixture() {
                 edit(dir, &["track", "add", "bass"]);
                 edit(dir, &["clip", "add", "t1", "8", "4"]);
             }
-            "kit show" | "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
+            "kit show" | "kit rename" | "kit remove" | "kit pad set" | "kit pad remove"
+            | "kit import" | "kit export" => {
                 edit(dir, &["kit", "new", "beats"]);
                 if spec.name == "kit pad remove" {
                     edit(dir, &["kit", "pad", "set", "beats", "C2", "init"]);
+                }
+                if spec.name == "kit import" {
+                    edit(dir, &["kit", "export", "beats", "beats.json"]);
                 }
             }
             "patch import" => {

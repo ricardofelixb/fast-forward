@@ -289,13 +289,10 @@ fn kit_file_round_trips_project_graphs_and_pad_targets() {
     let original = data(&edit(dir, &["kit", "show", "beats", "--json"]));
     let imported = data(&dest(&["kit", "show", "other-beats", "--json"]));
     assert_eq!(imported["name"], "other-beats");
-    assert_eq!(
-        &imported["pads"].as_array().unwrap()[..3],
-        &original["pads"].as_array().unwrap()[..3]
-    );
-    assert_eq!(imported["pads"], bundle["kit"]["pads"]);
+    assert_eq!(imported["pads"], original["pads"]);
     let source = Project::load(&dir.join("song.ffp")).unwrap();
     let target = Project::load(&dir.join("target.ffp")).unwrap();
+    assert_eq!(target.kits()[0].pads()[3].patch, "factory:init");
     for patch in ["low-hit", "high-hit"] {
         assert_eq!(target.patch(patch).unwrap(), source.patch(patch).unwrap());
     }

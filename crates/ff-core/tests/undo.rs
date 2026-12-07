@@ -99,6 +99,7 @@ fn fixture_for_edit(command: &str) -> Document {
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
     let patch_file = dir.path().join("pad.json");
+    let kit_file = dir.path().join("beats.json");
     // Batch uses stdin rather than command arguments and has a dedicated history test below.
     for spec in registry()
         .iter()
@@ -149,6 +150,17 @@ fn every_edit_round_trips_through_history() {
             "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
                 prepare_kit_edit(&mut doc, spec.name);
             }
+            "kit import" => {
+                let mut source = fixture_for_edit(spec.name);
+                source
+                    .execute(edit("patch new", &["hit", "--from", "init"]))
+                    .unwrap();
+                source.execute(edit("kit new", &["beats"])).unwrap();
+                source
+                    .execute(edit("kit pad set", &["beats", "C2", "hit"]))
+                    .unwrap();
+                source.project().export_kit("beats", &kit_file).unwrap();
+            }
             "patch import" => {
                 doc.project()
                     .patch("init")
@@ -179,6 +191,8 @@ fn every_edit_round_trips_through_history() {
                 .collect();
             if spec.name == "patch import" {
                 words[0] = patch_file.to_str().unwrap();
+            } else if spec.name == "kit import" {
+                words[0] = kit_file.to_str().unwrap();
             } else if spec.name == "sample set" {
                 // The engine supplies a project-relative path after copying the file.
                 words[2] = "audio/choir.wav";
