@@ -318,6 +318,12 @@ A bare name resolves to a project sound first if the project and factory library
 name. Use the `factory:<name>` ID to select the factory sound explicitly. For sound designs and
 credits, see [Factory voice provenance](patches/PROVENANCE.md).
 
+## Install the agent skill
+
+Run `ff skill install` once to put the Fast Forward skill and its command reference in
+`~/.agents/skills/fast-forward/` for pi, Codex, and Gemini. If `~/.claude/` exists, the command
+links the shared copy from `~/.claude/skills/fast-forward`. No Fast Forward session is needed.
+
 ## Edit a live project
 
 Run `ff open song.ffp` for a window or `ff serve song.ffp` for a headless session. To start fresh,

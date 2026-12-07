@@ -9,7 +9,7 @@ metadata:
 
 Fast Forward is a digital audio workstation with a window for people and a command line for agents. Everything you make stays editable as `ff` project data.
 
-This skill is version `{{version}}`. Compare it with `ff --version` and run `ff skill install` if they differ.
+This skill is version `{{version}}`. At the start of a session, run `ff skill install --json` and read this skill again if `changed` is `true`.
 
 ## Rules for every task
 

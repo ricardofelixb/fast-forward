@@ -1,7 +1,7 @@
 story_id: e13s05
 title: "Install the skill for every agent"
 spec: e13s05-install-skill.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli) | binary(launcher) | test(/^cli::/)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
 tasks:
@@ -32,7 +32,7 @@ tasks:
   - id: 4
     description: "Add the install sentence to SKILL.md and the README section; keep launcher and help snapshots green."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print) | binary(launcher) | binary(cli)'"
-    status: failing
+    status: passing
     risk: P3
     allure:
       severity: minor
