@@ -388,6 +388,11 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
         ("Prose\n`ff clip split c1 4`", 2, "unrecognized subcommand"),
         ("```sh\nff state --bogus\n```", 2, "unexpected argument"),
         (
+            "> ```sh\n> ff clip split c1 4\n> ```",
+            2,
+            "unrecognized subcommand",
+        ),
+        (
             "```sh\nff track list && \\\n# report state\n  ff state --bogus\n```",
             4,
             "unexpected argument",
