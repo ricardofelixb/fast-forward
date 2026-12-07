@@ -160,6 +160,7 @@ impl Mixer {
                     *slot = Some(Box::new(mixer));
                 }
             }
+            compact_scope(&mut tracks);
         }
         Self {
             sources: vec![[0.0; 2]; tracks.len()],
@@ -454,6 +455,25 @@ impl TrackMixer {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0) && self.instrument.pending()
     }
+}
+
+// Keep just routed tracks and their detector sources in the per-frame passes.
+fn compact_scope(tracks: &mut Vec<Option<Box<TrackMixer>>>) {
+    let mut next = 0;
+    let slots: Vec<_> = tracks
+        .iter()
+        .map(|track| {
+            track.as_ref().map(|_| {
+                let slot = next;
+                next += 1;
+                slot
+            })
+        })
+        .collect();
+    for track in tracks.iter_mut().flatten().filter(|track| track.routed) {
+        track.inserts.remap_detectors(&slots);
+    }
+    tracks.retain(Option::is_some);
 }
 
 #[expect(

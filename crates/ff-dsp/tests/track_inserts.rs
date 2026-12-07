@@ -26,9 +26,9 @@ fn song(audio_bass: bool, kick_first: bool) -> (Document, AudioPool, &'static st
     edit(&mut doc, "master limiter", &["off"]);
     constant_patch(&mut doc);
     let (bass, kick) = if kick_first {
-        ("t2", "t1")
+        ("t3", "t1")
     } else {
-        ("t1", "t2")
+        ("t1", "t3")
     };
     let mut pool = AudioPool::default();
     let mut tracks = [(bass, "bass", "0", "3"), (kick, "kick", "1", "4")];
@@ -36,6 +36,10 @@ fn song(audio_bass: bool, kick_first: bool) -> (Document, AudioPool, &'static st
         tracks.reverse();
     }
     for (id, name, start, length) in tracks {
+        if id == "t3" {
+            // Leave a hole in the scope between the bass and its detector source.
+            edit(&mut doc, "track add", &["unrelated"]);
+        }
         if (id == bass) == audio_bass {
             edit(&mut doc, "track add", &[name, "--audio"]);
             doc.execute(Command::AudioImport {

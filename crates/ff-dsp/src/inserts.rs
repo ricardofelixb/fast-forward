@@ -80,6 +80,19 @@ impl InsertChain {
         })
     }
 
+    pub(crate) fn remap_detectors(&mut self, slots: &[Option<usize>]) {
+        for slot in &mut self.0 {
+            if !slot.bypassed
+                && let Processor::Compressor {
+                    detector: Detector::External(index),
+                    ..
+                } = &mut slot.processor
+            {
+                *index = slots[*index].expect("scoped render includes active detector sources");
+            }
+        }
+    }
+
     pub(crate) fn process(&mut self, mut frame: Stereo, sources: &[Stereo]) -> Stereo {
         for slot in &mut self.0 {
             if !slot.bypassed {
