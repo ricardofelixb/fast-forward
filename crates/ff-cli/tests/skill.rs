@@ -16,6 +16,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
+use hound::{SampleFormat, WavReader};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
@@ -152,7 +153,148 @@ fn skill_workflow_prints_and_runs_first_draft() {
     );
     assert!(text.lines().count() <= 200);
     let replies = run_example(root, &text, "first-draft").unwrap();
-    assert!(replies.contains_key("ff -p song.ffp measure --json"));
+    let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
+    let clips = reply("ff -p song.ffp clip list --json");
+    let clips = clips["clips"].as_array().unwrap();
+    assert_eq!(clips.len(), 3);
+    for (clip, (id, track)) in clips.iter().zip([("c1", "t1"), ("c2", "t3"), ("c3", "t4")]) {
+        assert_eq!(clip["id"], id);
+        assert_eq!(clip["track"], track);
+        assert_eq!(clip["notes"], 0);
+    }
+
+    let mix = reply("ff -p song.ffp measure --json");
+    assert_eq!(mix["silent"], false);
+    assert_eq!(mix["clipped_samples"], 0);
+    assert!(mix["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    assert!(mix["lufs"].is_number());
+    assert!(mix["limiter_reduction_db"].is_number());
+
+    let render = reply("ff -p song.ffp render draft.wav --bits 24 --rate 44100 --tail 0.5 --json");
+    assert_eq!(render["file"], "draft.wav");
+    assert_eq!(render["bits"], "24");
+    assert_eq!(render["rate"], 44_100);
+    assert_eq!(render["clipped_samples"], 0);
+    assert!(render["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    let info = reply("ff audio info draft.wav --json");
+    assert_eq!(info["format"], "wav");
+    assert_eq!(info["rate"], 44_100);
+    let draft = root.join("draft.wav");
+    let wav = WavReader::open(&draft).unwrap();
+    assert_eq!(wav.spec().sample_format, SampleFormat::Int);
+    assert_eq!(wav.spec().bits_per_sample, 24);
+    assert_eq!(wav.spec().sample_rate, 44_100);
+    assert_eq!(info["frames"], wav.duration());
+    let planned_seconds = 4.0 * 4.0 * 60.0 / 124.0 + 0.5;
+    for seconds in [&render["duration_s"], &info["seconds"]] {
+        assert!((seconds.as_f64().unwrap() - planned_seconds).abs() <= 1.0 / 44_100.0);
+    }
+    run(
+        root,
+        &[
+            "-p",
+            "song.ffp",
+            "render",
+            "again.wav",
+            "--bits",
+            "24",
+            "--rate",
+            "44100",
+            "--tail",
+            "0.5",
+        ],
+    );
+    assert!(
+        fs::read(draft).unwrap() == fs::read(root.join("again.wav")).unwrap(),
+        "rerender differs from the draft"
+    );
+    assert_first_draft_tracks(root);
+}
+
+fn assert_first_draft_tracks(root: &Path) {
+    let json = |args: &[&str]| -> Value {
+        let args = [&["-p", "song.ffp", "--json"], args].concat();
+        serde_json::from_str(&run(root, &args)).expect("ff --json prints a JSON reply")
+    };
+    let state = json(&["state"]);
+    assert_eq!(state["tempo"], 124.0);
+    let tracks = state["tracks"]
+        .as_array()
+        .expect("state lists tracks")
+        .iter()
+        .filter(|track| {
+            track["clips"].as_array().is_some_and(|clips| {
+                clips.iter().any(|clip| {
+                    clip["notes"]
+                        .as_array()
+                        .is_some_and(|notes| !notes.is_empty())
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(tracks.len(), 3);
+    for (track, (id, patch)) in tracks.iter().zip([
+        ("t1", "factory:rack-studio"),
+        ("t3", "factory:sub-bass"),
+        ("t4", "factory:warm-pad"),
+    ]) {
+        assert_eq!(track["id"], id);
+        assert_eq!(track["patch"], patch);
+        assert_eq!(json(&["measure", "--track", id])["silent"], false, "{id}");
+    }
+    let arrangement = json(&["clip", "list"]);
+    let clips = arrangement["clips"]
+        .as_array()
+        .expect("clip list lists clips");
+    assert_eq!(clips.len(), 4);
+    for (clip, (id, loops)) in clips
+        .iter()
+        .zip([("c1", 4), ("c2", 2), ("c3", 1), ("c4", 1)])
+    {
+        assert_eq!(clip["id"], id);
+        assert_eq!(clip["loops"], loops);
+    }
+}
+
+#[test]
+fn skill_workflow_rejects_missing_project_command_and_bad_batch_id() {
+    let tmp = tempdir().unwrap();
+    let text = run(tmp.path(), &["skill", "--reference", "workflow"]);
+    for (from, to, diagnostics) in [
+        (
+            "ff project new song.ffp\n",
+            "",
+            ["tempo set 124", "song.ffp"],
+        ),
+        (
+            r#""track":"t4","pitch":"C4""#,
+            r#""track":"t999","pitch":"C4""#,
+            ["batch --json < notes.jsonl", "t999"],
+        ),
+    ] {
+        let altered = text.replacen(from, to, 1);
+        assert_ne!(altered, text);
+        let tmp = tempdir().unwrap();
+        let error = run_example(tmp.path(), &altered, "first-draft")
+            .unwrap_err()
+            .to_string();
+        for diagnostic in diagnostics {
+            assert!(error.contains(diagnostic), "{error}");
+        }
+    }
+}
+
+#[test]
+fn skill_workflow_skill_summarizes_seven_steps() {
+    let tmp = tempdir().unwrap();
+    let skill = run(tmp.path(), &["skill"]);
+    let (_, workflow) = skill.split_once("## From brief to export\n").unwrap();
+    let (steps, _) = workflow.split_once("## ").unwrap();
+    assert_eq!(steps.lines().filter(|line| !line.is_empty()).count(), 7);
+    for (i, step) in steps.lines().filter(|line| !line.is_empty()).enumerate() {
+        assert!(step.starts_with(&format!("{}. ", i + 1)), "{step}");
+    }
+    assert!(skill.contains("](references/workflow.md)"));
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";
