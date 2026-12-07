@@ -2,17 +2,22 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    fs, io,
+    collections::BTreeMap,
+    fs,
+    io::{self, Seek, Write},
     os::unix::{
-        fs::{PermissionsExt, symlink},
+        fs::{DirBuilderExt, PermissionsExt, symlink},
         net::UnixListener,
     },
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
 };
 
+use anyhow::{Context, Result, ensure};
 use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
+use hound::{SampleFormat, WavReader};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
@@ -35,6 +40,292 @@ fn run(root: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+fn marked_block(text: &str, marker: &str, language: &str) -> Result<String> {
+    let mut events = Parser::new(text).into_offset_iter();
+    events
+        .find(|(event, range)| {
+            matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if &**info == language)
+                && text.split_at(range.start).0.trim_end().lines().next_back() == Some(marker)
+        })
+        .with_context(|| format!("missing {language} block after {marker}"))?;
+    let mut body = String::new();
+    for (event, _) in events.take_while(|(event, _)| *event != Event::End(TagEnd::CodeBlock)) {
+        if let Event::Text(chunk) = event {
+            body.push_str(&chunk);
+        }
+    }
+    Ok(body)
+}
+
+// Find redirection before shlex removes the syntax that makes a literal '<' an argument.
+fn input_redirect(line: &str) -> Option<(&str, &str)> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, ch) in line.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match ch {
+            '\\' if quote != Some('\'') => escaped = true,
+            '\'' | '"' if quote == Some(ch) => quote = None,
+            '\'' | '"' if quote.is_none() => quote = Some(ch),
+            '<' if quote.is_none() => {
+                let (command, redirect) = line.split_at(index);
+                return Some((command, redirect.split_at(1).1));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, String>> {
+    let script = marked_block(text, &format!("<!-- run: {name} -->"), "sh")?;
+    fs::DirBuilder::new().mode(0o700).create(root.join("run"))?;
+    let mut replies = BTreeMap::new();
+    for line in script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let (source, redirect) = input_redirect(line)
+            .map_or((line, None), |(source, redirect)| (source, Some(redirect)));
+        let words = shlex::split(source).with_context(|| format!("invalid command: {line}"))?;
+        let Some((program, args)) = words.split_first() else {
+            anyhow::bail!("expected an ff command: {line}");
+        };
+        ensure!(program == "ff", "expected an ff command: {line}");
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let mut command = ff(root, &args);
+        if let Some(redirect) = redirect {
+            ensure!(
+                input_redirect(redirect).is_none(),
+                "extra input redirect: {line}"
+            );
+            let files =
+                shlex::split(redirect).with_context(|| format!("invalid input file: {line}"))?;
+            let [file] = files.as_slice() else {
+                anyhow::bail!("expected one input file: {line}");
+            };
+            let body = marked_block(text, &format!("<!-- file: {file} -->"), "jsonl")?;
+            let mut input = tempfile::tempfile_in(root)?;
+            input.write_all(body.as_bytes())?;
+            input.rewind()?;
+            command.stdin(Stdio::from(input));
+        } else {
+            command.stdin(Stdio::null());
+        }
+        let output = command.output().with_context(|| format!("run {line}"))?;
+        ensure!(
+            output.status.success(),
+            "{line}: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        replies.insert(line.to_owned(), String::from_utf8(output.stdout)?);
+    }
+    ensure!(!replies.is_empty(), "example {name} has no commands");
+    Ok(replies)
+}
+
+#[test]
+fn skill_workflow_runner_passes_a_marked_file_to_ff() {
+    let text = r#"
+<!-- run: demo -->
+```sh
+ff project new 'my song.ffp'
+ff -p 'my song.ffp' track add '<'
+ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
+```
+
+<!-- file: my edits.jsonl -->
+```jsonl
+{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}
+```
+"#;
+    let tmp = tempdir().unwrap();
+    let replies = run_example(tmp.path(), text, "demo").unwrap();
+    let reply: Value =
+        serde_json::from_str(&replies["ff -p 'my song.ffp' batch --json < 'my edits.jsonl'"])
+            .unwrap();
+    assert_eq!(reply, serde_json::json!({"applied": 1}));
+    let state: Value =
+        serde_json::from_str(&run(tmp.path(), &["-p", "my song.ffp", "state", "--json"])).unwrap();
+    assert_eq!(state["tracks"][2]["name"], "<");
+}
+
+#[test]
+fn skill_workflow_prints_and_runs_first_draft() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "workflow"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "1. Brief",
+            "2. Project",
+            "3. Draft",
+            "4. Listen",
+            "5. Check",
+            "6. Revise",
+            "7. Export",
+            "Worked example: First draft",
+        ]
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "### What the checks do not prove")
+    );
+    assert!(text.lines().count() <= 200);
+    let replies = run_example(root, &text, "first-draft").unwrap();
+    let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
+    let clips = reply("ff -p song.ffp clip list --json");
+    let clips = clips["clips"].as_array().unwrap();
+    assert_eq!(clips.len(), 3);
+    for (clip, (id, track)) in clips.iter().zip([("c1", "t1"), ("c2", "t3"), ("c3", "t4")]) {
+        assert_eq!(clip["id"], id);
+        assert_eq!(clip["track"], track);
+        assert_eq!(clip["notes"], 0);
+    }
+
+    let mix = reply("ff -p song.ffp measure --json");
+    assert_eq!(mix["silent"], false);
+    assert_eq!(mix["clipped_samples"], 0);
+    assert!(mix["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    assert!(mix["lufs"].is_number());
+    assert!(mix["limiter_reduction_db"].is_number());
+
+    let render = reply("ff -p song.ffp render draft.wav --bits 24 --rate 44100 --tail 0.5 --json");
+    assert_eq!(render["file"], "draft.wav");
+    assert_eq!(render["bits"], "24");
+    assert_eq!(render["rate"], 44_100);
+    assert_eq!(render["clipped_samples"], 0);
+    assert!(render["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    let info = reply("ff audio info draft.wav --json");
+    assert_eq!(info["format"], "wav");
+    assert_eq!(info["rate"], 44_100);
+    let draft = root.join("draft.wav");
+    let wav = WavReader::open(&draft).unwrap();
+    assert_eq!(wav.spec().sample_format, SampleFormat::Int);
+    assert_eq!(wav.spec().bits_per_sample, 24);
+    assert_eq!(wav.spec().sample_rate, 44_100);
+    assert_eq!(info["frames"], wav.duration());
+    let planned_seconds = 4.0 * 4.0 * 60.0 / 124.0 + 0.5;
+    for seconds in [&render["duration_s"], &info["seconds"]] {
+        assert!((seconds.as_f64().unwrap() - planned_seconds).abs() <= 1.0 / 44_100.0);
+    }
+    run(
+        root,
+        &[
+            "-p",
+            "song.ffp",
+            "render",
+            "again.wav",
+            "--bits",
+            "24",
+            "--rate",
+            "44100",
+            "--tail",
+            "0.5",
+        ],
+    );
+    assert!(
+        fs::read(draft).unwrap() == fs::read(root.join("again.wav")).unwrap(),
+        "rerender differs from the draft"
+    );
+    assert_first_draft_tracks(root);
+}
+
+fn assert_first_draft_tracks(root: &Path) {
+    let json = |args: &[&str]| -> Value {
+        let args = [&["-p", "song.ffp", "--json"], args].concat();
+        serde_json::from_str(&run(root, &args)).expect("ff --json prints a JSON reply")
+    };
+    let state = json(&["state"]);
+    assert_eq!(state["tempo"], 124.0);
+    let tracks = state["tracks"]
+        .as_array()
+        .expect("state lists tracks")
+        .iter()
+        .filter(|track| {
+            track["clips"].as_array().is_some_and(|clips| {
+                clips.iter().any(|clip| {
+                    clip["notes"]
+                        .as_array()
+                        .is_some_and(|notes| !notes.is_empty())
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(tracks.len(), 3);
+    for (track, (id, patch)) in tracks.iter().zip([
+        ("t1", "factory:rack-studio"),
+        ("t3", "factory:sub-bass"),
+        ("t4", "factory:warm-pad"),
+    ]) {
+        assert_eq!(track["id"], id);
+        assert_eq!(track["patch"], patch);
+        assert_eq!(json(&["measure", "--track", id])["silent"], false, "{id}");
+    }
+    let arrangement = json(&["clip", "list"]);
+    let clips = arrangement["clips"]
+        .as_array()
+        .expect("clip list lists clips");
+    assert_eq!(clips.len(), 4);
+    for (clip, (id, loops)) in clips
+        .iter()
+        .zip([("c1", 4), ("c2", 2), ("c3", 1), ("c4", 1)])
+    {
+        assert_eq!(clip["id"], id);
+        assert_eq!(clip["loops"], loops);
+    }
+}
+
+#[test]
+fn skill_workflow_rejects_missing_project_command_and_bad_batch_id() {
+    let tmp = tempdir().unwrap();
+    let text = run(tmp.path(), &["skill", "--reference", "workflow"]);
+    for (from, to, diagnostics) in [
+        (
+            "ff project new song.ffp\n",
+            "",
+            ["tempo set 124", "song.ffp"],
+        ),
+        (
+            r#""track":"t4","pitch":"C4""#,
+            r#""track":"t999","pitch":"C4""#,
+            ["batch --json < notes.jsonl", "t999"],
+        ),
+    ] {
+        let altered = text.replacen(from, to, 1);
+        assert_ne!(altered, text);
+        let tmp = tempdir().unwrap();
+        let error = run_example(tmp.path(), &altered, "first-draft")
+            .unwrap_err()
+            .to_string();
+        for diagnostic in diagnostics {
+            assert!(error.contains(diagnostic), "{error}");
+        }
+    }
+}
+
+#[test]
+fn skill_workflow_skill_summarizes_seven_steps() {
+    let tmp = tempdir().unwrap();
+    let skill = run(tmp.path(), &["skill"]);
+    let (_, workflow) = skill.split_once("## From brief to export\n").unwrap();
+    let (steps, _) = workflow.split_once("## ").unwrap();
+    assert_eq!(steps.lines().filter(|line| !line.is_empty()).count(), 7);
+    for (i, step) in steps.lines().filter(|line| !line.is_empty()).enumerate() {
+        assert!(step.starts_with(&format!("{}. ", i + 1)), "{step}");
+    }
+    assert!(skill.contains("](references/workflow.md)"));
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";

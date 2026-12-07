@@ -16,7 +16,10 @@ const SOURCE: &str = include_str!("../skill/SKILL.md");
 const COMMANDS_OUTLINE: &str = include_str!("../skill/references/commands.md");
 const OUTLINE_PROSE_LIMIT: usize = 120;
 // Keep names sorted; these are also the names in the JSON manifest and error hint.
-const REFERENCES: &[(&str, &str)] = &[("commands", COMMANDS_OUTLINE)];
+const REFERENCES: &[(&str, &str)] = &[
+    ("commands", COMMANDS_OUTLINE),
+    ("workflow", include_str!("../skill/references/workflow.md")),
+];
 
 pub(crate) fn text() -> String {
     SOURCE.replace("{{version}}", VERSION)
@@ -41,7 +44,11 @@ pub(crate) fn reference(name: &str) -> Result<String, CommandError> {
                 hint,
             )
         })?;
-    render_commands(source)
+    if name == "commands" {
+        render_commands(source)
+    } else {
+        Ok(source.to_owned())
+    }
 }
 
 fn render_commands(outline: &str) -> Result<String, CommandError> {

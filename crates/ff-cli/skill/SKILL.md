@@ -13,7 +13,7 @@ This skill is version `{{version}}`. At the start of a session, run `ff skill in
 
 ## Rules for every task
 
-- Run `ff status --json` first. If the song is open in a session, drop `-p` and work in that session rather than editing its file.
+- Before touching a project, run `ff status --json`. If the song is open in a session, drop `-p` and work in that session rather than editing its file.
 - Address tracks, clips, notes, and returns by ID, never by name or list position.
 - Times are in quarter-note beats, tempo in BPM, and volume in dB. Pan runs from -1 on the left to 1 on the right. Velocity runs from 1 to 127.
 - Read the relevant state before writing, then read it back to verify the edit.
@@ -23,6 +23,17 @@ This skill is version `{{version}}`. At the start of a session, run `ff skill in
 
 Run `ff commands --json` for the full machine-readable command list, including parameters and examples.
 
+## From brief to export
+
+1. Brief: Before running commands for a new song, write down the tempo, key, length, sections, track roles and assumptions.
+2. Project: Create the `.ffp`, set the tempo and assign each track a sound.
+3. Draft: Create clips, read their IDs, then batch notes and repeat clips where needed.
+4. Listen: Render a draft and share its path, or play the song in a live session with audio.
+5. Check: Confirm the length and levels, then ask the user to listen.
+6. Revise: Change one thing at a time by ID and check the result again.
+7. Export: Render a WAV, check for clipping and keep the editable `.ffp` beside it.
+
 ## References
 
 - The [command reference](references/commands.md) is generated from this binary. Add `--help` to a command to see its usage.
+- The [song workflow](references/workflow.md) takes a brief from a first draft to a WAV export.

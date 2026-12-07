@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Build the run harness in crates/ff-cli/tests/skill.rs: find `<!-- run: NAME -->` blocks and `<!-- file: FILE -->` batch files in the printed skill and run each `ff` line against the real binary in a temporary folder."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_workflow)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Write crates/ff-cli/skill/references/workflow.md: brief, project, draft, listening, checking and what it does not prove, revising, export; with the `first-draft` worked example."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_workflow) | test(skill_gate)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Assert the worked example's result (levels, track audibility, 24-bit 44.1 kHz WAV of the planned length, identical second render) and add the seven steps and link to SKILL.md."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_workflow) | test(skill_gate) | test(skill_print)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_workflow) | test(skill_gate)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
