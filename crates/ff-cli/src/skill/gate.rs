@@ -487,6 +487,26 @@ fn skill_gate_checks_reference_links() {
 }
 
 #[test]
+fn skill_gate_requires_matching_unescaped_link_brackets() {
+    for not_a_link in [
+        "Guide](references/guide.md)",
+        r"\[Guide](references/guide.md)",
+        r"[Guide\](references/guide.md)",
+        "[Note] Guide](references/guide.md)",
+    ] {
+        let skill = LINKED_SKILL.replace("[Guide](references/guide.md)", not_a_link);
+        let error = check_shape(&skill, &[("guide", "")]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("references/guide.md is not linked")
+        );
+    }
+    let skill = LINKED_SKILL.replace("[Guide]", "[Guide to [`ff`]]");
+    check_shape(&skill, &[("guide", "")]).unwrap();
+}
+
+#[test]
 fn skill_gate_does_not_count_links_inside_code() {
     let example = "`[guide](references/guide.md)`\n```text\n[guide](references/guide.md)\n```";
     let skill = LINKED_SKILL.replace("[Guide](references/guide.md)", example);
