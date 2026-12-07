@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Add the tempo and first-onset estimator in crates/ff-dsp/src/tempo.rs and prove it on synthesized click tracks, half and double tempo, silence and a held tone."
     verify: "cargo nextest run --locked -p ff-dsp -E 'test(tempo_estimate)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Register `audio tempo`, route it like `audio info` (no session, -p, live), and print JSON and text, including the no-pulse reply."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(audio_tempo)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Accept the catalog and help snapshots that gain the command, and keep every registry example parsing."
     verify: "cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli)' && cargo nextest run --locked -p ff-core -E 'binary(registry)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

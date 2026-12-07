@@ -13,7 +13,7 @@ use ff_engine::{
     input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
-    query::{Comparison, MeasureReport, WavReport, command_catalog},
+    query::{Comparison, MeasureReport, TempoReport, WavReport, command_catalog},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -101,6 +101,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
+        "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
         "audio buffer" => {
             let audio: AudioStatus = serde_json::from_value(data)?;
@@ -210,6 +211,29 @@ fn audio_info(info: &AudioInfo) -> Result<()> {
         info.rate,
         info.seconds
     )?;
+    Ok(())
+}
+
+fn audio_tempo(report: &TempoReport) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if let Some(bpm) = report.estimate.bpm {
+        let confidence = report
+            .estimate
+            .confidence
+            .context("missing tempo confidence")?;
+        let onset = report
+            .estimate
+            .first_onset_s
+            .context("missing first onset")?;
+        let beats = report.beats.context("missing beat count")?;
+        writeln!(
+            out,
+            "{}  {bpm:.1} BPM  confidence {confidence:.2}  first onset {onset:.3} s  {beats:.1} beats",
+            report.file
+        )?;
+    } else {
+        writeln!(out, "No steady pulse found.")?;
+    }
     Ok(())
 }
 

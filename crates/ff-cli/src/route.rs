@@ -89,6 +89,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         (reply.result?, reply.soloed.or(reply.limiter))
     } else if let Command::AudioInfo { file } = command {
         (query::audio_info(Path::new(&file))?, None)
+    } else if let Command::AudioTempo { file, near } = command {
+        (json!(query::audio_tempo(Path::new(&file), near)?), None)
     } else if let Some(error) = routed_live_only(spec.name, "Start a session with ff serve.") {
         return Err(error.into());
     } else {
@@ -262,6 +264,7 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
         (!file.starts_with("factory:")).then_some(file)
     } else if let Command::Render { file, .. }
     | Command::AudioInfo { file }
+    | Command::AudioTempo { file, .. }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
     | Command::PatchExport { file, .. } = command

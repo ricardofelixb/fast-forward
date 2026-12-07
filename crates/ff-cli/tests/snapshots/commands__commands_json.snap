@@ -510,6 +510,39 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff audio tempo take.wav --near 110 --json",
+      "group": "audio",
+      "kind": "query",
+      "name": "audio tempo",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the audio file",
+          "max": null,
+          "min": null,
+          "name": "file",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Expected tempo; search within a third of this value",
+          "max": null,
+          "min": 0.0,
+          "name": "near",
+          "required": false,
+          "type": "float",
+          "unit": "BPM",
+          "values": null
+        }
+      ],
+      "summary": "Estimate an audio file's steady tempo and first onset",
+      "undoable": false
+    },
+    {
       "example": "ff audio compare before.wav after.wav --json",
       "group": "audio",
       "kind": "query",

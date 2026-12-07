@@ -227,6 +227,115 @@ fn info_reads_relative_paths_without_a_project() {
     assert_cmd_snapshot!("audio_info", command());
 }
 
+fn write_tempo_wav(file: &Path, sample: impl Fn(u32) -> f32) {
+    let mut wav = hound::WavWriter::create(
+        file,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .expect("create WAV");
+    for frame in 0..80_000 {
+        wav.write_sample(sample(frame)).expect("write sample");
+    }
+    wav.finalize().expect("finish WAV");
+}
+
+#[test]
+fn audio_tempo_reports_the_same_pulse_offline_on_disk_and_live() {
+    let root = live::dirs();
+    let root = root.path();
+    let recordings = root.join("client/recordings");
+    fs::create_dir(&recordings).unwrap();
+    write_tempo_wav(&recordings.join("take.wav"), |frame| {
+        if frame >= 2000 && (frame - 2000) % 4000 < 80 {
+            0.8
+        } else {
+            0.0
+        }
+    });
+    let args = ["audio", "tempo", "recordings/take.wav"];
+    let offline = || ff(&root.join("client"), &args);
+    let offline_json = || {
+        let mut command = offline();
+        command.arg("--json");
+        command
+    };
+    let stdout = ok(offline_json());
+    let report: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(report["file"], "take.wav");
+    assert_eq!(report["seconds"], 10.0);
+    assert_eq!(report["bpm"], 120.0);
+    assert_eq!(report["first_onset_s"], 0.25);
+    assert_eq!(report["beats"], 20.0);
+    let confidence = report["confidence"].as_f64().unwrap();
+    assert!(confidence > 0.5 && confidence <= 1.0, "{confidence}");
+    assert_cmd_snapshot!("audio_tempo_text", offline());
+    assert_cmd_snapshot!("audio_tempo_json", offline_json());
+
+    project_fixture::save_empty(&root.join("server/song.ffp"));
+    let mut disk = live::ff(root, "client", &["-p", "../server/song.ffp"]);
+    disk.args(args).arg("--json");
+    assert_eq!(ok(disk), stdout);
+
+    let _live = live::Live::start_with_project(root, Some("song.ffp"));
+    let live_json = || {
+        let mut command = live::ff(root, "client", &args);
+        command.arg("--json");
+        command
+    };
+    assert_eq!(ok(live_json()), stdout);
+    let mut half = live_json();
+    half.args(["--near", "60"]);
+    let report: Value = serde_json::from_slice(&ok(half)).unwrap();
+    assert_eq!(report["bpm"], 60.0);
+    assert_eq!(report["beats"], 10.0);
+}
+
+#[test]
+fn audio_tempo_succeeds_without_a_pulse() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    write_tempo_wav(&path.join("silence.wav"), |_| 0.0);
+    write_tempo_wav(&path.join("held.wav"), |frame| {
+        (std::f32::consts::TAU * (frame % 200) as f32 * 11.0 / 200.0).sin()
+    });
+    for file in ["silence.wav", "held.wav"] {
+        let args = ["audio", "tempo", file];
+        let mut command = ff(path, &args);
+        command.arg("--json");
+        let report: Value = serde_json::from_slice(&ok(command)).unwrap();
+        assert!(report["bpm"].is_null());
+        assert!(report["confidence"].is_null());
+        assert!(report["beats"].is_null());
+        if file == "silence.wav" {
+            assert!(report["first_onset_s"].is_null());
+        }
+        assert_eq!(ok(ff(path, &args)), b"No steady pulse found.\n");
+    }
+}
+
+#[test]
+fn audio_tempo_refuses_a_missing_file_and_an_invalid_hint() {
+    let dir = tempdir().unwrap();
+    for (flags, code) in [
+        (&[][..], "audio_not_found"),
+        (&["--near", "0"][..], "invalid_argument"),
+    ] {
+        let output = ff(dir.path(), &["audio", "tempo", "missing.wav", "--json"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stdout, b"");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code, "{error}");
+    }
+}
+
 #[test]
 fn audio_compare_reports_an_edited_bar_and_its_release_tail() {
     let dir = tempdir().unwrap();
