@@ -26,3 +26,4 @@ Run `ff commands --json` for the full machine-readable command list, including p
 ## References
 
 - The [command reference](references/commands.md) is generated from this binary. Add `--help` to a command to see its usage.
+- The [song workflow](references/workflow.md) takes a brief from a first draft to a WAV export.
