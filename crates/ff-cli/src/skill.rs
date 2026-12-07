@@ -12,6 +12,7 @@ use crate::output::usage;
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = include_str!("../skill/SKILL.md");
 const COMMANDS_OUTLINE: &str = include_str!("../skill/references/commands.md");
+const OUTLINE_PROSE_LIMIT: usize = 120;
 // Keep names sorted; these are also the names in the JSON manifest and error hint.
 const REFERENCES: &[(&str, &str)] = &[("commands", COMMANDS_OUTLINE)];
 
@@ -49,20 +50,39 @@ fn render_commands(outline: &str) -> Result<String, CommandError> {
         .iter()
         .map(|row| (row["name"].as_str().expect("each command has a name"), row))
         .collect();
+    let mut specs: BTreeMap<_, _> = registry()
+        .iter()
+        .map(|spec| (spec.name, Some(spec)))
+        .collect();
+    let mut prose_lines = 0;
     let mut text = String::new();
     for line in outline.lines() {
-        if let Some(name) = line.strip_prefix("@ ") {
-            let spec = registry()
-                .iter()
-                .find(|spec| spec.name == name)
-                .ok_or_else(|| {
-                    outline_error(format!("Unknown command {name:?} in the skill outline."))
-                })?;
-            write_entry(&mut text, spec, rows[name]).expect("writing to a String cannot fail");
-        } else {
-            text.push_str(line);
-            text.push('\n');
-        }
+        let Some(name) = line.strip_prefix("@ ") else {
+            prose_lines += 1;
+            writeln!(text, "{line}").expect("writing to a String cannot fail");
+            continue;
+        };
+        let spec = specs
+            .get_mut(name)
+            .ok_or_else(|| {
+                outline_error(format!("Unknown command {name:?} in the skill outline."))
+            })?
+            .take()
+            .ok_or_else(|| {
+                outline_error(format!("Duplicate command {name:?} in the skill outline."))
+            })?;
+        write_entry(&mut text, spec, rows[name]).expect("writing to a String cannot fail");
+    }
+    if let Some(spec) = specs.values().flatten().next() {
+        return Err(outline_error(format!(
+            "Missing command {:?} in the skill outline.",
+            spec.name
+        )));
+    }
+    if prose_lines > OUTLINE_PROSE_LIMIT {
+        return Err(outline_error(format!(
+            "The skill outline has {prose_lines} non-directive lines; the limit is {OUTLINE_PROSE_LIMIT}."
+        )));
     }
     Ok(text)
 }
@@ -141,7 +161,9 @@ mod tests {
                 "clip split",
             ),
         ] {
-            let error = render_commands(&outline).expect_err("invalid command coverage");
+            let error = render_commands(&outline)
+                .map(drop)
+                .expect_err("invalid command coverage");
             assert!(error.message().contains(reason), "{error}");
             assert!(error.message().contains(name), "{error}");
         }
@@ -158,7 +180,9 @@ mod tests {
         assert!(render_commands(&at_limit).is_ok());
 
         let oversized = format!("{at_limit}@not-a-directive\n");
-        let error = render_commands(&oversized).expect_err("121 non-directive lines");
+        let error = render_commands(&oversized)
+            .map(drop)
+            .expect_err("121 non-directive lines");
         assert!(error.message().contains("120"), "{error}");
     }
 }

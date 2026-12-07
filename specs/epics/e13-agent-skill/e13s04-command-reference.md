@@ -5,7 +5,7 @@ ADDED: the first reference, `commands`, printed by `ff skill --reference command
 
 Generated, never hand-written: for each command its name, summary, usage line (the same form `ff commands` prints, through `output::usage`), each parameter with help text, type, range, unit and default, the registry example, whether it edits (and so is undoable), and whether it works only in a live session (`CommandSpec::needs_app`).
 
-Hand-written: an outline, `crates/ff-cli/skill/references/commands.md`, that orders the reference by what the agent is trying to do and gives each section a short introduction. The sections are: session and files; reading the project; tracks; clips; notes; sounds and kits; mixer, inserts, returns and sends; automation; audio files; listening, measuring and export; keyboard and capture; app. Each section lists its commands one per line as `@ track add`; the generator replaces each such line with that command's entry. Prose in the outline says when to reach for a group, never repeats parameters, and stays under 120 lines in total.
+Hand-written: an outline, `crates/ff-cli/skill/references/commands.md`, that orders the reference by what the agent is trying to do and gives each section a short introduction. The sections are: session and files; reading the project; tracks; clips; notes; sounds and kits; mixer, inserts, returns and sends; automation; audio files; listening, measuring and export; keyboard and capture; app. Each section lists its commands one per line as `@ track add`; the generator replaces each such line with that command's entry. Prose in the outline says when to reach for a group and never repeats parameters. The outline has at most 120 lines excluding valid command directives.
 
 The outline is the anti-drift hook for coverage. Rendering fails, and so does the test, when a registered command is on no `@` line, is on two, or when an `@` line names a command that is not registered. Adding, removing or renaming a command therefore cannot pass the gate until someone decides where it belongs in the skill.
 
@@ -25,4 +25,4 @@ Tests named `skill_commands*` in `crates/ff-cli/tests/skill.rs` and in `crates/f
 - Live-only commands are marked as such and match `needs_app` in `ff commands --json` for every command.
 - Each entry's usage line equals the line `ff commands` prints for that command.
 - `ff skill --json` lists `commands` under `references`, and SKILL.md links `references/commands.md`.
-- The outline source has at most 120 lines; the rendered text contains no `@ ` line and no `{{`.
+- The outline source has at most 120 lines excluding valid `@ <command>` directives. The rendered text contains no `@ ` line and no `{{`.
