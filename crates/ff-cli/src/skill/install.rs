@@ -58,12 +58,12 @@ pub(crate) fn run(json: bool) -> Result<()> {
     }
     changed |= update_reference_inventory(&references, &files)
         .with_context(|| format!("could not update references in {}", references.display()))?;
-    let claude = link_claude(&home).context("could not link the skill into Claude Code")?;
+    let claude = link_claude(&home, &dir).context("could not link the skill into Claude Code")?;
     changed |= matches!(claude, ClaudeLink::Linked { changed: true, .. });
     output::skill_installed(&dir, &files, changed, &claude, json)
 }
 
-fn link_claude(home: &Path) -> io::Result<ClaudeLink> {
+fn link_claude(home: &Path, shared: &Path) -> io::Result<ClaudeLink> {
     let claude = home.join(".claude");
     if !claude.is_dir() {
         return Ok(ClaudeLink::Absent);
@@ -72,7 +72,7 @@ fn link_claude(home: &Path) -> io::Result<ClaudeLink> {
     let skills = claude.join("skills");
     fs::create_dir_all(&skills)?;
     let path = skills.join("fast-forward");
-    let target = Path::new("../../.agents/skills/fast-forward");
+    let target = relative_target(&skills.canonicalize()?, &shared.canonicalize()?);
     match fs::symlink_metadata(&path) {
         Ok(metadata) if !metadata.is_symlink() => return Ok(ClaudeLink::Kept(path)),
         Ok(_) => {
@@ -92,6 +92,21 @@ fn link_claude(home: &Path) -> io::Result<ClaudeLink> {
         path,
         changed: true,
     })
+}
+
+fn relative_target(from: &Path, to: &Path) -> PathBuf {
+    // Both paths are canonical. Walk up to their common directory, then down to the skill.
+    let common = from
+        .components()
+        .zip(to.components())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut target: PathBuf = from.components().skip(common).map(|_| "..").collect();
+    target.extend(to.components().skip(common));
+    if target.as_os_str().is_empty() {
+        target.push(".");
+    }
+    target
 }
 
 fn update_reference_inventory(dir: &Path, files: &[String]) -> Result<bool> {
