@@ -17,6 +17,11 @@ trap 'exit 143' TERM
 
 cargo install --locked --path crates/ff-cli --root "$tmp/install"
 
+if [[ ! -x "$tmp/install/bin/fast-forward" ]]; then
+    echo 'Cargo did not install the fast-forward executable' >&2
+    exit 1
+fi
+
 export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime"
 export XDG_CONFIG_HOME="$HOME/config" XDG_CONFIG_DIRS="$HOME/config"
 export XDG_DATA_HOME="$HOME/data" XDG_DATA_DIRS="$HOME/data"
