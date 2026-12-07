@@ -176,11 +176,14 @@ fn skill_install_updates_edited_files_and_removes_only_stale_references() {
     let dir = root.join(SHARED);
     install(root);
     fs::write(dir.join("references/old.md"), "old reference").unwrap();
+    let notes = dir.join("references/my-recording-notes.md");
+    fs::write(&notes, "personal notes").unwrap();
     fs::write(dir.join("scratch.md"), "keep me").unwrap();
     fs::write(dir.join("references/scratch.txt"), "keep me too").unwrap();
 
     assert_eq!(install(root)["changed"], true);
     assert!(!dir.join("references/old.md").exists());
+    assert_eq!(fs::read_to_string(&notes).unwrap(), "personal notes");
     assert_eq!(
         fs::read_to_string(dir.join("scratch.md")).unwrap(),
         "keep me"
