@@ -88,3 +88,37 @@ fast-forward -p song.ffp audio compare before.wav after.wav --json
 {"cmd":"automation set","args":{"track":"t1","target":"volume","beat":35.99,"value":-60}}
 {"cmd":"automation set","args":{"track":"t1","target":"volume","beat":36,"value":0}}
 ```
+
+## Remove the drums from bar 9
+
+Run this in a separate fresh folder. The drum clip `c1` is one bar long and plays 16 times. There is no clip split command. Shorten the loop to eight passes, copy `c1` to beat 36, the start of bar 10, then loop the copy seven times. Use the ID returned by the copy, `c4` here. If you apply these edits live as separate commands, they're separate undo steps.
+
+Bars 1 to 8 should be absent from `changed`. The drum track is silent in bar 9, though the bass is still in the mix. Bars 10 to 16 show up in `changed` with a level change near zero: the copied notes have new IDs, so the snare has a different noise pattern.
+
+<!-- run: drop-drums-remove -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp tempo set 120
+fast-forward -p song.ffp track patch t1 factory:rack-studio
+fast-forward -p song.ffp track add Bass --patch factory:sub-bass
+fast-forward -p song.ffp clip add t1 0 4
+fast-forward -p song.ffp clip add t3 0 4
+fast-forward -p song.ffp clip add t3 32 4
+fast-forward -p song.ffp note add t1 36 0 0.25
+fast-forward -p song.ffp note add t1 38 1 0.25
+fast-forward -p song.ffp note add t3 C2 0 1
+fast-forward -p song.ffp note add t3 C2 32 1
+fast-forward -p song.ffp clip loop c1 16
+fast-forward -p song.ffp clip loop c2 8
+fast-forward -p song.ffp clip loop c3 8
+fast-forward -p song.ffp state --json
+fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
+fast-forward -p song.ffp render before.wav --to 64 --tail 0
+fast-forward -p song.ffp clip loop c1 8
+fast-forward -p song.ffp clip copy c1 36
+fast-forward -p song.ffp clip loop c4 7
+fast-forward -p song.ffp state --json
+fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
+fast-forward -p song.ffp render after.wav --to 64 --tail 0
+fast-forward -p song.ffp audio compare before.wav after.wav --json
+```
