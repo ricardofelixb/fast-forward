@@ -60,7 +60,7 @@ Only bar 9 should appear in `changed` in this example. The state changes only in
 ```sh
 fast-forward project new song.ffp
 fast-forward -p song.ffp tempo set 120
-fast-forward -p song.ffp track patch t1 factory:rack-studio
+fast-forward -p song.ffp track patch t1 factory:drums
 fast-forward -p song.ffp track add Bass --patch factory:sub-bass
 fast-forward -p song.ffp clip add t1 0 4
 fast-forward -p song.ffp clip add t3 0 4
@@ -99,7 +99,7 @@ Bars 1 to 8 should be absent from `changed`. The drum track is silent in bar 9, 
 ```sh
 fast-forward project new song.ffp
 fast-forward -p song.ffp tempo set 120
-fast-forward -p song.ffp track patch t1 factory:rack-studio
+fast-forward -p song.ffp track patch t1 factory:drums
 fast-forward -p song.ffp track add Bass --patch factory:sub-bass
 fast-forward -p song.ffp clip add t1 0 4
 fast-forward -p song.ffp clip add t3 0 4

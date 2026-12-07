@@ -25,16 +25,16 @@ fn patch_edits_round_trip_with_history() {
     for cmd in [
         "patch new empty",
         "patch remove empty",
-        "patch new pad --from init",
-        "block add pad osc",
-        "block set pad osc2.detune 9",
-        "cable add pad osc2.out filter1.in",
-        "cable add pad note.vel osc2.pitch --amount -1",
-        "cable remove pad note.vel osc2.pitch",
-        "track add Lead --patch pad",
+        "patch new mypad --from init",
+        "block add mypad osc",
+        "block set mypad osc2.detune 9",
+        "cable add mypad osc2.out filter1.in",
+        "cable add mypad note.vel osc2.pitch --amount -1",
+        "cable remove mypad note.vel osc2.pitch",
+        "track add Lead --patch mypad",
         "track add",
-        "track patch t2 pad",
-        "patch rename pad warm",
+        "track patch t2 mypad",
+        "patch rename mypad warm",
         "block remove warm osc2",
     ] {
         edit(&mut doc, cmd);
@@ -135,16 +135,16 @@ fn an_unused_kit_protects_its_project_patch_but_not_the_factory_patch() {
 fn track_outputs_cannot_feed_voice_blocks() {
     let mut doc = Document::new(Project::new("song"));
     for cmd in [
-        "patch new pad --from init",
-        "block add pad reverb",
-        "cable add pad amp1.out reverb1.in",
-        "cable add pad reverb1.out out.in",
+        "patch new mypad --from init",
+        "block add mypad reverb",
+        "cable add mypad amp1.out reverb1.in",
+        "cable add mypad reverb1.out out.in",
     ] {
         edit(&mut doc, cmd);
     }
     for (target, expected) in [("filter1.in", "track scope"), ("reverb1.mix", "reverb1.in")] {
         let err = doc
-            .execute(Command::parse_text("cable add", &["pad", "reverb1.out", target]).unwrap())
+            .execute(Command::parse_text("cable add", &["mypad", "reverb1.out", target]).unwrap())
             .unwrap_err();
         assert!(err.message().contains(expected), "{err}");
         if target == "filter1.in" {
@@ -156,7 +156,7 @@ fn track_outputs_cannot_feed_voice_blocks() {
 #[test]
 fn project_load_rejects_reserved_block_ids() {
     let mut doc = Document::new(Project::new("song"));
-    edit(&mut doc, "patch new pad");
+    edit(&mut doc, "patch new mypad");
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("song.ffp");
     doc.project().save(&file).unwrap();
@@ -180,16 +180,16 @@ fn project_load_rejects_reserved_block_ids() {
 fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
     let mut doc = Document::new(Project::new("song"));
     for cmd in [
-        "patch new pad --from init",
-        "track add Lead --patch pad",
-        "block add pad lfo",
+        "patch new mypad --from init",
+        "track add Lead --patch mypad",
+        "block add mypad lfo",
     ] {
         edit(&mut doc, cmd);
     }
     for (name, args, message) in [
         ("patch new", vec!["Bad"], "lowercase"),
-        ("patch new", vec!["pad"], "already exists"),
-        ("patch remove", vec!["pad"], "t1 (Lead)"),
+        ("patch new", vec!["mypad"], "already exists"),
+        ("patch remove", vec!["mypad"], "t1 (Lead)"),
         (
             "patch rename",
             vec!["init", "other"],
@@ -197,67 +197,71 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
         ),
         (
             "block add",
-            vec!["pad", "other"],
+            vec!["mypad", "other"],
             "osc, noise, filter, env, lfo, amp",
         ),
         (
             "block add",
-            vec!["pad", "osc", "--id", "osc1"],
+            vec!["mypad", "osc", "--id", "osc1"],
             "already exists",
         ),
         (
             "block remove",
-            vec!["pad", "oops"],
+            vec!["mypad", "oops"],
             "osc1, filter1, env1, amp1, lfo1",
         ),
         (
             "block set",
-            vec!["pad", "osc1.nope", "1"],
+            vec!["mypad", "osc1.nope", "1"],
             "wave, octave, semi, detune, level",
         ),
         (
             "block set",
-            vec!["pad", "filter1.cutoff", "99999"],
+            vec!["mypad", "filter1.cutoff", "99999"],
             "cutoff must be between 20 and 20000 Hz",
         ),
         (
             "block set",
-            vec!["pad", "osc1.octave", "0.5"],
+            vec!["mypad", "osc1.octave", "0.5"],
             "octave must be an integer",
         ),
         (
             "block set",
-            vec!["pad", "osc1.wave", "pink"],
+            vec!["mypad", "osc1.wave", "pink"],
             "saw, sine, square, triangle",
         ),
         (
             "cable add",
-            vec!["pad", "filter1.in", "amp1.in"],
+            vec!["mypad", "filter1.in", "amp1.in"],
             "filter1.out",
         ),
-        ("cable add", vec!["pad", "note.gate", "out.in"], "note.vel"),
-        ("cable add", vec!["pad", "amp1.out", "out.left"], "out.in"),
         (
             "cable add",
-            vec!["pad", "amp1.out", "filter1.out"],
+            vec!["mypad", "note.gate", "out.in"],
+            "note.vel",
+        ),
+        ("cable add", vec!["mypad", "amp1.out", "out.left"], "out.in"),
+        (
+            "cable add",
+            vec!["mypad", "amp1.out", "filter1.out"],
             "filter1.in, filter1.cutoff, filter1.resonance",
         ),
         (
             "cable add",
-            vec!["pad", "lfo1.out", "amp1.cv", "--amount", "1"],
+            vec!["mypad", "lfo1.out", "amp1.cv", "--amount", "1"],
             "audio input",
         ),
         (
             "cable add",
-            vec!["pad", "osc1.out", "filter1.in"],
+            vec!["mypad", "osc1.out", "filter1.in"],
             "already exists",
         ),
         (
             "cable add",
-            vec!["pad", "amp1.out", "filter1.in"],
+            vec!["mypad", "amp1.out", "filter1.in"],
             "amp1 -> filter1 -> amp1",
         ),
-        ("track add", vec!["--patch", "missing"], ", pad"),
+        ("track add", vec!["--patch", "missing"], ", mypad"),
     ] {
         let before = doc.project().clone();
         let revision = doc.revision();
@@ -269,10 +273,10 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
         assert_eq!(doc.revision(), revision);
     }
     for _ in 5..32 {
-        edit(&mut doc, "block add pad noise");
+        edit(&mut doc, "block add mypad noise");
     }
     let err = doc
-        .execute(Command::parse_text("block add", &["pad", "noise"]).unwrap())
+        .execute(Command::parse_text("block add", &["mypad", "noise"]).unwrap())
         .unwrap_err();
     assert!(err.message().contains("32 blocks"));
 }

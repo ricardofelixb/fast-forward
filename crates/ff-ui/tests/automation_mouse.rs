@@ -191,7 +191,7 @@ fn double_click_uses_the_row_scale_and_nearest_grid() {
         let handle = session();
         let cutoff = target == "filter1.cutoff";
         if cutoff {
-            execute(&handle, "track patch", &["t1", "warm-pad"]);
+            execute(&handle, "track patch", &["t1", "pad"]);
             // Keep the line away from the center so this is an empty-space click.
             execute(&handle, "automation set", &["t1", target, "0", "8000"]);
         }
@@ -235,14 +235,14 @@ fn a_snapped_click_cannot_overwrite_a_point() {
 #[test]
 fn modal_and_unresolved_rows_ignore_mouse_edits() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "warm-pad"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "patch new", &["mypad", "--from", "pad"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
     execute(
         &handle,
         "automation set",
         &["t1", "filter1.cutoff", "4", "200"],
     );
-    execute(&handle, "block remove", &["pad", "filter1"]);
+    execute(&handle, "block remove", &["mypad", "filter1"]);
     let depth = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = enter_mode(&mut ui);

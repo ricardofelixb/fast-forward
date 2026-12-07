@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-snare",
+  "name": "snare",
   "blocks": [
     {"id": "noise1", "kind": "noise", "params": {"level": 0.9}},
     {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "level": 0.31}},

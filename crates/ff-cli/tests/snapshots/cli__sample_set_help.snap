@@ -24,6 +24,6 @@ Options:
       --json            Print JSON instead of text
   -h, --help            Print help
 
-Example: fast-forward sample set pad sampler1 choir.wav
+Example: fast-forward sample set mypad sampler1 choir.wav
 
 ----- stderr -----

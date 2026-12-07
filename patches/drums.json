@@ -1,0 +1,13 @@
+{
+  "name": "drums",
+  "pads": [
+    {"note": 36, "label": "Kick", "patch": "kick", "pitch": 31},
+    {"note": 37, "label": "Rim", "patch": "rim", "pitch": 82},
+    {"note": 38, "label": "Snare", "patch": "snare", "pitch": 50},
+    {"note": 39, "label": "Clap", "patch": "clap", "pitch": 60},
+    {"note": 42, "label": "Closed Hat", "patch": "closed-hat", "pitch": 79},
+    {"note": 45, "label": "Low Tom", "patch": "tom", "pitch": 43},
+    {"note": 46, "label": "Open Hat", "patch": "open-hat", "pitch": 82},
+    {"note": 50, "label": "High Tom", "patch": "tom", "pitch": 50}
+  ]
+}

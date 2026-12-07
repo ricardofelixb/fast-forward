@@ -5,7 +5,7 @@
   "tempo": 120,
   "loop": {"on": false, "start": 0, "end": 16},
   "master": {"volume_db": 0, "limiter": true},
-  "patches": [{"name": "rack-studio", "blocks": [], "cables": []}],
+  "patches": [{"name": "drums", "blocks": [], "cables": []}],
   "kits": [{"name": "init", "pads": [
     {"note": 36, "label": "Local kick", "patch": "factory:init", "pitch": 60}
   ]}],

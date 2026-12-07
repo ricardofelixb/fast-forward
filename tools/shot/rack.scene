@@ -1,6 +1,6 @@
 # Inspect a factory drum kit alongside the unchanged chromatic piano roll.
 ff track add Drums
-ff track patch t1 factory:rack-studio
+ff track patch t1 factory:drums
 ff clip add t1 0 4
 ff note add t1 36 0 0.25
 ff note add t1 42 0.5 0.25 --vel 72

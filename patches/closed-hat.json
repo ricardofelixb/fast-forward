@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-closed-hat",
+  "name": "closed-hat",
   "blocks": [
     {"id": "noise1", "kind": "noise", "params": {"level": 0.84}},
     {"id": "filter1", "kind": "filter", "params": {"mode": "highpass", "cutoff": 6450, "resonance": 0.1}},

@@ -50,14 +50,12 @@ fn patch_file_round_trips_and_import_has_one_undo_step() {
     run(dir, &["project", "new", "other.ffp"]);
     run(
         dir,
-        &[
-            "-p", "song.ffp", "patch", "new", "pad", "--from", "warm-pad",
-        ],
+        &["-p", "song.ffp", "patch", "new", "mypad", "--from", "pad"],
     );
     let source = fs::read(dir.join("song.ffp")).unwrap();
     run(
         dir,
-        &["-p", "song.ffp", "patch", "export", "pad", "pad.json"],
+        &["-p", "song.ffp", "patch", "export", "mypad", "pad.json"],
     );
     assert_eq!(source, fs::read(dir.join("song.ffp")).unwrap());
     let path = dir.join("pad.json");
@@ -69,8 +67,8 @@ fn patch_file_round_trips_and_import_has_one_undo_step() {
     let original = Project::load(&dir.join("song.ffp")).unwrap();
     let imported = Project::load(&dir.join("other.ffp")).unwrap();
     assert_eq!(
-        original.patch("pad").unwrap(),
-        imported.patch("pad").unwrap()
+        original.patch("mypad").unwrap(),
+        imported.patch("mypad").unwrap()
     );
     let duplicate = ff(dir, &import);
     assert_eq!(duplicate.status.code(), Some(1));
@@ -87,13 +85,13 @@ fn patch_file_round_trips_and_import_has_one_undo_step() {
     let cmd = Edit::parse_wire(json!({"cmd":"patch import","args":{"file":path}})).unwrap();
     doc.execute(cmd).unwrap();
     assert_eq!(doc.revision(), 1);
-    assert!(doc.project().patch("pad").is_ok());
+    assert!(doc.project().patch("mypad").is_ok());
     doc.undo().unwrap();
-    assert!(doc.project().patch("pad").is_err());
+    assert!(doc.project().patch("mypad").is_err());
     doc.redo().unwrap();
     assert_eq!(
-        doc.project().patch("pad").unwrap(),
-        imported.patch("pad").unwrap()
+        doc.project().patch("mypad").unwrap(),
+        imported.patch("mypad").unwrap()
     );
 }
 
@@ -103,8 +101,8 @@ fn ranged_24_bit_render_keeps_voice_and_effect_history() {
     let dir = temp.path();
     run(dir, &["project", "new", "song.ffp"]);
     let edit = |args: &[&str]| run(dir, &[&["-p", "song.ffp"], args].concat());
-    edit(&["patch", "new", "pad", "--from", "warm-pad"]);
-    edit(&["track", "patch", "t1", "pad"]);
+    edit(&["patch", "new", "mypad", "--from", "pad"]);
+    edit(&["track", "patch", "t1", "mypad"]);
     edit(&["note", "add", "t1", "C4", "0", "6"]);
     edit(&["note", "add", "t1", "E4", "3", "6"]);
     let invalid = ff(
@@ -114,7 +112,7 @@ fn ranged_24_bit_render_keeps_voice_and_effect_history() {
             "song.ffp",
             "cable",
             "add",
-            "pad",
+            "mypad",
             "reverb1.out",
             "filter1.in",
         ],
@@ -218,7 +216,7 @@ fn integer_render_counts_clamps_and_preserves_pitch_at_a_new_rate() {
 }
 
 #[test]
-fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
+fn installed_binary_lists_and_renders_factory_drums_without_asset_files() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     let source = Path::new(env!("CARGO_BIN_EXE_ff"));
@@ -226,46 +224,19 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
     fs::copy(source, &bin).unwrap();
     run_at(&bin, dir, &["project", "new", "song.ffp"]);
     let edit = |args: &[&str]| run_at(&bin, dir, &[&["-p", "song.ffp"], args].concat());
-    let racks = [
-        "rack-studio",
-        "rack-boom",
-        "rack-chip",
-        "rack-velvet",
-        "rack-punch",
-        "rack-dust",
-        "rack-metal",
-        "rack-glass",
-    ];
     let listed = edit(&["kit", "list"]);
-    for rack in racks {
-        assert!(
-            listed["kits"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| { row["name"] == rack && row["origin"] == "factory" }),
-            "missing {rack}"
-        );
-    }
-    let voices = edit(&[
-        "patch",
-        "list",
-        "--origin",
-        "factory",
-        "--search",
-        "hit-studio-tom",
-    ]);
-    assert_eq!(voices["patches"][0]["id"], "factory:hit-studio-tom");
-    for rack in racks {
-        for note in [45, 50] {
-            assert!(
-                voices["patches"][0]["kits"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&json!({"kit":rack,"note":note}))
-            );
-        }
-    }
+    let kits = listed["kits"].as_array().unwrap();
+    assert_eq!(kits.len(), 1);
+    assert_eq!(kits[0]["name"], "drums");
+    assert_eq!(kits[0]["origin"], "factory");
+    let voices = edit(&["patch", "list", "--origin", "factory", "--search", "tom"]);
+    assert_eq!(voices["patches"][0]["id"], "factory:tom");
+    assert_eq!(
+        voices["patches"][0]["kits"],
+        json!([
+            {"kit":"drums","note":45}, {"kit":"drums","note":50}
+        ])
+    );
 
     edit(&["tempo", "set", "120"]);
     edit(&["master", "limiter", "off"]);
@@ -281,32 +252,29 @@ fn installed_binary_lists_and_renders_factory_racks_without_asset_files() {
         edit(&["note", "add", "t1", "42", beat, "0.24", "--vel", "80"]);
     }
     let notes = edit(&["note", "list", "t1"]);
-    for rack in racks {
-        let id = format!("factory:{rack}");
-        edit(&["track", "patch", "t1", &id]);
-        let state = edit(&["state"]);
-        assert_eq!(state["tracks"][0]["patch"], id);
-        assert_eq!(edit(&["note", "list", "t1"]), notes, "{rack}");
-        assert_eq!(state["patches"], json!([]));
-        assert!(state.get("kits").is_none());
-        let measure = || edit(&["measure", "--to", "4", "--tail", "0"]);
-        let report = measure();
-        assert_eq!(report, measure(), "{rack}");
-        assert_eq!(report["duration_s"], 2.0);
-        assert_eq!(report["silent"], false);
-        assert_eq!(report["clipped_samples"], 0);
-        assert_eq!(report["limiter_reduction_db"], 0.0);
-        assert!(report["peak_dbfs"].as_f64().unwrap() < 0.0, "{rack}");
-        for file in ["first.wav", "second.wav"] {
-            let render = edit(&["render", file, "--to", "4", "--tail", "0"]);
-            assert_eq!(render["clipped_samples"], 0);
-        }
-        assert_eq!(
-            fs::read(dir.join("first.wav")).unwrap(),
-            fs::read(dir.join("second.wav")).unwrap(),
-            "{rack}"
-        );
+    let id = "factory:drums";
+    edit(&["track", "patch", "t1", id]);
+    let state = edit(&["state"]);
+    assert_eq!(state["tracks"][0]["patch"], id);
+    assert_eq!(edit(&["note", "list", "t1"]), notes);
+    assert_eq!(state["patches"], json!([]));
+    assert!(state.get("kits").is_none());
+    let measure = || edit(&["measure", "--to", "4", "--tail", "0"]);
+    let report = measure();
+    assert_eq!(report, measure());
+    assert_eq!(report["duration_s"], 2.0);
+    assert_eq!(report["silent"], false);
+    assert_eq!(report["clipped_samples"], 0);
+    assert_eq!(report["limiter_reduction_db"], 0.0);
+    assert!(report["peak_dbfs"].as_f64().unwrap() < 0.0);
+    for file in ["first.wav", "second.wav"] {
+        let render = edit(&["render", file, "--to", "4", "--tail", "0"]);
+        assert_eq!(render["clipped_samples"], 0);
     }
+    assert_eq!(
+        fs::read(dir.join("first.wav")).unwrap(),
+        fs::read(dir.join("second.wav")).unwrap()
+    );
 }
 
 #[test]
@@ -322,7 +290,7 @@ fn replacing_a_factory_snare_with_a_project_sample_changes_only_that_pad_until_u
         "/../ff-engine/tests/fixtures/tone-mono.wav"
     );
     for args in [
-        &["kit", "new", "custom", "--from", "factory:rack-dust"][..],
+        &["kit", "new", "custom", "--from", "factory:drums"][..],
         &["track", "patch", "t1", "custom"],
         &["tempo", "set", "120"],
         &["master", "limiter", "off"],

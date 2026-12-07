@@ -310,9 +310,9 @@ fn assert_first_draft_tracks(root: &Path) {
         .collect::<Vec<_>>();
     assert_eq!(tracks.len(), 3);
     for (track, (id, patch)) in tracks.iter().zip([
-        ("t1", "factory:rack-studio"),
+        ("t1", "factory:drums"),
         ("t3", "factory:sub-bass"),
-        ("t4", "factory:warm-pad"),
+        ("t4", "factory:pad"),
     ]) {
         assert_eq!(track["id"], id);
         assert_eq!(track["patch"], patch);
@@ -534,7 +534,7 @@ fn skill_sound_factory_names_and_refusal_match_the_cli() {
             "song.ffp",
             "block",
             "set",
-            "factory:reed-bass",
+            "factory:bass",
             "filter1.cutoff",
             "120",
         ],
@@ -546,7 +546,7 @@ fn skill_sound_factory_names_and_refusal_match_the_cli() {
     assert!(text.contains(&format!("\"{refusal}\"")));
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(
-        error.contains(&format!("factory:reed-bass {refusal}")),
+        error.contains(&format!("factory:bass {refusal}")),
         "{error}"
     );
 

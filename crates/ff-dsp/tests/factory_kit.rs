@@ -1,9 +1,7 @@
 //! Factory patches must be available without embedding project copies and sound distinct.
-use std::{collections::BTreeSet, f64::consts::TAU};
+use std::f64::consts::TAU;
 
-use ff_core::{
-    CatalogOrigin, CatalogPayload, Command, Document, KitPreview, Project, factory_patches,
-};
+use ff_core::{CatalogOrigin, Command, Document, KitPreview, Project, factory_patches};
 use ff_dsp::{AudioPool, Audition, Mixer, SAMPLE_RATE, measure, render};
 use serde_json::json;
 
@@ -65,9 +63,9 @@ fn centroid(samples: &[f32]) -> f64 {
 }
 
 #[test]
-fn each_factory_patch_has_a_usable_level_and_distinct_spectrum() {
+fn basic_melodic_patches_have_a_usable_level_and_distinct_spectrum() {
     let mut centroids = [0.0; 6];
-    for (i, name) in ["init", "warm-pad", "sub-bass", "pluck", "lead", "keys"]
+    for (i, name) in ["init", "pad", "sub-bass", "pluck", "lead", "keys"]
         .into_iter()
         .enumerate()
     {
@@ -86,7 +84,7 @@ fn each_factory_patch_has_a_usable_level_and_distinct_spectrum() {
 
 #[test]
 fn pad_swells_slower_than_pluck_and_pluck_decays_on_a_held_note() {
-    let pad = play("warm-pad", &[60]);
+    let pad = play("pad", &[60]);
     let pluck = play("pluck", &[60]);
     let reach = |samples: &[f32]| {
         let target = peak(samples) * 0.9;
@@ -99,72 +97,50 @@ fn pad_swells_slower_than_pluck_and_pluck_decays_on_a_held_note() {
     assert!(peak(&pluck[48_000..52_800]) <= 0.1 * peak(&pluck));
 }
 
-const ROLES: [(u8, &str); 8] = [
-    (36, "Kick"),
-    (37, "Rim"),
-    (38, "Snare"),
-    (39, "Clap"),
-    (42, "Closed Hat"),
-    (45, "Low Tom"),
-    (46, "Open Hat"),
-    (50, "High Tom"),
-];
-
-const FAMILIES: [(&str, [u8; 8]); 8] = [
-    ("studio", [31, 82, 50, 60, 79, 43, 82, 50]),
-    ("boom", [29, 82, 46, 60, 73, 43, 82, 50]),
-    ("chip", [36, 82, 57, 60, 93, 43, 82, 50]),
-    ("velvet", [32, 82, 48, 60, 78, 43, 82, 50]),
-    ("punch", [33, 82, 53, 60, 87, 43, 82, 50]),
-    ("dust", [30, 82, 45, 60, 74, 43, 82, 50]),
-    ("metal", [32, 82, 66, 60, 86, 43, 82, 50]),
-    ("glass", [38, 82, 72, 60, 91, 43, 82, 50]),
+const PADS: [(u8, &str, &str, u8); 8] = [
+    (36, "Kick", "kick", 31),
+    (37, "Rim", "rim", 82),
+    (38, "Snare", "snare", 50),
+    (39, "Clap", "clap", 60),
+    (42, "Closed Hat", "closed-hat", 79),
+    (45, "Low Tom", "tom", 43),
+    (46, "Open Hat", "open-hat", 82),
+    (50, "High Tom", "tom", 50),
 ];
 
 #[test]
-fn factory_racks_route_all_eight_held_hits_to_embedded_graphs() {
+fn factory_drums_route_all_eight_held_hits_to_embedded_graphs() {
     let project = Project::new("Kits");
-    for (family, pitches) in FAMILIES {
-        let reference = format!("factory:rack-{family}");
-        let (kit, id) = project.resolve_kit(&reference).unwrap();
-        assert_eq!(id.origin, CatalogOrigin::Factory);
-        assert_eq!(kit.pads().len(), ROLES.len(), "{reference}");
-        for ((pad, (note, label)), pitch) in kit.pads().iter().zip(ROLES).zip(pitches) {
-            let (_, target) = project.resolve_pad(id.origin, pad).unwrap();
-            let (voice_family, role) = match note {
-                36 => (family, "kick"),
-                38 => (family, "snare"),
-                42 => (family, "closed-hat"),
-                37 => ("studio", "rim"),
-                39 => ("studio", "clap"),
-                46 => ("studio", "open-hat"),
-                _ => ("studio", "tom"),
-            };
-            assert_eq!(target.origin, CatalogOrigin::Factory);
-            assert_eq!(target.name, format!("hit-{voice_family}-{role}"));
-            assert_eq!(
-                (pad.note.midi(), pad.label.as_str(), pad.pitch.midi()),
-                (note, label, pitch)
-            );
-            let audio = hit(&project, &reference, note, 100, 5);
-            assert_held_bounds(&audio, &format!("{reference} {label}"));
-            let first_second = 2 * SAMPLE_RATE as usize;
-            assert!(
-                peak(&hit(&project, &reference, note, 40, 2)) < 0.5 * peak(&audio[..first_second]),
-                "{reference} {label} did not respond to velocity"
-            );
-            assert_eq!(
-                audio[..first_second],
-                hit(&project, &target.reference(), pitch, 100, 2),
-                "{reference} {label} did not play the mapped graph and pitch"
-            );
-        }
+    let reference = "factory:drums";
+    let (kit, id) = project.resolve_kit(reference).unwrap();
+    assert_eq!(id.origin, CatalogOrigin::Factory);
+    assert_eq!(kit.pads().len(), PADS.len());
+    for (pad, (note, label, name, pitch)) in kit.pads().iter().zip(PADS) {
+        let (_, target) = project.resolve_pad(id.origin, pad).unwrap();
+        assert_eq!(target.origin, CatalogOrigin::Factory);
+        assert_eq!(target.name, name);
+        assert_eq!(
+            (pad.note.midi(), pad.label.as_str(), pad.pitch.midi()),
+            (note, label, pitch)
+        );
+        let audio = hit(&project, reference, note, 100, 5);
+        assert_held_bounds(&audio, label);
+        let first_second = 2 * SAMPLE_RATE as usize;
         assert!(
-            hit(&project, &reference, 41, 100, 1)
-                .iter()
-                .all(|&x| x == 0.0)
+            peak(&hit(&project, reference, note, 40, 2)) < 0.5 * peak(&audio[..first_second]),
+            "{label} did not respond to velocity"
+        );
+        assert_eq!(
+            audio[..first_second],
+            hit(&project, &target.reference(), pitch, 100, 2),
+            "{label} did not play the mapped graph and pitch"
         );
     }
+    assert!(
+        hit(&project, reference, 41, 100, 1)
+            .iter()
+            .all(|&x| x == 0.0)
+    );
 }
 
 fn assert_held_bounds(audio: &[f32], pad: &str) {
@@ -178,44 +154,8 @@ fn assert_held_bounds(audio: &[f32], pad: &str) {
 }
 
 #[test]
-fn kit_catalog_contains_exactly_the_eight_kits_and_their_used_hits() {
-    let project = Project::new("Reachability");
-    let mut names = BTreeSet::new();
-    let mut used = BTreeSet::new();
-    let mut pads = 0;
-    for entry in project.catalog() {
-        if entry.id.origin == CatalogOrigin::Factory
-            && let CatalogPayload::Kit(kit) = entry.payload
-        {
-            assert!(names.insert(entry.id.reference().into_owned()));
-            pads += kit.pads().len();
-            for pad in kit.pads() {
-                used.insert(project.resolve_pad(entry.id.origin, pad).unwrap().1.name);
-            }
-        }
-    }
-    assert_eq!(
-        names,
-        FAMILIES
-            .map(|(name, _)| format!("factory:rack-{name}"))
-            .into()
-    );
-    assert_eq!(pads, 64);
-    let registered: BTreeSet<_> = factory_patches()
-        .iter()
-        .map(ff_core::Patch::name)
-        .filter(|name| name.starts_with("hit-"))
-        .collect();
-    assert_eq!(registered, used);
-    assert!(used.len() <= 28);
-}
-
-#[test]
 fn factory_hits_do_not_duplicate_graphs_under_other_names() {
-    for graph in factory_patches()
-        .iter()
-        .filter(|graph| graph.name().starts_with("hit-"))
-    {
+    for graph in factory_patches() {
         for other in factory_patches()
             .iter()
             .filter(|other| other.name() != graph.name())
@@ -233,8 +173,8 @@ fn factory_hits_do_not_duplicate_graphs_under_other_names() {
 #[test]
 fn copied_rack_and_factory_rack_ignore_a_project_patch_shadow() {
     let mut doc = Document::new(Project::new("Shadow"));
-    let factory = "factory:rack-studio";
-    let notes: Vec<_> = ROLES.iter().enumerate().map(|(i, (note, _))| {
+    let factory = "factory:drums";
+    let notes: Vec<_> = PADS.iter().enumerate().map(|(i, (note, ..))| {
         json!({"id":format!("n{}", i + 1),"pitch":note,"start":i,"length":0.5,"vel":100})
     }).collect();
     let groove =
@@ -246,9 +186,9 @@ fn copied_rack_and_factory_rack_ignore_a_project_patch_shadow() {
     })
     .unwrap();
     let mut data = serde_json::to_value(doc.project()).unwrap();
-    data["patches"] = json!([{"name":"hit-studio-kick","blocks":[],"cables":[]}]);
+    data["patches"] = json!([{"name":"kick","blocks":[],"cables":[]}]);
     let project: Project = serde_json::from_value(data).unwrap();
-    assert_eq!(project.patch("hit-studio-kick").unwrap().blocks(), []);
+    assert_eq!(project.patch("kick").unwrap().blocks(), []);
     let (kit, _) = project.resolve_kit(factory).unwrap();
     let (copy, _) = project.resolve_kit("copy").unwrap();
     for (pad, copied) in kit.pads().iter().zip(copy.pads()) {
@@ -284,77 +224,15 @@ fn preview_audio(project: &Project, reference: &str) -> Vec<f32> {
     audio
 }
 
-#[derive(Debug)]
-struct HitFeatures {
-    attack_ms: f64,
-    decay_ms: f64,
-    centroid_hz: f64,
-}
-
-fn hit_features(samples: &[f32]) -> HitFeatures {
-    let peak = peak(samples);
-    let attack = samples
-        .iter()
-        .position(|x| x.abs() >= 0.9 * peak)
-        .expect("audible hit");
-    let end = samples
-        .iter()
-        .rposition(|x| x.abs() > 0.1 * peak)
-        .expect("audible hit");
-    let ms = |index: usize| (index / 2) as f64 * 1000.0 / f64::from(SAMPLE_RATE);
-    HitFeatures {
-        attack_ms: ms(attack),
-        decay_ms: ms(end - attack),
-        centroid_hz: measure(samples, SAMPLE_RATE)
-            .centroid_hz
-            .expect("audible hit"),
-    }
-}
-
 #[test]
-fn kit_catalog_factory_previews_leave_headroom_and_signature_hits_contrast() {
+fn factory_drums_preview_repeats_and_leaves_headroom() {
     let mut data = serde_json::to_value(Project::new("Audition")).unwrap();
     data["master"]["limiter"] = json!(false);
     let project = serde_json::from_value(data).unwrap();
-    let mut families = Vec::new();
-    for (family, _) in FAMILIES {
-        let reference = format!("factory:rack-{family}");
-        let audio = preview_audio(&project, &reference);
-        assert_eq!(audio, preview_audio(&project, &reference), "{reference}");
-        let report = measure(&audio, SAMPLE_RATE);
-        assert!(
-            !report.silent && audio.iter().all(|x| x.is_finite()),
-            "{reference}"
-        );
-        assert!(
-            peak(&audio) < 1.0 && report.clipped_samples == 0,
-            "{reference}"
-        );
-        let features =
-            [36, 38, 42].map(|note| hit_features(&hit(&project, &reference, note, 100, 5)));
-        families.push((family, features));
-    }
-    let differs = |a: f64, b: f64| a.min(b) > 0.0 && a.max(b) >= 1.25 * a.min(b);
-    for (i, (name, features)) in families.iter().enumerate() {
-        for (other, compared) in &families[..i] {
-            assert!(
-                features.iter().zip(compared).any(|(a, b)| {
-                    differs(a.decay_ms, b.decay_ms) || differs(a.centroid_hz, b.centroid_hz)
-                }),
-                "{name} vs {other}: {features:?} vs {compared:?}"
-            );
-        }
-    }
-    let hat = |name| {
-        families
-            .iter()
-            .find(|(family, _)| *family == name)
-            .expect("tested kit")
-            .1[2]
-            .attack_ms
-    };
-    assert!(
-        hat("velvet") > hat("chip"),
-        "Velvet hat should bloom later than Chip"
-    );
+    let reference = "factory:drums";
+    let audio = preview_audio(&project, reference);
+    assert_eq!(audio, preview_audio(&project, reference));
+    let report = measure(&audio, SAMPLE_RATE);
+    assert!(!report.silent && audio.iter().all(|x| x.is_finite()));
+    assert!(peak(&audio) < 1.0 && report.clipped_samples == 0);
 }

@@ -1,5 +1,5 @@
 {
-  "name": "warm-pad",
+  "name": "pad",
   "blocks": [
     {"id": "osc1", "kind": "osc", "params": {"wave": "triangle"}},
     {"id": "filter1", "kind": "filter", "params": {"cutoff": 1100}},

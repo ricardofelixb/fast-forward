@@ -10,7 +10,7 @@ For the example below: assume C minor, 124 BPM and four bars in 4/4. Make one fo
 
 Run `fast-forward status --json` before editing. If the song is already open, work in its session and leave off `-p`. For a new song on disk, use `fast-forward project new song.ffp`. It starts with note track `t1` and audio track `t2`.
 
-Set the tempo with `fast-forward -p song.ffp tempo set 124`. Assign a factory kit such as `factory:rack-studio` with `fast-forward -p song.ffp track patch t1 factory:rack-studio`. Use `fast-forward -p song.ffp track add Bass --patch factory:sub-bass` to add a note track with a sound. Discover factory kits with `fast-forward -p song.ffp patch list --kind kit --origin factory --json`.
+Set the tempo with `fast-forward -p song.ffp tempo set 124`. Assign a factory kit such as `factory:drums` with `fast-forward -p song.ffp track patch t1 factory:drums`. Use `fast-forward -p song.ffp track add Bass --patch factory:sub-bass` to add a note track with a sound. Discover factory kits with `fast-forward -p song.ffp patch list --kind kit --origin factory --json`.
 
 ## 3. Draft
 
@@ -54,9 +54,9 @@ Run this in a fresh folder. Save the two JSONL blocks below as `clips.jsonl` and
 ```sh
 fast-forward project new song.ffp
 fast-forward -p song.ffp tempo set 124
-fast-forward -p song.ffp track patch t1 factory:rack-studio
+fast-forward -p song.ffp track patch t1 factory:drums
 fast-forward -p song.ffp track add Bass --patch factory:sub-bass
-fast-forward -p song.ffp track add Chords --patch factory:warm-pad
+fast-forward -p song.ffp track add Chords --patch factory:pad
 fast-forward -p song.ffp batch --json < clips.jsonl
 fast-forward -p song.ffp clip list --json
 fast-forward -p song.ffp batch --json < notes.jsonl

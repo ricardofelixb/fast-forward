@@ -108,31 +108,31 @@ fn kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit() {
     execute(&handle, "open", &[fixture, "--discard"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::I);
-    for (query, key, id, message, kit_heading) in [
+    for (query, keys, id, message, kit_heading) in [
         (
-            "rack-studio",
-            Key::Home,
-            "factory:rack-studio",
-            "Playing factory:rack-studio.",
-            Some("rack-studio (factory kit)"),
+            "drums pads",
+            &[Key::Home][..],
+            "factory:drums",
+            "Playing factory:drums.",
+            Some("drums (factory kit)"),
         ),
         (
-            "rack-studio",
-            Key::End,
-            "rack-studio",
-            "Playing rack-studio at C4.",
+            "drums",
+            &[Key::End, Key::ArrowUp],
+            "drums",
+            "Playing drums at C4.",
             None,
         ),
         (
             "init",
-            Key::Home,
+            &[Key::Home],
             "factory:init",
             "Playing factory:init at C4.",
             None,
         ),
         (
             "init",
-            Key::End,
+            &[Key::End],
             "init",
             "Playing init.",
             Some("init (project kit)"),
@@ -143,7 +143,9 @@ fn kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit() {
         focus_search(&mut ui);
         paste(&mut ui, query);
         press(&mut ui, Key::Enter);
-        press(&mut ui, key);
+        for &key in keys {
+            press(&mut ui, key);
+        }
         press(&mut ui, Key::Space);
         ui.get_by_label(message);
         assert_eq!(handle.status(), before);
@@ -210,7 +212,7 @@ fn search_intersects_words_in_the_current_category_and_keeps_a_matching_id() {
     ui.get_by_label_contains("    glow-pad ");
     assert!(ui.query_by_label_contains("glow-lead").is_none());
     assert!(ui.query_by_label_contains("dust-pad").is_none());
-    assert!(ui.query_by_label_contains("warm-pad").is_none());
+    assert!(ui.query_by_label_contains("pad  factory").is_none());
 
     press(&mut ui, Key::ArrowDown);
     assert!(!search_field(&ui, "  \t gLoW PaD").is_focused());

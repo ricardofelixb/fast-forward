@@ -34,10 +34,10 @@ fn value(handle: &SessionHandle, block: usize, name: &str) -> Value {
 #[test]
 fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "init"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "patch new", &["mypad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
     execute(&handle, "track add", &[]);
-    execute(&handle, "block set", &["pad", "filter1.cutoff", "2000"]);
+    execute(&handle, "block set", &["mypad", "filter1.cutoff", "2000"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     focus_patch(&mut ui);
@@ -57,7 +57,7 @@ fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
     execute(
         &handle.clone(),
         "block set",
-        &["pad", "filter1.cutoff", "20000"],
+        &["mypad", "filter1.cutoff", "20000"],
     );
     let at_limit = handle.status();
     press(&mut ui, Key::ArrowRight);
@@ -69,7 +69,7 @@ fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
     ui.get(
         By::new()
             .role(Role::TextInput)
-            .value("block set pad filter1.cutoff "),
+            .value("block set mypad filter1.cutoff "),
     );
     press(&mut ui, Key::Escape);
     press(&mut ui, Key::Tab);
@@ -80,8 +80,8 @@ fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
 #[test]
 fn choices_integers_and_range_based_steps_follow_the_catalog() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "init"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "patch new", &["mypad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     focus_patch(&mut ui);
@@ -109,8 +109,8 @@ fn choices_integers_and_range_based_steps_follow_the_catalog() {
 #[test]
 fn repeated_resonance_nudges_show_and_save_a_clean_decimal() {
     let handle = session();
-    execute(&handle, "patch new", &["pad", "--from", "init"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
+    execute(&handle, "patch new", &["mypad", "--from", "init"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
     let mut ui = frame(&handle);
     focus_patch(&mut ui);
     for _ in 0..7 {
@@ -122,11 +122,11 @@ fn repeated_resonance_nudges_show_and_save_a_clean_decimal() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("pad.ffp");
+    let path = dir.path().join("mypad.ffp");
     execute(&handle, "save", &[path.to_str().unwrap()]);
     let saved = Project::load(&path).unwrap();
     assert_eq!(
-        saved.patch("pad").unwrap().blocks()[1].value("resonance"),
+        saved.patch("mypad").unwrap().blocks()[1].value("resonance"),
         Some(json!(0.15))
     );
     ui.get_by_label("> resonance: 0.15");

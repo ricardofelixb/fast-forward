@@ -309,17 +309,17 @@ the results have focus.
 Moving the highlight auditions the sound; Space plays it again. Neither edits the project.
 Press Enter with the results focused, or click a row, to assign the sound. Ctrl+Z undoes an assignment.
 Melodic previews use the track's first note if it has one, or C4 otherwise. Drum previews use
-MIDI 36 for kick, 38 for snare, 42 for hat, 45 for tom and 60 for percussion, at velocity 100
-with a quarter-beat gate. Drum patches still play notes at their written pitches. Kits preview a
-fixed two-second beat using their mapped pads.
+the patch's [preset pitch](patches/drum-sounds.md), at velocity 100 with a quarter-beat gate.
+Drum patches still play notes at their written pitches. Kits preview a fixed two-second beat
+using their mapped pads.
 
 The CLI browses the same catalog. Add `--pitch` to hear a kit's receive pad instead of the beat:
 
 ```bash
-fast-forward patch list --kind kit --category drum --json
-fast-forward patch audition factory:rack-studio
-fast-forward patch audition factory:rack-studio --pitch 38
-fast-forward track patch t1 factory:rack-studio
+fast-forward patch list --kind kit --category drums --json
+fast-forward patch audition factory:drums
+fast-forward patch audition factory:drums --pitch 38
+fast-forward track patch t1 factory:drums
 fast-forward undo
 ```
 
@@ -521,7 +521,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `fast-
 | `track add lead`, `track add drums --audio` | Create a note track or an audio track. |
 | `track rename t1 bass`, `track remove t1` | Rename or remove a track. |
 | `track patch t1 beats`, `track add drums --patch beats` | Assign a patch or kit to a note track. |
-| `kit new beats [--from KIT]`, `kit rename beats drums`, `kit remove drums` | Create, copy, rename, or remove a kit. Unassign a kit before removing it. |
+| `kit new beats [--from KIT]`, `kit rename beats groove`, `kit remove groove` | Create, copy, rename, or remove a kit. Unassign a kit before removing it. |
 | `kit pad set beats C2 init --pitch C3 --label Kick`, `kit pad remove beats C2` | Set or remove the pad for a receive note. |
 | `kit list --json`, `kit show beats` | Inspect kit references, assigned tracks, and pads. |
 | `patch list --json` | Inspect patches, kits, and their track and pad usage. |
@@ -692,7 +692,7 @@ CI runs the full `bash tools/check.sh` gate on every pull request. Locally, run 
 To run the full gate by hand, use `bash tools/check.sh`, or `mise exec -- bash tools/check.sh` if the mise tools aren't on your `PATH`.
 Use `bash tools/check.sh clippy test headless` to run the lint and test steps, including the build without a window.
 For factory voice changes, `bash tools/installed-library.sh` uses Python 3 to check that a fresh installation
-lists, assigns and renders the expected 66 voices from an empty directory without a server or audio devices.
+lists, assigns and renders all 14 factory patches from an empty directory without a server or audio devices.
 Add `--with-kits` to also check the eight original factory kits.
 
 For window changes, run `bash tools/shot.sh <scene>` and look at both pictures. Leave out the scene name to run
