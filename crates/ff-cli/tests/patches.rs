@@ -257,6 +257,51 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
 }
 
 #[test]
+fn kit_file_round_trips_project_graphs_and_pad_targets() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    fixture::save_empty(&dir.join("song.ffp"));
+    fixture::save_empty(&dir.join("target.ffp"));
+    for line in [
+        "patch new low-hit --from factory:init",
+        "block set low-hit filter1.cutoff 900",
+        "patch new high-hit --from factory:init",
+        "block set high-hit filter1.cutoff 5600",
+        "kit new beats",
+        "kit pad set beats 36 low-hit --pitch C3 --label Low",
+        "kit pad set beats 38 high-hit --pitch E4 --label High",
+        "kit pad set beats 39 low-hit",
+        "kit pad set beats 40 init",
+    ] {
+        edit(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    let reply = edit(dir, &["kit", "export", "beats", "kit.json", "--json"]);
+    assert_eq!(data(&reply), json!({"file":"kit.json"}));
+    let file = fs::read_to_string(dir.join("kit.json")).unwrap();
+    let bundle = data(&file);
+    assert_eq!(bundle["format"], "fast-forward-kit");
+    assert_eq!(bundle["format_version"], 1);
+    assert_eq!(bundle["patches"].as_array().unwrap().len(), 2);
+    assert_eq!(bundle["kit"]["pads"][3]["patch"], "factory:init");
+
+    let dest = |args: &[&str]| run(dir, &[&["-p", "target.ffp"], args].concat());
+    dest(&["kit", "import", "kit.json", "--as", "other-beats"]);
+    let original = data(&edit(dir, &["kit", "show", "beats", "--json"]));
+    let imported = data(&dest(&["kit", "show", "other-beats", "--json"]));
+    assert_eq!(imported["name"], "other-beats");
+    assert_eq!(
+        &imported["pads"].as_array().unwrap()[..3],
+        &original["pads"].as_array().unwrap()[..3]
+    );
+    assert_eq!(imported["pads"], bundle["kit"]["pads"]);
+    let source = Project::load(&dir.join("song.ffp")).unwrap();
+    let target = Project::load(&dir.join("target.ffp")).unwrap();
+    for patch in ["low-hit", "high-hit"] {
+        assert_eq!(target.patch(patch).unwrap(), source.patch(patch).unwrap());
+    }
+}
+
+#[test]
 fn warm_pad_round_trips_and_renders() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
