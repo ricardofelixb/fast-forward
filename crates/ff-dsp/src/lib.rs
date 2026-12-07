@@ -4,6 +4,7 @@
 mod audio;
 mod automation;
 pub mod blocks;
+mod compare;
 mod compressor;
 mod effects;
 pub mod eq;
@@ -25,6 +26,7 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use automation::AutomationFrame;
+pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
 use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};

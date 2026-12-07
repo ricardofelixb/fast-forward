@@ -7,9 +7,13 @@ use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
     Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, block_catalog, registry,
 };
-use ff_dsp::{AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel};
+use ff_dsp::{
+    AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel, compare_windows,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub use ff_dsp::Comparison;
 
 pub use crate::query_wav::WavReport;
 use crate::{
@@ -172,6 +176,7 @@ pub(crate) fn handles(command: &Command) -> bool {
         Command::Commands
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioCompare { .. }
             | Command::AudioList
             | Command::ProjectNew { .. }
             | Command::State
@@ -206,6 +211,10 @@ pub fn execute(
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
         Command::AudioInfo { file } => audio_info(Path::new(file))?,
+        Command::AudioCompare { a, b, window, from } => {
+            command.validate()?;
+            audio_compare(Path::new(a), Path::new(b), project.tempo(), *window, *from)?
+        }
         Command::AudioList => audio_list(project, path.and_then(Path::parent)),
         Command::ProjectNew { file } => {
             create_project(Path::new(file))?;
@@ -275,31 +284,18 @@ pub fn execute(
             tail,
             rate,
             bits,
-        } => {
-            let output = Path::new(file);
-            if output
-                .canonicalize()
-                .is_ok_and(|dest| path.and_then(|source| source.canonicalize().ok()) == Some(dest))
-            {
-                bail!("the WAV path must not be the project file.");
-            }
-            let rate = rate.parse()?;
-            let pool = render_pool(project, path, rate)?;
-            let report = query_wav::render(
-                project,
-                &pool,
-                output,
-                Options {
-                    from: from.unwrap_or(Ticks::ZERO),
-                    to: *to,
-                    tail: *tail,
-                    rate,
-                    bits: bits.clone(),
-                },
-            )
-            .with_context(|| format!("could not render {file}"))?;
-            json!(report)
-        }
+        } => json!(render_wav(
+            project,
+            path,
+            file,
+            Options {
+                from: from.unwrap_or(Ticks::ZERO),
+                to: *to,
+                tail: *tail,
+                rate: rate.parse()?,
+                bits: bits.clone(),
+            },
+        )?),
         other => bail!("{} does not run on a project snapshot.", other.spec().name),
     })
 }
@@ -310,6 +306,37 @@ pub fn execute(
 /// Returns an error if the audio file cannot be read or is unsupported.
 pub fn audio_info(file: &Path) -> Result<Value> {
     Ok(json!(media::probe(file).map_err(CommandError::from)?))
+}
+
+fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Result<Value> {
+    let pcm_a = media::decode(a).map_err(CommandError::from)?;
+    let pcm_b = media::decode(b).map_err(CommandError::from)?;
+    if pcm_a.rate != pcm_b.rate {
+        return Err(CommandError::new(
+            "compare_mismatch",
+            format!(
+                "sample rates differ: {} Hz and {} Hz.",
+                pcm_a.rate, pcm_b.rate
+            ),
+            "Render both files with the same --rate.",
+        )
+        .into());
+    }
+    let rate = pcm_a.rate;
+    let mut comparison = compare_windows(&pcm_a.frames, &pcm_b.frames, rate, tempo, window, from);
+    // Adding positive zero keeps tiny negative changes from printing as -0.0.
+    let round = |db: f64| (db * 100.0).round() / 100.0 + 0.0;
+    for row in &mut comparison.changed {
+        row.a_rms_dbfs = row.a_rms_dbfs.map(round);
+        row.b_rms_dbfs = row.b_rms_dbfs.map(round);
+        row.level_change_db = row.level_change_db.map(round);
+        row.residual_dbfs = round(row.residual_dbfs);
+    }
+    Ok(json!({
+        "a": media::file_name(a), "b": media::file_name(b), "rate": rate,
+        "tempo": tempo, "window": window, "seconds_a": pcm_a.seconds(), "seconds_b": pcm_b.seconds(),
+        "identical": comparison.identical, "windows": comparison.windows, "changed": comparison.changed,
+    }))
 }
 
 fn measure(
@@ -334,6 +361,24 @@ fn measure(
         to,
         measurement: render.measure(),
     })
+}
+
+fn render_wav(
+    project: &Project,
+    path: Option<&Path>,
+    file: &str,
+    options: Options,
+) -> Result<WavReport> {
+    let output = Path::new(file);
+    if output
+        .canonicalize()
+        .is_ok_and(|dest| path.and_then(|source| source.canonicalize().ok()) == Some(dest))
+    {
+        bail!("the WAV path must not be the project file.");
+    }
+    let pool = render_pool(project, path, options.rate)?;
+    query_wav::render(project, &pool, output, options)
+        .with_context(|| format!("could not render {file}"))
 }
 
 fn render_pool(project: &Project, path: Option<&Path>, rate: u32) -> Result<AudioPool> {

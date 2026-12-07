@@ -1,0 +1,23 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - audio
+    - compare
+    - renders/before.wav
+    - renders/after.wav
+    - "--from"
+    - "4"
+    - "--json"
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+{"a":"before.wav","b":"after.wav","changed":[{"a_rms_dbfs":-33.84,"b_rms_dbfs":-37.72,"from":8.0,"level_change_db":-3.88,"residual_dbfs":-42.71,"to":12.0},{"a_rms_dbfs":-39.99,"b_rms_dbfs":-43.87,"from":12.0,"level_change_db":-3.88,"residual_dbfs":-48.87,"to":16.0}],"identical":false,"rate":48000,"seconds_a":7.5,"seconds_b":7.5,"tempo":96.0,"window":4.0,"windows":3}
+
+----- stderr -----

@@ -330,10 +330,15 @@ impl Format {
 type Reader = BufReader<File>;
 struct Source(String);
 
+pub(super) fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name()
+        .unwrap_or_else(|| OsStr::new("<audio>"))
+        .to_string_lossy()
+}
+
 impl Source {
     fn open(path: &Path) -> Result<(Self, Format, Reader), MediaError> {
-        let name = path.file_name().unwrap_or_else(|| OsStr::new("<audio>"));
-        let source = Self(name.to_string_lossy().into_owned());
+        let source = Self(file_name(path).into_owned());
         let file = File::open(path).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
                 CommandError::new(

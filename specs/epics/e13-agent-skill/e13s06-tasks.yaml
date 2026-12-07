@@ -1,0 +1,31 @@
+story_id: e13s06
+title: "Gate the skill against the command line"
+spec: e13s06-drift-gate.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_gate)' && grep -q 'crates/ff-cli/skill' AGENTS.md && ! grep -q 'Audio clip playback is not yet available' AGENTS.md"
+tasks:
+  - id: 1
+    description: "Extract `ff` commands from inline spans, `sh` blocks and `jsonl` blocks of every hand-written skill file and parse each with the real clap tree, operation() and validate(); report file and line on failure."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_gate)'"
+    status: failing
+    risk: P1
+    allure:
+      severity: high
+      categories: [skill-gate]
+  - id: 2
+    description: "Check line budgets, front matter keys and that references and links match the bundled table."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)'"
+    status: failing
+    risk: P2
+    allure:
+      severity: normal
+      categories: [skill-gate]
+  - id: 3
+    description: "Add the skill rule and the `ff skill` bullet to AGENTS.md and remove the stale audio playback sentence; keep shear and typos clean."
+    verify: "grep -q 'crates/ff-cli/skill' AGENTS.md && ! grep -q 'Audio clip playback is not yet available' AGENTS.md && bash tools/check.sh shear typos"
+    status: failing
+    risk: P3
+    allure:
+      severity: minor
+      categories: [skill-gate]

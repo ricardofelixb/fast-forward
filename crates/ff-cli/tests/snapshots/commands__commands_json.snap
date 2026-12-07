@@ -510,6 +510,61 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff audio compare before.wav after.wav --json",
+      "group": "audio",
+      "kind": "query",
+      "name": "audio compare",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Path of the first audio file",
+          "max": null,
+          "min": null,
+          "name": "a",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Path of the second audio file",
+          "max": null,
+          "min": null,
+          "name": "b",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "4",
+          "help": "Length of each window in beats",
+          "max": null,
+          "min": 0.0,
+          "name": "window",
+          "required": false,
+          "type": "float",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": "0",
+          "help": "Song beat at the start of both files",
+          "max": null,
+          "min": 0.0,
+          "name": "from",
+          "required": false,
+          "type": "float",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Compare two audio files in beat windows at the project tempo",
+      "undoable": false
+    },
+    {
       "example": "ff audio buffer 32",
       "group": "audio",
       "kind": "session",

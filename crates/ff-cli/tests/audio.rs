@@ -15,8 +15,9 @@ use tempfile::tempdir;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ff-engine/tests/fixtures");
 
-#[path = "support/project.rs"]
-mod project_fixture;
+#[path = "support/live.rs"]
+mod live;
+use live::project as project_fixture;
 
 fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut ff = Command::new(env!("CARGO_BIN_EXE_ff"));
@@ -224,6 +225,144 @@ fn info_reads_relative_paths_without_a_project() {
         })
     );
     assert_cmd_snapshot!("audio_info", command());
+}
+
+#[test]
+fn audio_compare_reports_an_edited_bar_and_its_release_tail() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    let run = |args: &[&str]| ff(path, &[&["-p", "song.ffp"], args].concat());
+    let render = |file, bits| {
+        ok(run(&[
+            "render", file, "--from", "4", "--to", "16", "--tail", "0", "--bits", bits,
+        ]));
+    };
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    ok(run(&["tempo", "set", "96"]));
+    ok(run(&["note", "add", "t1", "C4", "4", "1"]));
+    ok(run(&["note", "add", "t1", "G4", "11.75", "0.25"]));
+    fs::create_dir(path.join("renders")).unwrap();
+    render("renders/before.wav", "32f");
+    render("renders/again.wav", "32f");
+
+    let compare = |other| {
+        run(&[
+            "audio",
+            "compare",
+            "renders/before.wav",
+            other,
+            "--from",
+            "4",
+        ])
+    };
+    let mut same = compare("renders/again.wav");
+    same.arg("--json");
+    let identical: Value = serde_json::from_slice(&ok(same)).unwrap();
+    assert_eq!(identical["identical"], true);
+    assert_eq!(identical["windows"], 3);
+    assert_eq!(identical["changed"], json!([]));
+    assert_eq!(
+        ok(compare("renders/again.wav")),
+        b"The files are identical.\n"
+    );
+
+    render("renders/24bit.wav", "24");
+    let mut quantized = compare("renders/24bit.wav");
+    quantized.args(["--json", "--window", "2"]);
+    let quantized: Value = serde_json::from_slice(&ok(quantized)).unwrap();
+    assert_eq!(quantized["identical"], false);
+    assert_eq!(quantized["windows"], 6);
+    assert_ne!(quantized["changed"], json!([]));
+    let changed = quantized["changed"].as_array().unwrap();
+    assert!(
+        changed
+            .iter()
+            .all(|row| row["residual_dbfs"].as_f64().unwrap() < -100.0)
+    );
+
+    ok(run(&["note", "set", "n2", "--vel", "64"]));
+    render("renders/after.wav", "32f");
+    let after = || compare("renders/after.wav");
+    let after_json = || {
+        let mut cmd = after();
+        cmd.arg("--json");
+        cmd
+    };
+    let report: Value = serde_json::from_slice(&ok(after_json())).unwrap();
+    assert_eq!(report["identical"], false);
+    assert_eq!(report["windows"], 3);
+    assert_eq!(report["tempo"], 96.0);
+    let ranges: Vec<_> = report["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| json!([row["from"], row["to"]]))
+        .collect();
+    assert_eq!(ranges, [json!([8.0, 12.0]), json!([12.0, 16.0])]);
+    assert_cmd_snapshot!("audio_compare_text", after());
+    assert_cmd_snapshot!("audio_compare_json", after_json());
+}
+
+#[test]
+fn audio_compare_resolves_both_relative_paths_from_the_live_client() {
+    let root = live::dirs();
+    let root = root.path();
+    for file in ["a.flac", "b.flac"] {
+        fs::copy(
+            Path::new(FIXTURES).join("tone-stereo.flac"),
+            root.join("client").join(file),
+        )
+        .unwrap();
+    }
+    let _live = live::Live::start(root);
+    ok(live::ff(root, "client", &["tempo", "set", "96"]));
+    let output = live::run(root, &["audio", "compare", "a.flac", "b.flac", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["a"], "a.flac");
+    assert_eq!(report["b"], "b.flac");
+    assert_eq!(report["tempo"], 96.0);
+    assert_eq!(report["identical"], true);
+}
+
+#[test]
+fn audio_compare_errors_do_not_print_a_partial_report() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    fs::copy(
+        Path::new(FIXTURES).join("tone-stereo.flac"),
+        path.join("44k.flac"),
+    )
+    .unwrap();
+    ok(ff(path, &["-p", "song.ffp", "render", "48k.wav"]));
+    fs::write(path.join("not-audio.txt"), b"not audio").unwrap();
+    for (args, code) in [
+        (&["44k.flac"][..], "compare_mismatch"),
+        (&["missing.wav"][..], "audio_not_found"),
+        (&["not-audio.txt"][..], "unsupported_audio"),
+        (&["48k.wav", "--window", "0"][..], "invalid_argument"),
+        (&["48k.wav", "--from", "-1"][..], "invalid_argument"),
+    ] {
+        let output = ff(path, &["-p", "song.ffp", "audio", "compare", "48k.wav"])
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stdout, b"");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code, "{args:?}: {error}");
+        let hint = error["error"]["hint"].as_str().unwrap();
+        assert_ne!(hint, "");
+        if code == "compare_mismatch" {
+            assert!(hint.contains("--rate"));
+        }
+    }
 }
 
 #[test]

@@ -13,7 +13,7 @@ use ff_engine::{
     input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
-    query::{MeasureReport, WavReport, command_catalog},
+    query::{Comparison, MeasureReport, WavReport, command_catalog},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -101,6 +101,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
+        "audio compare" => audio_comparison(&serde_json::from_value(data)?),
         "audio buffer" => {
             let audio: AudioStatus = serde_json::from_value(data)?;
             let frames = audio
@@ -210,6 +211,41 @@ fn audio_info(info: &AudioInfo) -> Result<()> {
         info.seconds
     )?;
     Ok(())
+}
+
+fn audio_comparison(report: &Comparison) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if report.identical {
+        writeln!(out, "The files are identical.")?;
+        return Ok(());
+    }
+    for row in &report.changed {
+        let level = row
+            .level_change_db
+            .map_or_else(|| "n/a".to_owned(), |db| format!("{} dB", compare_db(db)));
+        writeln!(
+            out,
+            "{}–{}  level {level}  residual {} dBFS",
+            row.from,
+            row.to,
+            compare_db(row.residual_dbfs)
+        )?;
+    }
+    writeln!(
+        out,
+        "{} of {} windows changed.",
+        report.changed.len(),
+        report.windows
+    )?;
+    Ok(())
+}
+
+fn compare_db(db: f64) -> String {
+    let mut text = format!("{}{:.2}", if db < 0.0 { "−" } else { "" }, db.abs());
+    if text.ends_with('0') {
+        text.pop();
+    }
+    text
 }
 
 fn sample_set(data: &Value) -> Result<()> {

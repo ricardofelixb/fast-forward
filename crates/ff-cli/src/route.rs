@@ -267,17 +267,22 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::PatchExport { file, .. } = command
     {
         Some(file)
+    } else if let Command::AudioCompare { a, b, .. } = command {
+        make_absolute(a)?;
+        make_absolute(b)?;
+        None
     } else {
         None
     };
-    let Some(file) = file else {
-        return Ok(None);
-    };
+    file.map(make_absolute).transpose()
+}
+
+fn make_absolute(file: &mut String) -> Result<String> {
     let absolute = std::path::absolute(file.as_str())?;
     let absolute = absolute
         .to_str()
         .context("the absolute filename must be UTF-8")?;
-    Ok(Some(std::mem::replace(file, absolute.to_owned())))
+    Ok(std::mem::replace(file, absolute.to_owned()))
 }
 
 fn request(command: Command) -> Result<Request> {

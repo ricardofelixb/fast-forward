@@ -175,6 +175,39 @@ fn copy_tone(destination: &Path) {
     .expect("copy the fixture recording");
 }
 
+fn seed_audio_for_example(dir: &Path, command: &str) {
+    if command == "audio compare" {
+        for file in ["before.wav", "after.wav"] {
+            copy_tone(&dir.join(file));
+        }
+        return;
+    }
+    let (folder, file) = if command == "audio info" {
+        ("drums", "kick.wav")
+    } else {
+        edit(dir, &["track", "add", "drums", "--audio"]);
+        ("samples", "loop.wav")
+    };
+    fs::create_dir(dir.join(folder)).expect("fixture folder can be created");
+    copy_tone(&dir.join(folder).join(file));
+    if matches!(command, "audio offset" | "audio gain") {
+        for start in ["0", "4", "8"] {
+            edit(
+                dir,
+                &[
+                    "audio",
+                    "import",
+                    "samples/loop.wav",
+                    "--track",
+                    "t2",
+                    "--start",
+                    start,
+                ],
+            );
+        }
+    }
+}
+
 fn seed_inserts_for_example(dir: &Path, command: &str) {
     match command {
         "track insert move" | "track insert remove" | "track insert bypass" | "track insert eq" => {
@@ -208,31 +241,8 @@ fn each_registry_example_runs_against_a_fixture() {
         }
         seed_inserts_for_example(dir, spec.name);
         match spec.name {
-            "audio info" | "audio import" | "audio offset" | "audio gain" => {
-                let (folder, file) = if spec.name == "audio info" {
-                    ("drums", "kick.wav")
-                } else {
-                    edit(dir, &["track", "add", "drums", "--audio"]);
-                    ("samples", "loop.wav")
-                };
-                fs::create_dir(dir.join(folder)).unwrap();
-                copy_tone(&dir.join(folder).join(file));
-                if matches!(spec.name, "audio offset" | "audio gain") {
-                    for start in ["0", "4", "8"] {
-                        edit(
-                            dir,
-                            &[
-                                "audio",
-                                "import",
-                                "samples/loop.wav",
-                                "--track",
-                                "t2",
-                                "--start",
-                                start,
-                            ],
-                        );
-                    }
-                }
+            "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain" => {
+                seed_audio_for_example(dir, spec.name);
             }
             "sample set" => {
                 edit(dir, &["patch", "new", "pad"]);

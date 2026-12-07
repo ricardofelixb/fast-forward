@@ -14,12 +14,13 @@ audio commands
 Usage: ff audio [OPTIONS] <COMMAND>
 
 Commands:
-  info    Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
-  buffer  Reopen the live audio output and remember the buffer size
-  import  Import an audio file as a clip
-  offset  Set where an audio clip starts in its source file
-  gain    Set the gain of an audio clip
-  list    List audio files used by the project
+  info     Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+  compare  Compare two audio files in beat windows at the project tempo
+  buffer   Reopen the live audio output and remember the buffer size
+  import   Import an audio file as a clip
+  offset   Set where an audio clip starts in its source file
+  gain     Set the gain of an audio clip
+  list     List audio files used by the project
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -28,6 +29,7 @@ Options:
 
 Examples:
   ff audio info drums/kick.wav --json
+  ff audio compare before.wav after.wav --json
   ff audio buffer 32
   ff audio import ~/samples/loop.wav --track t2 --start 8
   ff audio offset c4 0.35

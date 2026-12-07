@@ -1,0 +1,23 @@
+story_id: e13s08
+title: "Teach working beside the user's live session"
+spec: e13s08-session-reference.md
+status: failing
+bcps: 2
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_session) | test(skill_gate) | test(skill_print)'"
+tasks:
+  - id: 1
+    description: "Write crates/ff-cli/skill/references/session.md (mode, who starts a session, the user's playing, revision and undo, saving, disk undo) with the `live-edit` worked example, and link it from SKILL.md."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate) | test(skill_print)'"
+    status: failing
+    risk: P2
+    allure:
+      severity: normal
+      categories: [skill-session]
+  - id: 2
+    description: "Teach the run harness the `live` mark (device-free session, private runtime folder, clean shutdown) and assert revision, dirty, the saved edit and both quoted messages."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_session)'"
+    status: failing
+    risk: P2
+    allure:
+      severity: normal
+      categories: [skill-session]
