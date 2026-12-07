@@ -591,8 +591,9 @@ Use `ff batch` without `-p` for one live undo step. Separate headless invocation
 
 ### Track inserts
 
-Note and audio tracks start with no inserts. These commands store and edit the chain; **inserts
-are not yet applied during live playback, rendering, or measurement**.
+Note and audio tracks start with no inserts. Compressors run in chain order during live playback,
+rendering, and measurement, before track volume, pan, and post-fader sends. EQ settings are saved,
+but EQ does not affect the sound yet.
 
 ```bash
 ff track insert add t1 eq                          # returns i1 on a fresh project
@@ -612,12 +613,20 @@ change only the flags you pass. `ff track insert --help` lists the commands, and
 shows parameter types and ranges.
 
 EQ starts flat with four configurable bands. `--shape` accepts `low_shelf`, `peak`, or `high_shelf`;
-only `peak` accepts `--q`. Saved frequencies can range from 20 Hz to 20 kHz; the EQ processor also
-checks the upper limit for the actual sample rate when processing is wired in. A compressor's
-`--detector` is `internal` by default. Set it to another existing track's ID to store a sidechain
-reference, or set it back to `internal` to clear it. Removing the detector track resets all references
-to it to `internal`; undo restores both the track and the references. The same edits work with `-p`,
-in a live session, and in `ff batch`.
+only `peak` accepts `--q`. Saved frequencies can range from 20 Hz to 20 kHz.
+
+A compressor's `--detector` is `internal` by default, so it responds to its own input after any
+preceding inserts. Set it to another track's ID to duck against that track's instrument or clips.
+It reads that source before the source track's inserts and strip, so changing the source's volume,
+pan, mute, or solo does not change the detector. The source still follows normal routing: a track
+scope includes only the selected track, even if muted or excluded by solo; a return scope includes
+only the return fed by audible sends. A detector-only source neither enters nor lengthens either
+export. Set `--detector internal` to clear the reference. Removing the detector track clears it too;
+undo restores the track and reference.
+
+Bypass passes the signal through unchanged and freezes gain reduction. In a running session,
+reordering, bypassing, or editing a compressor keeps its gain reduction with its insert ID. The
+same edits work with `-p`, in a live session, and in `ff batch`.
 
 ### Timing
 

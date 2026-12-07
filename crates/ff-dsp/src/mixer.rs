@@ -15,6 +15,7 @@ use crate::{
     blocks::BlockDsp,
     effects::{Effect, QUIET, Stereo},
     frames, graph,
+    inserts::{InsertChain, InsertEdit},
     instrument::Instrument,
     master::volume_gain,
     meter::Peak,
@@ -260,6 +261,8 @@ impl AuditionSlot {
 struct Layout {
     slots: Vec<Option<Box<TrackMixer>>>,
     previous: Vec<Option<usize>>,
+    sources: Vec<Stereo>,
+    inserts: Vec<Option<InsertEdit>>,
 }
 
 #[derive(Debug)]
@@ -282,6 +285,7 @@ enum Change {
     Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
+    Inserts(usize, InsertEdit),
     Patch(usize, Instrument),
     Layout(Layout),
     Sends(usize, Box<[f32]>),
@@ -578,14 +582,24 @@ impl Mixer {
         frame_at: impl Fn(f64) -> f64,
     ) -> Option<Retired> {
         if let Change::Layout(mut layout) = change.0 {
-            for (slot, previous) in layout.slots.iter_mut().zip(&layout.previous) {
+            // Detector indices and source slots must change in the same callback edit.
+            for ((slot, previous), inserts) in layout
+                .slots
+                .iter_mut()
+                .zip(&layout.previous)
+                .zip(&mut layout.inserts)
+            {
                 if let Some(previous) = previous {
                     *slot = self.tracks[*previous].take();
+                    if let (Some(track), Some(edit)) = (slot, inserts) {
+                        track.inserts.replace(edit);
+                    }
                 } else if let Some(live) = slot.as_mut().and_then(|track| track.live.as_mut()) {
                     live.position(self.frame, &frame_at);
                 }
             }
             mem::swap(&mut self.tracks, &mut layout.slots);
+            mem::swap(&mut self.sources, &mut layout.sources);
             return Some(Retired {
                 _data: Change::Layout(layout),
             });
@@ -616,6 +630,7 @@ impl Mixer {
             | Change::Cutoff(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
+            | Change::Inserts(index, _)
             | Change::Patch(index, _)
             | Change::Sends(index, _) => index,
             Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
@@ -708,6 +723,12 @@ impl Mixer {
                     _data: Change::Audio(index, old),
                 });
             }
+            Change::Inserts(_, mut edit) => {
+                track.inserts.replace(&mut edit);
+                return Some(Retired {
+                    _data: Change::Inserts(index, edit),
+                });
+            }
             Change::Patch(_, patch) => {
                 if live.fading.is_some() {
                     return Some(Retired {
@@ -754,6 +775,37 @@ impl Mixer {
 }
 
 impl LiveSchedule {
+    pub(crate) fn mix_fading(&mut self, frame: usize, time: AutomationFrame, out: &mut Stereo) {
+        if let Some(fade) = &mut self.fading
+            && frame < fade.end
+        {
+            let gain = fade.gain(frame);
+            let [l, r] = fade.source.sample(frame, Some(time));
+            out[0] += l * gain;
+            out[1] += r * gain;
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "track gain is applied to f32 samples"
+    )]
+    pub(crate) fn apply_strip(
+        &mut self,
+        out: Stereo,
+        frame: usize,
+        time: AutomationFrame,
+    ) -> Stereo {
+        self.pan.step();
+        self.static_gain.step();
+        let next = frame + 1;
+        if self.lane_fade.as_ref().is_some_and(|fade| next >= fade.end) {
+            self.lane_fade = None;
+        }
+        let gains = self.gains_at(time.project_frame, time.frames_per_beat, next);
+        std::array::from_fn(|channel| (f64::from(out[channel]) * gains[channel]) as f32)
+    }
+
     fn change_strip(&mut self, strip: &StripChange, fade_frames: usize) {
         if let Some(pan) = strip.pan {
             self.pan.set(pan.map(f64::from), fade_frames);
@@ -839,45 +891,6 @@ impl TrackMixer {
         });
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "track gain is applied to f32 samples"
-    )]
-    pub(crate) fn sample_live(
-        &mut self,
-        frame: usize,
-        project_frame: usize,
-        playing: bool,
-        frames_per_beat: f64,
-    ) -> Stereo {
-        let live = self.live.as_mut().expect("live track has a schedule");
-        live.pan.step();
-        live.static_gain.step();
-        let time = AutomationFrame {
-            project_frame,
-            frames_per_beat,
-        };
-        let mut out = match &mut self.audio {
-            Some(audio) if playing => audio.sample(project_frame),
-            Some(_) => [0.0; 2],
-            None => self.instrument.sample(frame, Some(time)),
-        };
-        if let Some(fade) = &mut live.fading
-            && frame < fade.end
-        {
-            let gain = fade.gain(frame);
-            let [l, r] = fade.source.sample(frame, Some(time));
-            out[0] += l * gain;
-            out[1] += r * gain;
-        }
-        let next = frame + 1;
-        if live.lane_fade.as_ref().is_some_and(|fade| next >= fade.end) {
-            live.lane_fade = None;
-        }
-        let gains = live.gains_at(project_frame, frames_per_beat, next);
-        std::array::from_fn(|channel| (f64::from(out[channel]) * gains[channel]) as f32)
-    }
-
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         let Some(live) = &mut self.live else { return };
         while let Some(note) = live.track.sounding(live.next) {
@@ -911,7 +924,8 @@ pub fn live_changes(
         });
     }
     let previous: Vec<_> = previous_tracks(before, after).collect();
-    if layout_changed(&previous, before.tracks().len()) {
+    let tracks_changed = layout_changed(&previous, before.tracks().len());
+    if tracks_changed {
         let slots = after
             .tracks()
             .iter()
@@ -930,6 +944,17 @@ pub fn live_changes(
         send(Change::Layout(Layout {
             slots,
             previous: previous.clone(),
+            sources: vec![[0.0; 2]; after.tracks().len()],
+            inserts: after
+                .tracks()
+                .iter()
+                .zip(&previous)
+                .map(|(track, old)| {
+                    let old = &before.tracks()[(*old)?];
+                    (!old.inserts().is_empty() || !track.inserts().is_empty())
+                        .then(|| InsertChain::prepare(after, track, old, rate))
+                })
+                .collect(),
         }));
     }
     let returns_changed = return_changes(before, after, rate, &mut send);
@@ -948,6 +973,12 @@ pub fn live_changes(
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
+        }
+        if !tracks_changed && track.inserts() != old.inserts() {
+            send(Change::Inserts(
+                index,
+                InsertChain::prepare(after, track, old, rate),
+            ));
         }
         if track.kind() == TrackKind::Audio {
             if retimed || track.clips() != old.clips() || pool.changed(old_pool, track) {

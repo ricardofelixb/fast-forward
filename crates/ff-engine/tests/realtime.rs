@@ -463,6 +463,64 @@ fn callback_neither_allocates_nor_frees_with_return_edits() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_with_compressor_and_detector_edits() {
+    let mut doc = Document::new(Project::new("realtime inserts"));
+    for (name, args) in [
+        ("master limiter", &["off"][..]),
+        ("track add", &["remove me"]),
+        ("track add", &["bass"]),
+        ("track add", &["kick"]),
+        ("patch new", &["constant"]),
+        ("cable add", &["constant", "note.vel", "out.in"]),
+        ("track patch", &["t2", "constant"]),
+        ("track patch", &["t3", "constant"]),
+        ("note add", &["t2", "C4", "0", "16", "--vel", "127"]),
+        ("note add", &["t3", "C4", "0", "16", "--vel", "127"]),
+        ("track mute", &["t3", "on"]),
+    ] {
+        edit(&mut doc, name, args);
+    }
+    let (mut engine, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 1024];
+    process(&mut engine, &mut out);
+    let dry = out[1023];
+    assert!(dry > 0.1);
+
+    for (name, args, ducking) in [
+        ("track insert add", &["t2", "compressor"][..], true),
+        (
+            "track insert compressor",
+            &["t2", "i1", "--detector", "t3", "--threshold-db", "-36"],
+            true,
+        ),
+        ("track remove", &["t1"], true),
+        ("track insert add", &["t2", "eq"], true),
+        ("track insert move", &["t2", "i1", "2"], true),
+        ("track insert bypass", &["t2", "i1", "on"], false),
+        ("track insert bypass", &["t2", "i1", "off"], true),
+        ("track insert remove", &["t2", "i1"], false),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        for _ in 0..64 {
+            process(&mut engine, &mut out);
+            input.reclaim();
+        }
+        if ducking {
+            let limit = if name == "track insert add" && args[1] == "compressor" {
+                0.75
+            } else {
+                0.5
+            };
+            assert!(out[1023] < dry * limit, "{name}: expected ducking");
+        } else {
+            assert_eq!(out[1023].to_bits(), dry.to_bits(), "{name}");
+        }
+    }
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_when_audio_seeks_wraps_and_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.ffp");

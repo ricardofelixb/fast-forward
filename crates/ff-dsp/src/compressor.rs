@@ -101,6 +101,10 @@ impl Compressor {
         *self = Self::with_reduction(settings, self.rate, self.reduction_db);
     }
 
+    pub(crate) fn carry_reduction(&mut self, previous: &Self) {
+        self.reduction_db = previous.reduction_db;
+    }
+
     /// Returns the effective, bounded controls.
     pub const fn settings(&self) -> CompressorSettings {
         self.settings
