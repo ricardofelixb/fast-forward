@@ -59,6 +59,28 @@ fn marked_block(text: &str, marker: &str, language: &str) -> Result<String> {
     Ok(body)
 }
 
+// Find redirection before shlex removes the syntax that makes a literal '<' an argument.
+fn input_redirect(line: &str) -> Option<(&str, &str)> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, ch) in line.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match ch {
+            '\\' if quote != Some('\'') => escaped = true,
+            '\'' | '"' if quote == Some(ch) => quote = None,
+            '\'' | '"' if quote.is_none() => quote = Some(ch),
+            '<' if quote.is_none() => {
+                let (command, redirect) = line.split_at(index);
+                return Some((command, redirect.split_at(1).1));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, String>> {
     let script = marked_block(text, &format!("<!-- run: {name} -->"), "sh")?;
     fs::DirBuilder::new().mode(0o700).create(root.join("run"))?;
@@ -68,20 +90,25 @@ fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, S
         .map(str::trim)
         .filter(|line| !line.is_empty())
     {
-        let words = shlex::split(line).with_context(|| format!("invalid command: {line}"))?;
-        let mut segments = words.split(|word| word == "<");
-        let args = segments.next().context("expected an ff command")?;
-        let Some((program, args)) = args.split_first() else {
+        let (source, redirect) = input_redirect(line)
+            .map_or((line, None), |(source, redirect)| (source, Some(redirect)));
+        let words = shlex::split(source).with_context(|| format!("invalid command: {line}"))?;
+        let Some((program, args)) = words.split_first() else {
             anyhow::bail!("expected an ff command: {line}");
         };
         ensure!(program == "ff", "expected an ff command: {line}");
         let args: Vec<_> = args.iter().map(String::as_str).collect();
         let mut command = ff(root, &args);
-        if let Some(redirect) = segments.next() {
-            let [file] = redirect else {
+        if let Some(redirect) = redirect {
+            ensure!(
+                input_redirect(redirect).is_none(),
+                "extra input redirect: {line}"
+            );
+            let files =
+                shlex::split(redirect).with_context(|| format!("invalid input file: {line}"))?;
+            let [file] = files.as_slice() else {
                 anyhow::bail!("expected one input file: {line}");
             };
-            ensure!(segments.next().is_none(), "extra input redirect: {line}");
             let body = marked_block(text, &format!("<!-- file: {file} -->"), "jsonl")?;
             let mut input = tempfile::tempfile_in(root)?;
             input.write_all(body.as_bytes())?;
@@ -124,11 +151,8 @@ ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
         serde_json::from_str(&replies["ff -p 'my song.ffp' batch --json < 'my edits.jsonl'"])
             .unwrap();
     assert_eq!(reply, serde_json::json!({"applied": 1}));
-    let state: Value = serde_json::from_str(&run(
-        tmp.path(),
-        &["-p", "my song.ffp", "state", "--json"],
-    ))
-    .unwrap();
+    let state: Value =
+        serde_json::from_str(&run(tmp.path(), &["-p", "my song.ffp", "state", "--json"])).unwrap();
     assert_eq!(state["tracks"][2]["name"], "<");
 }
 
