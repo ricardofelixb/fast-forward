@@ -1,11 +1,10 @@
 //! Stereo parametric equalizer for track inserts.
 //!
 //! Keep one [`Equalizer`] per signal path, owned by the audio processor. Prepare
-//! [`EqSettings`] at the processing sample rate outside the audio callback.
+//! [`EqSettings`] and construct or drop the processor outside the audio callback.
 //! Pass the prepared settings to [`Equalizer::set_settings`] between frames or
-//! buffers. The same path handles rate changes: prepare settings again at the new
-//! rate and submit them when switching rates. When starting a new stream, use
-//! [`Equalizer::new`] to start immediately with the desired response and no tail.
+//! buffers. When switching sample rates, submit the new settings before the
+//! first frame at the new rate. Use [`Equalizer::new`] for a new stream with no tail.
 //!
 //! ```
 //! use ff_dsp::eq::{EqSettings, Equalizer, FLAT_BANDS};
@@ -25,18 +24,17 @@
 //! ```
 
 mod biquad;
+mod transition;
 
 use std::fmt;
 
-use biquad::{Coefficients, Section, preferred_order};
+use biquad::{Coefficients, Section};
+use transition::{History, Transition};
 
-use crate::{effects::Stereo, frames, ramp::Ramp};
+use crate::{effects::Stereo, frames};
 
 /// The number of independently configurable bands in an equalizer.
 pub const BAND_COUNT: usize = 4;
-
-type BandOrder = [u8; BAND_COUNT];
-const BAND_SLOTS: BandOrder = [0, 1, 2, 3];
 
 /// The filter shape of a band.
 #[derive(Clone, Copy, Debug)]
@@ -120,8 +118,9 @@ impl std::error::Error for EqError {}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqSettings {
     coefficients: [Option<Coefficients>; BAND_COUNT],
-    preferred_order: BandOrder,
+    rate: u32,
     fade_frames: usize,
+    warm_frames: usize,
 }
 
 impl EqSettings {
@@ -135,8 +134,6 @@ impl EqSettings {
 
     /// Validates the bands and computes their coefficients at `rate` Hz.
     /// Each slot can use any filter shape. The shelves use a fixed slope.
-    /// Initially, active bands with identical shape, frequency and Q run next
-    /// to each other. Live edits append newly enabled bands after running bands.
     ///
     /// # Errors
     /// Returns the first invalid setting, even for bands at zero gain. Rates must be
@@ -151,28 +148,30 @@ impl EqSettings {
         for (i, band) in bands.into_iter().enumerate() {
             band.validate(rate_hz, i)?;
         }
+        let coefficients =
+            bands.map(|band| (band.gain_db != 0.0).then(|| Coefficients::for_band(band, rate_hz)));
         Ok(Self {
-            coefficients: bands
-                .map(|band| (band.gain_db != 0.0).then(|| Coefficients::for_band(band, rate_hz))),
-            preferred_order: preferred_order(bands),
+            coefficients,
+            rate,
             fade_frames: frames(0.01, rate),
+            warm_frames: warm_frames(&coefficients),
         })
     }
 }
 
-impl EqBand {
-    fn same_tuning(self, other: Self) -> bool {
-        self.frequency_hz.to_bits() == other.frequency_hz.to_bits()
-            && match (self.kind, other.kind) {
-                (EqBandKind::LowShelf, EqBandKind::LowShelf)
-                | (EqBandKind::HighShelf, EqBandKind::HighShelf) => true,
-                (EqBandKind::Peak { q }, EqBandKind::Peak { q: other_q }) => {
-                    q.to_bits() == other_q.to_bits()
-                }
-                _ => false,
-            }
-    }
+fn warm_frames(coefficients: &[Option<Coefficients>; BAND_COUNT]) -> usize {
+    let active = coefficients.iter().flatten();
+    let radius = active
+        .clone()
+        .map(|band| band.pole_radius())
+        .fold(0.0, f64::max);
+    // Budget at least 12 time constants of the slowest pole. Allow more for
+    // cascaded sections, whose combined decay can include polynomial terms.
+    let time_constants = 10.0 + 2.0 * active.count() as f64;
+    frames(-time_constants / radius.ln(), 1)
+}
 
+impl EqBand {
     fn validate(self, rate: f64, index: usize) -> Result<(), EqError> {
         if !(20.0..=(0.49 * rate).min(20_000.0)).contains(&self.frequency_hz) {
             return Err(EqError::Frequency(index));
@@ -193,69 +192,94 @@ impl EqBand {
 #[derive(Debug)]
 pub struct Equalizer {
     sections: [Section; BAND_COUNT],
-    order: BandOrder,
-    fade: Option<Fade>,
+    active_coefficients: [Option<Coefficients>; BAND_COUNT],
+    history: History,
+    input_rate: u32,
+    transition: Option<Transition>,
     queued: Option<EqSettings>,
 }
 
 impl Equalizer {
-    /// Starts with the given settings and no audio history.
+    /// Starts with the given settings and allocates 1 MiB of stereo history.
+    /// Construct and drop outside the audio callback.
     pub fn new(settings: EqSettings) -> Self {
         Self {
-            sections: settings
-                .preferred_order
-                .map(|slot| Section::new(settings.coefficients[usize::from(slot)])),
-            order: settings.preferred_order,
-            fade: None,
+            sections: settings.coefficients.map(Section::new),
+            active_coefficients: settings.coefficients,
+            history: History::new(),
+            input_rate: settings.rate,
+            transition: None,
             queued: None,
         }
     }
 
     /// Submits prepared settings without allocating or computing coefficients.
-    /// The old and new paths crossfade over 10 ms at the new settings' rate.
-    /// An unchanged tail runs on the blended signal without restarting. Before
-    /// it, an unchanged band keeps its history even if it moves across bypassed
-    /// slots. The transfer estimates upstream gain and phase at the band's
-    /// frequency. Nearby retunes keep history only where the input path is
-    /// compatible. Only the latest edit is queued.
+    /// A new edit replaces an inaudible target. Once a fade starts, only the
+    /// latest edit is queued until that fade completes.
+    ///
+    /// The old path stays audible until the target has replayed recent stereo
+    /// input and caught up. If older samples were overwritten and the retained
+    /// history is too short for the target's poles, it also warms on live input.
+    /// Very narrow bass boosts can take several seconds to apply in this case.
+    /// Then the two full paths
+    /// crossfade over 10 ms. Replay and warm-up delay the edit, not the audio.
+    /// A rate change discards history from the previous rate without replaying it.
     pub fn set_settings(&mut self, settings: EqSettings) {
-        if let Some(fade) = &self.fade {
-            self.queued = (fade.target != settings).then_some(settings);
-        } else {
-            self.fade = Fade::new(&mut self.sections, &mut self.order, settings);
+        if self.input_rate != settings.rate {
+            self.input_rate = settings.rate;
+            self.history.clear();
         }
+        if let Some(transition) = &self.transition {
+            if transition.target == settings {
+                self.queued = None;
+                return;
+            }
+            if !transition.is_warming() {
+                self.queued = Some(settings);
+                return;
+            }
+        }
+        self.transition = (self.active_coefficients != settings.coefficients)
+            .then(|| Transition::new(settings, &self.history));
     }
 
     /// Processes one stereo frame without allocating or clipping.
     /// Input samples should be finite and have normal audio levels.
+    /// During warm-up, the target runs at most 16 cascade frames per input frame.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the stereo chain carries f32 audio"
     )]
     pub fn process(&mut self, input: Stereo) -> Stereo {
-        self.process_frame(input.map(f64::from))
-            .map(|sample| sample as f32)
+        let frame = input.map(f64::from);
+        let old = process_cascade(&mut self.sections, frame);
+        // Replay before appending so a full ring's oldest frame is still valid.
+        let output = self
+            .transition
+            .as_mut()
+            .map(|transition| transition.process(&self.history, frame, old));
+        self.history.push(input);
+        let output = if let Some((output, done)) = output {
+            if done {
+                self.finish_transition();
+            }
+            output
+        } else {
+            old
+        };
+        output.map(|sample| sample as f32)
     }
 
-    fn process_frame(&mut self, input: [f64; 2]) -> [f64; 2] {
-        if let Some(fade) = &mut self.fade {
-            let [mix] = fade
-                .blend
-                .step()
-                .expect("completed fades are removed immediately");
-            if mix < 1.0 {
-                return fade.process(&mut self.sections, input, mix);
-            }
-            self.sections = fade.next;
-            self.order = fade.order;
-            self.fade = None;
-            let output = process_cascade(&mut self.sections, input);
-            if let Some(settings) = self.queued.take() {
-                self.set_settings(settings);
-            }
-            return output;
+    fn finish_transition(&mut self) {
+        let transition = self
+            .transition
+            .take()
+            .expect("only a finished fade promotes its target");
+        self.sections = transition.next;
+        self.active_coefficients = transition.target.coefficients;
+        if let Some(settings) = self.queued.take() {
+            self.set_settings(settings);
         }
-        process_cascade(&mut self.sections, input)
     }
 }
 
@@ -263,170 +287,4 @@ fn process_cascade(sections: &mut [Section], input: [f64; 2]) -> [f64; 2] {
     sections
         .iter_mut()
         .fold(input, |frame, section| section.process(frame))
-}
-
-#[derive(Debug)]
-struct Fade {
-    target: EqSettings,
-    next: [Section; BAND_COUNT],
-    order: BandOrder,
-    old_prefix: usize,
-    new_prefix: usize,
-    blend: Ramp<1>,
-}
-
-impl Fade {
-    fn new(
-        active: &mut [Section; BAND_COUNT],
-        current: &mut BandOrder,
-        target: EqSettings,
-    ) -> Option<Self> {
-        let order = Self::edit_order(active, *current, &target);
-        let coefficients = order.map(|slot| target.coefficients[usize::from(slot)]);
-        let mut next = coefficients.map(Section::new);
-        let (old_prefix, new_prefix) = Self::share_tail(active, &mut next, &coefficients);
-        if old_prefix == 0 && new_prefix == 0 {
-            *active = next;
-            *current = order;
-            return None;
-        }
-        Self::seed_prefix(
-            active,
-            *current,
-            &mut next[..new_prefix],
-            order,
-            &coefficients,
-        );
-        let mut blend = Ramp::new([0.0]);
-        blend.set([1.0], target.fade_frames);
-        Some(Self {
-            target,
-            next,
-            order,
-            old_prefix,
-            new_prefix,
-            blend,
-        })
-    }
-
-    fn edit_order(
-        active: &[Section; BAND_COUNT],
-        current: BandOrder,
-        target: &EqSettings,
-    ) -> BandOrder {
-        let mut running = [false; BAND_COUNT];
-        for (slot, section) in current.into_iter().zip(active) {
-            running[usize::from(slot)] = !section.matches(None);
-        }
-        let was_running = |slot: u8| running[usize::from(slot)];
-        if !BAND_SLOTS
-            .into_iter()
-            .any(|slot| target.coefficients[usize::from(slot)].is_some() && !was_running(slot))
-        {
-            return current;
-        }
-        // Inserting a cold filter before a running one changes its input phase
-        // and invalidates its history. Append new filters as one block instead.
-        let mut slots = current.into_iter().filter(|&slot| was_running(slot)).chain(
-            target
-                .preferred_order
-                .into_iter()
-                .filter(|&slot| !was_running(slot)),
-        );
-        std::array::from_fn(|_| slots.next().expect("both orders contain every band slot"))
-    }
-
-    fn share_tail(
-        active: &[Section; BAND_COUNT],
-        next: &mut [Section; BAND_COUNT],
-        coefficients: &[Option<Coefficients>; BAND_COUNT],
-    ) -> (usize, usize) {
-        // Grouping can move a band across empty slots without changing the
-        // tail of the signal path. Match the filters, not the empty slots.
-        let mut old = active
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|(_, s)| !s.matches(None));
-        let mut new = coefficients
-            .iter()
-            .copied()
-            .enumerate()
-            .rev()
-            .filter(|(_, c)| c.is_some());
-        loop {
-            let (old, new) = (old.next(), new.next());
-            if let (Some((_, section)), Some((i, coefficients))) = (old, new)
-                && section.matches(coefficients)
-            {
-                next[i] = *section;
-            } else {
-                return (old.map_or(0, |(i, _)| i + 1), new.map_or(0, |(i, _)| i + 1));
-            }
-        }
-    }
-
-    fn seed_prefix(
-        active: &[Section; BAND_COUNT],
-        current: BandOrder,
-        next: &mut [Section],
-        order: BandOrder,
-        target: &[Option<Coefficients>; BAND_COUNT],
-    ) {
-        for (i, &slot) in order[..next.len()].iter().enumerate() {
-            let old_index = current
-                .iter()
-                .position(|&old| old == slot)
-                .expect("both orders contain every band slot");
-            let old = &active[old_index];
-            let coefficients = target[i];
-            if old.matches(coefficients) {
-                next[i] = old.remap_history(&active[..old_index], &next[..i]);
-            } else if let Some(section) = old.retune(coefficients)
-                && Self::compatible_input(
-                    &current[..old_index],
-                    &active[..old_index],
-                    &order[..i],
-                    &target[..i],
-                )
-            {
-                next[i] = section;
-            }
-        }
-    }
-
-    fn compatible_input(
-        old_order: &[u8],
-        old: &[Section],
-        new_order: &[u8],
-        new: &[Option<Coefficients>],
-    ) -> bool {
-        // A slot absent from a prefix contributes the same as a bypassed band.
-        BAND_SLOTS.into_iter().all(|slot| {
-            let previous = old_order
-                .iter()
-                .position(|&id| id == slot)
-                .map_or(Section::new(None), |i| old[i]);
-            let target = new_order
-                .iter()
-                .position(|&id| id == slot)
-                .and_then(|i| new[i]);
-            previous.matches(target) || previous.retune(target).is_some()
-        })
-    }
-
-    fn process(
-        &mut self,
-        active: &mut [Section; BAND_COUNT],
-        input: [f64; 2],
-        mix: f64,
-    ) -> [f64; 2] {
-        // Mix after all the edited bands so reciprocal pairs keep cancelling.
-        // Run the common tail once, keeping its history across the fade.
-        let (new, tail) = self.next.split_at_mut(self.new_prefix);
-        let old = process_cascade(&mut active[..self.old_prefix], input);
-        let new = process_cascade(new, input);
-        let blended = std::array::from_fn(|ch| old[ch] + (new[ch] - old[ch]) * mix);
-        process_cascade(tail, blended)
-    }
 }

@@ -389,9 +389,7 @@ fn switching_nearly_inverse_shelves_preserves_the_bass_peak() {
     assert_sustained_bass_edit(enabled, bypassed, 0.07);
 }
 
-#[test]
-fn bypassing_outer_peaks_does_not_amplify_an_off_center_tone() {
-    const RATE: u32 = 48_000;
+fn outer_peak_edit(rate: u32) -> (EqSettings, EqSettings) {
     let mut bands = FLAT_BANDS;
     for (band, (frequency_hz, gain_db, q)) in
         bands
@@ -404,10 +402,17 @@ fn bypassing_outer_peaks_does_not_amplify_an_off_center_tone() {
             gain_db,
         };
     }
-    let before = EqSettings::new(RATE, bands).unwrap();
+    let before = EqSettings::new(rate, bands).expect("fixture uses valid peaks");
     bands[0].gain_db = 0.0;
     bands[2].gain_db = 0.0;
-    let after = EqSettings::new(RATE, bands).unwrap();
+    let after = EqSettings::new(rate, bands).expect("bypassed peaks remain valid");
+    (before, after)
+}
+
+#[test]
+fn bypassing_outer_peaks_does_not_amplify_an_off_center_tone() {
+    const RATE: u32 = 48_000;
+    let (before, after) = outer_peak_edit(RATE);
     let [mut edited, mut old, mut target] = [before, before, after].map(Equalizer::new);
     let mut peaks = [0.0_f32; 3];
     for frame in 0..RATE * 2 + RATE / 20 {
@@ -424,6 +429,80 @@ fn bypassing_outer_peaks_does_not_amplify_an_off_center_tone() {
     assert!(
         actual <= old.max(target) + 0.02,
         "{actual} vs {old} and {target}"
+    );
+}
+
+#[test]
+fn mixed_stereo_replay_keeps_the_old_path_until_the_latest_edit_is_ready() {
+    const RATE: u32 = 48_000;
+    const FIRST_EDIT: u32 = 3 * RATE;
+    const LAST_EDIT: u32 = FIRST_EDIT + 512;
+    let (before, after) = outer_peak_edit(RATE);
+    let mut other = FLAT_BANDS;
+    other[1] = EqBand {
+        kind: EqBandKind::Peak { q: 12.0 },
+        frequency_hz: 20.0,
+        gain_db: 24.0,
+    };
+    let intermediate = [20.0, 25.0].map(|frequency_hz| {
+        other[1].frequency_hz = frequency_hz;
+        EqSettings::new(RATE, other).unwrap()
+    });
+    let [mut edited, mut old, mut target] = [before, before, after].map(Equalizer::new);
+    for frame in 0..LAST_EDIT + RATE / 10 {
+        if frame >= LAST_EDIT {
+            edited.set_settings(after);
+        } else if frame >= FIRST_EDIT && frame % 32 == 0 {
+            edited.set_settings(intermediate[usize::from(frame % 64 == 0)]);
+        }
+        let input = [
+            sine(frame, RATE, 50.0) + sine(frame, RATE, 100.0),
+            sine(frame, RATE, 73.0) - sine(frame, RATE, 730.0),
+        ];
+        let [actual, from, to] = [&mut edited, &mut old, &mut target].map(|eq| eq.process(input));
+        if frame < LAST_EDIT + RATE / 25 {
+            assert_eq!(actual.map(f32::to_bits), from.map(f32::to_bits));
+        } else {
+            for ((actual, from), to) in actual.into_iter().zip(from).zip(to) {
+                assert_between_references(actual, from, to, 2e-5);
+                if frame >= LAST_EDIT + 3 * RATE / 50 {
+                    assert!((actual - to).abs() < 2e-5, "{actual} vs settled {to}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_short_history_keeps_the_old_path_audible_while_the_target_warms_on_live_input() {
+    const RATE: u32 = 384_000;
+    let (_, after) = outer_peak_edit(RATE);
+    let mut edited = Equalizer::new(EqSettings::flat(RATE).unwrap());
+    let mut target = Equalizer::new(after);
+    for frame in 0..RATE * 3 / 2 {
+        if frame == RATE {
+            edited.set_settings(after);
+        }
+        let input = [sine(frame, RATE, 50.0), sine(frame, RATE, 83.0)];
+        let actual = edited.process(input);
+        let to = target.process(input);
+        if frame < RATE + RATE / 4 {
+            assert_eq!(actual.map(f32::to_bits), input.map(f32::to_bits));
+        } else {
+            for ((actual, from), to) in actual.into_iter().zip(input).zip(to) {
+                assert_between_references(actual, from, to, 2e-5);
+                if frame >= RATE + 3 * RATE / 10 {
+                    assert!((actual - to).abs() < 2e-5, "{actual} vs settled {to}");
+                }
+            }
+        }
+    }
+}
+
+fn assert_between_references(actual: f32, from: f32, to: f32, tolerance: f32) {
+    assert!(
+        (from.min(to) - tolerance..=from.max(to) + tolerance).contains(&actual),
+        "{actual} outside crossfade endpoints {from} and {to}"
     );
 }
 
@@ -547,7 +626,7 @@ fn assert_sustained_bass_edit_from(
 ) {
     const RATE: u32 = 48_000;
     const WARMUP: u32 = RATE * 2;
-    const END: u32 = WARMUP + RATE * 3;
+    const END: u32 = WARMUP + RATE / 4;
     let mut unchanged = Equalizer::new(before);
     let mut target = Equalizer::new(after);
     for i in 0..END {
@@ -564,6 +643,9 @@ fn assert_sustained_bass_edit_from(
                 (old - actual).abs() < limit,
                 "got {actual} vs {old} at frame {frame}"
             );
+        }
+        if i >= WARMUP {
+            assert_between_references(actual, old, new, 1e-5);
         }
         // Check the full target response after the transition has settled.
         if i >= END - RATE / 50 {
