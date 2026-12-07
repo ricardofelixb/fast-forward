@@ -12,9 +12,9 @@ use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
 };
-use ff_core::{Command, registry};
+use ff_core::{Command, Ticks, registry};
 use ff_engine::{Request, Session, audio::AudioOptions};
-use ff_ui::{App, SongPicker, SongPickerRequest, UiOptions};
+use ff_ui::{App, FilePicker, FilePickerCompletion, FilePickerRequest, UiOptions};
 
 fn parse(line: &str) -> anyhow::Result<Request> {
     let words: Vec<_> = line.split_whitespace().collect();
@@ -67,7 +67,7 @@ fn dirty_prompt() -> Harness<'static> {
     window(handle)
 }
 
-type Pick = (SongPickerRequest, Option<PathBuf>);
+type Pick = (FilePickerRequest, Option<PathBuf>);
 
 #[derive(Clone, Debug)]
 struct Picks(Arc<Mutex<VecDeque<Pick>>>);
@@ -81,7 +81,7 @@ impl Picks {
         self.0.lock().expect("picker queue").is_empty()
     }
 
-    fn answer(&self, request: &SongPickerRequest, complete: ff_ui::SongPickerCompletion) {
+    fn answer(&self, request: &FilePickerRequest, complete: FilePickerCompletion) {
         let (expected, answer) = self
             .0
             .lock()
@@ -93,11 +93,11 @@ impl Picks {
     }
 }
 
-impl SongPicker for Picks {
+impl FilePicker for Picks {
     fn pick(
         &self,
-        request: SongPickerRequest,
-        complete: ff_ui::SongPickerCompletion,
+        request: FilePickerRequest,
+        complete: FilePickerCompletion,
     ) -> std::io::Result<()> {
         self.answer(&request, complete);
         Ok(())
@@ -115,7 +115,7 @@ fn window_with_picks(handle: ff_engine::SessionHandle, picks: Picks) -> Harness<
         .build_ui(move |ui| {
             app.get_or_insert_with(|| {
                 App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
-                    .with_song_picker(picks.clone())
+                    .with_file_picker(picks.clone())
             })
             .show(ui);
         })
@@ -129,8 +129,8 @@ fn click(harness: &mut Harness<'_>, label: &str) {
     harness.step();
 }
 
-fn save_picker(handle: &ff_engine::SessionHandle) -> SongPickerRequest {
-    SongPickerRequest::Save {
+fn save_picker(handle: &ff_engine::SessionHandle) -> FilePickerRequest {
+    FilePickerRequest::Save {
         filename: format!("{}.ffp", handle.status().name),
     }
 }
@@ -271,7 +271,7 @@ fn open_shortcut_with_unsaved_changes_obeys_each_confirmation_choice() {
             .unwrap();
         let before = handle.snapshot();
         let picks = Picks::new(
-            open.then(|| (SongPickerRequest::Open, Some(target.clone())))
+            open.then(|| (FilePickerRequest::Open, Some(target.clone())))
                 .into_iter()
                 .chain(save.then(|| (save_picker(&handle), Some(original.clone())))),
         );
@@ -310,8 +310,8 @@ fn canceled_pickers_leave_a_dirty_song_alone() {
     let before = handle.snapshot();
     let picks = Picks::new([
         (save_picker(&handle), None),
-        (SongPickerRequest::Open, None),
-        (SongPickerRequest::Open, None),
+        (FilePickerRequest::Open, None),
+        (FilePickerRequest::Open, None),
     ]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
     ui.key_press_modifiers(Modifiers::CTRL, Key::S);
@@ -325,6 +325,97 @@ fn canceled_pickers_leave_a_dirty_song_alone() {
         assert_eq!(*handle.snapshot(), *before);
     }
     assert!(picks.is_empty());
+}
+
+fn saved_import_session(dir: &Path) -> ff_engine::SessionHandle {
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead").expect("valid track command"))
+        .result
+        .expect("note track");
+    handle
+        .execute(
+            Command::Save {
+                file: Some(dir.join("song.ffp").to_str().expect("test path").into()),
+            }
+            .into(),
+        )
+        .result
+        .expect("saved test project");
+    handle
+}
+
+#[test]
+fn audio_picker_imports_at_the_cursor_on_a_track_added_in_the_same_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("picked tone.wav");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-mono.wav");
+    std::fs::copy(fixture, &path).unwrap();
+    let handle = saved_import_session(dir.path());
+    let picks = Picks::new([(FilePickerRequest::ImportAudio, Some(path))]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    for key in [Key::Tab, Key::ArrowRight, Key::ArrowRight] {
+        ui.key_press(key);
+        ui.step();
+    }
+    // Native key events can arrive together, before the view refreshes its selection.
+    ui.input_mut().events.push(Event::Key {
+        key: Key::A,
+        physical_key: Some(Key::A),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    });
+    type_key(&mut ui, Key::O, "o");
+    ui.run_steps(2);
+
+    assert!(picks.is_empty(), "O did not open the picker");
+    let project = handle.snapshot();
+    assert_eq!(project.tracks().len(), 2);
+    let clips = project.track("t2").unwrap().clips();
+    assert_eq!(clips.len(), 1);
+    let clip = &clips[0];
+    assert_eq!(clip.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.audio().unwrap().file(), "picked tone.wav");
+    ui.get_by_label_contains("Added clip c1 (picked tone.wav");
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+}
+
+#[test]
+fn audio_picker_creates_a_track_when_a_note_track_is_selected() {
+    let dir = tempfile::tempdir().unwrap();
+    let media =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-stereo.flac");
+    let handle = saved_import_session(dir.path());
+    let picks = Picks::new([(FilePickerRequest::ImportAudio, Some(media))]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    ui.key_press(Key::Tab);
+    ui.step();
+    type_key(&mut ui, Key::O, "o");
+    ui.run_steps(2);
+
+    assert!(picks.is_empty(), "O did not open the picker");
+    assert_eq!(handle.snapshot().track("t2").unwrap().clips().len(), 1);
+}
+
+#[test]
+fn audio_picker_cancel_leaves_the_song_unchanged() {
+    let handle = silent_session();
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let picks = Picks::new([(FilePickerRequest::ImportAudio, None)]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    ui.key_press(Key::Tab);
+    ui.step();
+    type_key(&mut ui, Key::O, "o");
+    ui.run_steps(2);
+
+    assert!(picks.is_empty(), "O did not open the picker");
+    assert_eq!(*handle.snapshot(), *before);
+    assert_eq!(handle.status().undo_depth, depth);
+    assert!(!handle.status().dirty);
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
 }
 
 #[test]

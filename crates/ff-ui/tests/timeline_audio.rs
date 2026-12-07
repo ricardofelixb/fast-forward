@@ -136,31 +136,16 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
 }
 
 #[test]
-fn audio_shortcuts_open_contextual_prompts_and_refuse_the_roll() {
+fn audio_shortcuts_open_gain_prompt_and_refuse_the_roll() {
     let (_dir, handle) = saved_session();
     let mut ui = frame(&handle);
     press(&mut ui, Modifiers::NONE, Key::Tab);
-    press(&mut ui, Modifiers::NONE, Key::O);
-    ui.get(
-        By::new()
-            .role(Role::TextInput)
-            .value("audio import --start 0 "),
-    );
-    press(&mut ui, Modifiers::NONE, Key::Escape);
-
     press(&mut ui, Modifiers::SHIFT, Key::A);
     assert_eq!(
         handle.snapshot().track("t2").unwrap().kind(),
         TrackKind::Audio
     );
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
-    press(&mut ui, Modifiers::NONE, Key::O);
-    ui.get(
-        By::new()
-            .role(Role::TextInput)
-            .value("audio import --track t2 --start 0 "),
-    );
-    press(&mut ui, Modifiers::NONE, Key::Escape);
     execute(
         &handle,
         "audio import",
@@ -172,41 +157,6 @@ fn audio_shortcuts_open_contextual_prompts_and_refuse_the_roll() {
     press(&mut ui, Modifiers::NONE, Key::Enter);
     ui.get_by_label("c1 is an audio clip.");
     ui.get_by_label("bar 1  c1");
-}
-
-#[test]
-fn add_audio_track_before_import_uses_that_track_in_the_same_frame() {
-    let (_dir, handle) = saved_session();
-    let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::Tab);
-
-    // Harness key helpers deliver each event in a separate frame.
-    for (key, modifiers, text) in [
-        (Key::A, Modifiers::SHIFT, "A"),
-        (Key::O, Modifiers::NONE, "o"),
-    ] {
-        ui.input_mut().events.extend([
-            Event::Key {
-                key,
-                physical_key: Some(key),
-                pressed: true,
-                repeat: false,
-                modifiers,
-            },
-            Event::Text(text.into()),
-        ]);
-    }
-    ui.step();
-
-    assert_eq!(
-        handle.snapshot().track("t2").unwrap().kind(),
-        TrackKind::Audio
-    );
-    ui.get(
-        By::new()
-            .role(Role::TextInput)
-            .value("audio import --track t2 --start 0 "),
-    );
 }
 
 #[test]

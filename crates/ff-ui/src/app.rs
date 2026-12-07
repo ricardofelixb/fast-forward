@@ -10,7 +10,7 @@ use egui::{
     Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput, Rect,
     RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
-use ff_core::{Command, Project, Track, TrackKind};
+use ff_core::{Command, Project, Ticks, Track, TrackKind};
 use ff_dsp::MeterFrame;
 use ff_engine::{
     HumMode, Request, SessionHandle, Status,
@@ -21,6 +21,7 @@ use serde_json::Value;
 use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
     drawer::{Drawer, DrawerContent},
+    file_picker::{FilePicker, FilePickerRequest, NativeFilePicker},
     font,
     keys::{self, Action, FileAction},
     live_meters::LiveMeters,
@@ -31,7 +32,6 @@ use crate::{
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     settings,
-    song_picker::{NativeSongPicker, SongPicker, SongPickerRequest},
     timeline::{self, Selection, Timeline, view::Rows},
     track_list, transport_bar,
 };
@@ -104,6 +104,7 @@ enum LeaveChoice {
 enum PickFor {
     Open(LeaveChoice),
     Save(Option<Departure>),
+    ImportAudio { track: Option<String>, start: Ticks },
 }
 
 #[derive(Debug)]
@@ -143,7 +144,7 @@ pub struct App {
     effects_panel: EffectsPanel,
     patch_picker: Option<PatchPicker>,
     confirm_leave: Option<(Departure, u64)>,
-    song_picker: Box<dyn SongPicker>,
+    file_picker: Box<dyn FilePicker>,
     pending_pick: Option<PendingPick>,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
     motion: Option<Motion>,
@@ -182,7 +183,7 @@ impl App {
             effects_panel: EffectsPanel::default(),
             patch_picker: None,
             confirm_leave: None,
-            song_picker: Box::new(NativeSongPicker),
+            file_picker: Box::new(NativeFilePicker),
             pending_pick: None,
             appearance: None,
             motion: None,
@@ -191,10 +192,10 @@ impl App {
         app
     }
 
-    /// Use a caller-supplied song picker instead of the system dialog.
+    /// Use a caller-supplied file picker instead of the system dialog.
     #[must_use]
-    pub fn with_song_picker(mut self, picker: impl SongPicker + 'static) -> Self {
-        self.song_picker = Box::new(picker);
+    pub fn with_file_picker(mut self, picker: impl FilePicker + 'static) -> Self {
+        self.file_picker = Box::new(picker);
         self
     }
 
@@ -679,7 +680,7 @@ impl App {
                     },
                 );
                 self.apply_header_click(ui, header_click, status, generation);
-                let hover = self.timeline_pointer(ui, lanes, rows, tracks, project);
+                let hover = self.timeline_pointer(ui, lanes, rows, tracks, project, generation);
                 self.timeline.draw(
                     ui,
                     lanes,
@@ -710,6 +711,7 @@ impl App {
         rows: Rows,
         tracks: &[Arc<Track>],
         project: &Project,
+        generation: u64,
     ) -> Option<egui::Pos2> {
         if !self.pane_input_enabled() || !lanes.is_positive() {
             self.timeline.cancel_drag();
@@ -722,7 +724,7 @@ impl App {
         );
         let result = self.timeline.pointer(&response, rows, tracks, project);
         if !matches!(result, Ok(None)) {
-            self.apply_timeline(result);
+            self.apply_timeline(ui.ctx(), result, generation);
             ui.ctx().request_repaint();
         }
         response.hover_pos()
@@ -840,7 +842,7 @@ impl App {
             return;
         }
         self.cursor_keys(ctx, status.armed.as_deref());
-        if self.prompt.active {
+        if self.prompt.active || self.pending_pick.is_some() {
             return;
         }
         let selected = self.selected_index(project, status.armed.as_deref());
@@ -1048,7 +1050,7 @@ impl App {
                             continue;
                         }
                     };
-                    let fresh = self.handle.snapshot();
+                    let (fresh, generation) = self.handle.snapshot_with_generation();
                     let armed = self.handle.status().armed;
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
@@ -1056,8 +1058,8 @@ impl App {
                     let result = self
                         .timeline
                         .key(shortcut, &fresh, selected, armed.as_deref());
-                    self.apply_timeline(result);
-                    if self.prompt.active {
+                    self.apply_timeline(ctx, result, generation);
+                    if self.prompt.active || self.pending_pick.is_some() {
                         break;
                     }
                     if self.focus == Focus::Roll {
@@ -1269,7 +1271,7 @@ impl App {
         if matches!(departure, Departure::Open(None)) {
             self.start_pick(
                 ctx,
-                SongPickerRequest::Open,
+                FilePickerRequest::Open,
                 PickFor::Open(choice),
                 generation,
             );
@@ -1308,7 +1310,7 @@ impl App {
             self.save_to(ctx, None, after, generation);
         } else {
             let name = status.name.replace(['/', '\\'], "_");
-            let request = SongPickerRequest::Save {
+            let request = FilePickerRequest::Save {
                 filename: format!("{name}.ffp"),
             };
             self.start_pick(ctx, request, PickFor::Save(after), generation);
@@ -1334,7 +1336,7 @@ impl App {
     fn start_pick(
         &mut self,
         ctx: &Context,
-        request: SongPickerRequest,
+        request: FilePickerRequest,
         action: PickFor,
         generation: u64,
     ) {
@@ -1345,7 +1347,7 @@ impl App {
                 repaint.request_repaint();
             }
         });
-        match self.song_picker.pick(request, complete) {
+        match self.file_picker.pick(request, complete) {
             Ok(()) => {
                 self.pending_pick = Some(PendingPick {
                     generation,
@@ -1353,7 +1355,7 @@ impl App {
                     result,
                 });
             }
-            Err(error) => self.fail(format!("Could not start song picker: {error}")),
+            Err(error) => self.fail(format!("Could not start file picker: {error}")),
         }
     }
 
@@ -1371,17 +1373,28 @@ impl App {
         let file = match result {
             Ok(Ok(Some(path))) => match path.into_os_string().into_string() {
                 Ok(file) => file,
-                Err(_) => return self.fail("The song path is not valid UTF-8.".into()),
+                Err(_) => return self.fail("The file path is not valid UTF-8.".into()),
             },
             Ok(Ok(None)) => return,
-            Ok(Err(error)) => return self.fail(format!("Could not pick a song file: {error}")),
-            Err(_) => return self.fail("The song picker closed without a result.".into()),
+            Ok(Err(error)) => return self.fail(format!("Could not pick a file: {error}")),
+            Err(_) => return self.fail("The file picker closed without a result.".into()),
         };
         match action {
             PickFor::Open(choice) => {
                 self.leave(ctx, Departure::Open(Some(file)), generation, choice);
             }
             PickFor::Save(after) => self.save_to(ctx, Some(file), after, generation),
+            PickFor::ImportAudio { track, start } => {
+                let command = Command::AudioImport {
+                    file,
+                    track,
+                    start: Some(start),
+                    length: None,
+                    seconds: None,
+                    source_stem: None,
+                };
+                self.execute_with_message(command.into(), None, Some(generation));
+            }
         }
     }
 
@@ -1506,7 +1519,9 @@ impl App {
 
     fn apply_timeline(
         &mut self,
+        ctx: &Context,
         result: Result<Option<timeline::TimelineAction>, ff_core::ValueError>,
+        generation: u64,
     ) {
         use timeline::{AfterCommand, PointAction, TimelineAction};
         match result {
@@ -1536,6 +1551,12 @@ impl App {
                 self.error = false;
                 self.prompt.open(&prefix, value.as_deref(), None);
             }
+            Ok(Some(TimelineAction::ImportAudio { track, start })) => self.start_pick(
+                ctx,
+                FilePickerRequest::ImportAudio,
+                PickFor::ImportAudio { track, start },
+                generation,
+            ),
             Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
             Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
             Ok(Some(TimelineAction::Point { track, next })) => {
@@ -1550,7 +1571,7 @@ impl App {
                             Command::ClipAdd {
                                 track,
                                 start,
-                                length: ff_core::Ticks::BAR,
+                                length: Ticks::BAR,
                             }
                             .into(),
                         );

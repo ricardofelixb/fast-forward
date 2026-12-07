@@ -1,0 +1,4 @@
+# Show the import shortcut alongside the timeline controls.
+ff track add Lead
+key Tab
+key question

@@ -239,7 +239,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Move bar cursor",
         "Seek to bar cursor",
         "Open note roll (add clip if empty)",
-        "Import audio at bar cursor",
+        "Pick audio to import at bar cursor",
         "Set audio clip gain",
         "Trim audio clip start by one bar",
         "Resize drawer or drag top edge",
