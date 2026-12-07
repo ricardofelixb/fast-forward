@@ -215,9 +215,9 @@ impl Equalizer {
     /// The old and new paths crossfade over 10 ms at the new settings' rate.
     /// An unchanged tail runs on the blended signal without restarting. Before
     /// it, an unchanged band keeps its history even if it moves across bypassed
-    /// slots. Its history is scaled by the upstream gain change at its frequency.
-    /// Nearby retunes keep history only where the input path is compatible.
-    /// Only the latest edit is queued.
+    /// slots. The transfer estimates upstream gain and phase at the band's
+    /// frequency. Nearby retunes keep history only where the input path is
+    /// compatible. Only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);

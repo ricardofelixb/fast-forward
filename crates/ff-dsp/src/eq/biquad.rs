@@ -79,6 +79,13 @@ impl Coefficients {
         (b0 + delay * (b1 + delay * b2)) / (1.0 + delay * (a1 + delay * a2))
     }
 
+    fn state_response(self, delay: Complex64) -> [Complex64; 2] {
+        // For a unit input phasor, y = H and s1 = y - b0. The second
+        // register holds b2*x - a2*y from the preceding frame.
+        let output = self.response(delay);
+        [output - self.b[0], delay * (self.b[2] - self.a[1] * output)]
+    }
+
     fn is_near(self, other: Self) -> bool {
         // A small gain trim can change the Cookbook damping terms by more
         // than 2% without moving the band's centre or changing its Q.
@@ -155,22 +162,20 @@ impl Section {
         let Some(coefficients) = self.coefficients else {
             return self;
         };
-        // Weight the stored response by the input gain at this band's frequency.
-        // An unchanged filter can still have a much quieter or louder input.
         let delay = Complex64::cis(-TAU * f64::from(coefficients.cutoff));
-        let magnitude = |path: &[Self]| {
+        let response = |path: &[Self]| {
             path.iter()
-                .map(|band| band.magnitude(delay))
-                .product::<f64>()
+                .filter_map(|band| band.coefficients)
+                .map(|band| band.response(delay))
+                .product::<Complex64>()
         };
-        let gain = magnitude(new) / magnitude(old);
-        self.state = self.state.map(|channel| channel.map(|value| value * gain));
+        let (before, after) = (response(old), response(new));
+        if before != after {
+            let ratio = after / before;
+            let basis = coefficients.state_response(delay);
+            self.state = self.state.map(|state| transfer_state(state, basis, ratio));
+        }
         self
-    }
-
-    fn magnitude(&self, delay: Complex64) -> f64 {
-        self.coefficients
-            .map_or(1.0, |band| band.response(delay).norm())
     }
 
     pub(super) fn retune(&self, coefficients: Option<Coefficients>) -> Option<Self> {
@@ -200,6 +205,20 @@ impl Section {
             y
         })
     }
+}
+
+fn transfer_state(state: [f64; 2], basis: [Complex64; 2], ratio: Complex64) -> [f64; 2] {
+    let [p, q] = basis;
+    let determinant = (p.conj() * q).im;
+    // Near bypass, the two registers may not resolve both quadratures.
+    if determinant.abs() <= f64::EPSILON.sqrt() * p.norm_sqr().max(q.norm_sqr()) {
+        return state.map(|value| value * ratio.norm());
+    }
+    // Solve s1 = Re(p * input), s2 = Re(q * input) for the tone at the
+    // band's frequency, apply the new upstream response, then project back.
+    let cross = q * state[0] - p * state[1];
+    let shifted = Complex64::new(cross.im, cross.re) * ratio / determinant;
+    basis.map(|register| (register * shifted).re)
 }
 
 fn flush_tiny(value: f64) -> f64 {
