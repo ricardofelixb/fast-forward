@@ -47,3 +47,44 @@ Edits like these keep IDs for the notes you leave in place. Bars outside the edi
 ## Go back
 
 In a live session, run `fast-forward undo` right after your own edit if it's still the newest undo step. See the [live session guide](session.md) for shared undo. For a project on disk, copy `song.ffp` before editing. Close any session using the file before copying the backup back over it.
+
+## Drop the drums in bar 9 without changing IDs
+
+Run the example in a fresh folder. Save the JSONL block as `dip.jsonl`. The new song has 16 bars at 120 BPM, with drums on `t1` and bass on `t3`.
+
+Set four points in one batch. On this track, 0 dB is the original level. Hold it until just before beat 32, dip to -60 dB at 32, hold until just before 36, then restore the level at 36. If the track already has a volume lane, read it with `fast-forward automation list t1 --json` and preserve its curve outside the edit. The short ramp down can reach into bar 8 if drums are still sounding there.
+
+Only bar 9 should appear in `changed` in this example. The state changes only in the drum track's automation and the bass readings match. The drums are 60 dB down in the bar, not silent.
+
+<!-- run: drop-drums-keep-ids -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp tempo set 120
+fast-forward -p song.ffp track patch t1 factory:rack-studio
+fast-forward -p song.ffp track add Bass --patch factory:sub-bass
+fast-forward -p song.ffp clip add t1 0 4
+fast-forward -p song.ffp clip add t3 0 4
+fast-forward -p song.ffp note add t1 36 0 0.25
+fast-forward -p song.ffp note add t1 38 1 0.25
+fast-forward -p song.ffp note add t3 C2 0 1
+fast-forward -p song.ffp clip loop c1 16
+fast-forward -p song.ffp clip loop c2 16
+fast-forward -p song.ffp state --json
+fast-forward -p song.ffp measure --track t3 --json
+fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
+fast-forward -p song.ffp render before.wav --to 64 --tail 0
+fast-forward -p song.ffp batch < dip.jsonl
+fast-forward -p song.ffp state --json
+fast-forward -p song.ffp measure --track t3 --json
+fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
+fast-forward -p song.ffp render after.wav --to 64 --tail 0
+fast-forward -p song.ffp audio compare before.wav after.wav --json
+```
+
+<!-- file: dip.jsonl -->
+```jsonl
+{"cmd":"automation set","args":{"track":"t1","target":"volume","beat":31.99,"value":0}}
+{"cmd":"automation set","args":{"track":"t1","target":"volume","beat":32,"value":-60}}
+{"cmd":"automation set","args":{"track":"t1","target":"volume","beat":35.99,"value":-60}}
+{"cmd":"automation set","args":{"track":"t1","target":"volume","beat":36,"value":0}}
+```
