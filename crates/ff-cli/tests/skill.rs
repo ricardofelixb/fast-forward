@@ -776,6 +776,44 @@ fn skill_fantasi_places_and_rejects_a_take_without_copying_it() {
     fs::remove_file(take).unwrap();
 }
 
+#[test]
+fn skill_fantasi_is_not_named_by_any_crate_source() {
+    fn visit(crates: &Path, dir: &Path, mentions: &mut Vec<String>) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                visit(crates, &path, mentions);
+                continue;
+            }
+            let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+            let name = path.strip_prefix(crates).unwrap().display().to_string();
+            for line in text
+                .lines()
+                .filter(|line| line.to_lowercase().contains("fantasi"))
+            {
+                mentions.push(format!("{name}: {}", line.trim()));
+            }
+        }
+    }
+
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut mentions = Vec::new();
+    for entry in fs::read_dir(crates).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            visit(crates, &src, &mut mentions);
+        }
+    }
+    assert_eq!(
+        mentions,
+        [r#"ff-cli/src/skill.rs: ("fantasi", include_str!("../skill/references/fantasi.md")),"#]
+    );
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
