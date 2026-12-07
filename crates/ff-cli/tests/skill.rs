@@ -1,7 +1,15 @@
 //! The bundled skill can be read without a session or project.
 #![forbid(unsafe_code)]
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs, io,
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::UnixListener,
+    },
+    path::Path,
+    process::Command,
+};
 
 use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
@@ -75,6 +83,98 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
     assert_eq!(
         run(root, &["skill", "install"]),
         format!("Already up to date: {}\n", dir.display())
+    );
+}
+
+#[test]
+fn skill_install_updates_edited_files_and_removes_only_stale_references() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    install(root);
+    fs::write(dir.join("references/old.md"), "old reference").unwrap();
+    fs::write(dir.join("scratch.md"), "keep me").unwrap();
+    fs::write(dir.join("references/scratch.txt"), "keep me too").unwrap();
+
+    assert_eq!(install(root)["changed"], true);
+    assert!(!dir.join("references/old.md").exists());
+    assert_eq!(
+        fs::read_to_string(dir.join("scratch.md")).unwrap(),
+        "keep me"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("references/scratch.txt")).unwrap(),
+        "keep me too"
+    );
+
+    let skill = dir.join("SKILL.md");
+    fs::write(&skill, "edited skill").unwrap();
+    assert_eq!(install(root)["changed"], true);
+    assert_eq!(fs::read_to_string(skill).unwrap(), run(root, &["skill"]));
+    assert_eq!(install(root)["changed"], false);
+}
+
+#[test]
+fn skill_install_refuses_a_linked_destination() {
+    for destination in [SHARED.to_owned(), format!("{SHARED}/references")] {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let link = root.join(destination);
+        let target = root.join("checkout");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("SKILL.md"), "development skill").unwrap();
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&target, &link).unwrap();
+
+        let output = ff(root, &["skill", "install", "--json"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "skill_linked");
+        assert_eq!(fs::read_link(&link).unwrap(), target);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_to_string(target.join("SKILL.md")).unwrap(),
+            "development skill"
+        );
+    }
+}
+
+#[test]
+fn skill_install_requires_an_absolute_home() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    for home in [Some("relative"), None] {
+        let mut command = ff(root, &["skill", "install", "--json"]);
+        if let Some(home) = home {
+            command.env("HOME", home);
+        } else {
+            command.env_remove("HOME");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let hint = error["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains("HOME") && hint.contains("absolute"));
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[test]
+fn skill_install_does_not_contact_the_session_socket() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join("run/fast-forward");
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = UnixListener::bind(dir.join("ff.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    assert_eq!(install(root)["changed"], true);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
     );
 }
 
