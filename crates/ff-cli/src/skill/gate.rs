@@ -15,7 +15,7 @@ enum Example {
 fn examples(text: &str) -> Vec<(usize, Example)> {
     let mut found = Vec::new();
     let mut continuation = None::<(usize, String)>;
-    for (number, language, raw) in markdown_lines(text) {
+    for (number, language, raw) in markdown_parts(text) {
         let line = raw.trim_start();
         let example_line = !line.is_empty() && !line.starts_with('#');
         match language {
@@ -23,49 +23,78 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
                 let (_, command) = continuation.get_or_insert_with(|| (number, String::new()));
                 // Keep a pending backslash until there's another line to join to.
                 command.pop();
-                command.push_str(raw);
+                command.push_str(raw.trim_end_matches(['\r', '\n']));
                 if !command.ends_with('\\') {
                     finish_shell(&mut found, continuation.take());
                 }
             }
             Some("jsonl") if example_line => {
-                found.push((number, Example::Wire(line.to_owned())));
+                found.push((number, Example::Wire(line.trim_end().to_owned())));
             }
             Some("") => finish_shell(&mut found, continuation.take()),
             Some(_) => {}
-            None => found.extend(
-                inline_parts(line)
-                    .filter_map(|(_, span)| span.map(str::trim))
-                    .filter(|span| span.starts_with("ff "))
-                    .map(|command| (number, Example::Cli(command.to_owned()))),
-            ),
+            None => {
+                for (number, prose, code) in inline_parts(number, raw) {
+                    if let Some(code) = code {
+                        let command = code.replace("\r\n", " ").replace('\n', " ");
+                        if command.trim().starts_with("ff ") {
+                            found.push((
+                                number + line_breaks(prose),
+                                Example::Cli(command.trim().to_owned()),
+                            ));
+                        }
+                    }
+                }
+            }
         }
     }
     finish_shell(&mut found, continuation);
     found
 }
 
+// Group prose lines so inline spans can wrap, but keep fence contents line by line.
+fn markdown_parts(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
+    let mut lines = markdown_lines(text).peekable();
+    let mut remaining = text;
+    std::iter::from_fn(move || {
+        let (number, language, line) = lines.next()?;
+        let mut length = line.len();
+        if language.is_none() && !line.trim().is_empty() {
+            while let Some((_, _, next)) =
+                lines.next_if(|(_, language, line)| language.is_none() && !line.trim().is_empty())
+            {
+                length += next.len();
+            }
+        }
+        let (part, rest) = remaining.split_at(length);
+        remaining = rest;
+        Some((number, language, part))
+    })
+}
+
 // None is prose; an empty language marks the fence itself or an unlabelled block.
 fn markdown_lines(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
     let mut fence: Option<(&str, &str)> = None;
-    text.lines().enumerate().map(move |(index, raw)| {
-        let marker = fence_marker(raw.trim_start());
-        let language = match (fence, marker) {
-            (Some((open, _)), Some((close, rest)))
-                if close.starts_with(open) && rest.trim().is_empty() =>
-            {
-                fence = None;
-                Some("")
-            }
-            (Some((_, info)), _) => Some(info),
-            (None, Some((open, info))) => {
-                fence = Some((open, info.trim()));
-                Some("")
-            }
-            (None, None) => None,
-        };
-        (index + 1, language, raw)
-    })
+    text.split_inclusive('\n')
+        .enumerate()
+        .map(move |(index, raw)| {
+            let marker = fence_marker(raw.trim_start());
+            let language = match (fence, marker) {
+                (Some((open, _)), Some((close, rest)))
+                    if close.starts_with(open) && rest.trim().is_empty() =>
+                {
+                    fence = None;
+                    Some("")
+                }
+                (Some((_, info)), _) => Some(info),
+                (None, Some((open, info))) => {
+                    fence = Some((open, info.trim()));
+                    Some("")
+                }
+                (None, None) => None,
+            };
+            (index + 1, language, raw)
+        })
 }
 
 fn fence_marker(line: &str) -> Option<(&str, &str)> {
@@ -77,24 +106,33 @@ fn fence_marker(line: &str) -> Option<(&str, &str)> {
     (length >= 3).then(|| line.split_at(length))
 }
 
-fn inline_parts(mut line: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
+fn inline_parts(
+    mut number: usize,
+    mut text: &str,
+) -> impl Iterator<Item = (usize, &str, Option<&str>)> {
     std::iter::from_fn(move || {
-        let mut scan = line;
+        let mut scan = text;
         while let Some((_, open, body)) = backticks(scan) {
             let mut rest = body;
             while let Some((prefix, close, after)) = backticks(rest) {
                 if open == close {
-                    let prose = line.split_at(line.len() - body.len() - open.len()).0;
+                    let prose = text.split_at(text.len() - body.len() - open.len()).0;
                     let code = body.split_at(body.len() - rest.len() + prefix.len()).0;
-                    line = after;
-                    return Some((prose, Some(code)));
+                    let start = number;
+                    number += line_breaks(prose) + line_breaks(code);
+                    text = after;
+                    return Some((start, prose, Some(code)));
                 }
                 rest = after;
             }
             scan = body;
         }
-        (!line.is_empty()).then(|| (std::mem::take(&mut line), None))
+        (!text.is_empty()).then(|| (number, std::mem::take(&mut text), None))
     })
+}
+
+fn line_breaks(text: &str) -> usize {
+    text.matches('\n').count()
 }
 
 fn backticks(text: &str) -> Option<(&str, &str, &str)> {
@@ -264,17 +302,21 @@ fn check_links<'a>(
     bundled: &BTreeSet<&str>,
 ) -> Result<BTreeSet<&'a str>> {
     let mut linked = BTreeSet::new();
-    for (number, language, line) in markdown_lines(text) {
+    for (number, language, text) in markdown_parts(text) {
         if language.is_some() {
             continue;
         }
-        let targets = inline_parts(line).flat_map(|(prose, _)| prose.split("](").skip(1));
-        for name in targets.filter_map(reference_target) {
-            ensure!(
-                bundled.contains(name),
-                "{file}:{number}: references/{name}.md is not bundled"
-            );
-            linked.insert(name);
+        for (number, prose, _) in inline_parts(number, text) {
+            for (offset, line) in prose.lines().enumerate() {
+                for name in line.split("](").skip(1).filter_map(reference_target) {
+                    let number = number + offset;
+                    ensure!(
+                        bundled.contains(name),
+                        "{file}:{number}: references/{name}.md is not bundled"
+                    );
+                    linked.insert(name);
+                }
+            }
         }
     }
     Ok(linked)
