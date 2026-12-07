@@ -243,7 +243,8 @@ impl Session {
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
         let (send, receive) = mpsc::channel();
-        let published_meters = Arc::clone(&meters);
+        let meters = (!audio.no_audio).then_some(meters);
+        let published_meters = meters.clone();
         thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
@@ -261,7 +262,9 @@ impl Session {
                     if revision != session.document.revision() {
                         session.publish(&published, &callbacks);
                     }
-                    session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
+                    if let Some(bank) = &published_meters {
+                        session.notify_meter_onset(bank, &mut meters_active, &callbacks);
+                    }
                     let poll = if session.engine.recording() {
                         1
                     } else if session.hum.active() {
@@ -300,7 +303,7 @@ impl Session {
         Ok(SessionHandle {
             send,
             snapshot,
-            meters: (!audio.no_audio).then_some(meters),
+            meters,
         })
     }
 
