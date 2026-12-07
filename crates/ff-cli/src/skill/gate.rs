@@ -543,6 +543,34 @@ fn skill_gate_requires_matching_unescaped_link_brackets() {
 }
 
 #[test]
+fn skill_gate_requires_valid_link_titles() {
+    let broken = LINKED_SKILL.replace("guide.md)", "guide.md old)");
+    let error = check_shape(&broken, &[("guide", "")]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("references/guide.md is not linked")
+    );
+
+    let titled = LINKED_SKILL.replace("guide.md)", "guide.md \"Read this guide\")");
+    check_shape(&titled, &[("guide", "")]).unwrap();
+}
+
+#[test]
+fn skill_gate_resolves_reference_style_links() {
+    let skill = LINKED_SKILL.replace(
+        "[Guide](references/guide.md)",
+        "Read [the guide][guide].\n\n[guide]: references/guide.md",
+    );
+    check_shape(&skill, &[("guide", "")]).unwrap();
+    let error = check_shape(&skill, &[]).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "SKILL.md:7: references/guide.md is not bundled"
+    );
+}
+
+#[test]
 fn skill_gate_does_not_count_links_inside_code() {
     let example = "`[guide](references/guide.md)`\n```text\n[guide](references/guide.md)\n```";
     let skill = LINKED_SKILL.replace("[Guide](references/guide.md)", example);
