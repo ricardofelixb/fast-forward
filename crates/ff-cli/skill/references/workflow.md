@@ -38,7 +38,7 @@ These checks tell you that the file exists, matches the planned length, isn't si
 
 Make one change at a time, using IDs from `fast-forward -p song.ffp clip list --json` or `fast-forward -p song.ffp note list t1 --json`. For example, run `fast-forward -p song.ffp track volume t1 -3` to set the kit level to -3 dB. Measure and render again after the change so the user can compare.
 
-See the targeted edits reference for changing specific parts and the sound and mix reference for adjusting sounds and levels. Until those are bundled, use the [command reference](commands.md).
+See the [sound and mix reference](sound-and-mix.md) for adjusting sounds and levels. For other edits, use the [command reference](commands.md).
 
 ## 7. Export
 

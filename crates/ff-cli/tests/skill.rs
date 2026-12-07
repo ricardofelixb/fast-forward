@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Seek, Write},
     os::unix::{
@@ -446,6 +446,134 @@ fn skill_session_runs_the_documented_live_edit() {
             .unwrap()
             .contains(not_running)
     );
+}
+
+#[test]
+fn skill_sound_prints_the_linked_guide_and_word_table() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "sound-and-mix"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Find a sound",
+            "Edit a sound",
+            "From words to edits",
+            "What the reading proves",
+            "Limits",
+            "Worked example: Darker bass",
+        ]
+    );
+    assert!(run(root, &["skill"]).contains("](references/sound-and-mix.md)"));
+
+    let rows: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("| "))
+        .skip(1) // Table header.
+        .collect();
+    assert_eq!(rows.len(), 7);
+    for row in rows {
+        assert!(row.contains("`fast-forward "), "{row}");
+    }
+}
+
+#[test]
+fn skill_sound_darkens_only_the_bass_in_the_worked_example() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "sound-and-mix"]);
+    let script = marked_block(&text, "<!-- run: darker-bass -->", "sh").unwrap();
+    // Each phase has its own replies so the repeated measure commands don't overwrite the baseline.
+    let cutoff = script
+        .find("\nfast-forward -p song.ffp block set darkbass filter1.cutoff 120\n")
+        .unwrap();
+    let (before, after) = script.split_at(cutoff);
+    let before = run_script(root, &text, before).unwrap();
+    let after = run_script(root, &text, after).unwrap();
+    let bass = "fast-forward -p song.ffp measure --track t3 --json";
+    let other = "fast-forward -p song.ffp measure --track t4 --json";
+    let brightness = |reply: &str| {
+        let data: Value = serde_json::from_str(reply).unwrap();
+        data["centroid_hz"].as_f64().unwrap()
+    };
+    let before_hz = brightness(&before[bass]);
+    let after_hz = brightness(&after[bass]);
+    assert!(after_hz < before_hz, "centroid: {before_hz} -> {after_hz}");
+    assert!(brightness(&before[other]) > 0.0, "control track is silent");
+    assert_eq!(after[other], before[other]);
+
+    let listed: Value =
+        serde_json::from_str(&after["fast-forward -p song.ffp patch list --origin project --json"])
+            .unwrap();
+    let copy = listed["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|patch| patch["id"] == "darkbass")
+        .unwrap();
+    assert_eq!(copy["origin"], "project");
+    assert_eq!(copy["tracks"], serde_json::json!(["t3"]));
+}
+
+#[test]
+fn skill_sound_factory_names_and_refusal_match_the_cli() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "sound-and-mix"]);
+    run(root, &["project", "new", "song.ffp"]);
+    let output = fast_forward(
+        root,
+        &[
+            "-p",
+            "song.ffp",
+            "block",
+            "set",
+            "factory:reed-bass",
+            "filter1.cutoff",
+            "120",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let refusal = "is a factory patch. Copy it first";
+    assert!(text.contains(&format!("\"{refusal}\"")));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains(&format!("factory:reed-bass {refusal}")),
+        "{error}"
+    );
+
+    let list = |kind| -> Value {
+        serde_json::from_str(&run(root, &["-p", "song.ffp", kind, "list", "--json"])).unwrap()
+    };
+    let patches = list("patch");
+    let kits = list("kit");
+    let known: BTreeSet<_> = patches["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .chain(
+            kits["kits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["reference"].as_str().unwrap()),
+        )
+        .collect();
+    let named: BTreeSet<_> = text
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, ':' | '-' | '_'))
+        .filter(|word| word.starts_with("factory:") && *word != "factory:")
+        .collect();
+    assert!(!named.is_empty());
+    for name in named {
+        assert!(known.contains(name), "unknown factory sound: {name}");
+    }
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";
