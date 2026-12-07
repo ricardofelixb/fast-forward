@@ -96,6 +96,7 @@ fn save_button_saves_a_titled_song_in_place() {
         .unwrap();
 
     let mut ui = window(handle.clone());
+    ui.set_size(egui::vec2(1280.0, 720.0)).step();
     ui.get_by_label("Save").click();
     ui.step();
 

@@ -321,7 +321,8 @@ impl App {
         let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
             motion.recording_colour(&ctx, status.recording, &self.palette)
         });
-        Panel::top("transport")
+        let file_actions_enabled = self.pane_input_enabled();
+        let save = Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
                 transport_bar::draw_with_recording_colour(
@@ -330,8 +331,14 @@ impl App {
                     self.peak_marks.view(&self.meter_frame),
                     &self.palette,
                     recording_colour,
-                );
-            });
+                    file_actions_enabled,
+                )
+            })
+            .inner;
+        if save {
+            self.save(&status);
+            ctx.request_repaint();
+        }
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
