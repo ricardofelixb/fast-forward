@@ -17,7 +17,7 @@ Factory patches are read-only: "is a factory patch. Copy it first". A project pa
 2. Assign only to the track you want to change: `fast-forward track patch t3 darkbass`.
 3. Edit: `fast-forward block set darkbass filter1.cutoff 120`. Use `fast-forward blocks` to look up block kinds and their parameters, and `fast-forward patch show darkbass` to check the setting.
 
-To reuse a kit in another song, run `fast-forward kit export beats beats.json` in the source project and `fast-forward kit import beats.json --as new-beats` in the destination. `--as` changes only the kit name. The file bundles project patches and keeps factory references. Import refuses a conflicting sound with the same name. Kits that use non-factory sample files cannot be exported.
+To reuse a kit in another song, run `fast-forward kit export beats beats.json` in the source project and `fast-forward kit import beats.json --as new-beats` in the destination. `--as` changes only the kit name. The file bundles project patches and keeps factory references. Import reuses an identical project patch but refuses a conflicting sound with the same name. Kits that use non-factory sample files cannot be exported.
 
 ## From words to edits
 

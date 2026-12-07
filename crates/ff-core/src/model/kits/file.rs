@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Kit, Project, check_name, check_unique_names, factory_kits, factory_pad_patch};
-use crate::{CatalogOrigin, CommandError, Patch, catalog::FACTORY_PREFIX, write_atomic};
+use crate::{
+    CatalogOrigin, CatalogPayload, CommandError, Patch, catalog::FACTORY_PREFIX, write_atomic,
+};
 
 const FORMAT: &str = "fast-forward-kit";
 const VERSION: u32 = 1;
@@ -120,7 +122,12 @@ impl Project {
         let mut added = Vec::new();
         for patch in patches {
             check_portable_samples(&patch)?;
-            if self.find_sound(patch.name()).is_some() {
+            if let Some(existing) = self.find_sound(patch.name()) {
+                if existing.id.origin == CatalogOrigin::Project
+                    && matches!(existing.payload, CatalogPayload::Patch(graph) if graph == &patch)
+                {
+                    continue;
+                }
                 return Err(CommandError::new(
                     "patch_exists",
                     format!(
