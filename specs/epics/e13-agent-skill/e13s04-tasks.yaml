@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Bundle the reference, list it in `ff skill --json` and link it from SKILL.md."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands) | test(skill_print)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

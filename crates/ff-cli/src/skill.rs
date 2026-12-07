@@ -1,7 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    fmt::{self, Write},
-};
+use std::{collections::BTreeMap, fmt::Write};
 
 use ff_core::{CommandError, CommandSpec, Kind, registry};
 use ff_engine::query::command_catalog;
@@ -59,7 +56,8 @@ fn render_commands(outline: &str) -> Result<String, CommandError> {
     for line in outline.lines() {
         let Some(name) = line.strip_prefix("@ ") else {
             prose_lines += 1;
-            writeln!(text, "{line}").expect("writing to a String cannot fail");
+            text.push_str(line);
+            text.push('\n');
             continue;
         };
         let spec = specs
@@ -71,7 +69,7 @@ fn render_commands(outline: &str) -> Result<String, CommandError> {
             .ok_or_else(|| {
                 outline_error(format!("Duplicate command {name:?} in the skill outline."))
             })?;
-        write_entry(&mut text, spec, rows[name]).expect("writing to a String cannot fail");
+        write_entry(&mut text, spec, rows[name]);
     }
     if let Some(spec) = specs.values().flatten().next() {
         return Err(outline_error(format!(
@@ -95,19 +93,20 @@ fn outline_error(message: String) -> CommandError {
     )
 }
 
-fn write_entry(text: &mut String, spec: &CommandSpec, row: &Value) -> fmt::Result {
+fn write_entry(text: &mut String, spec: &CommandSpec, row: &Value) {
     writeln!(
         text,
         "### {}\n\n{}\n\nUsage: `{}`\n",
         spec.name,
         spec.summary,
         usage(spec)
-    )?;
+    )
+    .expect("writing to a String cannot fail");
     for param in row["params"]
         .as_array()
         .expect("each command has a params array")
     {
-        write_parameter(text, param)?;
+        write_parameter(text, param);
     }
     if !spec.params.is_empty() {
         text.push('\n');
@@ -120,15 +119,22 @@ fn write_entry(text: &mut String, spec: &CommandSpec, row: &Value) -> fmt::Resul
         yes_no(spec.needs_app()),
         spec.example
     )
+    .expect("writing to a String cannot fail");
 }
 
-fn write_parameter(text: &mut String, param: &Value) -> fmt::Result {
+fn write_parameter(text: &mut String, param: &Value) {
     let fields: Vec<_> = ["type", "min", "max", "unit", "default", "values"]
         .into_iter()
-        .filter_map(|key| match &param[key] {
-            Value::Null => None,
-            Value::String(value) => Some(format!("{key}: `{value}`")),
-            value => Some(format!("{key}: `{value}`")),
+        .filter_map(|key| {
+            let value = &param[key];
+            if value.is_null() || (key == "unit" && value == "") {
+                return None;
+            }
+            Some(if let Some(raw) = value.as_str() {
+                format!("{key}: `{raw}`")
+            } else {
+                format!("{key}: `{value}`")
+            })
         })
         .collect();
     let name = param["name"].as_str().expect("each parameter has a name");
@@ -136,6 +142,7 @@ fn write_parameter(text: &mut String, param: &Value) -> fmt::Result {
         .as_str()
         .expect("each parameter has help text");
     writeln!(text, "- `{name}`: {help} ({})", fields.join(", "))
+        .expect("writing to a String cannot fail");
 }
 
 #[cfg(test)]

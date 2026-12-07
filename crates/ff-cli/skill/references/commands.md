@@ -27,7 +27,7 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Tracks
 
-Set up the tracks that hold your clips. Assign a sound before adding notes.
+Set up the tracks that hold your clips, and choose a sound for each note track.
 
 @ track add
 @ track rename

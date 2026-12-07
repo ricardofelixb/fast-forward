@@ -24,3 +24,5 @@ This skill is version `{{version}}`. Compare it with `ff --version` and run `ff 
 Run `ff commands --json` for the full machine-readable command list, including parameters and examples.
 
 ## References
+
+- The [command reference](references/commands.md) is generated from this binary, and `ff <command> --help` gives the same facts for one command.
