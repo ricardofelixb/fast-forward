@@ -69,14 +69,14 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
     for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
         press(&mut ui, key);
     }
-    ui.get(row("> * warm-pad project patch —"));
-    ui.get(row("warm-pad factory patch pad"));
+    ui.get(row("> * pad project patch —"));
+    ui.get(row("pad factory patch pad"));
     press(&mut ui, Key::Enter);
     assert!(!handle.status().dirty);
-    ui.get_by_label("warm-pad");
+    ui.get_by_label("pad");
     press(&mut ui, Key::ArrowRight);
     assert_eq!(
-        handle.snapshot().patch("warm-pad").unwrap().blocks()[0].value("wave"),
+        handle.snapshot().patch("pad").unwrap().blocks()[0].value("wave"),
         Some(json!("square"))
     );
     assert_eq!(handle.status().undo_depth, 1);
@@ -84,25 +84,25 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
     press(&mut ui, Key::B);
     press(&mut ui, Key::Home);
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("Playing factory:warm-pad at C4.");
+    ui.get_by_label("Playing factory:pad at C4.");
     press(&mut ui, Key::Enter);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:warm-pad");
-    ui.get_by_label("warm-pad (factory)");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
+    ui.get_by_label("pad (factory)");
     press(&mut ui, Key::B);
-    ui.get(row("> * warm-pad factory patch pad"));
-    ui.get(row("warm-pad project patch —"));
+    ui.get(row("> * pad factory patch pad"));
+    ui.get(row("pad project patch —"));
     press(&mut ui, Key::Enter);
     assert_eq!(handle.status().undo_depth, 2);
 
     press(&mut ui, Key::ArrowLeft);
-    ui.get_by_label_contains("y copies it to warm-pad-1");
+    ui.get_by_label_contains("y copies it to pad-1");
     press(&mut ui, Key::Y);
     let project = handle.snapshot();
-    let copy = project.patch("warm-pad-1").unwrap();
-    let factory = project.patch("factory:warm-pad").unwrap();
+    let copy = project.patch("pad-1").unwrap();
+    let factory = project.patch("factory:pad").unwrap();
     assert_eq!(copy.blocks()[1..], factory.blocks()[1..]);
     assert_eq!(copy.cables(), factory.cables());
-    assert_eq!(project.tracks()[0].patch(), "warm-pad-1");
+    assert_eq!(project.tracks()[0].patch(), "pad-1");
     assert_eq!(handle.status().undo_depth, 3);
 }
 
@@ -115,7 +115,7 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     let mut project: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     project["patches"] = json!([{ "name": "init", "blocks": [], "cables": [] }]);
-    project["kits"] = json!([{ "name": "rack-studio", "pads": [] }]);
+    project["kits"] = json!([{ "name": "drums", "pads": [] }]);
     std::fs::write(&file, project.to_string()).unwrap();
     execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
 
@@ -124,14 +124,14 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     for origin in ["factory", "project"] {
         ui.get_by_label("Assign kit").click();
         ui.run();
-        ui.get_by_label_contains(&format!("rack-studio ({origin})"))
+        ui.get_by_label_contains(&format!("drums ({origin})"))
             .click();
         ui.run();
-        ui.get_by_label(&format!("rack-studio ({origin} kit)"));
+        ui.get_by_label(&format!("drums ({origin} kit)"));
         let expected = if origin == "factory" {
-            "factory:rack-studio"
+            "factory:drums"
         } else {
-            "rack-studio"
+            "drums"
         };
         assert_eq!(handle.snapshot().tracks()[0].patch(), expected);
     }
@@ -141,10 +141,7 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     ui.key_press(Key::Enter);
     ui.run_steps(8);
     ui.get_by_label_contains("Target patch for MIDI 38");
-    assert!(
-        ui.query_by_label_contains("rack-studio (factory)")
-            .is_none()
-    );
+    assert!(ui.query_by_label_contains("drums (factory)").is_none());
     ui.get_by_label_contains("init (factory)").click();
     ui.run();
     let before = handle.snapshot();
@@ -155,7 +152,7 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     press(&mut ui, Key::Enter);
     let after = handle.snapshot();
     assert_eq!(after.kits()[0].pads()[0].patch, "init");
-    assert_eq!(after.tracks()[0].patch(), "rack-studio");
+    assert_eq!(after.tracks()[0].patch(), "drums");
 
     for (key, text) in [(Key::R, "F2"), (Key::L, "My snare")] {
         press(&mut ui, key);
@@ -177,7 +174,7 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
     execute(&handle, "track rename", &["t1", "lead"]);
     execute(&handle, "patch new", &["z-pad"]);
     execute(&handle, "patch new", &["a-pad"]);
-    execute(&handle, "track patch", &["t1", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     ui.get_by_label("Instrument  t1 lead");
@@ -194,11 +191,7 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
             CatalogKind::Patch => "patch",
             CatalogKind::Kit => "kit",
         };
-        let current = if entry.id.name == "warm-pad" {
-            "* "
-        } else {
-            ""
-        };
+        let current = if entry.id.name == "pad" { "* " } else { "" };
         ui.get(row(&format!(
             "> {current}{} {} {kind} {}",
             entry.id.name,
@@ -262,10 +255,10 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     press(&mut ui, Key::ArrowDown);
-    ui.get(row("> warm-pad factory patch pad"));
+    ui.get(row("> pad factory patch pad"));
     press(&mut ui, Key::Enter);
 
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:warm-pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
     assert!(ui.query_by_label(HINT).is_none());
     ui.get_by_label("Applied track patch.");
@@ -292,7 +285,7 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
     press(&mut ui, Key::ArrowUp); // Already at the first row.
     ui.get_by_label("Applied stop.");
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("Playing factory:warm-pad at C2.");
+    ui.get_by_label("Playing factory:pad at C2.");
     assert!(ui.query_by_label("Command output").is_none());
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
@@ -303,7 +296,7 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
     press(&mut ui, Key::B);
     ui.get_by_label("Applied track patch.");
     press(&mut ui, Key::Space);
-    ui.get_by_label("Playing factory:warm-pad at C2.");
+    ui.get_by_label("Playing factory:pad at C2.");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
     assert!(ui.query_by_label("Command output").is_none());
 }
@@ -311,17 +304,17 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
 #[test]
 fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch() {
     let handle = session();
-    execute(&handle, "track patch", &["t1", "factory:sinking-hide"]);
+    execute(&handle, "track patch", &["t1", "factory:kick"]);
     execute(&handle, "note add", &["t1", "C8", "0", "1"]);
     let before = handle.status();
     let project = handle.snapshot();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
-    ui.get(row("> * sinking-hide factory patch drum"));
+    ui.get(row("> * kick factory patch drums"));
     press(&mut ui, Key::Space);
-    ui.get_by_label("Playing factory:sinking-hide at C2.");
+    ui.get_by_label("Playing factory:kick at G1.");
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("Playing factory:blunt-foot at C2.");
+    ui.get_by_label("Playing factory:snare at D3.");
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
     assert_eq!(handle.status().dirty, before.dirty);
@@ -332,7 +325,7 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     execute(
         &handle,
         "kit pad set",
-        &["my-kit", "D2", "factory:sinking-hide", "--pitch", "F3"],
+        &["my-kit", "D2", "factory:kick", "--pitch", "F3"],
     );
     execute(&handle, "track patch", &["t1", "my-kit"]);
     let before = handle.status();
@@ -341,14 +334,14 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     ui.run();
     press(&mut ui, Key::Home);
     press(&mut ui, Key::Space);
-    ui.get_by_label("Playing factory:rack-studio.");
+    ui.get_by_label("Playing factory:drums.");
     press(&mut ui, Key::Escape);
     press(&mut ui, Key::P);
     ui.get_by_label("Playing my-kit, pad 38.");
 
     press(&mut ui, Key::Enter);
     press(&mut ui, Key::Space);
-    ui.get_by_label("Playing factory:sinking-hide at F3.");
+    ui.get_by_label("Playing factory:kick at F3.");
     press(&mut ui, Key::Escape);
 
     press(&mut ui, Key::Insert);
@@ -360,13 +353,13 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     let drum_row = project
         .catalog()
         .filter(|entry| entry.patch().is_some())
-        .position(|entry| entry.id.reference() == "factory:sinking-hide")
+        .position(|entry| entry.id.reference() == "factory:kick")
         .unwrap();
     for _ in 0..drum_row {
         press(&mut ui, Key::ArrowDown);
     }
     press(&mut ui, Key::Space);
-    ui.get_by_label("Playing factory:sinking-hide at C4.");
+    ui.get_by_label("Playing factory:kick at C4.");
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
 
@@ -374,7 +367,7 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     let project = handle.snapshot();
     let pad = &project.resolve_kit("my-kit").unwrap().0.pads()[1];
     assert_eq!(pad.note.midi(), 39);
-    assert_eq!(pad.patch, "factory:sinking-hide");
+    assert_eq!(pad.patch, "factory:kick");
     assert_eq!(pad.pitch.midi(), 60);
 }
 
@@ -384,7 +377,7 @@ fn browsing_an_empty_track_uses_c4() {
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("Playing factory:warm-pad at C4.");
+    ui.get_by_label("Playing factory:pad at C4.");
     assert!(ff_ui::shortcut_commands().any(|name| name == "patch audition"));
 }
 
@@ -411,10 +404,10 @@ fn navigation_clamps_and_repeats_without_wrapping() {
     let project = handle.snapshot();
     let last = project.catalog().last().unwrap();
     assert_eq!(last.kind(), CatalogKind::Kit);
-    let last_row = format!("> {} factory kit drum", last.id.name);
+    let last_row = format!("> {} factory kit drums", last.id.name);
     for (key, label, patch) in [
         (Key::ArrowUp, "> * init factory patch basic", None),
-        (Key::J, "> warm-pad factory patch pad", Some("warm-pad")),
+        (Key::J, "> pad factory patch pad", Some("pad")),
         (Key::K, "> * init factory patch basic", Some("init")),
         (Key::End, &last_row, Some(last.id.name)),
         (Key::ArrowDown, &last_row, Some(last.id.name)),
@@ -453,11 +446,11 @@ fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
     for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
         press(&mut ui, key);
     }
-    ui.get(row("warm-pad factory patch pad")).click();
+    ui.get(row("pad factory patch pad")).click();
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:warm-pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
     assert!(ui.query_by_label(HINT).is_none());
-    ui.get_by_label("warm-pad (factory)");
+    ui.get_by_label("pad (factory)");
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.step();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
@@ -479,10 +472,10 @@ fn preview_and_assignment_stay_with_the_opening_armed_note_track() {
     ui.get_by_label_contains("Instrument  t1");
     execute(&handle, "track arm", &["t2"]);
     press(&mut ui, Key::ArrowDown);
-    ui.get_by_label("Playing factory:warm-pad at D2.");
+    ui.get_by_label("Playing factory:pad at D2.");
     press(&mut ui, Key::Enter);
     let project = handle.snapshot();
-    assert_eq!(project.tracks()[0].patch(), "factory:warm-pad");
+    assert_eq!(project.tracks()[0].patch(), "factory:pad");
     assert_eq!(project.tracks()[1].patch(), "init");
 }
 
@@ -625,13 +618,10 @@ fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
     ui.get_by_label(">   picked  project  patch  —");
 
     execute(&other, "patch new", &["after"]);
-    execute(&other, "track patch", &["t1", "warm-pad"]);
+    execute(&other, "track patch", &["t1", "pad"]);
     ui.step();
     ui.get_by_label("    after   project  patch  —");
-    assert!(
-        ui.query_by_label_contains("warm-pad  factory  patch")
-            .is_none()
-    );
+    assert!(ui.query_by_label_contains("pad  factory  patch").is_none());
 
     execute(&other, "patch remove", &["before"]);
     ui.step();

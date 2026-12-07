@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-clap",
+  "name": "clap",
   "blocks": [
     {"id": "noise1", "kind": "noise", "params": {"level": 0.99}},
     {"id": "filter1", "kind": "filter", "params": {"mode": "bandpass", "cutoff": 1330, "resonance": 0.36}},

@@ -273,8 +273,8 @@ fn each_registry_example_runs_against_a_fixture() {
             }
             "audio tempo" => copy_tone(&dir.join("take.wav")),
             "sample set" => {
-                edit(dir, &["patch", "new", "pad"]);
-                edit(dir, &["block", "add", "pad", "sampler"]);
+                edit(dir, &["patch", "new", "mypad"]);
+                edit(dir, &["block", "add", "mypad", "sampler"]);
                 copy_tone(&dir.join("choir.wav"));
             }
             "automation remove" | "automation clear" | "automation move" | "automation enable" => {
@@ -304,12 +304,12 @@ fn each_registry_example_runs_against_a_fixture() {
             }
             "patch remove" | "patch rename" | "block add" | "block remove" | "block set"
             | "cable add" | "cable remove" => {
-                edit(dir, &["patch", "new", "pad", "--from", "init"]);
+                edit(dir, &["patch", "new", "mypad", "--from", "init"]);
                 if spec.name != "block add" && matches!(spec.parts().0, "block" | "cable") {
-                    edit(dir, &["block", "add", "pad", "osc", "--id", "osc2"]);
+                    edit(dir, &["block", "add", "mypad", "osc", "--id", "osc2"]);
                 }
                 if spec.name == "cable remove" {
-                    edit(dir, &["cable", "add", "pad", "osc2.out", "filter1.in"]);
+                    edit(dir, &["cable", "add", "mypad", "osc2.out", "filter1.in"]);
                 }
             }
             _ => {}

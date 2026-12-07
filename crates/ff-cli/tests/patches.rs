@@ -379,39 +379,39 @@ fn warm_pad_round_trips_and_renders() {
     run(dir, &["project", "new", "song.ffp"]);
     for command in [
         "track add keys",
-        "patch new pad --from init",
-        "block set pad osc1.wave saw",
-        "block add pad osc --id osc2",
-        "block set pad osc2.detune 9",
-        "cable add pad osc2.out filter1.in",
-        "block set pad filter1.cutoff 900",
-        "block set pad env1.attack 0.6",
-        "block set pad env1.release 1.8",
-        "track patch t1 pad",
+        "patch new mypad --from init",
+        "block set mypad osc1.wave saw",
+        "block add mypad osc --id osc2",
+        "block set mypad osc2.detune 9",
+        "cable add mypad osc2.out filter1.in",
+        "block set mypad filter1.cutoff 900",
+        "block set mypad env1.attack 0.6",
+        "block set mypad env1.release 1.8",
+        "track patch t1 mypad",
         "note add t1 C3 0 4",
     ] {
         edit(dir, &command.split_whitespace().collect::<Vec<_>>());
     }
-    let pad = data(&edit(dir, &["patch", "show", "pad", "--json"]));
-    let blocks = pad["blocks"].as_array().unwrap();
+    let mypad = data(&edit(dir, &["patch", "show", "mypad", "--json"]));
+    let blocks = mypad["blocks"].as_array().unwrap();
     assert_eq!(blocks.len(), 5);
     assert_eq!(blocks.iter().filter(|b| b["kind"] == "osc").count(), 2);
     assert_eq!(blocks[1]["params"]["cutoff"]["value"], 900.0);
     assert_eq!(blocks[1]["params"]["cutoff"]["unit"], "Hz");
     assert_eq!(blocks[4]["params"]["level"]["value"], 1.0);
-    let text = edit(dir, &["patch", "show", "pad"]);
+    let text = edit(dir, &["patch", "show", "mypad"]);
     assert!(text.contains("osc2.out → filter1.in"));
     assert!(text.contains("cutoff: 900 Hz"));
     let list = data(&edit(dir, &["patch", "list", "--json"]));
     let patches = list["patches"].as_array().unwrap();
-    let assigned = patches.iter().find(|row| row["name"] == "pad").unwrap();
+    let assigned = patches.iter().find(|row| row["name"] == "mypad").unwrap();
     assert_eq!(assigned["tracks"][0], "t1");
     let state = data(&edit(dir, &["state", "--json"]));
-    assert_eq!(state["tracks"][0]["patch"], "pad");
-    assert_eq!(state["patches"][0]["name"], "pad");
+    assert_eq!(state["tracks"][0]["patch"], "mypad");
+    assert_eq!(state["patches"][0]["name"], "mypad");
 
-    edit(dir, &["render", "pad.wav"]);
-    let mut audio = WavReader::open(dir.join("pad.wav")).unwrap();
+    edit(dir, &["render", "mypad.wav"]);
+    let mut audio = WavReader::open(dir.join("mypad.wav")).unwrap();
     assert_eq!(audio.duration(), 182_400 + 4_800);
     assert!(
         audio
@@ -428,23 +428,23 @@ fn warm_pad_round_trips_and_renders() {
             "init is a factory patch. Copy it first: fast-forward patch new mypad --from init",
         ),
         (
-            "block set warm-pad osc1.wave sine",
-            "warm-pad is a factory patch. Copy it first: fast-forward patch new mypad --from warm-pad",
+            "block set pad osc1.wave sine",
+            "pad is a factory patch. Copy it first: fast-forward patch new mypad --from pad",
         ),
         (
-            "block add pad amp --id out",
+            "block add mypad amp --id out",
             "block ID \"out\" is reserved for the built-in endpoint out.in",
         ),
         (
-            "block add pad amp --id note",
+            "block add mypad amp --id note",
             "block ID \"note\" is reserved for the built-in endpoint note.vel",
         ),
         (
-            "cable add pad filter1.out filter1.in",
+            "cable add mypad filter1.out filter1.in",
             "closes a loop: filter1 -> filter1",
         ),
         (
-            "block set pad filter1.cutoff 99999",
+            "block set mypad filter1.cutoff 99999",
             "cutoff must be between 20 and 20000 Hz",
         ),
     ] {

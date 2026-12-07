@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-tom",
+  "name": "tom",
   "blocks": [
     {"id": "osc1", "kind": "osc", "params": {"wave": "triangle", "level": 0.88}},
     {"id": "filter1", "kind": "filter", "params": {"mode": "lowpass", "cutoff": 960, "resonance": 0.1}},

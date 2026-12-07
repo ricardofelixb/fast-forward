@@ -1095,7 +1095,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward block add pad osc --id osc2",
+      "example": "fast-forward block add mypad osc --id osc2",
       "group": "block",
       "kind": "edit",
       "name": "block add",
@@ -1139,7 +1139,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward block remove pad osc2",
+      "example": "fast-forward block remove mypad osc2",
       "group": "block",
       "kind": "edit",
       "name": "block remove",
@@ -1172,7 +1172,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward block set pad osc2.detune 9",
+      "example": "fast-forward block set mypad osc2.detune 9",
       "group": "block",
       "kind": "edit",
       "name": "block set",
@@ -1216,7 +1216,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward cable add pad osc2.out filter1.in",
+      "example": "fast-forward cable add mypad osc2.out filter1.in",
       "group": "cable",
       "kind": "edit",
       "name": "cable add",
@@ -1271,7 +1271,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward cable remove pad osc2.out filter1.in",
+      "example": "fast-forward cable remove mypad osc2.out filter1.in",
       "group": "cable",
       "kind": "edit",
       "name": "cable remove",
@@ -1823,7 +1823,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward kit rename beats drums",
+      "example": "fast-forward kit rename beats groove",
       "group": "kit",
       "kind": "edit",
       "name": "kit rename",
@@ -2513,7 +2513,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward patch new pad --from init",
+      "example": "fast-forward patch new mypad --from init",
       "group": "patch",
       "kind": "edit",
       "name": "patch new",
@@ -2612,7 +2612,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward patch audition factory:warm-pad --pitch C3",
+      "example": "fast-forward patch audition factory:pad --pitch C3",
       "group": "patch",
       "kind": "session",
       "name": "patch audition",
@@ -2678,7 +2678,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward patch remove pad",
+      "example": "fast-forward patch remove mypad",
       "group": "patch",
       "kind": "edit",
       "name": "patch remove",
@@ -2700,7 +2700,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward patch rename pad warm",
+      "example": "fast-forward patch rename mypad warm",
       "group": "patch",
       "kind": "edit",
       "name": "patch rename",
@@ -3116,7 +3116,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward sample set pad sampler1 choir.wav",
+      "example": "fast-forward sample set mypad sampler1 choir.wav",
       "group": "sample",
       "kind": "edit",
       "name": "sample set",

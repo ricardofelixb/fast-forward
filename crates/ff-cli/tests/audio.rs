@@ -62,12 +62,12 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
     };
     ok(ff(path, &["project", "new", "song.ffp"]));
     for args in [
-        &["patch", "new", "pad"][..],
-        &["block", "add", "pad", "sampler"],
-        &["block", "add", "pad", "amp"],
-        &["cable", "add", "pad", "sampler1.out", "amp1.in"],
-        &["cable", "add", "pad", "amp1.out", "out.in"],
-        &["track", "patch", "t1", "pad"],
+        &["patch", "new", "mypad"][..],
+        &["block", "add", "mypad", "sampler"],
+        &["block", "add", "mypad", "amp"],
+        &["cable", "add", "mypad", "sampler1.out", "amp1.in"],
+        &["cable", "add", "mypad", "amp1.out", "out.in"],
+        &["track", "patch", "t1", "mypad"],
         &["note", "add", "t1", "C4", "0", "1"],
     ] {
         ok(run(args));
@@ -82,11 +82,11 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
         read(&[
             "sample",
             "set",
-            "pad",
+            "mypad",
             "sampler1",
             fixture.to_str().unwrap()
         ]),
-        json!({"block":"sampler1", "patch":"pad", "sample":"audio/tone-stereo.flac"})
+        json!({"block":"sampler1", "patch":"mypad", "sample":"audio/tone-stereo.flac"})
     );
     assert_eq!(
         fs::read(path.join("audio/tone-stereo.flac")).unwrap(),
@@ -95,11 +95,17 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
     assert!(read(&["measure"])["peak_dbfs"].is_number());
     assert_eq!(
         read(&["audio", "list"])["files"][0]["used_by"],
-        json!(["pad.sampler1"])
+        json!(["mypad.sampler1"])
     );
     assert_cmd_snapshot!(
         "sample_set",
-        run(&["sample", "set", "pad", "sampler1", "audio/tone-stereo.flac"])
+        run(&[
+            "sample",
+            "set",
+            "mypad",
+            "sampler1",
+            "audio/tone-stereo.flac"
+        ])
     );
     assert_cmd_snapshot!("sampler_catalog", run(&["blocks"]));
 
@@ -114,7 +120,7 @@ fn sample_set_copies_and_lists_a_playable_sampler_and_works_in_batches() {
     );
     assert_eq!(
         read(&["audio", "list"])["files"][0]["used_by"],
-        json!(["choir.sampler1", "pad.sampler1"])
+        json!(["choir.sampler1", "mypad.sampler1"])
     );
 }
 
@@ -125,18 +131,18 @@ fn scoped_measure_uses_a_sample_reached_only_through_a_kit() {
     ok(ff(path, &["project", "new", "song.ffp"]));
     let fixture = Path::new(FIXTURES).join("tone-stereo.flac");
     for args in [
-        &["patch", "new", "pad"][..],
-        &["block", "add", "pad", "sampler"],
+        &["patch", "new", "mypad"][..],
+        &["block", "add", "mypad", "sampler"],
         &[
             "sample",
             "set",
-            "pad",
+            "mypad",
             "sampler1",
             fixture.to_str().unwrap(),
         ],
-        &["cable", "add", "pad", "sampler1.out", "out.in"],
+        &["cable", "add", "mypad", "sampler1.out", "out.in"],
         &["kit", "new", "beats"],
-        &["kit", "pad", "set", "beats", "36", "pad", "--pitch", "C4"],
+        &["kit", "pad", "set", "beats", "36", "mypad", "--pitch", "C4"],
         &["track", "patch", "t1", "beats"],
         &["note", "add", "t1", "36", "0", "1"],
         &["return", "add", "space", "--effect", "reverb"],
@@ -167,8 +173,8 @@ fn sample_set_rejects_invalid_targets_and_keeps_factory_references_intact() {
     let path = dir.path();
     ok(ff(path, &["project", "new", "song.ffp"]));
     for args in [
-        ["patch", "new", "pad", "--from", "init"],
-        ["block", "add", "pad", "sampler", "--id=s"],
+        ["patch", "new", "mypad", "--from", "init"],
+        ["block", "add", "mypad", "sampler", "--id=s"],
     ] {
         let mut command = ff(path, &["-p", "song.ffp"]);
         command.args(args);
@@ -176,8 +182,8 @@ fn sample_set_rejects_invalid_targets_and_keeps_factory_references_intact() {
     }
     for (patch, block, file, code) in [
         ("init", "sampler1", "not-there.wav", "factory_patch"),
-        ("pad", "osc1", "not-there.wav", "invalid_command"),
-        ("pad", "s", "factory:nope", "unknown_sample"),
+        ("mypad", "osc1", "not-there.wav", "invalid_command"),
+        ("mypad", "s", "factory:nope", "unknown_sample"),
     ] {
         let reply = ff(
             path,

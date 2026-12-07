@@ -1,5 +1,5 @@
 # Preview the highlighted kick on a track whose first note is C8.
-ff track add Drums --patch factory:sinking-hide
+ff track add Drums --patch factory:kick
 ff note add t1 C8 0 1
 key b
 key Right

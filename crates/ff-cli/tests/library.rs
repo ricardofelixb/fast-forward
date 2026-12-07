@@ -53,19 +53,19 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
         "--origin",
         "factory",
         "--search",
-        " \tWaRm  vErB ",
+        " \tPaD  vErB ",
     ];
     assert_eq!(
         data(list(&[&filters[..], &["--json"]].concat())),
         json!({"patches":[{
-            "name":"warm-pad", "factory":true, "tracks":[], "id":"factory:warm-pad",
+            "name":"pad", "factory":true, "tracks":[], "id":"factory:pad",
             "origin":"factory", "kind":"patch", "category":"pad", "tags":["triangle","reverb"],
-            "preview":"melodic", "reference":"warm-pad", "kits":[]
+            "preview":"melodic", "reference":"pad", "kits":[]
         }]})
     );
     assert_eq!(
         text(list(&filters)),
-        "factory:warm-pad  factory  patch  unused\n"
+        "factory:pad  factory  patch  unused\n"
     );
 
     let all = text(list(&["--json"]));
@@ -73,9 +73,9 @@ fn search_intersects_filters_and_preserves_the_list_envelope() {
     assert_eq!(text(list(&["--json"])), all);
     for filters in [
         &["--kind", "kit", "--category", "pad"][..],
-        &["--search", "warm missing"],
-        &["--category", "bass", "--search", "warm verb"],
-        &["--origin", "project", "--search", "warm verb"],
+        &["--search", "pad missing"],
+        &["--category", "bass", "--search", "pad verb"],
+        &["--origin", "project", "--search", "pad verb"],
     ] {
         assert_eq!(
             data(list(&[filters, &["--json"]].concat())),
@@ -106,13 +106,13 @@ fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
         "--kind",
         "kit",
         "--category",
-        "drum",
+        "drums",
         "--search",
         "PaDs percussion",
     ]);
     let rows = kits["patches"].as_array().unwrap();
-    assert_eq!(rows.first().unwrap()["id"], "factory:rack-studio");
-    assert_eq!(rows.first().unwrap()["reference"], "factory:rack-studio");
+    assert_eq!(rows.first().unwrap()["id"], "factory:drums");
+    assert_eq!(rows.first().unwrap()["reference"], "factory:drums");
     assert_eq!(rows.last().unwrap()["id"], "init");
     assert_eq!(rows.last().unwrap()["origin"], "project");
     assert!(
@@ -125,11 +125,8 @@ fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
     }
     for (name, expected) in [
         (
-            "rack-studio",
-            [
-                ("factory:rack-studio", "kit", "t1"),
-                ("rack-studio", "patch", "t2"),
-            ],
+            "drums",
+            [("factory:drums", "kit", "t1"), ("drums", "patch", "t2")],
         ),
         (
             "init",
@@ -137,16 +134,21 @@ fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
         ),
     ] {
         let listed = list(&["--search", name]);
-        let rows = listed["patches"].as_array().unwrap();
+        let rows: Vec<_> = listed["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["name"] == name)
+            .collect();
         assert_eq!(rows.len(), expected.len());
-        for (row, (id, kind, track)) in rows.iter().zip(expected) {
+        for (row, (id, kind, track)) in rows.into_iter().zip(expected) {
             assert_eq!(row["id"], id);
             assert_eq!(row["kind"], kind);
             text(run(&["track", "patch", track, row["id"].as_str().unwrap()]));
         }
     }
     text(run(&["track", "add", "Audio", "--audio"]));
-    for id in ["factory:rack-studio", "init"] {
+    for id in ["factory:drums", "init"] {
         let rejection = run(&["track", "patch", "t5", id]);
         assert!(!rejection.status.success());
         assert!(
@@ -172,15 +174,10 @@ fn kit_catalog_lists_assigns_and_reopens_cross_kind_collisions() {
             assert_eq!(row["tracks"], json!([track["id"]]));
         }
     };
-    check_assignments(&["factory:rack-studio", "rack-studio", "factory:init", "init"]);
-    text(run(&["patch", "rename", "rack-studio", "local-patch"]));
+    check_assignments(&["factory:drums", "drums", "factory:init", "init"]);
+    text(run(&["patch", "rename", "drums", "local-patch"]));
     text(run(&["kit", "rename", "init", "local-kit"]));
-    check_assignments(&[
-        "factory:rack-studio",
-        "local-patch",
-        "factory:init",
-        "local-kit",
-    ]);
+    check_assignments(&["factory:drums", "local-patch", "factory:init", "local-kit"]);
 }
 
 #[test]

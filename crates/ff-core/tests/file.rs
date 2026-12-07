@@ -70,29 +70,29 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
 
 #[test]
 fn a_pre_growth_project_keeps_its_shadowing_patch() {
-    // Model a catalog addition with today's warm-pad and a frozen local graph.
+    // Model a catalog addition with today's pad and a frozen local graph.
     let original = include_bytes!("fixtures/pre-growth.ffp");
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     fs::write(&path, original).unwrap();
     let project = Project::load(&path).unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
-    assert_eq!(project.tracks()[0].patch(), "warm-pad");
+    assert_eq!(project.tracks()[0].patch(), "pad");
     let local = project.patch(project.tracks()[0].patch()).unwrap();
     assert!(std::ptr::eq(local, project.patches()[0].as_ref()));
-    assert_ne!(local, project.patch("factory:warm-pad").unwrap());
+    assert_ne!(local, project.patch("factory:pad").unwrap());
 
     let mut doc = Document::new(project);
     assert_eq!(doc.revision(), 0);
     for (cmd, args, error) in [
-        ("patch remove", vec!["warm-pad"], "used by t1"),
-        ("patch remove", vec!["factory:warm-pad"], "factory patch"),
+        ("patch remove", vec!["pad"], "used by t1"),
+        ("patch remove", vec!["factory:pad"], "factory patch"),
         (
             "block set",
-            vec!["factory:warm-pad", "osc1.semi", "0"],
+            vec!["factory:pad", "osc1.semi", "0"],
             "factory patch",
         ),
-        ("patch new", vec!["warm-pad"], "already exists"),
+        ("patch new", vec!["pad"], "already exists"),
     ] {
         let failure = doc
             .execute(Command::parse_text(cmd, &args).unwrap())
@@ -100,13 +100,10 @@ fn a_pre_growth_project_keeps_its_shadowing_patch() {
         assert!(failure.message().contains(error), "{failure}");
     }
     for (cmd, args) in [
-        ("block set", vec!["warm-pad", "osc1.semi", "0"]),
-        ("patch new", vec!["local-copy", "--from", "warm-pad"]),
-        (
-            "patch new",
-            vec!["factory-copy", "--from", "factory:warm-pad"],
-        ),
-        ("track patch", vec!["t2", "factory:warm-pad"]),
+        ("block set", vec!["pad", "osc1.semi", "0"]),
+        ("patch new", vec!["local-copy", "--from", "pad"]),
+        ("patch new", vec!["factory-copy", "--from", "factory:pad"]),
+        ("track patch", vec!["t2", "factory:pad"]),
     ] {
         doc.execute(Command::parse_text(cmd, &args).unwrap())
             .unwrap();
@@ -114,30 +111,30 @@ fn a_pre_growth_project_keeps_its_shadowing_patch() {
     let project = doc.project();
     assert_eq!(
         project.patch("local-copy").unwrap().blocks(),
-        project.patch("warm-pad").unwrap().blocks()
+        project.patch("pad").unwrap().blocks()
     );
     assert_eq!(
         project.patch("factory-copy").unwrap().blocks(),
-        project.patch("factory:warm-pad").unwrap().blocks()
+        project.patch("factory:pad").unwrap().blocks()
     );
     project.save(&path).unwrap();
     let reloaded = Project::load(&path).unwrap();
     assert_eq!(project, &reloaded);
     let mut doc = Document::new(reloaded);
     for (cmd, args) in [
-        ("patch rename", vec!["warm-pad", "former-pad"]),
+        ("patch rename", vec!["pad", "former-pad"]),
         ("patch new", vec!["spare"]),
         ("track patch", vec!["t1", "spare"]),
         ("patch remove", vec!["former-pad"]),
     ] {
         doc.execute(Command::parse_text(cmd, &args).unwrap())
             .unwrap();
-        assert_eq!(doc.project().tracks()[1].patch(), "factory:warm-pad");
+        assert_eq!(doc.project().tracks()[1].patch(), "factory:pad");
         if cmd == "patch rename" {
             assert_eq!(doc.project().tracks()[0].patch(), "former-pad");
             doc.undo().unwrap();
-            assert_eq!(doc.project().tracks()[0].patch(), "warm-pad");
-            assert_eq!(doc.project().tracks()[1].patch(), "factory:warm-pad");
+            assert_eq!(doc.project().tracks()[0].patch(), "pad");
+            assert_eq!(doc.project().tracks()[1].patch(), "factory:pad");
             doc.redo().unwrap();
         }
     }
@@ -179,7 +176,7 @@ fn shadowing_files_still_reject_duplicate_names_and_bad_references() {
     }
 
     let mut invalid_name = fixture;
-    invalid_name["patches"][0]["name"] = json!("factory:warm-pad");
+    invalid_name["patches"][0]["name"] = json!("factory:pad");
     fs::write(&path, invalid_name.to_string()).unwrap();
     assert!(
         Project::load(&path)
@@ -196,9 +193,9 @@ fn patch_destinations_are_literal_names_even_on_import() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/pre-growth.ffp")).unwrap();
     let mut doc = Document::new(Project::new("song"));
     for (file_name, as_name, diagnostic) in [
-        ("factory:warm-pad", Some("replacement"), "lowercase"),
-        ("legit", Some("factory:warm-pad"), "lowercase"),
-        ("warm-pad", None, "already exists"),
+        ("factory:pad", Some("replacement"), "lowercase"),
+        ("legit", Some("factory:pad"), "lowercase"),
+        ("pad", None, "already exists"),
     ] {
         let mut patch = fixture["patches"][0].clone();
         patch["name"] = json!(file_name);
@@ -218,7 +215,7 @@ fn patch_destinations_are_literal_names_even_on_import() {
     for (cmd, args) in [
         ("patch new", vec!["factory:local"]),
         ("patch rename", vec!["local", "factory:local"]),
-        ("patch rename", vec!["local", "warm-pad"]),
+        ("patch rename", vec!["local", "pad"]),
     ] {
         assert!(
             doc.execute(Command::parse_text(cmd, &args).unwrap())
@@ -276,7 +273,7 @@ fn bare_legacy_factory_references_and_explicit_assignments_round_trip() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let mut doc = Document::new(Project::new("song"));
-    let names = ["init", "warm-pad", "sub-bass", "pluck", "lead", "keys"];
+    let names = ["init", "pad", "sub-bass", "pluck", "lead", "keys"];
     for (index, name) in names.into_iter().enumerate() {
         doc.execute(Command::TrackAdd {
             name: None,
@@ -381,7 +378,7 @@ fn saved_cutoff_range_is_checked_even_when_the_lane_is_unresolved() {
     input["tracks"][0]["automation"] = json!([
         {"target": "filter1.cutoff", "enabled": false, "points": [{"beat": 1.0, "value": -5.0}]}
     ]);
-    for patch in ["warm-pad", "drums"] {
+    for patch in ["pad", "drums"] {
         input["tracks"][0]["patch"] = json!(patch);
         for value in [-5.0, 20_001.0] {
             input["tracks"][0]["automation"][0]["points"][0]["value"] = json!(value);
@@ -498,7 +495,8 @@ fn invalid_kit_files_fail_even_without_assigned_tracks() {
         ("pitch", json!(128), "MIDI"),
         ("label", json!("é".repeat(33)), "1 to 32 characters"),
         ("patch", json!("gone"), "unknown patch"),
-        ("patch", json!("factory:drums"), "unknown patch"),
+        ("patch", json!("factory:missing"), "unknown patch"),
+        ("patch", json!("factory:drums"), "not a patch"),
         ("patch", json!("factory: init"), "unknown patch"),
         ("patch", json!("factory:factory:init"), "unknown patch"),
         ("patch", json!("drums"), "not a patch"),

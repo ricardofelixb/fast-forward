@@ -20,7 +20,7 @@ fn song(patch: &str) -> Document {
 
 #[test]
 fn discovery_follows_the_tracks_patch_and_block_order() {
-    let mut doc = song("warm-pad");
+    let mut doc = song("pad");
     edit(&mut doc, "track add drums --audio");
     let targets = |doc: &Document, track| {
         let project = doc.project();
@@ -37,9 +37,9 @@ fn discovery_follows_the_tracks_patch_and_block_order() {
         ]
     );
     assert_eq!(targets(&doc, "t2"), [("volume".to_owned(), 0.0)]);
-    edit(&mut doc, "patch new pad --from warm-pad");
-    edit(&mut doc, "block add pad filter --id earlier");
-    edit(&mut doc, "track patch t1 pad");
+    edit(&mut doc, "patch new mypad --from pad");
+    edit(&mut doc, "block add mypad filter --id earlier");
+    edit(&mut doc, "track patch t1 mypad");
     assert_eq!(
         targets(&doc, "t1"),
         [
@@ -52,18 +52,15 @@ fn discovery_follows_the_tracks_patch_and_block_order() {
 
 #[test]
 fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
-    let mut doc = song("warm-pad");
+    let mut doc = song("pad");
     let before = doc.project().clone();
     edit(&mut doc, "automation set t1 filter1.cutoff 0 200");
     edit(&mut doc, "automation set t1 filter1.cutoff 32 8000");
     let project = doc.project();
     assert_eq!(project.patches(), before.patches());
-    assert_eq!(
-        project.patch("warm-pad").unwrap(),
-        before.patch("warm-pad").unwrap()
-    );
+    assert_eq!(project.patch("pad").unwrap(), before.patch("pad").unwrap());
     let track = project.track("t1").unwrap();
-    assert_eq!(track.patch(), "warm-pad");
+    assert_eq!(track.patch(), "pad");
     let lane = &track.automation()[0];
     let scale = project
         .resolve_automation_target(track, lane.target())
@@ -79,7 +76,7 @@ fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
 
 #[test]
 fn cutoff_edits_check_the_current_target_and_its_range() {
-    let mut doc = song("warm-pad");
+    let mut doc = song("pad");
     edit(&mut doc, "track add drums --audio");
     edit(&mut doc, "automation set t1 filter1.cutoff 0 20");
     edit(
@@ -123,7 +120,7 @@ fn cutoff_edits_check_the_current_target_and_its_range() {
 
 #[test]
 fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
-    let mut doc = song("warm-pad");
+    let mut doc = song("pad");
     edit(&mut doc, "patch new empty");
     edit(&mut doc, "automation set t1 filter1.cutoff 0 200");
     edit(&mut doc, "automation set t1 filter1.cutoff 32 8000");
@@ -145,7 +142,7 @@ fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
     doc.undo().unwrap();
     assert_eq!(doc.project(), &before);
     doc.redo().unwrap();
-    edit(&mut doc, "track patch t1 warm-pad");
+    edit(&mut doc, "track patch t1 pad");
     assert_eq!(doc.project(), &before);
     doc.undo().unwrap();
     edit(&mut doc, "automation enable t1 filter1.cutoff off");
@@ -160,12 +157,12 @@ fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
 fn shared_patch_edits_leave_each_tracks_cutoff_lane_intact() {
     let mut doc = Document::new(Project::new("song"));
     for line in [
-        "patch new pad --from warm-pad",
-        "track add lead --patch pad",
-        "track add bass --patch pad",
+        "patch new mypad --from pad",
+        "track add lead --patch mypad",
+        "track add bass --patch mypad",
         "automation set t1 filter1.cutoff 0 200",
         "automation set t2 filter1.cutoff 0 8000",
-        "patch rename pad shared",
+        "patch rename mypad shared",
     ] {
         edit(&mut doc, line);
     }

@@ -7,7 +7,7 @@ info:
     - song.ffp
     - sample
     - set
-    - pad
+    - mypad
     - sampler1
     - audio/tone-stereo.flac
   env:
@@ -16,6 +16,6 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-Set pad.sampler1 to audio/tone-stereo.flac.
+Set mypad.sampler1 to audio/tone-stereo.flac.
 
 ----- stderr -----

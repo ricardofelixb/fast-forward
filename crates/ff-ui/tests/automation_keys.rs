@@ -130,7 +130,7 @@ fn steps_use_the_envelope_and_target_scale_without_exceeding_limits() {
     for (beat, value) in [("0", "-60"), ("8", "6")] {
         execute(&handle, "automation set", &["t1", "volume", beat, value]);
     }
-    execute(&handle, "track patch", &["t1", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
     execute(
         &handle,
         "automation set",
@@ -254,7 +254,7 @@ fn the_exact_value_prompt_owns_input_until_submission() {
 fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
     let handle = session();
     execute(&handle, "track add", &[]);
-    execute(&handle, "track patch", &["t2", "warm-pad"]);
+    execute(&handle, "track patch", &["t2", "pad"]);
     for beat in ["0", "4", "8"] {
         execute(
             &handle,
@@ -321,7 +321,7 @@ fn toggle_remove_and_clear_act_on_the_armed_tracks_shown_target() {
 #[test]
 fn unresolved_target_refuses_edits_and_help_lists_the_mode() {
     let handle = session();
-    execute(&handle, "track patch", &["t1", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
     execute(
         &handle,
         "automation set",
@@ -330,9 +330,9 @@ fn unresolved_target_refuses_edits_and_help_lists_the_mode() {
     let mut ui = frame(&handle);
     enter_mode(&mut ui);
     key(&mut ui, Key::V);
-    execute(&handle, "patch new", &["pad", "--from", "warm-pad"]);
-    execute(&handle, "track patch", &["t1", "pad"]);
-    execute(&handle, "block remove", &["pad", "filter1"]);
+    execute(&handle, "patch new", &["mypad", "--from", "pad"]);
+    execute(&handle, "track patch", &["t1", "mypad"]);
+    execute(&handle, "block remove", &["mypad", "filter1"]);
     let depth = handle.status().undo_depth;
     for edit in [Key::Enter, Key::ArrowUp, Key::Delete, Key::U, Key::G] {
         key(&mut ui, edit);

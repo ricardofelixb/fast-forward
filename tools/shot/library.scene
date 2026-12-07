@@ -1,9 +1,9 @@
 # Browse a category, then search All for factory kits and project sounds.
 # The selected kit differs from the kit assigned to the track.
-ff track add Drums --patch factory:rack-studio
-ff kit new rack-room
-ff kit pad set rack-room 36 factory:hit-studio-kick
-ff patch new rack-lead
+ff track add Drums --patch factory:drums
+ff kit new room-drums
+ff kit pad set room-drums 36 factory:kick
+ff patch new drums-layer
 ff clip add t1 0 4
 ff note add t1 36 1 1
 key i
@@ -11,6 +11,6 @@ key b
 key Right
 key Left
 key slash
-type rack
+type drums
 key Return
 key End

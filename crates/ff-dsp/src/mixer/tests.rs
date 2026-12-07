@@ -96,11 +96,15 @@ fn unresolved_kit_or_pad_targets_still_reload() {
 
 fn sampler_kit_track() -> Document {
     let mut doc = kit_track();
-    edit(&mut doc, "patch new", &["kick"]);
-    edit(&mut doc, "block add", &["kick", "sampler"]);
-    edit(&mut doc, "block set", &["kick", "sampler1.sample", SAMPLE]);
+    edit(&mut doc, "patch new", &["sampled-kick"]);
+    edit(&mut doc, "block add", &["sampled-kick", "sampler"]);
+    edit(
+        &mut doc,
+        "block set",
+        &["sampled-kick", "sampler1.sample", SAMPLE],
+    );
     let mut data = serde_json::to_value(doc.project()).expect("project serializes");
-    data["kits"][0]["pads"][0]["patch"] = json!("kick");
+    data["kits"][0]["pads"][0]["patch"] = json!("sampled-kick");
     Document::new(project(data))
 }
 
@@ -122,7 +126,11 @@ fn changing_the_resolved_pad_patch_reloads_the_kit() {
     let mut doc = sampler_kit_track();
     let before = doc.project().clone();
     let pool = kick_pool();
-    edit(&mut doc, "block set", &["kick", "sampler1.key", "48"]);
+    edit(
+        &mut doc,
+        "block set",
+        &["sampled-kick", "sampler1.key", "48"],
+    );
     assert!(reloads(&before, doc.project(), (&pool, &pool)));
 }
 

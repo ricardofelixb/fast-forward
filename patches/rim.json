@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-rim",
+  "name": "rim",
   "blocks": [
     {"id": "osc1", "kind": "osc", "params": {"wave": "square", "level": 0.57}},
     {"id": "noise1", "kind": "noise", "params": {"level": 0.35}},

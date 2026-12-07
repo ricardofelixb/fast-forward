@@ -155,20 +155,20 @@ fn callback_neither_allocates_nor_frees_when_replacing_sampler_pcm() {
                 .join(name)
         };
         let mut doc = Document::new(Project::new("realtime sampler"));
-        edit(&mut doc, "patch new", &["pad"]);
-        edit(&mut doc, "block add", &["pad", "sampler"]);
-        edit(&mut doc, "cable add", &["pad", "sampler1.out", "out.in"]);
+        edit(&mut doc, "patch new", &["mypad"]);
+        edit(&mut doc, "block add", &["mypad", "sampler"]);
+        edit(&mut doc, "cable add", &["mypad", "sampler1.out", "out.in"]);
         edit(
             &mut doc,
             "block set",
-            &["pad", "sampler1.sample", "sample.wav"],
+            &["mypad", "sampler1.sample", "sample.wav"],
         );
         let assignment = if kit {
             edit(&mut doc, "kit new", &["beats"]);
-            edit(&mut doc, "kit pad set", &["beats", "60", "pad"]);
+            edit(&mut doc, "kit pad set", &["beats", "60", "mypad"]);
             "beats"
         } else {
-            "pad"
+            "mypad"
         };
         edit(&mut doc, "track add", &["lead", "--patch", assignment]);
         std::fs::copy(fixture("tone-mono.wav"), path.with_file_name("sample.wav")).unwrap();
@@ -615,7 +615,7 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     edit(&mut document, "track add", &["one"]);
     edit(&mut document, "track add", &["two"]);
     edit(&mut document, "kit new", &["beats"]);
-    edit(&mut document, "kit pad set", &["beats", "7", "warm-pad"]);
+    edit(&mut document, "kit pad set", &["beats", "7", "pad"]);
     edit(&mut document, "kit pad set", &["beats", "127", "lead"]);
     let (mut engine, mut input) = engine::new(document.project(), 48_000);
     let audition = |input: &mut EngineInput, patch, beats| {

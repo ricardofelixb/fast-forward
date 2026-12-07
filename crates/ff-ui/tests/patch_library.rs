@@ -93,7 +93,7 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     execute(&handle, "patch new", &["z-pad"]);
     execute(&handle, "patch new", &["a-pad"]);
     execute(&handle, "kit new", &["project-kit"]);
-    execute(&handle, "track patch", &["t1", "warm-pad"]);
+    execute(&handle, "track patch", &["t1", "pad"]);
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     ui.get_by_label("All");
@@ -120,17 +120,17 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
         },
         &["--category", "pad"],
     );
-    ui.get_by_label_contains("> * warm-pad");
-    ui.get_by_label("drum").click();
+    ui.get_by_label_contains("> * pad");
+    ui.get_by_label("drums").click();
     ui.run();
     assert_order(
         &ui,
         &handle,
         CatalogFilter {
-            category: Some("drum"),
+            category: Some("drums"),
             ..CatalogFilter::default()
         },
-        &["--category", "drum"],
+        &["--category", "drums"],
     );
     press(&mut ui, Key::Slash);
     ui.event(Event::Paste("PaDs percussion".into()));
@@ -139,11 +139,11 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
         &ui,
         &handle,
         CatalogFilter {
-            category: Some("drum"),
+            category: Some("drums"),
             search: Some("PaDs percussion"),
             ..CatalogFilter::default()
         },
-        &["--category", "drum", "--search", "PaDs percussion"],
+        &["--category", "drums", "--search", "PaDs percussion"],
     );
     press(&mut ui, Key::Escape);
     ui.get_by_label("Project").click();

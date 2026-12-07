@@ -1,5 +1,5 @@
 {
-  "name": "hit-studio-kick",
+  "name": "kick",
   "blocks": [
     {"id": "osc1", "kind": "osc", "params": {"wave": "sine", "level": 0.91}},
     {"id": "noise1", "kind": "noise", "params": {"level": 0}},

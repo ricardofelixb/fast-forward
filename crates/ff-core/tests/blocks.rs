@@ -25,11 +25,14 @@ fn sampler_catalog_and_saved_settings() {
 
     let mut doc = Document::new(Project::new("song"));
     for (name, args) in [
-        ("patch new", &["pad"][..]),
-        ("block add", &["pad", "sampler"]),
-        ("block set", &["pad", "sampler1.key", "C3"]),
-        ("block set", &["pad", "sampler1.mode", "drum"]),
-        ("block set", &["pad", "sampler1.sample", "audio/choir.wav"]),
+        ("patch new", &["mypad"][..]),
+        ("block add", &["mypad", "sampler"]),
+        ("block set", &["mypad", "sampler1.key", "C3"]),
+        ("block set", &["mypad", "sampler1.mode", "drum"]),
+        (
+            "block set",
+            &["mypad", "sampler1.sample", "audio/choir.wav"],
+        ),
     ] {
         doc.execute(Command::parse_text(name, args).unwrap())
             .unwrap();
@@ -40,13 +43,13 @@ fn sampler_catalog_and_saved_settings() {
         ("sample", "factory:nope", "unknown_sample"),
         ("key", "128", "invalid_patch"),
     ] {
-        let cmd = Command::parse_text("block set", &["pad", &format!("sampler1.{param}"), value])
+        let cmd = Command::parse_text("block set", &["mypad", &format!("sampler1.{param}"), value])
             .unwrap();
         assert_eq!(doc.execute(cmd).unwrap_err().code(), code);
     }
     let project = doc.project();
     assert_eq!(
-        project.patch("pad").unwrap().blocks()[0].value("key"),
+        project.patch("mypad").unwrap().blocks()[0].value("key"),
         Some(json!(48))
     );
     let dir = tempfile::tempdir().unwrap();
