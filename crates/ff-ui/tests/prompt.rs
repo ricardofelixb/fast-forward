@@ -38,8 +38,8 @@ fn type_key(harness: &mut Harness<'_>, key: Key, text: &str) {
     ]);
 }
 
-fn dirty_prompt() -> Harness<'static> {
-    let handle = Session::start_with_options(
+fn silent_session() -> ff_engine::SessionHandle {
+    Session::start_with_options(
         None,
         AudioOptions {
             no_audio: true,
@@ -47,7 +47,11 @@ fn dirty_prompt() -> Harness<'static> {
         },
         true,
     )
-    .expect("start a silent session");
+    .expect("start a silent session")
+}
+
+fn dirty_prompt() -> Harness<'static> {
+    let handle = silent_session();
     handle
         .execute(
             Command::parse_text("track add", &[])
@@ -67,6 +71,40 @@ fn window(handle: ff_engine::SessionHandle) -> Harness<'static> {
         })
         .show(ui);
     })
+}
+
+#[test]
+fn save_button_saves_a_titled_song_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("in place.ffp");
+    let handle = silent_session();
+    for line in ["track add Lead", "tempo set 90"] {
+        handle.execute(parse(line).unwrap()).result.unwrap();
+    }
+    handle
+        .execute(
+            Command::Save {
+                file: Some(path.to_str().unwrap().into()),
+            }
+            .into(),
+        )
+        .result
+        .unwrap();
+    handle
+        .execute(parse("tempo set 123").unwrap())
+        .result
+        .unwrap();
+
+    let mut ui = window(handle.clone());
+    ui.get_by_label("Save").click();
+    ui.step();
+
+    assert!(!handle.status().dirty);
+    assert_eq!(
+        handle.status().project_path.as_deref(),
+        Some(path.as_path())
+    );
+    assert_eq!(ff_core::Project::load(&path).unwrap(), *handle.snapshot());
 }
 
 #[test]
