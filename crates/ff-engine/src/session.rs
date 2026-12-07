@@ -243,7 +243,8 @@ impl Session {
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
         let published = Arc::clone(&snapshot);
         let (send, receive) = mpsc::channel();
-        let published_meters = Arc::clone(&meters);
+        let meters = (!audio.no_audio).then_some(meters);
+        let published_meters = meters.clone();
         thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
@@ -261,7 +262,9 @@ impl Session {
                     if revision != session.document.revision() {
                         session.publish(&published, &callbacks);
                     }
-                    session.notify_meter_onset(&published_meters, &mut meters_active, &callbacks);
+                    if let Some(bank) = &published_meters {
+                        session.notify_meter_onset(bank, &mut meters_active, &callbacks);
+                    }
                     let poll = if session.engine.recording() {
                         1
                     } else if session.hum.active() {
@@ -300,7 +303,7 @@ impl Session {
         Ok(SessionHandle {
             send,
             snapshot,
-            meters: (!audio.no_audio).then_some(meters),
+            meters,
         })
     }
 
@@ -996,16 +999,57 @@ fn session_closed() -> RequestError {
 mod tests {
     use std::{
         path::PathBuf,
-        sync::mpsc,
+        sync::{Arc, mpsc},
         thread,
         time::{Duration, Instant},
     };
 
-    use super::{Command, Request, Session, SessionHandle, Value, cpal_input};
+    use super::{
+        AudioOptions, AudioOutput, Command, Request, Session, SessionHandle, Value, cpal_input,
+    };
+    use crate::live::LiveEngine;
 
     fn metered_session(path: Option<PathBuf>) -> SessionHandle {
         Session::start_with_input(path, false, cpal_input())
             .expect("start session on the silent clock with live meters enabled")
+    }
+
+    #[test]
+    fn no_audio_audition_does_not_wake_meter_observers() {
+        let mut driven = None;
+        let session = Session::start_with_audio(
+            None,
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+            || ff_core::Project::new("Untitled"),
+            cpal_input(),
+            false,
+            |project, options, meters, _| {
+                // Advance audition audio by hand instead of racing the silent clock.
+                let (live, input) =
+                    LiveEngine::new(project, ff_dsp::SAMPLE_RATE, Arc::clone(&meters));
+                driven = Some((live, meters));
+                let (output, _) = AudioOutput::open(project, options)?;
+                Ok((output, input))
+            },
+        )
+        .unwrap();
+        let (wake, wakes) = mpsc::channel();
+        session.subscribe(move |_| {
+            let _sent = wake.send(());
+        });
+        let audition = Command::parse_text("patch audition", &["factory:init"]).unwrap();
+        session.execute(audition.into()).result.unwrap();
+        let (mut live, meters) = driven.unwrap();
+        live.process(&mut [0.0; 512]);
+        assert!(meters.active());
+        // Two round trips ensure the owner polls meter activity after processing the buffer.
+        session.status();
+        session.status();
+        assert_eq!(wakes.try_recv(), Err(mpsc::TryRecvError::Empty));
     }
 
     #[test]
