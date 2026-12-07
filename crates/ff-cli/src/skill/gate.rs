@@ -21,7 +21,10 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
     while let Some((event, range)) = events.next() {
         if let Event::Code(code) = event {
             let code = code.trim();
-            if code.starts_with("ff ") {
+            if code
+                .split_once(' ')
+                .is_some_and(|(program, _)| is_program(program))
+            {
                 let number = source_line(&text, range.start);
                 found.push((number, Example::Cli(code.to_owned())));
             }
@@ -101,6 +104,10 @@ impl ShellExample {
     }
 }
 
+fn is_program(program: &str) -> bool {
+    matches!(program, "fast-forward" | "ff")
+}
+
 fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut start = 0;
     let mut redirect = None;
@@ -132,9 +139,12 @@ fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
         }
     }
     parts.push(shell_segment(line, start, line.len(), redirect));
-    parts
-        .into_iter()
-        .filter(|(_, part)| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
+    parts.into_iter().filter(|(_, part)| {
+        shlex::Shlex::new(part)
+            .next()
+            .as_deref()
+            .is_some_and(is_program)
+    })
 }
 
 fn shell_segment(line: &str, start: usize, end: usize, redirect: Option<usize>) -> (usize, &str) {
