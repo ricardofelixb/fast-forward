@@ -165,11 +165,38 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
     assert_eq!(handle.status().undo_depth, depth + 3);
 }
 
+#[test]
+fn secondary_drag_on_ratio_does_not_edit_the_compressor() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "compressor"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    let original = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let from = ui.get_by_label("Ratio").rect().center();
+    let end = from + vec2(36.0, 0.0);
+    pointer_button(&mut ui, from, PointerButton::Secondary, true);
+    for pos in [from.lerp(end, 0.5), end] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        assert_eq!(handle.status().undo_depth, depth);
+        assert_eq!(handle.snapshot(), original);
+    }
+    pointer_button(&mut ui, end, PointerButton::Secondary, false);
+    assert_eq!(handle.status().undo_depth, depth);
+    assert_eq!(handle.snapshot(), original);
+}
+
 fn pointer(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {
+    pointer_button(ui, pos, PointerButton::Primary, pressed);
+}
+
+fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, button: PointerButton, pressed: bool) {
     ui.event(Event::PointerMoved(pos));
     ui.event(Event::PointerButton {
         pos,
-        button: PointerButton::Primary,
+        button,
         pressed,
         modifiers: Modifiers::NONE,
     });
