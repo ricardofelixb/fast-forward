@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
+use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
     audio::AudioStatus,
@@ -649,8 +649,7 @@ pub(crate) fn commands(json: bool) -> Result<()> {
     } else {
         for specs in cli::groups().values() {
             for spec in specs {
-                let args = spec.params.iter().map(usage).collect::<String>();
-                writeln!(out, "{}{args}   {}", spec.name, spec.summary)?;
+                writeln!(out, "{}   {}", usage(spec), spec.summary)?;
             }
         }
     }
@@ -683,7 +682,12 @@ pub(crate) fn skill(reference: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn usage(param: &ParamSpec) -> String {
+pub(crate) fn usage(spec: &CommandSpec) -> String {
+    let args = spec.params.iter().map(parameter_usage).collect::<String>();
+    format!("{}{args}", spec.name)
+}
+
+fn parameter_usage(param: &ParamSpec) -> String {
     let label = cli::value_label(param);
     let text = match param.argument {
         Argument::Flag(value) => format!("--{} {value}", param.name),

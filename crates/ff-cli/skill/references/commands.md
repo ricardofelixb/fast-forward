@@ -1,0 +1,182 @@
+# Fast Forward command reference
+
+## Session and files
+
+Create a song, open it in a live session, or save your work. Use batch and undo when making a series of edits.
+
+@ project new
+@ open
+@ serve
+@ save
+@ batch
+@ undo
+@ redo
+@ tempo set
+
+## Reading the project
+
+Check whether a song is open and read its state before choosing what to edit.
+
+@ status
+@ state
+@ track list
+@ clip list
+@ note list
+@ commands
+@ skill
+
+## Tracks
+
+Set up the tracks that hold your clips. Assign a sound before adding notes.
+
+@ track add
+@ track rename
+@ track patch
+@ track remove
+
+## Clips
+
+Arrange, resize, and repeat sections of the song without editing individual notes.
+
+@ clip add
+@ clip move
+@ clip copy
+@ clip length
+@ clip loop
+@ clip remove
+
+## Notes
+
+Write or revise a performance, or adjust the timing of a group of notes.
+
+@ note add
+@ note set
+@ note copy
+@ note quantize
+@ note swing
+@ note remove
+@ note clear
+
+## Sounds and kits
+
+Find or audition sounds before assigning them. Edit a patch or kit when you want a sound the project does not already have.
+
+@ patch list
+@ patch show
+@ patch audition
+@ patch new
+@ patch import
+@ patch export
+@ patch rename
+@ patch remove
+@ blocks
+@ block add
+@ block set
+@ block remove
+@ cable add
+@ cable remove
+@ sample set
+@ kit list
+@ kit show
+@ kit audition
+@ kit new
+@ kit rename
+@ kit pad set
+@ kit pad remove
+@ kit remove
+
+## Mixer, inserts, returns and sends
+
+Balance the tracks, process a track on its own, or send several tracks to a shared effect.
+
+@ mixer
+@ track volume
+@ track pan
+@ track mute
+@ track solo
+@ track insert list
+@ track insert add
+@ track insert move
+@ track insert bypass
+@ track insert eq
+@ track insert compressor
+@ track insert remove
+@ return add
+@ return volume
+@ return pan
+@ return mute
+@ return effect add
+@ return effect set
+@ return effect remove
+@ send set
+@ send remove
+@ return remove
+@ master volume
+@ master limiter
+
+## Automation
+
+Use automation when a mix or sound setting should change over the course of the song.
+
+@ automation targets
+@ automation list
+@ automation set
+@ automation move
+@ automation enable
+@ automation remove
+@ automation clear
+
+## Audio files
+
+Inspect recordings, estimate their timing, and bring them into the arrangement.
+
+@ audio info
+@ audio tempo
+@ audio import
+@ audio list
+@ audio offset
+@ audio gain
+
+## Listening, measuring and export
+
+Play a passage, compare the sound before and after edits, or write a mix to audio.
+
+@ play
+@ seek
+@ loop set
+@ loop on
+@ loop off
+@ stop
+@ meters
+@ measure
+@ audio compare
+@ render
+
+## Keyboard and capture
+
+Choose an input and a track before recording. Turn on the click if you need a timing guide.
+
+@ midi list
+@ midi connect
+@ midi rescan
+@ input list
+@ input select
+@ input status
+@ input off
+@ track input
+@ track arm
+@ hum enable
+@ hum status
+@ hum disable
+@ click on
+@ click off
+@ record
+
+## App
+
+Set up the launcher or audio output, or close the running app.
+
+@ launcher install
+@ launcher remove
+@ audio buffer
+@ quit
