@@ -185,7 +185,11 @@ impl EffectsPanel {
         let mut index = inserts
             .iter()
             .position(|insert| Some(insert.id()) == self.selected.as_deref())
-            .unwrap_or(0);
+            .unwrap_or_else(|| {
+                self.selected = inserts.first().map(|insert| insert.id().to_owned());
+                self.band = 0;
+                0
+            });
         if inserts.is_empty() {
             ui.label("No inserts");
         }
