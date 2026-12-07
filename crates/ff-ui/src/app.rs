@@ -1,5 +1,5 @@
 use std::{
-    env,
+    env, io,
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
@@ -31,6 +31,7 @@ use crate::{
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
     settings,
+    song_picker::{NativeSongPicker, SongPicker, SongPickerRequest},
     timeline::{self, Selection, Timeline, view::Rows},
     track_list, transport_bar,
 };
@@ -86,6 +87,32 @@ enum InfoPanel {
     Settings,
 }
 
+#[derive(Debug)]
+enum Departure {
+    Open(Option<String>),
+    Quit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LeaveChoice {
+    Check,
+    Save,
+    Discard,
+}
+
+#[derive(Debug)]
+enum PickFor {
+    Open(LeaveChoice),
+    Save(Option<Departure>),
+}
+
+#[derive(Debug)]
+struct PendingPick {
+    generation: u64,
+    action: PickFor,
+    result: mpsc::Receiver<io::Result<Option<PathBuf>>>,
+}
+
 /// The shell shared by the native runner and the display-free harness.
 #[derive(Debug)]
 pub struct App {
@@ -115,7 +142,9 @@ pub struct App {
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
     patch_picker: Option<PatchPicker>,
-    confirm_quit: bool,
+    confirm_leave: Option<(Departure, u64)>,
+    song_picker: Box<dyn SongPicker>,
+    pending_pick: Option<PendingPick>,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
     motion: Option<Motion>,
 }
@@ -152,12 +181,21 @@ impl App {
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
             patch_picker: None,
-            confirm_quit: false,
+            confirm_leave: None,
+            song_picker: Box::new(NativeSongPicker),
+            pending_pick: None,
             appearance: None,
             motion: None,
         };
         app.style(ctx);
         app
+    }
+
+    /// Use a caller-supplied song picker instead of the system dialog.
+    #[must_use]
+    pub fn with_song_picker(mut self, picker: impl SongPicker + 'static) -> Self {
+        self.song_picker = Box::new(picker);
+        self
     }
 
     /// Load and save the preferred drawer height at `path`, without restoring visibility.
@@ -251,12 +289,17 @@ impl App {
 
     fn logic(&mut self, ctx: &Context) {
         self.update_appearance(ctx);
+        self.finish_pick(ctx);
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.info_panel = None;
-            self.quit(false);
+            if self.pending_pick.is_none() && self.confirm_leave.is_none() {
+                self.info_panel = None;
+                self.prompt.active = false;
+                self.kit_form = None;
+                self.request_leave(ctx, Departure::Quit);
+            }
             if self.handle.is_quitting() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -321,7 +364,8 @@ impl App {
         let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
             motion.recording_colour(&ctx, status.recording, &self.palette)
         });
-        Panel::top("transport")
+        let file_actions_enabled = self.pane_input_enabled();
+        let file_action = Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
                 transport_bar::draw_with_recording_colour(
@@ -330,8 +374,14 @@ impl App {
                     self.peak_marks.view(&self.meter_frame),
                     &self.palette,
                     recording_colour,
-                );
-            });
+                    file_actions_enabled,
+                )
+            })
+            .inner;
+        if let Some(action) = file_action {
+            self.file_action(&ctx, action);
+            ctx.request_repaint();
+        }
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
@@ -531,7 +581,8 @@ impl App {
 
     fn pane_input_enabled(&self) -> bool {
         !(self.prompt.active
-            || self.confirm_quit
+            || self.confirm_leave.is_some()
+            || self.pending_pick.is_some()
             || self.overlay.is_some()
             || self.info_panel.is_some()
             || self.patch_panel.pending.is_some()
@@ -739,15 +790,11 @@ impl App {
                 {
                     match result {
                         Ok(request) => {
-                            let saving = matches!(&request, Request::Command(Command::Save { .. }));
                             if self
                                 .execute_with_message(request, None, self.prompt.generation)
                                 .is_some()
                             {
                                 self.prompt.active = false;
-                                if self.confirm_quit && saving {
-                                    self.quit(false);
-                                }
                             }
                         }
                         Err(error) => self.fail(error.to_string()),
@@ -760,6 +807,17 @@ impl App {
                 }
                 return;
             }
+            if self.confirm_leave.is_some() {
+                ui.add(Label::new("Unsaved changes:").truncate());
+                if ui.button("Save").on_hover_text("S").clicked() {
+                    self.answer_leave(ui.ctx(), LeaveChoice::Save);
+                } else if ui.button("Discard").on_hover_text("D").clicked() {
+                    self.answer_leave(ui.ctx(), LeaveChoice::Discard);
+                } else if ui.button("Cancel").on_hover_text("Esc").clicked() {
+                    self.confirm_leave = None;
+                }
+                return;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(format!("rev {}  ? for keys", status.revision));
                 let question = self
@@ -767,13 +825,8 @@ impl App {
                     .pending
                     .as_ref()
                     .map(patch_panel::FactoryEdit::question);
-                let text = if self.confirm_quit {
-                    "unsaved changes: s save, d discard, Esc cancel"
-                } else {
-                    question.as_deref().unwrap_or(&self.message)
-                };
-                let mut label = RichText::new(text);
-                if self.error && !self.confirm_quit && question.is_none() {
+                let mut label = RichText::new(question.as_deref().unwrap_or(&self.message));
+                if self.error && question.is_none() {
                     label = label.color(self.palette.red);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -784,7 +837,7 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if self.modal_or_drag_input(ctx, project, status) || self.effects_input(ctx) {
+        if self.modal_or_drag_input(ctx, project) || self.effects_input(ctx) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -858,7 +911,7 @@ impl App {
                 }
             }
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
-            Some(Action::Save) => self.save(status),
+            Some(Action::File(action)) => self.file_action(ctx, action),
             Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
@@ -869,7 +922,7 @@ impl App {
             Some(Action::TrackEffects) => self.focus_effects(),
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
-            Some(Action::Quit) => self.quit(false),
+            Some(Action::Quit) => self.request_leave(ctx, Departure::Quit),
             Some(Action::ResizeDrawer(direction)) => {
                 self.drawer.nudge(direction, body_height, self.size + 6.0);
             }
@@ -914,7 +967,7 @@ impl App {
         self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
     }
 
-    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, status: &Status) -> bool {
+    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
         if escape && (self.timeline.cancel_drag() || self.patch_panel.cancel_drag()) {
             return true;
@@ -922,8 +975,11 @@ impl App {
         if self.info_panel.is_some() {
             return true;
         }
-        if self.prompt.active || self.confirm_quit || self.overlay.is_some() {
-            self.overlay_input(ctx, status);
+        if self.pending_pick.is_some() {
+            return true;
+        }
+        if self.prompt.active || self.confirm_leave.is_some() || self.overlay.is_some() {
+            self.overlay_input(ctx);
             return true;
         }
         if self.patch_panel.pending.is_some() {
@@ -1042,22 +1098,18 @@ impl App {
         }
     }
 
-    fn overlay_input(&mut self, ctx: &Context, status: &Status) {
+    fn overlay_input(&mut self, ctx: &Context) {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             self.prompt.active = false;
             self.kit_form = None;
-            self.confirm_quit = false;
+            self.confirm_leave = None;
             self.overlay = None;
             self.info_panel = None;
-        } else if self.confirm_quit && !self.prompt.active {
+        } else if self.confirm_leave.is_some() && !self.prompt.active {
             if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
-                self.confirm_quit = false;
-                self.quit(true);
+                self.answer_leave(ctx, LeaveChoice::Discard);
             } else if keys::save_answer(ctx) {
-                self.save(status);
-                if !self.prompt.active && !self.error {
-                    self.quit(false);
-                }
+                self.answer_leave(ctx, LeaveChoice::Save);
             }
         }
     }
@@ -1190,19 +1242,153 @@ impl App {
         }
     }
 
-    fn quit(&mut self, force: bool) {
-        if force || !self.handle.status().dirty {
-            self.execute(Command::Quit { force }.into());
+    fn file_action(&mut self, ctx: &Context, action: transport_bar::FileAction) {
+        match action {
+            transport_bar::FileAction::Open => self.request_leave(ctx, Departure::Open(None)),
+            transport_bar::FileAction::Save => {
+                let (_, generation) = self.handle.snapshot_with_generation();
+                self.save(ctx, None, generation);
+            }
         }
-        // A clean project may become dirty when Quit finishes an active take.
-        self.confirm_quit = !force && !self.handle.is_quitting() && self.handle.status().dirty;
     }
 
-    fn save(&mut self, status: &Status) {
+    fn request_leave(&mut self, ctx: &Context, departure: Departure) {
+        let (_, generation) = self.handle.snapshot_with_generation();
+        self.leave(ctx, departure, generation, LeaveChoice::Check);
+    }
+
+    fn answer_leave(&mut self, ctx: &Context, choice: LeaveChoice) {
+        if let Some((departure, generation)) = self.confirm_leave.take() {
+            self.leave(ctx, departure, generation, choice);
+        }
+    }
+
+    fn leave(&mut self, ctx: &Context, departure: Departure, generation: u64, choice: LeaveChoice) {
+        if self.handle.snapshot_with_generation().1 != generation {
+            self.fail("The project changed. Try again.".into());
+            return;
+        }
+        if choice == LeaveChoice::Check && self.handle.status().dirty {
+            self.confirm_leave = Some((departure, generation));
+            return;
+        }
+        // Even after choosing Save, wait for an open path before changing the project.
+        if matches!(departure, Departure::Open(None)) {
+            self.start_pick(
+                ctx,
+                SongPickerRequest::Open,
+                PickFor::Open(choice),
+                generation,
+            );
+            return;
+        }
+        if choice == LeaveChoice::Save {
+            self.save(ctx, Some(departure), generation);
+            return;
+        }
+        let discard = choice == LeaveChoice::Discard;
+        let command = match &departure {
+            Departure::Quit => Command::Quit { force: discard },
+            Departure::Open(file) => Command::Open {
+                file: file.clone(),
+                discard,
+                buffer: None,
+                no_audio: false,
+                no_midi: false,
+            },
+        };
+        // Open and Quit finish active takes, which can make a clean song dirty.
+        if self
+            .execute_with_message(command.into(), None, Some(generation))
+            .is_none()
+            && !discard
+            && self.handle.status().dirty
+            && self.handle.snapshot_with_generation().1 == generation
+        {
+            self.confirm_leave = Some((departure, generation));
+        }
+    }
+
+    fn save(&mut self, ctx: &Context, after: Option<Departure>, generation: u64) {
+        let status = self.handle.status();
         if status.project_path.is_some() {
-            self.command("save", &[]);
+            self.save_to(ctx, None, after, generation);
         } else {
-            self.open_prompt("save");
+            let name = status.name.replace(['/', '\\'], "_");
+            let request = SongPickerRequest::Save {
+                filename: format!("{name}.ffp"),
+            };
+            self.start_pick(ctx, request, PickFor::Save(after), generation);
+        }
+    }
+
+    fn save_to(
+        &mut self,
+        ctx: &Context,
+        file: Option<String>,
+        after: Option<Departure>,
+        generation: u64,
+    ) {
+        if self
+            .execute_with_message(Command::Save { file }.into(), None, Some(generation))
+            .is_some()
+            && let Some(departure) = after
+        {
+            self.leave(ctx, departure, generation, LeaveChoice::Check);
+        }
+    }
+
+    fn start_pick(
+        &mut self,
+        ctx: &Context,
+        request: SongPickerRequest,
+        action: PickFor,
+        generation: u64,
+    ) {
+        let (send, result) = mpsc::channel();
+        let repaint = ctx.clone();
+        let complete = Box::new(move |path| {
+            if send.send(path).is_ok() {
+                repaint.request_repaint();
+            }
+        });
+        match self.song_picker.pick(request, complete) {
+            Ok(()) => {
+                self.pending_pick = Some(PendingPick {
+                    generation,
+                    action,
+                    result,
+                });
+            }
+            Err(error) => self.fail(format!("Could not start song picker: {error}")),
+        }
+    }
+
+    fn finish_pick(&mut self, ctx: &Context) {
+        let Some(pick) = &self.pending_pick else {
+            return;
+        };
+        let result = pick.result.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        let PendingPick {
+            generation, action, ..
+        } = self.pending_pick.take().expect("pending picker");
+        let file = match result {
+            Ok(Ok(Some(path))) => match path.into_os_string().into_string() {
+                Ok(file) => file,
+                Err(_) => return self.fail("The song path is not valid UTF-8.".into()),
+            },
+            Ok(Ok(None)) => return,
+            Ok(Err(error)) => return self.fail(format!("Could not pick a song file: {error}")),
+            Err(_) => return self.fail("The song picker closed without a result.".into()),
+        };
+        match action {
+            PickFor::Open(choice) => {
+                self.leave(ctx, Departure::Open(Some(file)), generation, choice);
+            }
+            PickFor::Save(after) => self.save_to(ctx, Some(file), after, generation),
         }
     }
 

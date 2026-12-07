@@ -114,8 +114,12 @@ install command again from its new location. Run `fast-forward launcher remove` 
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
 | Ctrl+, | Open audio input and output settings |
-| Ctrl+Z, Ctrl+Shift+Z, Ctrl+S | Undo, redo, save |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+O, Ctrl+S | Open, save |
 | `:`, `?`, Esc, Q | Open the command prompt, show keys for the focused pane, dismiss, quit |
+
+Use **Open** and **Save** beside the song name, or their shortcuts. The system picker starts in
+`Fast Forward` inside your Music folder. Save writes to the current file if the song already has one.
 
 A and Shift+A work in the track list at startup and in the timeline and mixer.
 Press Tab to cycle through the visible panels: track list, timeline, drawer (piano roll or mixer),

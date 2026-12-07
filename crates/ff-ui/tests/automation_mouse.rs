@@ -253,7 +253,7 @@ fn modal_and_unresolved_rows_ignore_mouse_edits() {
         ui.get_by_label(if modal == Key::Colon {
             ":"
         } else {
-            "unsaved changes: s save, d discard, Esc cancel"
+            "Unsaved changes:"
         });
         click(&mut ui, empty, PointerButton::Primary, 2, Modifiers::NONE);
         key(&mut ui, Key::Escape);

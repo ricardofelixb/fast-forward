@@ -1,8 +1,8 @@
 //! The top status row, drawn from a session and meter snapshot.
 
 use egui::{
-    Color32, FontId, Layout, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2,
-    text::LayoutJob, vec2,
+    Button, Color32, FontId, Layout, Rect, RichText, Role, Sense, Stroke, TextStyle, Ui, UiBuilder,
+    WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_dsp::MeterFrame;
 use ff_engine::Status;
@@ -17,8 +17,17 @@ const TOTAL: usize = 15; // Space, eight digits/punctuation, " beats"
 const TEMPO: usize = 10; // Space, five digits/punctuation, " BPM"
 const WARNING: usize = 24;
 const LIMITER: usize = SEPARATOR + 9; // "LIM -23.7"
+const BUTTON_CELLS: usize = 6;
+const FILE_CELLS: usize = 2 * BUTTON_CELLS + 2;
+const MIN_PROJECT_CELLS: usize = 5;
 const METER_WIDTH: f32 = 48.0;
 const METER_HEIGHT: f32 = 10.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FileAction {
+    Open,
+    Save,
+}
 
 /// Draw one status row in a top panel without changing the session.
 pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette) {
@@ -28,6 +37,7 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette
         MeterView::from_frame(meters),
         palette,
         palette.red,
+        true,
     );
 }
 
@@ -37,7 +47,8 @@ pub(crate) fn draw_with_recording_colour(
     meters: MeterView<'_>,
     palette: &Palette,
     recording_colour: Color32,
-) {
+    file_actions_enabled: bool,
+) -> Option<FileAction> {
     let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
     let mut left = ui.available_rect_before_wrap();
@@ -69,9 +80,9 @@ pub(crate) fn draw_with_recording_colour(
         rest: left,
     };
     row.transport(status, with_lamps, with_total, palette, recording_colour);
-    if with_total {
-        row.session(status, palette);
-    }
+    let action = with_total
+        .then(|| row.session(status, palette, file_actions_enabled))
+        .flatten();
     row.rest = warning;
     if missing > 0 {
         let files = if missing == 1 { "file" } else { "files" };
@@ -94,6 +105,7 @@ pub(crate) fn draw_with_recording_colour(
         );
     }
     draw_meter(ui, meter, &meters.stereo("master"), palette);
+    action
 }
 
 fn draw_meter(ui: &mut Ui, meter: Rect, stereo: &StereoMeter, palette: &Palette) {
@@ -109,7 +121,7 @@ fn draw_meter(ui: &mut Ui, meter: Rect, stereo: &StereoMeter, palette: &Palette)
 }
 
 struct Row<'a> {
-    ui: &'a Ui,
+    ui: &'a mut Ui,
     font: FontId,
     cell: f32,
     rest: Rect,
@@ -157,7 +169,12 @@ impl Row<'_> {
         self.text(TEMPO, "tempo", format!(" {tempo} BPM"), palette.foreground);
     }
 
-    fn session(&mut self, status: &Status, palette: &Palette) {
+    fn session(
+        &mut self,
+        status: &Status,
+        palette: &Palette,
+        file_actions_enabled: bool,
+    ) -> Option<FileAction> {
         let loop_region = status.transport.loop_region;
         let loop_text = if loop_region.on {
             let start = number(&format!("{:.2}", loop_region.start), 6);
@@ -171,14 +188,51 @@ impl Row<'_> {
         let settings = format!("{loop_text}  click {click}  arm {armed}");
         let count = settings.chars().count();
         if self.rest.width() < cells(SEPARATOR + count, self.cell) {
-            return;
+            return None;
         }
         self.separator(palette);
         self.text(count, "settings", settings, palette.foreground);
-        if self.rest.width() >= cells(SEPARATOR + 2, self.cell) {
-            self.separator(palette);
-            self.project(&status.name, status.dirty, palette.foreground);
+        if self.rest.width() < cells(SEPARATOR + 2, self.cell) {
+            return None;
         }
+        self.separator(palette);
+        let with_buttons = self.rest.width() >= cells(MIN_PROJECT_CELLS + FILE_CELLS, self.cell);
+        let reserved = if with_buttons {
+            cells(FILE_CELLS, self.cell)
+        } else {
+            0.0
+        };
+        let project_end = self.project(&status.name, status.dirty, palette.foreground, reserved);
+        if !with_buttons {
+            return None;
+        }
+        self.rest.min.x = project_end;
+        let mut clicked = None;
+        for (label, shortcut, action) in [
+            ("Open", "Ctrl+O", FileAction::Open),
+            ("Save", "Ctrl+S", FileAction::Save),
+        ] {
+            self.take(1);
+            let slot = self.take(BUTTON_CELLS);
+            if self.file_button(slot, label, shortcut, file_actions_enabled) {
+                clicked = Some(action);
+            }
+        }
+        clicked
+    }
+
+    fn file_button(&mut self, slot: Rect, label: &str, shortcut: &str, enabled: bool) -> bool {
+        let builder = UiBuilder::new().max_rect(slot);
+        let builder = if enabled { builder } else { builder.disabled() };
+        self.ui
+            .new_child(builder)
+            .put(
+                slot,
+                Button::new(RichText::new(label).font(self.font.clone()))
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            )
+            .on_hover_text(shortcut)
+            .clicked()
     }
 
     fn take(&mut self, count: usize) -> Rect {
@@ -223,9 +277,11 @@ impl Row<'_> {
         }
     }
 
-    fn project(&self, name: &str, dirty: bool, color: Color32) {
+    fn project(&self, name: &str, dirty: bool, color: Color32, reserved: f32) -> f32 {
+        let mut slot = self.rest;
+        slot.max.x -= reserved;
         let suffix = if dirty { "*" } else { "" };
-        let width = self.rest.width() - if dirty { self.cell } else { 0.0 };
+        let width = slot.width() - if dirty { self.cell } else { 0.0 };
         let mut job = LayoutJob::simple_singleline(name.into(), self.font.clone(), color);
         job.wrap.max_width = width;
         job.wrap.max_rows = 1;
@@ -237,7 +293,7 @@ impl Row<'_> {
             .first()
             .map_or_else(String::new, |row| row.text());
         let text = format!("{prefix}{suffix}");
-        self.paint_text(self.rest, "project", text, color);
+        self.paint_text(slot, "project", text, color)
     }
 
     fn text(&mut self, count: usize, id: &str, text: String, color: Color32) {
@@ -245,9 +301,9 @@ impl Row<'_> {
         self.paint_text(slot, id, text, color);
     }
 
-    fn paint_text(&self, slot: Rect, id: &str, text: String, color: Color32) {
+    fn paint_text(&self, slot: Rect, id: &str, text: String, color: Color32) -> f32 {
         if slot.width() <= 0.0 || text.is_empty() {
-            return;
+            return slot.left();
         }
         let painter = self.ui.painter().with_clip_rect(slot);
         let job = LayoutJob::simple_singleline(text, self.font.clone(), color);
@@ -258,6 +314,7 @@ impl Row<'_> {
             .interact(bounds, self.ui.scope_id().with(id), Sense::hover())
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, galley.text().trim()));
         painter.galley(pos, galley, color);
+        bounds.right()
     }
 }
 

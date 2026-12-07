@@ -44,7 +44,9 @@ fn vertical_lines(ui: &Window, color: Color32) -> impl Iterator<Item = [Pos2; 2]
 fn ruler(ui: &Window) -> Rect {
     let track = ui.get_by_label_contains("t1 ").rect();
     fills(ui, Palette::default().visuals().faint_bg_color)
-        .find(|rect| rect.left() > track.left() && rect.top() < track.top())
+        .filter(|rect| rect.left() > track.left() && rect.top() < track.top())
+        // The transport buttons share this fill; the ruler spans the timeline.
+        .max_by(|a, b| a.width().total_cmp(&b.width()))
         .expect("the ruler above the timeline lanes")
 }
 

@@ -1,7 +1,7 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
-use crate::{patch_panel, patch_panel::kit, patch_picker};
+use crate::{patch_panel, patch_panel::kit, patch_picker, transport_bar::FileAction};
 
 mod help;
 pub(crate) use help::{Help, HelpContext};
@@ -18,7 +18,7 @@ pub(crate) enum Action {
     Volume(f64),
     Prompt(&'static str),
     Rename,
-    Save,
+    File(FileAction),
     Help,
     PatchPanel,
     TrackEffects,
@@ -203,7 +203,18 @@ const KEYS: &[Binding] = &[
         ("Ctrl+Shift+Z", "Redo"),
         Action::Run("redo", &[]),
     ),
-    Binding(&[Key::S], Modifiers::CTRL, ("Ctrl+S", "Save"), Action::Save),
+    Binding(
+        &[Key::O],
+        Modifiers::CTRL,
+        ("Ctrl+O", "Open song"),
+        Action::File(FileAction::Open),
+    ),
+    Binding(
+        &[Key::S],
+        Modifiers::CTRL,
+        ("Ctrl+S", "Save song"),
+        Action::File(FileAction::Save),
+    ),
     Binding(
         &[Key::Colon],
         Modifiers::NONE,
@@ -742,7 +753,8 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Solo => ["track solo", ""],
             Action::Pan(_) => ["track pan", ""],
             Action::Rename => ["track rename", ""],
-            Action::Save => ["save", ""],
+            Action::File(FileAction::Open) => ["open", ""],
+            Action::File(FileAction::Save) => ["save", ""],
             Action::Quit => ["quit", ""],
             Action::Help
             | Action::PatchPanel

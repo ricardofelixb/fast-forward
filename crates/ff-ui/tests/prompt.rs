@@ -1,7 +1,11 @@
 //! The command prompt shares the session and keeps unsuccessful input editable.
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
@@ -10,7 +14,7 @@ use egui_kittest::{
 };
 use ff_core::{Command, registry};
 use ff_engine::{Request, Session, audio::AudioOptions};
-use ff_ui::{App, UiOptions};
+use ff_ui::{App, SongPicker, SongPickerRequest, UiOptions};
 
 fn parse(line: &str) -> anyhow::Result<Request> {
     let words: Vec<_> = line.split_whitespace().collect();
@@ -38,8 +42,8 @@ fn type_key(harness: &mut Harness<'_>, key: Key, text: &str) {
     ]);
 }
 
-fn dirty_prompt() -> Harness<'static> {
-    let handle = Session::start_with_options(
+fn silent_session() -> ff_engine::SessionHandle {
+    Session::start_with_options(
         None,
         AudioOptions {
             no_audio: true,
@@ -47,7 +51,11 @@ fn dirty_prompt() -> Harness<'static> {
         },
         true,
     )
-    .expect("start a silent session");
+    .expect("start a silent session")
+}
+
+fn dirty_prompt() -> Harness<'static> {
+    let handle = silent_session();
     handle
         .execute(
             Command::parse_text("track add", &[])
@@ -59,14 +67,105 @@ fn dirty_prompt() -> Harness<'static> {
     window(handle)
 }
 
+type Pick = (SongPickerRequest, Option<PathBuf>);
+
+#[derive(Clone, Debug)]
+struct Picks(Arc<Mutex<VecDeque<Pick>>>);
+
+impl Picks {
+    fn new(answers: impl IntoIterator<Item = Pick>) -> Self {
+        Self(Arc::new(Mutex::new(answers.into_iter().collect())))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.lock().expect("picker queue").is_empty()
+    }
+
+    fn answer(&self, request: &SongPickerRequest, complete: ff_ui::SongPickerCompletion) {
+        let (expected, answer) = self
+            .0
+            .lock()
+            .expect("picker queue")
+            .pop_front()
+            .expect("unexpected picker request");
+        assert_eq!(*request, expected);
+        complete(Ok(answer));
+    }
+}
+
+impl SongPicker for Picks {
+    fn pick(
+        &self,
+        request: SongPickerRequest,
+        complete: ff_ui::SongPickerCompletion,
+    ) -> std::io::Result<()> {
+        self.answer(&request, complete);
+        Ok(())
+    }
+}
+
 fn window(handle: ff_engine::SessionHandle) -> Harness<'static> {
+    window_with_picks(handle, Picks::new([]))
+}
+
+fn window_with_picks(handle: ff_engine::SessionHandle, picks: Picks) -> Harness<'static> {
     let mut app = None;
-    Harness::new_ui(move |ui| {
-        app.get_or_insert_with(|| {
-            App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+    Harness::builder()
+        .with_size(egui::vec2(1280.0, 720.0))
+        .build_ui(move |ui| {
+            app.get_or_insert_with(|| {
+                App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+                    .with_song_picker(picks.clone())
+            })
+            .show(ui);
         })
-        .show(ui);
-    })
+}
+
+fn click(harness: &mut Harness<'_>, label: &str) {
+    harness
+        .get(By::new().label(label).predicate(|node| !node.is_disabled()))
+        .click();
+    harness.step();
+    harness.step();
+}
+
+fn save_picker(handle: &ff_engine::SessionHandle) -> SongPickerRequest {
+    SongPickerRequest::Save {
+        filename: format!("{}.ffp", handle.status().name),
+    }
+}
+
+#[test]
+fn save_button_saves_a_titled_song_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("in place.ffp");
+    let handle = silent_session();
+    for line in ["track add Lead", "tempo set 90"] {
+        handle.execute(parse(line).unwrap()).result.unwrap();
+    }
+    handle
+        .execute(
+            Command::Save {
+                file: Some(path.to_str().unwrap().into()),
+            }
+            .into(),
+        )
+        .result
+        .unwrap();
+    handle
+        .execute(parse("tempo set 123").unwrap())
+        .result
+        .unwrap();
+
+    let mut ui = window(handle.clone());
+    click(&mut ui, "Save");
+
+    assert!(!handle.status().dirty);
+    assert_eq!(
+        handle.status().project_path.as_deref(),
+        Some(path.as_path())
+    );
+    assert_eq!(ff_core::Project::load(&path).unwrap(), *handle.snapshot());
 }
 
 #[test]
@@ -100,14 +199,129 @@ fn timeline_command_prompt_keeps_a_typed_in_the_same_frame() {
 }
 
 #[test]
-fn save_answer_does_not_type_its_letter_into_the_path() {
-    let mut harness = dirty_prompt();
-    harness.key_press(Key::Q);
-    harness.step();
-    harness.get_by_label_contains("unsaved changes: s save, d discard, Esc cancel");
-    type_key(&mut harness, Key::S, "s");
-    harness.step();
-    harness.get(By::new().role(Role::TextInput).value("save "));
+fn save_button_uses_the_picked_path_for_an_untitled_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first save.ffp");
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead").unwrap())
+        .result
+        .unwrap();
+    let picks = Picks::new([(save_picker(&handle), Some(path.clone()))]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    click(&mut ui, "Save");
+    assert!(picks.is_empty());
+    assert!(!handle.status().dirty);
+    assert_eq!(
+        handle.status().project_path.as_deref(),
+        Some(path.as_path())
+    );
+    assert_eq!(ff_core::Project::load(&path).unwrap(), *handle.snapshot());
+}
+
+#[test]
+fn quitting_with_save_uses_the_picker_and_waits_for_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("saved on quit.ffp");
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead").unwrap())
+        .result
+        .unwrap();
+    let picks = Picks::new([
+        (save_picker(&handle), None),
+        (save_picker(&handle), Some(path.clone())),
+    ]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    ui.key_press(Key::Q);
+    ui.step();
+    ui.get_by_label_contains("Unsaved changes");
+    type_key(&mut ui, Key::S, "s");
+    ui.step();
+    ui.step();
+    assert!(!handle.is_quitting());
+    assert!(handle.status().dirty);
+    assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+
+    ui.key_press(Key::Q);
+    ui.step();
+    click(&mut ui, "Save");
+    assert!(picks.is_empty());
+    assert!(handle.is_quitting());
+    assert_eq!(ff_core::Project::load(&path).unwrap(), *handle.snapshot());
+}
+
+#[test]
+fn open_with_unsaved_changes_obeys_each_confirmation_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("save me.ffp");
+    let target = dir.path().join("open me.ffp");
+    ff_core::Project::new("Open me").save(&target).unwrap();
+    for (choice, open, save) in [
+        ("Cancel", false, false),
+        ("Discard", true, false),
+        ("Save", true, true),
+    ] {
+        let handle = silent_session();
+        handle
+            .execute(parse("track add Lead").unwrap())
+            .result
+            .unwrap();
+        let before = handle.snapshot();
+        let picks = Picks::new(
+            open.then(|| (SongPickerRequest::Open, Some(target.clone())))
+                .into_iter()
+                .chain(save.then(|| (save_picker(&handle), Some(original.clone())))),
+        );
+        let mut ui = window_with_picks(handle.clone(), picks.clone());
+        click(&mut ui, "Open");
+        ui.get_by_label_contains("Unsaved changes");
+        assert_eq!(*handle.snapshot(), *before);
+        click(&mut ui, choice);
+        ui.step();
+        assert!(picks.is_empty());
+        if open {
+            assert_eq!(
+                handle.status().project_path.as_deref(),
+                Some(target.as_path())
+            );
+            assert_eq!(handle.snapshot().tracks(), []);
+        } else {
+            assert_eq!(*handle.snapshot(), *before);
+            assert!(handle.status().dirty);
+        }
+        assert_eq!(original.exists(), save);
+        if save {
+            assert_eq!(ff_core::Project::load(&original).unwrap(), *before);
+        }
+    }
+}
+
+#[test]
+fn canceled_pickers_leave_a_dirty_song_alone() {
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead").unwrap())
+        .result
+        .unwrap();
+    let before = handle.snapshot();
+    let picks = Picks::new([
+        (save_picker(&handle), None),
+        (SongPickerRequest::Open, None),
+        (SongPickerRequest::Open, None),
+    ]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::S);
+    ui.step();
+    for choice in ["Discard", "Save"] {
+        ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+        ui.step();
+        click(&mut ui, choice);
+        assert!(handle.status().dirty);
+        assert!(handle.status().project_path.is_none());
+        assert_eq!(*handle.snapshot(), *before);
+    }
+    assert!(picks.is_empty());
 }
 
 #[test]

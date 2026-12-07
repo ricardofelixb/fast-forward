@@ -444,7 +444,7 @@ fn prompt_and_quit_question_block_timeline_input() {
         ui.get_by_label(if modal == Key::Colon {
             ":"
         } else {
-            "unsaved changes: s save, d discard, Esc cancel"
+            "Unsaved changes:"
         });
         press(&mut ui, Key::ArrowRight);
         click(&mut ui, point);
