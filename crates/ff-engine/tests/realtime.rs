@@ -518,6 +518,42 @@ fn callback_neither_allocates_nor_frees_with_compressor_and_detector_edits() {
             assert_eq!(out[1023].to_bits(), dry.to_bits(), "{name}");
         }
     }
+
+    for (name, args, settled_gain) in [
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--gain-db", "-12"][..],
+            None,
+        ),
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--gain-db", "6"],
+            None,
+        ),
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--gain-db", "-18"],
+            Some(-18.0_f32),
+        ),
+        ("track insert bypass", &["t2", "i2", "on"], Some(0.0)),
+        ("track insert bypass", &["t2", "i2", "off"], Some(-18.0)),
+        ("track insert remove", &["t2", "i2"], Some(0.0)),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        let blocks = if settled_gain.is_some() { 16 } else { 1 };
+        for _ in 0..blocks {
+            process(&mut engine, &mut out);
+            input.reclaim();
+        }
+        if let Some(gain) = settled_gain {
+            let expected = dry * 10.0_f32.powf(gain / 20.0);
+            assert!(
+                (out[1023] - expected).abs() < 0.001,
+                "{name}: expected {gain} dB"
+            );
+        }
+    }
 }
 
 #[test]

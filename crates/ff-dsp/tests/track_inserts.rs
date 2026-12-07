@@ -6,6 +6,7 @@ use std::{f64::consts::TAU, sync::Arc};
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{
     AudioPool, Compressor, CompressorSettings, Master, Mixer, Pcm, Render, SAMPLE_RATE,
+    eq::{EqSettings, Equalizer, FLAT_BANDS},
     live_changes,
 };
 
@@ -154,6 +155,26 @@ fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
             let wet_return = return_only(&doc).measure();
             assert_eq!(wet_return.rms_dbfs, Some(wet_rms));
 
+            // A source EQ cuts the key's own output, but not what the compressor sees.
+            let key_rms = track(&doc, &pool, kick).measure().rms_dbfs.unwrap();
+            edit(&mut doc, "track insert add", &[kick, "eq"]);
+            edit(
+                &mut doc,
+                "track insert eq",
+                &[
+                    kick,
+                    "i2",
+                    "1",
+                    "--frequency-hz",
+                    "1000",
+                    "--gain-db",
+                    "-24",
+                ],
+            );
+            assert!(track(&doc, &pool, kick).measure().rms_dbfs.unwrap() < key_rms - 20.0);
+            assert_eq!(samples(track(&doc, &pool, bass)), wet);
+            assert_eq!(samples(return_only(&doc)), wet);
+
             // Solo honours the strip mask but cannot starve a detector. Track scope
             // still exports the selected track even if its strip is muted by solo.
             edit(&mut doc, "track solo", &[bass, "on"]);
@@ -215,8 +236,8 @@ fn tones(audio: bool, rate: u32) -> (Document, AudioPool) {
             file: "tones.wav".into(),
             source_stem: Some("tones".into()),
             seconds: Some(1.0),
-            start: None,
-            length: None,
+            start: Some(Ticks::ZERO),
+            length: Some("2".parse().expect("two beats")),
         })
         .expect("attach stereo test tones");
         pool.insert(
@@ -325,6 +346,93 @@ fn eq_shapes_a_note_or_audio_stem_at_the_render_rate() {
             assert_eq!(samples(render(&doc, Some("t1"))), dry);
             assert!(wet_rms < render(&doc, Some("t1")).measure().rms_dbfs.unwrap() - 1.0);
         }
+    }
+}
+
+#[test]
+fn live_eq_keeps_its_history_through_reorder_layout_and_bypass() {
+    let (mut doc, pool) = tones(true, SAMPLE_RATE);
+    let dry = samples(track(&doc, &pool, "t1"));
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(&mut doc, "track insert add", &["t1", "compressor"]);
+    edit(
+        &mut doc,
+        "track insert compressor",
+        &["t1", "i2", "--threshold-db", "-32"],
+    );
+    let mut live = Mixer::live_with(doc.project(), SAMPLE_RATE, &pool);
+    let mut master = Master::new(doc.project().master(), SAMPLE_RATE);
+    let mut eq = Equalizer::new(EqSettings::flat(SAMPLE_RATE).unwrap());
+    let mut compressor = Compressor::new(
+        CompressorSettings {
+            threshold_db: -32.0,
+            ..CompressorSettings::default()
+        },
+        SAMPLE_RATE,
+    );
+    let mut bands = FLAT_BANDS;
+    let apply = |live: &mut Mixer, doc: &mut Document, frame, command, args: &[&str]| {
+        let before = doc.project().clone();
+        edit(doc, command, args);
+        for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
+            live.change(change, frame, |beat| beat * f64::from(SAMPLE_RATE) / 2.0);
+        }
+    };
+    let mut eq_first = true;
+    let mut bypassed = false;
+    for (frame, &source) in dry.iter().take(8_000).enumerate() {
+        match frame {
+            3_000 | 3_300 | 3_600 => {
+                let (gain, text) = match frame {
+                    3_000 => (-18.0, "-18"),
+                    3_300 => (12.0, "12"),
+                    _ => (-6.0, "-6"),
+                };
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert eq",
+                    &["t1", "i1", "2", "--gain-db", text],
+                );
+                bands[1].gain_db = gain;
+                eq.set_settings(EqSettings::new(SAMPLE_RATE, bands).unwrap());
+            }
+            3_100 => {
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert move",
+                    &["t1", "i1", "2"],
+                );
+                eq_first = false;
+            }
+            3_200 => apply(&mut live, &mut doc, frame, "track add", &["silent"]),
+            3_500 | 4_000 => {
+                bypassed = frame == 3_500;
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert bypass",
+                    &["t1", "i1", if bypassed { "on" } else { "off" }],
+                );
+            }
+            _ => {}
+        }
+        let expected = if bypassed {
+            compressor.process(source, None)
+        } else if eq_first {
+            compressor.process(eq.process(source), None)
+        } else {
+            eq.process(compressor.process(source, None))
+        };
+        assert_eq!(
+            live.next_live_frame(frame, true),
+            master.process(expected),
+            "frame {frame}"
+        );
     }
 }
 
