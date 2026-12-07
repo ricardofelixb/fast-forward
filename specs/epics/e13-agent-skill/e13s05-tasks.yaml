@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Let a registry name be both a command and a group in crates/ff-cli/src/cli.rs, register `skill install`, and refuse it in the window prompt. Cover bare `ff skill`, `--reference`, `install`, a misspelt subcommand and `--help`."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install) | binary(cli) | binary(commands) | test(/^cli::/)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Write SKILL.md and every reference under $HOME/.agents/skills/fast-forward atomically, report `changed`, remove stale references, and refuse a linked target folder or a relative HOME."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_install)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical

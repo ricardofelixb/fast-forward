@@ -22,23 +22,25 @@ pub(crate) fn run(json: bool) -> Result<()> {
             )
         })?;
     let dir = home.join(".agents/skills/fast-forward");
-    if dir.is_symlink() {
-        return Err(CommandError::new(
-            "skill_linked",
-            format!(
-                "{} is a link. Use the linked skill or remove the link before installing.",
-                dir.display()
-            ),
-            "Use the linked skill or remove the link before installing.",
-        )
-        .into());
+    let references = dir.join("references");
+    for destination in [&dir, &references] {
+        if destination.is_symlink() {
+            return Err(CommandError::new(
+                "skill_linked",
+                format!(
+                    "{} is a link. Use the linked skill or remove the link before installing.",
+                    destination.display()
+                ),
+                "Use the linked skill or remove the link before installing.",
+            )
+            .into());
+        }
     }
 
     let mut bundled = vec![("SKILL.md".to_owned(), text())];
     for name in reference_names() {
         bundled.push((format!("references/{name}.md"), reference(name)?));
     }
-    let references = dir.join("references");
     fs::create_dir_all(&references)
         .with_context(|| format!("could not create {}", references.display()))?;
     let mut changed = false;
@@ -47,7 +49,29 @@ pub(crate) fn run(json: bool) -> Result<()> {
         changed |= write_if_changed(&dir.join(&name), &contents)?;
         files.push(name);
     }
+    changed |= remove_stale_references(&references).with_context(|| {
+        format!(
+            "could not prune stale references in {}",
+            references.display()
+        )
+    })?;
     output::skill_installed(&dir, &files, changed, json)
+}
+
+fn remove_stale_references(dir: &Path) -> io::Result<bool> {
+    let mut changed = false;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "md")
+            && !reference_names().any(|name| path.file_stem().is_some_and(|stem| stem == name))
+            && entry.file_type()?.is_file()
+        {
+            fs::remove_file(path)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 fn write_if_changed(path: &Path, text: &str) -> Result<bool> {
