@@ -333,6 +333,30 @@ fn skill_workflow_skill_summarizes_seven_steps() {
     assert!(skill.contains("](references/workflow.md)"));
 }
 
+#[test]
+fn skill_session_prints_the_linked_guide() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "session"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Find the project",
+            "Start a session",
+            "Record the user's playing",
+            "Stay in step",
+            "Save without discarding work",
+            "Work on disk",
+            "Worked example: Edit a live song",
+        ]
+    );
+    assert!(run(root, &["skill"]).contains("](references/session.md)"));
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
