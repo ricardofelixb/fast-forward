@@ -14,7 +14,7 @@ pub mod query;
 mod query_wav;
 mod recorder;
 mod session;
-mod sound_library;
+pub mod sound_library;
 mod transport;
 
 pub use edits::{execute_batch, execute_edit};

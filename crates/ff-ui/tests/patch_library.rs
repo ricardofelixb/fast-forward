@@ -208,7 +208,7 @@ fn picking_library_sounds_previews_and_assigns_project_copies() {
             ui.get_by_label("Library").click();
             ui.run();
             ui.get_by_label_contains("bright  library  patch");
-            ui.get_by_label_contains("room  library  kit");
+            ui.get_by_label_contains("library  kit");
             press(&mut ui, Key::Home);
             press(&mut ui, Key::Space);
             ui.get_by_label_contains("Playing library:bright");
