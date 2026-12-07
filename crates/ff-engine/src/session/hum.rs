@@ -215,7 +215,7 @@ impl HumInput {
             return Err(RequestError::new(
                 "hum_no_audio",
                 "Hum needs live audio output.",
-                "Start ff serve without --no-audio and check ff status for an output device.",
+                "Start fast-forward serve without --no-audio and check fast-forward status for an output device.",
             ));
         }
         if self.active() {
@@ -225,7 +225,7 @@ impl HumInput {
             RequestError::new(
                 "hum_no_note_track",
                 "No note track is armed.",
-                "Add a note track or use ff track arm.",
+                "Add a note track or use fast-forward track arm.",
             )
         })?;
         ready_rate(&capture.route(track.into(), project))?;
@@ -336,7 +336,7 @@ fn hum_busy() -> RequestError {
     RequestError::new(
         "hum_busy",
         "Hum cannot attach during a take.",
-        "Stop recording, then retry ff hum enable.",
+        "Stop recording, then retry fast-forward hum enable.",
     )
 }
 
@@ -344,7 +344,7 @@ fn route_changed() -> RequestError {
     RequestError::new(
         "hum_input_unavailable",
         "The input route changed before hum could attach.",
-        "Check ff input status, then retry ff hum enable.",
+        "Check fast-forward input status, then retry fast-forward hum enable.",
     )
 }
 
@@ -358,17 +358,17 @@ fn ready_rate(route: &InputRoute) -> Result<u32, RequestError> {
                     RequestError::new(
                         "hum_input_rate",
                         "Hum needs an input rate from 32000 to 96000 Hz.",
-                        "Select a device with a supported rate and check ff input status.",
+                        "Select a device with a supported rate and check fast-forward input status.",
                     )
                 });
         }
-        InputRouteState::DeviceOff => "Select an input explicitly with ff input select.",
+        InputRouteState::DeviceOff => "Select an input explicitly with fast-forward input select.",
         InputRouteState::DeviceUnavailable(_) => {
-            "Check ff input status and explicitly select a working input."
+            "Check fast-forward input status and explicitly select a working input."
         }
         InputRouteState::TrackMissing => "Add and arm a note track first.",
         InputRouteState::ChannelOff | InputRouteState::ChannelUnavailable => {
-            "Assign an available channel to the armed track with ff track input."
+            "Assign an available channel to the armed track with fast-forward track input."
         }
     };
     Err(RequestError::new(

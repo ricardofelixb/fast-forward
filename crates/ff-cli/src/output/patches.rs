@@ -129,7 +129,7 @@ pub(crate) fn kits(data: Value, list: bool) -> Result<()> {
     };
     let mut out = io::stdout().lock();
     if kits.is_empty() {
-        writeln!(out, "No kits. Create one with ff kit new NAME.")?;
+        writeln!(out, "No kits. Create one with fast-forward kit new NAME.")?;
     }
     for kit in kits {
         let tracks = if kit.tracks.is_empty() {

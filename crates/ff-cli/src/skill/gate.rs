@@ -105,7 +105,7 @@ impl ShellExample {
 }
 
 fn is_program(program: &str) -> bool {
-    matches!(program, "fast-forward" | "ff")
+    matches!(program, cli::NAME | "ff")
 }
 
 fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -367,7 +367,7 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
         ("```sh\nff track volume \\\n  t1 999\n```", 2, "999"),
         ("`ff track mute <track>`", 1, "<track>"),
         ("`ff render <output>`", 1, "placeholder"),
-        ("`ff track`", 1, "Usage: ff track"),
+        ("`ff track`", 1, "Usage: fast-forward track"),
         (
             "```jsonl\n# batch\n\n{\"cmd\":\"clip split\",\"args\":{}}\n```",
             4,

@@ -18,8 +18,14 @@ const DESKTOP: &str = "applications/fast-forward.desktop";
 #[cfg(feature = "ui")]
 const ICON: &str = "icons/hicolor/scalable/apps/fast-forward.svg";
 
+const BINARIES: [&str; 2] = [env!("CARGO_BIN_EXE_fast-forward"), env!("CARGO_BIN_EXE_ff")];
+
 fn ff(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    launcher_client(BINARIES[0], root, args)
+}
+
+fn launcher_client(binary: &str, root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(binary);
     command
         .current_dir(root)
         .env("HOME", root.join("home"))
@@ -60,12 +66,15 @@ fn validate(entry: &Path) {
 }
 
 #[cfg(feature = "ui")]
-fn binary_in(root: &Path, directory: &str) -> PathBuf {
+fn binary_in(root: &Path, directory: &str, binary: &str) -> PathBuf {
     let dir = root.join(directory);
     fs::create_dir(&dir).expect("create binary directory");
-    let path = dir.join("ff");
-    fs::copy(env!("CARGO_BIN_EXE_ff"), &path).expect("copy ff");
-    path.canonicalize().expect("canonical copied ff path")
+    let name = Path::new(binary)
+        .file_name()
+        .expect("Cargo binary has a name");
+    let path = dir.join(name);
+    fs::copy(binary, &path).expect("copy binary");
+    path.canonicalize().expect("canonical copied binary path")
 }
 
 #[cfg(feature = "ui")]
@@ -75,7 +84,7 @@ fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
     let dir = tmp.path();
     let entry = dir.join("data").join(DESKTOP);
     let icon = dir.join("data").join(ICON);
-    let exe = Path::new(env!("CARGO_BIN_EXE_ff")).canonicalize().unwrap();
+    let exe = Path::new(BINARIES[0]).canonicalize().unwrap();
     let output = run(&mut ff(dir, &["launcher", "install"]));
     assert!(output.contains(entry.to_str().unwrap()));
     assert!(output.contains(icon.to_str().unwrap()));
@@ -106,42 +115,45 @@ fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
 #[cfg(feature = "ui")]
 #[test]
 fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
-    let tmp = tempdir().unwrap();
-    let dir = tmp.path();
-    let entry = dir.join("data").join(DESKTOP);
-    let icon = dir.join("data").join(ICON);
-    run(&mut ff(dir, &["launcher", "install"]));
-    fs::write(&icon, "old icon").unwrap();
+    for binary in BINARIES {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let entry = dir.join("data").join(DESKTOP);
+        let icon = dir.join("data").join(ICON);
+        run(&mut launcher_client(binary, dir, &["launcher", "install"]));
+        fs::write(&icon, "old icon").unwrap();
 
-    let exe = binary_in(dir, "ff $release");
-    let mut command = Command::new(&exe);
-    command
-        .env("XDG_DATA_HOME", dir.join("data"))
-        .args(["launcher", "install", "--json"]);
-    let output: Value = serde_json::from_str(&run(&mut command)).unwrap();
-    assert_eq!(output, json!({"desktop": entry, "icon": icon, "exec": exe}));
-    let desktop = fs::read_to_string(&entry).unwrap();
-    assert!(desktop.lines().any(|line| line
-        == format!(
-            "Exec=\"{}/ff \\\\$release/ff\" open %f",
-            exe.parent().unwrap().parent().unwrap().display(),
-        )));
-    assert!(
-        desktop
-            .lines()
-            .any(|line| line == format!("TryExec={}", exe.display()))
-    );
-    validate(&entry);
-    assert_eq!(
-        fs::read(&icon).unwrap(),
-        include_bytes!("../assets/fast-forward.svg")
-    );
-    for file in [&entry, &icon] {
-        let files: Vec<_> = fs::read_dir(file.parent().unwrap())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect();
-        assert_eq!(files, std::slice::from_ref(file));
+        let exe = binary_in(dir, "moved $release", binary);
+        let mut command = Command::new(&exe);
+        command
+            .env("XDG_DATA_HOME", dir.join("data"))
+            .args(["launcher", "install", "--json"]);
+        let output: Value = serde_json::from_str(&run(&mut command)).unwrap();
+        assert_eq!(output, json!({"desktop": entry, "icon": icon, "exec": exe}));
+        let desktop = fs::read_to_string(&entry).unwrap();
+        assert!(desktop.lines().any(|line| line
+            == format!(
+                "Exec=\"{}/moved \\\\$release/{}\" open %f",
+                exe.parent().unwrap().parent().unwrap().display(),
+                exe.file_name().unwrap().display(),
+            )));
+        assert!(
+            desktop
+                .lines()
+                .any(|line| line == format!("TryExec={}", exe.display()))
+        );
+        validate(&entry);
+        assert_eq!(
+            fs::read(&icon).unwrap(),
+            include_bytes!("../assets/fast-forward.svg")
+        );
+        for file in [&entry, &icon] {
+            let files: Vec<_> = fs::read_dir(file.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            assert_eq!(files, std::slice::from_ref(file));
+        }
     }
 }
 
@@ -150,7 +162,7 @@ fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
 fn install_rejects_a_line_break_without_writing_files() {
     let tmp = tempdir().unwrap();
     let data = tmp.path().join("data");
-    let exe = binary_in(tmp.path(), "newline\npath");
+    let exe = binary_in(tmp.path(), "newline\npath", BINARIES[0]);
     let output = fail(
         Command::new(exe)
             .env("XDG_DATA_HOME", &data)
@@ -221,12 +233,18 @@ fn catalog_lists_launcher_commands_as_session_commands() {
 #[test]
 fn a_headless_binary_refuses_to_change_launcher_files() {
     let tmp = tempdir().unwrap();
-    for verb in ["install", "remove"] {
-        let output = fail(&mut ff(tmp.path(), &["launcher", verb]));
-        assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            "error: this ff was built without the window, so there is nothing to launch.\n"
-        );
-        assert!(!tmp.path().join("data").exists());
+    for binary in BINARIES {
+        for verb in ["install", "remove"] {
+            let output = fail(&mut launcher_client(
+                binary,
+                tmp.path(),
+                &["launcher", verb],
+            ));
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                "error: this build has no window, so there is nothing to launch.\n"
+            );
+            assert!(!tmp.path().join("data").exists());
+        }
     }
 }

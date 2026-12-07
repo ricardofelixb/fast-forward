@@ -79,7 +79,7 @@ fn audio_folder(dir: Option<&Path>) -> Result<&Path, CommandError> {
         CommandError::new(
             "project_unsaved",
             "the project has no file yet, so its audio has no folder.",
-            "Save it first: ff save song.ffp",
+            "Save it first: fast-forward save song.ffp",
         )
     })
 }

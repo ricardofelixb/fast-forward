@@ -491,7 +491,7 @@ fn history_and_caller_paths_work_while_serving() {
     let root = tmp.path();
     fails(
         run(root, &["state"]),
-        "Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.",
+        "Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.",
     );
     let commands = json_ok(run(root, &["commands", "--json"]));
     let specs = commands["commands"].as_array().unwrap();

@@ -309,7 +309,7 @@ fn note_edits_refuse_an_audio_track_without_changing_project_or_history() {
         assert_eq!(err.message(), "t2 is an audio track; it holds audio clips.");
         assert_eq!(
             err.hint(),
-            "Use a note track, or ff track add NAME for a new one."
+            "Use a note track, or fast-forward track add NAME for a new one."
         );
     }
     let Err(err) = doc.project().notes_in("t2", None, None) else {

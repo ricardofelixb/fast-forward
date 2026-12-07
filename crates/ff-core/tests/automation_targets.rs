@@ -114,7 +114,7 @@ fn cutoff_edits_check_the_current_target_and_its_range() {
         let error = command(line).and_then(|cmd| doc.execute(cmd)).unwrap_err();
         assert_eq!(error.code(), code, "{line}: {error}");
         if code == "unknown_target" {
-            assert!(error.hint().contains("ff automation targets"));
+            assert!(error.hint().contains("fast-forward automation targets"));
         }
     }
     assert_eq!(doc.project(), &before);
@@ -140,7 +140,7 @@ fn missing_cutoff_stays_on_the_track_and_can_be_disabled_or_deleted() {
     ] {
         let error = doc.execute(command(line).unwrap()).unwrap_err();
         assert_eq!(error.code(), "unknown_target");
-        assert!(error.hint().contains("ff automation targets t1"));
+        assert!(error.hint().contains("fast-forward automation targets t1"));
     }
     doc.undo().unwrap();
     assert_eq!(doc.project(), &before);

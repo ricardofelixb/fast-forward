@@ -44,7 +44,7 @@ impl Project {
             Some(_) => Err(CommandError::new(
                 "invalid_command",
                 format!(
-                    "{name:?} is a kit, not a patch. Use ff kit show {name} to find the patch assigned to a pad."
+                    "{name:?} is a kit, not a patch. Use fast-forward kit show {name} to find the patch assigned to a pad."
                 ),
                 "Pass a pad's patch reference instead.",
             )),
@@ -88,7 +88,7 @@ impl Project {
             return Err(CommandError::new(
                 "invalid_command",
                 format!("{block} is not a sampler block."),
-                "Use a sampler block ID from ff patch show.",
+                "Use a sampler block ID from fast-forward patch show.",
             ));
         }
         Ok(())
@@ -174,7 +174,9 @@ impl Project {
 fn factory_error(name: &str) -> CommandError {
     CommandError::new(
         "factory_patch",
-        format!("{name} is a factory patch. Copy it first: ff patch new mypad --from {name}"),
+        format!(
+            "{name} is a factory patch. Copy it first: fast-forward patch new mypad --from {name}"
+        ),
         "Edit the copy instead.",
     )
 }

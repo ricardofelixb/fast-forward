@@ -83,7 +83,7 @@ impl Return {
                 CommandError::new(
                     "unknown_block",
                     format!("unknown block {id:?} on {}.", self.id),
-                    "Use ff mixer to list return effects.",
+                    "Use fast-forward mixer to list return effects.",
                 )
             })
     }
@@ -140,7 +140,7 @@ fn new_effect(kind: &str, id: Option<String>, existing: &[Block]) -> Result<Bloc
         return Err(CommandError::new(
             "invalid_effect",
             "returns take track effects: drive, delay, reverb",
-            "Use ff blocks to check effect kinds.",
+            "Use fast-forward blocks to check effect kinds.",
         ));
     }
     Block::new(kind, id, existing)
@@ -196,7 +196,7 @@ impl Project {
                 CommandError::new(
                     "unknown_return",
                     format!("unknown return {id}."),
-                    "Use ff mixer to list returns.",
+                    "Use fast-forward mixer to list returns.",
                 )
             })
     }
@@ -238,7 +238,7 @@ impl Project {
                 CommandError::new(
                     "unknown_send",
                     format!("no send from {track} to {ret}."),
-                    "Use ff mixer to list sends.",
+                    "Use fast-forward mixer to list sends.",
                 )
             })?;
         sends.remove(index);

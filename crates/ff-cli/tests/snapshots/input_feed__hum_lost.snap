@@ -12,7 +12,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 Hum: lost.
-  The input device disconnected. Check ff input status, then run ff hum enable to reattach.
+  The input device disconnected. Check fast-forward input status, then run fast-forward hum enable to reattach.
   Route: t1, test:routed, channel 1, 44100 Hz, generation 5
   Held pitch: none; MIDI: not blocked by hum
   Dropped frames: 0; dropped edges: 0

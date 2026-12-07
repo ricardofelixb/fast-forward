@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - track
     - "--help"
@@ -11,7 +11,7 @@ exit_code: 0
 ----- stdout -----
 track commands
 
-Usage: ff track [OPTIONS] <COMMAND>
+Usage: fast-forward track [OPTIONS] <COMMAND>
 
 Commands:
   add     Add a track
@@ -33,23 +33,23 @@ Options:
   -h, --help            Print help
 
 Examples:
-  ff track add drums --audio
-  ff track patch t1 factory:init
-  ff track insert add t1 eq
-  ff track insert list t1
-  ff track insert move t1 i1 2
-  ff track insert remove t1 i1
-  ff track insert bypass t1 i1 on
-  ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2
-  ff track insert compressor t1 i1 --threshold-db -24 --detector t2
-  ff track remove t1
-  ff track rename t1 bass
-  ff track volume t1 -6
-  ff track pan t1 -0.3
-  ff track input t1 2
-  ff track mute t1
-  ff track solo t1
-  ff track list
-  ff track arm t2
+  fast-forward track add drums --audio
+  fast-forward track patch t1 factory:init
+  fast-forward track insert add t1 eq
+  fast-forward track insert list t1
+  fast-forward track insert move t1 i1 2
+  fast-forward track insert remove t1 i1
+  fast-forward track insert bypass t1 i1 on
+  fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2
+  fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2
+  fast-forward track remove t1
+  fast-forward track rename t1 bass
+  fast-forward track volume t1 -6
+  fast-forward track pan t1 -0.3
+  fast-forward track input t1 2
+  fast-forward track mute t1
+  fast-forward track solo t1
+  fast-forward track list
+  fast-forward track arm t2
 
 ----- stderr -----

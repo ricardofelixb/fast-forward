@@ -12,4 +12,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-error: Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.
+error: Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.

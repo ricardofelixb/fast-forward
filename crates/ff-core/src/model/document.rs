@@ -130,7 +130,7 @@ impl CommandError {
         Self::new(
             "patch_file",
             format!("cannot import {}: {message}", file.display()),
-            "Pass a version 1 file created by ff patch export.",
+            "Pass a version 1 file created by fast-forward patch export.",
         )
     }
 
@@ -447,7 +447,7 @@ impl Project {
                     return Err(CommandError::new(
                         "invalid_command",
                         "audio import was not prepared.",
-                        "Run ff audio import with the path of an audio file.",
+                        "Run fast-forward audio import with the path of an audio file.",
                     ));
                 };
                 let audio = AudioClip::imported(file, seconds)?;
@@ -1011,7 +1011,7 @@ impl Project {
                     note.start.beats()
                 ),
                 format!(
-                    "Move or remove the notes from beat {end} on first, e.g. ff note clear {} --from {end}.",
+                    "Move or remove the notes from beat {end} on first, e.g. fast-forward note clear {} --from {end}.",
                     track.id
                 ),
             ));
@@ -1181,7 +1181,7 @@ impl Project {
                 CommandError::new(
                     "unknown_note",
                     format!("note {id:?} does not exist."),
-                    "Use ff note list to find note IDs.",
+                    "Use fast-forward note list to find note IDs.",
                 )
             })
     }
@@ -1398,7 +1398,7 @@ impl Project {
             (TrackKind::Audio, TrackKind::Notes) => Err(CommandError::new(
                 "audio_track",
                 format!("{id} is an audio track; it holds audio clips."),
-                "Use a note track, or ff track add NAME for a new one.",
+                "Use a note track, or fast-forward track add NAME for a new one.",
             )),
             (TrackKind::Notes, TrackKind::Audio) => Err(CommandError::new(
                 "note_track",

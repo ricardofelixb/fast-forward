@@ -239,10 +239,13 @@ fn kit_edits_on_disk_preserve_the_arrangement() {
             "audio track",
         ),
         (&["kit", "remove", "beats"], "t1"),
-        (&["block", "add", "beats", "osc"], "ff kit show beats"),
+        (
+            &["block", "add", "beats", "osc"],
+            "fast-forward kit show beats",
+        ),
         (
             &["cable", "remove", "beats", "osc1.out", "filter1.in"],
-            "ff kit show beats",
+            "fast-forward kit show beats",
         ),
     ] {
         let output = ff(dir, &[&["-p", "song.ffp"], args].concat());
@@ -308,11 +311,11 @@ fn warm_pad_round_trips_and_renders() {
     for (command, message) in [
         (
             "block set init osc1.wave sine",
-            "init is a factory patch. Copy it first: ff patch new mypad --from init",
+            "init is a factory patch. Copy it first: fast-forward patch new mypad --from init",
         ),
         (
             "block set warm-pad osc1.wave sine",
-            "warm-pad is a factory patch. Copy it first: ff patch new mypad --from warm-pad",
+            "warm-pad is a factory patch. Copy it first: fast-forward patch new mypad --from warm-pad",
         ),
         (
             "block add pad amp --id out",

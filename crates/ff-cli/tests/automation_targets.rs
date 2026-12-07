@@ -132,5 +132,5 @@ fn discovery_is_registered_as_a_query() {
         .unwrap()
         .clone();
     assert_eq!(command["kind"], "query");
-    assert_eq!(command["example"], "ff automation targets t1");
+    assert_eq!(command["example"], "fast-forward automation targets t1");
 }

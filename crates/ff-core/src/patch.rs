@@ -315,7 +315,7 @@ fn parse_sample(text: Option<&str>) -> Result<&str, CommandError> {
                         "no factory sample {name:?}. Samples: {}",
                         choices(FACTORY_SAMPLES.iter().copied())
                     ),
-                    "Use a listed factory sample or ff sample set PATCH BLOCK FILE.",
+                    "Use a listed factory sample or fast-forward sample set PATCH BLOCK FILE.",
                 ));
             }
             return Ok(value);
@@ -327,7 +327,7 @@ fn parse_sample(text: Option<&str>) -> Result<&str, CommandError> {
     Err(CommandError::new(
         "invalid_command",
         "sample must be empty, a factory reference, or a relative path with / separators, no .. component and at most 255 bytes.",
-        "Use ff sample set PATCH BLOCK FILE to copy a sample into the project.",
+        "Use fast-forward sample set PATCH BLOCK FILE to copy a sample into the project.",
     ))
 }
 
@@ -524,6 +524,6 @@ pub(crate) fn invalid(message: impl Into<String>) -> CommandError {
     CommandError::new(
         "invalid_patch",
         message,
-        "Use ff patch show or ff blocks to check the graph.",
+        "Use fast-forward patch show or fast-forward blocks to check the graph.",
     )
 }

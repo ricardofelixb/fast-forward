@@ -104,7 +104,7 @@ fn midi_commands_and_recording_work_without_any_devices() {
     assert_eq!(empty.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&empty.stderr)
-            .contains("there is no track to record on. Add one with ff track add.")
+            .contains("there is no track to record on. Add one with fast-forward track add.")
     );
     run(root, &["track", "add", "lead"]);
     run(root, &["track", "add", "bass"]);

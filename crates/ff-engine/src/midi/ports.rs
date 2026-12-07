@@ -139,7 +139,7 @@ impl Ports {
         Err(RequestError::new(
             "midi_port_match",
             format!("{name:?} did not match exactly one MIDI port. Available ports: {available}."),
-            "Pass a unique part of a name from ff midi list.",
+            "Pass a unique part of a name from fast-forward midi list.",
         ))
     }
 
@@ -163,7 +163,7 @@ impl Port {
             RequestError::new(
                 "midi_connect",
                 format!("could not connect MIDI port {}: {cause}.", self.name),
-                "Check ff midi list and try ff midi rescan.",
+                "Check fast-forward midi list and try fast-forward midi rescan.",
             )
         };
         let input = MidiInput::new(CLIENT).map_err(|cause| error(&cause))?;

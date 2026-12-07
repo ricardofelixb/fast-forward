@@ -335,8 +335,10 @@ const NO_MIDI: ParamSpec = param(
     Argument::Switch,
     "Disable MIDI input",
 );
-const AUTOMATION_TARGET: ParamSpec =
-    text("target", "Control to automate; see ff automation targets");
+const AUTOMATION_TARGET: ParamSpec = text(
+    "target",
+    "Control to automate; see fast-forward automation targets",
+);
 const AUTOMATION_BEAT: ParamSpec = param(
     "beat",
     ParamType::SongBeat,
@@ -424,182 +426,182 @@ commands! {
         name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
         patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch or kit reference; defaults to init"),
         audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
-    } => "track add", Edit, "Add a track", "ff track add drums --audio";
+    } => "track add", Edit, "Add a track", "fast-forward track add drums --audio";
     TrackPatch {
         track: String => TRACK,
-        patch: String => text("patch", "Patch ID from ff patch list, kit reference, or bare name"),
-    } => "track patch", Edit, "Assign a patch or kit to a note track", "ff track patch t1 factory:init";
+        patch: String => text("patch", "Patch ID from fast-forward patch list, kit reference, or bare name"),
+    } => "track patch", Edit, "Assign a patch or kit to a note track", "fast-forward track patch t1 factory:init";
     KitNew {
         name: String => text("name", "New kit name"),
         from: Option<String> => param("from", Text, false, None, Flag("KIT"), "Existing kit to copy without copying its patches"),
-    } => "kit new", Edit, "Create an empty kit or copy one", "ff kit new beats";
-    KitList => "kit list", Query, "List kits, their tracks and pads", "ff kit list";
+    } => "kit new", Edit, "Create an empty kit or copy one", "fast-forward kit new beats";
+    KitList => "kit list", Query, "List kits, their tracks and pads", "fast-forward kit list";
     KitShow { kit: String => KIT }
-        => "kit show", Query, "Show a kit's tracks and pad map", "ff kit show beats";
+        => "kit show", Query, "Show a kit's tracks and pad map", "fast-forward kit show beats";
     KitAudition {
         kit: String => KIT,
         pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Pad receive note or MIDI pitch; omit to hear a two-second phrase"),
-    } => "kit audition", Session, "Play a kit or one pad without changing the project", "ff kit audition beats --pad C2";
+    } => "kit audition", Session, "Play a kit or one pad without changing the project", "fast-forward kit audition beats --pad C2";
     KitRename { kit: String => KIT, name: String => text("name", "New kit name") }
-        => "kit rename", Edit, "Rename a kit and update its tracks", "ff kit rename beats drums";
+        => "kit rename", Edit, "Rename a kit and update its tracks", "fast-forward kit rename beats drums";
     KitRemove { kit: String => KIT }
-        => "kit remove", Edit, "Remove an unassigned kit", "ff kit remove beats";
+        => "kit remove", Edit, "Remove an unassigned kit", "fast-forward kit remove beats";
     KitPadSet {
         kit: String => KIT,
         note: Pitch => PAD_NOTE,
         patch: String => PATCH,
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Play pitch; keeps the existing pitch or starts at C4"),
         label: Option<String> => param("label", Text, false, None, Flag("L"), "Pad label; keeps the existing label or starts with the patch name"),
-    } => "kit pad set", Edit, "Add a pad or replace its patch", "ff kit pad set beats C2 init --pitch C3 --label Kick";
+    } => "kit pad set", Edit, "Add a pad or replace its patch", "fast-forward kit pad set beats C2 init --pitch C3 --label Kick";
     KitPadRemove { kit: String => KIT, note: Pitch => PAD_NOTE }
-        => "kit pad remove", Edit, "Remove a pad by receive note", "ff kit pad remove beats C2";
+        => "kit pad remove", Edit, "Remove a pad by receive note", "fast-forward kit pad remove beats C2";
     PatchNew {
         name: String => PATCH_NAME,
         from: Option<String> => param("from", Text, false, None, Flag("PATCH"), "Existing patch to copy"),
-    } => "patch new", Edit, "Create an empty patch or copy one", "ff patch new pad --from init";
+    } => "patch new", Edit, "Create an empty patch or copy one", "fast-forward patch new pad --from init";
     PatchImport {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the patch file"),
         r#as: Option<String> => param("as", Text, false, None, Flag("NAME"), "Import under a different name"),
-    } => "patch import", Edit, "Import a patch file into the project", "ff patch import pad.json --as warm";
+    } => "patch import", Edit, "Import a patch file into the project", "fast-forward patch import pad.json --as warm";
     PatchExport {
         patch: String => PATCH,
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
-    } => "patch export", Session, "Export one patch to a JSON file", "ff patch export init init.json";
+    } => "patch export", Session, "Export one patch to a JSON file", "fast-forward patch export init init.json";
     PatchAudition {
-        patch: String => text("patch", "Sound ID from ff patch list, or a bare name"),
+        patch: String => text("patch", "Sound ID from fast-forward patch list, or a bare name"),
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "Patch note or kit receive pad; melodic default: C4"),
         vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "Patch only: MIDI velocity from 1 to 127; default: 100"),
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Patch only: length in beats; melodic default: 1"),
         track: Option<String> => param("track", Text, false, None, Flag("T"), "Patch only: use this track's volume, even if muted"),
-    } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "ff patch audition factory:warm-pad --pitch C3";
+    } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "fast-forward patch audition factory:warm-pad --pitch C3";
     PatchRemove { name: String => PATCH_NAME }
-        => "patch remove", Edit, "Remove an unused patch", "ff patch remove pad";
+        => "patch remove", Edit, "Remove an unused patch", "fast-forward patch remove pad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
-        => "patch rename", Edit, "Rename a patch and update its tracks", "ff patch rename pad warm";
+        => "patch rename", Edit, "Rename a patch and update its tracks", "fast-forward patch rename pad warm";
     BlockAdd {
         patch: String => PATCH,
-        kind: String => text("kind", "Block kind from ff blocks"),
+        kind: String => text("kind", "Block kind from fast-forward blocks"),
         id: Option<String> => param("id", Text, false, None, Flag("ID"), "Block ID; defaults to the first free numbered ID"),
-    } => "block add", Edit, "Add a block to a patch", "ff block add pad osc --id osc2";
+    } => "block add", Edit, "Add a block to a patch", "fast-forward block add pad osc --id osc2";
     BlockRemove { patch: String => PATCH, block: String => text("block", "Block ID") }
-        => "block remove", Edit, "Remove a block and its cables", "ff block remove pad osc2";
+        => "block remove", Edit, "Remove a block and its cables", "fast-forward block remove pad osc2";
     BlockSet {
         patch: String => PATCH,
         parameter: String => text("parameter", "Parameter as block.param"),
         value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
-    } => "block set", Edit, "Set a block parameter", "ff block set pad osc2.detune 9";
+    } => "block set", Edit, "Set a block parameter", "fast-forward block set pad osc2.detune 9";
     SampleSet {
         patch: String => PATCH,
         block: String => text("block", "Sampler block ID"),
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file or factory sample reference"),
-    } => "sample set", Edit, "Assign an audio file to a sampler block", "ff sample set pad sampler1 choir.wav";
+    } => "sample set", Edit, "Assign an audio file to a sampler block", "fast-forward sample set pad sampler1 choir.wav";
     CableAdd {
         patch: String => PATCH, from: String => SOURCE, to: String => TARGET,
         amount: Option<f64> => param("amount", Float { min: -f64::MAX, max: None, unit: "" }, false, None, Flag("A"), "Modulation depth; defaults to 1 for modulation ports"),
-    } => "cable add", Edit, "Connect two ports", "ff cable add pad osc2.out filter1.in";
+    } => "cable add", Edit, "Connect two ports", "fast-forward cable add pad osc2.out filter1.in";
     CableRemove { patch: String => PATCH, from: String => SOURCE, to: String => TARGET }
-        => "cable remove", Edit, "Disconnect two ports", "ff cable remove pad osc2.out filter1.in";
-    Blocks => "blocks", Query, "List voice and track blocks and their parameters", "ff blocks";
+        => "cable remove", Edit, "Disconnect two ports", "fast-forward cable remove pad osc2.out filter1.in";
+    Blocks => "blocks", Query, "List voice and track blocks and their parameters", "fast-forward blocks";
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
-    } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
+    } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "fast-forward audio info drums/kick.wav --json";
     AudioTempo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
         near: Option<f64> => param("near", Float { min: 0.0, max: None, unit: "BPM" }, false, None, Flag("BPM"), "Expected tempo; search within a third of this value"),
-    } => "audio tempo", Query, "Estimate an audio file's steady tempo and first onset", "ff audio tempo take.wav --near 110 --json";
+    } => "audio tempo", Query, "Estimate an audio file's steady tempo and first onset", "fast-forward audio tempo take.wav --near 110 --json";
     AudioCompare {
         a: String => param("a", ParamType::FilePath, true, None, Positional, "Path of the first audio file"),
         b: String => param("b", ParamType::FilePath, true, None, Positional, "Path of the second audio file"),
         window: f64 => param("window", Float { min: 0.0, max: None, unit: "beats" }, false, Some("4"), Flag("BEATS"), "Length of each window in beats"),
         from: f64 => param("from", Float { min: 0.0, max: None, unit: "beats" }, false, Some("0"), Flag("BEAT"), "Song beat at the start of both files"),
-    } => "audio compare", Query, "Compare two audio files in beat windows at the project tempo", "ff audio compare before.wav after.wav --json";
+    } => "audio compare", Query, "Compare two audio files in beat windows at the project tempo", "fast-forward audio compare before.wav after.wav --json";
     AudioBuffer {
         frames: u32 => param("frames", BUFFER_TYPE, true, None, Positional, "Requested output buffer in frames (32 to 2048)"),
-    } => "audio buffer", Session, "Reopen the live audio output and remember the buffer size", "ff audio buffer 32";
+    } => "audio buffer", Session, "Reopen the live audio output and remember the buffer size", "fast-forward audio buffer 32";
     AudioImport {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Audio track; defaults to a new track"),
         start: Option<Ticks> => param("start", Beats, false, Some("0"), Flag("B"), "Start in beats"),
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Length in beats; defaults to the file duration");
         seconds: f64, source_stem: String
-    } => "audio import", Edit, "Import an audio file as a clip", "ff audio import ~/samples/loop.wav --track t2 --start 8";
+    } => "audio import", Edit, "Import an audio file as a clip", "fast-forward audio import ~/samples/loop.wav --track t2 --start 8";
     AudioOffset {
         clip: String => CLIP,
         seconds: f64 => param("seconds", Float { min: 0.0, max: None, unit: "s" }, true, None, Positional, "Start within the source file in seconds"),
-    } => "audio offset", Edit, "Set where an audio clip starts in its source file", "ff audio offset c4 0.35";
+    } => "audio offset", Edit, "Set where an audio clip starts in its source file", "fast-forward audio offset c4 0.35";
     AudioGain {
         clip: String => CLIP,
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
-    } => "audio gain", Edit, "Set the gain of an audio clip", "ff audio gain c4 -4.5";
-    AudioList => "audio list", Query, "List audio files used by the project", "ff audio list --json";
+    } => "audio gain", Edit, "Set the gain of an audio clip", "fast-forward audio gain c4 -4.5";
+    AudioList => "audio list", Query, "List audio files used by the project", "fast-forward audio list --json";
     PatchList {
         category: Option<String> => param("category", Text, false, None, Flag("CATEGORY"), "Match a catalog category"),
         kind: Option<CatalogKind> => param("kind", ParamType::OneOf { values: &["patch", "kit"] }, false, None, Flag("KIND"), "Match a sound kind"),
         origin: Option<CatalogOrigin> => param("origin", ParamType::OneOf { values: &["factory", "project"] }, false, None, Flag("ORIGIN"), "Match a sound origin"),
         search: Option<String> => param("search", Text, false, None, Flag("TEXT"), "Match all words across name, category and tags, ignoring case"),
-    } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "ff patch list --category pad --search reverb";
+    } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "fast-forward patch list --category pad --search reverb";
     PatchShow { patch: String => PATCH }
-        => "patch show", Query, "Show blocks, settings and cables", "ff patch show init";
+        => "patch show", Query, "Show blocks, settings and cables", "fast-forward patch show init";
     ClipAdd {
         track: String => TRACK,
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
         length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
-    } => "clip add", Edit, "Add an empty clip", "ff clip add t1 8 4";
+    } => "clip add", Edit, "Add an empty clip", "fast-forward clip add t1 8 4";
     ClipList { track: Option<String> => param("track", TrackId, false, None, Positional, "List clips on one track; defaults to all tracks") }
-        => "clip list", Query, "List clips and their note counts", "ff clip list";
+        => "clip list", Query, "List clips and their note counts", "fast-forward clip list";
     ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
-        => "clip remove", Edit, "Remove clips and their notes by ID", "ff clip remove c1";
+        => "clip remove", Edit, "Remove clips and their notes by ID", "fast-forward clip remove c1";
     ClipMove {
         clip: String => CLIP,
         start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
         track: Option<String> => CLIP_TRACK,
-    } => "clip move", Edit, "Move a clip and its notes", "ff clip move c2 32 --track t2";
+    } => "clip move", Edit, "Move a clip and its notes", "fast-forward clip move c2 32 --track t2";
     ClipCopy {
         clip: String => CLIP,
         start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
         track: Option<String> => CLIP_TRACK,
-    } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "ff clip copy c1 16";
+    } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "fast-forward clip copy c1 16";
     ClipLength {
         clip: String => CLIP,
         length: Ticks => param("length", Beats, true, None, Positional, "New length in beats"),
-    } => "clip length", Edit, "Set a clip's length", "ff clip length c1 8";
+    } => "clip length", Edit, "Set a clip's length", "fast-forward clip length c1 8";
     ClipLoop {
         clip: String => CLIP,
         count: u32 => param("count", CLIP_LOOPS_TYPE, true, None, Positional, "Number of times the clip plays"),
-    } => "clip loop", Edit, "Set how many times a clip plays", "ff clip loop c1 4";
+    } => "clip loop", Edit, "Set how many times a clip plays", "fast-forward clip loop c1 4";
     NoteAdd {
         track: String => TRACK,
         pitch: Pitch => param("pitch", ParamType::Pitch, true, None, Positional, "Note name or MIDI pitch"),
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
         length: Ticks => param("length", Beats, true, None, Positional, "Length in beats"),
         vel: u8 => param("vel", VELOCITY_TYPE, false, Some("100"), Flag("N"), "MIDI velocity from 1 to 127"),
-    } => "note add", Edit, "Add a note", "ff note add t1 C4 0 1 --vel 90";
+    } => "note add", Edit, "Add a note", "fast-forward note add t1 C4 0 1 --vel 90";
     TempoSet { bpm: f64 => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, true, None, Positional, "Beats per minute") }
-        => "tempo set", Edit, "Set the tempo", "ff tempo set 100";
+        => "tempo set", Edit, "Set the tempo", "fast-forward tempo set 100";
     LoopSet {
         start: Ticks => param("start", Beats, true, None, Positional, "First beat of the loop"),
         end: Ticks => param("end", Beats, true, None, Positional, "End beat, after start"),
-    } => "loop set", Edit, "Set the loop range", "ff loop set 0 4";
-    LoopOn => "loop on", Edit, "Enable looping", "ff loop on";
-    LoopOff => "loop off", Edit, "Disable looping", "ff loop off";
+    } => "loop set", Edit, "Set the loop range", "fast-forward loop set 0 4";
+    LoopOn => "loop on", Edit, "Enable looping", "fast-forward loop on";
+    LoopOff => "loop off", Edit, "Disable looping", "fast-forward loop off";
     InsertAdd {
         track: String => TRACK,
         kind: InsertKind => param("kind", ParamType::OneOf { values: &["eq", "compressor"] }, true, None, Positional, "Effect type"),
-    } => "track insert add", Edit, "Append an insert to a track", "ff track insert add t1 eq";
+    } => "track insert add", Edit, "Append an insert to a track", "fast-forward track insert add t1 eq";
     InsertList { track: String => TRACK }
-        => "track insert list", Query, "List a track's inserts in signal order", "ff track insert list t1";
+        => "track insert list", Query, "List a track's inserts in signal order", "fast-forward track insert list t1";
     InsertMove {
         track: String => TRACK,
         insert: String => INSERT,
         position: usize => param("position", Integer { min: 1, max: i64::MAX }, true, None, Positional, "Final position in the chain, counting from 1"),
-    } => "track insert move", Edit, "Move an insert in a track's chain", "ff track insert move t1 i1 2";
+    } => "track insert move", Edit, "Move an insert in a track's chain", "fast-forward track insert move t1 i1 2";
     InsertRemove { track: String => TRACK, insert: String => INSERT }
-        => "track insert remove", Edit, "Remove an insert from a track", "ff track insert remove t1 i1";
+        => "track insert remove", Edit, "Remove an insert from a track", "fast-forward track insert remove t1 i1";
     InsertBypass {
         track: String => TRACK,
         insert: String => INSERT,
         on: bool => param("on", OnOff, true, None, Positional, "Whether the insert is bypassed"),
-    } => "track insert bypass", Edit, "Set whether an insert is bypassed", "ff track insert bypass t1 i1 on";
+    } => "track insert bypass", Edit, "Set whether an insert is bypassed", "fast-forward track insert bypass t1 i1 on";
     InsertEq {
         track: String => TRACK,
         insert: String => INSERT,
@@ -610,7 +612,7 @@ commands! {
         #[serde(rename = "gain-db")]
         gain_db: Option<f64> => insert_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
         q: Option<f64> => insert_float("q", EQ_Q, "", "Quality factor for a peak band"),
-    } => "track insert eq", Edit, "Edit one band of an EQ insert", "ff track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2";
+    } => "track insert eq", Edit, "Edit one band of an EQ insert", "fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2";
     InsertCompressor {
         track: String => TRACK,
         insert: String => INSERT,
@@ -624,121 +626,121 @@ commands! {
         #[serde(rename = "makeup-db")]
         makeup_db: Option<f64> => insert_float("makeup-db", MAKEUP_DB, "dB", "Gain after compression"),
         detector: Option<DetectorSource> => param("detector", ParamType::TrackOrInternal { values: ["internal"] }, false, None, Flag("SOURCE"), "Internal signal or another track's ID"),
-    } => "track insert compressor", Edit, "Edit a compressor insert", "ff track insert compressor t1 i1 --threshold-db -24 --detector t2";
+    } => "track insert compressor", Edit, "Edit a compressor insert", "fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2";
     TrackRemove { track: String => TRACK }
-        => "track remove", Edit, "Remove a track and its notes", "ff track remove t1";
+        => "track remove", Edit, "Remove a track and its notes", "fast-forward track remove t1";
     TrackRename {
         track: String => TRACK,
         name: String => param("name", Text, true, None, Positional, "New track name"),
-    } => "track rename", Edit, "Rename a track", "ff track rename t1 bass";
+    } => "track rename", Edit, "Rename a track", "fast-forward track rename t1 bass";
     TrackVolume {
         track: String => TRACK,
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Track gain in decibels"),
-    } => "track volume", Edit, "Set track volume", "ff track volume t1 -6";
+    } => "track volume", Edit, "Set track volume", "fast-forward track volume t1 -6";
     TrackPan {
         track: String => TRACK,
         pan: f64 => param("pan", Float { min: *PAN.start(), max: Some(*PAN.end()), unit: "" }, true, None, Positional, "Stereo position from -1 to 1"),
-    } => "track pan", Edit, "Set track pan", "ff track pan t1 -0.3";
+    } => "track pan", Edit, "Set track pan", "fast-forward track pan t1 -0.3";
     TrackInput {
         track: String => TRACK,
         #[serde(serialize_with = "serialize_input_channel")]
         channel: Option<NonZeroU16> => param("channel", ParamType::InputChannel { min: NonZeroU16::MIN.get(), max: NonZeroU16::MAX.get(), values: ["off"] }, true, None, Positional, "Input channel from 1 to 65535, or off"),
-    } => "track input", Edit, "Set a track's input channel", "ff track input t1 2";
+    } => "track input", Edit, "Set a track's input channel", "fast-forward track input t1 2";
     TrackMute {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "track mute", Edit, "Set or toggle track mute", "ff track mute t1";
+    } => "track mute", Edit, "Set or toggle track mute", "fast-forward track mute t1";
     TrackSolo {
         track: String => TRACK,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "track solo", Edit, "Set or toggle track solo", "ff track solo t1";
+    } => "track solo", Edit, "Set or toggle track solo", "fast-forward track solo t1";
     MasterVolume {
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Master gain in decibels"),
-    } => "master volume", Edit, "Set master volume", "ff master volume -3";
+    } => "master volume", Edit, "Set master volume", "fast-forward master volume -3";
     MasterLimiter {
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "master limiter", Edit, "Set or toggle the master limiter", "ff master limiter off";
+    } => "master limiter", Edit, "Set or toggle the master limiter", "fast-forward master limiter off";
     ReturnAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Return name; defaults to its ID"),
         effect: Option<String> => param("effect", Text, false, None, Flag("KIND"), "Initial track effect, set fully wet"),
-    } => "return add", Edit, "Add a shared effect return", "ff return add verb --effect reverb";
+    } => "return add", Edit, "Add a shared effect return", "fast-forward return add verb --effect reverb";
     ReturnRemove { #[serde(rename = "return")] ret: String => RETURN }
-        => "return remove", Edit, "Remove a return and its sends", "ff return remove r1";
+        => "return remove", Edit, "Remove a return and its sends", "fast-forward return remove r1";
     ReturnVolume {
         #[serde(rename = "return")] ret: String => RETURN,
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Return gain in decibels"),
-    } => "return volume", Edit, "Set return volume", "ff return volume r1 -6";
+    } => "return volume", Edit, "Set return volume", "fast-forward return volume r1 -6";
     ReturnPan {
         #[serde(rename = "return")] ret: String => RETURN,
         pan: f64 => param("pan", Float { min: *PAN.start(), max: Some(*PAN.end()), unit: "" }, true, None, Positional, "Stereo position from -1 to 1"),
-    } => "return pan", Edit, "Set return pan", "ff return pan r1 0.3";
+    } => "return pan", Edit, "Set return pan", "fast-forward return pan r1 0.3";
     ReturnMute {
         #[serde(rename = "return")] ret: String => RETURN,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "return mute", Edit, "Set or toggle return mute", "ff return mute r1";
+    } => "return mute", Edit, "Set or toggle return mute", "fast-forward return mute r1";
     ReturnEffectAdd {
         #[serde(rename = "return")] ret: String => RETURN,
-        kind: String => text("kind", "Track effect kind from ff blocks"),
+        kind: String => text("kind", "Track effect kind from fast-forward blocks"),
         id: Option<String> => param("id", Text, false, None, Flag("ID"), "Block ID; defaults to the first free numbered ID"),
-    } => "return effect add", Edit, "Append an effect to a return", "ff return effect add r1 delay";
+    } => "return effect add", Edit, "Append an effect to a return", "fast-forward return effect add r1 delay";
     ReturnEffectRemove {
         #[serde(rename = "return")] ret: String => RETURN,
         block: String => text("block", "Block ID"),
-    } => "return effect remove", Edit, "Remove an effect from a return", "ff return effect remove r1 reverb1";
+    } => "return effect remove", Edit, "Remove an effect from a return", "fast-forward return effect remove r1 reverb1";
     ReturnEffectSet {
         #[serde(rename = "return")] ret: String => RETURN,
         parameter: String => text("parameter", "Parameter as block.param"),
         value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
-    } => "return effect set", Edit, "Set a return effect parameter", "ff return effect set r1 reverb1.size 0.7";
+    } => "return effect set", Edit, "Set a return effect parameter", "fast-forward return effect set r1 reverb1.size 0.7";
     SendSet {
         track: String => TRACK,
         #[serde(rename = "return")] ret: String => RETURN,
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Send gain in decibels"),
-    } => "send set", Edit, "Add a post-fader send or change its gain", "ff send set t1 r1 -12";
+    } => "send set", Edit, "Add a post-fader send or change its gain", "fast-forward send set t1 r1 -12";
     SendRemove { track: String => TRACK, #[serde(rename = "return")] ret: String => RETURN }
-        => "send remove", Edit, "Remove a track's send to a return", "ff send remove t1 r1";
+        => "send remove", Edit, "Remove a track's send to a return", "fast-forward send remove t1 r1";
     NoteSet {
         note: String => NOTE,
         pitch: Option<Pitch> => param("pitch", ParamType::Pitch, false, None, Flag("P"), "New pitch"),
         start: Option<Ticks> => param("start", Beats, false, None, Flag("B"), "New start in beats"),
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "New length in beats"),
         vel: Option<u8> => param("vel", VELOCITY_TYPE, false, None, Flag("N"), "New MIDI velocity"),
-    } => "note set", Edit, "Change at least one note property", "ff note set n1 --length 0.5";
+    } => "note set", Edit, "Change at least one note property", "fast-forward note set n1 --length 0.5";
     NoteQuantize {
         note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
         grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
         amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, false, Some("100"), Flag("PERCENT"), "Percent of the way to the grid"),
-    } => "note quantize", Edit, "Move note starts to the nearest grid line", "ff note quantize n1 n2 --grid 0.25";
+    } => "note quantize", Edit, "Move note starts to the nearest grid line", "fast-forward note quantize n1 n2 --grid 0.25";
     NoteSwing {
         note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
         grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
         amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, true, None, Flag("PERCENT"), "Swing amount: 0 is straight, 100 is triplet feel"),
-    } => "note swing", Edit, "Delay every second grid step for a swing feel", "ff note swing n1 n2 n3 --grid 0.25 --amount 60";
+    } => "note swing", Edit, "Delay every second grid step for a swing feel", "fast-forward note swing n1 n2 n3 --grid 0.25 --amount 60";
     NoteCopy {
         note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
         to: Ticks => param("to", Beats, true, None, Flag("BEATS"), "Start of the earliest copy in beats"),
         clip: Option<String> => param("clip", ClipId, false, None, Flag("CLIP"), "Destination clip; defaults to the source clip"),
-    } => "note copy", Edit, "Copy notes so the earliest starts at a beat", "ff note copy n1 n2 n3 --to 8";
+    } => "note copy", Edit, "Copy notes so the earliest starts at a beat", "fast-forward note copy n1 n2 n3 --to 8";
     NoteRemove { note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs") }
-        => "note remove", Edit, "Remove notes by ID", "ff note remove n1 n2";
+        => "note remove", Edit, "Remove notes by ID", "fast-forward note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
-        => "note clear", Edit, "Clear notes from a track", "ff note clear t1 --from 0 --to 4";
-    TrackList => "track list", Query, "List tracks", "ff track list";
+        => "note clear", Edit, "Clear notes from a track", "fast-forward note clear t1 --from 0 --to 4";
+    TrackList => "track list", Query, "List tracks", "fast-forward track list";
     TrackArm { track: String => TRACK }
-        => "track arm", Session, "Play MIDI on this track", "ff track arm t2";
+        => "track arm", Session, "Play MIDI on this track", "fast-forward track arm t2";
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
-        => "note list", Query, "List notes on a track", "ff note list t1 --from 0 --to 4";
-    State => "state", Query, "Show the project", "ff state";
-    Mixer => "mixer", Query, "Show master, track and return mixer settings", "ff mixer";
-    Meters => "meters", Session, "Show current track, return and master peaks", "ff meters --json";
-    Commands => "commands", Query, "List commands and their parameters", "ff commands";
+        => "note list", Query, "List notes on a track", "fast-forward note list t1 --from 0 --to 4";
+    State => "state", Query, "Show the project", "fast-forward state";
+    Mixer => "mixer", Query, "Show master, track and return mixer settings", "fast-forward mixer";
+    Meters => "meters", Session, "Show current track, return and master peaks", "fast-forward meters --json";
+    Commands => "commands", Query, "List commands and their parameters", "fast-forward commands";
     Skill { reference: Option<String> => param("reference", Text, false, None, Flag("NAME"), "Print only the named reference") }
-        => "skill", Query, "Print the bundled Fast Forward skill", "ff skill";
-    Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
-    Undo => "undo", Session, "Undo the last edit", "ff undo";
-    Redo => "redo", Session, "Redo the last undone edit", "ff redo";
+        => "skill", Query, "Print the bundled Fast Forward skill", "fast-forward skill";
+    Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "fast-forward batch";
+    Undo => "undo", Session, "Undo the last edit", "fast-forward undo";
+    Redo => "redo", Session, "Redo the last undone edit", "fast-forward redo";
     Save { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path") }
-        => "save", Session, "Save the running project", "ff save song.ffp";
+        => "save", Session, "Save the running project", "fast-forward save song.ffp";
     Open {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts a new song with MIDI and audio tracks if omitted and no session is running"),
         discard: bool => param("discard", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits"),
@@ -747,29 +749,29 @@ commands! {
         no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
         no_midi: bool => NO_MIDI,
-    } => "open", Session, "Open a project or start the window", "ff open song.ffp";
+    } => "open", Session, "Open a project or start the window", "fast-forward open song.ffp";
     Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
-        => "quit", Session, "Quit the running app", "ff quit --force";
-    Status => "status", Query, "Show the running project's status", "ff status";
-    Play => "play", Session, "Play from the current beat", "ff play";
-    Record => "record", Session, "Start or end a MIDI take", "ff record";
-    ClickOn => "click on", Session, "Enable the metronome", "ff click on";
-    ClickOff => "click off", Session, "Disable the metronome", "ff click off";
-    MidiList => "midi list", Query, "List MIDI inputs and their connection status", "ff midi list";
+        => "quit", Session, "Quit the running app", "fast-forward quit --force";
+    Status => "status", Query, "Show the running project's status", "fast-forward status";
+    Play => "play", Session, "Play from the current beat", "fast-forward play";
+    Record => "record", Session, "Start or end a MIDI take", "fast-forward record";
+    ClickOn => "click on", Session, "Enable the metronome", "fast-forward click on";
+    ClickOff => "click off", Session, "Disable the metronome", "fast-forward click off";
+    MidiList => "midi list", Query, "List MIDI inputs and their connection status", "fast-forward midi list";
     MidiConnect { port: String => param("port", Text, true, None, Positional, "Case-insensitive part of the port name") }
-        => "midi connect", Session, "Connect one MIDI input", "ff midi connect UR28M";
-    MidiRescan => "midi rescan", Session, "Find and connect new MIDI inputs", "ff midi rescan";
-    InputList => "input list", Query, "List concrete audio inputs", "ff input list --json";
+        => "midi connect", Session, "Connect one MIDI input", "fast-forward midi connect UR28M";
+    MidiRescan => "midi rescan", Session, "Find and connect new MIDI inputs", "fast-forward midi rescan";
+    InputList => "input list", Query, "List concrete audio inputs", "fast-forward input list --json";
     InputSelect { device_id: String => param("device_id", Text, true, None, Positional, "Host-qualified input device ID") }
-        => "input select", Session, "Capture from one pinned audio input", "ff input select pipewire:alsa_input.usb-Mic";
-    InputOff => "input off", Session, "Stop capturing audio input", "ff input off";
-    InputStatus => "input status", Query, "Show audio input state, track assignments and peaks", "ff input status --json";
-    HumEnable => "hum enable", Session, "Monitor hummed notes from the armed track's assigned input", "ff hum enable";
-    HumDisable => "hum disable", Session, "Stop listening for hummed notes without closing the input", "ff hum disable";
-    HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "ff hum status --json";
-    Stop => "stop", Session, "Stop playback; stop again to rewind", "ff stop";
+        => "input select", Session, "Capture from one pinned audio input", "fast-forward input select pipewire:alsa_input.usb-Mic";
+    InputOff => "input off", Session, "Stop capturing audio input", "fast-forward input off";
+    InputStatus => "input status", Query, "Show audio input state, track assignments and peaks", "fast-forward input status --json";
+    HumEnable => "hum enable", Session, "Monitor hummed notes from the armed track's assigned input", "fast-forward hum enable";
+    HumDisable => "hum disable", Session, "Stop listening for hummed notes without closing the input", "fast-forward hum disable";
+    HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "fast-forward hum status --json";
+    Stop => "stop", Session, "Stop playback; stop again to rewind", "fast-forward stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
-        => "seek", Session, "Move the playhead", "ff seek 8";
+        => "seek", Session, "Move the playhead", "fast-forward seek 8";
     Serve {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts a new song with MIDI and audio tracks if omitted"),
         buffer: Option<u32> => BUFFER,
@@ -777,12 +779,12 @@ commands! {
         no_audio: bool => NO_AUDIO,
         #[serde(rename = "no-midi")]
         no_midi: bool => NO_MIDI,
-    } => "serve", Session, "Start a headless live session", "ff serve song.ffp";
-    SkillInstall => "skill install", Session, "Install the bundled Fast Forward skill", "ff skill install";
-    LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "ff launcher install";
-    LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "ff launcher remove";
+    } => "serve", Session, "Start a headless live session", "fast-forward serve song.ffp";
+    SkillInstall => "skill install", Session, "Install the bundled Fast Forward skill", "fast-forward skill install";
+    LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
+    LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
-        => "project new", Session, "Create a project", "ff project new fresh.ffp";
+        => "project new", Session, "Create a project", "fast-forward project new fresh.ffp";
     Measure {
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Measure one track even if muted; defaults to the mix"),
         #[serde(rename = "return")]
@@ -790,7 +792,7 @@ commands! {
         from: Option<Ticks> => AUDIO_FROM,
         to: Option<Ticks> => AUDIO_TO,
         tail: Option<f64> => AUDIO_TAIL,
-    } => "measure", Query, "Measure levels and brightness", "ff measure --track t1";
+    } => "measure", Query, "Measure levels and brightness", "fast-forward measure --track t1";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
         from: Option<Ticks> => AUDIO_FROM,
@@ -798,44 +800,44 @@ commands! {
         tail: Option<f64> => AUDIO_TAIL,
         rate: String => param("rate", ParamType::OneOf { values: &["44100", "48000", "96000"] }, false, Some("48000"), Flag("HZ"), "Sample rate in Hz"),
         bits: String => param("bits", ParamType::OneOf { values: &["16", "24", "32f"] }, false, Some("32f"), Flag("BITS"), "WAV sample encoding"),
-    } => "render", Session, "Render a stereo WAV", "ff render out.wav";
+    } => "render", Session, "Render a stereo WAV", "fast-forward render out.wav";
 
     AutomationSet {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
         value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit"),
-    } => "automation set", Edit, "Set a breakpoint at a song beat", "ff automation set t1 volume 32 -60";
+    } => "automation set", Edit, "Set a breakpoint at a song beat", "fast-forward automation set t1 volume 32 -60";
     AutomationRemove {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
-    } => "automation remove", Edit, "Remove a breakpoint", "ff automation remove t1 volume 32";
+    } => "automation remove", Edit, "Remove a breakpoint", "fast-forward automation remove t1 volume 32";
     AutomationClear {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         from: Option<Ticks> => param("from", ParamType::SongBeat, false, None, Flag("B"), "Include points at this beat or later"),
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "Exclude points at this beat or later"),
-    } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "ff automation clear t1 volume --from 8 --to 24";
+    } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "fast-forward automation clear t1 volume --from 8 --to 24";
     AutomationMove {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "New song beat"),
         value: Option<f64> => param("value", ParamType::AutomationValue, false, None, Flag("V"), "New value in the target's unit"),
-    } => "automation move", Edit, "Change a breakpoint's beat, value or both", "ff automation move t1 volume 32 --to 24 --value -48";
+    } => "automation move", Edit, "Change a breakpoint's beat, value or both", "fast-forward automation move t1 volume 32 --to 24 --value -48";
     AutomationEnable {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "automation enable", Edit, "Set or toggle a lane without losing its breakpoints", "ff automation enable t1 volume off";
+    } => "automation enable", Edit, "Set or toggle a lane without losing its breakpoints", "fast-forward automation enable t1 volume off";
     AutomationList {
         track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
         at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
-    } => "automation list", Query, "List track automation lanes", "ff automation list t1 --at 16";
+    } => "automation list", Query, "List track automation lanes", "fast-forward automation list t1 --at 16";
     AutomationTargets {
         track: String => TRACK,
-    } => "automation targets", Query, "List the controls a track can automate", "ff automation targets t1";
+    } => "automation targets", Query, "List the controls a track can automate", "fast-forward automation targets t1";
 }
 
 /// Lists all commands and their documentation.
@@ -847,7 +849,7 @@ fn unknown_command(name: &str) -> CommandError {
     CommandError::new(
         "unknown_command",
         format!("unknown command {name:?}."),
-        "Use ff commands to list commands.",
+        "Use fast-forward commands to list commands.",
     )
 }
 
@@ -881,7 +883,7 @@ fn field<T: DeserializeOwned>(
         CommandError::new(
             "invalid_argument",
             format!("invalid {name}: {error}"),
-            "Use ff commands to check the parameter type.",
+            "Use fast-forward commands to check the parameter type.",
         )
     })
 }
@@ -1384,7 +1386,7 @@ impl CommandSpec {
         CommandError::new(
             "invalid_argument",
             format!("{}: {message}.", self.name),
-            "Use ff commands to check the arguments.",
+            "Use fast-forward commands to check the arguments.",
         )
     }
 }
@@ -1569,7 +1571,7 @@ impl ParamSpec {
             _ => (
                 "invalid_argument",
                 format!("invalid {}: {detail}.", self.name),
-                "Use ff commands to check the parameter type.",
+                "Use fast-forward commands to check the parameter type.",
             ),
         };
         CommandError::new(code, message, hint)

@@ -40,10 +40,12 @@ impl Entry {
 pub(crate) fn install(json: bool) -> Result<()> {
     let entry = Entry::for_user()?;
     let exe = env::current_exe()?.canonicalize()?;
-    let exe = exe.to_str().context("the ff binary path must be UTF-8")?;
+    let exe = exe
+        .to_str()
+        .context("the Fast Forward binary path must be UTF-8")?;
     ensure!(
         !exe.contains(['\r', '\n']),
-        "the ff binary path contains a line break"
+        "the Fast Forward binary path contains a line break"
     );
     let desktop = format!(
         "[Desktop Entry]\n\

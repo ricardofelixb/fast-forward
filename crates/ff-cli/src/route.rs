@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 
 use crate::output;
 
-const NOT_RUNNING: &str =
-    "Fast Forward is not running. Start it with ff serve, or pass -p FILE to edit a project file.";
+const NOT_RUNNING: &str = "Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.";
 
 enum Confirmation {
     Pan(String, f64),
@@ -90,7 +89,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         (query::audio_info(Path::new(&file))?, None)
     } else if let Command::AudioTempo { file, near } = command {
         (json!(query::audio_tempo(Path::new(&file), near)?), None)
-    } else if let Some(error) = routed_live_only(spec.name, "Start a session with ff serve.") {
+    } else if let Some(error) =
+        routed_live_only(spec.name, "Start a session with fast-forward serve.")
+    {
         return Err(error.into());
     } else {
         bail!(NOT_RUNNING);
@@ -129,7 +130,7 @@ fn run_launcher(install: bool, json: bool) -> Result<()> {
 
 #[cfg(not(feature = "ui"))]
 fn run_launcher(_install: bool, _json: bool) -> Result<()> {
-    bail!("this ff was built without the window, so there is nothing to launch.");
+    bail!("this build has no window, so there is nothing to launch.");
 }
 
 fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
@@ -199,7 +200,7 @@ fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Resul
 
 #[cfg(not(feature = "ui"))]
 fn start_window(_file: Option<&str>, _audio: AudioOptions, _no_midi: bool) -> Result<()> {
-    bail!("this ff was built without the window. Use ff serve.")
+    bail!("this build has no window. Use fast-forward serve.")
 }
 
 fn check_conflict(file: &Path) -> Result<()> {

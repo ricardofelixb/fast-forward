@@ -138,7 +138,9 @@ impl Project {
                 CommandError::new(
                     "unknown_target",
                     format!("unknown automation target {target:?} on {track}"),
-                    format!("Use ff automation targets {track} to see available controls."),
+                    format!(
+                        "Use fast-forward automation targets {track} to see available controls."
+                    ),
                 )
             })
     }
@@ -330,7 +332,7 @@ impl Track {
                         self.id,
                         to.beats()
                     ),
-                    "Choose a beat without a breakpoint, or use ff automation set to edit that point.",
+                    "Choose a beat without a breakpoint, or use fast-forward automation set to edit that point.",
                 ));
             };
             points.remove(source);
@@ -364,7 +366,7 @@ impl Track {
             CommandError::new(
                 "no_lane",
                 format!("{} has no {target} automation", self.id),
-                "Use ff automation set to add a breakpoint.",
+                "Use fast-forward automation set to add a breakpoint.",
             )
         })
     }
@@ -435,6 +437,6 @@ fn no_point(message: String) -> CommandError {
     CommandError::new(
         "no_point",
         message,
-        "Use ff automation list to see the breakpoints.",
+        "Use fast-forward automation list to see the breakpoints.",
     )
 }

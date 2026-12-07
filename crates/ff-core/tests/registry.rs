@@ -10,7 +10,7 @@ fn examples_parse_and_map_to_unique_specs() {
     let mut names = BTreeSet::new();
     for spec in registry() {
         assert!(names.insert(spec.name), "duplicate {}", spec.name);
-        let example = spec.example.strip_prefix("ff ").unwrap();
+        let example = spec.example.strip_prefix("fast-forward ").unwrap();
         let args = example.strip_prefix(spec.name).unwrap();
         // The CLI handles this output flag before the command parser sees its arguments.
         let args = args.strip_suffix(" --json").unwrap_or(args);

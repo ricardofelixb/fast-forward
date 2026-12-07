@@ -1,7 +1,7 @@
 ---
 source: crates/ff-cli/tests/cli.rs
 info:
-  program: ff
+  program: fast-forward
   args:
     - audio
     - gain
@@ -12,7 +12,7 @@ exit_code: 0
 ----- stdout -----
 Set the gain of an audio clip
 
-Usage: ff audio gain [OPTIONS] <clip> <db>
+Usage: fast-forward audio gain [OPTIONS] <clip> <db>
 
 Arguments:
   <clip>  Clip ID
@@ -23,6 +23,6 @@ Options:
       --json            Print JSON instead of text
   -h, --help            Print help
 
-Example: ff audio gain c4 -4.5
+Example: fast-forward audio gain c4 -4.5
 
 ----- stderr -----

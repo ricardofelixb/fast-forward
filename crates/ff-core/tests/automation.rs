@@ -148,7 +148,7 @@ fn refusals_make_no_edit_or_undo_step() {
         assert_eq!(error.code(), code, "{error}");
         assert!(error.message().contains(message), "{error}");
         if code == "unknown_target" {
-            assert!(error.hint().contains("ff automation targets t1"));
+            assert!(error.hint().contains("fast-forward automation targets t1"));
         }
         assert_eq!(doc.project(), &before);
         assert_eq!(doc.history_depths(), history);

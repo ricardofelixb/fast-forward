@@ -439,7 +439,7 @@ fn render_pool(project: &Project, path: Option<&Path>, rate: u32) -> Result<Audi
     Err(CommandError::new(
         "missing_audio",
         format!("missing audio: {files}."),
-        "Put the files back or import them again; ff audio list shows every file.",
+        "Put the files back or import them again; fast-forward audio list shows every file.",
     )
     .into())
 }
