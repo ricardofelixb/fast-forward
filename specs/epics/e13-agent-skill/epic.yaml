@@ -1,0 +1,108 @@
+id: e13
+slug: agent-skill
+title: Agent skill inside ff
+scope: specs/epics/e13-agent-skill/scope.yaml
+status: planned
+bcps: 44
+# Serial order: s01, s02, s03, s04, s05, s06, s07, s08, s09, s10, s11.
+# s01 and s02 are the two gaps the walk-through proved; they land first so the outline in s04 places them.
+stories:
+  - id: e13s01
+    title: "Compare two audio files bar by bar"
+    spec: e13s01-audio-compare.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(compare_windows)' && cargo nextest run --locked -p ff-cli -E 'test(audio_compare)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli)' && cargo nextest run --locked -p ff-core -E 'binary(registry)'"
+  - id: e13s02
+    title: "Estimate the tempo of an audio file"
+    spec: e13s02-audio-tempo.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp -E 'test(tempo_estimate)' && cargo nextest run --locked -p ff-cli -E 'test(audio_tempo)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli)' && cargo nextest run --locked -p ff-core -E 'binary(registry)'"
+  - id: e13s03
+    title: "Print the bundled skill"
+    spec: e13s03-print-skill.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_print)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli)' && cargo nextest run --locked -p ff-core -E 'binary(registry)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
+  - id: e13s04
+    title: "Generate the command reference from the registry"
+    spec: e13s04-command-reference.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e13s01, e13s02, e13s03]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_commands)'"
+  - id: e13s05
+    title: "Install the skill for every agent"
+    spec: e13s05-install-skill.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e13s04]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli) | binary(launcher) | test(/^cli::/)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
+  - id: e13s06
+    title: "Gate the skill against the command line"
+    spec: e13s06-drift-gate.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e13s05]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_gate)' && grep -q 'crates/ff-cli/skill' AGENTS.md && ! grep -q 'Audio clip playback is not yet available' AGENTS.md"
+  - id: e13s07
+    title: "Teach the path from brief to export"
+    spec: e13s07-workflow-reference.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e13s06]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_workflow) | test(skill_gate) | test(skill_print)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_workflow) | test(skill_gate)'"
+  - id: e13s08
+    title: "Teach working beside the user's live session"
+    spec: e13s08-session-reference.md
+    bcps: 2
+    risk: P2
+    status: planned
+    depends_on: [e13s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_session) | test(skill_gate) | test(skill_print)'"
+  - id: e13s09
+    title: "Teach sound and mix changes from plain words"
+    spec: e13s09-sound-mix-reference.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e13s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_sound) | test(skill_gate) | test(skill_print)'"
+  - id: e13s10
+    title: "Teach edits that leave the rest of the song alone"
+    spec: e13s10-targeted-edits-reference.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e13s01, e13s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_targeted) | test(skill_gate) | test(skill_print)'"
+  - id: e13s11
+    title: "Teach optional Fantasi takes"
+    spec: e13s11-fantasi-reference.md
+    bcps: 3
+    risk: P0
+    status: planned
+    depends_on: [e13s02, e13s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi) | test(skill_gate) | test(skill_print)'"

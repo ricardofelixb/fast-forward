@@ -1,0 +1,39 @@
+story_id: e13s05
+title: "Install the skill for every agent"
+spec: e13s05-install-skill.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli) | binary(launcher) | test(/^cli::/)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
+tasks:
+  - id: 1
+    description: "Let a registry name be both a command and a group in crates/ff-cli/src/cli.rs, register `skill install`, and refuse it in the window prompt. Cover bare `ff skill`, `--reference`, `install`, a misspelt subcommand and `--help`."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install) | binary(cli) | binary(commands) | test(/^cli::/)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-install]
+  - id: 2
+    description: "Write SKILL.md and every reference under $HOME/.agents/skills/fast-forward atomically, report `changed`, remove stale references, and refuse a linked target folder or a relative HOME."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_install)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-install]
+  - id: 3
+    description: "Link the skill into ~/.claude/skills when ~/.claude exists: replace a link, keep anything that is not a link, report linked, kept or absent."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_install)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-install]
+  - id: 4
+    description: "Add the install sentence to SKILL.md and the README section; keep launcher and help snapshots green."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print) | binary(launcher) | binary(cli)'"
+    status: failing
+    risk: P3
+    allure:
+      severity: minor
+      categories: [skill-install]

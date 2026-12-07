@@ -1,0 +1,31 @@
+story_id: e13s10
+title: "Teach edits that leave the rest of the song alone"
+spec: e13s10-targeted-edits-reference.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_targeted) | test(skill_gate) | test(skill_print)'"
+tasks:
+  - id: 1
+    description: "Write crates/ff-cli/skill/references/targeted-edits.md: the before, edit, after, report loop; bars to beats; the three kinds of evidence; ID-keeping edits; expected spill; going back."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate) | test(skill_print)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-targeted-edits]
+  - id: 2
+    description: "Add the `drop-drums-keep-ids` worked example and assert that only the dipped bar is in `changed`, the other track measures equal, and the state differs only in the drum track's automation."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_targeted)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-targeted-edits]
+  - id: 3
+    description: "Add the `drop-drums-remove` worked example (shorten the loop, copy, loop the copy) and assert the level drop in the bar, near-zero level change in later listed bars and untouched earlier bars; link the reference from SKILL.md."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_targeted) | test(skill_gate) | test(skill_print)'"
+    status: failing
+    risk: P1
+    allure:
+      severity: high
+      categories: [skill-targeted-edits]

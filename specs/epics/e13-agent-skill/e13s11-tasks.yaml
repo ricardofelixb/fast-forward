@@ -1,0 +1,31 @@
+story_id: e13s11
+title: "Teach optional Fantasi takes"
+spec: e13s11-fantasi-reference.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi) | test(skill_gate) | test(skill_print)'"
+tasks:
+  - id: 1
+    description: "Write crates/ff-cli/skill/references/fantasi.md: when to use it, limits, detecting, the model rule, generating with tempo in the prompt, checking length and tempo, one copy by moving before import, placing, a rejected take; link it from SKILL.md."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate) | test(skill_print)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-fantasi]
+  - id: 2
+    description: "Add the `place-take` worked example on a click-track stand-in and assert in-place import through the CLI, exactly one audio file, the tempo reading, an audible clip and the rejected-take steps, with HOME in a temporary folder."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-fantasi]
+  - id: 3
+    description: "Assert that no file under a crate's src/ names Fantasi, apart from the bundled reference's name and path in crates/ff-cli/src/skill.rs."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi)'"
+    status: failing
+    risk: P2
+    allure:
+      severity: normal
+      categories: [skill-fantasi]

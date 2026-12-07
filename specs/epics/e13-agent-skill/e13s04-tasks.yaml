@@ -1,0 +1,31 @@
+story_id: e13s04
+title: "Generate the command reference from the registry"
+spec: e13s04-command-reference.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_commands)'"
+tasks:
+  - id: 1
+    description: "Render one reference entry per command from the registry and catalog: usage through output::usage, parameters with range, unit and default, example, undoable and live-only marks."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-commands]
+  - id: 2
+    description: "Write the outline crates/ff-cli/skill/references/commands.md placing every registered command once, and fail rendering for a missing, duplicated or unknown command."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_commands)'"
+    status: failing
+    risk: P0
+    allure:
+      severity: critical
+      categories: [skill-commands]
+  - id: 3
+    description: "Bundle the reference, list it in `ff skill --json` and link it from SKILL.md."
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_commands) | test(skill_print)'"
+    status: failing
+    risk: P2
+    allure:
+      severity: normal
+      categories: [skill-commands]

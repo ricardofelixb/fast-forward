@@ -272,8 +272,8 @@ fn audio_compare_reports_an_edited_bar_and_its_release_tail() {
     let quantized: Value = serde_json::from_slice(&ok(quantized)).unwrap();
     assert_eq!(quantized["identical"], false);
     assert_eq!(quantized["windows"], 6);
+    assert_ne!(quantized["changed"], json!([]));
     let changed = quantized["changed"].as_array().unwrap();
-    assert!(!changed.is_empty());
     assert!(
         changed
             .iter()
@@ -354,11 +354,11 @@ fn audio_compare_errors_do_not_print_a_partial_report() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["error"]["code"], code, "{args:?}: {error}");
         let hint = error["error"]["hint"].as_str().unwrap();
-        assert!(!hint.is_empty());
+        assert_ne!(hint, "");
         if code == "compare_mismatch" {
             assert!(hint.contains("--rate"));
         }

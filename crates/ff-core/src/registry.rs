@@ -503,6 +503,12 @@ commands! {
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
+    AudioCompare {
+        a: String => param("a", ParamType::FilePath, true, None, Positional, "Path of the first audio file"),
+        b: String => param("b", ParamType::FilePath, true, None, Positional, "Path of the second audio file"),
+        window: f64 => param("window", Float { min: 0.0, max: None, unit: "beats" }, false, Some("4"), Flag("BEATS"), "Length of each window in beats"),
+        from: f64 => param("from", Float { min: 0.0, max: None, unit: "beats" }, false, Some("0"), Flag("BEAT"), "Song beat at the start of both files"),
+    } => "audio compare", Query, "Compare two audio files in beat windows at the project tempo", "ff audio compare before.wav after.wav --json";
     AudioBuffer {
         frames: u32 => param("frames", BUFFER_TYPE, true, None, Positional, "Requested output buffer in frames (32 to 2048)"),
     } => "audio buffer", Session, "Reopen the live audio output and remember the buffer size", "ff audio buffer 32";
@@ -969,6 +975,12 @@ impl Command {
             | Self::ReturnVolume { db, .. }
             | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
             Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
+            Self::AudioCompare { window, .. } if !window.is_finite() || *window <= 0.0 => {
+                Err(self.spec().arg_error("--window must be greater than zero"))
+            }
+            Self::AudioCompare { from, .. } if !from.is_finite() || *from < 0.0 => {
+                Err(self.spec().arg_error("--from must not be negative"))
+            }
             Self::AudioOffset { seconds, .. } if !seconds.is_finite() || *seconds < 0.0 => {
                 Err(offset_error())
             }
@@ -1091,6 +1103,7 @@ impl Command {
             | Self::CableRemove { .. }
             | Self::Blocks
             | Self::AudioInfo { .. }
+            | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }
             | Self::AudioList

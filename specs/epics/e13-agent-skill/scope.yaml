@@ -1,0 +1,47 @@
+feature_name: Agent skill inside ff
+core_value: Any coding agent can take a song from a spoken brief to a final WAV through `ff` alone, change one part on request and show what else moved.
+summary: |
+  `ff skill` prints an agent skill bundled in the binary and `ff skill install` puts it where pi, Codex, Gemini and Claude Code look. The skill is a short SKILL.md plus references read on demand. It teaches the path from brief to draft to targeted revision to export, how to let the user hear a draft, how to check work with `ff` read-backs without claiming they prove musical quality, how to work beside the user's live session, and when to ask Fantasi for a generated take.
+
+  The command reference inside the skill is generated from the command registry, so it matches the binary it came from. The workflow guidance is hand-written and gated: every `ff` example in it must parse with the real command line, the worked examples must run against the real binary, and every registered command must have a place in the reference outline.
+
+  A walk through a real song in a scratch project (four tracks, 16 bars, returns, sidechain, automation, an imported Fantasi take, 24-bit export, a live session) found two things an agent cannot read back today: which bars of two renders differ, and the tempo of an audio file. Both become commands ahead of the skill text that relies on them.
+in_scope:
+  - 'e13s01: `ff audio compare` reports, bar by bar, where two audio files differ and by how much.'
+  - 'e13s02: `ff audio tempo` estimates the tempo and first onset of an audio file.'
+  - 'e13s03: `ff skill` prints the bundled SKILL.md, stamped with the binary version, and any reference by name.'
+  - 'e13s04: The `commands` reference is generated from the registry under a hand-written outline that must place every command.'
+  - 'e13s05: `ff skill install` writes the skill to `~/.agents/skills/fast-forward/` and links it into Claude Code.'
+  - 'e13s06: The gate parses every `ff` example in the skill, and AGENTS.md tells implementers to update the skill with any command change.'
+  - 'e13s07: Workflow reference, from brief to draft to listening to export, with a worked example the gate runs.'
+  - 'e13s08: Session reference, for working in the same project while the user has the window open and plays the keys.'
+  - 'e13s09: Sound and mix reference, for turning plain words such as "darker bass" into patch, kit, insert, send and automation edits.'
+  - 'e13s10: Targeted edit reference, for changing one part and showing that the rest of the song is the same.'
+  - 'e13s11: Fantasi reference, for optional generated takes that end as one audio file inside the project.'
+out_of_scope:
+  - MIDI file import. The walk-through never needed it, since the agent writes notes through `ff batch`, and no model that outputs MIDI earned a place (Text2midi and Aria were tried).
+  - Any model integration other than calling the installed `fantasi` command from the skill text. ACE-Step 1.5 XL Base and YuE2 were tried and dropped. `ff` itself gains no Fantasi code, dependency or check.
+  - Starting, installing or selecting a model. The skill shows the user the `omarchy models` command Fantasi suggests.
+  - Time-stretching or beat-slicing audio clips. Generated audio plays at its original speed; the skill says so.
+  - '`ff skill remove`, a project-local install and per-agent copies. One shared copy under `~/.agents/skills` serves every agent; deleting the folder removes it.'
+  - Stem render, IDs in the `ff batch` reply, a state diff command, an unused-media cleanup command and clip splitting. The walk-through got through with `ff measure --track`, `ff clip list`, `diff` on `ff state --json`, `ff audio list` and `ff clip copy`; the skill teaches those.
+  - Changing how copied notes seed their noise (`crates/ff-dsp/src/voice.rs` seeds from the note ID). It would change the sound of existing projects; the skill teaches edits that keep note IDs and how to read the difference when they cannot.
+constraints:
+  - English only.
+  - No physical microphone, MIDI hardware or audio device in any check. Live checks use `ff serve --no-audio --no-midi` with a private `XDG_RUNTIME_DIR`.
+  - No Fantasi and no model in any check. Fantasi steps are covered by parsing their `ff` commands and by running the import steps on a local fixture.
+  - Install checks set `HOME` to a temporary folder and never touch the real home.
+  - No new dependencies. `shlex` is already in the workspace.
+  - The skill works in the headless build (`--no-default-features`).
+  - One pull request per story, about 400 changed lines, serial in the shared checkout.
+success_criteria:
+  - With only `ff skill install` run beforehand, an agent builds, renders, revises and exports the worked song using commands that all appear in the skill.
+  - Adding, removing or renaming a registered command without touching the skill fails `bash tools/check.sh test`.
+  - An `ff` example in the skill that no longer parses, or a worked example that no longer runs, fails the same step.
+  - After the documented Fantasi steps, the take exists once, under the project's `audio/` folder.
+  - The skill states what `ff measure`, `ff audio info`, `ff audio compare` and the list commands prove and that none of them proves the music is good.
+references:
+  - https://github.com/omacom/fantasi (src/cli.cpp, src/skill.md at d68ae03) for `fantasi skill` and `fantasi skill install`
+  - ../e04-audio-clips-and-sampler/e04s03-import-audio.md for how `ff audio import` stores media
+  - ../archive/e12-live-hum-midi/ for capsule conventions
+  - No impact map was supplied. Dependents and test gaps were assessed against eac7644 and are named in each story spec.

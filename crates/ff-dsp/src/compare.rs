@@ -31,6 +31,7 @@ pub struct ChangedWindow {
 }
 
 /// Compares finite stereo samples at the same `rate`, padding with silence.
+///
 /// `from` labels frame zero; it does not skip audio. Each window boundary
 /// rounds to the nearest frame, and windows with no frames are skipped.
 ///

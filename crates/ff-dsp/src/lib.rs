@@ -25,8 +25,8 @@ mod voice;
 
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
-pub use compare::{ChangedWindow, Comparison, compare_windows};
 use automation::AutomationFrame;
+pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
 use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
