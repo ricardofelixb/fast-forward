@@ -357,6 +357,31 @@ fn skill_session_prints_the_linked_guide() {
     assert!(run(root, &["skill"]).contains("](references/session.md)"));
 }
 
+#[test]
+fn skill_session_runs_the_documented_live_edit() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "session"]);
+    let replies = run_example(root, &text, "live-edit").unwrap();
+    let before: Value = serde_json::from_str(&replies["fast-forward status --json"]).unwrap();
+    let live: Value = serde_json::from_str(&replies["fast-forward state --json"]).unwrap();
+    assert_eq!(live["revision"], before["revision"].as_u64().unwrap() + 2);
+    assert_eq!(live["tempo"], 124.0);
+    assert_eq!(live["tracks"][0]["name"], "Keys");
+
+    let saved: Value =
+        serde_json::from_str(&run(root, &["-p", "song.ffp", "state", "--json"])).unwrap();
+    assert_eq!(saved["tempo"], live["tempo"]);
+    assert_eq!(saved["tracks"], live["tracks"]);
+
+    assert!(!root.join("run/fast-forward/ff.sock").exists());
+    let not_running = "Fast Forward is not running";
+    assert!(text.contains(&format!("`{not_running}`")));
+    let status = fast_forward(root, &["status"]).output().unwrap();
+    assert_eq!(status.status.code(), Some(1));
+    assert!(String::from_utf8(status.stderr).unwrap().contains(not_running));
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
