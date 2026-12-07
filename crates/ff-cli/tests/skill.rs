@@ -37,6 +37,28 @@ fn run(root: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
 }
 
+#[test]
+fn skill_workflow_runner_passes_a_marked_file_to_ff() {
+    let text = r#"
+<!-- run: demo -->
+```sh
+ff project new 'my song.ffp'
+ff -p 'my song.ffp' batch --json < 'my edits.jsonl'
+```
+
+<!-- file: my edits.jsonl -->
+```jsonl
+{"cmd":"note add","args":{"track":"t1","pitch":"C4","start":0,"length":1}}
+```
+"#;
+    let tmp = tempdir().unwrap();
+    let replies = run_example(tmp.path(), text, "demo").unwrap();
+    let reply: Value =
+        serde_json::from_str(&replies["ff -p 'my song.ffp' batch --json < 'my edits.jsonl'"])
+            .unwrap();
+    assert_eq!(reply, serde_json::json!({"applied": 1}));
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
