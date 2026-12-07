@@ -576,6 +576,22 @@ fn skill_sound_factory_names_and_refusal_match_the_cli() {
     }
 }
 
+#[test]
+fn skill_targeted_prints_the_revision_loop() {
+    let tmp = tempdir().unwrap();
+    let text = run(tmp.path(), &["skill", "--reference", "targeted-edits"]);
+    for command in [
+        "fast-forward state --json > before.json",
+        "fast-forward render before.wav",
+        "fast-forward state --json > after.json",
+        "fast-forward render after.wav",
+        "diff before.json after.json",
+        "fast-forward audio compare before.wav after.wav --json",
+    ] {
+        assert!(text.contains(command), "revision loop is missing {command}");
+    }
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
