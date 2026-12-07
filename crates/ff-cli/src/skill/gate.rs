@@ -14,22 +14,12 @@ enum Example {
 
 fn examples(text: &str) -> Vec<(usize, Example)> {
     let mut found = Vec::new();
-    let mut fence: Option<(&str, &str)> = None;
     let mut continuation = None::<(usize, String)>;
-    for (index, raw) in text.lines().enumerate() {
-        let number = index + 1;
+    for (number, language, raw) in markdown_lines(text) {
         let line = raw.trim_start();
-        let marker = fence_marker(line);
-        match fence {
-            Some((open, _))
-                if marker.is_some_and(|(close, rest)| {
-                    close.starts_with(open) && rest.trim().is_empty()
-                }) =>
-            {
-                finish_shell(&mut found, continuation.take());
-                fence = None;
-            }
-            Some((_, "sh")) if !line.is_empty() && !line.starts_with('#') => {
+        let example_line = !line.is_empty() && !line.starts_with('#');
+        match language {
+            Some("sh") if example_line => {
                 let (_, command) = continuation.get_or_insert_with(|| (number, String::new()));
                 // Keep a pending backslash until there's another line to join to.
                 command.pop();
@@ -38,24 +28,44 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
                     finish_shell(&mut found, continuation.take());
                 }
             }
-            Some((_, "jsonl")) if !line.is_empty() && !line.starts_with('#') => {
+            Some("jsonl") if example_line => {
                 found.push((number, Example::Wire(line.to_owned())));
             }
+            Some("") => finish_shell(&mut found, continuation.take()),
             Some(_) => {}
-            None => {
-                if let Some((run, info)) = marker {
-                    fence = Some((run, info.trim()));
-                } else {
-                    found.extend(
-                        inline_commands(line)
-                            .map(|command| (number, Example::Cli(command.to_owned()))),
-                    );
-                }
-            }
+            None => found.extend(
+                inline_parts(line)
+                    .filter_map(|(_, span)| span.map(str::trim))
+                    .filter(|span| span.starts_with("ff "))
+                    .map(|command| (number, Example::Cli(command.to_owned()))),
+            ),
         }
     }
     finish_shell(&mut found, continuation);
     found
+}
+
+// None is prose; an empty language marks the fence itself or an unlabelled block.
+fn markdown_lines(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
+    let mut fence: Option<(&str, &str)> = None;
+    text.lines().enumerate().map(move |(index, raw)| {
+        let marker = fence_marker(raw.trim_start());
+        let language = match (fence, marker) {
+            (Some((open, _)), Some((close, rest)))
+                if close.starts_with(open) && rest.trim().is_empty() =>
+            {
+                fence = None;
+                Some("")
+            }
+            (Some((_, info)), _) => Some(info),
+            (None, Some((open, info))) => {
+                fence = Some((open, info.trim()));
+                Some("")
+            }
+            (None, None) => None,
+        };
+        (index + 1, language, raw)
+    })
 }
 
 fn fence_marker(line: &str) -> Option<(&str, &str)> {
@@ -67,25 +77,23 @@ fn fence_marker(line: &str) -> Option<(&str, &str)> {
     (length >= 3).then(|| line.split_at(length))
 }
 
-fn inline_commands(mut line: &str) -> impl Iterator<Item = &str> {
+fn inline_parts(mut line: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
     std::iter::from_fn(move || {
-        while let Some((_, open, body)) = backticks(line) {
-            line = body;
+        let mut scan = line;
+        while let Some((_, open, body)) = backticks(scan) {
             let mut rest = body;
             while let Some((prefix, close, after)) = backticks(rest) {
                 if open == close {
+                    let prose = line.split_at(line.len() - body.len() - open.len()).0;
+                    let code = body.split_at(body.len() - rest.len() + prefix.len()).0;
                     line = after;
-                    let length = body.len() - rest.len() + prefix.len();
-                    let span = body.split_at(length).0.trim();
-                    if span.starts_with("ff ") {
-                        return Some(span);
-                    }
-                    break;
+                    return Some((prose, Some(code)));
                 }
                 rest = after;
             }
+            scan = body;
         }
-        None
+        (!line.is_empty()).then(|| (std::mem::take(&mut line), None))
     })
 }
 
@@ -161,8 +169,17 @@ fn check_commands(file: &str, text: &str) -> Result<()> {
 
 fn check_cli(source: &str) -> Result<()> {
     let words = shlex::split(source).context("unclosed quote or escape in command")?;
-    let matches = cli::build().try_get_matches_from(words)?;
+    let matches = cli::build().try_get_matches_from(&words)?;
     cli::operation(&matches)?.validate()?;
+    for word in words.iter().skip(1) {
+        let value = word
+            .split_once('=')
+            .map_or(word.as_str(), |(_, value)| value);
+        ensure!(
+            !value.starts_with('<') || !value.ends_with('>'),
+            "use a real value instead of the placeholder {value:?}"
+        );
+    }
     Ok(())
 }
 
@@ -247,12 +264,12 @@ fn check_links<'a>(
     bundled: &BTreeSet<&str>,
 ) -> Result<BTreeSet<&'a str>> {
     let mut linked = BTreeSet::new();
-    for (index, line) in text.lines().enumerate() {
-        for target in line.split("](").skip(1) {
-            let Some(name) = reference_target(target) else {
-                continue;
-            };
-            let number = index + 1;
+    for (number, language, line) in markdown_lines(text) {
+        if language.is_some() {
+            continue;
+        }
+        let targets = inline_parts(line).flat_map(|(prose, _)| prose.split("](").skip(1));
+        for name in targets.filter_map(reference_target) {
             ensure!(
                 bundled.contains(name),
                 "{file}:{number}: references/{name}.md is not bundled"
