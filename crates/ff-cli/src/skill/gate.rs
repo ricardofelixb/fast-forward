@@ -169,6 +169,10 @@ fn check_wire(source: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_shape(_skill: &str, _references: &[(&str, &str)]) -> Result<()> {
+    Ok(())
+}
+
 #[test]
 fn skill_gate_extracts_commands_and_batch_input() {
     let text = r#"Read `ff status --json`, then `ff track list`. Ignore `dirty`.
@@ -246,5 +250,81 @@ fn skill_gate_checks_bundled_commands() {
     check_commands("SKILL.md", SOURCE).unwrap();
     for &(name, source) in REFERENCES {
         check_commands(&format!("references/{name}.md"), source).unwrap();
+    }
+}
+
+const LINKED_SKILL: &str = "---\nname: fast-forward\ndescription: Make a song.\nmetadata:\n  version: 1\n---\n[Guide](references/guide.md)\n";
+
+#[test]
+fn skill_gate_checks_bundled_shape() {
+    check_shape(SOURCE, REFERENCES).unwrap();
+}
+
+#[test]
+fn skill_gate_checks_source_line_budgets() {
+    let skill = format!(
+        "{LINKED_SKILL}{}",
+        "\n".repeat(100 - LINKED_SKILL.lines().count())
+    );
+    let reference = "Guidance\n".repeat(200);
+    check_shape(&skill, &[("guide", &reference)]).unwrap();
+    let skill_error = check_shape(&format!("{skill}\n"), &[("guide", &reference)]).unwrap_err();
+    assert!(skill_error.to_string().contains("SKILL.md has 101 lines"));
+    let reference_error =
+        check_shape(LINKED_SKILL, &[("guide", &format!("{reference}\n"))]).unwrap_err();
+    assert!(
+        reference_error
+            .to_string()
+            .contains("references/guide.md has 201 lines")
+    );
+}
+
+#[test]
+fn skill_gate_checks_reference_links() {
+    let unlinked = check_shape(LINKED_SKILL, &[("guide", ""), ("extra", "")]).unwrap_err();
+    assert!(
+        unlinked
+            .to_string()
+            .contains("references/extra.md is not linked from SKILL.md")
+    );
+    let missing = check_shape(LINKED_SKILL, &[]).unwrap_err();
+    assert!(
+        missing
+            .to_string()
+            .contains("SKILL.md:7: references/guide.md is not bundled")
+    );
+    let nested = check_shape(
+        LINKED_SKILL,
+        &[(
+            "guide",
+            "Read the [missing guide](references/extra.md#details).",
+        )],
+    )
+    .unwrap_err();
+    assert!(
+        nested
+            .to_string()
+            .contains("references/guide.md:1: references/extra.md is not bundled")
+    );
+}
+
+#[test]
+fn skill_gate_checks_front_matter() {
+    for (skill, detail) in [
+        (
+            LINKED_SKILL.replace("name: fast-forward", "name: other"),
+            "name must be fast-forward",
+        ),
+        (
+            LINKED_SKILL.replace("description:", "extra: forbidden\ndescription:"),
+            "unexpected front matter key",
+        ),
+        (
+            LINKED_SKILL.replace("description: Make a song.\n", ""),
+            "missing front matter key",
+        ),
+    ] {
+        let error = check_shape(&skill, &[("guide", "")]).unwrap_err();
+        assert!(error.to_string().contains(detail), "{error}");
     }
 }
