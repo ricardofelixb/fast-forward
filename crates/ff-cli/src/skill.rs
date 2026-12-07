@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use crate::output::usage;
 
+#[cfg(test)]
+mod gate;
 pub(crate) mod install;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
