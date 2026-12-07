@@ -4,10 +4,14 @@
 use ff_dsp::estimate_tempo;
 
 fn clicks(rate: u32, bpm: f64) -> Vec<[f32; 2]> {
+    click_section(rate, bpm, 30 * rate, 0.25)
+}
+
+fn click_section(rate: u32, bpm: f64, frames: u32, lead_in: f64) -> Vec<[f32; 2]> {
     let period = 60.0 / bpm;
-    (0..30 * rate)
+    (0..frames)
         .map(|frame| {
-            let time = f64::from(frame) / f64::from(rate) - 0.25;
+            let time = f64::from(frame) / f64::from(rate) - lead_in;
             if time < 0.0 {
                 return [0.0; 2];
             }
@@ -45,6 +49,29 @@ fn tempo_estimate_finds_kick_and_hat_pulse_at_native_rates() {
             );
             assert!((estimate.first_onset_s.unwrap() - 0.25).abs() <= 0.01);
             assert!(estimate.confidence.unwrap() > 0.5, "{estimate:?}");
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the positive, short duration fits in u32 frames"
+)]
+fn tempo_estimate_finds_the_pulse_in_short_loops() {
+    for rate in [44_100, 48_000] {
+        for beats in [4.0, 8.0] {
+            for bpm in [90.0, 100.0, 120.0, 124.5, 128.0, 140.0] {
+                let frames = (beats * 60.0 * f64::from(rate) / bpm).round() as u32;
+                let estimate = estimate_tempo(&click_section(rate, bpm, frames, 0.0), rate, None);
+                assert!(
+                    estimate
+                        .bpm
+                        .is_some_and(|value| (value - bpm).abs() <= 0.1 + 1e-9),
+                    "{beats} beats at {bpm} BPM and {rate} Hz: {estimate:?}"
+                );
+            }
         }
     }
 }
