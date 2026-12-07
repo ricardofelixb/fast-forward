@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::{Kit, Project, check_name, check_unique_names, factory_kits, factory_pad_patch};
 use crate::{
-    CatalogOrigin, CatalogPayload, CommandError, Patch, catalog::FACTORY_PREFIX, write_atomic,
+    CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch,
+    catalog::FACTORY_PREFIX, write_atomic,
 };
 
 const FORMAT: &str = "fast-forward-kit";
@@ -26,17 +27,10 @@ struct KitContents<P> {
 }
 
 impl KitContents<Patch> {
-    fn load(path: &Path) -> Result<Self, CommandError> {
-        let file_error = |message: String| {
-            CommandError::new(
-                "kit_file",
-                format!("cannot import {}: {message}", path.display()),
-                "Pass a version 1 file created by fast-forward kit export.",
-            )
-        };
-        let data = fs::read(path).map_err(|err| file_error(err.to_string()))?;
+    fn decode(path: &Path, data: &[u8]) -> Result<Self, CommandError> {
+        let file_error = |message: String| kit_file_error(path, &message);
         let file: KitFile<String, Value> =
-            serde_json::from_slice(&data).map_err(|err| file_error(err.to_string()))?;
+            serde_json::from_slice(data).map_err(|err| file_error(err.to_string()))?;
         if file.format != FORMAT {
             return Err(file_error(format!(
                 "not a Fast Forward kit (format: {:?})",
@@ -51,9 +45,130 @@ impl KitContents<Patch> {
         }
         serde_json::from_value(file.contents).map_err(|err| file_error(err.to_string()))
     }
+
+    fn validate(&self) -> Result<(), CommandError> {
+        check_unique_names(
+            std::iter::once(self.kit.name()).chain(self.patches.iter().map(Patch::name)),
+        )?;
+        for pad in &self.kit.pads {
+            if pad.patch.starts_with(FACTORY_PREFIX) {
+                factory_pad_patch(factory_kits(), &pad.patch)?;
+            } else if !self.patches.iter().any(|patch| patch.name() == pad.patch) {
+                return Err(CommandError::new(
+                    "kit_file",
+                    format!("kit file is missing bundled patch {:?}", pad.patch),
+                    "Export the kit again from the source project.",
+                ));
+            }
+        }
+        self.patches.iter().try_for_each(check_portable_samples)
+    }
+}
+
+fn kit_file_error(path: &Path, message: &str) -> CommandError {
+    CommandError::new(
+        "kit_file",
+        format!("cannot import {}: {message}", path.display()),
+        "Pass a version 1 file created by fast-forward kit export.",
+    )
+}
+
+#[derive(Deserialize)]
+struct Header {
+    format: String,
 }
 
 impl Project {
+    /// Reads a patch or kit file into an isolated project and returns the main sound's name.
+    ///
+    /// # Errors
+    /// Returns an error for damaged files or invalid kit dependencies.
+    pub fn load_sound_file(path: &Path) -> Result<(String, Self), CommandError> {
+        let data =
+            fs::read(path).map_err(|err| CommandError::patch_file(path, &err.to_string()))?;
+        let header: Header = serde_json::from_slice(&data)
+            .map_err(|err| CommandError::patch_file(path, &err.to_string()))?;
+        let mut source = Self::new("Library sound");
+        let name = if header.format == FORMAT {
+            let bundle = KitContents::decode(path, &data)?;
+            bundle.validate()?;
+            let name = bundle.kit.name().to_owned();
+            source.kits.push(Arc::new(bundle.kit));
+            source
+                .patches
+                .extend(bundle.patches.into_iter().map(Arc::new));
+            name
+        } else {
+            let patch = Patch::decode_file(path, &data)?;
+            let name = patch.name().to_owned();
+            source.patches.push(Arc::new(patch));
+            name
+        };
+        Ok((name, source))
+    }
+
+    /// Copies a sound from `load_sound_file`, reusing identical project sounds.
+    ///
+    /// # Errors
+    /// Leaves the destination unchanged if any project name conflicts.
+    pub fn reuse_portable_sound(&mut self, source: &Self) -> Result<(), CommandError> {
+        let mut added_patches = Vec::new();
+        let mut added_kits = Vec::new();
+        for patch in &source.patches {
+            if !self.has_identical_sound(patch.name(), |entry| entry.patch() == Some(patch))? {
+                added_patches.push(Arc::clone(patch));
+            }
+        }
+        for kit in &source.kits {
+            if !self.has_identical_sound(kit.name(), |entry| {
+                matches!(entry.payload, CatalogPayload::Kit(old) if self.same_portable_kit(old, kit))
+            })? {
+                added_kits.push(Arc::clone(kit));
+            }
+        }
+        for name in added_patches
+            .iter()
+            .map(|patch| patch.name())
+            .chain(added_kits.iter().map(|kit| kit.name()))
+        {
+            self.preserve_factory_references(name);
+        }
+        self.patches.extend(added_patches);
+        self.kits.extend(added_kits);
+        Ok(())
+    }
+
+    fn same_portable_kit(&self, old: &Kit, bundle: &Kit) -> bool {
+        old.pads.len() == bundle.pads.len()
+            && old.pads.iter().zip(&bundle.pads).all(|(left, right)| {
+                left.note == right.note
+                    && left.label == right.label
+                    && left.pitch == right.pitch
+                    && self
+                        .resolve_pad(CatalogOrigin::Project, left)
+                        .is_ok_and(|(_, id)| id.reference() == right.patch)
+            })
+    }
+
+    fn has_identical_sound(
+        &self,
+        name: &str,
+        equal: impl FnOnce(CatalogEntry<'_>) -> bool,
+    ) -> Result<bool, CommandError> {
+        match self.catalog_entry(CatalogId {
+            origin: CatalogOrigin::Project,
+            name,
+        }) {
+            None => Ok(false),
+            Some(entry) if equal(entry) => Ok(true),
+            Some(_) => Err(CommandError::new(
+                "library_conflict",
+                format!("library sound {name:?} differs from the project sound."),
+                "Rename the project sound and try again.",
+            )),
+        }
+    }
+
     /// Exports a kit and its project patches without overwriting an existing file.
     ///
     /// # Errors
@@ -95,33 +210,23 @@ impl Project {
         path: &Path,
         name: Option<String>,
     ) -> Result<(), CommandError> {
-        let KitContents { mut kit, patches } = KitContents::load(path)?;
+        let data = fs::read(path).map_err(|err| kit_file_error(path, &err.to_string()))?;
+        let mut bundle = KitContents::decode(path, &data)?;
         if let Some(name) = name {
-            kit.name = name;
+            check_name("kit name", &name)?;
+            bundle.kit.name = name;
         }
-        check_name("kit name", kit.name())?;
-        if self.find_sound(kit.name()).is_some() {
+        if self.find_sound(bundle.kit.name()).is_some() {
             return Err(CommandError::new(
                 "kit_exists",
-                format!("sound {:?} already exists", kit.name()),
+                format!("sound {:?} already exists", bundle.kit.name()),
                 "Pass --as NAME to choose a different kit name.",
             ));
         }
-        check_unique_names(std::iter::once(kit.name()).chain(patches.iter().map(Patch::name)))?;
-        for pad in &kit.pads {
-            if pad.patch.starts_with(FACTORY_PREFIX) {
-                factory_pad_patch(factory_kits(), &pad.patch)?;
-            } else if !patches.iter().any(|patch| patch.name() == pad.patch) {
-                return Err(CommandError::new(
-                    "kit_file",
-                    format!("kit file is missing bundled patch {:?}", pad.patch),
-                    "Export the kit again from the source project.",
-                ));
-            }
-        }
+        bundle.validate()?;
+        let KitContents { kit, patches } = bundle;
         let mut added = Vec::new();
         for patch in patches {
-            check_portable_samples(&patch)?;
             if let Some(existing) = self.find_sound(patch.name()) {
                 if existing.id.origin == CatalogOrigin::Project
                     && matches!(existing.payload, CatalogPayload::Patch(graph) if graph == &patch)

@@ -140,31 +140,6 @@ impl Project {
         Ok(())
     }
 
-    /// Copies a library patch into the project or reuses an identical copy.
-    ///
-    /// # Errors
-    /// Leaves the project unchanged if a different project sound has this name.
-    pub fn reuse_library_patch(&mut self, patch: &Patch) -> Result<(), CommandError> {
-        let name = patch.name();
-        if let Some(entry) = self.catalog_entry(CatalogId {
-            origin: CatalogOrigin::Project,
-            name,
-        }) {
-            return if entry.patch() == Some(patch) {
-                Ok(())
-            } else {
-                Err(CommandError::new(
-                    "library_conflict",
-                    format!("library patch {name:?} differs from the project sound."),
-                    "Rename the project sound and try again.",
-                ))
-            };
-        }
-        self.preserve_factory_references(name);
-        self.patches.push(Arc::new(patch.clone()));
-        Ok(())
-    }
-
     pub(super) fn rename_patch(&mut self, name: &str, new: String) -> Result<(), CommandError> {
         let index = self.editable_patch(name)?;
         self.vacant_patch(&new)?;

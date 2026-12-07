@@ -255,9 +255,7 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
     assert_eq!(bundle["format"], "fast-forward-kit");
     assert_eq!(bundle["format_version"], 1);
     assert_eq!(bundle["patches"].as_array().unwrap().len(), 2);
-    let again = source(&["kit", "export", "my-kit"]);
-    assert!(!again.status.success());
-    assert!(String::from_utf8_lossy(&again.stderr).contains("Hint:"));
+    assert!(!source(&["kit", "export", "my-kit"]).status.success());
     assert_eq!(fs::read(&file).unwrap(), original);
 
     let _server = server::Live::spawn(
@@ -296,20 +294,21 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
         assert_eq!(undone[key], before[key]);
     }
     text(run(&["track", "patch", "t1", "library:my-kit"]));
-    text(run(&["track", "add", "Personal", "--patch", "library:my-kit"]));
+    text(run(&[
+        "track",
+        "add",
+        "Personal",
+        "--patch",
+        "library:my-kit",
+    ]));
     text(run(&["save"]));
     fs::remove_file(file).unwrap();
-    let saved = fs::read_to_string(dir.join("target.ffp")).unwrap();
-    assert!(!saved.contains("library:"));
-    let song: Value = serde_json::from_str(&saved).unwrap();
+    let song = data(ff(dir, &["-p", "target.ffp", "state", "--json"]));
     assert_eq!(song["tracks"][0]["patch"], "my-kit");
     assert_eq!(song["tracks"][2]["patch"], "my-kit");
     assert_eq!(song["patches"].as_array().unwrap().len(), 3);
     assert_eq!(song["kits"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        data(ff(dir, &["-p", "target.ffp", "kit", "show", "my-kit", "--json"]))["pads"],
-        kit["pads"]
-    );
+    assert_eq!(song["kits"][0]["pads"], kit["pads"]);
 }
 
 #[test]

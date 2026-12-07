@@ -282,10 +282,7 @@ pub fn execute(
         Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
-        Command::KitExport { kit, file } => {
-            project.export_kit(kit, Path::new(file))?;
-            json!({"file": file})
-        }
+        Command::KitExport { kit, file } => export_kit(project, kit, file.as_deref())?,
         Command::PatchExport { patch, file } => export_patch(project, patch, file.as_deref())?,
         Command::Measure {
             track,
@@ -534,10 +531,22 @@ fn patch_show(project: &Project, patch: &str) -> Result<Value> {
         return Ok(json!(project.patch(patch)?));
     }
     let library = Library::read();
-    let mut row = json!(library.patch(patch)?);
+    let sound = library.sound(patch)?;
+    let mut row = json!(sound.project.patch(sound.entry().id.name)?);
     row["origin"] = json!(CatalogOrigin::Library);
     row["reference"] = json!(patch);
     Ok(with_warnings(row, &library))
+}
+
+fn export_kit(project: &Project, kit: &str, file: Option<&str>) -> Result<Value> {
+    if let Some(file) = file {
+        project.export_kit(kit, Path::new(file))?;
+        return Ok(json!({"file": file}));
+    }
+    let (graph, _) = project.resolve_kit(kit)?;
+    let path = sound_library::export_path(graph.name())?;
+    project.export_kit(kit, &path)?;
+    Ok(json!({"file": path.to_string_lossy()}))
 }
 
 fn export_patch(project: &Project, patch: &str, file: Option<&str>) -> Result<Value> {
@@ -628,16 +637,27 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, Com
 
 fn kit_list(project: &Project) -> Result<Value, CommandError> {
     let tracks = sound_tracks(project);
+    let library = Library::read();
     let mut kits = Vec::new();
-    for entry in project.catalog() {
+    for entry in project.catalog().chain(library.entries()) {
         if let CatalogPayload::Kit(kit) = entry.payload {
             kits.push(kit_row(project, kit, entry.id, &tracks)?);
         }
     }
-    Ok(json!({"kits": kits}))
+    Ok(with_warnings(json!({"kits": kits}), &library))
 }
 
 fn kit_show(project: &Project, kit: &str) -> Result<Value, CommandError> {
+    if kit.starts_with(LIBRARY_PREFIX) {
+        let library = Library::read();
+        let sound = library.sound(kit)?;
+        let id = sound.entry().id;
+        let (kit, _) = sound.project.resolve_kit(id.name)?;
+        return Ok(with_warnings(
+            kit_row(project, kit, id, &BTreeMap::new())?,
+            &library,
+        ));
+    }
     let (kit, id) = project.resolve_kit(kit)?;
     kit_row(project, kit, id, &sound_tracks(project))
 }
@@ -650,10 +670,16 @@ fn kit_row(
 ) -> Result<Value, CommandError> {
     let mut pads = Vec::new();
     for pad in kit.pads() {
-        let (_, target) = project.resolve_pad(id.origin, pad)?;
+        let reference = if id.origin == CatalogOrigin::Library {
+            // The bundle's validated references select a factory or bundled patch.
+            pad.patch.as_str().into()
+        } else {
+            let (_, target) = project.resolve_pad(id.origin, pad)?;
+            project.sound_reference(target)
+        };
         pads.push(json!({
             "note": pad.note, "label": pad.label,
-            "patch": project.sound_reference(target), "pitch": pad.pitch,
+            "patch": reference, "pitch": pad.pitch,
         }));
     }
     Ok(json!({

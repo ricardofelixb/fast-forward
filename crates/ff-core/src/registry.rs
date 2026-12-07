@@ -444,7 +444,7 @@ commands! {
     } => "kit import", Edit, "Import a kit file and its bundled patches", "fast-forward kit import beats.json --as new-beats";
     KitExport {
         kit: String => KIT,
-        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new kit file"),
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Path of the new kit file; omit to save to the sound library"),
     } => "kit export", Session, "Export a kit and its project patches to a JSON file", "fast-forward kit export beats beats.json";
     KitAudition {
         kit: String => KIT,
