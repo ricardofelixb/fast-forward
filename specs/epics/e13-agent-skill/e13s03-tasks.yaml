@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Write crates/ff-cli/skill/SKILL.md (front matter, version line, standing rules, References heading) and embed it in crates/ff-cli/src/skill.rs with the version placeholder replaced on output."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print)' && cargo nextest run --locked -p ff-cli --no-default-features -E 'test(skill_print)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Register `skill` with `--reference`, answer it in route.rs without a session, print text and JSON, and refuse it in the window prompt."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print)' && cargo nextest run --locked -p ff-ui -E 'binary(prompt)'"
-    status: failing
+    status: passing
     risk: P1
     allure:
       severity: high
@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Accept the catalog and help snapshots that gain the command, and keep every registry example parsing."
     verify: "cargo nextest run --locked -p ff-cli -E 'binary(commands) | binary(cli)' && cargo nextest run --locked -p ff-core -E 'binary(registry)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

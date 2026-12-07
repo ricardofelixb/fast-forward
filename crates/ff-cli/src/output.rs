@@ -18,7 +18,7 @@ use ff_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cli;
+use crate::{cli, skill};
 
 pub(crate) mod patches;
 
@@ -653,6 +653,32 @@ pub(crate) fn commands(json: bool) -> Result<()> {
                 writeln!(out, "{}{args}   {}", spec.name, spec.summary)?;
             }
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn skill(reference: Option<&str>, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if let Some(reference) = reference {
+        let text = skill::reference(reference)?;
+        if json {
+            return write_json(out, &json!({"reference": reference, "text": text}));
+        }
+        out.write_all(text.as_bytes())?;
+    } else {
+        let text = skill::text();
+        if json {
+            return write_json(
+                out,
+                &json!({
+                    "name": "fast-forward",
+                    "version": skill::VERSION,
+                    "skill": text,
+                    "references": skill::reference_names().collect::<Vec<_>>(),
+                }),
+            );
+        }
+        out.write_all(text.as_bytes())?;
     }
     Ok(())
 }

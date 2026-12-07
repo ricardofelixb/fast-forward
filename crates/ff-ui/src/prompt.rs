@@ -136,6 +136,7 @@ pub(crate) fn parse(line: &str, parser: fn(&str) -> Result<Request>) -> Result<R
     if let Request::Command(
         command @ (Command::Serve { .. }
         | Command::Batch
+        | Command::Skill { .. }
         | Command::LauncherInstall
         | Command::LauncherRemove),
     ) = &request
