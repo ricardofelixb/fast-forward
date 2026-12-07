@@ -31,10 +31,10 @@ fn burst(time: f64, length: f64, hz: f64) -> f32 {
 #[test]
 fn tempo_estimate_finds_kick_and_hat_pulse_at_native_rates() {
     for rate in [44_100, 48_000] {
-        for bpm in [90.0, 110.0, 124.5, 140.0] {
+        for bpm in [90.0, 110.0, 124.5, 140.0, 180.0, 185.0, 190.0, 195.0, 200.0] {
             let estimate = estimate_tempo(&clicks(rate, bpm), rate, None);
             assert!(
-                (estimate.bpm.unwrap() - bpm).abs() <= 0.1 + 1e-9,
+                estimate.bpm.is_some_and(|value| (value - bpm).abs() <= 0.1 + 1e-9),
                 "{bpm} BPM at {rate} Hz: {estimate:?}"
             );
             assert!((estimate.first_onset_s.unwrap() - 0.25).abs() <= 0.01);
