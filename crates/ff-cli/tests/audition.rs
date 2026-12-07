@@ -22,7 +22,11 @@ impl Drop for Server {
 
 fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ff"));
-    cmd.current_dir(dir).env("XDG_RUNTIME_DIR", dir).args(args);
+    cmd.current_dir(dir)
+        .env("XDG_RUNTIME_DIR", dir)
+        .env("HOME", dir)
+        .env("XDG_CONFIG_HOME", dir)
+        .args(args);
     cmd
 }
 
@@ -189,6 +193,47 @@ fn kit_catalog_cli_auditions_listed_kit_ids_without_editing_or_playing() {
     assert_eq!(json_output(dir, &["status", "--json"]), before);
     ok(run(dir, &["kit", "new", "empty"]));
     assert!(error(run(dir, &["patch", "audition", "empty"])).contains("has no pads"));
+}
+
+#[test]
+fn personal_sounds_preview_without_importing_into_the_live_song() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for file in ["source.ffp", "song.ffp"] {
+        ok(run(dir, &["project", "new", file]));
+    }
+    let source = |args: &[&str]| ok(run(dir, &[&["-p", "source.ffp"][..], args].concat()));
+    source(&["patch", "new", "my-kick", "--from", "kick"]);
+    source(&["kit", "new", "my-kit"]);
+    source(&["kit", "pad", "set", "my-kit", "36", "my-kick"]);
+    source(&["patch", "export", "my-kick"]);
+    source(&["kit", "export", "my-kit"]);
+
+    let _server = serve(dir);
+    let before = json_output(dir, &["status", "--json"]);
+    let song = json_output(dir, &["state", "--json"]);
+    assert_eq!(
+        audition(dir, "library:my-kick", &["--pitch", "C2", "--track", "t1"]),
+        json!({"command":"patch audition", "patch":"library:my-kick", "pitch":36, "vel":100, "length":1.0})
+    );
+    let kit = "library:my-kit";
+    assert_eq!(
+        audition(dir, kit, &["--pitch", "36"]),
+        json!({"command":"patch audition", "patch":kit, "pad":36})
+    );
+    for (pad, flags) in [(None, &[][..]), (Some(36), &["--pad", "36"][..])] {
+        let args = [&["kit", "audition", kit, "--json"][..], flags].concat();
+        assert_eq!(
+            json_output(dir, &args),
+            json!({"command":"kit audition", "kit":kit, "pad":pad})
+        );
+    }
+    assert!(
+        error(run(dir, &["kit", "audition", kit, "--pad", "0"]))
+            .contains("has no pad at MIDI note 0")
+    );
+    assert_eq!(json_output(dir, &["state", "--json"]), song);
+    assert_eq!(json_output(dir, &["status", "--json"]), before);
 }
 
 #[test]
