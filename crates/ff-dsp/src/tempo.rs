@@ -66,26 +66,9 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
         return estimate;
     };
 
-    // A wide exclusion around the winning peak avoids counting its shoulders.
-    // A lag spanning two or three beats may describe the same pulse.
-    let double = peak * 2.0;
-    let aliases = [peak / 3.0, peak / 2.0, peak, double, peak * 3.0];
-    // The winning half-tempo can also have the full tempo's third as a rival.
-    let double_third =
-        (in_range(double) && score(double) >= strength * THIRD_TIE_RATIO).then_some(double / 3.0);
-    let rival = candidates()
-        .filter(|bpm| {
-            aliases
-                .into_iter()
-                .chain(double_third)
-                .all(|p| (bpm / p - 1.0).abs() > 0.04)
-        })
-        .map(score)
-        .fold(0.0, f64::max);
-    if strength < 0.25 || strength - rival < 0.08 {
+    if strength < 0.25 {
         return estimate;
     }
-
     // Use the longest complete peak to reduce hop quantization error.
     let bpm = BEAT_MULTIPLES
         .into_iter()
@@ -97,14 +80,32 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
         .filter(|&bpm| in_range(bpm))
         .unwrap_or(peak);
     let triple = (bpm * 3.0).min(MAX_BPM);
-    let bpm = if near.is_none()
+    let supported_triple = (near.is_none()
         && bpm <= (MAX_BPM + 0.1) / 3.0
-        && score(triple) >= strength * THIRD_TIE_RATIO
-    {
-        triple
-    } else {
-        bpm
-    };
+        && score(triple) >= strength * THIRD_TIE_RATIO)
+        .then_some(triple);
+
+    // A wide exclusion around the winning peak avoids counting its shoulders.
+    let double = peak * 2.0;
+    let aliases = [peak / 3.0, peak / 2.0, peak, double, peak * 3.0];
+    // A supported fast pulse can have both its half and third in the search.
+    let double_third =
+        (in_range(double) && score(double) >= strength * THIRD_TIE_RATIO).then_some(double / 3.0);
+    let rival = candidates()
+        .filter(|bpm| {
+            aliases
+                .into_iter()
+                .chain(double_third)
+                .chain(supported_triple.map(|pulse| pulse / 2.0))
+                .all(|p| (bpm / p - 1.0).abs() > 0.04)
+        })
+        .map(score)
+        .fold(0.0, f64::max);
+    if strength - rival < 0.08 {
+        return estimate;
+    }
+
+    let bpm = supported_triple.unwrap_or(bpm);
     // A supported third can already outscore the fast pulse due to hop
     // alignment. Require a closer tie before also preferring its half.
     let third = bpm / 3.0;
