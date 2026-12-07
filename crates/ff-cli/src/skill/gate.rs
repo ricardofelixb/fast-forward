@@ -306,9 +306,10 @@ fn check_links<'a>(
         if language.is_some() {
             continue;
         }
+        let mut open_brackets = 0;
         for (number, prose, _) in inline_parts(number, text) {
             for (offset, line) in prose.lines().enumerate() {
-                for name in line.split("](").skip(1).filter_map(reference_target) {
+                for name in reference_links(line, &mut open_brackets) {
                     let number = number + offset;
                     ensure!(
                         bundled.contains(name),
@@ -320,6 +321,25 @@ fn check_links<'a>(
         }
     }
     Ok(linked)
+}
+
+fn reference_links<'a>(line: &'a str, open_brackets: &mut usize) -> impl Iterator<Item = &'a str> {
+    let mut escaped = false;
+    line.char_indices().filter_map(move |(index, ch)| {
+        if std::mem::take(&mut escaped) {
+            return None;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '[' => *open_brackets += 1,
+            ']' if *open_brackets > 0 => {
+                *open_brackets -= 1;
+                return reference_target(line.split_at(index).1.strip_prefix("](")?);
+            }
+            _ => {}
+        }
+        None
+    })
 }
 
 fn reference_target(target: &str) -> Option<&str> {
