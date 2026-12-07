@@ -25,4 +25,4 @@ Run `ff commands --json` for the full machine-readable command list, including p
 
 ## References
 
-- The [command reference](references/commands.md) is generated from this binary, and `ff <command> --help` gives the same facts for one command.
+- The [command reference](references/commands.md) is generated from this binary. Add `--help` to a command to see its usage.

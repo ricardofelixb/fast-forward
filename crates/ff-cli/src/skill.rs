@@ -6,9 +6,12 @@ use serde_json::Value;
 
 use crate::output::usage;
 
+#[cfg(test)]
+mod gate;
 pub(crate) mod install;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+const NAME: &str = "fast-forward";
 const SOURCE: &str = include_str!("../skill/SKILL.md");
 const COMMANDS_OUTLINE: &str = include_str!("../skill/references/commands.md");
 const OUTLINE_PROSE_LIMIT: usize = 120;

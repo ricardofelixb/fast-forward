@@ -2,7 +2,7 @@
 
 ## Session and files
 
-Create a song, open it in a live session, or save your work. Use batch and undo when making a series of edits.
+Create a song, open it in a live session, or save your work. Use `ff batch` and `ff undo` when making a series of edits.
 
 @ project new
 @ open

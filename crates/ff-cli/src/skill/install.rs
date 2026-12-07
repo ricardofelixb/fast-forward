@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result};
 use ff_core::{CommandError, write_atomic};
 
-use super::{reference, reference_names, text};
+use super::{NAME, reference, reference_names, text};
 use crate::output;
 
 pub(crate) enum ClaudeLink {
@@ -28,7 +28,7 @@ pub(crate) fn run(json: bool) -> Result<()> {
                 "Set HOME to the absolute path of your home directory.",
             )
         })?;
-    let dir = home.join(".agents/skills/fast-forward");
+    let dir = home.join(".agents/skills").join(NAME);
     let references = dir.join("references");
     for destination in [&dir, &references] {
         if destination.is_symlink() {
@@ -71,7 +71,7 @@ fn link_claude(home: &Path, shared: &Path) -> io::Result<ClaudeLink> {
 
     let skills = claude.join("skills");
     fs::create_dir_all(&skills)?;
-    let path = skills.join("fast-forward");
+    let path = skills.join(NAME);
     let target = relative_target(&skills.canonicalize()?, &shared.canonicalize()?);
     match fs::symlink_metadata(&path) {
         Ok(metadata) if !metadata.is_symlink() => return Ok(ClaudeLink::Kept(path)),
