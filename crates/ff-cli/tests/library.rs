@@ -4,21 +4,29 @@
 use std::{
     fs,
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 use serde_json::{Value, json};
 
 #[path = "support/project.rs"]
 mod fixture;
+#[path = "support/live/server.rs"]
+mod server;
 
-fn ff(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ff"))
+fn cli(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    command
         .current_dir(dir)
         .env("XDG_RUNTIME_DIR", dir)
         .env("HOME", dir)
         .env("XDG_CONFIG_HOME", dir)
-        .args(args)
+        .args(args);
+    command
+}
+
+fn ff(dir: &Path, args: &[&str]) -> Output {
+    cli(dir, args)
         .output()
         .expect("the CLI test binary can run")
 }
@@ -91,6 +99,137 @@ fn personal_patch_exports_and_imports_without_library_references() {
     fs::remove_file(file).unwrap();
     let imported = data(target(&["patch", "show", "my-kick", "--json"]));
     assert_eq!(imported.as_object().unwrap(), shown);
+}
+
+#[test]
+fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let run = |args: &[&str]| ff(dir, &[&["-p", "song.ffp"][..], args].concat());
+    let exported = data(run(&["patch", "export", "kick", "--json"]));
+    text(run(&["track", "patch", "t1", "kick"]));
+    text(run(&["kit", "new", "local-kit"]));
+    text(run(&["kit", "pad", "set", "local-kit", "36", "kick"]));
+
+    text(run(&[
+        "track",
+        "add",
+        "Personal",
+        "--patch",
+        "library:kick",
+    ]));
+    text(run(&[
+        "kit",
+        "pad",
+        "set",
+        "local-kit",
+        "38",
+        "library:kick",
+    ]));
+    text(run(&["track", "patch", "t3", "library:kick"]));
+    let state = data(run(&["state", "--json"]));
+    assert_eq!(state["patches"].as_array().unwrap().len(), 1);
+    assert_eq!(state["tracks"][0]["patch"], "factory:kick");
+    assert_eq!(state["tracks"][2]["patch"], "kick");
+    assert_eq!(state["kits"][0]["pads"][0]["patch"], "factory:kick");
+    assert_eq!(state["kits"][0]["pads"][1]["patch"], "kick");
+
+    text(run(&["block", "add", "kick", "osc", "--id", "extra"]));
+    let before = fs::read(dir.join("song.ffp")).unwrap();
+    let conflict = run(&["track", "patch", "t1", "library:kick"]);
+    assert!(!conflict.status.success());
+    assert!(
+        String::from_utf8(conflict.stderr)
+            .unwrap()
+            .contains("Rename")
+    );
+    assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), before);
+    text(run(&["patch", "rename", "kick", "local-kick"]));
+    text(run(&["track", "patch", "t1", "library:kick"]));
+
+    fs::remove_file(exported["file"].as_str().unwrap()).unwrap();
+    assert!(
+        !fs::read_to_string(dir.join("song.ffp"))
+            .unwrap()
+            .contains("library:")
+    );
+    assert_eq!(
+        data(run(&["state", "--json"]))["tracks"][0]["patch"],
+        "kick"
+    );
+    assert_eq!(
+        data(run(&["patch", "show", "kick", "--json"]))["name"],
+        "kick"
+    );
+}
+
+#[test]
+fn personal_patch_assignment_batches_are_atomic_on_disk_and_live() {
+    for live in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        text(ff(dir, &["project", "new", "song.ffp"]));
+        text(ff(dir, &["-p", "song.ffp", "patch", "export", "kick"]));
+        let _server = live.then(|| {
+            server::Live::spawn(
+                cli(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"]),
+                dir,
+            )
+        });
+        let prefix = if live {
+            &[][..]
+        } else {
+            &["-p", "song.ffp"][..]
+        };
+        let run = |args: &[&str]| ff(dir, &[prefix, args].concat());
+        let state = || data(run(&["state", "--json"]));
+        let batch = |input: &str| {
+            let path = dir.join("batch.jsonl");
+            fs::write(&path, input).expect("write batch input");
+            cli(dir, &[prefix, &["batch", "--json"]].concat())
+                .stdin(Stdio::from(fs::File::open(path).expect("open batch input")))
+                .output()
+                .expect("run batch")
+        };
+        let before = state();
+        let edits = concat!(
+            r#"{"cmd":"track patch","args":{"track":"t1","patch":"library:kick"}}"#,
+            "\n",
+            r#"{"cmd":"track add","args":{"name":"Personal","patch":"library:kick"}}"#,
+            "\n",
+            r#"{"cmd":"kit new","args":{"name":"local-kit"}}"#,
+            "\n",
+            r#"{"cmd":"kit pad set","args":{"kit":"local-kit","note":36,"patch":"library:kick"}}"#,
+            "\n",
+        );
+        let bad = r#"{"cmd":"track patch","args":{"track":"t99","patch":"library:kick"}}"#;
+        let failure = batch(&format!("{edits}{bad}"));
+        assert!(!failure.status.success());
+        let stderr = String::from_utf8(failure.stderr).unwrap();
+        assert!(stderr.contains("line 5"), "{stderr}");
+        assert_eq!(state(), before);
+        assert_eq!(data(batch(edits))["applied"], 4);
+        let after = state();
+        assert_eq!(after["patches"].as_array().unwrap().len(), 1);
+        assert_eq!(after["tracks"][0]["patch"], "kick");
+        assert_eq!(after["tracks"][2]["patch"], "kick");
+        assert_eq!(after["kits"][0]["pads"][0]["patch"], "kick");
+        if live {
+            text(run(&["undo"]));
+            let undone = state();
+            for key in ["patches", "tracks", "kits"] {
+                assert_eq!(undone[key], before[key]);
+            }
+            text(run(&["track", "patch", "t1", "library:kick"]));
+            assert_eq!(state()["tracks"][0]["patch"], "kick");
+            text(run(&["undo"]));
+            let undone = state();
+            for key in ["patches", "tracks"] {
+                assert_eq!(undone[key], before[key]);
+            }
+        }
+    }
 }
 
 #[test]
