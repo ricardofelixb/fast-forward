@@ -181,9 +181,9 @@ fn audio_value_prompt_rejects_a_replaced_project() {
 }
 
 #[test]
-fn launcher_commands_are_only_available_in_the_cli() {
+fn terminal_only_commands_are_not_available_in_the_prompt() {
     let mut harness = dirty_prompt();
-    for command in ["launcher", "launcher install", "launcher remove"] {
+    for command in ["launcher", "launcher install", "launcher remove", "skill"] {
         harness.event(Event::Text(":".into()));
         harness.step();
         harness.event(Event::Text(command.into()));
