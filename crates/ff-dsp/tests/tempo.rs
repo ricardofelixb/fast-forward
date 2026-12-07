@@ -1,0 +1,77 @@
+#![forbid(unsafe_code)]
+
+use ff_dsp::estimate_tempo;
+
+fn clicks(rate: u32, bpm: f64) -> Vec<[f32; 2]> {
+    let period = 60.0 / bpm;
+    (0..30 * rate)
+        .map(|frame| {
+            let time = f64::from(frame) / f64::from(rate) - 0.25;
+            if time < 0.0 {
+                return [0.0; 2];
+            }
+            let phase = time % period;
+            let kick = burst(phase, 0.035, 90.0);
+            let hat = 0.18 * burst(phase - period / 2.0, 0.012, 3400.0);
+            [kick + hat, kick + 0.5 * hat]
+        })
+        .collect()
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "synthesize f32 PCM")]
+fn burst(time: f64, length: f64, hz: f64) -> f32 {
+    if (0.0..length).contains(&time) {
+        ((std::f64::consts::TAU * hz * time).sin() * (1.0 - time / length).powi(3)) as f32
+    } else {
+        0.0
+    }
+}
+
+#[test]
+fn tempo_estimate_finds_kick_and_hat_pulse_at_native_rates() {
+    for rate in [44_100, 48_000] {
+        for bpm in [90.0, 110.0, 124.5, 140.0] {
+            let estimate = estimate_tempo(&clicks(rate, bpm), rate, None);
+            assert!(
+                (estimate.bpm.unwrap() - bpm).abs() <= 0.1 + 1e-9,
+                "{bpm} BPM at {rate} Hz: {estimate:?}"
+            );
+            assert!((estimate.first_onset_s.unwrap() - 0.25).abs() <= 0.01);
+            assert!(estimate.confidence.unwrap() > 0.5, "{estimate:?}");
+        }
+    }
+}
+
+#[test]
+fn tempo_estimate_near_selects_the_matching_octave() {
+    let frames = clicks(48_000, 70.0);
+    for expected in [70.0, 140.0] {
+        let estimate = estimate_tempo(&frames, 48_000, Some(expected));
+        assert!(
+            (estimate.bpm.unwrap() - expected).abs() <= 0.1 + 1e-9,
+            "near {expected}: {estimate:?}"
+        );
+    }
+}
+
+#[test]
+fn tempo_estimate_rejects_silence_held_tone_and_noise() {
+    let rate = 44_100_u32;
+    let silence = vec![[0.0; 2]; 10 * rate as usize];
+    assert!(estimate_tempo(&silence, rate, None).first_onset_s.is_none());
+    let sine: Vec<_> = (0..10 * rate)
+        .map(|frame| [burst(f64::from(frame) / f64::from(rate), 1000.0, 440.0); 2])
+        .collect();
+    let mut state = 42_u32;
+    let noise: Vec<_> = (0..10 * rate)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            [f32::from(u16::try_from(state >> 16).expect("upper 16 bits")) / 32_768.0 - 1.0; 2]
+        })
+        .collect();
+    for frames in [silence, sine, noise] {
+        let estimate = estimate_tempo(&frames, rate, None);
+        assert!(estimate.bpm.is_none(), "{estimate:?}");
+        assert!(estimate.confidence.is_none());
+    }
+}
