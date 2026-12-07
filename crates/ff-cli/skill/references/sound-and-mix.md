@@ -1,0 +1,63 @@
+# Sound and mix
+
+Start with the smallest edit that could match what the user hears. Use the track ID, and measure the same beat range before and after. These commands use the live session unless you add `-p song.ffp` for a project on disk.
+
+## Find a sound
+
+- Start with `fast-forward patch list --category bass`. Use `fast-forward patch list --kind patch` to skip kits, or `fast-forward patch list --search hollow` to search names, categories and tags.
+- Use `fast-forward patch show factory:reed-bass` to see its blocks, settings and cables.
+- Run `fast-forward kit list`, then `fast-forward kit show factory:rack-studio` to see the notes that trigger its pads: 36 Kick, 37 Rim, 38 Snare, 39 Clap, 42 Closed Hat, 45 Low Tom, 46 Open Hat, 50 High Tom.
+- In a live session with audio, `fast-forward patch audition factory:pluck` lets you hear the sound without assigning it. To swap the sound on `t3`, use `fast-forward track patch t3 factory:reed-bass`.
+
+## Edit a sound
+
+Factory patches are read-only: "is a factory patch. Copy it first". A project patch is shared by every track that uses it. Check `fast-forward patch list` for those tracks before editing; copy the patch if only one track should change.
+
+1. Copy: `fast-forward patch new darkbass --from factory:reed-bass`.
+2. Assign only to the track you want to change: `fast-forward track patch t3 darkbass`.
+3. Edit: `fast-forward block set darkbass filter1.cutoff 120`. Use `fast-forward blocks` to look up block kinds and their parameters, and `fast-forward patch show darkbass` to check the setting.
+
+## From words to edits
+
+Use the IDs returned by edits and list commands in place of the example insert `i1` and return `r1`.
+
+| What the user says | Smallest edit to try | How to check |
+|---|---|---|
+| Darker or brighter | Try lowering or raising the cutoff on a copied patch: `fast-forward block set darkbass filter1.cutoff 120`. To leave the patch alone, use `fast-forward track insert add t3 eq`, then `fast-forward track insert eq t3 i1 3 --shape high_shelf --frequency-hz 2000 --gain-db -3` for darker, or boost the shelf for brighter. | Compare `centroid_hz` in `fast-forward measure --track t3 --json`: look for a fall or rise, respectively. A band-pass filter can react differently at different pitches, so check the notes in the song. |
+| Louder or quieter | Read the current level, then set a new one in dB with `fast-forward track volume t3 -3`. For the whole mix, use `fast-forward master volume -3`. Both values are absolute. | Compare `rms_dbfs` in `fast-forward measure --track t3 --json`. With no active volume automation, a 3 dB change in gain moves the audible track's RMS by 3 dB. For the master, use `fast-forward measure --json`; the limiter can change the result. |
+| Left, right, wider | Use `fast-forward track pan t3 -0.3` to move left or a positive value to move right. For a wider mix, pan different tracks apart; this doesn't widen a single sound. | Read `pan` in `fast-forward mixer --json`, then listen in stereo. |
+| Punchier, tighter, pumping | Try `fast-forward track insert add t3 compressor` to tame peaks. For punch, let the initial hit through with a slower attack. For pumping, trigger gain reduction from another track with `fast-forward track insert compressor t3 i1 --threshold-db -22 --detector t1`. | Use `fast-forward track insert list t3` to confirm the settings and detector, then listen to the hits or the ducking against `t1`. |
+| More space, echo | Use `fast-forward return add Space`, then `fast-forward return effect add r1 reverb` for space or add `delay` instead for echo. Feed it with `fast-forward send set t3 r1 -12`. | Use `fast-forward measure --return r1 --json` to check for signal when `t3` is audible, then listen to the tail. |
+| Fade, sweep, build | Run `fast-forward automation targets t3 --json` first. With `factory:sub-bass` only `volume` is exposed; `factory:reed-bass` also exposes `filter1.cutoff`. Set points at song beats, e.g. `fast-forward automation set t3 volume 0 0` and `fast-forward automation set t3 volume 32 -60` for a fade. For a sweep, set different cutoff values at the two beats. | Check the points with `fast-forward automation list --json`. Measure early and late ranges for the expected change in level or centroid. |
+| Out for a while | Use `fast-forward track mute t3 on`, then `fast-forward track mute t3 off` to bring it back. If it should drop out for specific bars on each play, set a low volume across that beat range with automation and restore the level after it. | Check `muted` in `fast-forward mixer --json`, or the points in `fast-forward automation list --json`, then listen across the change. Track measurements still hear muted tracks. |
+
+## What the reading proves
+
+A lower `centroid_hz` means the track got darker by that measure. It doesn't tell you whether it's the bass the user wanted. Report the before and after numbers and ask the user to listen: “The bass centroid fell from X Hz to Y Hz. Is that dark enough, or should the bass keep more bite?”
+
+## Limits
+
+There is no time-stretch. Export is WAV only. Kit pads are patches, so you edit a pad sound the same way: copy its patch, edit the copy and assign it to the pad. Copy a factory kit into the project before changing its pad assignments.
+
+## Worked example: Darker bass
+
+Run this in a fresh folder. Both added tracks start with the same factory bass and play the same note. Copy the patch for `t3` only, measure both tracks, then lower the copy's cutoff and measure again. Expect `t3`'s `centroid_hz` to fall and `t4`'s reading to stay the same. The project patch list should show `darkbass` used only by `t3`.
+
+<!-- run: darker-bass -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp track add Bass --patch factory:reed-bass
+fast-forward -p song.ffp track add Control --patch factory:reed-bass
+fast-forward -p song.ffp clip add t3 0 4
+fast-forward -p song.ffp clip add t4 0 4
+fast-forward -p song.ffp note add t3 C2 0 2
+fast-forward -p song.ffp note add t4 C2 0 2
+fast-forward -p song.ffp patch new darkbass --from factory:reed-bass
+fast-forward -p song.ffp track patch t3 darkbass
+fast-forward -p song.ffp measure --track t3 --json
+fast-forward -p song.ffp measure --track t4 --json
+fast-forward -p song.ffp block set darkbass filter1.cutoff 120
+fast-forward -p song.ffp measure --track t3 --json
+fast-forward -p song.ffp measure --track t4 --json
+fast-forward -p song.ffp patch list --origin project --json
+```
