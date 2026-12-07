@@ -390,6 +390,44 @@ fn switching_nearly_inverse_shelves_preserves_the_bass_peak() {
 }
 
 #[test]
+fn bypassing_outer_peaks_does_not_amplify_an_off_center_tone() {
+    const RATE: u32 = 48_000;
+    let mut bands = FLAT_BANDS;
+    for (band, (frequency_hz, gain_db, q)) in
+        bands
+            .iter_mut()
+            .zip([(50.0, -24.0, 12.0), (50.0, 24.0, 2.0), (51.0, 24.0, 12.0)])
+    {
+        *band = EqBand {
+            kind: EqBandKind::Peak { q },
+            frequency_hz,
+            gain_db,
+        };
+    }
+    let before = EqSettings::new(RATE, bands).unwrap();
+    bands[0].gain_db = 0.0;
+    bands[2].gain_db = 0.0;
+    let after = EqSettings::new(RATE, bands).unwrap();
+    let [mut edited, mut old, mut target] = [before, before, after].map(Equalizer::new);
+    let mut peaks = [0.0_f32; 3];
+    for frame in 0..RATE * 2 + RATE / 20 {
+        let input = [2.0 * sine(frame, RATE, 100.0), 0.0];
+        if frame == RATE * 2 {
+            edited.set_settings(after);
+        }
+        let output = [&mut edited, &mut old, &mut target].map(|eq| eq.process(input)[0]);
+        if frame >= RATE * 2 {
+            peaks = std::array::from_fn(|i| peaks[i].max(output[i].abs()));
+        }
+    }
+    let [actual, old, target] = peaks;
+    assert!(
+        actual <= old.max(target) + 0.02,
+        "{actual} vs {old} and {target}"
+    );
+}
+
+#[test]
 fn trimming_an_active_inverse_pair_preserves_the_sustained_note() {
     let bands = bass_with_inverse_shelves();
     let mut target = bands;
