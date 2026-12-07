@@ -1776,11 +1776,11 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Path of the new kit file",
+          "help": "Path of the new kit file; omit to save to the sound library",
           "max": null,
           "min": null,
           "name": "file",
-          "required": true,
+          "required": false,
           "type": "file_path",
           "unit": null,
           "values": null

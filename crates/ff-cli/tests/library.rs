@@ -234,6 +234,84 @@ fn personal_patch_assignment_batches_are_atomic_on_disk_and_live() {
 }
 
 #[test]
+fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for file in ["source.ffp", "target.ffp"] {
+        text(ff(dir, &["project", "new", file]));
+    }
+    let source = |args: &[&str]| ff(dir, &[&["-p", "source.ffp"][..], args].concat());
+    text(source(&["patch", "new", "my-kick", "--from", "kick"]));
+    text(source(&["patch", "new", "my-snare", "--from", "snare"]));
+    text(source(&["kit", "new", "my-kit"]));
+    text(source(&["kit", "pad", "set", "my-kit", "36", "my-kick"]));
+    text(source(&["kit", "pad", "set", "my-kit", "38", "my-snare"]));
+    text(source(&["kit", "pad", "set", "my-kit", "42", "closed-hat"]));
+    let exported = data(source(&["kit", "export", "my-kit", "--json"]));
+    let file = dir.join("Music/Fast Forward/Sounds/my-kit.json");
+    assert_eq!(exported["file"], file.to_str().unwrap());
+    let original = fs::read(&file).unwrap();
+    let bundle: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(bundle["format"], "fast-forward-kit");
+    assert_eq!(bundle["format_version"], 1);
+    assert_eq!(bundle["patches"].as_array().unwrap().len(), 2);
+    assert!(!source(&["kit", "export", "my-kit"]).status.success());
+    assert_eq!(fs::read(&file).unwrap(), original);
+
+    let _server = server::Live::spawn(
+        cli(dir, &["serve", "target.ffp", "--no-audio", "--no-midi"]),
+        dir,
+    );
+    let run = |args: &[&str]| ff(dir, args);
+    let state = || data(run(&["state", "--json"]));
+    let listed = data(run(&["patch", "list", "--origin", "library", "--json"]));
+    let rows = listed["patches"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "library:my-kit");
+    assert_eq!(rows[0]["kind"], "kit");
+    let kit = data(run(&["kit", "show", "library:my-kit", "--json"]));
+    assert_eq!(kit["reference"], "library:my-kit");
+    assert_eq!(kit["pads"][0]["patch"], "my-kick");
+    assert_eq!(kit["pads"][2]["patch"], "factory:closed-hat");
+    let kits = data(run(&["kit", "list", "--json"]));
+    assert!(kits["kits"].as_array().unwrap().contains(&kit));
+
+    // The first dependency is new and the second conflicts.
+    text(run(&["patch", "new", "my-snare", "--from", "kick"]));
+    let before = state();
+    let conflict = run(&["track", "patch", "t1", "library:my-kit", "--json"]);
+    assert!(!conflict.status.success());
+    let error: Value = serde_json::from_slice(&conflict.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "library_conflict");
+    assert_eq!(state(), before);
+    text(run(&["patch", "rename", "my-snare", "local-snare"]));
+
+    let before = state();
+    text(run(&["track", "patch", "t1", "library:my-kit"]));
+    text(run(&["undo"]));
+    let undone = state();
+    for key in ["tracks", "patches", "kits"] {
+        assert_eq!(undone[key], before[key]);
+    }
+    text(run(&["track", "patch", "t1", "library:my-kit"]));
+    text(run(&[
+        "track",
+        "add",
+        "Personal",
+        "--patch",
+        "library:my-kit",
+    ]));
+    text(run(&["save"]));
+    fs::remove_file(file).unwrap();
+    let song = data(ff(dir, &["-p", "target.ffp", "state", "--json"]));
+    assert_eq!(song["tracks"][0]["patch"], "my-kit");
+    assert_eq!(song["tracks"][2]["patch"], "my-kit");
+    assert_eq!(song["patches"].as_array().unwrap().len(), 3);
+    assert_eq!(song["kits"].as_array().unwrap().len(), 1);
+    assert_eq!(song["kits"][0]["pads"], kit["pads"]);
+}
+
+#[test]
 fn search_intersects_filters_and_preserves_the_list_envelope() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

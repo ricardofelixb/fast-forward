@@ -275,7 +275,8 @@ fn headless(
 pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     let file = if let Command::Save { file }
     | Command::Open { file, .. }
-    | Command::PatchExport { file, .. } = command
+    | Command::PatchExport { file, .. }
+    | Command::KitExport { file, .. } = command
     {
         file.as_mut()
     } else if let Command::SampleSet { file, .. } = command {
@@ -285,8 +286,7 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::AudioTempo { file, .. }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
-    | Command::KitImport { file, .. }
-    | Command::KitExport { file, .. } = command
+    | Command::KitImport { file, .. } = command
     {
         Some(file)
     } else if let Command::AudioCompare { a, b, .. } = command {

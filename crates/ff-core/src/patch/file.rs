@@ -23,10 +23,15 @@ impl Patch {
     /// # Errors
     /// Returns an error for unreadable, invalid, or unsupported patch files.
     pub fn load(path: &Path) -> Result<Self, CommandError> {
+        let data =
+            fs::read(path).map_err(|err| CommandError::patch_file(path, &err.to_string()))?;
+        Self::decode_file(path, &data)
+    }
+
+    pub(crate) fn decode_file(path: &Path, data: &[u8]) -> Result<Self, CommandError> {
         let file_error = |message: String| CommandError::patch_file(path, &message);
-        let data = fs::read(path).map_err(|err| file_error(err.to_string()))?;
         let file: PatchFile<String, Value> =
-            serde_json::from_slice(&data).map_err(|err| file_error(err.to_string()))?;
+            serde_json::from_slice(data).map_err(|err| file_error(err.to_string()))?;
         if file.format != FORMAT {
             return Err(file_error(format!(
                 "not a Fast Forward patch (format: {:?})",

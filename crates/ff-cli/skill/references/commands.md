@@ -60,7 +60,7 @@ Write or revise a performance, or adjust the timing of a group of notes.
 
 ## Sounds and kits
 
-Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Omit the filename in `patch export` to save to the personal library. Find patches with `patch list --origin library`, inspect them with `patch show library:<name>`, then pass that ID to `track patch`, `track add --patch`, or `kit pad set` to copy and assign the patch in one edit.
+Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Omit the filename in `patch export` or `kit export` to save to the personal library. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits.
 
 @ patch list
 @ patch show
