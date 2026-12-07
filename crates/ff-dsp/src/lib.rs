@@ -21,6 +21,7 @@ mod ramp;
 mod render;
 mod returns;
 mod strip;
+mod tempo;
 mod voice;
 
 use audio::AudioLane;
@@ -49,6 +50,7 @@ pub use render::{Render, render};
 use returns::ReturnMixer;
 use std::sync::Arc;
 use strip::{Sends, apply_volume, automated_gain, volume_lane};
+pub use tempo::{TempoEstimate, estimate_tempo};
 use voice::NoteOn;
 
 /// The sample rate of the mixer and its offline output.

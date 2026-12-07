@@ -1,3 +1,4 @@
+//! Tempo and transient estimation from synthesized audio.
 #![forbid(unsafe_code)]
 
 use ff_dsp::estimate_tempo;

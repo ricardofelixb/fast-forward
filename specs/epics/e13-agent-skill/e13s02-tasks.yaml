@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Add the tempo and first-onset estimator in crates/ff-dsp/src/tempo.rs and prove it on synthesized click tracks, half and double tempo, silence and a held tone."
     verify: "cargo nextest run --locked -p ff-dsp -E 'test(tempo_estimate)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
