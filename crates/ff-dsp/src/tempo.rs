@@ -154,7 +154,8 @@ fn autocorrelation(onsets: &mut [f64], max_lag: usize) -> Vec<f64> {
                     (product + x * y, power + x * x + y * y)
                 });
             if power > 0.0 {
-                2.0 * product / power
+                // Floating-point accumulation can push a perfect match past 1.
+                (2.0 * product / power).clamp(-1.0, 1.0)
             } else {
                 0.0
             }

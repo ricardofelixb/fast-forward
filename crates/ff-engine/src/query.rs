@@ -8,7 +8,8 @@ use ff_core::{
     Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
-    AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel, compare_windows,
+    AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate,
+    compare_windows, estimate_tempo,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,6 +34,20 @@ pub struct MeasureReport {
     /// Measured levels and brightness.
     #[serde(flatten)]
     pub measurement: Measurement,
+}
+
+/// Tempo analysis and source duration for a decoded audio file.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TempoReport {
+    /// File name without its directory.
+    pub file: String,
+    /// Duration in seconds.
+    pub seconds: f64,
+    /// Estimated pulse and first transient.
+    #[serde(flatten)]
+    pub estimate: TempoEstimate,
+    /// Duration in estimated beats, if a pulse was found.
+    pub beats: Option<f64>,
 }
 
 fn audio_list(project: &Project, dir: Option<&Path>) -> Value {
@@ -176,6 +191,7 @@ pub(crate) fn handles(command: &Command) -> bool {
         Command::Commands
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioTempo { .. }
             | Command::AudioCompare { .. }
             | Command::AudioList
             | Command::ProjectNew { .. }
@@ -211,6 +227,10 @@ pub fn execute(
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
         Command::AudioInfo { file } => audio_info(Path::new(file))?,
+        Command::AudioTempo { file, near } => {
+            command.validate()?;
+            json!(audio_tempo(Path::new(file), *near)?)
+        }
         Command::AudioCompare { a, b, window, from } => {
             command.validate()?;
             audio_compare(Path::new(a), Path::new(b), project.tempo(), *window, *from)?
@@ -306,6 +326,22 @@ pub fn execute(
 /// Returns an error if the audio file cannot be read or is unsupported.
 pub fn audio_info(file: &Path) -> Result<Value> {
     Ok(json!(media::probe(file).map_err(CommandError::from)?))
+}
+
+/// Estimates an audio file's pulse without requiring a project.
+///
+/// # Errors
+/// Returns an error if the audio file cannot be decoded.
+pub fn audio_tempo(file: &Path, near: Option<f64>) -> Result<TempoReport> {
+    let pcm = media::decode(file).map_err(CommandError::from)?;
+    let seconds = pcm.seconds();
+    let estimate = estimate_tempo(&pcm.frames, pcm.rate, near);
+    Ok(TempoReport {
+        file: media::file_name(file).into_owned(),
+        seconds,
+        beats: estimate.bpm.map(|bpm| seconds * bpm / 60.0),
+        estimate,
+    })
 }
 
 fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Result<Value> {

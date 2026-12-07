@@ -15,6 +15,7 @@ Usage: ff audio [OPTIONS] <COMMAND>
 
 Commands:
   info     Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+  tempo    Estimate an audio file's steady tempo and first onset
   compare  Compare two audio files in beat windows at the project tempo
   buffer   Reopen the live audio output and remember the buffer size
   import   Import an audio file as a clip
@@ -29,6 +30,7 @@ Options:
 
 Examples:
   ff audio info drums/kick.wav --json
+  ff audio tempo take.wav --near 110 --json
   ff audio compare before.wav after.wav --json
   ff audio buffer 32
   ff audio import ~/samples/loop.wav --track t2 --start 8

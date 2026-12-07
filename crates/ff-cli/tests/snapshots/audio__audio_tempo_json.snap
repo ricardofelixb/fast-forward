@@ -1,0 +1,18 @@
+---
+source: crates/ff-cli/tests/audio.rs
+info:
+  program: ff
+  args:
+    - audio
+    - tempo
+    - recordings/take.wav
+    - "--json"
+  env:
+    XDG_RUNTIME_DIR: "."
+---
+success: true
+exit_code: 0
+----- stdout -----
+{"beats":20.0,"bpm":120.0,"confidence":1.0,"file":"take.wav","first_onset_s":0.25,"seconds":10.0}
+
+----- stderr -----

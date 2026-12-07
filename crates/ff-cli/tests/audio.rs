@@ -258,7 +258,7 @@ fn audio_tempo_reports_the_same_pulse_offline_on_disk_and_live() {
         }
     });
     let args = ["audio", "tempo", "recordings/take.wav"];
-    let offline = || live::ff(root, "client", &args);
+    let offline = || ff(&root.join("client"), &args);
     let offline_json = || {
         let mut command = offline();
         command.arg("--json");
@@ -271,7 +271,8 @@ fn audio_tempo_reports_the_same_pulse_offline_on_disk_and_live() {
     assert_eq!(report["bpm"], 120.0);
     assert_eq!(report["first_onset_s"], 0.25);
     assert_eq!(report["beats"], 20.0);
-    assert!(report["confidence"].as_f64().unwrap() > 0.5);
+    let confidence = report["confidence"].as_f64().unwrap();
+    assert!(confidence > 0.5 && confidence <= 1.0, "{confidence}");
     assert_cmd_snapshot!("audio_tempo_text", offline());
     assert_cmd_snapshot!("audio_tempo_json", offline_json());
 
@@ -281,8 +282,13 @@ fn audio_tempo_reports_the_same_pulse_offline_on_disk_and_live() {
     assert_eq!(ok(disk), stdout);
 
     let _live = live::Live::start_with_project(root, Some("song.ffp"));
-    assert_eq!(ok(offline_json()), stdout);
-    let mut half = offline_json();
+    let live_json = || {
+        let mut command = live::ff(root, "client", &args);
+        command.arg("--json");
+        command
+    };
+    assert_eq!(ok(live_json()), stdout);
+    let mut half = live_json();
     half.args(["--near", "60"]);
     let report: Value = serde_json::from_slice(&ok(half)).unwrap();
     assert_eq!(report["bpm"], 60.0);
@@ -324,7 +330,7 @@ fn audio_tempo_refuses_a_missing_file_and_an_invalid_hint() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["error"]["code"], code, "{error}");
     }

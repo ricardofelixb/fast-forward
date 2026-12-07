@@ -503,6 +503,10 @@ commands! {
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "ff audio info drums/kick.wav --json";
+    AudioTempo {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+        near: Option<f64> => param("near", Float { min: 0.0, max: None, unit: "BPM" }, false, None, Flag("BPM"), "Expected tempo; search within a third of this value"),
+    } => "audio tempo", Query, "Estimate an audio file's steady tempo and first onset", "ff audio tempo take.wav --near 110 --json";
     AudioCompare {
         a: String => param("a", ParamType::FilePath, true, None, Positional, "Path of the first audio file"),
         b: String => param("b", ParamType::FilePath, true, None, Positional, "Path of the second audio file"),
@@ -975,6 +979,11 @@ impl Command {
             | Self::ReturnVolume { db, .. }
             | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
             Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
+            Self::AudioTempo {
+                near: Some(bpm), ..
+            } if !bpm.is_finite() || *bpm <= 0.0 => {
+                Err(self.spec().arg_error("--near must be greater than zero"))
+            }
             Self::AudioCompare { window, .. } if !window.is_finite() || *window <= 0.0 => {
                 Err(self.spec().arg_error("--window must be greater than zero"))
             }
@@ -1103,6 +1112,7 @@ impl Command {
             | Self::CableRemove { .. }
             | Self::Blocks
             | Self::AudioInfo { .. }
+            | Self::AudioTempo { .. }
             | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }
