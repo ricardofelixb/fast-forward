@@ -39,3 +39,4 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - The [song workflow](references/workflow.md) takes a brief from a first draft to a WAV export.
 - The [live session guide](references/session.md) shows how to edit the song the user is playing and save it without discarding their work.
 - The [sound and mix guide](references/sound-and-mix.md) turns requests like “darker” or “more space” into edits you can check.
+- The [targeted edits guide](references/targeted-edits.md) shows how to change one part and check which bars stayed the same.

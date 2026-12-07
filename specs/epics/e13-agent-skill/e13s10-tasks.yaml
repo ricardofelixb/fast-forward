@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Write crates/ff-cli/skill/references/targeted-edits.md: the before, edit, after, report loop; bars to beats; the three kinds of evidence; ID-keeping edits; expected spill; going back."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_gate) | test(skill_print)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
