@@ -473,6 +473,124 @@ fn mixed_stereo_replay_keeps_the_old_path_until_the_latest_edit_is_ready() {
     }
 }
 
+const EDIT_RATE: u32 = 48_000;
+const EDIT_PRE_ROLL: u32 = 2 * EDIT_RATE;
+
+fn peak_edit_settings(frequency_hz: f64, q: f64, gain_db: f64) -> EqSettings {
+    let mut bands = FLAT_BANDS;
+    bands[0] = EqBand {
+        kind: EqBandKind::Peak { q },
+        frequency_hz,
+        gain_db,
+    };
+    EqSettings::new(EDIT_RATE, bands).expect("edit fixtures use valid peak settings")
+}
+
+fn edit_input(frame: u32) -> [f32; 2] {
+    [sine(frame, EDIT_RATE, 50.0), sine(frame, EDIT_RATE, 100.0)]
+}
+
+fn pre_rolled_eq(settings: EqSettings) -> Equalizer {
+    let mut eq = Equalizer::new(settings);
+    for frame in 0..EDIT_PRE_ROLL {
+        eq.process(edit_input(frame));
+    }
+    eq
+}
+
+#[test]
+fn a_continuous_drag_becomes_audible_before_release() {
+    let mut eq = pre_rolled_eq(EqSettings::flat(EDIT_RATE).unwrap());
+    let mut first_change = None;
+    for frame in 0..2 * EDIT_RATE {
+        // One edit every 16 ms. With Q12, replay takes longer than that.
+        if frame % 768 == 0 {
+            let gain = f64::from(frame / 768 + 1) / 10.0;
+            eq.set_settings(peak_edit_settings(50.0, 12.0, gain));
+        }
+        let input = edit_input(EDIT_PRE_ROLL + frame);
+        if (eq.process(input)[0] - input[0]).abs() > 0.0005 {
+            first_change.get_or_insert(frame);
+        }
+    }
+    assert!(
+        first_change.is_some_and(|frame| frame < EDIT_RATE / 4),
+        "the drag must become audible within 250 ms; first change: {first_change:?}"
+    );
+}
+
+#[test]
+fn a_fast_edit_supersedes_a_slow_warmup_and_keeps_its_head_start() {
+    let flat = EqSettings::flat(EDIT_RATE).unwrap();
+    let [mut edited, mut fast_only] = [flat; 2].map(pre_rolled_eq);
+    let fast = peak_edit_settings(100.0, 1.0, 6.0);
+    edited.set_settings(peak_edit_settings(20.0, 12.0, 24.0));
+    let mut heard_fast = false;
+    for frame in 0..EDIT_RATE / 100 {
+        if frame == 32 {
+            edited.set_settings(fast);
+            fast_only.set_settings(fast);
+        }
+        if frame == 96 {
+            // From scratch, 110 Hz warms faster. It cannot beat the remaining
+            // replay of the 100 Hz target after its 64-frame head start.
+            edited.set_settings(peak_edit_settings(110.0, 1.0, 6.0));
+        }
+        let input = edit_input(EDIT_PRE_ROLL + frame);
+        let expected = fast_only.process(input);
+        heard_fast |= (expected[1] - input[1]).abs() > 0.0005;
+        let actual = edited.process(input);
+        assert_eq!(
+            actual.map(f32::to_bits),
+            expected.map(f32::to_bits),
+            "frame {frame}"
+        );
+    }
+    assert!(heard_fast, "the fast target should be audible within 10 ms");
+}
+
+#[test]
+fn releasing_an_edit_finishes_the_inflight_target_then_reaches_the_latest_curve() {
+    let flat = EqSettings::flat(EDIT_RATE).unwrap();
+    let final_settings = peak_edit_settings(50.0, 12.0, 18.0);
+    let [mut edited, mut first_only, mut final_only] =
+        [flat, flat, final_settings].map(pre_rolled_eq);
+    let first = peak_edit_settings(50.0, 12.0, 6.0);
+    edited.set_settings(first);
+    first_only.set_settings(first);
+    let mut heard_first = false;
+    for frame in 0..EDIT_RATE / 2 {
+        if frame == 384 {
+            edited.set_settings(peak_edit_settings(50.0, 12.0, 12.0));
+        } else if frame == 768 {
+            edited.set_settings(final_settings);
+        }
+        let input = edit_input(EDIT_PRE_ROLL + frame);
+        let [actual, initial_target, final_target] =
+            [&mut edited, &mut first_only, &mut final_only].map(|eq| eq.process(input));
+        if frame < EDIT_RATE / 10 {
+            heard_first |= (initial_target[0] - input[0]).abs() > 0.0005;
+            assert_eq!(
+                actual.map(f32::to_bits),
+                initial_target.map(f32::to_bits),
+                "frame {frame}"
+            );
+        }
+        if frame >= EDIT_RATE * 9 / 20 {
+            for (actual, expected) in actual.into_iter().zip(final_target) {
+                assert!(
+                    (actual - expected).abs() < 2e-5,
+                    "{actual} vs released target {expected}"
+                );
+            }
+        }
+    }
+    assert!(
+        heard_first,
+        "the first edit should remain audible after release"
+    );
+}
+
 #[test]
 fn a_short_history_keeps_the_old_path_audible_while_the_target_warms_on_live_input() {
     const RATE: u32 = 384_000;
