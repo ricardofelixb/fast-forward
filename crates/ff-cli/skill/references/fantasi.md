@@ -83,6 +83,24 @@ fast-forward clip loop c5 2
 fast-forward audio gain c5 -6
 ```
 
+### Worked example: Place a take
+
+Work from the folder of a saved `song.ffp` at 110 BPM in 4/4, with no live session open for it. This example starts with the stand-in `audio/take.wav` already in place and an empty audio track `t2`. Check that the take is near 110 BPM and has 32 beats of audio after its first onset before importing. The example take starts at 0.25 seconds and the import gives clip `c1`. Use the onset and clip ID from your own replies.
+
+<!-- run: place-take -->
+```sh
+fast-forward audio info audio/take.wav --json
+fast-forward audio tempo audio/take.wav --near 110 --json
+fast-forward -p song.ffp audio import audio/take.wav --track t2 --start 0 --json
+fast-forward -p song.ffp audio offset c1 0.25
+fast-forward -p song.ffp clip length c1 32
+fast-forward -p song.ffp clip loop c1 2
+fast-forward -p song.ffp clip list --json
+fast-forward -p song.ffp measure --track t2 --json
+```
+
+Check that `file` is `audio/take.wav`, the clip length is 32 beats and `silent` is `false`. Listen to the loop seam and ask the user to listen in the mix.
+
 ## A rejected take
 
 For a take you generated, remove its clip, or use `fast-forward undo` live if the import was the last edit and is still the edit you mean to undo. List the project's audio references:

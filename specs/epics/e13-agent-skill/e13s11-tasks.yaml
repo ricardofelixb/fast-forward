@@ -16,7 +16,7 @@ tasks:
   - id: 2
     description: "Add the `place-take` worked example on a click-track stand-in and assert in-place import through the CLI, exactly one audio file, the tempo reading, an audible clip and the rejected-take steps, with HOME in a temporary folder."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
