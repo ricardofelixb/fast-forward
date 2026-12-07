@@ -7,6 +7,7 @@ mod cli;
 mod launcher;
 mod output;
 mod route;
+mod skill;
 
 use std::{env, path::PathBuf, process::ExitCode};
 

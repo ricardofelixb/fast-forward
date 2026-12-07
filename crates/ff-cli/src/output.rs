@@ -657,6 +657,11 @@ pub(crate) fn commands(json: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn skill() -> Result<()> {
+    io::stdout().lock().write_all(crate::skill::text().as_bytes())?;
+    Ok(())
+}
+
 fn usage(param: &ParamSpec) -> String {
     let label = cli::value_label(param);
     let text = match param.argument {

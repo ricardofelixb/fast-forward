@@ -799,6 +799,7 @@ impl Project {
             | Command::AutomationTargets { .. }
             | Command::Meters
             | Command::Commands
+            | Command::Skill
             | Command::ProjectNew { .. }
             | Command::Render { .. }
             | Command::Measure { .. }

@@ -27,6 +27,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if command == Command::Blocks {
         return output::patches::blocks(json);
     }
+    if command == Command::Skill {
+        return output::skill();
+    }
     if matches!(command, Command::LauncherInstall | Command::LauncherRemove) {
         #[cfg(not(feature = "ui"))]
         bail!("this ff was built without the window, so there is nothing to launch.");

@@ -62,6 +62,16 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "ff skill",
+      "group": "",
+      "kind": "query",
+      "name": "skill",
+      "needs_app": false,
+      "params": [],
+      "summary": "Print the bundled Fast Forward skill",
+      "undoable": false
+    },
+    {
       "example": "ff batch",
       "group": "",
       "kind": "edit",
