@@ -32,14 +32,12 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
             Some(_) => {}
             None => {
                 for (number, prose, code) in inline_parts(number, raw) {
-                    if let Some(code) = code {
-                        let command = code.replace("\r\n", " ").replace('\n', " ");
-                        if command.trim().starts_with("ff ") {
-                            found.push((
-                                number + line_breaks(prose),
-                                Example::Cli(command.trim().to_owned()),
-                            ));
-                        }
+                    let Some(code) = code else { continue };
+                    let command = code.replace("\r\n", " ").replace('\n', " ");
+                    let command = command.trim();
+                    if command.starts_with("ff ") {
+                        let start = number + line_breaks(prose);
+                        found.push((start, Example::Cli(command.to_owned())));
                     }
                 }
             }
@@ -50,48 +48,39 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
 }
 
 // Group prose lines so inline spans can wrap, but keep fence contents line by line.
+// None is prose; an empty language marks the fence itself or an unlabelled block.
 fn markdown_parts(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
-    let mut lines = markdown_lines(text).peekable();
+    let mut lines = text.split_inclusive('\n').enumerate().peekable();
     let mut remaining = text;
+    let mut fence: Option<(&str, &str)> = None;
     std::iter::from_fn(move || {
-        let (number, language, line) = lines.next()?;
-        let mut length = line.len();
-        if language.is_none() && !line.trim().is_empty() {
-            while let Some((_, _, next)) =
-                lines.next_if(|(_, language, line)| language.is_none() && !line.trim().is_empty())
-            {
+        let (index, raw) = lines.next()?;
+        let marker = fence_marker(raw.trim_start());
+        let language = match (fence, marker) {
+            (Some((open, _)), Some((close, ""))) if close.starts_with(open) => {
+                fence = None;
+                Some("")
+            }
+            (Some((_, info)), _) => Some(info),
+            (None, Some((open, info))) => {
+                fence = Some((open, info));
+                Some("")
+            }
+            (None, None) => None,
+        };
+        let mut length = raw.len();
+        if language.is_none() && !raw.trim().is_empty() {
+            while let Some((_, next)) = lines.next_if(|(_, line)| {
+                let line = line.trim_start();
+                !line.is_empty() && fence_marker(line).is_none()
+            }) {
                 length += next.len();
             }
         }
         let (part, rest) = remaining.split_at(length);
         remaining = rest;
-        Some((number, language, part))
+        Some((index + 1, language, part))
     })
-}
-
-// None is prose; an empty language marks the fence itself or an unlabelled block.
-fn markdown_lines(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
-    let mut fence: Option<(&str, &str)> = None;
-    text.split_inclusive('\n')
-        .enumerate()
-        .map(move |(index, raw)| {
-            let marker = fence_marker(raw.trim_start());
-            let language = match (fence, marker) {
-                (Some((open, _)), Some((close, rest)))
-                    if close.starts_with(open) && rest.trim().is_empty() =>
-                {
-                    fence = None;
-                    Some("")
-                }
-                (Some((_, info)), _) => Some(info),
-                (None, Some((open, info))) => {
-                    fence = Some((open, info.trim()));
-                    Some("")
-                }
-                (None, None) => None,
-            };
-            (index + 1, language, raw)
-        })
 }
 
 fn fence_marker(line: &str) -> Option<(&str, &str)> {
@@ -100,7 +89,8 @@ fn fence_marker(line: &str) -> Option<(&str, &str)> {
         return None;
     }
     let length = line.bytes().take_while(|&byte| byte == marker).count();
-    (length >= 3).then(|| line.split_at(length))
+    let (run, info) = line.split_at(length);
+    (length >= 3).then_some((run, info.trim()))
 }
 
 fn inline_parts(
@@ -191,24 +181,19 @@ fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
                     '&' => continue,
                     _ => 1,
                 };
-                parts.push(without_redirect(line, start, index, redirect.take()));
+                parts.push(shell_segment(line, start, index, redirect.take()));
                 start = index + width;
             }
             _ => {}
         }
     }
-    parts.push(without_redirect(line, start, line.len(), redirect));
+    parts.push(shell_segment(line, start, line.len(), redirect));
     parts
         .into_iter()
         .filter(|(_, part)| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
 }
 
-fn without_redirect(
-    line: &str,
-    start: usize,
-    end: usize,
-    redirect: Option<usize>,
-) -> (usize, &str) {
+fn shell_segment(line: &str, start: usize, end: usize, redirect: Option<usize>) -> (usize, &str) {
     let end = redirect
         .filter(|&index| {
             let target = line.split_at(end).0.split_at(index + 1).1;
