@@ -399,6 +399,9 @@ impl EffectsPanel {
                 None
             } else if response.drag_stopped_by(primary) {
                 pending.and_then(|_| changed(current, value))
+            } else if response.dragged() || response.drag_stopped() {
+                // DragValue also changes for non-primary drags. Discard those values.
+                None
             } else {
                 changed(current, value)
             }
