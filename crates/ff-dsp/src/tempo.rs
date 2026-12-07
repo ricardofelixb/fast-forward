@@ -145,6 +145,15 @@ fn onset_envelope(frames: &[[f32; 2]], hop: usize) -> Vec<f64> {
                 / chunk.len() as f64
         })
         .collect();
+    // Smooth energy before rectifying so a held bass note's ripple does not
+    // become a train of onsets. Broader attacks also lose less correlation
+    // between lag bins. Use only past and current hops to preserve the lead-in.
+    let mut previous = [0.0; 4];
+    for value in &mut energy {
+        let [a, b, c, d] = previous;
+        previous = [*value, a, b, c];
+        *value = (*value + 4.0 * a + 6.0 * b + 4.0 * c + d) / 16.0;
+    }
     let peak = energy.iter().copied().fold(0.0, f64::max);
     if peak == 0.0 {
         return energy;
