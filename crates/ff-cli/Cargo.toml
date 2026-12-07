@@ -1,14 +1,19 @@
 [package]
 name = "ff-cli"
-description = "The ff command line for Fast Forward."
+description = "The fast-forward command line for Fast Forward."
+default-run = "fast-forward"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "ff"
+name = "fast-forward"
 path = "src/main.rs"
+
+[[bin]]
+name = "ff"
+path = "src/bin/ff.rs"
 
 [features]
 default = ["ui"]
