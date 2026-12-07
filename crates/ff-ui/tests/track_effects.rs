@@ -57,6 +57,27 @@ fn shared_chain_follows_track_selection_and_cli_order() {
 }
 
 #[test]
+fn moving_the_initial_insert_keeps_it_selected() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    execute(&handle, "track insert add", &["t1", "compressor"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+
+    ui.get_by_label("Move insert later").click();
+    ui.run();
+    ui.get_by_label("2. EQ");
+    ui.get_by_label("Bypass").click();
+    ui.run();
+
+    let project = handle.snapshot();
+    let inserts = project.tracks()[0].inserts();
+    assert!(inserts[1].bypassed(), "the moved EQ stays selected");
+    assert!(!inserts[0].bypassed(), "the compressor is untouched");
+}
+
+#[test]
 fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
     let handle = session();
     execute(&handle, "track insert add", &["t1", "eq"]);
