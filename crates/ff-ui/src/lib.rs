@@ -3,6 +3,7 @@
 
 mod app;
 mod drawer;
+mod file_picker;
 mod font;
 mod keys;
 pub mod live_meters;
@@ -13,7 +14,6 @@ mod patch_picker;
 pub mod piano_roll;
 mod prompt;
 mod settings;
-mod song_picker;
 mod theme;
 pub mod timeline;
 mod track_list;
@@ -21,8 +21,8 @@ pub mod transport_bar;
 mod watch;
 
 pub use app::{App, UiOptions, run};
+pub use file_picker::{FilePicker, FilePickerCompletion, FilePickerRequest};
 pub use keys::shortcut_commands;
-pub use song_picker::{SongPicker, SongPickerCompletion, SongPickerRequest};
 
 pub use font::{desktop_fonts, text_size};
 pub use theme::Palette;

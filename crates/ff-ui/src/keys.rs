@@ -436,7 +436,7 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::O, S::ImportAudio)],
-            ("O", "Import audio at bar cursor"),
+            ("O", "Pick audio to import at bar cursor"),
             &["audio import"],
         ),
         TimelineBinding(

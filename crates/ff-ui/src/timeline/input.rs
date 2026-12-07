@@ -17,6 +17,7 @@ pub(crate) enum TimelineAction {
     Refused(String),
     FocusRoll,
     Point { track: String, next: PointAction },
+    ImportAudio { track: Option<String>, start: Ticks },
 }
 
 pub(crate) enum PointAction {
@@ -244,11 +245,11 @@ impl Timeline {
                 let track = selected
                     .and_then(|id| project.track(id).ok())
                     .filter(|track| track.kind() == TrackKind::Audio)
-                    .map_or_else(String::new, |track| format!(" --track {}", track.id()));
-                Ok(Some(TimelineAction::Prompt(
-                    format!("audio import{track} --start {}", self.cursor_beat()),
-                    None,
-                )))
+                    .map(|track| track.id().to_owned());
+                Ok(Some(TimelineAction::ImportAudio {
+                    track,
+                    start: Ticks::try_from(self.cursor_beat())?,
+                }))
             }
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
         }
