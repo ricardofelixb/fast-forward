@@ -100,6 +100,20 @@ fn tempo_estimate_near_selects_the_matching_octave() {
 }
 
 #[test]
+fn tempo_estimate_rejects_a_held_bass_note() {
+    let rate = 44_100_u32;
+    let sine: Vec<_> = (0..60 * rate)
+        .map(|frame| {
+            let cycles = (frame % rate) as f32 * 31.0 / rate as f32;
+            [(std::f32::consts::TAU * cycles).sin(); 2]
+        })
+        .collect();
+    let estimate = estimate_tempo(&sine, rate, None);
+    assert!(estimate.bpm.is_none(), "{estimate:?}");
+    assert!(estimate.confidence.is_none());
+}
+
+#[test]
 fn tempo_estimate_rejects_silence_held_tone_and_noise() {
     let rate = 44_100_u32;
     let silence = vec![[0.0; 2]; 10 * rate as usize];
