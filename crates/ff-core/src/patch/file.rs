@@ -55,6 +55,17 @@ impl Patch {
             .find(|sample| !sample.starts_with(FACTORY_PREFIX))
     }
 
+    /// Copies the patch under a new name without changing the graph.
+    ///
+    /// # Errors
+    /// Returns an error if the name is invalid.
+    pub fn renamed(&self, name: &str) -> Result<Self, CommandError> {
+        crate::check_sound_name(name)?;
+        let mut copy = self.clone();
+        copy.name = name.into();
+        Ok(copy)
+    }
+
     /// Writes a standalone version 1 patch file without overwriting an existing file.
     ///
     /// # Errors

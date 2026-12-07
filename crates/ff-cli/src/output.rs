@@ -1087,7 +1087,7 @@ pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {
                     .downcast_ref::<ff_core::CommandError>()
                     .map(|error| (error.code(), error.hint()))
             });
-        if let Some(("library_export", hint)) = correction {
+        if let Some(("library_exists" | "library_export", hint)) = correction {
             drop(writeln!(out, "Hint: {hint}"));
         }
     }

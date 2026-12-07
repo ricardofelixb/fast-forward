@@ -898,6 +898,9 @@ pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
         else {
             return None;
         };
+        if !repeat && *key == Key::S && modifiers.matches_exact(Modifiers::ALT) {
+            return Some(kit::Action::SaveToLibrary);
+        }
         if !repeat && modifiers.matches_exact(Modifiers::SHIFT) {
             return match key {
                 Key::N => Some(kit::Action::New),

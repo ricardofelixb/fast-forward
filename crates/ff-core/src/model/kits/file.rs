@@ -1,4 +1,9 @@
-use std::{fs, io::Write, path::Path, sync::Arc};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::Path,
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -174,6 +179,19 @@ impl Project {
     /// # Errors
     /// Returns an error for unresolved sounds, non-factory sample files, or failed writes.
     pub fn export_kit(&self, reference: &str, path: &Path) -> Result<(), CommandError> {
+        self.export_kit_as(reference, path, None)
+    }
+
+    /// Exports a kit with an optional new name, without changing the project.
+    ///
+    /// # Errors
+    /// Returns an error for invalid names, unportable kits, or failed writes.
+    pub fn export_kit_as(
+        &self,
+        reference: &str,
+        path: &Path,
+        name: Option<&str>,
+    ) -> Result<(), CommandError> {
         let (kit, id) = self.resolve_kit(reference)?;
         let mut kit = kit.clone();
         let mut patches: Vec<&Patch> = Vec::new();
@@ -187,6 +205,11 @@ impl Project {
                 patches.push(patch);
             }
         }
+        if let Some(name) = name {
+            check_name("kit name", name)?;
+            check_unique_names(std::iter::once(name).chain(patches.iter().map(|p| p.name())))?;
+            kit.name = name.into();
+        }
         let file = KitFile {
             format: FORMAT,
             format_version: VERSION,
@@ -198,7 +221,11 @@ impl Project {
         })
         .map_err(|err| {
             CommandError::new(
-                "kit_export",
+                if err.kind() == ErrorKind::AlreadyExists {
+                    "kit_file_exists"
+                } else {
+                    "kit_export"
+                },
                 format!("could not export kit to {}: {err}", path.display()),
                 "Use a new filename in a writable directory.",
             )

@@ -102,6 +102,51 @@ fn personal_patch_exports_and_imports_without_library_references() {
 }
 
 #[test]
+fn library_exports_can_name_a_copy_without_renaming_the_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let run = |args: &[&str]| ff(dir, &[&["-p", "song.ffp"][..], args].concat());
+    for (kind, source) in [("patch", "factory:init"), ("kit", "factory:drums")] {
+        let alias = format!("my-{kind}");
+        let file = dir.join(format!("Music/Fast Forward/Sounds/{alias}.json"));
+        let shown = data(run(&[kind, "show", source, "--json"]));
+        let export = [kind, "export", source, "--as", &alias, "--json"];
+        assert_eq!(data(run(&export))["file"], file.to_str().unwrap());
+        let original = fs::read(&file).unwrap();
+        let copy = data(run(&[kind, "show", &format!("library:{alias}"), "--json"]));
+        assert_eq!(copy["name"], alias);
+        if kind == "patch" {
+            assert_eq!(copy["blocks"], shown["blocks"]);
+            assert_eq!(copy["cables"], shown["cables"]);
+        } else {
+            let mut pads = shown["pads"].clone();
+            for pad in pads.as_array_mut().unwrap() {
+                pad["patch"] = json!(format!("factory:{}", pad["patch"].as_str().unwrap()));
+            }
+            assert_eq!(copy["pads"], pads);
+        }
+        let duplicate = run(&export);
+        assert!(!duplicate.status.success());
+        let error: Value = serde_json::from_slice(&duplicate.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "library_exists");
+        assert_eq!(fs::read(&file).unwrap(), original);
+        assert!(
+            !run(&[kind, "export", source, "--as", "../escape"])
+                .status
+                .success()
+        );
+        assert!(
+            !run(&[kind, "export", source, "out.json", "--as", &alias])
+                .status
+                .success()
+        );
+        assert!(!dir.join("out.json").exists());
+        assert_eq!(data(run(&[kind, "show", source, "--json"])), shown);
+    }
+}
+
+#[test]
 fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

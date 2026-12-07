@@ -128,7 +128,7 @@ pub struct App {
     info_panel: Option<InfoPanel>,
     settings: settings::Settings,
     prompt: Prompt,
-    kit_form: Option<patch_panel::kit::Form>,
+    sound_form: Option<patch_panel::Form>,
     roll: Roll,
     drawer: Drawer,
     mixer: Mixer,
@@ -167,7 +167,7 @@ impl App {
             info_panel: None,
             settings: settings::Settings::default(),
             prompt: Prompt::default(),
-            kit_form: None,
+            sound_form: None,
             roll: Roll::default(),
             drawer: Drawer::default(),
             mixer: Mixer::default(),
@@ -298,7 +298,7 @@ impl App {
             if self.pending_pick.is_none() && self.confirm_leave.is_none() {
                 self.info_panel = None;
                 self.prompt.active = false;
-                self.kit_form = None;
+                self.sound_form = None;
                 self.request_leave(ctx, Departure::Quit);
             }
             if self.handle.is_quitting() {
@@ -766,8 +766,8 @@ impl App {
     fn status_line(&mut self, ui: &mut Ui, status: &Status) {
         ui.horizontal_centered(|ui| {
             if self.prompt.active {
-                let form = self.kit_form.as_ref();
-                let label = ui.label(form.map_or(":", patch_panel::kit::Form::title));
+                let form = self.sound_form.as_ref();
+                let label = ui.label(form.map_or(":", patch_panel::Form::title));
                 let width = ui.available_width() * if self.error { 0.5 } else { 1.0 };
                 let line = self.prompt.draw(ui, width, form.map(|_| label.id));
                 if let (Some(form), Some(line)) = (form, line) {
@@ -775,7 +775,7 @@ impl App {
                         Ok(edit) => {
                             if self.apply_patch_edit(edit) {
                                 self.prompt.active = false;
-                                self.kit_form = None;
+                                self.sound_form = None;
                             }
                         }
                         Err(error) => self.fail(error),
@@ -1096,7 +1096,7 @@ impl App {
     fn overlay_input(&mut self, ctx: &Context) {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             self.prompt.active = false;
-            self.kit_form = None;
+            self.sound_form = None;
             self.confirm_leave = None;
             self.overlay = None;
             self.info_panel = None;
@@ -1159,12 +1159,11 @@ impl App {
             else {
                 return false;
             };
-            let kit = project.resolve_kit(track.patch()).ok().map(|(kit, _)| kit);
-            let edit = if let Some(action) = keys::kit_pressed(ctx, kit.is_some()) {
-                self.patch_panel.kit_key(action, &project, track, kit)
-            } else if kit.is_none()
-                && let Some((action, delta)) = keys::patch_pressed(ctx)
-            {
+            let is_kit = project.resolve_kit(track.patch()).is_ok();
+            let edit = if let Some(action) = keys::kit_pressed(ctx, is_kit) {
+                self.patch_panel
+                    .kit_key(action, &project, track, generation)
+            } else if !is_kit && let Some((action, delta)) = keys::patch_pressed(ctx) {
                 self.patch_panel
                     .key(action, delta, &project, track, generation)
             } else {
@@ -1200,9 +1199,10 @@ impl App {
             patch_panel::Edit::Form(form, value) => {
                 self.error = false;
                 self.prompt.open("", value.as_deref(), None);
-                self.kit_form = Some(form);
+                self.sound_form = Some(form);
                 true
             }
+            patch_panel::Edit::SaveToLibrary(save, alias) => self.save_to_library(save, alias),
             patch_panel::Edit::Pick(track, mode) => {
                 let project = self.handle.snapshot();
                 if let Ok(track) = project.track(&track) {
@@ -1218,6 +1218,28 @@ impl App {
                 .is_some(),
             patch_panel::Edit::Error(message) => {
                 self.fail(message);
+                false
+            }
+        }
+    }
+
+    fn save_to_library(&mut self, save: patch_panel::LibrarySave, alias: Option<String>) -> bool {
+        let name = alias.as_deref().unwrap_or(&save.name);
+        let message = format!("Saved {name} to the library.");
+        let first_attempt = alias.is_none();
+        let request = save.command(alias).into();
+        let reply = self.handle.execute_in_generation(request, save.generation);
+        match reply.result {
+            Ok(_) => {
+                self.message = message;
+                self.error = false;
+                true
+            }
+            Err(error) if error.code == "library_exists" && first_attempt => self.apply_patch_edit(
+                patch_panel::Edit::Form(patch_panel::Form::LibraryName(save), None),
+            ),
+            Err(error) => {
+                self.fail(error.message);
                 false
             }
         }

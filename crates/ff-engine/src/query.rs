@@ -282,8 +282,12 @@ pub fn execute(
         Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
-        Command::KitExport { kit, file } => export_kit(project, kit, file.as_deref())?,
-        Command::PatchExport { patch, file } => export_patch(project, patch, file.as_deref())?,
+        Command::KitExport { kit, file, r#as } => {
+            export_kit(project, kit, file.as_deref(), r#as.as_deref())?
+        }
+        Command::PatchExport { patch, file, r#as } => {
+            export_patch(project, patch, file.as_deref(), r#as.as_deref())?
+        }
         Command::Measure {
             track,
             ret,
@@ -538,32 +542,63 @@ fn patch_show(project: &Project, patch: &str) -> Result<Value> {
     Ok(with_warnings(row, &library))
 }
 
-fn export_kit(project: &Project, kit: &str, file: Option<&str>) -> Result<Value> {
+fn check_file_export(alias: Option<&str>) -> Result<()> {
+    if alias.is_some() {
+        bail!("--as is only available when saving to the sound library; omit the file.");
+    }
+    Ok(())
+}
+
+fn export_kit(
+    project: &Project,
+    kit: &str,
+    file: Option<&str>,
+    alias: Option<&str>,
+) -> Result<Value> {
     if let Some(file) = file {
+        check_file_export(alias)?;
         project.export_kit(kit, Path::new(file))?;
         return Ok(json!({"file": file}));
     }
     let (graph, _) = project.resolve_kit(kit)?;
-    let path = sound_library::export_path(graph.name())?;
-    project.export_kit(kit, &path)?;
+    let name = alias.unwrap_or_else(|| graph.name());
+    let path = sound_library::export_path(name)?;
+    project.export_kit_as(kit, &path, alias).map_err(|error| {
+        if error.code() == "kit_file_exists" {
+            sound_library::name_conflict(name)
+        } else {
+            error
+        }
+    })?;
     Ok(json!({"file": path.to_string_lossy()}))
 }
 
-fn export_patch(project: &Project, patch: &str, file: Option<&str>) -> Result<Value> {
+fn export_patch(
+    project: &Project,
+    patch: &str,
+    file: Option<&str>,
+    alias: Option<&str>,
+) -> Result<Value> {
     let patch = project.patch(patch)?;
     if let Some(file) = file {
+        check_file_export(alias)?;
         patch
             .export(Path::new(file))
             .with_context(|| format!("could not export patch to {file}"))?;
         return Ok(json!({"file": file}));
     }
     sound_library::check_portable_samples(patch)?;
+    let copy = alias.map(|name| patch.renamed(name)).transpose()?;
+    let patch = copy.as_ref().unwrap_or(patch);
     let path = sound_library::export_path(patch.name())?;
     patch.export(&path).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            return sound_library::name_conflict(patch.name());
+        }
         CommandError::new(
             "library_export",
             format!("could not save {}: {error}", path.display()),
-            "Move the existing file or pass a new filename in a writable folder.",
+            "Check that the sound library is writable, or pass a new filename in a writable folder.",
         )
     })?;
     Ok(json!({"file": path.to_string_lossy()}))

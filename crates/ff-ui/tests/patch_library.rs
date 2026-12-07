@@ -4,12 +4,12 @@
 #[path = "fixtures/patch.rs"]
 mod patch;
 
-use egui::{Event, Key, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{By, NodeT, Queryable},
 };
-use ff_core::{CatalogFilter, CatalogOrigin, Command};
+use ff_core::{CatalogFilter, CatalogOrigin, Command, Project};
 use ff_engine::SessionHandle;
 use patch::{execute, frame, press, session};
 
@@ -180,6 +180,107 @@ fn in_temporary_home(test: &str, run: impl FnOnce()) {
         .status()
         .expect("run the test in a temporary home");
     assert!(status.success(), "{test} failed in a temporary home");
+}
+
+fn sounds_folder() -> std::path::PathBuf {
+    std::env::home_dir()
+        .expect("the child has a home")
+        .join("Music/Fast Forward/Sounds")
+}
+
+#[test]
+fn save_to_library_exports_a_factory_patch_and_picker_sees_it() {
+    in_temporary_home(
+        "save_to_library_exports_a_factory_patch_and_picker_sees_it",
+        || {
+            let handle = session();
+            let revision = handle.status().revision;
+            let mut ui = frame(&handle);
+            press(&mut ui, Key::B);
+            assert!(ui.query_by_label("Library").is_none());
+            press(&mut ui, Key::Escape);
+            press(&mut ui, Key::I);
+            ui.get_by_label("Save to library").click();
+            ui.run();
+            ui.get_by_label("Saved init to the library.");
+            assert!(sounds_folder().join("init.json").is_file());
+            assert_eq!(handle.status().revision, revision);
+
+            press(&mut ui, Key::B);
+            ui.get_by_label("Library").click();
+            ui.run();
+            ui.get_by_label_contains("init  library  patch");
+        },
+    );
+}
+
+#[test]
+fn save_to_library_exports_a_kit_with_its_pads_and_project_patches() {
+    in_temporary_home(
+        "save_to_library_exports_a_kit_with_its_pads_and_project_patches",
+        || {
+            let handle = session();
+            execute(&handle, "patch new", &["my-hit", "--from", "kick"]);
+            execute(&handle, "kit new", &["room"]);
+            execute(&handle, "kit pad set", &["room", "36", "my-hit"]);
+            execute(&handle, "track patch", &["t1", "room"]);
+            let mut ui = frame(&handle);
+            press(&mut ui, Key::I);
+            ui.get_by_label("Save to library").click();
+            ui.run();
+            ui.get_by_label("Saved room to the library.");
+
+            let (name, exported) =
+                Project::load_sound_file(&sounds_folder().join("room.json")).unwrap();
+            assert_eq!(name, "room");
+            let (kit, _) = exported.resolve_kit("room").unwrap();
+            assert_eq!(kit.pads()[0].note.midi(), 36);
+            assert_eq!(kit.pads()[0].patch, "my-hit");
+            assert_eq!(
+                exported.patch("my-hit").unwrap(),
+                handle.snapshot().patch("my-hit").unwrap()
+            );
+        },
+    );
+}
+
+#[test]
+fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
+    in_temporary_home(
+        "save_to_library_shortcut_prompts_for_a_new_name_on_conflict",
+        || {
+            let handle = session();
+            execute(&handle, "track patch", &["t1", "factory:drums"]);
+            let folder = sounds_folder();
+            std::fs::create_dir_all(&folder).unwrap();
+            let existing = folder.join("drums.json");
+            std::fs::write(&existing, "leave this alone").unwrap();
+            let mut ui = frame(&handle);
+            press(&mut ui, Key::I);
+            press(&mut ui, Key::Tab);
+            press(&mut ui, Key::Tab);
+            ui.key_press_modifiers(Modifiers::ALT, Key::S);
+            ui.step();
+            ui.get_by_label_contains("already exists. New name:");
+            ui.event(Event::Text("room-drums".into()));
+            press(&mut ui, Key::Enter);
+            ui.run();
+            ui.get_by_label("Saved room-drums to the library.");
+            assert_eq!(
+                std::fs::read_to_string(existing).unwrap(),
+                "leave this alone"
+            );
+            let (name, project) =
+                Project::load_sound_file(&folder.join("room-drums.json")).unwrap();
+            assert_eq!(name, "room-drums");
+            let snapshot = handle.snapshot();
+            let (source, _) = snapshot.resolve_kit("factory:drums").unwrap();
+            assert_eq!(
+                project.resolve_kit(&name).unwrap().0.pads().len(),
+                source.pads().len()
+            );
+        },
+    );
 }
 
 #[test]

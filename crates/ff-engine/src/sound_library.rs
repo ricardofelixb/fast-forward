@@ -8,6 +8,7 @@ use std::{
 
 use ff_core::{
     CatalogEntry, CatalogId, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX, Patch, Project,
+    check_sound_name,
 };
 
 use crate::music_folder;
@@ -149,6 +150,7 @@ fn folder() -> io::Result<PathBuf> {
 }
 
 pub(crate) fn export_path(name: &str) -> Result<PathBuf, CommandError> {
+    check_sound_name(name)?;
     let path = folder().and_then(|folder| {
         fs::create_dir_all(&folder)?;
         Ok(folder.join(format!("{name}.json")))
@@ -160,6 +162,14 @@ pub(crate) fn export_path(name: &str) -> Result<PathBuf, CommandError> {
             "Check that the Music folder is writable, or pass a filename.",
         )
     })
+}
+
+pub(crate) fn name_conflict(name: &str) -> CommandError {
+    CommandError::new(
+        "library_exists",
+        format!("The sound library already has a file named {name}.json."),
+        "Use --as NAME to save the library copy under a different name.",
+    )
 }
 
 pub(crate) fn check_portable_samples(patch: &Patch) -> Result<(), CommandError> {

@@ -426,11 +426,7 @@ impl Session {
     fn execute_reply(&mut self, request: Request, generation: Option<u64>) -> Reply {
         if generation.is_some_and(|expected| expected != self.load_generation) {
             return Reply {
-                result: Err(RequestError::new(
-                    "project_changed",
-                    "the project changed before the edit could be applied.",
-                    "Read the current project and retry.",
-                )),
+                result: Err(project_changed()),
                 revision: self.document.revision(),
                 soloed: None,
                 limiter: None,
@@ -851,11 +847,28 @@ fn silent_meters(project: &Project) -> MeterReading {
     }
 }
 
+fn project_changed() -> RequestError {
+    RequestError::new(
+        "project_changed",
+        "the project changed before the edit could be applied.",
+        "Read the current project and retry.",
+    )
+}
+
 impl SessionHandle {
     /// Executes edits on the owner thread and queries on the calling thread.
     pub fn execute(&self, request: Request) -> Reply {
+        self.execute_request(request, None)
+    }
+
+    /// Executes a request only if the project observed by the caller is still loaded.
+    pub fn execute_in_generation(&self, request: Request, generation: u64) -> Reply {
+        self.execute_request(request, Some(generation))
+    }
+
+    fn execute_request(&self, request: Request, generation: Option<u64>) -> Reply {
         if let Request::Command(command) = &request {
-            if matches!(command, Command::Status) {
+            if generation.is_none() && matches!(command, Command::Status) {
                 let status = self.status();
                 return Reply {
                     revision: status.revision,
@@ -865,7 +878,7 @@ impl SessionHandle {
                         .map_err(|error| RequestError::from(anyhow::Error::from(error))),
                 };
             }
-            if matches!(command, Command::Meters) {
+            if generation.is_none() && matches!(command, Command::Meters) {
                 return Reply {
                     revision: self.view().status.revision,
                     soloed: None,
@@ -875,7 +888,10 @@ impl SessionHandle {
             }
             if query::handles(command) {
                 let view = self.view();
-                let result = if let Command::ClipList { track } = command {
+                let result = if generation.is_some_and(|expected| expected != view.load_generation)
+                {
+                    Err(project_changed().into())
+                } else if let Command::ClipList { track } = command {
                     query::clip_list(&view.project, track.as_deref(), |file| {
                         view.status
                             .missing_audio
@@ -898,12 +914,7 @@ impl SessionHandle {
                 };
             }
         }
-        self.execute_on_owner(request, None)
-    }
-
-    /// Applies an edit only if the project observed by the caller is still loaded.
-    pub fn execute_in_generation(&self, request: Request, generation: u64) -> Reply {
-        self.execute_on_owner(request, Some(generation))
+        self.execute_on_owner(request, generation)
     }
 
     fn execute_on_owner(&self, request: Request, generation: Option<u64>) -> Reply {

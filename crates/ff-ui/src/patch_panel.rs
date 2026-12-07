@@ -3,8 +3,8 @@ use egui::{
     TextWrapMode, Ui, WidgetInfo, WidgetText, style::ScrollAnimation,
 };
 use ff_core::{
-    Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogOrigin,
-    CatalogPayload, Clip, Command, Kit, Patch, Project, Track, TrackKind,
+    Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogKind, CatalogOrigin,
+    CatalogPayload, Clip, Command, Patch, Project, Track, TrackKind,
 };
 use ff_engine::{Request, SessionHandle};
 use serde_json::Value;
@@ -52,10 +52,58 @@ pub(crate) enum Edit {
         value: Option<String>,
         generation: Option<u64>,
     },
-    Form(kit::Form, Option<String>),
+    Form(Form, Option<String>),
+    SaveToLibrary(LibrarySave, Option<String>),
     Pick(String, Mode),
     Batch(Request, Option<&'static str>),
     Error(String),
+}
+
+#[derive(Debug)]
+pub(crate) enum Form {
+    Kit(kit::Form),
+    LibraryName(LibrarySave),
+}
+
+impl Form {
+    pub(crate) fn title(&self) -> &'static str {
+        match self {
+            Self::Kit(form) => form.title(),
+            Self::LibraryName(_) => "That name already exists. New name:",
+        }
+    }
+
+    pub(crate) fn submit(&self, project: &Project, text: &str) -> Result<Edit, String> {
+        match self {
+            Self::Kit(form) => form.submit(project, text),
+            Self::LibraryName(save) => Ok(Edit::SaveToLibrary(save.clone(), Some(text.into()))),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LibrarySave {
+    source: String,
+    kind: CatalogKind,
+    pub(crate) name: String,
+    pub(crate) generation: u64,
+}
+
+impl LibrarySave {
+    pub(crate) fn command(&self, alias: Option<String>) -> Command {
+        match self.kind {
+            CatalogKind::Kit => Command::KitExport {
+                kit: self.source.clone(),
+                file: None,
+                r#as: alias,
+            },
+            CatalogKind::Patch => Command::PatchExport {
+                patch: self.source.clone(),
+                file: None,
+                r#as: alias,
+            },
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -140,11 +188,27 @@ impl PatchPanel {
         action: kit::Action,
         project: &Project,
         track: &Track,
-        kit: Option<&Kit>,
+        generation: u64,
     ) -> Option<Edit> {
-        self.sync(Some(track), project.resolve_sound(track.patch()).ok());
+        let sound = project.resolve_sound(track.patch()).ok();
+        self.sync(Some(track), sound);
+        if matches!(action, kit::Action::SaveToLibrary) {
+            let sound = sound?;
+            return Some(Edit::SaveToLibrary(
+                LibrarySave {
+                    source: sound.id.reference().into_owned(),
+                    kind: sound.kind(),
+                    name: sound.id.name.into(),
+                    generation,
+                },
+                None,
+            ));
+        }
         if let kit::Action::Move(delta) = action {
-            let last = kit?.pads().len().saturating_sub(1);
+            let CatalogPayload::Kit(kit) = sound?.payload else {
+                return None;
+            };
+            let last = kit.pads().len().saturating_sub(1);
             self.cursor = self
                 .cursor
                 .saturating_add_signed(isize::from(delta))
@@ -257,7 +321,7 @@ impl PatchPanel {
             self.cancel_drag();
         }
         let is_kit = self.kit_reference.is_some();
-        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit));
+        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
         let mut selected = false;
         let mut edit = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -303,8 +367,8 @@ impl PatchPanel {
         }
         let edit = edit.or_else(|| {
             action
-                .zip(track)
-                .and_then(|(action, track)| kit::edit(action, project, track, self.cursor))
+                .zip(note_track)
+                .and_then(|(action, track)| self.kit_key(action, project, track, frame.generation))
         });
         (selected, edit)
     }

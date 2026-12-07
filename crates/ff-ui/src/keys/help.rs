@@ -148,10 +148,10 @@ fn sections(char_width: f32) -> [Section; 8] {
         ),
         Section::new(
             "Patch panel",
-            PATCH_KEYS
-                .iter()
-                .map(|b| b.4)
-                .chain([("Y / Esc", "Copy factory patch and edit / cancel")]),
+            PATCH_KEYS.iter().map(|b| b.4).chain([
+                ("Alt+S", "Save to library"),
+                ("Y / Esc", "Copy factory patch and edit / cancel"),
+            ]),
             char_width,
         ),
         Section::new(
