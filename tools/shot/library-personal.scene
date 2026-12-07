@@ -1,0 +1,20 @@
+# Browse personal sounds saved from another song. Right saturates at the last category.
+ff track add Keys
+ff patch new warm-keys
+ff patch export warm-keys
+ff kit new room-drums
+ff kit pad set room-drums 36 factory:kick
+ff kit export room-drums
+ff patch remove warm-keys
+ff kit remove room-drums
+key b
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right

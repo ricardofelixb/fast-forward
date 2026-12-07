@@ -162,3 +162,93 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     assert_order(&ui, &handle, CatalogFilter::default(), &[]);
     ui.get_by_label_contains(">   project-kit");
 }
+
+const LIBRARY_CHILD: &str = "FF_UI_LIBRARY_TEST_CHILD";
+
+/// Runs `test` in a child test process whose personal library lives in a temporary home.
+fn in_temporary_home(test: &str, run: impl FnOnce()) {
+    if std::env::var_os(LIBRARY_CHILD).is_some() {
+        run();
+        return;
+    }
+    let home = tempfile::tempdir().expect("create a temporary home");
+    let status = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+        .args(["--exact", test, "--nocapture"])
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env(LIBRARY_CHILD, "1")
+        .status()
+        .expect("run the test in a temporary home");
+    assert!(status.success(), "{test} failed in a temporary home");
+}
+
+#[test]
+fn picking_library_sounds_previews_and_assigns_project_copies() {
+    in_temporary_home(
+        "picking_library_sounds_previews_and_assigns_project_copies",
+        || {
+            let maker = session();
+            execute(&maker, "patch new", &["bright"]);
+            execute(&maker, "patch export", &["bright"]);
+            execute(&maker, "patch new", &["z-hit"]);
+            execute(&maker, "patch export", &["z-hit"]);
+            execute(&maker, "kit new", &["room"]);
+            execute(&maker, "kit pad set", &["room", "36", "factory:kick"]);
+            execute(&maker, "kit export", &["room"]);
+            let home = std::env::home_dir().expect("the child has a home");
+            for file in ["broken.json", "incomplete.json"] {
+                std::fs::write(home.join("Music/Fast Forward/Sounds").join(file), "{")
+                    .expect("write an invalid library file");
+            }
+
+            let handle = session();
+            let mut ui = frame(&handle);
+            let revision = handle.status().revision;
+            press(&mut ui, Key::B);
+            ui.get_by_label("Library").click();
+            ui.run();
+            ui.get_by_label_contains("bright  library  patch");
+            ui.get_by_label_contains("library  kit");
+            press(&mut ui, Key::Home);
+            press(&mut ui, Key::Space);
+            ui.get_by_label_contains("Playing library:bright");
+            ui.get_by_label("Library warnings: 2");
+            assert_eq!(handle.status().revision, revision);
+            assert!(handle.snapshot().patch("bright").is_err());
+            press(&mut ui, Key::Enter);
+            let project = handle.snapshot();
+            assert_eq!(project.tracks()[0].patch(), "bright");
+            assert!(project.patch("bright").is_ok());
+
+            press(&mut ui, Key::I);
+            ui.get_by_label("Assign kit").click();
+            ui.run();
+            assert!(ui.query_by_label_contains("bright (library)").is_none());
+            press(&mut ui, Key::End);
+            press(&mut ui, Key::Space);
+            ui.get_by_label("Playing library:room.");
+            assert!(handle.snapshot().resolve_kit("room").is_err());
+            ui.get_by_label_contains("room (library)").click();
+            ui.run();
+            assert_eq!(handle.snapshot().tracks()[0].patch(), "room");
+
+            press(&mut ui, Key::Insert);
+            ui.event(Event::Text("38".into()));
+            press(&mut ui, Key::Enter);
+            ui.run();
+            ui.get_by_label_contains("Target patch for MIDI 38");
+            assert!(ui.query_by_label_contains("room (library)").is_none());
+            press(&mut ui, Key::End);
+            ui.get_by_label_contains("z-hit (library)").click();
+            ui.run();
+            let project = handle.snapshot();
+            let (kit, _) = project.resolve_kit("room").unwrap();
+            assert!(project.patch("z-hit").is_ok());
+            assert!(
+                kit.pads()
+                    .iter()
+                    .any(|pad| pad.note.midi() == 38 && pad.patch == "z-hit")
+            );
+        },
+    );
+}

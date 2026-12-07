@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, rc::Rc};
 
 use egui::{
     Button, Context, Frame, Id, Key, Label, Modal, Modifiers, PointerButton, ScrollArea, Stroke,
@@ -11,6 +11,7 @@ use ff_core::{
     CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Pitch,
     PreviewPolicy, Project, Track, TrackKind,
 };
+use ff_engine::sound_library::Library;
 
 use crate::{
     Palette,
@@ -32,6 +33,7 @@ enum Category {
     All,
     Named(&'static str),
     Project,
+    Library,
 }
 
 impl Category {
@@ -40,15 +42,17 @@ impl Category {
             Self::All => "All",
             Self::Named(name) => name,
             Self::Project => "Project",
+            Self::Library => "Library",
         }
     }
 
-    fn entries<'project, 'query>(
+    fn entries<'a, 'query>(
         self,
-        project: &'project Project,
+        project: &'a Project,
+        library: &'a Library,
         query: &'query str,
-    ) -> impl Iterator<Item = CatalogEntry<'project>> + use<'project, 'query> {
-        project.filter_catalog(CatalogFilter {
+    ) -> impl Iterator<Item = CatalogEntry<'a>> + use<'a, 'query> {
+        CatalogFilter {
             search: Some(query),
             kind: None,
             category: if let Self::Named(name) = self {
@@ -56,15 +60,20 @@ impl Category {
             } else {
                 None
             },
-            origin: (self == Self::Project).then_some(CatalogOrigin::Project),
-        })
+            origin: match self {
+                Self::Project => Some(CatalogOrigin::Project),
+                Self::Library => Some(CatalogOrigin::Library),
+                Self::All | Self::Named(_) => None,
+            },
+        }
+        .apply(project.catalog().chain(library.entries()))
     }
 }
 
-fn categories(project: &Project) -> Vec<Category> {
+fn categories(project: &Project, library: &Library) -> Vec<Category> {
     let mut categories = vec![Category::All];
     for name in Category::All
-        .entries(project, "")
+        .entries(project, library, "")
         .filter_map(|entry| entry.category)
     {
         let category = Category::Named(name);
@@ -73,6 +82,9 @@ fn categories(project: &Project) -> Vec<Category> {
         }
     }
     categories.push(Category::Project);
+    if library.entries().next().is_some() {
+        categories.push(Category::Library);
+    }
     categories
 }
 
@@ -99,6 +111,7 @@ pub(crate) struct PatchPicker {
     row: usize,
     reveal: bool,
     selected: Option<(CatalogOrigin, String)>,
+    library: Rc<Library>,
 }
 
 pub(crate) enum Decision {
@@ -109,6 +122,7 @@ pub(crate) enum Decision {
 }
 
 impl PatchPicker {
+    /// Reads the personal library once, so browsing never touches the disk.
     pub(crate) fn new(track: &Track, project: &Project, mode: Mode) -> Self {
         let selected = Self::assigned(&mode, track, project).map(|id| (id.origin, id.name.into()));
         Self {
@@ -120,6 +134,7 @@ impl PatchPicker {
             row: 0,
             reveal: true,
             selected,
+            library: Rc::new(Library::read()),
         }
     }
 
@@ -160,9 +175,12 @@ impl PatchPicker {
             .map(|entry| entry.id)
     }
 
-    fn entries<'a>(&self, project: &'a Project) -> Vec<CatalogEntry<'a>> {
+    fn entries<'a>(&self, project: &'a Project, library: &'a Library) -> Vec<CatalogEntry<'a>> {
         if self.mode.browses() {
-            return self.category.entries(project, &self.query).collect();
+            return self
+                .category
+                .entries(project, library, &self.query)
+                .collect();
         }
         let kind = if matches!(self.mode, Mode::Kit) {
             CatalogKind::Kit
@@ -171,6 +189,7 @@ impl PatchPicker {
         };
         project
             .catalog()
+            .chain(library.entries())
             .filter(|entry| entry.kind() == kind)
             .collect()
     }
@@ -196,12 +215,13 @@ impl PatchPicker {
         if self.search_focused {
             return None;
         }
-        let mut entries = self.entries(project);
+        let library = Rc::clone(&self.library);
+        let mut entries = self.entries(project, &library);
         self.sync(&entries);
         while let Some(key) = keys::picker_pressed(ctx) {
             let decision = match key {
                 PickerAction::Category(delta) if self.mode.browses() => {
-                    let categories = categories(project);
+                    let categories = categories(project, &library);
                     let index = categories
                         .iter()
                         .position(|&category| category == self.category)
@@ -209,7 +229,7 @@ impl PatchPicker {
                     let category = categories[index
                         .saturating_add_signed(isize::from(delta))
                         .min(categories.len() - 1)];
-                    self.change_category(category, project, track, &mut entries)
+                    self.change_category(category, (project, &library), track, &mut entries)
                 }
                 PickerAction::Choose => self.choice(track, project),
                 PickerAction::Hear => self.audition(track, project, &entries),
@@ -219,7 +239,7 @@ impl PatchPicker {
                 }
                 PickerAction::ClearOrClose if !self.query.is_empty() => {
                     self.clear_query();
-                    entries = self.category.entries(project, &self.query).collect();
+                    entries = self.entries(project, &library);
                     self.sync(&entries);
                     None
                 }
@@ -256,7 +276,7 @@ impl PatchPicker {
     fn change_category<'a>(
         &mut self,
         category: Category,
-        project: &'a Project,
+        (project, library): (&'a Project, &'a Library),
         track: &Track,
         entries: &mut Vec<CatalogEntry<'a>>,
     ) -> Option<Decision> {
@@ -265,7 +285,7 @@ impl PatchPicker {
         }
         let previous = entries.get(self.row).map(|entry| entry.id);
         self.category = category;
-        *entries = category.entries(project, &self.query).collect();
+        *entries = category.entries(project, library, &self.query).collect();
         self.sync(entries);
         if self.selected() == previous {
             None
@@ -377,10 +397,10 @@ impl PatchPicker {
         false
     }
 
-    fn draw_categories(&self, ui: &mut Ui, project: &Project) -> Category {
+    fn draw_categories(&self, ui: &mut Ui, project: &Project, library: &Library) -> Category {
         ui.horizontal_wrapped(|ui| {
             let mut category = self.category;
-            for item in categories(project) {
+            for item in categories(project, library) {
                 if ui
                     .selectable_label(item == self.category, item.label())
                     .clicked_by(PointerButton::Primary)
@@ -407,6 +427,7 @@ impl PatchPicker {
             Err(message) => return Some(Decision::Unavailable(message)),
         };
         let assigned = Self::assigned(&self.mode, track, project);
+        let library = Rc::clone(&self.library);
         let frame = Frame::new()
             .fill(palette.background)
             .stroke(Stroke::new(BORDER, palette.muted))
@@ -431,18 +452,20 @@ impl PatchPicker {
                     Mode::Pad(slot) => format!("Target patch for MIDI {}", slot.note.midi()),
                 };
                 ui.add(Label::new(format!("{title}  {} {}", track.id(), track.name())).truncate());
+                draw_warnings(ui, library.warnings());
                 let simple = !self.mode.browses();
                 let category = if simple {
                     self.category
                 } else {
-                    self.draw_categories(ui, project)
+                    self.draw_categories(ui, project, &library)
                 };
                 if !simple && self.draw_search(ui, clipboard) {
                     return Some(Decision::Close);
                 }
-                let mut entries = self.entries(project);
+                let mut entries = self.entries(project, &library);
                 self.sync(&entries);
-                let preview = self.change_category(category, project, track, &mut entries);
+                let preview =
+                    self.change_category(category, (project, &library), track, &mut entries);
                 let hint = WidgetText::from(if self.search_focused {
                     SEARCH_HINT
                 } else if simple {
@@ -495,6 +518,17 @@ impl PatchPicker {
             ctx.request_repaint();
         }
         modal.inner
+    }
+}
+
+fn draw_warnings(ui: &mut Ui, warnings: &[String]) {
+    if !warnings.is_empty() {
+        ui.label(format!("Library warnings: {}", warnings.len()))
+            .on_hover_ui(|ui| {
+                for warning in warnings {
+                    ui.label(warning);
+                }
+            });
     }
 }
 

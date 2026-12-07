@@ -1,4 +1,4 @@
-//! Personal sound files, read only at the command boundary.
+//! Personal sound files, read at command boundaries and when a picker opens.
 
 use std::{
     collections::BTreeMap,
@@ -35,14 +35,14 @@ impl Sound {
 
 /// A snapshot of the personal library, including warnings about skipped files.
 #[derive(Debug, Default)]
-pub(crate) struct Library {
+pub struct Library {
     sounds: BTreeMap<String, Sound>,
     warnings: Vec<String>,
 }
 
 impl Library {
     /// Reads the library without creating the folder. An absent folder is an empty library.
-    pub(crate) fn read() -> Self {
+    pub fn read() -> Self {
         let mut library = Self::default();
         if let Err(error) = library.read_folder() {
             library
@@ -101,12 +101,12 @@ impl Library {
     }
 
     /// Browses the library in name order.
-    pub(crate) fn entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
+    pub fn entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         self.sounds.values().map(Sound::entry)
     }
 
     /// Files or folders that could not be read.
-    pub(crate) fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
 
