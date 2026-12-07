@@ -79,11 +79,17 @@ fn tempo_estimate_finds_the_pulse_in_short_loops() {
 }
 
 #[test]
-fn tempo_estimate_prefers_128_over_a_close_half_tempo() {
+fn tempo_estimate_prefers_the_common_octave_over_a_close_half_tempo() {
     for rate in [44_100, 48_000] {
-        let frames = click_section(rate, 128.0, 10 * rate, 0.1);
-        let estimate = estimate_tempo(&frames, rate, None);
-        assert_eq!(estimate.bpm, Some(128.0), "{rate} Hz: {estimate:?}");
+        for (bpm, seconds, lead_in) in [(124.0, 30, 0.25), (128.0, 10, 0.1), (142.0, 30, 0.25)] {
+            let frames = click_section(rate, bpm, seconds * rate, lead_in);
+            let estimate = estimate_tempo(&frames, rate, None);
+            assert_eq!(
+                estimate.bpm,
+                Some(bpm),
+                "{bpm} BPM at {rate} Hz: {estimate:?}"
+            );
+        }
     }
 }
 
