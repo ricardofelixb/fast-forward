@@ -18,6 +18,7 @@ const OUTLINE_PROSE_LIMIT: usize = 120;
 // Keep names sorted; these are also the names in the JSON manifest and error hint.
 const REFERENCES: &[(&str, &str)] = &[
     ("commands", COMMANDS_OUTLINE),
+    ("fantasi", include_str!("../skill/references/fantasi.md")),
     ("session", include_str!("../skill/references/session.md")),
     (
         "sound-and-mix",
