@@ -13,6 +13,7 @@ fn ff(root: &Path, args: &[&str]) -> Command {
     command
         .current_dir(root)
         .env("HOME", root.join("home"))
+        .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .args(args);
     command
@@ -26,6 +27,55 @@ fn run(root: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+const SHARED: &str = "home/.agents/skills/fast-forward";
+
+fn install(root: &Path) -> Value {
+    serde_json::from_str(&run(root, &["skill", "install", "--json"]))
+        .expect("install reply is JSON")
+}
+
+#[test]
+fn skill_install_writes_the_bundled_skill_and_references_once() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let reply = install(root);
+    let skill = dir.join("SKILL.md");
+    assert_eq!(reply["skill"], skill.to_str().unwrap());
+    assert_eq!(reply["changed"], true);
+    assert_eq!(reply["claude"], "absent");
+    assert_eq!(fs::read_to_string(skill).unwrap(), run(root, &["skill"]));
+    assert!(!root.join("home/.claude").exists());
+    assert!(!root.join("home/.pi").exists());
+
+    let names: Vec<String> = serde_json::from_value(manifest(root)["references"].clone()).unwrap();
+    assert!(names.iter().any(|name| name == "commands"));
+    let mut files = vec!["SKILL.md".to_owned()];
+    for name in names {
+        let file = format!("references/{name}.md");
+        assert_eq!(
+            fs::read_to_string(dir.join(&file)).unwrap(),
+            run(root, &["skill", "--reference", &name])
+        );
+        files.push(file);
+    }
+    assert_eq!(reply["files"], serde_json::json!(files));
+
+    let modified = || {
+        files
+            .iter()
+            .map(|file| fs::metadata(dir.join(file)).unwrap().modified().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let before = modified();
+    assert_eq!(install(root)["changed"], false);
+    assert_eq!(modified(), before);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Already up to date: {}\n", dir.display())
+    );
 }
 
 #[test]
