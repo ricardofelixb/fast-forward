@@ -283,12 +283,10 @@ pub fn execute(
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::KitExport { kit, file, r#as } => {
-            let (file, alias) = export_destination(file.as_deref(), r#as.as_deref())?;
-            export_kit(project, kit, file, alias)?
+            export_kit(project, kit, file.as_deref(), r#as.as_deref())?
         }
         Command::PatchExport { patch, file, r#as } => {
-            let (file, alias) = export_destination(file.as_deref(), r#as.as_deref())?;
-            export_patch(project, patch, file, alias)?
+            export_patch(project, patch, file.as_deref(), r#as.as_deref())?
         }
         Command::Measure {
             track,
@@ -544,14 +542,11 @@ fn patch_show(project: &Project, patch: &str) -> Result<Value> {
     Ok(with_warnings(row, &library))
 }
 
-fn export_destination<'a>(
-    file: Option<&'a str>,
-    alias: Option<&'a str>,
-) -> Result<(Option<&'a str>, Option<&'a str>)> {
-    if file.is_some() && alias.is_some() {
+fn check_file_export(alias: Option<&str>) -> Result<()> {
+    if alias.is_some() {
         bail!("--as is only available when saving to the sound library; omit the file.");
     }
-    Ok((file, alias))
+    Ok(())
 }
 
 fn export_kit(
@@ -561,6 +556,7 @@ fn export_kit(
     alias: Option<&str>,
 ) -> Result<Value> {
     if let Some(file) = file {
+        check_file_export(alias)?;
         project.export_kit(kit, Path::new(file))?;
         return Ok(json!({"file": file}));
     }
@@ -585,6 +581,7 @@ fn export_patch(
 ) -> Result<Value> {
     let patch = project.patch(patch)?;
     if let Some(file) = file {
+        check_file_export(alias)?;
         patch
             .export(Path::new(file))
             .with_context(|| format!("could not export patch to {file}"))?;

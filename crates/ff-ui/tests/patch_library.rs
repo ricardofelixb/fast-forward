@@ -257,6 +257,8 @@ fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
             std::fs::write(&existing, "leave this alone").unwrap();
             let mut ui = frame(&handle);
             press(&mut ui, Key::I);
+            press(&mut ui, Key::Tab);
+            press(&mut ui, Key::Tab);
             ui.key_press_modifiers(Modifiers::ALT, Key::S);
             ui.step();
             ui.get_by_label_contains("already exists. New name:");
@@ -271,7 +273,12 @@ fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
             let (name, project) =
                 Project::load_sound_file(&folder.join("room-drums.json")).unwrap();
             assert_eq!(name, "room-drums");
-            assert!(!project.resolve_kit(&name).unwrap().0.pads().is_empty());
+            let snapshot = handle.snapshot();
+            let (source, _) = snapshot.resolve_kit("factory:drums").unwrap();
+            assert_eq!(
+                project.resolve_kit(&name).unwrap().0.pads().len(),
+                source.pads().len()
+            );
         },
     );
 }

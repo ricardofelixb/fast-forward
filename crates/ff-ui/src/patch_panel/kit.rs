@@ -10,6 +10,7 @@ pub(crate) enum Action {
     New,
     Assign,
     Copy,
+    SaveToLibrary,
     Move(i8),
     Preview,
     Add,
@@ -103,6 +104,10 @@ impl Form {
             }
         })
     }
+
+    fn open(self, value: Option<String>) -> Edit {
+        Edit::Form(super::Form::Kit(self), value)
+    }
 }
 
 fn assigned_kit<'a>(
@@ -165,14 +170,12 @@ pub(super) fn edit(
         return None;
     }
     let name = |from, before_edit| {
-        Edit::Form(
-            Form::Name {
-                track: track.id().into(),
-                from,
-                before_edit,
-            },
-            None,
-        )
+        Form::Name {
+            track: track.id().into(),
+            from,
+            before_edit,
+        }
+        .open(None)
     };
     match action {
         Action::New => return Some(name(None, false)),
@@ -203,13 +206,13 @@ pub(super) fn edit(
         return Some(name(Some(reference), true));
     }
     if matches!(action, Action::Add) {
-        return Some(Edit::Form(
+        return Some(
             Form::Add {
                 track: track.id().into(),
                 kit: reference,
-            },
-            None,
-        ));
+            }
+            .open(None),
+        );
     }
     let pad = pad?;
     let slot = PadSlot {
@@ -220,11 +223,8 @@ pub(super) fn edit(
     };
     match action {
         Action::Replace => Some(Edit::Pick(track.id().into(), Mode::Pad(slot))),
-        Action::Pitch => Some(Edit::Form(
-            Form::Pitch(slot),
-            Some(pitch_name(pad.pitch.midi())),
-        )),
-        Action::Label => Some(Edit::Form(Form::Label(slot), Some(pad.label.clone()))),
+        Action::Pitch => Some(Form::Pitch(slot).open(Some(pitch_name(pad.pitch.midi())))),
+        Action::Label => Some(Form::Label(slot).open(Some(pad.label.clone()))),
         Action::Clear => Some(Edit::Set(Command::KitPadRemove {
             kit: slot.kit,
             note: slot.note,
@@ -233,16 +233,18 @@ pub(super) fn edit(
     }
 }
 
-pub(super) fn toolbar(ui: &mut Ui, is_kit: bool) -> Option<Action> {
+pub(super) fn toolbar(ui: &mut Ui, is_kit: bool, has_sound: bool) -> Option<Action> {
     ui.horizontal_wrapped(|ui| {
-        ui.label("Kit:");
+        ui.label(if is_kit { "Kit:" } else { "Sound:" });
         let new = button(ui, "New kit", "Shift+N");
         let assign = button(ui, "Assign kit", "Shift+K");
         let copy = is_kit && button(ui, "Copy kit", "C");
+        let save = has_sound && button(ui, "Save to library", "Alt+S");
         [
             (new, Action::New),
             (assign, Action::Assign),
             (copy, Action::Copy),
+            (save, Action::SaveToLibrary),
         ]
         .into_iter()
         .find_map(|(clicked, action)| clicked.then_some(action))

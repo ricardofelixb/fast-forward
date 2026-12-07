@@ -1,0 +1,11 @@
+# Save a factory kit from its inspector without changing the project.
+ff track add Drums
+ff track patch t1 factory:drums
+key i
+key Tab
+key Tab
+key alt+s
+wait 0.2
+ff kit show library:drums
+expect has selection
+expect has foreground
