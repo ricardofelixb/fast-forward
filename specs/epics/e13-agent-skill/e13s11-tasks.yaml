@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Assert that no file under a crate's src/ names Fantasi, apart from the bundled reference's name and path in crates/ff-cli/src/skill.rs."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_fantasi)'"
-    status: failing
+    status: passing
     risk: P2
     allure:
       severity: normal

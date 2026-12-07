@@ -299,7 +299,7 @@ fn skill_gate_extracts_commands_and_batch_input() {
 ff -p 'my song.ffp' track rename t1 'lead synth | rhythm' \
     --json > 'new name.json' && diff old.json new.json || ff state --json
 ff -p song.ffp batch < edits.jsonl | ff clip list --json; mv a b
-fantasi generate whatever | ff track list
+sox in.wav out.wav | ff track list
 ```
 ```text
 `ff clip split c1 4`
