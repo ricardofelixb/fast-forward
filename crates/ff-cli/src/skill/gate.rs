@@ -14,24 +14,21 @@ enum Example {
 
 fn examples(text: &str) -> Vec<(usize, Example)> {
     let mut found = Vec::new();
-    let mut continuation = None::<(usize, String)>;
+    let mut shell = ShellExample::default();
     for (number, language, raw) in markdown_parts(text) {
         let line = raw.trim_start();
         let example_line = !line.is_empty() && !line.starts_with('#');
         match language {
             Some("sh") if example_line => {
-                let (_, command) = continuation.get_or_insert_with(|| (number, String::new()));
-                // Keep a pending backslash until there's another line to join to.
-                command.pop();
-                command.push_str(raw.trim_end_matches(['\r', '\n']));
-                if !command.ends_with('\\') {
-                    finish_shell(&mut found, continuation.take());
+                shell.push_line(number, raw.trim_end_matches(['\r', '\n']));
+                if !shell.text.ends_with('\\') {
+                    shell.finish(&mut found);
                 }
             }
             Some("jsonl") if example_line => {
                 found.push((number, Example::Wire(line.trim_end().to_owned())));
             }
-            Some("") => finish_shell(&mut found, continuation.take()),
+            Some("") => shell.finish(&mut found),
             Some(_) => {}
             None => {
                 for (number, prose, code) in inline_parts(number, raw) {
@@ -48,7 +45,7 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
             }
         }
     }
-    finish_shell(&mut found, continuation);
+    shell.finish(&mut found);
     found
 }
 
@@ -142,13 +139,35 @@ fn backticks(text: &str) -> Option<(&str, &str, &str)> {
     Some((prefix, run, after))
 }
 
-fn finish_shell(found: &mut Vec<(usize, Example)>, command: Option<(usize, String)>) {
-    if let Some((number, command)) = command {
-        found.extend(shell_commands(&command).map(|text| (number, Example::Cli(text.to_owned()))));
+#[derive(Default)]
+struct ShellExample {
+    text: String,
+    line_starts: Vec<(usize, usize)>,
+}
+
+impl ShellExample {
+    fn push_line(&mut self, number: usize, line: &str) {
+        // Keep a pending backslash until there's another line to join to.
+        self.text.pop();
+        self.line_starts.push((self.text.len(), number));
+        self.text.push_str(line);
+    }
+
+    fn finish(&mut self, found: &mut Vec<(usize, Example)>) {
+        for (start, command) in shell_commands(&self.text) {
+            let &(_, number) = self
+                .line_starts
+                .iter()
+                .rfind(|&&(offset, _)| offset <= start)
+                .expect("each shell command starts on an appended line");
+            found.push((number, Example::Cli(command.to_owned())));
+        }
+        self.text.clear();
+        self.line_starts.clear();
     }
 }
 
-fn shell_commands(line: &str) -> impl Iterator<Item = &str> {
+fn shell_commands(line: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut start = 0;
     let mut redirect = None;
     let mut parts = Vec::new();
@@ -181,17 +200,24 @@ fn shell_commands(line: &str) -> impl Iterator<Item = &str> {
     parts.push(without_redirect(line, start, line.len(), redirect));
     parts
         .into_iter()
-        .filter(|part| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
+        .filter(|(_, part)| shlex::Shlex::new(part).next().as_deref() == Some("ff"))
 }
 
-fn without_redirect(line: &str, start: usize, end: usize, redirect: Option<usize>) -> &str {
+fn without_redirect(
+    line: &str,
+    start: usize,
+    end: usize,
+    redirect: Option<usize>,
+) -> (usize, &str) {
     let end = redirect
         .filter(|&index| {
             let target = line.split_at(end).0.split_at(index + 1).1;
             shlex::split(target).is_some_and(|words| words.len() == 1)
         })
         .unwrap_or(end);
-    line.split_at(end).0.split_at(start).1.trim()
+    let part = line.split_at(end).0.split_at(start).1;
+    let trimmed = part.trim_start();
+    (start + (part.len() - trimmed.len()), trimmed.trim_end())
 }
 
 fn check_commands(file: &str, text: &str) -> Result<()> {
