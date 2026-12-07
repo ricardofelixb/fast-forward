@@ -63,6 +63,15 @@ fn personal_patch_exports_and_imports_without_library_references() {
     assert_eq!(fs::read(&file).unwrap(), original);
 
     fs::write(sounds.join("broken.json"), "not even JSON").unwrap();
+    let project_list = target(&["patch", "list", "--json"]);
+    assert_eq!(String::from_utf8_lossy(&project_list.stderr), "");
+    assert!(
+        data(project_list)["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["origin"] != "library")
+    );
     let listed = target(&["patch", "list", "--origin", "library", "--json"]);
     assert!(String::from_utf8_lossy(&listed.stderr).contains("broken.json"));
     let rows = data(listed);

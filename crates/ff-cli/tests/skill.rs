@@ -464,6 +464,7 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
         [
             "Find a sound",
             "Edit a sound",
+            "Reuse sounds in other songs",
             "From words to edits",
             "What the reading proves",
             "Limits",

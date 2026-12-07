@@ -473,7 +473,7 @@ commands! {
     } => "patch import", Edit, "Import a patch file into the project", "fast-forward patch import pad.json --as warm";
     PatchExport {
         patch: String => PATCH,
-        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new patch file"),
+        file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Path of the new patch file; omit to save to the sound library"),
     } => "patch export", Session, "Export one patch to a JSON file", "fast-forward patch export init init.json";
     PatchAudition {
         patch: String => text("patch", "Sound ID from fast-forward patch list, or a bare name"),
@@ -545,10 +545,10 @@ commands! {
     PatchList {
         category: Option<String> => param("category", Text, false, None, Flag("CATEGORY"), "Match a catalog category"),
         kind: Option<CatalogKind> => param("kind", ParamType::OneOf { values: &["patch", "kit"] }, false, None, Flag("KIND"), "Match a sound kind"),
-        origin: Option<CatalogOrigin> => param("origin", ParamType::OneOf { values: &["factory", "project"] }, false, None, Flag("ORIGIN"), "Match a sound origin"),
+        origin: Option<CatalogOrigin> => param("origin", ParamType::OneOf { values: &["factory", "project", "library"] }, false, None, Flag("ORIGIN"), "Match a sound origin"),
         search: Option<String> => param("search", Text, false, None, Flag("TEXT"), "Match all words across name, category and tags, ignoring case"),
     } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "fast-forward patch list --category pad --search reverb";
-    PatchShow { patch: String => PATCH }
+    PatchShow { patch: String => text("patch", "Patch name, factory:<name>, or library:<name>") }
         => "patch show", Query, "Show blocks, settings and cables", "fast-forward patch show init";
     ClipAdd {
         track: String => TRACK,

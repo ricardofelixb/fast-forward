@@ -1120,14 +1120,8 @@ fn pad_source<'a>(
     origin: CatalogOrigin,
     pad: &Pad,
 ) -> Option<(CatalogOrigin, &'a Patch)> {
-    match origin {
-        CatalogOrigin::Factory => Some((origin, project.pad_patch(origin, pad).ok()?)),
-        CatalogOrigin::Project => {
-            // A bare pad reference can change origin when a project patch shadows a factory patch.
-            let entry = project.resolve_sound(&pad.patch).ok()?;
-            Some((entry.id.origin, entry.patch()?))
-        }
-    }
+    let (patch, id) = project.resolve_pad(origin, pad).ok()?;
+    Some((id.origin, patch))
 }
 
 fn layout_changed(previous: &[Option<usize>], old_len: usize) -> bool {

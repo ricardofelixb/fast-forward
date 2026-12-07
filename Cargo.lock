@@ -1392,6 +1392,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "xdg-user",
 ]
 
 [[package]]
@@ -1420,7 +1421,6 @@ dependencies = [
  "skrifa",
  "tempfile",
  "toml",
- "xdg-user",
 ]
 
 [[package]]

@@ -18,9 +18,6 @@ notify.workspace = true
 skrifa.workspace = true
 toml.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-xdg-user.workspace = true
-
 [dev-dependencies]
 allocation-counter.workspace = true
 egui_kittest.workspace = true

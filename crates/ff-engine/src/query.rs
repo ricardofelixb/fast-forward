@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 use anyhow::{Context, Result, bail};
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
-    Kind, Kit, ParamSpec, ParamType, Project, Ticks, Track, TrackKind, block_catalog, registry,
+    Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks, Track, TrackKind,
+    block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate,
@@ -20,6 +21,7 @@ pub use crate::query_wav::WavReport;
 use crate::{
     media,
     query_wav::{self, Options},
+    sound_library::{self, Library},
 };
 
 /// Audio measurement for the requested range and mix, track or return.
@@ -277,14 +279,14 @@ pub fn execute(
                 search: search.as_deref(),
             },
         )?,
-        Command::PatchShow { patch } => json!(project.patch(patch)?),
+        Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::KitExport { kit, file } => {
             project.export_kit(kit, Path::new(file))?;
             json!({"file": file})
         }
-        Command::PatchExport { patch, file } => export_patch(project, patch, file)?,
+        Command::PatchExport { patch, file } => export_patch(project, patch, file.as_deref())?,
         Command::Measure {
             track,
             ret,
@@ -527,12 +529,42 @@ pub fn create_project(file: &Path) -> Result<()> {
     }
 }
 
-fn export_patch(project: &Project, patch: &str, file: &str) -> Result<Value> {
-    project
-        .patch(patch)?
-        .export(Path::new(file))
-        .with_context(|| format!("could not export patch to {file}"))?;
-    Ok(json!({"file": file}))
+fn patch_show(project: &Project, patch: &str) -> Result<Value> {
+    if !patch.starts_with(LIBRARY_PREFIX) {
+        return Ok(json!(project.patch(patch)?));
+    }
+    let library = Library::read();
+    let mut row = json!(library.patch(patch)?);
+    row["origin"] = json!(CatalogOrigin::Library);
+    row["reference"] = json!(patch);
+    Ok(with_warnings(row, &library))
+}
+
+fn export_patch(project: &Project, patch: &str, file: Option<&str>) -> Result<Value> {
+    let patch = project.patch(patch)?;
+    if let Some(file) = file {
+        patch
+            .export(Path::new(file))
+            .with_context(|| format!("could not export patch to {file}"))?;
+        return Ok(json!({"file": file}));
+    }
+    sound_library::check_portable_samples(patch)?;
+    let path = sound_library::export_path(patch.name())?;
+    patch.export(&path).map_err(|error| {
+        CommandError::new(
+            "library_export",
+            format!("could not save {}: {error}", path.display()),
+            "Move the existing file or pass a new filename in a writable folder.",
+        )
+    })?;
+    Ok(json!({"file": path.to_string_lossy()}))
+}
+
+fn with_warnings(mut result: Value, library: &Library) -> Value {
+    if !library.warnings().is_empty() {
+        result["warnings"] = json!(library.warnings());
+    }
+    result
 }
 
 fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
@@ -562,8 +594,13 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, Com
             }
         }
     }
-    let patches: Vec<_> = project
-        .filter_catalog(filter)
+    let library = if filter.origin == Some(CatalogOrigin::Library) {
+        Library::read()
+    } else {
+        Library::default()
+    };
+    let patches: Vec<_> = filter
+        .apply(project.catalog().chain(library.entries()))
         .map(|entry| {
             let mut pads = users.remove(&entry.id).unwrap_or_default();
             pads.sort_unstable();
@@ -586,7 +623,7 @@ fn patch_list(project: &Project, filter: CatalogFilter<'_>) -> Result<Value, Com
             })
         })
         .collect();
-    Ok(json!({"patches": patches}))
+    Ok(with_warnings(json!({"patches": patches}), &library))
 }
 
 fn kit_list(project: &Project) -> Result<Value, CommandError> {

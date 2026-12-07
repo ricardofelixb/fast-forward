@@ -155,7 +155,10 @@ pub(crate) fn kits(data: Value, list: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn show(patch: &Patch, json: bool) -> Result<()> {
+pub(crate) fn show(mut data: Value, json: bool) -> Result<()> {
+    let reference = data["reference"].take();
+    let origin = data["origin"].take();
+    let patch: Patch = serde_json::from_value(data)?;
     let mut out = io::stdout().lock();
     if json {
         let blocks = patch
@@ -177,12 +180,18 @@ pub(crate) fn show(patch: &Patch, json: bool) -> Result<()> {
                 json!({"id": block.id(), "kind": block.kind(), "params": params})
             })
             .collect::<Vec<_>>();
-        return write_json(
-            out,
-            &json!({"name": patch.name(), "blocks": blocks, "cables": patch.cables()}),
-        );
+        let mut row = json!({"name": patch.name(), "blocks": blocks, "cables": patch.cables()});
+        if !reference.is_null() {
+            row["reference"] = reference;
+            row["origin"] = origin;
+        }
+        return write_json(out, &row);
     }
-    writeln!(out, "{}", patch.name())?;
+    writeln!(
+        out,
+        "{}",
+        reference.as_str().unwrap_or_else(|| patch.name())
+    )?;
     for block in patch.blocks() {
         let spec = block.kind().spec();
         writeln!(out, "{} ({})", block.id(), spec.name)?;

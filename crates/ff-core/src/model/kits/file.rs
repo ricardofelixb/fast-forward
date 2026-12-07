@@ -146,12 +146,7 @@ impl Project {
 }
 
 fn check_portable_samples(patch: &Patch) -> Result<(), CommandError> {
-    if let Some(sample) = patch
-        .blocks()
-        .iter()
-        .filter_map(crate::Block::sample)
-        .find(|sample| !sample.starts_with(FACTORY_PREFIX))
-    {
+    if let Some(sample) = patch.external_sample() {
         return Err(CommandError::new(
             "kit_sample_file",
             format!(

@@ -13,6 +13,8 @@ mod kit_preview;
 pub use kit_preview::{KitHit, KitPreview};
 
 pub(crate) const FACTORY_PREFIX: &str = "factory:";
+/// Prefix for references into the user's sound library.
+pub const LIBRARY_PREFIX: &str = "library:";
 
 /// The namespace a sound belongs to.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -22,6 +24,8 @@ pub enum CatalogOrigin {
     Factory,
     /// A user sound stored in the project.
     Project,
+    /// A sound stored outside the song in the user's library.
+    Library,
 }
 
 impl CatalogOrigin {
@@ -30,6 +34,7 @@ impl CatalogOrigin {
         match self {
             Self::Factory => "factory",
             Self::Project => "project",
+            Self::Library => "library",
         }
     }
 }
@@ -49,6 +54,7 @@ impl<'a> CatalogId<'a> {
         match self.origin {
             CatalogOrigin::Factory => format!("{FACTORY_PREFIX}{}", self.name).into(),
             CatalogOrigin::Project => self.name.into(),
+            CatalogOrigin::Library => format!("{LIBRARY_PREFIX}{}", self.name).into(),
         }
     }
 }
@@ -155,6 +161,20 @@ pub struct CatalogEntry<'a> {
 }
 
 impl<'a> CatalogEntry<'a> {
+    /// Builds an entry for a patch without factory metadata.
+    pub fn uncategorized_patch(origin: CatalogOrigin, patch: &'a Patch) -> Self {
+        Self {
+            id: CatalogId {
+                origin,
+                name: patch.name(),
+            },
+            category: None,
+            tags: &[],
+            preview: PreviewPolicy::Melodic,
+            payload: CatalogPayload::Patch(patch),
+        }
+    }
+
     /// Returns the name to show to a listener. Use `id.reference()` for playback or assignment.
     pub fn display_name(self) -> &'a str {
         self.id.name
@@ -363,20 +383,34 @@ fn fold_search_for_ascii_metadata(search: &str) -> String {
     folded
 }
 
+impl CatalogFilter<'_> {
+    /// Filters any catalog iterator without changing its order.
+    pub fn apply<'a, I: Iterator<Item = CatalogEntry<'a>>>(
+        self,
+        entries: I,
+    ) -> impl Iterator<Item = CatalogEntry<'a>> {
+        let search = fold_search_for_ascii_metadata(self.search.unwrap_or_default());
+        entries.filter(move |entry| {
+            self.category
+                .is_none_or(|category| entry.category == Some(category))
+                && self.kind.is_none_or(|kind| entry.kind() == kind)
+                && self.origin.is_none_or(|origin| entry.id.origin == origin)
+                && search.split_whitespace().all(|term| {
+                    entry.id.name.contains(term)
+                        || entry
+                            .category
+                            .is_some_and(|category| category.contains(term))
+                        || entry.tags.iter().any(|tag| tag.contains(term))
+                })
+        })
+    }
+}
+
 impl Project {
     fn project_entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         self.patches()
             .iter()
-            .map(|patch| CatalogEntry {
-                id: CatalogId {
-                    origin: CatalogOrigin::Project,
-                    name: patch.name(),
-                },
-                category: None,
-                tags: &[],
-                preview: PreviewPolicy::Melodic,
-                payload: CatalogPayload::Patch(patch.as_ref()),
-            })
+            .map(|patch| CatalogEntry::uncategorized_patch(CatalogOrigin::Project, patch))
             .chain(
                 self.kits()
                     .iter()
@@ -394,21 +428,7 @@ impl Project {
         &'a self,
         filter: CatalogFilter<'filter>,
     ) -> impl Iterator<Item = CatalogEntry<'a>> + use<'a, 'filter> {
-        let search = fold_search_for_ascii_metadata(filter.search.unwrap_or_default());
-        self.catalog().filter(move |entry| {
-            filter
-                .category
-                .is_none_or(|category| entry.category == Some(category))
-                && filter.kind.is_none_or(|kind| entry.kind() == kind)
-                && filter.origin.is_none_or(|origin| entry.id.origin == origin)
-                && search.split_whitespace().all(|term| {
-                    entry.id.name.contains(term)
-                        || entry
-                            .category
-                            .is_some_and(|category| category.contains(term))
-                        || entry.tags.iter().any(|tag| tag.contains(term))
-                })
-        })
+        filter.apply(self.catalog())
     }
 
     /// Looks up a sound by its exact origin and name.
@@ -416,6 +436,7 @@ impl Project {
         match id.origin {
             CatalogOrigin::Factory => find_entry(factory_entries(factory_kits()), id),
             CatalogOrigin::Project => find_entry(self.project_entries(), id),
+            CatalogOrigin::Library => None,
         }
     }
 
@@ -444,15 +465,16 @@ impl Project {
         })
     }
 
-    /// Returns the shortest reference that selects this catalog identity in the project.
+    /// Returns the shortest unambiguous reference, keeping the prefix for library entries.
     pub fn sound_reference<'a>(&self, id: CatalogId<'a>) -> Cow<'a, str> {
-        if id.origin == CatalogOrigin::Factory
-            && self
-                .catalog_entry(CatalogId {
-                    origin: CatalogOrigin::Project,
-                    name: id.name,
-                })
-                .is_some()
+        if id.origin == CatalogOrigin::Library
+            || (id.origin == CatalogOrigin::Factory
+                && self
+                    .catalog_entry(CatalogId {
+                        origin: CatalogOrigin::Project,
+                        name: id.name,
+                    })
+                    .is_some())
         {
             id.reference()
         } else {

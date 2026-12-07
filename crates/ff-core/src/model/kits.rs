@@ -165,6 +165,7 @@ impl Project {
             CatalogOrigin::Project => self
                 .resolve_patch(&pad.patch)
                 .map(|(patch, id, _)| (patch, id)),
+            CatalogOrigin::Library => Err(invalid("library sounds are not stored in the project")),
         }
     }
 
