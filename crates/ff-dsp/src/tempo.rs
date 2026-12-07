@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 const MIN_BPM: f64 = 60.0;
 const MAX_BPM: f64 = 200.0;
 const COMMON: std::ops::RangeInclusive<f64> = 80.0..=160.0;
-const OCTAVE_TIE_MARGIN: f64 = 0.01;
+const OCTAVE_TIE_MARGIN: f64 = 0.03;
 const BEAT_MULTIPLES: [f64; 3] = [1.0, 2.0, 4.0];
 const PEAK_RADIUS: usize = 3;
 // At 180 BPM the third aligns with the hop grid, but the full tempo does not.
@@ -105,6 +105,14 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
     } else {
         bpm
     };
+    // A supported third can already outscore the fast pulse due to hop
+    // alignment. Require a closer tie before also preferring its half.
+    let third = bpm / 3.0;
+    let octave_margin = if in_range(third) && score(third) >= strength * THIRD_TIE_RATIO {
+        0.01
+    } else {
+        OCTAVE_TIE_MARGIN
+    };
     let mut chosen = bpm;
     for alias in [bpm / 2.0, bpm * 2.0] {
         if in_range(alias)
@@ -112,7 +120,7 @@ pub fn estimate_tempo(frames: &[[f32; 2]], rate: u32, near: Option<f64>) -> Temp
                 || {
                     COMMON.contains(&alias)
                         && !COMMON.contains(&chosen)
-                        && score(alias) >= strength - OCTAVE_TIE_MARGIN
+                        && score(alias) >= strength - octave_margin
                 },
                 |hint| (alias - hint).abs() < (chosen - hint).abs(),
             )
