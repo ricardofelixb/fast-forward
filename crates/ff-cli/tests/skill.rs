@@ -642,6 +642,31 @@ fn skill_targeted_dips_only_bar_nine_without_replacing_notes() {
     assert_eq!(before, after);
 }
 
+#[test]
+fn skill_targeted_removes_bar_nine_and_reseeds_the_copied_drums() {
+    let tmp = tempdir().unwrap();
+    let [before, after] = run_targeted_example(tmp.path(), "drop-drums-remove").unwrap();
+    let drums = "fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json";
+    let drum_bar = |output: &str| -> Value { serde_json::from_str(output).unwrap() };
+    assert_eq!(drum_bar(&before[drums])["silent"], false);
+    assert_eq!(drum_bar(&after[drums])["silent"], true);
+
+    let mix: Value = serde_json::from_str(&after[TARGETED_COMPARE]).unwrap();
+    assert_eq!(mix["windows"], 16);
+    let changed = mix["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 8, "{mix}");
+    for (row, beat) in changed.iter().zip((32..64).step_by(4)) {
+        assert_eq!(row["from"], f64::from(beat));
+        assert_eq!(row["to"], f64::from(beat + 4));
+        let db = row["level_change_db"].as_f64().unwrap();
+        if beat == 32 {
+            assert!(db < 0.0, "the dropped bar didn't get quieter: {row}");
+        } else {
+            assert!(db.abs() <= 0.5, "the new noise changed the level: {row}");
+        }
+    }
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
