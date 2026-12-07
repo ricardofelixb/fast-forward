@@ -136,7 +136,7 @@ impl EqSettings {
     /// Validates the bands and computes their coefficients at `rate` Hz.
     /// Each slot can use any filter shape. The shelves use a fixed slope.
     /// Initially, active bands with identical shape, frequency and Q run next
-    /// to each other. Live edits preserve the order of bands already running.
+    /// to each other. Live edits append newly enabled bands after running bands.
     ///
     /// # Errors
     /// Returns the first invalid setting, even for bands at zero gain. Rates must be
@@ -318,23 +318,22 @@ impl Fade {
         for (slot, section) in current.into_iter().zip(active) {
             running[usize::from(slot)] = !section.matches(None);
         }
-        let enabled = |slot: u8| target.coefficients[usize::from(slot)].is_some();
         let was_running = |slot: u8| running[usize::from(slot)];
-        let continuing = |slot: &u8| was_running(*slot) && enabled(*slot);
-        // Adopt a new grouping only to bring in new sections, and only when
-        // it preserves the relative order of the bands that keep running.
-        if BAND_SLOTS
+        if !BAND_SLOTS
             .into_iter()
-            .any(|slot| enabled(slot) && !was_running(slot))
-            && current
-                .into_iter()
-                .filter(continuing)
-                .eq(target.preferred_order.into_iter().filter(continuing))
+            .any(|slot| target.coefficients[usize::from(slot)].is_some() && !was_running(slot))
         {
-            target.preferred_order
-        } else {
-            current
+            return current;
         }
+        // Inserting a cold filter before a running one changes its input phase
+        // and invalidates its history. Append new filters as one block instead.
+        let mut slots = current.into_iter().filter(|&slot| was_running(slot)).chain(
+            target
+                .preferred_order
+                .into_iter()
+                .filter(|&slot| !was_running(slot)),
+        );
+        std::array::from_fn(|_| slots.next().expect("both orders contain every band slot"))
     }
 
     fn share_tail(
