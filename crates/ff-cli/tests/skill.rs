@@ -38,6 +38,7 @@ fn run(root: &Path, args: &[&str]) -> String {
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";
+const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
 fn install(root: &Path) -> Value {
     serde_json::from_str(&run(root, &["skill", "install", "--json"]))
@@ -83,6 +84,88 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
     assert_eq!(
         run(root, &["skill", "install"]),
         format!("Already up to date: {}\n", dir.display())
+    );
+}
+
+#[test]
+fn skill_install_links_claude_to_the_shared_skill() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let link = root.join(CLAUDE);
+    fs::create_dir_all(root.join("home/.claude")).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        Path::new("../../.agents/skills/fast-forward")
+    );
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], false);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Already up to date: {}\n", dir.display())
+    );
+}
+
+#[test]
+fn skill_install_replaces_an_old_claude_link_even_when_only_the_link_changes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let link = root.join(CLAUDE);
+    let old = root.join("old-skill");
+    install(root);
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("SKILL.md"), "old skill").unwrap();
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(&old, &link).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+    assert_eq!(
+        fs::read_to_string(old.join("SKILL.md")).unwrap(),
+        "old skill"
+    );
+
+    fs::remove_file(&link).unwrap();
+    symlink("does-not-exist", &link).unwrap();
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Installed {}\nLinked {}\n", dir.display(), link.display())
+    );
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+}
+
+#[test]
+fn skill_install_keeps_a_real_claude_skill() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let claude = root.join(CLAUDE);
+    fs::create_dir_all(&claude).unwrap();
+    let existing = claude.join("SKILL.md");
+    fs::write(&existing, "custom skill").unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "kept");
+    assert_eq!(reply["changed"], true);
+    assert!(!claude.is_symlink());
+    assert_eq!(fs::read_to_string(existing).unwrap(), "custom skill");
+    assert_eq!(install(root)["changed"], false);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!(
+            "Already up to date: {}\nLeft {} alone: it is not a link.\n",
+            dir.display(),
+            claude.display()
+        )
     );
 }
 
