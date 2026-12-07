@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CommandError, Document, KitPreview, Pitch, PreviewNote, Project, Ticks, TrackKind};
+use ff_core::{
+    CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, TrackKind,
+};
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
 };
@@ -628,11 +630,6 @@ impl EngineInput {
     ///
     /// # Panics
     /// Panics if a patch is registered with a non-melodic preview policy.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the mixer uses f32 gain and nonnegative whole sample counts"
-    )]
     pub fn audition(
         &mut self,
         patch: &str,
@@ -641,11 +638,40 @@ impl EngineInput {
         length: Option<Ticks>,
         track: Option<&str>,
     ) -> Result<PreviewNote, CommandError> {
-        let project = &self.desired.project;
-        let (patch, _, preview) = project.resolve_patch(patch)?;
+        let desired = Arc::clone(&self.desired);
+        let (patch, _, preview) = desired.project.resolve_patch(patch)?;
         let note = preview
             .note(pitch, velocity, length)
             .expect("patch descriptors have a melodic preview policy");
+        self.queue_preview(patch, note, track, &desired.pool)?;
+        Ok(note)
+    }
+
+    pub(crate) fn audition_external(
+        &mut self,
+        patch: &Patch,
+        note: PreviewNote,
+        track: Option<&str>,
+    ) -> Result<(), CommandError> {
+        let pool = self
+            .audio_cache
+            .preview(std::iter::once(patch), self.rate)?;
+        self.queue_preview(patch, note, track, &pool)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the mixer uses f32 gain and nonnegative whole sample counts"
+    )]
+    fn queue_preview(
+        &mut self,
+        patch: &Patch,
+        note: PreviewNote,
+        track: Option<&str>,
+        pool: &AudioPool,
+    ) -> Result<(), CommandError> {
+        let project = &self.desired.project;
         let gain = track
             .map(|id| project.track(id))
             .transpose()?
@@ -659,10 +685,10 @@ impl EngineInput {
             note.velocity,
             frames,
             gain,
-            &self.desired.pool,
+            pool,
         ));
         self.reclaim();
-        Ok(note)
+        Ok(())
     }
 
     /// Compiles and queues one mapped pad hit, or the fixed whole-kit phrase.
@@ -670,7 +696,16 @@ impl EngineInput {
     /// # Errors
     /// Returns an error for an unknown or empty kit, an unmapped pad, or unavailable media.
     pub fn audition_kit(&mut self, kit: &str, selected: Option<Pitch>) -> Result<(), CommandError> {
-        let project = &self.desired.project;
+        let desired = Arc::clone(&self.desired);
+        self.audition_kit_from(&desired.project, kit, selected)
+    }
+
+    pub(crate) fn audition_kit_from(
+        &mut self,
+        project: &Project,
+        kit: &str,
+        selected: Option<Pitch>,
+    ) -> Result<(), CommandError> {
         let (kit, id) = project.resolve_kit(kit)?;
         let preview = KitPreview::new(kit, selected)?;
         let targets: Vec<_> = kit

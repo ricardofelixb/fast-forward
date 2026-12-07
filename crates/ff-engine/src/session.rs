@@ -7,7 +7,9 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{CatalogKind, Command, CommandError, Document, Kind, Pitch, Project, Ticks};
+use ff_core::{
+    CatalogKind, Command, CommandError, Document, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks,
+};
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,6 +23,7 @@ use crate::{
     media,
     midi::{MidiStatus, Ports},
     query,
+    sound_library::Library,
 };
 
 mod hum;
@@ -625,12 +628,21 @@ impl Session {
         length: Option<Ticks>,
         track: Option<&str>,
     ) -> Result<Value, RequestError> {
-        if self
-            .document
-            .project()
-            .resolve_sound(patch)
-            .is_ok_and(|entry| entry.kind() == CatalogKind::Kit)
-        {
+        let library = patch.starts_with(LIBRARY_PREFIX).then(Library::read);
+        let sound = library
+            .as_ref()
+            .map(|library| library.sound(patch))
+            .transpose()?;
+        let is_kit = sound.map_or_else(
+            || {
+                self.document
+                    .project()
+                    .resolve_sound(patch)
+                    .is_ok_and(|entry| entry.kind() == CatalogKind::Kit)
+            },
+            |sound| sound.entry().kind() == CatalogKind::Kit,
+        );
+        if is_kit {
             if velocity.is_some() || length.is_some() || track.is_some() {
                 return Err(RequestError::new(
                     "invalid_command",
@@ -638,12 +650,27 @@ impl Session {
                     "Omit them to hear the kit, or pass --pitch to hear one pad.",
                 ));
             }
-            self.engine.audition_kit(patch, pitch)?;
+            if let Some(sound) = sound {
+                self.engine
+                    .audition_kit_from(&sound.project, sound.entry().id.name, pitch)?;
+            } else {
+                self.engine.audition_kit(patch, pitch)?;
+            }
             return Ok(json!({"command":"patch audition", "patch":patch, "pad":pitch}));
         }
-        let note = self
-            .engine
-            .audition(patch, pitch, velocity, length, track)?;
+        let note = if let Some(sound) = sound {
+            let entry = sound.entry();
+            let graph = entry.patch().expect("non-kit entry is a patch");
+            let note = entry
+                .preview
+                .note(pitch, velocity, length)
+                .expect("patch previews use a note");
+            self.engine.audition_external(graph, note, track)?;
+            note
+        } else {
+            self.engine
+                .audition(patch, pitch, velocity, length, track)?
+        };
         Ok(json!({
             "command": "patch audition", "patch": patch, "pitch": note.pitch,
             "vel": note.velocity, "length": note.length,
@@ -651,7 +678,14 @@ impl Session {
     }
 
     fn audition_kit(&mut self, kit: &str, pad: Option<Pitch>) -> Result<Value, RequestError> {
-        self.engine.audition_kit(kit, pad)?;
+        if kit.starts_with(LIBRARY_PREFIX) {
+            let library = Library::read();
+            let sound = library.sound(kit)?;
+            self.engine
+                .audition_kit_from(&sound.project, sound.entry().id.name, pad)?;
+        } else {
+            self.engine.audition_kit(kit, pad)?;
+        }
         Ok(json!({"command":"kit audition", "kit":kit, "pad":pad}))
     }
 
