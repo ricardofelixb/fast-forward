@@ -24,7 +24,7 @@ tasks:
   - id: 3
     description: "Add the skill rule and the `ff skill` bullet to AGENTS.md and remove the stale audio playback sentence; keep shear and typos clean."
     verify: "grep -q 'crates/ff-cli/skill' AGENTS.md && ! grep -q 'Audio clip playback is not yet available' AGENTS.md && bash tools/check.sh shear typos"
-    status: failing
+    status: passing
     risk: P3
     allure:
       severity: minor

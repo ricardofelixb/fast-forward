@@ -9,6 +9,7 @@
 - Nothing prints except through the output code in `ff-cli`. Keep output deterministic: no clock, no hash-map iteration order, and no absolute paths in snapshots.
 - Declare dependency versions as `major.minor` in `[workspace.dependencies]` and inherit them in member crates. Run the `deny` step for each new dependency.
 - Open one pull request per story.
+- When you add, remove or change a command, a parameter or a reply field, update the agent skill in `crates/ff-cli/skill/` in the same pull request: place a new command in `references/commands.md` and revise any guidance it affects. Check with `cargo nextest run -p ff-cli --locked -E 'test(skill_)'`.
 
 To accept an intentional CLI change, run `INSTA_UPDATE=always cargo nextest run --workspace --locked`. Review the diff and commit the changed snapshots with the output change. The gate never updates snapshots.
 
@@ -16,13 +17,14 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 
 ## Driving `ff`
 
+- `ff skill` prints the agent skill and `ff skill install` installs it for pi, Codex, Gemini and Claude Code.
 - Start with `ff commands --json` for the supported commands, parameters, and examples.
 - Use `ff launcher install` to add Fast Forward to the current user's app launcher, or `ff launcher remove` to remove it. Reinstall after moving the binary. Neither command needs a live session.
 - Start a live session with `ff serve [FILE]`. In another shell, use `ff state --json` to read the live project. Use `track list --json`, `clip list --json`, or `note list t1 --json` for a narrower view.
 - In a live session, `ff undo` and `ff redo` share the last 500 undo steps across clients. Use `ff status --json` to check `dirty` and `ff save [FILE]` to save. `ff open` and `ff quit` refuse to discard edits without `--discard` and `--force`, respectively. Ctrl+C in the server discards unsaved changes.
 - Use `ff -p song.ffp` to work directly on disk. You can read the saved file while it is open in a session, but edits to it must go through the session.
 - Use IDs for tracks (`t1`), returns (`r1`), clips (`c1`), and notes (`n1`), not names or list positions. Use `ff mixer --json` to read master, track, and return settings and post-fader sends.
-- A track holds either note clips or audio clips. Use `ff track add drums --audio` for an audio track. Note commands and `clip add`, `track patch`, and `track arm` refuse audio tracks. Move or copy clips only between tracks of the same kind. Audio clip playback is not yet available.
+- A track holds either note clips or audio clips. Use `ff track add drums --audio` for an audio track. Note commands and `clip add`, `track patch`, and `track arm` refuse audio tracks. Move or copy clips only between tracks of the same kind.
 - Use `ff audio import loop.wav --start 8` to import on a new audio track, or add `--track t2` for an existing audio track. Save a new session before importing; files outside the project folder are copied to `audio/` beside it.
 - Volume automation belongs to a track at song beats and spans clip repeats. Use `ff automation set`, `remove`, `clear`, or `list --json`. To make a fade, run `ff automation set t1 volume 0 0` and `ff automation set t1 volume 32 -60`. Use `ff automation enable t1 volume off` to hear the base volume without losing points, and `on` to hear the fade again. Use `ff automation move t1 volume 32 --to 24 --value -48` to move a breakpoint, change its value, or do both.
 - Use `ff automation targets t1 --json` to discover a track's controls. On a note track with `filter1`, run `ff automation set t1 filter1.cutoff 0 200` and `ff automation set t1 filter1.cutoff 32 8000` to sweep from 200 Hz to 8000 Hz across eight bars of 4/4. Compare `ff measure --track t1 --from 0 --to 4 --json` with `ff measure --track t1 --from 28 --to 32 --json`: a higher `centroid_hz` means a brighter sound. The sweep affects only that track, live and in renders, without editing the patch. If the filter is missing, the lane stays on the track and `ff automation list` marks it unresolved.
