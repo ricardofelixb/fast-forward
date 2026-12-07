@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result, ensure};
 use ff_core::Command;
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 
 use super::{NAME, REFERENCES, SOURCE};
 use crate::cli;
@@ -14,115 +14,63 @@ enum Example {
 }
 
 fn examples(text: &str) -> Vec<(usize, Example)> {
+    // The parser expands both bytes of a CRLF inside a wrapped code span.
+    let text = text.replace("\r\n", "\n");
     let mut found = Vec::new();
-    let mut shell = ShellExample::default();
-    for (number, language, raw) in markdown_parts(text) {
-        let line = raw.trim_start();
-        let example_line = !line.is_empty() && !line.starts_with('#');
-        match language {
-            Some("sh") if example_line => {
-                shell.push_line(number, raw.trim_end_matches(['\r', '\n']));
-                if !shell.text.ends_with('\\') {
-                    shell.finish(&mut found);
+    let mut events = markdown_events(&text);
+    while let Some((event, range)) = events.next() {
+        if let Event::Code(code) = event {
+            let code = code.trim();
+            if code.starts_with("ff ") {
+                let number = source_line(&text, range.start);
+                found.push((number, Example::Cli(code.to_owned())));
+            }
+        } else if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(language))) = event
+            && matches!(language.as_ref(), "sh" | "jsonl")
+        {
+            let mut body = String::new();
+            // A partially consumed indent can split a line across events.
+            for (event, _) in events
+                .by_ref()
+                .take_while(|(event, _)| *event != Event::End(TagEnd::CodeBlock))
+            {
+                if let Event::Text(chunk) = event {
+                    body.push_str(&chunk);
                 }
             }
-            Some("jsonl") if example_line => {
-                found.push((number, Example::Wire(line.trim_end().to_owned())));
-            }
-            Some("") => shell.finish(&mut found),
-            Some(_) => {}
-            None => {
-                for (number, code) in inline_spans(number, raw) {
-                    let command = code.replace("\r\n", " ").replace('\n', " ");
-                    let command = command.trim();
-                    if command.starts_with("ff ") {
-                        found.push((number, Example::Cli(command.to_owned())));
-                    }
-                }
-            }
+            let first = source_line(&text, range.start) + 1;
+            fenced_examples(first, &language, &body, &mut found);
         }
     }
-    shell.finish(&mut found);
     found
 }
 
-// Group prose lines so inline spans can wrap, but keep fence contents line by line.
-// None is prose; an empty language marks the fence itself or an unlabelled block.
-fn markdown_parts(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
-    let mut lines = text.split_inclusive('\n').enumerate().peekable();
-    let mut remaining = text;
-    let mut fence: Option<(&str, &str)> = None;
-    std::iter::from_fn(move || {
-        let (index, raw) = lines.next()?;
-        let marker = fence_marker(raw.trim_start());
-        let language = match (fence, marker) {
-            (Some((open, _)), Some((close, ""))) if close.starts_with(open) => {
-                fence = None;
-                Some("")
-            }
-            (Some((_, info)), _) => Some(info),
-            (None, Some((open, info))) => {
-                fence = Some((open, info));
-                Some("")
-            }
-            (None, None) => None,
-        };
-        let mut length = raw.len();
-        if language.is_none() && !raw.trim().is_empty() {
-            while let Some((_, next)) = lines.next_if(|(_, line)| {
-                let line = line.trim_start();
-                !line.is_empty() && fence_marker(line).is_none()
-            }) {
-                length += next.len();
-            }
+fn fenced_examples(first: usize, language: &str, body: &str, found: &mut Vec<(usize, Example)>) {
+    let mut shell = ShellExample::default();
+    for (offset, raw) in body.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
         }
-        let (part, rest) = remaining.split_at(length);
-        remaining = rest;
-        Some((index + 1, language, part))
-    })
-}
-
-fn fence_marker(line: &str) -> Option<(&str, &str)> {
-    let marker = *line.as_bytes().first()?;
-    if !matches!(marker, b'`' | b'~') {
-        return None;
+        let number = first + offset;
+        if language == "sh" {
+            shell.push_line(number, raw);
+            if !shell.text.ends_with('\\') {
+                shell.finish(found);
+            }
+        } else {
+            found.push((number, Example::Wire(line.to_owned())));
+        }
     }
-    let length = line.bytes().take_while(|&byte| byte == marker).count();
-    let (run, info) = line.split_at(length);
-    (length >= 3).then_some((run, info.trim()))
+    shell.finish(found);
 }
 
-fn inline_spans(mut number: usize, mut text: &str) -> impl Iterator<Item = (usize, &str)> {
-    std::iter::from_fn(move || {
-        let mut scan = text;
-        while let Some((_, open, body)) = backticks(scan) {
-            let mut rest = body;
-            while let Some((prefix, close, after)) = backticks(rest) {
-                if open == close {
-                    let prose = text.split_at(text.len() - body.len() - open.len()).0;
-                    let code = body.split_at(body.len() - rest.len() + prefix.len()).0;
-                    let start = number + line_breaks(prose);
-                    number = start + line_breaks(code);
-                    text = after;
-                    return Some((start, code));
-                }
-                rest = after;
-            }
-            scan = body;
-        }
-        None
-    })
+fn markdown_events(text: &str) -> OffsetIter<'_> {
+    Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter()
 }
 
-fn line_breaks(text: &str) -> usize {
-    text.matches('\n').count()
-}
-
-fn backticks(text: &str) -> Option<(&str, &str, &str)> {
-    let (prefix, rest) = text.split_at(text.find('`')?);
-    let length = rest.bytes().take_while(|&byte| byte == b'`').count();
-    let (run, after) = rest.split_at(length);
-    Some((prefix, run, after))
+fn source_line(text: &str, start: usize) -> usize {
+    text.split_at(start).0.matches('\n').count() + 1
 }
 
 #[derive(Default)]
@@ -309,8 +257,7 @@ fn check_links<'a>(
     bundled: &BTreeSet<&'a str>,
 ) -> Result<BTreeSet<&'a str>> {
     let mut linked = BTreeSet::new();
-    let markdown = Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
-    for (event, range) in markdown.into_offset_iter() {
+    for (event, range) in markdown_events(text) {
         let Event::Start(Tag::Link { dest_url, .. }) = event else {
             continue;
         };
@@ -318,7 +265,7 @@ fn check_links<'a>(
             continue;
         };
         let &name = bundled.get(name).with_context(|| {
-            let number = line_breaks(text.split_at(range.start).0) + 1;
+            let number = source_line(text, range.start);
             format!("{file}:{number}: references/{name}.md is not bundled")
         })?;
         linked.insert(name);
