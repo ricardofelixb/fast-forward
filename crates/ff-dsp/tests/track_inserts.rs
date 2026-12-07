@@ -1,11 +1,12 @@
-//! Ordered compressors on note and audio tracks, through live and scoped offline mixing.
+//! Ordered inserts on note and audio tracks, through live and scoped offline mixing.
 #![forbid(unsafe_code)]
 
-use std::sync::Arc;
+use std::{f64::consts::TAU, sync::Arc};
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{
     AudioPool, Compressor, CompressorSettings, Master, Mixer, Pcm, Render, SAMPLE_RATE,
+    eq::{EqSettings, Equalizer, FLAT_BANDS},
     live_changes,
 };
 
@@ -151,8 +152,27 @@ fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
                 wet,
                 "the unsent key must not enter or extend the return"
             );
-            let wet_return = return_only(&doc).measure();
-            assert_eq!(wet_return.rms_dbfs, Some(wet_rms));
+            assert_eq!(return_only(&doc).measure().rms_dbfs, Some(wet_rms));
+
+            // A source EQ cuts the key's own output, but not what the compressor sees.
+            let key_rms = track(&doc, &pool, kick).measure().rms_dbfs.unwrap();
+            edit(&mut doc, "track insert add", &[kick, "eq"]);
+            edit(
+                &mut doc,
+                "track insert eq",
+                &[
+                    kick,
+                    "i2",
+                    "1",
+                    "--frequency-hz",
+                    "1000",
+                    "--gain-db",
+                    "-24",
+                ],
+            );
+            assert!(track(&doc, &pool, kick).measure().rms_dbfs.unwrap() < key_rms - 20.0);
+            assert_eq!(samples(track(&doc, &pool, bass)), wet);
+            assert_eq!(samples(return_only(&doc)), wet);
 
             // Solo honours the strip mask but cannot starve a detector. Track scope
             // still exports the selected track even if its strip is muted by solo.
@@ -197,6 +217,221 @@ fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
             edit(&mut doc, "track mute", &[bass, "on"]);
             assert_eq!(samples(track(&doc, &pool, bass)), wet);
         }
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "PCM fixtures use f32 samples"
+)]
+fn tones(audio: bool, rate: u32) -> (Document, AudioPool) {
+    let mut doc = Document::new(Project::new("EQ tones"));
+    edit(&mut doc, "master limiter", &["off"]);
+    let mut pool = AudioPool::default();
+    if audio {
+        edit(&mut doc, "track add", &["tones", "--audio"]);
+        doc.execute(Command::AudioImport {
+            track: Some("t1".into()),
+            file: "tones.wav".into(),
+            source_stem: Some("tones".into()),
+            seconds: Some(1.0),
+            start: Some(Ticks::ZERO),
+            length: Some("2".parse().expect("two beats")),
+        })
+        .expect("attach stereo test tones");
+        pool.insert(
+            "tones.wav".into(),
+            Arc::new(Pcm {
+                rate,
+                frames: (0..rate)
+                    .map(|i| {
+                        let phase = TAU * f64::from(i) / f64::from(rate);
+                        [440.0, 1760.0].map(|hz| (0.1 * (phase * hz).sin()) as f32)
+                    })
+                    .collect(),
+            }),
+        );
+    } else {
+        edit(&mut doc, "patch new", &["sine"]);
+        edit(&mut doc, "block add", &["sine", "osc"]);
+        edit(&mut doc, "block set", &["sine", "osc1.wave", "sine"]);
+        edit(&mut doc, "cable add", &["sine", "osc1.out", "out.in"]);
+        edit(&mut doc, "track add", &["tones"]);
+        edit(&mut doc, "track patch", &["t1", "sine"]);
+        for note in ["A4", "A6"] {
+            edit(&mut doc, "note add", &["t1", note, "0", "2", "--vel", "20"]);
+        }
+    }
+    (doc, pool)
+}
+
+fn amplitude(frames: &[[f32; 2]], rate: u32, hz: f64, channel: usize) -> f64 {
+    let (sine, cosine) = frames
+        .iter()
+        .zip(0_u32..)
+        .fold((0.0, 0.0), |(s, c), (frame, n)| {
+            let phase = TAU * hz * f64::from(n) / f64::from(rate);
+            let x = f64::from(frame[channel]);
+            (s + x * phase.sin(), c + x * phase.cos())
+        });
+    sine.hypot(cosine)
+}
+
+#[test]
+fn eq_shapes_a_note_or_audio_stem_at_the_render_rate() {
+    for rate in [44_100, 96_000] {
+        for audio in [false, true] {
+            let (mut doc, pool) = tones(audio, rate);
+            let render = |doc: &Document, target| {
+                Render::with_audio(
+                    doc.project(),
+                    &pool,
+                    target,
+                    Ticks::ZERO,
+                    None,
+                    Some(0.0),
+                    rate,
+                )
+                .expect("render test tones")
+            };
+            let dry = samples(render(&doc, Some("t1")));
+            edit(&mut doc, "track insert add", &["t1", "eq"]);
+            assert_eq!(
+                samples(render(&doc, Some("t1"))),
+                dry,
+                "flat EQ is transparent"
+            );
+            edit(
+                &mut doc,
+                "track insert eq",
+                &[
+                    "t1",
+                    "i1",
+                    "1",
+                    "--shape",
+                    "peak",
+                    "--frequency-hz",
+                    "440",
+                    "--gain-db",
+                    "-18",
+                    "--q",
+                    "4",
+                ],
+            );
+            let wet = samples(render(&doc, Some("t1")));
+            let window = rate as usize / 4..rate as usize / 2;
+            for (hz, channel, expected_db) in [(440.0, 0, -18.0), (1760.0, usize::from(audio), 0.0)]
+            {
+                let dry = amplitude(&dry[window.clone()], rate, hz, channel);
+                let wet = amplitude(&wet[window.clone()], rate, hz, channel);
+                let delta = 20.0 * (wet / dry).log10();
+                assert!(
+                    (delta - expected_db).abs() < 0.2,
+                    "audio={audio}, rate={rate}, hz={hz}: {delta} dB"
+                );
+            }
+            let wet_rms = render(&doc, Some("t1")).measure().rms_dbfs.unwrap();
+            let offline = samples(render(&doc, None));
+            let mut live = Mixer::live_with(doc.project(), rate, &pool);
+            let latency = Master::new(doc.project().master(), rate).latency();
+            for frame in 0..offline.len() + latency {
+                live.schedule_live(|beat| beat * f64::from(rate) / 2.0);
+                let actual = live.next_live_frame(frame, true);
+                if frame >= latency {
+                    assert_eq!(actual, offline[frame - latency], "frame {frame}");
+                }
+            }
+            edit(&mut doc, "track insert bypass", &["t1", "i1", "on"]);
+            assert_eq!(samples(render(&doc, Some("t1"))), dry);
+            assert!(wet_rms < render(&doc, Some("t1")).measure().rms_dbfs.unwrap() - 1.0);
+        }
+    }
+}
+
+#[test]
+fn live_eq_keeps_its_history_through_reorder_layout_and_bypass() {
+    let (mut doc, pool) = tones(true, SAMPLE_RATE);
+    let dry = samples(track(&doc, &pool, "t1"));
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(&mut doc, "track insert add", &["t1", "compressor"]);
+    edit(
+        &mut doc,
+        "track insert compressor",
+        &["t1", "i2", "--threshold-db", "-32"],
+    );
+    let mut live = Mixer::live_with(doc.project(), SAMPLE_RATE, &pool);
+    let mut master = Master::new(doc.project().master(), SAMPLE_RATE);
+    let mut eq = Equalizer::new(EqSettings::flat(SAMPLE_RATE).unwrap());
+    let mut compressor = Compressor::new(
+        CompressorSettings {
+            threshold_db: -32.0,
+            ..CompressorSettings::default()
+        },
+        SAMPLE_RATE,
+    );
+    let mut bands = FLAT_BANDS;
+    let apply = |live: &mut Mixer, doc: &mut Document, frame, command, args: &[&str]| {
+        let before = doc.project().clone();
+        edit(doc, command, args);
+        for change in live_changes(&before, doc.project(), SAMPLE_RATE, (&pool, &pool)) {
+            live.change(change, frame, |beat| beat * f64::from(SAMPLE_RATE) / 2.0);
+        }
+    };
+    let mut eq_first = true;
+    let mut bypassed = false;
+    for (frame, &source) in dry.iter().take(8_000).enumerate() {
+        match frame {
+            3_000 | 3_300 | 3_600 => {
+                let (gain, text) = match frame {
+                    3_000 => (-18.0, "-18"),
+                    3_300 => (12.0, "12"),
+                    _ => (-6.0, "-6"),
+                };
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert eq",
+                    &["t1", "i1", "2", "--gain-db", text],
+                );
+                bands[1].gain_db = gain;
+                eq.set_settings(EqSettings::new(SAMPLE_RATE, bands).unwrap());
+            }
+            3_100 => {
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert move",
+                    &["t1", "i1", "2"],
+                );
+                eq_first = false;
+            }
+            3_200 => apply(&mut live, &mut doc, frame, "track add", &["silent"]),
+            3_500 | 4_000 => {
+                bypassed = frame == 3_500;
+                apply(
+                    &mut live,
+                    &mut doc,
+                    frame,
+                    "track insert bypass",
+                    &["t1", "i1", if bypassed { "on" } else { "off" }],
+                );
+            }
+            _ => {}
+        }
+        let expected = if bypassed {
+            compressor.process(source, None)
+        } else if eq_first {
+            compressor.process(eq.process(source), None)
+        } else {
+            eq.process(compressor.process(source, None))
+        };
+        assert_eq!(
+            live.next_live_frame(frame, true),
+            master.process(expected),
+            "frame {frame}"
+        );
     }
 }
 

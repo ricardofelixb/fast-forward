@@ -591,9 +591,8 @@ Use `ff batch` without `-p` for one live undo step. Separate headless invocation
 
 ### Track inserts
 
-Note and audio tracks start with no inserts. Compressors run in chain order during live playback,
-rendering, and measurement, before track volume, pan, and post-fader sends. EQ settings are saved,
-but EQ does not affect the sound yet.
+Note and audio tracks start with no inserts. EQ and compressors run in chain order during live
+playback, rendering, and measurement, before track volume, pan, and post-fader sends.
 
 ```bash
 ff track insert add t1 eq                          # returns i1 on a fresh project
@@ -613,7 +612,9 @@ change only the flags you pass. `ff track insert --help` lists the commands, and
 shows parameter types and ranges.
 
 EQ starts flat with four configurable bands. `--shape` accepts `low_shelf`, `peak`, or `high_shelf`;
-only `peak` accepts `--q`. Saved frequencies can range from 20 Hz to 20 kHz.
+only `peak` accepts `--q`. A band at 0 dB is transparent. Saved frequencies can range from 20 Hz to
+20 kHz. At low device rates the EQ uses at most 49% of the sample rate without changing the saved
+frequency. The EQ processor passes audio through at rates outside 8–384 kHz.
 
 A compressor's `--detector` is `internal` by default, so it responds to its own input after any
 preceding inserts. Set it to another track's ID to duck against that track's instrument or clips.
@@ -624,9 +625,15 @@ only the return fed by audible sends. A detector-only source neither enters nor 
 export. Set `--detector internal` to clear the reference. Removing the detector track clears it too;
 undo restores the track and reference.
 
-Bypass passes the signal through unchanged and freezes gain reduction. In a running session,
-reordering, bypassing, or editing a compressor keeps its gain reduction with its insert ID. The
-same edits work with `-p`, in a live session, and in `ff batch`.
+Bypass passes the signal through unchanged and pauses the insert's processing. In a running
+session, reordering or bypassing an insert keeps its state with its ID. Editing a compressor also
+keeps its current gain reduction. The same edits work with `-p`, in a live session, and in `ff batch`.
+
+Live EQ edits keep the old response audible while the new filters warm up, then crossfade over
+10 ms. Each EQ keeps 1 MiB of stereo history for warming new filters. Extreme bass settings take
+longer: four 20 Hz peaks at +24 dB and Q 12 can take over 13 seconds to apply at 384 kHz after
+sustained playback, and a queued edit can stretch that to nearly 30 seconds. This delays the
+change in tone, not the audio.
 
 ### Timing
 
