@@ -26,7 +26,7 @@ In a live session with audio enabled, use `ff seek 0`, then `ff play`. To auditi
 
 ## 5. Check
 
-Run `ff -p song.ffp measure --json` for the mix and `ff -p song.ffp measure --track t1 --json` for each track with notes. Read `silent`, `clipped_samples`, `peak_dbfs`, `lufs` and `limiter_reduction_db`. Track measurements bypass the master and can hear muted tracks. Check the mix too.
+Run `ff -p song.ffp measure --json` for the mix. Measure each track, including audio tracks, with `ff -p song.ffp measure --track t1 --json` using its ID. Read `silent`, `clipped_samples`, `peak_dbfs`, `lufs` and `limiter_reduction_db`. An intentionally empty track should be silent. If a track you expected to hear reports `silent: true`, investigate even if the mix isn't silent. Track measurements bypass the master and can hear muted tracks.
 
 Read the arrangement with `ff -p song.ffp clip list` and inspect pitches and timing with `ff -p song.ffp note list t1`. Run `ff audio info draft.wav --json` to confirm the file is readable and compare its `seconds` with `bars × 4 × 60 / tempo` plus the render tail. In 4/4 at 124 BPM, four bars are about 7.74 seconds before the tail.
 
@@ -42,9 +42,9 @@ See the targeted edits reference for changing specific parts and the sound and m
 
 ## 7. Export
 
-Run `ff -p song.ffp render final.wav --bits 24 --rate 44100 --json`. The reply's `clipped_samples` must be `0` and `peak_dbfs` must be at or below the limiter ceiling, which defaults to -1 dBFS. If `limiter_reduction_db` in the mix measurement shows the limiter working hard, set a lower level with `ff -p song.ffp master volume -3`, then measure and render again.
+Run `ff -p song.ffp render final.wav --bits 24 --rate 44100 --json`. The reply's `clipped_samples` must be `0` and `peak_dbfs` must be at or below the limiter ceiling, which defaults to -1 dBFS. If `limiter_reduction_db` in the mix measurement shows the limiter working hard, read `master.volume_db` from `ff -p song.ffp mixer --json`. The master volume command sets an absolute value. Choose a lower value than the current one: if it's -6 dB, try `ff -p song.ffp master volume -9`. Then measure and render again.
 
-WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. If you're working in a live session, save it with `ff save`.
+WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. In a live session without a project path, use `ff save song.ffp` for the first save, then `ff save` for later saves.
 
 ## Worked example: First draft
 
