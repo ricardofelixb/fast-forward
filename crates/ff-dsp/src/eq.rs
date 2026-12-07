@@ -28,12 +28,15 @@ mod biquad;
 
 use std::fmt;
 
-use biquad::{Coefficients, Section, prepare_coefficients};
+use biquad::{Coefficients, Section, preferred_order};
 
 use crate::{effects::Stereo, frames, ramp::Ramp};
 
 /// The number of independently configurable bands in an equalizer.
 pub const BAND_COUNT: usize = 4;
+
+type BandOrder = [u8; BAND_COUNT];
+const BAND_SLOTS: BandOrder = [0, 1, 2, 3];
 
 /// The filter shape of a band.
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +120,7 @@ impl std::error::Error for EqError {}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqSettings {
     coefficients: [Option<Coefficients>; BAND_COUNT],
+    preferred_order: BandOrder,
     fade_frames: usize,
 }
 
@@ -131,8 +135,8 @@ impl EqSettings {
 
     /// Validates the bands and computes their coefficients at `rate` Hz.
     /// Each slot can use any filter shape. The shelves use a fixed slope.
-    /// Bands with identical shape, frequency and Q run next to each other.
-    /// Changing gains does not change their processing order.
+    /// Initially, active bands with identical shape, frequency and Q run next
+    /// to each other. Live edits preserve the order of bands already running.
     ///
     /// # Errors
     /// Returns the first invalid setting, even for bands at zero gain. Rates must be
@@ -148,7 +152,9 @@ impl EqSettings {
             band.validate(rate_hz, i)?;
         }
         Ok(Self {
-            coefficients: prepare_coefficients(bands, rate_hz),
+            coefficients: bands
+                .map(|band| (band.gain_db != 0.0).then(|| Coefficients::for_band(band, rate_hz))),
+            preferred_order: preferred_order(bands),
             fade_frames: frames(0.01, rate),
         })
     }
@@ -187,6 +193,7 @@ impl EqBand {
 #[derive(Debug)]
 pub struct Equalizer {
     sections: [Section; BAND_COUNT],
+    order: BandOrder,
     fade: Option<Fade>,
     queued: Option<EqSettings>,
 }
@@ -195,7 +202,10 @@ impl Equalizer {
     /// Starts with the given settings and no audio history.
     pub fn new(settings: EqSettings) -> Self {
         Self {
-            sections: settings.coefficients.map(Section::new),
+            sections: settings
+                .preferred_order
+                .map(|slot| Section::new(settings.coefficients[usize::from(slot)])),
+            order: settings.preferred_order,
             fade: None,
             queued: None,
         }
@@ -211,7 +221,7 @@ impl Equalizer {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
         } else {
-            self.fade = Fade::new(&mut self.sections, settings);
+            self.fade = Fade::new(&mut self.sections, &mut self.order, settings);
         }
     }
 
@@ -236,6 +246,7 @@ impl Equalizer {
                 return fade.process(&mut self.sections, input, mix);
             }
             self.sections = fade.next;
+            self.order = fade.order;
             self.fade = None;
             let output = process_cascade(&mut self.sections, input);
             if let Some(settings) = self.queued.take() {
@@ -257,35 +268,76 @@ fn process_cascade(sections: &mut [Section], input: [f64; 2]) -> [f64; 2] {
 struct Fade {
     target: EqSettings,
     next: [Section; BAND_COUNT],
+    order: BandOrder,
     old_prefix: usize,
     new_prefix: usize,
     blend: Ramp<1>,
 }
 
 impl Fade {
-    fn new(active: &mut [Section; BAND_COUNT], target: EqSettings) -> Option<Self> {
-        let mut next = target.coefficients.map(Section::new);
-        let (old_prefix, new_prefix) = Self::share_tail(active, &mut next, &target);
+    fn new(
+        active: &mut [Section; BAND_COUNT],
+        current: &mut BandOrder,
+        target: EqSettings,
+    ) -> Option<Self> {
+        let order = Self::edit_order(active, *current, &target);
+        let coefficients = order.map(|slot| target.coefficients[usize::from(slot)]);
+        let mut next = coefficients.map(Section::new);
+        let (old_prefix, new_prefix) = Self::share_tail(active, &mut next, &coefficients);
         if old_prefix == 0 && new_prefix == 0 {
             *active = next;
+            *current = order;
             return None;
         }
-        Self::seed_prefix(&active[..old_prefix], &mut next[..new_prefix], &target);
+        Self::seed_prefix(
+            &active[..old_prefix],
+            &mut next[..new_prefix],
+            &coefficients,
+        );
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Some(Self {
             target,
             next,
+            order,
             old_prefix,
             new_prefix,
             blend,
         })
     }
 
+    fn edit_order(
+        active: &[Section; BAND_COUNT],
+        current: BandOrder,
+        target: &EqSettings,
+    ) -> BandOrder {
+        let mut running = [false; BAND_COUNT];
+        for (slot, section) in current.into_iter().zip(active) {
+            running[usize::from(slot)] = !section.matches(None);
+        }
+        let enabled = |slot: u8| target.coefficients[usize::from(slot)].is_some();
+        let was_running = |slot: u8| running[usize::from(slot)];
+        let continuing = |slot: &u8| was_running(*slot) && enabled(*slot);
+        // Adopt a new grouping only to bring in new sections, and only when
+        // it preserves the relative order of the bands that keep running.
+        if BAND_SLOTS
+            .into_iter()
+            .any(|slot| enabled(slot) && !was_running(slot))
+            && current
+                .into_iter()
+                .filter(continuing)
+                .eq(target.preferred_order.into_iter().filter(continuing))
+        {
+            target.preferred_order
+        } else {
+            current
+        }
+    }
+
     fn share_tail(
         active: &[Section; BAND_COUNT],
         next: &mut [Section; BAND_COUNT],
-        target: &EqSettings,
+        coefficients: &[Option<Coefficients>; BAND_COUNT],
     ) -> (usize, usize) {
         // Grouping can move a band across empty slots without changing the
         // tail of the signal path. Match the filters, not the empty slots.
@@ -294,9 +346,9 @@ impl Fade {
             .enumerate()
             .rev()
             .filter(|(_, s)| !s.matches(None));
-        let mut new = target
-            .coefficients
-            .into_iter()
+        let mut new = coefficients
+            .iter()
+            .copied()
             .enumerate()
             .rev()
             .filter(|(_, c)| c.is_some());
@@ -312,10 +364,10 @@ impl Fade {
         }
     }
 
-    fn seed_prefix(active: &[Section], next: &mut [Section], target: &EqSettings) {
+    fn seed_prefix(active: &[Section], next: &mut [Section], target: &[Option<Coefficients>]) {
         let mut compatible = true;
         for i in 0..next.len() {
-            let coefficients = target.coefficients[i];
+            let coefficients = target[i];
             let old = active.get(i).copied().unwrap_or(Section::new(None));
             if old.matches(coefficients) {
                 next[i] = old.remap_history(&active[..i.min(active.len())], &next[..i]);

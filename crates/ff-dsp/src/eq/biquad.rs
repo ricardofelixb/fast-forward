@@ -2,25 +2,25 @@ use std::f64::consts::TAU;
 
 use realfft::num_complex::Complex64;
 
-use super::{BAND_COUNT, EqBand, EqBandKind};
+use super::{BAND_COUNT, BAND_SLOTS, BandOrder, EqBand, EqBandKind};
 use crate::master::volume_gain_f64;
 
-pub(super) fn prepare_coefficients(
-    bands: [EqBand; BAND_COUNT],
-    rate: f64,
-) -> [Option<Coefficients>; BAND_COUNT] {
-    // Group identical tunings at the first slot in each group, retaining slot
-    // order within the group. Gain edits then keep inverse sections adjacent
-    // and can reuse their running history.
-    let mut order: [usize; BAND_COUNT] = std::array::from_fn(|i| i);
-    order.sort_unstable_by_key(|&i| {
-        let group = bands[..i]
+pub(super) fn preferred_order(bands: [EqBand; BAND_COUNT]) -> BandOrder {
+    // Group active bands with identical tunings so inverse sections can fade
+    // together. A bypassed band must not influence where active bands run.
+    let mut order = BAND_SLOTS;
+    order.sort_unstable_by_key(|&slot| {
+        let band = bands[usize::from(slot)];
+        let group = BAND_SLOTS[..usize::from(slot)]
             .iter()
-            .position(|&other| bands[i].same_tuning(other))
-            .unwrap_or(i);
-        (group, i)
+            .copied()
+            .find(|&earlier| {
+                let other = bands[usize::from(earlier)];
+                band.gain_db != 0.0 && other.gain_db != 0.0 && band.same_tuning(other)
+            });
+        (group.unwrap_or(slot), slot)
     });
-    order.map(|i| (bands[i].gain_db != 0.0).then(|| Coefficients::for_band(bands[i], rate)))
+    order
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +47,7 @@ impl Coefficients {
         clippy::cast_possible_truncation,
         reason = "the f32 metadata is only used to warm-start live edits"
     )]
-    fn for_band(band: EqBand, rate: f64) -> Self {
+    pub(super) fn for_band(band: EqBand, rate: f64) -> Self {
         let cutoff = band.frequency_hz / rate;
         let (sin, cos) = (TAU * band.frequency_hz / rate).sin_cos();
         let gain = volume_gain_f64(band.gain_db / 2.0);
