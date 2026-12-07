@@ -225,12 +225,16 @@ fn refresh_inputs(
 
 // Keep keyboard focus in the dropdown when it opens and return it on close.
 #[derive(Debug, Default)]
-struct Dropdown {
+pub(crate) struct Dropdown {
     trigger: Option<Id>,
 }
 
 impl Dropdown {
-    fn dismiss(&mut self, ctx: &Context) -> bool {
+    pub(crate) fn is_open(&self, ctx: &Context) -> bool {
+        self.trigger.is_some_and(|id| ComboBox::is_open(ctx, id))
+    }
+
+    pub(crate) fn dismiss(&mut self, ctx: &Context) -> bool {
         if let Some(id) = self.trigger.take()
             && ComboBox::is_open(ctx, id)
         {
@@ -242,15 +246,19 @@ impl Dropdown {
         }
     }
 
-    fn show<T>(
+    pub(crate) fn trigger_id(ui: &Ui, label: &'static str) -> Id {
+        // ComboBox hashes its salt before passing it to make_persistent_id.
+        ui.make_persistent_id(egui::IdSalt::new(label))
+    }
+
+    pub(crate) fn show<T>(
         &mut self,
         ui: &mut Ui,
         label: &'static str,
         value: impl Into<egui::WidgetText>,
         choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
     ) -> Option<T> {
-        // ComboBox hashes its salt before passing it to make_persistent_id.
-        let trigger = ui.make_persistent_id(egui::IdSalt::new(label));
+        let trigger = Self::trigger_id(ui, label);
         let opening = self.trigger != Some(trigger);
         let menu = ComboBox::from_id_salt(label)
             .selected_text(value.into())
@@ -263,6 +271,9 @@ impl Dropdown {
             });
         let response = menu.response.accessible_name(label);
         show_focus(ui, &response);
+        if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
+            response.scroll_to_me(None);
+        }
         let trigger = response.id;
         if menu.inner.is_some() && ComboBox::is_open(ui.ctx(), trigger) {
             self.trigger = Some(trigger);
@@ -276,7 +287,12 @@ impl Dropdown {
     }
 }
 
-fn choice(ui: &mut Ui, selected: bool, label: impl Into<egui::WidgetText>, focus: bool) -> bool {
+pub(crate) fn choice(
+    ui: &mut Ui,
+    selected: bool,
+    label: impl Into<egui::WidgetText>,
+    focus: bool,
+) -> bool {
     let label = label.into();
     let salt = egui::IdSalt::new(label.text());
     let item = ui

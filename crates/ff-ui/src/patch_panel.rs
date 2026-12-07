@@ -15,6 +15,9 @@ mod graphs;
 pub(crate) mod kit;
 
 pub(crate) const WIDTH_CHARS: f32 = 46.0;
+
+pub(crate) mod effects;
+
 const BLOCK_SET: &str = "block set";
 pub(crate) const COMMANDS: &[&str] = &[BLOCK_SET, "batch", "patch new", "track patch"];
 

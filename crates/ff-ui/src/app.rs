@@ -26,7 +26,7 @@ use crate::{
     live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
     motion::Motion,
-    patch_panel::{self, PatchPanel},
+    patch_panel::{self, PatchPanel, effects::EffectsPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     prompt::{self, Prompt},
@@ -113,6 +113,7 @@ pub struct App {
     audio_track: Option<String>,
     focus: Focus,
     patch_panel: PatchPanel,
+    effects_panel: EffectsPanel,
     patch_picker: Option<PatchPicker>,
     confirm_quit: bool,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
@@ -149,6 +150,7 @@ impl App {
             audio_track: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
+            effects_panel: EffectsPanel::default(),
             patch_picker: None,
             confirm_quit: false,
             appearance: None,
@@ -424,7 +426,14 @@ impl App {
                     if !enabled {
                         ui.disable();
                     }
-                    self.patch_panel.draw(
+                    let effect = self.effects_panel.draw(
+                        ui,
+                        project,
+                        track.map(AsRef::as_ref),
+                        &self.palette,
+                        (generation, status.revision),
+                    );
+                    let patch = self.patch_panel.draw(
                         ui,
                         project,
                         track.map(AsRef::as_ref),
@@ -436,9 +445,14 @@ impl App {
                             peak,
                             motion: self.motion.is_some(),
                         },
-                    )
+                    );
+                    (effect, patch)
                 });
-            let (selected, edit) = response.inner;
+            let (effect, (selected, edit)) = response.inner;
+            if let Some(command) = effect {
+                self.execute_with_message(command.into(), None, Some(generation));
+                ui.ctx().request_repaint();
+            }
             if selected || edit.is_some() {
                 self.focus = Focus::Patch;
                 ui.ctx().request_repaint();
@@ -448,6 +462,7 @@ impl App {
             }
         } else {
             self.patch_panel.cancel_drag();
+            self.effects_panel.hide(ui.ctx());
         }
         if self.drawer.open {
             match self.drawer.content {
@@ -762,7 +777,7 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
-        if self.modal_or_drag_input(ctx, project, status) {
+        if self.modal_or_drag_input(ctx, project, status) || self.effects_input(ctx) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -844,6 +859,7 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
+            Some(Action::TrackEffects) => self.focus_effects(),
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::Quit) => self.quit(false),
@@ -861,6 +877,21 @@ impl App {
             Some(Action::Escape) => self.timeline.leave_automation_mode(),
             None => {}
         }
+    }
+
+    fn effects_input(&mut self, ctx: &Context) -> bool {
+        if !self.patch_panel.visible || !self.effects_panel.keyboard(ctx) {
+            return false;
+        }
+        if let Some(Action::Run(name, args)) = keys::history_pressed(ctx) {
+            self.command(name, args);
+        }
+        true
+    }
+
+    fn focus_effects(&mut self) {
+        self.patch_panel.visible = true;
+        self.effects_panel.focus();
     }
 
     fn open_help(&mut self) {
