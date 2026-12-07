@@ -366,6 +366,22 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
 }
 
 #[test]
+fn skill_gate_checks_wrapped_inline_commands() {
+    let text = "Read `ff track\nlist`, then\n`ff clip\nsplit c1 4`.";
+    let error = check_commands("fixture.md", text).unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("fixture.md:3: ff clip split c1 4"),
+        "{message}"
+    );
+    assert!(message.contains("unrecognized subcommand"), "{message}");
+    assert_eq!(
+        examples("Read `ff track\r\nlist`."),
+        [(1, Example::Cli("ff track list".to_owned()))]
+    );
+}
+
+#[test]
 fn skill_gate_checks_bundled_commands() {
     check_commands("SKILL.md", SOURCE).unwrap();
     for &(name, source) in REFERENCES {
