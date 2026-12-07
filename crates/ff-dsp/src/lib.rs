@@ -127,6 +127,9 @@ impl Mixer {
                 };
                 let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
                 mixer.routed = routed;
+                if routed {
+                    mixer.inserts = InsertChain::compile(project, track, rate);
+                }
                 mixer.volume_lane = lane.cloned();
                 mixer.sends = Sends::new(sends);
                 Some(Box::new(mixer))
@@ -306,7 +309,7 @@ impl TrackMixer {
         live: bool,
     ) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
-        let mut mixer = if track.kind() == TrackKind::Audio {
+        if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
             let instrument = Instrument::compile(project, track, rate, pool);
@@ -318,9 +321,7 @@ impl TrackMixer {
                 if live { Some(0.0) } else { end },
                 gain,
             )
-        };
-        mixer.inserts = InsertChain::compile(project, track, rate);
-        mixer
+        }
     }
 
     fn notes(

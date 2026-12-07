@@ -152,8 +152,7 @@ fn kick_ducks_a_bass_stem_without_entering_it_or_its_return() {
                 wet,
                 "the unsent key must not enter or extend the return"
             );
-            let wet_return = return_only(&doc).measure();
-            assert_eq!(wet_return.rms_dbfs, Some(wet_rms));
+            assert_eq!(return_only(&doc).measure().rms_dbfs, Some(wet_rms));
 
             // A source EQ cuts the key's own output, but not what the compressor sees.
             let key_rms = track(&doc, &pool, kick).measure().rms_dbfs.unwrap();

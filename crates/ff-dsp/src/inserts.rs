@@ -1,8 +1,12 @@
 use std::mem;
 
-use ff_core::{DetectorSource, Insert, InsertEffect, Project, Track};
+use ff_core::{DetectorSource, EqBandKind, Insert, InsertEffect, Project, Track};
 
-use crate::{Compressor, CompressorSettings, effects::Stereo};
+use crate::{
+    Compressor, CompressorSettings,
+    effects::Stereo,
+    eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
+};
 
 #[derive(Debug, Default)]
 pub(crate) struct InsertChain(Box<[Slot]>);
@@ -16,7 +20,16 @@ struct Slot {
 #[derive(Debug)]
 enum Processor {
     Compressor { dsp: Compressor, detector: Detector },
+    Eq(Box<EqProcessor>),
     Unavailable,
+}
+
+#[derive(Debug)]
+struct EqProcessor {
+    settings: EqSettings,
+    // Only new EQs allocate a history ring. A prepared edit for an existing EQ
+    // takes ownership of the running processor when the callback installs it.
+    dsp: Option<Box<Equalizer>>,
 }
 
 #[derive(Debug)]
@@ -38,29 +51,37 @@ impl InsertChain {
             track
                 .inserts()
                 .iter()
-                .map(|insert| Slot {
-                    bypassed: insert.bypassed(),
-                    processor: Processor::compile(project, insert, rate),
-                })
+                .map(|insert| Slot::compile(project, insert, rate, false))
                 .collect(),
         )
     }
 
     pub(crate) fn prepare(project: &Project, track: &Track, old: &Track, rate: u32) -> InsertEdit {
-        InsertEdit {
-            chain: Self::compile(project, track, rate),
-            previous: track
+        let previous: Box<[_]> = track
+            .inserts()
+            .iter()
+            .map(|insert| old.inserts().iter().position(|old| old.id() == insert.id()))
+            .collect();
+        let chain = Self(
+            track
                 .inserts()
                 .iter()
-                .map(|insert| old.inserts().iter().position(|old| old.id() == insert.id()))
+                .zip(&previous)
+                .map(|(insert, &index)| {
+                    let reuse_eq = index.is_some_and(|index| {
+                        matches!(old.inserts()[index].effect(), InsertEffect::Eq { .. })
+                    });
+                    Slot::compile(project, insert, rate, reuse_eq)
+                })
                 .collect(),
-        }
+        );
+        InsertEdit { chain, previous }
     }
 
     pub(crate) fn replace(&mut self, edit: &mut InsertEdit) {
         for (slot, &index) in edit.chain.0.iter_mut().zip(&edit.previous) {
-            if let Some(previous) = index.and_then(|index| self.0.get(index)) {
-                slot.processor.carry_state(&previous.processor);
+            if let Some(previous) = index.and_then(|index| self.0.get_mut(index)) {
+                slot.processor.carry_state(&mut previous.processor);
             }
         }
         mem::swap(self, &mut edit.chain);
@@ -103,9 +124,18 @@ impl InsertChain {
     }
 }
 
+impl Slot {
+    fn compile(project: &Project, insert: &Insert, rate: u32, reuse_eq: bool) -> Self {
+        Self {
+            bypassed: insert.bypassed(),
+            processor: Processor::compile(project, insert.effect(), rate, reuse_eq),
+        }
+    }
+}
+
 impl Processor {
-    fn compile(project: &Project, insert: &Insert, rate: u32) -> Self {
-        match insert.effect() {
+    fn compile(project: &Project, effect: &InsertEffect, rate: u32, reuse_eq: bool) -> Self {
+        match effect {
             InsertEffect::Compressor { settings, detector } => Self::Compressor {
                 dsp: Compressor::new(
                     CompressorSettings {
@@ -128,14 +158,44 @@ impl Processor {
                     ),
                 },
             },
-            InsertEffect::Eq { .. } => Self::Unavailable,
+            InsertEffect::Eq { bands } => {
+                let bands = bands.map(|band| EqBand {
+                    kind: match band.kind {
+                        EqBandKind::LowShelf => DspBandKind::LowShelf,
+                        EqBandKind::Peak { q } => DspBandKind::Peak { q },
+                        EqBandKind::HighShelf => DspBandKind::HighShelf,
+                    },
+                    // Preserve the saved frequency when a device has a low Nyquist limit.
+                    frequency_hz: band.frequency_hz.min(0.49 * f64::from(rate)),
+                    gain_db: band.gain_db,
+                });
+                let settings = match EqSettings::new(rate, bands) {
+                    Err(EqError::SampleRate) => return Self::Unavailable,
+                    settings => settings.expect("validated project bands fit the DSP bounds"),
+                };
+                Self::Eq(Box::new(EqProcessor {
+                    settings,
+                    dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
+                }))
+            }
         }
     }
 
-    fn carry_state(&mut self, previous: &Self) {
-        if let (Self::Compressor { dsp, .. }, Self::Compressor { dsp: old, .. }) = (self, previous)
-        {
-            dsp.carry_reduction(old);
+    fn carry_state(&mut self, previous: &mut Self) {
+        match (self, previous) {
+            (Self::Compressor { dsp, .. }, Self::Compressor { dsp: old, .. }) => {
+                dsp.carry_reduction(old);
+            }
+            (Self::Eq(eq), Self::Eq(old)) => {
+                mem::swap(&mut eq.dsp, &mut old.dsp);
+                if eq.settings != old.settings {
+                    eq.dsp
+                        .as_mut()
+                        .expect("installed EQ owns its processor")
+                        .set_settings(eq.settings);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -148,6 +208,11 @@ impl Processor {
                 };
                 dsp.process(frame, key)
             }
+            Self::Eq(eq) => eq
+                .dsp
+                .as_mut()
+                .expect("installed EQ owns its processor")
+                .process(frame),
             Self::Unavailable => frame,
         }
     }

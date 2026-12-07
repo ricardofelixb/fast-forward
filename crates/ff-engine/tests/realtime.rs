@@ -463,7 +463,7 @@ fn callback_neither_allocates_nor_frees_with_return_edits() {
 }
 
 #[test]
-fn callback_neither_allocates_nor_frees_with_compressor_and_detector_edits() {
+fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
     let mut doc = Document::new(Project::new("realtime inserts"));
     for (name, args) in [
         ("master limiter", &["off"][..]),
@@ -525,6 +525,7 @@ fn callback_neither_allocates_nor_frees_with_compressor_and_detector_edits() {
             &["t2", "i2", "1", "--gain-db", "-12"][..],
             None,
         ),
+        ("track add", &["silent"], None),
         (
             "track insert eq",
             &["t2", "i2", "1", "--gain-db", "6"],
@@ -540,7 +541,11 @@ fn callback_neither_allocates_nor_frees_with_compressor_and_detector_edits() {
         ("track insert remove", &["t2", "i2"], Some(0.0)),
     ] {
         edit(&mut doc, name, args);
-        input.update(doc.project());
+        let prepared = measure(|| input.update(doc.project()));
+        assert!(
+            prepared.bytes_total < 1 << 20,
+            "{name}: duplicated EQ history"
+        );
         let blocks = if settled_gain.is_some() { 16 } else { 1 };
         for _ in 0..blocks {
             process(&mut engine, &mut out);
