@@ -800,6 +800,7 @@ impl Project {
             | Command::Meters
             | Command::Commands
             | Command::Skill { .. }
+            | Command::SkillInstall
             | Command::ProjectNew { .. }
             | Command::Render { .. }
             | Command::Measure { .. }

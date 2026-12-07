@@ -30,15 +30,11 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if let Command::Skill { reference } = command {
         return output::skill(reference.as_deref(), json);
     }
+    if command == Command::SkillInstall {
+        return crate::skill::install::run(json);
+    }
     if matches!(command, Command::LauncherInstall | Command::LauncherRemove) {
-        #[cfg(not(feature = "ui"))]
-        bail!("this ff was built without the window, so there is nothing to launch.");
-        #[cfg(feature = "ui")]
-        return if command == Command::LauncherInstall {
-            crate::launcher::install(json)
-        } else {
-            crate::launcher::remove(json)
-        };
+        return run_launcher(command == Command::LauncherInstall, json);
     }
     if let Command::ProjectNew { file } = command {
         let file = Path::new(&file);
@@ -120,6 +116,20 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         result["file"] = Value::String(file);
     }
     output::result(spec.name, result, json)
+}
+
+#[cfg(feature = "ui")]
+fn run_launcher(install: bool, json: bool) -> Result<()> {
+    if install {
+        crate::launcher::install(json)
+    } else {
+        crate::launcher::remove(json)
+    }
+}
+
+#[cfg(not(feature = "ui"))]
+fn run_launcher(_install: bool, _json: bool) -> Result<()> {
+    bail!("this ff was built without the window, so there is nothing to launch.");
 }
 
 fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {

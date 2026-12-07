@@ -1,7 +1,15 @@
 //! The bundled skill can be read without a session or project.
 #![forbid(unsafe_code)]
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs, io,
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::UnixListener,
+    },
+    path::Path,
+    process::Command,
+};
 
 use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
@@ -13,6 +21,7 @@ fn ff(root: &Path, args: &[&str]) -> Command {
     command
         .current_dir(root)
         .env("HOME", root.join("home"))
+        .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .args(args);
     command
@@ -26,6 +35,301 @@ fn run(root: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+const SHARED: &str = "home/.agents/skills/fast-forward";
+const CLAUDE: &str = "home/.claude/skills/fast-forward";
+
+fn install(root: &Path) -> Value {
+    serde_json::from_str(&run(root, &["skill", "install", "--json"]))
+        .expect("install reply is JSON")
+}
+
+#[test]
+fn skill_install_writes_the_bundled_skill_and_references_once() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let reply = install(root);
+    let skill = dir.join("SKILL.md");
+    assert_eq!(reply["skill"], skill.to_str().unwrap());
+    assert_eq!(reply["changed"], true);
+    assert_eq!(reply["claude"], "absent");
+    assert_eq!(fs::read_to_string(skill).unwrap(), run(root, &["skill"]));
+    assert!(!root.join("home/.claude").exists());
+    assert!(!root.join("home/.pi").exists());
+
+    let names: Vec<String> = serde_json::from_value(manifest(root)["references"].clone()).unwrap();
+    assert!(names.iter().any(|name| name == "commands"));
+    let mut files = vec!["SKILL.md".to_owned()];
+    for name in names {
+        let file = format!("references/{name}.md");
+        assert_eq!(
+            fs::read_to_string(dir.join(&file)).unwrap(),
+            run(root, &["skill", "--reference", &name])
+        );
+        files.push(file);
+    }
+    assert_eq!(reply["files"], serde_json::json!(files));
+
+    let modified = || {
+        files
+            .iter()
+            .map(|file| fs::metadata(dir.join(file)).unwrap().modified().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let before = modified();
+    assert_eq!(install(root)["changed"], false);
+    assert_eq!(modified(), before);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Already up to date: {}\n", dir.display())
+    );
+}
+
+#[test]
+fn skill_install_links_claude_to_the_shared_skill() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let link = root.join(CLAUDE);
+    fs::create_dir_all(root.join("home/.claude")).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        Path::new("../../.agents/skills/fast-forward")
+    );
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], false);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Already up to date: {}\n", dir.display())
+    );
+}
+
+#[test]
+fn skill_install_links_from_a_symlinked_claude_directory() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let link = root.join(CLAUDE);
+    fs::create_dir_all(root.join("home/dotfiles/claude")).unwrap();
+    symlink("dotfiles/claude", root.join("home/.claude")).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert!(fs::read_link(&link).unwrap().is_relative());
+    assert_eq!(
+        link.canonicalize().unwrap(),
+        root.join(SHARED).canonicalize().unwrap()
+    );
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], false);
+}
+
+#[test]
+fn skill_install_replaces_an_old_claude_link_even_when_only_the_link_changes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let link = root.join(CLAUDE);
+    let old = root.join("old-skill");
+    install(root);
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("SKILL.md"), "old skill").unwrap();
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(&old, &link).unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "linked");
+    assert_eq!(reply["changed"], true);
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+    assert_eq!(
+        fs::read_to_string(old.join("SKILL.md")).unwrap(),
+        "old skill"
+    );
+
+    fs::remove_file(&link).unwrap();
+    symlink("does-not-exist", &link).unwrap();
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!("Installed {}\nLinked {}\n", dir.display(), link.display())
+    );
+    assert_eq!(link.canonicalize().unwrap(), dir.canonicalize().unwrap());
+}
+
+#[test]
+fn skill_install_keeps_a_real_claude_skill() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    let claude = root.join(CLAUDE);
+    fs::create_dir_all(&claude).unwrap();
+    let existing = claude.join("SKILL.md");
+    fs::write(&existing, "custom skill").unwrap();
+
+    let reply = install(root);
+    assert_eq!(reply["claude"], "kept");
+    assert_eq!(reply["changed"], true);
+    assert!(!claude.is_symlink());
+    assert_eq!(fs::read_to_string(existing).unwrap(), "custom skill");
+    assert_eq!(install(root)["changed"], false);
+    assert_eq!(
+        run(root, &["skill", "install"]),
+        format!(
+            "Already up to date: {}\nLeft {} alone: it is not a link.\n",
+            dir.display(),
+            claude.display()
+        )
+    );
+}
+
+#[test]
+fn skill_install_updates_edited_files_and_removes_only_stale_references() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(SHARED);
+    install(root);
+    let inventory = dir.join("references/.ff-bundled");
+    let current = fs::read_to_string(&inventory).unwrap();
+    assert!(current.lines().any(|name| name == "commands.md"));
+    fs::write(&inventory, format!("{current}\nold.md")).unwrap();
+    fs::write(dir.join("references/old.md"), "old reference").unwrap();
+    let notes = dir.join("references/my-recording-notes.md");
+    fs::write(&notes, "personal notes").unwrap();
+    fs::write(dir.join("scratch.md"), "keep me").unwrap();
+    fs::write(dir.join("references/scratch.txt"), "keep me too").unwrap();
+
+    assert_eq!(install(root)["changed"], true);
+    assert!(!dir.join("references/old.md").exists());
+    assert_eq!(fs::read_to_string(&inventory).unwrap(), current);
+    assert_eq!(fs::read_to_string(&notes).unwrap(), "personal notes");
+    assert_eq!(
+        fs::read_to_string(dir.join("scratch.md")).unwrap(),
+        "keep me"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("references/scratch.txt")).unwrap(),
+        "keep me too"
+    );
+
+    let skill = dir.join("SKILL.md");
+    fs::write(&skill, "edited skill").unwrap();
+    assert_eq!(install(root)["changed"], true);
+    assert_eq!(fs::read_to_string(skill).unwrap(), run(root, &["skill"]));
+    assert_eq!(install(root)["changed"], false);
+}
+
+#[test]
+fn skill_install_refuses_a_linked_destination() {
+    for destination in [SHARED.to_owned(), format!("{SHARED}/references")] {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let link = root.join(destination);
+        let target = root.join("checkout");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("SKILL.md"), "development skill").unwrap();
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&target, &link).unwrap();
+
+        let output = ff(root, &["skill", "install", "--json"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stdout, b"");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "skill_linked");
+        assert_eq!(fs::read_link(&link).unwrap(), target);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_to_string(target.join("SKILL.md")).unwrap(),
+            "development skill"
+        );
+    }
+}
+
+#[test]
+fn skill_install_requires_an_absolute_home() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    for home in [Some("relative"), None] {
+        let mut command = ff(root, &["skill", "install", "--json"]);
+        if let Some(home) = home {
+            command.env("HOME", home);
+        } else {
+            command.env_remove("HOME");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stdout, b"");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let hint = error["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains("HOME") && hint.contains("absolute"));
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[test]
+fn skill_install_does_not_contact_the_session_socket() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join("run/fast-forward");
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = UnixListener::bind(dir.join("ff.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    assert_eq!(install(root)["changed"], true);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn skill_install_help_and_usage_errors_do_not_write() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let help = run(root, &["skill", "--help"]);
+    assert!(help.contains("Print the bundled Fast Forward skill"));
+    assert!(help.contains("--reference <NAME>"));
+    assert!(help.contains("install"));
+    assert!(help.contains("Example: ff skill\n"));
+    let help = run(root, &["skill", "install", "--help"]);
+    assert!(help.contains("Example: ff skill install"));
+    for (args, message) in [
+        (&["skill", "instal"][..], "'instal'"),
+        (&["skill", "install", "extra"][..], "'extra'"),
+        (
+            &["skill", "--reference", "commands", "install"][..],
+            "arguments for skill are not valid with skill install",
+        ),
+    ] {
+        let output = ff(root, args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert_eq!(output.stdout, b"");
+        assert!(String::from_utf8(output.stderr).unwrap().contains(message));
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[test]
+fn skill_install_is_cataloged_as_a_session_command_without_an_app() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let catalog: Value = serde_json::from_str(&run(root, &["commands", "--json"])).unwrap();
+    let spec = catalog["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|command| command["name"] == "skill install")
+        .unwrap();
+    assert_eq!(spec["kind"], "session");
+    assert_eq!(spec["needs_app"], false);
 }
 
 #[test]

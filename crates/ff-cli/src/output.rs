@@ -18,7 +18,10 @@ use ff_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{cli, skill};
+use crate::{
+    cli,
+    skill::{self, install::ClaudeLink},
+};
 
 pub(crate) mod patches;
 
@@ -678,6 +681,49 @@ pub(crate) fn skill(reference: Option<&str>, json: bool) -> Result<()> {
             );
         }
         out.write_all(text.as_bytes())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn skill_installed(
+    dir: &Path,
+    files: &[String],
+    changed: bool,
+    claude: &ClaudeLink,
+    json: bool,
+) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        let claude = match claude {
+            ClaudeLink::Absent => "absent",
+            ClaudeLink::Kept(_) => "kept",
+            ClaudeLink::Linked { .. } => "linked",
+        };
+        return write_json(
+            out,
+            &json!({
+                "skill": dir.join("SKILL.md").display().to_string(),
+                "files": files,
+                "changed": changed,
+                "claude": claude,
+            }),
+        );
+    }
+    let action = if changed {
+        "Installed"
+    } else {
+        "Already up to date:"
+    };
+    writeln!(out, "{action} {}", dir.display())?;
+    match claude {
+        ClaudeLink::Kept(path) => {
+            writeln!(out, "Left {} alone: it is not a link.", path.display())?;
+        }
+        ClaudeLink::Linked {
+            path,
+            changed: true,
+        } => writeln!(out, "Linked {}", path.display())?,
+        ClaudeLink::Absent | ClaudeLink::Linked { changed: false, .. } => {}
     }
     Ok(())
 }

@@ -15,7 +15,12 @@ use tempfile::tempdir;
 
 fn ff(dir: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
-    command.current_dir(dir).args(args);
+    command
+        .current_dir(dir)
+        .env("HOME", dir.join("home"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_RUNTIME_DIR", dir.join("run"))
+        .args(args);
     command
 }
 

@@ -3171,6 +3171,16 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "ff skill install",
+      "group": "skill",
+      "kind": "session",
+      "name": "skill install",
+      "needs_app": false,
+      "params": [],
+      "summary": "Install the bundled Fast Forward skill",
+      "undoable": false
+    },
+    {
       "example": "ff tempo set 100",
       "group": "tempo",
       "kind": "edit",

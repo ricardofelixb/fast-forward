@@ -137,6 +137,7 @@ pub(crate) fn parse(line: &str, parser: fn(&str) -> Result<Request>) -> Result<R
         command @ (Command::Serve { .. }
         | Command::Batch
         | Command::Skill { .. }
+        | Command::SkillInstall
         | Command::LauncherInstall
         | Command::LauncherRemove),
     ) = &request
