@@ -21,11 +21,17 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
+#[path = "support/live/server.rs"]
+mod server;
+
+use server::Live;
+
 fn fast_forward(root: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_fast-forward"));
     command
         .current_dir(root)
         .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .args(args);
@@ -82,8 +88,41 @@ fn input_redirect(line: &str) -> Option<(&str, &str)> {
 }
 
 fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, String>> {
-    let script = marked_block(text, &format!("<!-- run: {name} -->"), "sh")?;
-    fs::DirBuilder::new().mode(0o700).create(root.join("run"))?;
+    run_example_checked(root, text, name, |_| {})
+}
+
+fn run_example_checked(
+    root: &Path,
+    text: &str,
+    name: &str,
+    check: impl FnOnce(&BTreeMap<String, String>),
+) -> Result<BTreeMap<String, String>> {
+    let (script, live) = match marked_block(text, &format!("<!-- run: {name} live -->"), "sh") {
+        Ok(script) => (script, true),
+        Err(_) => (
+            marked_block(text, &format!("<!-- run: {name} -->"), "sh")?,
+            false,
+        ),
+    };
+    let runtime_dir = root.join("run");
+    fs::DirBuilder::new().mode(0o700).create(&runtime_dir)?;
+    let server = live.then(|| {
+        run(root, &["project", "new", "song.ffp"]);
+        let command = fast_forward(root, &["serve", "song.ffp", "--no-audio", "--no-midi"]);
+        Live::spawn(command, &runtime_dir)
+    });
+    let replies = run_script(root, text, &script)?;
+    ensure!(!replies.is_empty(), "example {name} has no commands");
+    check(&replies);
+    if let Some(mut server) = server {
+        run(root, &["quit"]);
+        let status = server.0.wait()?;
+        ensure!(status.success(), "serve exited with {status}");
+    }
+    Ok(replies)
+}
+
+fn run_script(root: &Path, text: &str, script: &str) -> Result<BTreeMap<String, String>> {
     let mut replies = BTreeMap::new();
     for line in script
         .lines()
@@ -129,7 +168,6 @@ fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, S
         );
         replies.insert(line.to_owned(), String::from_utf8(output.stdout)?);
     }
-    ensure!(!replies.is_empty(), "example {name} has no commands");
     Ok(replies)
 }
 
@@ -331,6 +369,83 @@ fn skill_workflow_skill_summarizes_seven_steps() {
         assert!(step.starts_with(&format!("{}. ", i + 1)), "{step}");
     }
     assert!(skill.contains("](references/workflow.md)"));
+}
+
+#[test]
+fn skill_session_prints_the_linked_guide() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "session"]);
+    let headings: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Find the project",
+            "Start a session",
+            "Record the user's playing",
+            "Stay in step",
+            "Save without discarding work",
+            "Work on disk",
+            "Worked example: Edit a live song",
+        ]
+    );
+    assert!(run(root, &["skill"]).contains("](references/session.md)"));
+}
+
+#[test]
+fn skill_session_runs_the_documented_live_edit() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "session"]);
+    let replies = run_example_checked(root, &text, "live-edit", |replies| {
+        let before: Value = serde_json::from_str(&replies["fast-forward status --json"]).unwrap();
+        assert_eq!(
+            before["project_path"],
+            root.join("song.ffp").to_str().unwrap()
+        );
+        assert_eq!(before["audio"], Value::Null);
+        assert_eq!(before["midi"], Value::Null);
+        assert!(before["transport"].is_object());
+
+        let refusal = "song.ffp is open in the running app. Drop -p to edit it live.";
+        assert!(text.contains(&format!("`{refusal}`")));
+        let output = fast_forward(root, &["-p", "song.ffp", "tempo", "set", "99"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8(output.stderr).unwrap().contains(refusal));
+
+        let after: Value = serde_json::from_str(&run(root, &["status", "--json"])).unwrap();
+        assert_eq!(after["revision"], before["revision"].as_u64().unwrap() + 2);
+        assert_eq!(
+            after["undo_depth"],
+            before["undo_depth"].as_u64().unwrap() + 2
+        );
+        assert_eq!(after["dirty"], false);
+    })
+    .unwrap();
+    let live: Value = serde_json::from_str(&replies["fast-forward state --json"]).unwrap();
+    assert_eq!(live["tempo"], 124.0);
+    assert_eq!(live["tracks"][0]["name"], "Keys");
+
+    let saved: Value =
+        serde_json::from_str(&run(root, &["-p", "song.ffp", "state", "--json"])).unwrap();
+    assert_eq!(saved["tempo"], live["tempo"]);
+    assert_eq!(saved["tracks"], live["tracks"]);
+
+    assert!(!root.join("run/fast-forward/ff.sock").exists());
+    let not_running = "Fast Forward is not running";
+    assert!(text.contains(&format!("`{not_running}`")));
+    let status = fast_forward(root, &["status"]).output().unwrap();
+    assert_eq!(status.status.code(), Some(1));
+    assert!(
+        String::from_utf8(status.stderr)
+            .unwrap()
+            .contains(not_running)
+    );
 }
 
 const SHARED: &str = "home/.agents/skills/fast-forward";
