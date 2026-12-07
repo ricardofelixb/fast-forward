@@ -84,14 +84,14 @@ fn skill_print_unknown_reference_reports_available_names() {
     let mut args = vec!["skill", "--reference", "nope"];
     let text = ff(root, &args).output().unwrap();
     assert_eq!(text.status.code(), Some(1));
-    assert!(text.stdout.is_empty());
+    assert_eq!(text.stdout, b"");
     let text = String::from_utf8(text.stderr).unwrap();
     assert!(text.contains("nope"));
 
     args.push("--json");
     let output = ff(root, &args).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     let data: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(data["error"]["code"], "unknown_reference");
     let hint = data["error"]["hint"].as_str().unwrap();

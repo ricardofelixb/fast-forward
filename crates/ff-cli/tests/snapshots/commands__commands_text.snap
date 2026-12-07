@@ -13,7 +13,7 @@ state   Show the project
 mixer   Show master, track and return mixer settings
 meters   Show current track, return and master peaks
 commands   List commands and their parameters
-skill   Print the bundled Fast Forward skill
+skill [--reference NAME]   Print the bundled Fast Forward skill
 batch   Apply edits from JSON lines on stdin as one step
 undo   Undo the last edit
 redo   Redo the last undone edit

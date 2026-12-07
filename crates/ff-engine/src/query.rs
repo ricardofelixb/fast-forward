@@ -189,7 +189,7 @@ pub(crate) fn handles(command: &Command) -> bool {
     matches!(
         command,
         Command::Commands
-            | Command::Skill
+            | Command::Skill { .. }
             | Command::Blocks
             | Command::AudioInfo { .. }
             | Command::AudioTempo { .. }

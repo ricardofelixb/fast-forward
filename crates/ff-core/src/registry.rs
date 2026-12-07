@@ -732,7 +732,8 @@ commands! {
     Mixer => "mixer", Query, "Show master, track and return mixer settings", "ff mixer";
     Meters => "meters", Session, "Show current track, return and master peaks", "ff meters --json";
     Commands => "commands", Query, "List commands and their parameters", "ff commands";
-    Skill => "skill", Query, "Print the bundled Fast Forward skill", "ff skill";
+    Skill { reference: Option<String> => param("reference", Text, false, None, Flag("NAME"), "Print only the named reference") }
+        => "skill", Query, "Print the bundled Fast Forward skill", "ff skill";
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "ff batch";
     Undo => "undo", Session, "Undo the last edit", "ff undo";
     Redo => "redo", Session, "Redo the last undone edit", "ff redo";
@@ -1167,7 +1168,7 @@ impl Command {
             | Self::Mixer
             | Self::Meters
             | Self::Commands
-            | Self::Skill
+            | Self::Skill { .. }
             | Self::Batch
             | Self::Undo
             | Self::Redo

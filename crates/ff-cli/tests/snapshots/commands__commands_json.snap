@@ -67,7 +67,19 @@ exit_code: 0
       "kind": "query",
       "name": "skill",
       "needs_app": false,
-      "params": [],
+      "params": [
+        {
+          "default": null,
+          "help": "Print only the named reference",
+          "max": null,
+          "min": null,
+          "name": "reference",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
       "summary": "Print the bundled Fast Forward skill",
       "undoable": false
     },
