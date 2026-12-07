@@ -2,17 +2,21 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    fs, io,
+    collections::BTreeMap,
+    fs,
+    io::{self, Seek, Write},
     os::unix::{
-        fs::{PermissionsExt, symlink},
+        fs::{DirBuilderExt, PermissionsExt, symlink},
         net::UnixListener,
     },
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
 };
 
+use anyhow::{Context, Result, ensure};
 use ff_core::{Command as Operation, registry};
 use ff_engine::{Session, audio::AudioOptions};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
@@ -35,6 +39,67 @@ fn run(root: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("CLI output is UTF-8")
+}
+
+fn marked_block(text: &str, marker: &str, language: &str) -> Result<String> {
+    let mut events = Parser::new(text).into_offset_iter();
+    events
+        .find(|(event, range)| {
+            matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if &**info == language)
+                && text.split_at(range.start).0.trim_end().lines().next_back() == Some(marker)
+        })
+        .with_context(|| format!("missing {language} block after {marker}"))?;
+    let mut body = String::new();
+    for (event, _) in events.take_while(|(event, _)| *event != Event::End(TagEnd::CodeBlock)) {
+        if let Event::Text(chunk) = event {
+            body.push_str(&chunk);
+        }
+    }
+    Ok(body)
+}
+
+fn run_example(root: &Path, text: &str, name: &str) -> Result<BTreeMap<String, String>> {
+    let script = marked_block(text, &format!("<!-- run: {name} -->"), "sh")?;
+    fs::DirBuilder::new().mode(0o700).create(root.join("run"))?;
+    let mut replies = BTreeMap::new();
+    for line in script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let words = shlex::split(line).with_context(|| format!("invalid command: {line}"))?;
+        let mut segments = words.split(|word| word == "<");
+        let args = segments.next().context("expected an ff command")?;
+        let Some((program, args)) = args.split_first() else {
+            anyhow::bail!("expected an ff command: {line}");
+        };
+        ensure!(program == "ff", "expected an ff command: {line}");
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let mut command = ff(root, &args);
+        if let Some(redirect) = segments.next() {
+            let [file] = redirect else {
+                anyhow::bail!("expected one input file: {line}");
+            };
+            ensure!(segments.next().is_none(), "extra input redirect: {line}");
+            let body = marked_block(text, &format!("<!-- file: {file} -->"), "jsonl")?;
+            let mut input = tempfile::tempfile_in(root)?;
+            input.write_all(body.as_bytes())?;
+            input.rewind()?;
+            command.stdin(Stdio::from(input));
+        } else {
+            command.stdin(Stdio::null());
+        }
+        let output = command.output().with_context(|| format!("run {line}"))?;
+        ensure!(
+            output.status.success(),
+            "{line}: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        replies.insert(line.to_owned(), String::from_utf8(output.stdout)?);
+    }
+    ensure!(!replies.is_empty(), "example {name} has no commands");
+    Ok(replies)
 }
 
 #[test]

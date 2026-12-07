@@ -8,7 +8,7 @@ tasks:
   - id: 1
     description: "Build the run harness in crates/ff-cli/tests/skill.rs: find `<!-- run: NAME -->` blocks and `<!-- file: FILE -->` batch files in the printed skill and run each `ff` line against the real binary in a temporary folder."
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_workflow)'"
-    status: failing
+    status: passing
     risk: P0
     allure:
       severity: critical
