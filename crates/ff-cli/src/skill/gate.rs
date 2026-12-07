@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result, ensure};
 use ff_core::Command;
+use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use super::{NAME, REFERENCES, SOURCE};
 use crate::cli;
@@ -31,13 +32,11 @@ fn examples(text: &str) -> Vec<(usize, Example)> {
             Some("") => shell.finish(&mut found),
             Some(_) => {}
             None => {
-                for (number, prose, code) in inline_parts(number, raw) {
-                    let Some(code) = code else { continue };
+                for (number, code) in inline_spans(number, raw) {
                     let command = code.replace("\r\n", " ").replace('\n', " ");
                     let command = command.trim();
                     if command.starts_with("ff ") {
-                        let start = number + line_breaks(prose);
-                        found.push((start, Example::Cli(command.to_owned())));
+                        found.push((number, Example::Cli(command.to_owned())));
                     }
                 }
             }
@@ -93,10 +92,7 @@ fn fence_marker(line: &str) -> Option<(&str, &str)> {
     (length >= 3).then_some((run, info.trim()))
 }
 
-fn inline_parts(
-    mut number: usize,
-    mut text: &str,
-) -> impl Iterator<Item = (usize, &str, Option<&str>)> {
+fn inline_spans(mut number: usize, mut text: &str) -> impl Iterator<Item = (usize, &str)> {
     std::iter::from_fn(move || {
         let mut scan = text;
         while let Some((_, open, body)) = backticks(scan) {
@@ -105,16 +101,16 @@ fn inline_parts(
                 if open == close {
                     let prose = text.split_at(text.len() - body.len() - open.len()).0;
                     let code = body.split_at(body.len() - rest.len() + prefix.len()).0;
-                    let start = number;
-                    number += line_breaks(prose) + line_breaks(code);
+                    let start = number + line_breaks(prose);
+                    number = start + line_breaks(code);
                     text = after;
-                    return Some((start, prose, Some(code)));
+                    return Some((start, code));
                 }
                 rest = after;
             }
             scan = body;
         }
-        (!text.is_empty()).then(|| (number, std::mem::take(&mut text), None))
+        None
     })
 }
 
@@ -309,56 +305,29 @@ fn check_front_matter(skill: &str) -> Result<()> {
 
 fn check_links<'a>(
     file: &str,
-    text: &'a str,
-    bundled: &BTreeSet<&str>,
+    text: &str,
+    bundled: &BTreeSet<&'a str>,
 ) -> Result<BTreeSet<&'a str>> {
     let mut linked = BTreeSet::new();
-    for (number, language, text) in markdown_parts(text) {
-        if language.is_some() {
+    let markdown = Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+    for (event, range) in markdown.into_offset_iter() {
+        let Event::Start(Tag::Link { dest_url, .. }) = event else {
             continue;
-        }
-        let mut open_brackets = 0;
-        for (number, prose, _) in inline_parts(number, text) {
-            for (offset, line) in prose.lines().enumerate() {
-                for name in reference_links(line, &mut open_brackets) {
-                    let number = number + offset;
-                    ensure!(
-                        bundled.contains(name),
-                        "{file}:{number}: references/{name}.md is not bundled"
-                    );
-                    linked.insert(name);
-                }
-            }
-        }
+        };
+        let Some(name) = reference_name(&dest_url) else {
+            continue;
+        };
+        let &name = bundled.get(name).with_context(|| {
+            let number = line_breaks(text.split_at(range.start).0) + 1;
+            format!("{file}:{number}: references/{name}.md is not bundled")
+        })?;
+        linked.insert(name);
     }
     Ok(linked)
 }
 
-fn reference_links<'a>(line: &'a str, open_brackets: &mut usize) -> impl Iterator<Item = &'a str> {
-    let mut escaped = false;
-    line.char_indices().filter_map(move |(index, ch)| {
-        if std::mem::take(&mut escaped) {
-            return None;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '[' => *open_brackets += 1,
-            ']' if *open_brackets > 0 => {
-                *open_brackets -= 1;
-                return reference_target(line.split_at(index).1.strip_prefix("](")?);
-            }
-            _ => {}
-        }
-        None
-    })
-}
-
-fn reference_target(target: &str) -> Option<&str> {
-    let (destination, _) = target.split_once(')')?;
+fn reference_name(destination: &str) -> Option<&str> {
     destination
-        .split_whitespace()
-        .next()?
-        .trim_matches(['<', '>'])
         .strip_prefix("references/")?
         .split('#')
         .next()?
