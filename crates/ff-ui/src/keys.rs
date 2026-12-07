@@ -21,6 +21,7 @@ pub(crate) enum Action {
     Save,
     Help,
     PatchPanel,
+    TrackEffects,
     Mixer,
     PatchPicker,
     ResizeDrawer(i8),
@@ -218,8 +219,14 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::I],
         Modifiers::NONE,
-        ("I", "Show / hide patch panel"),
+        ("I", "Show / hide track inspector"),
         Action::PatchPanel,
+    ),
+    Binding(
+        &[Key::E],
+        Modifiers::ALT,
+        ("Alt+E", "Focus track effects (Esc to leave)"),
+        Action::TrackEffects,
     ),
     Binding(
         &[Key::X],
@@ -739,6 +746,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Quit => ["quit", ""],
             Action::Help
             | Action::PatchPanel
+            | Action::TrackEffects
             | Action::Mixer
             | Action::PatchPicker
             | Action::ResizeDrawer(_)
@@ -959,6 +967,13 @@ pub(crate) fn mixer_pressed(ctx: &Context) -> Option<MixerKey> {
 
 pub(crate) fn pressed(ctx: &Context, include_tracks: bool) -> Option<Action> {
     take_shortcut(ctx, |event| bound_action(event, include_tracks))
+}
+
+pub(crate) fn history_pressed(ctx: &Context) -> Option<Action> {
+    take_shortcut(ctx, |event| {
+        bound_action(event, false)
+            .filter(|action| matches!(action, Action::Run("undo" | "redo", _)))
+    })
 }
 
 fn bound_action(event: &Event, include_tracks: bool) -> Option<Action> {

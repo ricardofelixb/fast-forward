@@ -1,0 +1,15 @@
+# The audio track uses the same insert editor, with Keys as its detector.
+ff track add Keys
+ff clip add t1 0 8
+ff note add t1 C4 0 1.5
+ff note add t1 E4 2 0.75
+ff note add t1 G4 3 0.75
+ff note add t1 C5 4 2.5
+ff render phrase.wav --to 8 --tail 0
+ff track add Bounce --audio
+ff audio import phrase.wav --track t2 --length 8
+ff track insert add t2 compressor
+ff track insert compressor t2 i1 --threshold-db -24 --ratio 3 --attack-ms 15 --release-ms 120 --makeup-db 2 --detector t1
+key Down
+key alt+e
+expect has accent

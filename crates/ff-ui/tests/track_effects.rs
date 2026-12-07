@@ -1,0 +1,225 @@
+//! One track-effects chain is visible on both track kinds and uses live undo.
+#![forbid(unsafe_code)]
+
+#[path = "fixtures/patch.rs"]
+mod patch;
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use ff_core::InsertEffect;
+use patch::{execute, frame, press, session};
+
+#[test]
+fn shared_chain_follows_track_selection_and_cli_order() {
+    let handle = session();
+    execute(&handle, "track add", &["Audio", "--audio"]);
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label_contains("Track effects").click();
+    ui.run();
+    ui.get_by_label("1. EQ");
+    ui.get_by_label("Add compressor").click();
+    ui.run();
+    ui.get_by_label("2. Compressor");
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
+
+    execute(&handle, "track insert move", &["t1", "i2", "1"]);
+    ui.run();
+    ui.get_by_label("2. EQ");
+    ui.get_by_label("1. Compressor").click();
+    ui.run();
+    ui.get_by_label("Move insert later").click();
+    ui.run();
+    ui.get_by_label("1. EQ");
+    ui.get_by_label("2. Compressor");
+    assert_eq!(handle.snapshot().tracks()[0].inserts()[1].id(), "i2");
+    ui.get_by_label("Bypass").click();
+    ui.run();
+    assert!(handle.snapshot().tracks()[0].inserts()[1].bypassed());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert!(!handle.snapshot().tracks()[0].inserts()[1].bypassed());
+
+    press(&mut ui, Key::Escape);
+    ui.get_by_label_contains("t2 Audio").click();
+    ui.run();
+    assert!(ui.query_by_label("2. Compressor").is_none());
+    ui.get_by_label("No inserts");
+    ui.get_by_label("Add EQ").click();
+    ui.run();
+    ui.get_by_label("1. EQ");
+    assert_eq!(handle.snapshot().tracks()[1].inserts().len(), 1);
+    ui.get_by_label("Remove insert").click();
+    ui.run();
+    assert_eq!(handle.snapshot().tracks()[1].inserts(), []);
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
+}
+
+#[test]
+fn moving_the_initial_insert_keeps_it_selected() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    execute(&handle, "track insert add", &["t1", "compressor"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+
+    ui.get_by_label("Move insert later").click();
+    ui.run();
+    ui.get_by_label("2. EQ");
+    ui.get_by_label("Bypass").click();
+    ui.run();
+
+    let project = handle.snapshot();
+    let inserts = project.tracks()[0].inserts();
+    assert!(inserts[1].bypassed(), "the moved EQ stays selected");
+    assert!(!inserts[0].bypassed(), "the compressor is untouched");
+}
+
+#[test]
+fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    ui.set_size(vec2(320.0, 760.0));
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    let label = "Band 2 point";
+    let from = ui.get_by_label(label).rect().center();
+    let end = from + vec2(25.0, -21.0);
+    let original = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    pointer(&mut ui, from, true);
+    for pos in [from.lerp(end, 0.5), end] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        assert_eq!(handle.snapshot(), original);
+    }
+    pointer(&mut ui, end, false);
+    let changed = handle.snapshot();
+    let InsertEffect::Eq { bands } = changed.tracks()[0].inserts()[0].effect() else {
+        panic!("expected the EQ insert");
+    };
+    assert!(bands[1].frequency_hz > 400.0 && bands[1].gain_db > 0.0);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot(), original);
+    ui.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot(), changed);
+
+    let from = ui.get_by_label(label).rect().center();
+    pointer(&mut ui, from, true);
+    ui.event(Event::PointerMoved(end + vec2(-40.0, 10.0)));
+    ui.step();
+    press(&mut ui, Key::Escape);
+    pointer(&mut ui, end + vec2(-40.0, 10.0), false);
+    assert_eq!(handle.snapshot(), changed);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+
+    ui.get_by_label_contains("Track effects").click();
+    ui.run();
+    assert!(ui.query_by_label(label).is_none());
+    assert!(ui.query_by_label("Q").is_none());
+}
+
+#[test]
+fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
+    let handle = session();
+    execute(&handle, "track add", &["Audio", "--audio"]);
+    execute(&handle, "track insert add", &["t1", "compressor"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    assert!(ui.get_by_label_contains("Track effects").is_focused());
+    press(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("1. Compressor").is_focused());
+    let depth = handle.status().undo_depth;
+    ui.get_by_label("Threshold").focus();
+    ui.run();
+    ui.event(Event::Text("-27.5".into()));
+    ui.step();
+    assert_eq!(handle.status().undo_depth, depth);
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    let typed = handle.snapshot();
+    execute(&handle, "undo", &[]);
+    execute(
+        &handle,
+        "track insert compressor",
+        &["t1", "i1", "--threshold-db", "-27.5"],
+    );
+    assert_eq!(handle.snapshot(), typed);
+    ui.run();
+
+    ui.get_by_label("Detector source").focus();
+    ui.run();
+    press(&mut ui, Key::Enter);
+    assert!(ui.query_by_label("t1").is_none());
+    assert!(ui.get_by_label("Internal").is_focused());
+    press(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("t2 · Audio").is_focused());
+    press(&mut ui, Key::Enter);
+    let sidechain = handle.snapshot();
+    execute(&handle, "undo", &[]);
+    execute(
+        &handle,
+        "track insert compressor",
+        &["t1", "i1", "--detector", "t2"],
+    );
+    assert_eq!(handle.snapshot(), sidechain);
+    assert_eq!(handle.status().undo_depth, depth + 2);
+
+    ui.run();
+    let from = ui.get_by_label("Ratio").rect().center();
+    let end = from + vec2(36.0, 0.0);
+    pointer(&mut ui, from, true);
+    for pos in [from.lerp(end, 0.5), end] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        assert_eq!(handle.snapshot(), sidechain);
+    }
+    pointer(&mut ui, end, false);
+    assert_ne!(handle.snapshot(), sidechain);
+    assert_eq!(handle.status().undo_depth, depth + 3);
+}
+
+#[test]
+fn secondary_drag_on_ratio_does_not_edit_the_compressor() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "compressor"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    let original = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let from = ui.get_by_label("Ratio").rect().center();
+    let end = from + vec2(36.0, 0.0);
+    pointer_button(&mut ui, from, PointerButton::Secondary, true);
+    for pos in [from.lerp(end, 0.5), end] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        assert_eq!(handle.status().undo_depth, depth);
+        assert_eq!(handle.snapshot(), original);
+    }
+    pointer_button(&mut ui, end, PointerButton::Secondary, false);
+    assert_eq!(handle.status().undo_depth, depth);
+    assert_eq!(handle.snapshot(), original);
+}
+
+fn pointer(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {
+    pointer_button(ui, pos, PointerButton::Primary, pressed);
+}
+
+fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, button: PointerButton, pressed: bool) {
+    ui.event(Event::PointerMoved(pos));
+    ui.event(Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+}

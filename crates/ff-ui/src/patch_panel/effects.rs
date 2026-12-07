@@ -1,0 +1,448 @@
+//! Track inserts share the session registry with the CLI, independent of the inspector below.
+mod eq;
+
+use std::ops::RangeInclusive;
+
+use egui::{Context, DragValue, Id, Key, PointerButton, Response, RichText, ScrollArea, Ui};
+use ff_core::{
+    Command, CommandSpec, DetectorSource, Insert, InsertEffect, InsertKind, ParamType, Project,
+    Track,
+};
+
+use crate::{
+    Palette,
+    patch_panel::graphs::Drag,
+    settings::{Dropdown, choice},
+    theme::show_focus,
+};
+
+#[derive(Debug, Default)]
+pub(crate) struct EffectsPanel {
+    open: bool,
+    focus_header: bool,
+    engaged: bool,
+    controls: Vec<Id>,
+    stamp: Option<(u64, u64, String)>,
+    selected: Option<String>,
+    band: usize,
+    dropdown: Dropdown,
+    graph_drag: Option<Drag>,
+    number_drag: Option<(Id, f64)>,
+}
+
+impl EffectsPanel {
+    pub(crate) fn focus(&mut self) {
+        self.open = true;
+        self.focus_header = true;
+        self.engaged = true;
+    }
+
+    pub(crate) fn hide(&mut self, ctx: &Context) {
+        self.controls.clear();
+        self.engaged = false;
+        self.dropdown.dismiss(ctx);
+        self.cancel_gesture();
+    }
+
+    pub(crate) fn keyboard(&mut self, ctx: &Context) -> bool {
+        let focused = ctx
+            .memory(egui::Memory::focused)
+            .filter(|id| self.controls.contains(id));
+        // Native Tab traversal can focus a widget while the app cycles panes.
+        // Only take keyboard ownership after Alt+E or a direct interaction.
+        let active = (self.engaged && focused.is_some())
+            || self.dropdown.is_open(ctx)
+            || self.graph_drag.is_some()
+            || self.number_drag.is_some();
+        if !active {
+            self.engaged = false;
+        } else if ctx.input(|input| input.key_pressed(Key::Escape))
+            && !self.dropdown.dismiss(ctx)
+            && !self.cancel_gesture()
+        {
+            self.engaged = false;
+            // Leave Escape available so a number editor discards unsubmitted text.
+            if let Some(id) = focused {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+        }
+        active
+    }
+
+    fn cancel_gesture(&mut self) -> bool {
+        let graph = self.graph_drag.take();
+        self.number_drag.take().is_some() || graph.is_some()
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        track: Option<&Track>,
+        palette: &Palette,
+        stamp: (u64, u64),
+    ) -> Option<Command> {
+        let Some(track) = track else {
+            self.hide(ui.ctx());
+            return None;
+        };
+        if self
+            .stamp
+            .as_ref()
+            .is_none_or(|(generation, _, id)| (*generation, id.as_str()) != (stamp.0, track.id()))
+        {
+            self.selected = None;
+            self.band = 0;
+            self.dropdown.dismiss(ui.ctx());
+        }
+        if self
+            .stamp
+            .as_ref()
+            .is_none_or(|(generation, revision, id)| {
+                (*generation, *revision, id.as_str()) != (stamp.0, stamp.1, track.id())
+            })
+        {
+            self.stamp = Some((stamp.0, stamp.1, track.id().to_owned()));
+            self.cancel_gesture();
+        }
+        if !ui.is_enabled() {
+            self.cancel_gesture();
+        }
+        self.controls.clear();
+        let max_height = ui.available_height() * 0.66;
+        let edit = egui::Frame::new()
+            .fill(palette.lighter_background)
+            .inner_margin(6)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let arrow = if self.open { "▾" } else { "▸" };
+                let header = ui.button(
+                    RichText::new(format!("{arrow} Track effects · {}", track.inserts().len()))
+                        .strong(),
+                );
+                self.control(ui, &header);
+                if std::mem::take(&mut self.focus_header) {
+                    header.request_focus();
+                }
+                if header.clicked() {
+                    self.open = !self.open;
+                    self.cancel_gesture();
+                    self.dropdown.dismiss(ui.ctx());
+                }
+                if !self.open || ui.available_width() < 90.0 {
+                    return None;
+                }
+                ScrollArea::vertical()
+                    .id_salt(("inserts", stamp.0, track.id()))
+                    .max_height((max_height - header.rect.height() - 12.0).max(0.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.push_id((stamp.0, track.id()), |ui| {
+                            self.chain(ui, project, track, palette)
+                        })
+                        .inner
+                    })
+                    .inner
+            })
+            .inner;
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.cancel_gesture();
+        }
+        ui.separator();
+        edit
+    }
+
+    fn control(&mut self, ui: &Ui, response: &Response) -> bool {
+        self.controls.push(response.id);
+        self.engaged |= response.clicked() || response.drag_started();
+        show_focus(ui, response);
+        if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
+            response.scroll_to_me(None);
+        }
+        response.clicked()
+    }
+
+    fn pick<T>(
+        &mut self,
+        ui: &mut Ui,
+        label: &'static str,
+        shown: &str,
+        choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
+    ) -> Option<T> {
+        self.controls.push(Dropdown::trigger_id(ui, label));
+        self.dropdown.show(ui, label, shown, choices)
+    }
+
+    fn chain(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        track: &Track,
+        palette: &Palette,
+    ) -> Option<Command> {
+        let inserts = track.inserts();
+        let track_id = || track.id().to_owned();
+        let mut index = inserts
+            .iter()
+            .position(|insert| Some(insert.id()) == self.selected.as_deref())
+            .unwrap_or_else(|| {
+                self.selected = inserts.first().map(|insert| insert.id().to_owned());
+                self.band = 0;
+                0
+            });
+        if inserts.is_empty() {
+            ui.label("No inserts");
+        }
+        for (i, insert) in inserts.iter().enumerate() {
+            let kind = match insert.effect() {
+                InsertEffect::Eq { .. } => "EQ",
+                InsertEffect::Compressor { .. } => "Compressor",
+            };
+            let bypass = if insert.bypassed() {
+                " · bypassed"
+            } else {
+                ""
+            };
+            let row = ui
+                .push_id(insert.id(), |ui| {
+                    ui.selectable_label(i == index, format!("{}. {kind}{bypass}", i + 1))
+                })
+                .inner;
+            if self.control(ui, &row) {
+                index = i;
+                self.selected = Some(insert.id().to_owned());
+                self.band = 0;
+                self.cancel_gesture();
+                self.dropdown.dismiss(ui.ctx());
+            }
+        }
+        let add = ui
+            .horizontal_wrapped(|ui| {
+                let eq = self.button(ui, "Add EQ");
+                let compressor = self.button(ui, "Add compressor");
+                (eq || compressor).then(|| Command::InsertAdd {
+                    track: track_id(),
+                    kind: if eq {
+                        InsertKind::Eq
+                    } else {
+                        InsertKind::Compressor
+                    },
+                })
+            })
+            .inner;
+        let Some(insert) = inserts.get(index) else {
+            return add;
+        };
+        ui.push_id(insert.id(), |ui| {
+            ui.separator();
+            let actions = ui
+                .horizontal_wrapped(|ui| self.actions(ui, track, insert, index))
+                .inner;
+            let edit = match insert.effect() {
+                InsertEffect::Eq { bands } => self.eq(ui, track.id(), insert.id(), palette, bands),
+                InsertEffect::Compressor { .. } => self.compressor(ui, project, track, insert),
+            };
+            add.or(actions).or(edit)
+        })
+        .inner
+    }
+
+    fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
+        let response = ui.button(label);
+        self.control(ui, &response)
+    }
+
+    fn actions(
+        &mut self,
+        ui: &mut Ui,
+        track: &Track,
+        insert: &Insert,
+        index: usize,
+    ) -> Option<Command> {
+        let track_id = || track.id().to_owned();
+        let id = || insert.id().to_owned();
+        let moves = [
+            (index > 0, "↑", "Move insert earlier", index),
+            (
+                index + 1 < track.inserts().len(),
+                "↓",
+                "Move insert later",
+                index + 2,
+            ),
+        ];
+        let mut reorder = None;
+        for (enabled, arrow, label, position) in moves {
+            let response = ui
+                .add_enabled(enabled, egui::Button::new(arrow))
+                .accessible_name(label);
+            if self.control(ui, &response) {
+                reorder = Some(Command::InsertMove {
+                    track: track_id(),
+                    insert: id(),
+                    position,
+                });
+            }
+        }
+        let on = !insert.bypassed();
+        let bypass = self.button(ui, if on { "Bypass" } else { "Enable" });
+        let remove = self.button(ui, "Remove insert");
+        reorder
+            .or_else(|| {
+                bypass.then(|| Command::InsertBypass {
+                    track: track_id(),
+                    insert: id(),
+                    on,
+                })
+            })
+            .or_else(|| {
+                remove.then(|| Command::InsertRemove {
+                    track: track_id(),
+                    insert: id(),
+                })
+            })
+    }
+
+    fn compressor(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        track: &Track,
+        insert: &Insert,
+    ) -> Option<Command> {
+        let InsertEffect::Compressor {
+            settings,
+            detector: source,
+        } = insert.effect()
+        else {
+            return None;
+        };
+        let spec = effect_spec("track insert compressor");
+        let mut value =
+            |name, label, current, step| self.number(ui, spec, name, label, current, step);
+        let threshold_db = value("threshold-db", "Threshold", settings.threshold_db, 0.1);
+        let ratio = value("ratio", "Ratio", settings.ratio, 0.1);
+        let attack_ms = value("attack-ms", "Attack", settings.attack_ms, 0.1);
+        let release_ms = value("release-ms", "Release", settings.release_ms, 1.0);
+        let makeup_db = value("makeup-db", "Makeup", settings.makeup_db, 0.1);
+        let label = match source {
+            DetectorSource::Internal => "Internal".to_owned(),
+            DetectorSource::Track(id) => project
+                .track(id)
+                .map_or_else(|_| id.clone(), detector_label),
+        };
+        ui.label("Detector");
+        let detector = self.pick(ui, "Detector source", &label, |ui, opening| {
+            let internal = *source == DetectorSource::Internal;
+            let mut next = choice(ui, internal, "Internal", opening && internal)
+                .then_some(DetectorSource::Internal);
+            for other in project
+                .tracks()
+                .iter()
+                .filter(|other| other.id() != track.id())
+            {
+                let selected = matches!(source, DetectorSource::Track(id) if id == other.id());
+                if choice(ui, selected, detector_label(other), opening && selected) {
+                    next = Some(DetectorSource::Track(other.id().to_owned()));
+                }
+            }
+            next.filter(|next| next != source)
+        });
+        ([threshold_db, ratio, attack_ms, release_ms, makeup_db]
+            .iter()
+            .any(Option::is_some)
+            || detector.is_some())
+        .then(|| Command::InsertCompressor {
+            track: track.id().to_owned(),
+            insert: insert.id().to_owned(),
+            threshold_db,
+            ratio,
+            attack_ms,
+            release_ms,
+            makeup_db,
+            detector,
+        })
+    }
+
+    fn number(
+        &mut self,
+        ui: &mut Ui,
+        spec: &CommandSpec,
+        name: &str,
+        label: &str,
+        current: f64,
+        step: f64,
+    ) -> Option<f64> {
+        let (range, unit) = bounds(spec, name);
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(label);
+            let id = ui.next_auto_id();
+            // The registry sees only the released value, never the drag preview.
+            let pending = self.number_drag.filter(|(active, _)| *active == id);
+            let mut value = pending.map_or(current, |(_, value)| value);
+            let suffix = if name == "ratio" {
+                ":1".to_owned()
+            } else {
+                format!(" {unit}")
+            };
+            let response = ui
+                .add(
+                    DragValue::new(&mut value)
+                        .range(range)
+                        .speed(step)
+                        .custom_formatter(|value, _| value.to_string())
+                        .suffix(suffix)
+                        .update_while_editing(false),
+                )
+                .labelled_by(label.id);
+            self.control(ui, &response);
+            let primary = PointerButton::Primary;
+            if response.dragged_by(primary) {
+                if response.drag_started_by(primary) || pending.is_some() {
+                    self.number_drag = Some((id, value));
+                }
+                None
+            } else if response.drag_stopped_by(primary) {
+                pending.and_then(|_| changed(current, value))
+            } else if response.dragged() || response.drag_stopped() {
+                // DragValue also changes for non-primary drags. Discard those values.
+                None
+            } else {
+                changed(current, value)
+            }
+        })
+        .inner
+    }
+}
+
+fn detector_label(track: &Track) -> String {
+    if track.name().is_empty() {
+        track.id().to_owned()
+    } else {
+        format!("{} · {}", track.id(), track.name())
+    }
+}
+
+fn changed(current: f64, value: f64) -> Option<f64> {
+    ((value - current).abs() > f64::EPSILON).then_some(value)
+}
+
+fn effect_spec(name: &str) -> &'static CommandSpec {
+    ff_core::registry()
+        .iter()
+        .find(|spec| spec.name == name)
+        .expect("the insert editor uses registered commands")
+}
+
+fn bounds(spec: &CommandSpec, name: &str) -> (RangeInclusive<f64>, &'static str) {
+    spec.params
+        .iter()
+        .find_map(|param| match param.ty {
+            ParamType::Float {
+                min,
+                max: Some(max),
+                unit,
+            } if param.name == name => Some((min..=max, unit)),
+            _ => None,
+        })
+        .expect("insert controls use bounded floats from the registry")
+}

@@ -17,6 +17,34 @@ pub(super) struct Drag {
     size: Vec2,
 }
 
+impl Drag {
+    pub(super) fn update(
+        active: &mut Option<Self>,
+        response: &Response,
+        plot: Rect,
+    ) -> Option<(Vec2, bool)> {
+        let primary = PointerButton::Primary;
+        if response.drag_started_by(primary)
+            && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin())
+        {
+            *active = Some(Self {
+                id: response.id,
+                origin,
+                size: plot.size(),
+            });
+        }
+        let drag = active.as_ref().filter(|drag| drag.id == response.id)?;
+        let delta = response
+            .interact_pointer_pos()
+            .map(|pos| (pos - drag.origin) / drag.size);
+        let finished = response.drag_stopped_by(primary);
+        if finished {
+            *active = None;
+        }
+        delta.map(|delta| (delta, finished))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Interaction {
     pub(super) select: Option<&'static str>,
@@ -32,28 +60,14 @@ impl Interaction {
         param: &'static str,
         values: impl FnOnce(Vec2) -> Values,
     ) -> Self {
-        let primary = PointerButton::Primary;
-        let started = response.drag_started_by(primary);
-        if started && let Some(origin) = response.ctx.input(|input| input.pointer.press_origin()) {
-            *drag = Some(Drag {
-                id: response.id,
-                origin,
-                size: plot.size(),
-            });
-        }
-        let Some(active) = drag.as_ref().filter(|active| active.id == response.id) else {
+        let Some((delta, commit)) = Drag::update(drag, response, plot) else {
             return Self::default();
         };
-        let values = response
-            .interact_pointer_pos()
-            .map_or_else(Vec::new, |pos| values((pos - active.origin) / active.size));
-        let commit = response.drag_stopped_by(primary);
-        if commit {
-            *drag = None;
-        }
         Self {
-            select: started.then_some(param),
-            values,
+            select: response
+                .drag_started_by(PointerButton::Primary)
+                .then_some(param),
+            values: values(delta),
             commit,
         }
     }
@@ -414,6 +428,6 @@ impl Float {
     clippy::cast_possible_truncation,
     reason = "egui plot positions are f32"
 )]
-fn fraction(value: f64) -> f32 {
+pub(super) fn fraction(value: f64) -> f32 {
     value.clamp(0.0, 1.0) as f32
 }

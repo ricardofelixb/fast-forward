@@ -190,7 +190,7 @@ fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     press(&mut ui, Key::Questionmark);
     ui.get_by_label("Patch panel");
     ui.get_by_label("Type an exact value");
-    assert!(ui.query_by_label("Show / hide patch panel").is_none());
+    assert!(ui.query_by_label("Show / hide track inspector").is_none());
     let nudge = ui.get_by_label("Nudge by a large step").rect();
     assert!(ui.get_all_by_label("Shift+Left/Right").any(|key| {
         let key = key.rect();
@@ -198,7 +198,8 @@ fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     }));
     press(&mut ui, Key::Enter);
     ui.run();
-    ui.get_by_label("Show / hide patch panel");
+    ui.get_by_label("Show / hide track inspector");
+    ui.get_by_label("Focus track effects (Esc to leave)");
     let commands: Vec<_> = shortcut_commands().collect();
     for name in ["block set", "batch", "patch new", "track patch"] {
         assert!(commands.contains(&name));

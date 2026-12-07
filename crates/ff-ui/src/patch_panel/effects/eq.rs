@@ -1,0 +1,196 @@
+use egui::{Align2, CursorIcon, FontId, Rect, Sense, Ui, pos2, vec2};
+use ff_core::{Command, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
+
+use super::{EffectsPanel, bounds, changed, effect_spec};
+use crate::{
+    Palette,
+    patch_panel::graphs::{Drag, canvas, fraction},
+    settings::choice,
+};
+
+type Bands = [EqBand; EQ_BAND_COUNT as usize];
+const SHAPES: [(EqShape, &str); 3] = [
+    (EqShape::LowShelf, "Low shelf"),
+    (EqShape::Peak, "Peak"),
+    (EqShape::HighShelf, "High shelf"),
+];
+
+impl EffectsPanel {
+    pub(super) fn eq(
+        &mut self,
+        ui: &mut Ui,
+        track: &str,
+        insert: &str,
+        palette: &Palette,
+        bands: &Bands,
+    ) -> Option<Command> {
+        let spec = effect_spec("track insert eq");
+        let graph = self.plot(ui, palette, bands);
+        ui.horizontal_wrapped(|ui| {
+            for i in 0..bands.len() {
+                let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
+                if self.control(ui, &response) && self.band != i {
+                    self.band = i;
+                    self.cancel_gesture();
+                    self.dropdown.dismiss(ui.ctx());
+                }
+            }
+        });
+        let stored = bands[self.band];
+        let preview = graph.map_or(stored, |(band, _)| band);
+        let (index, bandwidth) = match stored.kind {
+            EqBandKind::LowShelf => (0, None),
+            EqBandKind::Peak { q } => (1, Some(q)),
+            EqBandKind::HighShelf => (2, None),
+        };
+        ui.push_id(self.band, |ui| {
+            let shape = self.pick(ui, "Band shape", SHAPES[index].1, |ui, opening| {
+                SHAPES
+                    .into_iter()
+                    .enumerate()
+                    .find_map(|(i, (shape, label))| {
+                        let selected = i == index;
+                        (choice(ui, selected, label, opening && selected) && !selected)
+                            .then_some(shape)
+                    })
+            });
+            let mut frequency_hz = self.number(
+                ui,
+                spec,
+                "frequency-hz",
+                "Frequency",
+                preview.frequency_hz,
+                1.0,
+            );
+            let mut gain_db = self.number(ui, spec, "gain-db", "Gain", preview.gain_db, 0.1);
+            let q = bandwidth.and_then(|q| self.number(ui, spec, "q", "Q", q, 0.05));
+            if let Some((band, true)) = graph {
+                frequency_hz = changed(stored.frequency_hz, band.frequency_hz);
+                gain_db = changed(stored.gain_db, band.gain_db);
+            }
+            (shape.is_some() || [frequency_hz, gain_db, q].iter().any(Option::is_some)).then(|| {
+                Command::InsertEq {
+                    track: track.to_owned(),
+                    insert: insert.to_owned(),
+                    band: u8::try_from(self.band + 1).expect("EQ has four bands"),
+                    shape,
+                    frequency_hz,
+                    gain_db,
+                    q,
+                }
+            })
+        })
+        .inner
+    }
+
+    fn plot(&mut self, ui: &mut Ui, palette: &Palette, bands: &Bands) -> Option<(EqBand, bool)> {
+        let spec = effect_spec("track insert eq");
+        let (hz, _) = bounds(spec, "frequency-hz");
+        let (db, _) = bounds(spec, "gain-db");
+        let graph = canvas(
+            ui,
+            104.0,
+            Sense::hover(),
+            "EQ band frequencies and gains",
+            palette,
+        );
+        let plot = Rect::from_min_max(
+            graph.rect.min + vec2(32.0, 12.0),
+            graph.rect.max - vec2(16.0, 19.0),
+        );
+        let scale = (hz.end() / hz.start()).ln();
+        let span = db.end() - db.start();
+        let x = |f: f64| (f / hz.start()).ln() / scale;
+        let y = |g: f64| (db.end() - g) / span;
+        let point = |band: EqBand| {
+            plot.lerp_inside(vec2(
+                fraction(x(band.frequency_hz)),
+                fraction(y(band.gain_db)),
+            ))
+        };
+        grid(ui, palette, plot, |f, g| {
+            plot.lerp_inside(vec2(fraction(x(f)), fraction(y(g))))
+        });
+        let mut edit = None;
+        let selected = self.band;
+        // Put the selected marker on top when two bands are at the same position.
+        for i in (0..bands.len())
+            .filter(|i| *i != selected)
+            .chain([selected])
+        {
+            let mut band = bands[i];
+            let hit = Rect::from_center_size(point(band), vec2(22.0, 22.0)).intersect(graph.rect);
+            let response = ui
+                .interact(hit, graph.id.with(i), Sense::click_and_drag())
+                .accessible_name(format!("Band {} point", i + 1))
+                .on_hover_cursor(CursorIcon::Grab);
+            if self.control(ui, &response) {
+                self.band = i;
+            }
+            if let Some((delta, done)) = Drag::update(&mut self.graph_drag, &response, plot) {
+                self.band = i;
+                if delta.x != 0.0 {
+                    band.frequency_hz = (hz.start()
+                        * (scale * (x(band.frequency_hz) + f64::from(delta.x)).clamp(0.0, 1.0))
+                            .exp())
+                    .round()
+                    .clamp(*hz.start(), *hz.end());
+                }
+                if delta.y != 0.0 {
+                    let gain = ((band.gain_db - f64::from(delta.y) * span) * 10.0).round() / 10.0;
+                    band.gain_db = gain.clamp(*db.start(), *db.end());
+                }
+                edit = Some((band, done));
+            }
+            let active = i == self.band || response.hovered();
+            let (fill, ink) = if active {
+                (palette.accent(), palette.dark_background)
+            } else {
+                (palette.dark_background, palette.foreground)
+            };
+            ui.painter()
+                .circle(point(band), 8.0, fill, (1.0, palette.accent()));
+            ui.painter().text(
+                point(band),
+                Align2::CENTER_CENTER,
+                (i + 1).to_string(),
+                FontId::monospace(10.0),
+                ink,
+            );
+        }
+        edit
+    }
+}
+
+fn grid(ui: &Ui, palette: &Palette, plot: Rect, point: impl Fn(f64, f64) -> egui::Pos2) {
+    let paint = ui.painter();
+    let text = |pos, align, label| {
+        paint.text(
+            pos,
+            align,
+            label,
+            FontId::monospace(10.0),
+            palette.dark_foreground,
+        )
+    };
+    for (gain, label) in [(24.0, "+24"), (0.0, "0 dB"), (-24.0, "−24")] {
+        let y = point(20.0, gain).y;
+        let color = if gain == 0.0 {
+            palette.dark_foreground
+        } else {
+            palette.muted
+        };
+        paint.hline(plot.x_range(), y, (1.0, color));
+        text(pos2(plot.left() - 4.0, y), Align2::RIGHT_CENTER, label);
+    }
+    for (hz, label) in [
+        (20.0, "20"),
+        (100.0, "100"),
+        (1000.0, "1k"),
+        (20000.0, "20k"),
+    ] {
+        let x = point(hz, 0.0).x;
+        paint.vline(x, plot.y_range(), (1.0, palette.muted));
+        text(pos2(x, plot.bottom() + 7.0), Align2::CENTER_CENTER, label);
+    }
+}
