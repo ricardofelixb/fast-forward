@@ -53,7 +53,7 @@ impl fmt::Debug for History {
 }
 
 #[derive(Debug)]
-struct Replay {
+pub(super) struct Replay {
     lag: usize,
     wait: usize,
 }
@@ -65,7 +65,7 @@ enum ReplayStatus {
 }
 
 impl Replay {
-    fn new(history: &History, horizon: usize) -> Self {
+    pub(super) fn new(history: &History, horizon: usize) -> Self {
         let lag = history.len.min(horizon);
         // At stream start there are no older samples to account for. If the
         // ring has overwritten them, keep warming on live frames after replay.
@@ -75,6 +75,17 @@ impl Replay {
             0
         };
         Self { lag, wait }
+    }
+
+    fn frames_until_ready(&self) -> usize {
+        // A frame that is still behind also adds one live frame to the lag.
+        // Once the lag fits in one replay batch, the fade can start that frame.
+        let catch_up = self
+            .lag
+            .saturating_sub(REPLAY_PER_FRAME)
+            .div_ceil(REPLAY_PER_FRAME - 1);
+        // The live warm-up clock runs during catch-up, not after it.
+        catch_up.max(self.wait)
     }
 
     fn advance(&mut self, history: &History, mut process: impl FnMut(Stereo)) -> ReplayStatus {
@@ -107,19 +118,24 @@ pub(super) struct Transition {
 }
 
 impl Transition {
-    pub(super) fn new(target: EqSettings, history: &History) -> Self {
+    pub(super) fn new(target: EqSettings, replay: Replay) -> Self {
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Self {
             target,
             next: target.coefficients.map(Section::new),
-            replay: Some(Replay::new(history, target.warm_frames)),
+            replay: Some(replay),
             blend,
         }
     }
 
-    pub(super) fn is_warming(&self) -> bool {
-        self.replay.is_some()
+    pub(super) fn can_yield_to(&self, rate: u32, candidate: &Replay) -> bool {
+        self.replay.as_ref().is_some_and(|current| {
+            // A rate change invalidates in-flight replay. At the same rate,
+            // both deadlines are relative to this frame; ties keep progress.
+            self.target.rate != rate
+                || candidate.frames_until_ready() < current.frames_until_ready()
+        })
     }
 
     pub(super) fn process(

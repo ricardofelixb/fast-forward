@@ -29,7 +29,7 @@ mod transition;
 use std::fmt;
 
 use biquad::{Coefficients, Section};
-use transition::{History, Transition};
+use transition::{History, Replay, Transition};
 
 use crate::{effects::Stereo, frames};
 
@@ -214,33 +214,38 @@ impl Equalizer {
     }
 
     /// Submits prepared settings without allocating or computing coefficients.
-    /// A new edit replaces an inaudible target. Once a fade starts, only the
-    /// latest edit is queued until that fade completes.
+    /// A new edit replaces a warming target only if it can be ready sooner,
+    /// counting replay and warm-up already done. Otherwise, or once a fade
+    /// starts, only the latest edit is queued until the transition completes.
     ///
-    /// The old path stays audible until the target has replayed recent stereo
-    /// input and caught up. If older samples were overwritten and the retained
-    /// history is too short for the target's poles, it also warms on live input.
-    /// Very narrow bass boosts can take several seconds to apply in this case.
-    /// Then the two full paths
-    /// crossfade over 10 ms. Replay and warm-up delay the edit, not the audio.
-    /// A rate change discards history from the previous rate without replaying it.
+    /// The old path stays audible while the target replays recent stereo input
+    /// and catches up, then the two full paths crossfade over 10 ms. If the ring
+    /// has overwritten older input needed by the target's poles, the target
+    /// also warms on live input. Four 20 Hz peaks at +24 dB and Q12 can take
+    /// over 13 seconds to apply at 384 kHz. A queued edit can wait through both
+    /// warm-ups, so two such edits can take close to 30 seconds to settle.
+    /// That is too slow for interactive editing, though the audio is not delayed.
+    /// A rate change discards old-rate history and invalidates in-flight replay.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if self.input_rate != settings.rate {
             self.input_rate = settings.rate;
             self.history.clear();
         }
+        let changed = self.active_coefficients != settings.coefficients;
+        let horizon = if changed { settings.warm_frames } else { 0 };
+        let replay = Replay::new(&self.history, horizon);
         if let Some(transition) = &self.transition {
             if transition.target == settings {
                 self.queued = None;
                 return;
             }
-            if !transition.is_warming() {
+            if !transition.can_yield_to(settings.rate, &replay) {
                 self.queued = Some(settings);
                 return;
             }
         }
-        self.transition = (self.active_coefficients != settings.coefficients)
-            .then(|| Transition::new(settings, &self.history));
+        self.queued = None;
+        self.transition = changed.then(|| Transition::new(settings, replay));
     }
 
     /// Processes one stereo frame without allocating or clipping.
