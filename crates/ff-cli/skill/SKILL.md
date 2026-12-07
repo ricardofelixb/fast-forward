@@ -7,7 +7,7 @@ metadata:
 
 # Fast Forward
 
-Fast Forward is a digital audio workstation with a window for people and a command line for agents. Everything you make stays editable in a Fast Forward project (`.ffp`).
+Fast Forward is a digital audio workstation with a window for people and a command line for agents. Keep your song editable in a Fast Forward project (`.ffp`).
 
 This skill is version `{{version}}`. At the start of a session, run `fast-forward skill install --json` and read this skill again if `changed` is `true`.
 
@@ -40,3 +40,4 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - The [live session guide](references/session.md) shows how to edit the song the user is playing and save it without discarding their work.
 - The [sound and mix guide](references/sound-and-mix.md) turns requests like “darker” or “more space” into edits you can check.
 - The [targeted edits guide](references/targeted-edits.md) shows how to change one part and check which bars stayed the same.
+- The [Fantasi takes guide](references/fantasi.md) shows how to place optional generated loops and textures when you need audio instead of notes.

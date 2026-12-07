@@ -1,7 +1,7 @@
 id: e13
 slug: agent-skill
 title: Agent skill inside ff
-scope: specs/epics/e13-agent-skill/scope.yaml
+scope: specs/epics/archive/e13-agent-skill/scope.yaml
 status: planned
 bcps: 44
 # Serial order: s01, s02, s03, s04, s05, s06, s07, s08, s09, s10, s11.
