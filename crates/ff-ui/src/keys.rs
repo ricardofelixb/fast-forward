@@ -1,7 +1,7 @@
 use egui::{Context, Event, Key, Modifiers};
 use ff_engine::Status;
 
-use crate::{patch_panel, patch_panel::kit, patch_picker, transport_bar::FileAction};
+use crate::{patch_panel, patch_panel::kit, patch_picker};
 
 mod help;
 pub(crate) use help::{Help, HelpContext};
@@ -27,6 +27,12 @@ pub(crate) enum Action {
     ResizeDrawer(i8),
     Escape,
     Quit,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FileAction {
+    Open,
+    Save,
 }
 
 type HelpRow = (&'static str, &'static str);

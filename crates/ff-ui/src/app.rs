@@ -22,7 +22,7 @@ use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
     drawer::{Drawer, DrawerContent},
     font,
-    keys::{self, Action},
+    keys::{self, Action, FileAction},
     live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
     motion::Motion,
@@ -364,8 +364,7 @@ impl App {
         let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
             motion.recording_colour(&ctx, status.recording, &self.palette)
         });
-        let file_actions_enabled = self.pane_input_enabled();
-        let file_action = Panel::top("transport")
+        Panel::top("transport")
             .exact_size(bar_height)
             .show(ui, |ui| {
                 transport_bar::draw_with_recording_colour(
@@ -374,14 +373,8 @@ impl App {
                     self.peak_marks.view(&self.meter_frame),
                     &self.palette,
                     recording_colour,
-                    file_actions_enabled,
-                )
-            })
-            .inner;
-        if let Some(action) = file_action {
-            self.file_action(&ctx, action);
-            ctx.request_repaint();
-        }
+                );
+            });
         Panel::bottom("status")
             .exact_size(bar_height)
             .show(ui, |ui| self.status_line(ui, &status));
@@ -1242,10 +1235,10 @@ impl App {
         }
     }
 
-    fn file_action(&mut self, ctx: &Context, action: transport_bar::FileAction) {
+    fn file_action(&mut self, ctx: &Context, action: FileAction) {
         match action {
-            transport_bar::FileAction::Open => self.request_leave(ctx, Departure::Open(None)),
-            transport_bar::FileAction::Save => {
+            FileAction::Open => self.request_leave(ctx, Departure::Open(None)),
+            FileAction::Save => {
                 let (_, generation) = self.handle.snapshot_with_generation();
                 self.save(ctx, None, generation);
             }
