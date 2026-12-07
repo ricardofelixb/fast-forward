@@ -79,6 +79,48 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
 }
 
 #[test]
+fn skill_install_help_and_usage_errors_do_not_write() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let help = run(root, &["skill", "--help"]);
+    assert!(help.contains("Print the bundled Fast Forward skill"));
+    assert!(help.contains("--reference <NAME>"));
+    assert!(help.contains("install"));
+    assert!(help.contains("Example: ff skill\n"));
+    let help = run(root, &["skill", "install", "--help"]);
+    assert!(help.contains("Example: ff skill install"));
+    for (args, message) in [
+        (&["skill", "instal"][..], "'instal'"),
+        (&["skill", "install", "extra"][..], "'extra'"),
+        (
+            &["skill", "--reference", "commands", "install"][..],
+            "arguments for skill are not valid with skill install",
+        ),
+    ] {
+        let output = ff(root, args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8(output.stderr).unwrap().contains(message));
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[test]
+fn skill_install_is_cataloged_as_a_session_command_without_an_app() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let catalog: Value = serde_json::from_str(&run(root, &["commands", "--json"])).unwrap();
+    let spec = catalog["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|command| command["name"] == "skill install")
+        .unwrap();
+    assert_eq!(spec["kind"], "session");
+    assert_eq!(spec["needs_app"], false);
+}
+
+#[test]
 fn skill_commands_matches_the_registry_and_catalog() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

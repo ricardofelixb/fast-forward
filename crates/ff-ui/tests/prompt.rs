@@ -16,7 +16,8 @@ fn parse(line: &str) -> anyhow::Result<Request> {
     let words: Vec<_> = line.split_whitespace().collect();
     let spec = registry()
         .iter()
-        .find(|spec| words.starts_with(&spec.name.split_whitespace().collect::<Vec<_>>()))
+        .filter(|spec| words.starts_with(&spec.name.split_whitespace().collect::<Vec<_>>()))
+        .max_by_key(|spec| spec.name.len())
         .ok_or_else(|| anyhow::anyhow!("not a command"))?;
     let count = spec.name.split_whitespace().count();
     Ok(Command::parse_text(spec.name, &words[count..])?.into())
@@ -183,7 +184,13 @@ fn audio_value_prompt_rejects_a_replaced_project() {
 #[test]
 fn terminal_only_commands_are_not_available_in_the_prompt() {
     let mut harness = dirty_prompt();
-    for command in ["launcher", "launcher install", "launcher remove", "skill"] {
+    for command in [
+        "launcher",
+        "launcher install",
+        "launcher remove",
+        "skill",
+        "skill install",
+    ] {
         harness.event(Event::Text(":".into()));
         harness.step();
         harness.event(Event::Text(command.into()));

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context, Result};
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, Command, parser::ValueSource, value_parser};
 use ff_core::{Argument, Command as Operation, CommandSpec, ParamSpec, ParamType, registry};
 use serde_json::{Map, Value};
 
@@ -14,7 +14,7 @@ pub(crate) fn groups() -> BTreeMap<&'static str, Vec<&'static CommandSpec>> {
 }
 
 pub(crate) fn build() -> Command {
-    let mut root = branch("ff")
+    branch("ff")
         .about("Fast Forward: the AI+Human DAW")
         .version(env!("CARGO_PKG_VERSION"))
         .arg(
@@ -32,21 +32,8 @@ pub(crate) fn build() -> Command {
                 .global(true)
                 .action(ArgAction::SetTrue)
                 .help("Print JSON instead of text"),
-        );
-    for (group, specs) in groups() {
-        if group.is_empty() {
-            root = root.subcommands(specs.into_iter().map(|spec| leaf(spec.name, spec)));
-        } else {
-            root = root.subcommand(command_group(
-                group,
-                specs
-                    .into_iter()
-                    .map(|spec| (spec.parts().1, spec))
-                    .collect(),
-            ));
-        }
-    }
-    root
+        )
+        .subcommands(subcommands(registry().iter().map(|spec| (spec.name, spec))))
 }
 
 fn branch(name: &'static str) -> Command {
@@ -56,28 +43,51 @@ fn branch(name: &'static str) -> Command {
         .disable_help_subcommand(true)
 }
 
-fn command_group(
-    name: &'static str,
-    commands: Vec<(&'static str, &'static CommandSpec)>,
-) -> Command {
-    let mut group = branch(name).about(format!("{name} commands"));
-    let mut examples = Vec::new();
+fn subcommands(
+    specs: impl IntoIterator<Item = (&'static str, &'static CommandSpec)>,
+) -> Vec<Command> {
+    let mut leaves = Vec::new();
     let mut groups = BTreeMap::<_, Vec<_>>::new();
-    for (path, spec) in commands {
-        examples.push(spec.example);
+    for (path, spec) in specs {
         if let Some((group, rest)) = path.split_once(' ') {
             groups.entry(group).or_default().push((rest, spec));
         } else {
-            group = group.subcommand(leaf(path, spec));
+            leaves.push((path, spec));
         }
     }
-    group
-        .after_help(format!("Examples:\n  {}", examples.join("\n  ")))
-        .subcommands(
-            groups
-                .into_iter()
-                .map(|(name, specs)| command_group(name, specs)),
-        )
+    let mut parents = BTreeMap::new();
+    let mut commands = Vec::new();
+    for (name, spec) in leaves {
+        if groups.contains_key(name) {
+            parents.insert(name, spec);
+        } else {
+            commands.push(leaf(name, spec));
+        }
+    }
+    commands.extend(
+        groups
+            .into_iter()
+            .map(|(name, children)| command_group(name, parents.get(name).copied(), children)),
+    );
+    commands
+}
+
+fn command_group(
+    name: &'static str,
+    spec: Option<&CommandSpec>,
+    children: Vec<(&'static str, &'static CommandSpec)>,
+) -> Command {
+    let group = if let Some(spec) = spec {
+        leaf(name, spec)
+            .disable_help_subcommand(true)
+            .subcommand_negates_reqs(true)
+    } else {
+        let examples: Vec<_> = children.iter().map(|(_, spec)| spec.example).collect();
+        branch(name)
+            .about(format!("{name} commands"))
+            .after_help(format!("Examples:\n  {}", examples.join("\n  ")))
+    };
+    group.subcommands(subcommands(children))
 }
 
 fn leaf(name: &'static str, spec: &CommandSpec) -> Command {
@@ -152,6 +162,14 @@ pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
         .context("choose a command. Use --help.")?;
     let mut path = name.to_owned();
     while let Some((name, next)) = args.subcommand() {
+        if let Some(parent) = registry().iter().find(|spec| spec.name == path)
+            && parent
+                .params
+                .iter()
+                .any(|param| args.value_source(param.name) == Some(ValueSource::CommandLine))
+        {
+            anyhow::bail!("arguments for {path} are not valid with {path} {name}");
+        }
         path.push(' ');
         path.push_str(name);
         args = next;
@@ -204,6 +222,13 @@ mod tests {
                 "return effect add",
                 &["r1", "delay", "--id", "echo"][..],
             ),
+            ("skill", "skill", &[][..]),
+            (
+                "skill --reference commands",
+                "skill",
+                &["--reference", "commands"][..],
+            ),
+            ("skill install", "skill install", &[][..]),
         ] {
             let Request::Command(command) = parse_line(line).unwrap() else {
                 panic!("expected one command");

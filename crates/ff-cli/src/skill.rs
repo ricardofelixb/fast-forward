@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use crate::output::usage;
 
+pub(crate) mod install;
+
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = include_str!("../skill/SKILL.md");
 const COMMANDS_OUTLINE: &str = include_str!("../skill/references/commands.md");

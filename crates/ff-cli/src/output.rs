@@ -682,6 +682,33 @@ pub(crate) fn skill(reference: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn skill_installed(
+    dir: &Path,
+    files: &[String],
+    changed: bool,
+    json: bool,
+) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(
+            out,
+            &json!({
+                "skill": dir.join("SKILL.md").display().to_string(),
+                "files": files,
+                "changed": changed,
+                "claude": "absent",
+            }),
+        );
+    }
+    let action = if changed {
+        "Installed"
+    } else {
+        "Already up to date:"
+    };
+    writeln!(out, "{action} {}", dir.display())?;
+    Ok(())
+}
+
 pub(crate) fn usage(spec: &CommandSpec) -> String {
     let args = spec.params.iter().map(parameter_usage).collect::<String>();
     format!("{}{args}", spec.name)

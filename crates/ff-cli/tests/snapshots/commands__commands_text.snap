@@ -110,6 +110,7 @@ return effect set <return> <parameter> <value>   Set a return effect parameter
 sample set <patch> <block> <file>   Assign an audio file to a sampler block
 send set <track> <return> <db>   Add a post-fader send or change its gain
 send remove <track> <return>   Remove a track's send to a return
+skill install   Install the bundled Fast Forward skill
 tempo set <bpm>   Set the tempo
 track add [name] [--patch PATCH] [--audio]   Add a track
 track patch <track> <patch>   Assign a patch or kit to a note track

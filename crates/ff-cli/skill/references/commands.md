@@ -24,6 +24,7 @@ Check whether a song is open and read its state before choosing what to edit.
 @ note list
 @ commands
 @ skill
+@ skill install
 
 ## Tracks
 
