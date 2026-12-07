@@ -158,12 +158,12 @@ impl Section {
         // Weight the stored response by the input gain at this band's frequency.
         // An unchanged filter can still have a much quieter or louder input.
         let delay = Complex64::cis(-TAU * f64::from(coefficients.cutoff));
-        let gain: f64 = old
-            .iter()
-            .zip(new)
-            .filter(|(old, new)| !old.matches(new.coefficients))
-            .map(|(old, new)| new.magnitude(delay) / old.magnitude(delay))
-            .product();
+        let magnitude = |path: &[Self]| {
+            path.iter()
+                .map(|band| band.magnitude(delay))
+                .product::<f64>()
+        };
+        let gain = magnitude(new) / magnitude(old);
         self.state = self.state.map(|channel| channel.map(|value| value * gain));
         self
     }

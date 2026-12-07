@@ -214,9 +214,10 @@ impl Equalizer {
     /// Submits prepared settings without allocating or computing coefficients.
     /// The old and new paths crossfade over 10 ms at the new settings' rate.
     /// An unchanged tail runs on the blended signal without restarting. Before
-    /// it, an unchanged section in the same position keeps its history, scaled
-    /// by the upstream gain change at its frequency. Nearby retunes keep history
-    /// only where the input path is compatible. Only the latest edit is queued.
+    /// it, an unchanged band keeps its history even if it moves across bypassed
+    /// slots. Its history is scaled by the upstream gain change at its frequency.
+    /// Nearby retunes keep history only where the input path is compatible.
+    /// Only the latest edit is queued.
     pub fn set_settings(&mut self, settings: EqSettings) {
         if let Some(fade) = &self.fade {
             self.queued = (fade.target != settings).then_some(settings);
@@ -290,8 +291,10 @@ impl Fade {
             return None;
         }
         Self::seed_prefix(
-            &active[..old_prefix],
+            active,
+            *current,
             &mut next[..new_prefix],
+            order,
             &coefficients,
         );
         let mut blend = Ramp::new([0.0]);
@@ -364,19 +367,53 @@ impl Fade {
         }
     }
 
-    fn seed_prefix(active: &[Section], next: &mut [Section], target: &[Option<Coefficients>]) {
-        let mut compatible = true;
-        for i in 0..next.len() {
+    fn seed_prefix(
+        active: &[Section; BAND_COUNT],
+        current: BandOrder,
+        next: &mut [Section],
+        order: BandOrder,
+        target: &[Option<Coefficients>; BAND_COUNT],
+    ) {
+        for (i, &slot) in order[..next.len()].iter().enumerate() {
+            let old_index = current
+                .iter()
+                .position(|&old| old == slot)
+                .expect("both orders contain every band slot");
+            let old = &active[old_index];
             let coefficients = target[i];
-            let old = active.get(i).copied().unwrap_or(Section::new(None));
             if old.matches(coefficients) {
-                next[i] = old.remap_history(&active[..i.min(active.len())], &next[..i]);
-            } else if compatible && let Some(section) = old.retune(coefficients) {
+                next[i] = old.remap_history(&active[..old_index], &next[..i]);
+            } else if let Some(section) = old.retune(coefficients)
+                && Self::compatible_input(
+                    &current[..old_index],
+                    &active[..old_index],
+                    &order[..i],
+                    &target[..i],
+                )
+            {
                 next[i] = section;
-            } else {
-                compatible = false;
             }
         }
+    }
+
+    fn compatible_input(
+        old_order: &[u8],
+        old: &[Section],
+        new_order: &[u8],
+        new: &[Option<Coefficients>],
+    ) -> bool {
+        // A slot absent from a prefix contributes the same as a bypassed band.
+        BAND_SLOTS.into_iter().all(|slot| {
+            let previous = old_order
+                .iter()
+                .position(|&id| id == slot)
+                .map_or(Section::new(None), |i| old[i]);
+            let target = new_order
+                .iter()
+                .position(|&id| id == slot)
+                .and_then(|i| new[i]);
+            previous.matches(target) || previous.retune(target).is_some()
+        })
     }
 
     fn process(
