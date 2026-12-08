@@ -19,6 +19,7 @@ low       -0.0 dB rel. RMS
 low-mid   -29.5 dB rel. RMS
 mid       -37.0 dB rel. RMS
 high      -45.6 dB rel. RMS
+side/mid  n/a
 clipped   no
 limiter   -4.5 dB
 

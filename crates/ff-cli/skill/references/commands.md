@@ -146,7 +146,7 @@ Inspect recordings, estimate their timing, and bring them into the arrangement.
 
 ## Listening, measuring and export
 
-Play a passage, compare the sound before and after edits, or write a mix to audio.
+Play a passage, compare the sound before and after edits, or write a mix to audio. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it.
 
 @ play
 @ seek
