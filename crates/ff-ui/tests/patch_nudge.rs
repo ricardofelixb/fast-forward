@@ -21,6 +21,17 @@ fn focus_patch(ui: &mut Harness<'_>) {
     }
 }
 
+fn focus_parameter(ui: &mut Harness<'_>, selected_label: &str) {
+    focus_patch(ui);
+    for _ in 0..32 {
+        if ui.query_by_label(selected_label).is_some() {
+            return;
+        }
+        press(ui, Key::ArrowDown);
+    }
+    ui.get_by_label(selected_label);
+}
+
 fn value(handle: &SessionHandle, block: usize, name: &str) -> Value {
     let project = handle.snapshot();
     let patch = project
@@ -40,11 +51,7 @@ fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
     execute(&handle, "block set", &["mypad", "filter1.cutoff", "2000"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    focus_patch(&mut ui);
-    for _ in 0..6 {
-        press(&mut ui, Key::ArrowDown);
-    }
-    ui.get_by_label("> cutoff: 2000 Hz");
+    focus_parameter(&mut ui, "> cutoff: 2000 Hz");
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     press(&mut ui, Key::ArrowRight);
     assert_eq!(value(&handle, 1, "cutoff"), json!(2100.0));
@@ -113,11 +120,7 @@ fn repeated_resonance_nudges_show_and_save_a_clean_decimal() {
     execute(&handle, "patch new", &["mypad", "--from", "init"]);
     execute(&handle, "track patch", &["t1", "mypad"]);
     let mut ui = frame(&handle);
-    focus_patch(&mut ui);
-    for _ in 0..7 {
-        press(&mut ui, Key::ArrowDown);
-    }
-    ui.get_by_label("> resonance: 0.1");
+    focus_parameter(&mut ui, "> resonance: 0.1");
     assert_eq!(value(&handle, 1, "resonance"), json!(0.1));
     for _ in 0..5 {
         press(&mut ui, Key::ArrowRight);
