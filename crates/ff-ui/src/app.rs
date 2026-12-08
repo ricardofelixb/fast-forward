@@ -942,7 +942,6 @@ impl App {
             Some(Action::TrackEffects) => self.focus_effects(),
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
-            Some(Action::Quit) => self.request_leave(ctx, Departure::Quit),
             Some(Action::ResizeDrawer(direction)) => {
                 self.drawer.nudge(direction, body_height, self.size + 6.0);
             }

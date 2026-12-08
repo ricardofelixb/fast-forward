@@ -429,7 +429,7 @@ fn wheel_scrolls_by_the_dominant_axis_despite_jitter() {
 }
 
 #[test]
-fn prompt_and_quit_question_block_timeline_input() {
+fn prompt_and_unsaved_changes_question_block_timeline_input() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let base = handle.status().undo_depth;
@@ -439,13 +439,13 @@ fn prompt_and_quit_question_block_timeline_input() {
     let before = cursor(&ui);
     let lane = ui.get_by_label_contains("t2 ").rect();
     let point = pos2(before.center().x + before.width(), lane.center().y);
-    for modal in [Key::Colon, Key::Q] {
-        press(&mut ui, modal);
-        ui.get_by_label(if modal == Key::Colon {
-            ":"
-        } else {
-            "Unsaved changes:"
-        });
+    for (modifiers, key, label) in [
+        (Modifiers::NONE, Key::Colon, ":"),
+        (Modifiers::CTRL, Key::O, "Unsaved changes:"),
+    ] {
+        ui.key_press_modifiers(modifiers, key);
+        ui.step();
+        ui.get_by_label(label);
         press(&mut ui, Key::ArrowRight);
         click(&mut ui, point);
         wheel(

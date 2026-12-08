@@ -579,7 +579,8 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
-    press(&mut ui, Key::Q);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+    ui.step();
     press(&mut ui, Key::B);
     ui.get_by_label("Unsaved changes:");
     assert!(ui.query_by_label(HINT).is_none());
