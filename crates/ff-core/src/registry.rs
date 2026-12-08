@@ -809,6 +809,7 @@ commands! {
         no_midi: bool => NO_MIDI,
     } => "serve", Session, "Start a headless live session", "fast-forward serve song.ffp";
     SkillInstall => "skill install", Session, "Install the bundled Fast Forward skill", "fast-forward skill install";
+    GenerateModels => "generate models", Query, "List local audio generation models and licenses", "fast-forward generate models";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
@@ -1243,6 +1244,7 @@ impl Command {
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }
+            | Self::GenerateModels
             | Self::LauncherInstall
             | Self::LauncherRemove
             | Self::ProjectNew { .. } => Ok(()),

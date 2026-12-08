@@ -26,6 +26,9 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if command == Command::Commands {
         return output::commands(json);
     }
+    if command == Command::GenerateModels {
+        return output::generation_models(json);
+    }
     if command == Command::Blocks {
         return output::patches::blocks(json);
     }

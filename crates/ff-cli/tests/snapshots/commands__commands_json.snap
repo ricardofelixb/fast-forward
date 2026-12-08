@@ -1632,6 +1632,16 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward generate models",
+      "group": "generate",
+      "kind": "query",
+      "name": "generate models",
+      "needs_app": false,
+      "params": [],
+      "summary": "List local audio generation models and licenses",
+      "undoable": false
+    },
+    {
       "example": "fast-forward hum enable",
       "group": "hum",
       "kind": "session",

@@ -854,6 +854,7 @@ impl Project {
             | Command::Stop
             | Command::Seek { .. }
             | Command::Serve { .. }
+            | Command::GenerateModels
             | Command::LauncherInstall
             | Command::LauncherRemove
             | Command::Batch => {

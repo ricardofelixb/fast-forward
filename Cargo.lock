@@ -1401,6 +1401,7 @@ dependencies = [
  "ff-core",
  "ff-dsp",
  "ff-engine",
+ "ff-generate",
  "ff-ui",
  "hound",
  "insta-cmd",

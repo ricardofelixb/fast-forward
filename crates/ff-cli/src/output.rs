@@ -34,6 +34,24 @@ fn write_json(mut out: impl Write, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn generation_models(json: bool) -> Result<()> {
+    let model = &ff_generate::STABLE_AUDIO_3_MEDIUM;
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(
+            out,
+            &json!({"models": [{"id": model.id, "name": model.name,
+                "license": model.license, "max_seconds": model.max_seconds}]}),
+        );
+    }
+    writeln!(
+        out,
+        "{}: {} (up to {} seconds)\n{}",
+        model.id, model.name, model.max_seconds, model.license
+    )?;
+    Ok(())
+}
+
 pub(crate) fn created(path: &Path, json: bool) -> Result<()> {
     let path = path.display();
     let mut out = io::stdout().lock();
