@@ -479,7 +479,7 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
         .filter(|line| line.starts_with("| "))
         .skip(1) // Table header.
         .collect();
-    assert_eq!(rows.len(), 7);
+    assert_eq!(rows.len(), 8);
     for row in rows {
         assert!(row.contains("`fast-forward "), "{row}");
     }

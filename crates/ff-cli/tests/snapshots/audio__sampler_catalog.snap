@@ -18,6 +18,8 @@ osc (voice): inputs none; outputs out
   octave: 0 octaves [-3..3]
   semi: 0 semitones [-12..12]
   detune: 0 ct [-100..100]
+  unison: 1 voices [1..7]
+  spread: 20 ct [0..100]
   level: 1 [0..1]; modulation: unitless
   pitch; modulation: semitones
 noise (voice): inputs none; outputs out

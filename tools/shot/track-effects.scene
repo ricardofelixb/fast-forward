@@ -1,4 +1,4 @@
-# The same instrument as instrument.scene, with the selected track's insert chain above it.
+# A single-voice instrument with the selected track's insert chain above it.
 ff track add Keys
 ff patch new scene-synth --from init
 ff track patch t1 scene-synth

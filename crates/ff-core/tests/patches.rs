@@ -213,7 +213,7 @@ fn invalid_edits_leave_the_project_untouched_and_explain_choices() {
         (
             "block set",
             vec!["mypad", "osc1.nope", "1"],
-            "wave, octave, semi, detune, level",
+            "wave, octave, semi, detune, unison, spread, level",
         ),
         (
             "block set",

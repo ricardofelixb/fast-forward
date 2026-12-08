@@ -69,7 +69,7 @@ impl BlockDsp {
                 .value(name)
                 .expect("every DSP setting has an editable default")
         };
-        let number = |name| {
+        let number = |name: &str| {
             settings(name)
                 .as_f64()
                 .expect("this catalog setting is numeric")
@@ -87,6 +87,7 @@ impl BlockDsp {
                 number("octave") * 12.0 + number("semi") + number("detune") / 100.0,
                 number("level"),
                 rate,
+                osc_unison(number),
             )),
             BlockKind::Noise => Processor::Noise(Noise::new(number("level"))),
             BlockKind::Filter => Processor::Filter(Filter::new(
@@ -258,6 +259,30 @@ impl BlockDsp {
         };
         sample.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
     }
+}
+
+/// Whether an edit can keep the osc's compiled phase bank and ratios.
+pub(crate) fn same_osc_unison(a: &Block, b: &Block) -> bool {
+    let read = |block: &Block| {
+        osc_unison(|name| {
+            block
+                .value(name)
+                .and_then(|value| value.as_f64())
+                .expect("unison settings are numeric")
+        })
+    };
+    a.kind() != BlockKind::Osc || a == b || read(a) == read(b)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the catalog validates the unison count as an integer from 1 to 7"
+)]
+fn osc_unison(number: impl Fn(&str) -> f64) -> Option<(u8, f64)> {
+    let count = number("unison") as u8;
+    let spread = number("spread");
+    (count > 1 && spread > 0.0).then_some((count, spread))
 }
 
 #[derive(Clone, Copy, Debug)]
