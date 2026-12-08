@@ -89,20 +89,28 @@ fn bypass_releases_gradually_during_limiting() {
             &["t1", pitch, "0", "8", "--vel", "127"],
         );
     }
-    let (mut engine, mut input) = engine::new(doc.project(), RATE);
-    input.transport(TransportCommand::Play);
-    let limited = f64::from(run(&mut engine, 240)[478]);
-    let ceiling = 10.0_f64.powf(-1.0 / 20.0);
-    assert!((limited - ceiling).abs() < 1e-6);
-    edit(&mut doc, "master limiter", &["off"]);
-    let (mut control, mut control_input) = engine::new(doc.project(), RATE);
-    control_input.transport(TransportCommand::Play);
-    let raw = f64::from(run(&mut control, 240)[478]);
-    assert!(raw > 1.0);
-    input.update(doc.project());
-    let audio = run(&mut engine, 24_000);
-    for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {
-        let expected = raw - (raw - limited) * (-f64::from(i) / 4_800.0).exp();
-        assert!((f64::from(frame[0]) - expected).abs() < 1e-6, "frame {i}");
+    for (volume, drive) in [("6", "0"), ("6", "18"), ("-12", "18")] {
+        edit(&mut doc, "track volume", &["t1", volume]);
+        edit(&mut doc, "master limiter", &["on", "--gain-db", drive]);
+        let (mut engine, mut input) = engine::new(doc.project(), RATE);
+        input.transport(TransportCommand::Play);
+        let limited = f64::from(run(&mut engine, 240)[478]);
+        let ceiling = 10.0_f64.powf(-1.0 / 20.0);
+        assert!((limited - ceiling).abs() < 1e-6);
+        edit(&mut doc, "master limiter", &["off"]);
+        let (mut control, mut control_input) = engine::new(doc.project(), RATE);
+        control_input.transport(TransportCommand::Play);
+        let raw = f64::from(run(&mut control, 240)[478]);
+        let start = limited.min(raw);
+        input.update(doc.project());
+        let audio = run(&mut engine, 24_000);
+        for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {
+            let expected = raw - (raw - start) * (-f64::from(i) / 4_800.0).exp();
+            assert!(
+                (f64::from(frame[0]) - expected).abs() < 1e-6,
+                "volume {volume}, drive {drive}, frame {i}: got {}, expected {expected}",
+                frame[0]
+            );
+        }
     }
 }
