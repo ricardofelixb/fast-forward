@@ -2,16 +2,15 @@
 
 mod sampler;
 
-use std::{env, path::Path, sync::Arc};
+use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use ff_generate_assets::Assets;
 use half::f16;
-use once_cell::sync::OnceCell;
 use ort::{environment::Environment, ep, error::ErrorCode, session::Session, value::TensorRef};
 use sentencepiece_rs::SentencePieceProcessor;
 
-use crate::{Audio, Backend, Progress, Request, STABLE_AUDIO_3_MEDIUM};
+use crate::{Audio, Backend, Progress, Request, STABLE_AUDIO_3_MEDIUM, runtime::Runtime};
 
 const RATE: u32 = STABLE_AUDIO_3_MEDIUM.sample_rate;
 const HOP: usize = 4096;
@@ -19,36 +18,23 @@ const CHANNELS: usize = 256;
 const TOKENS: usize = 256;
 const HIDDEN: usize = 768;
 
-pub(super) fn runtime() -> Result<&'static Environment> {
-    static ENV: OnceCell<Environment> = OnceCell::new();
-    ENV.get_or_try_init(|| {
-        use env::consts::{DLL_PREFIX, DLL_SUFFIX};
-        let name = format!("{DLL_PREFIX}onnxruntime{DLL_SUFFIX}");
-        let path = env::var_os("ORT_DYLIB_PATH")
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| name.into());
-        Ok(ort::init_from(&path)
-            .context("loading ONNX Runtime (set ORT_DYLIB_PATH to its shared library)")?
-            .with_name("fast-forward")
-            .with_telemetry(false)
-            .with_logger(Arc::new(|_, _, _, _, _| {}))
-            .build()?)
-    })
-}
-
 pub(super) fn generate(
-    env: &Environment,
+    runtime: &Runtime,
     assets: &Assets,
     request: &Request<'_>,
     cfg: f32,
     progress: &mut impl FnMut(Progress<'_>),
 ) -> Result<Audio> {
     let tokenizer = SentencePieceProcessor::open(&assets.tokenizer)?;
+    let env = &runtime.env;
+    if !runtime.cuda {
+        return infer(env, assets, &tokenizer, request, cfg, Backend::Cpu);
+    }
     match infer(env, assets, &tokenizer, request, cfg, Backend::Cuda) {
-        Err(cuda) if cuda.is::<CudaSetup>() => {
-            progress(Progress::CpuFallback(&cuda));
+        Err(error) if error.is::<CudaSetup>() => {
+            progress(Progress::CpuFallback(&error));
             infer(env, assets, &tokenizer, request, cfg, Backend::Cpu)
-                .with_context(|| format!("CPU fallback after CUDA failed: {cuda:#}"))
+                .with_context(|| format!("CPU fallback after CUDA failed: {error:#}"))
         }
         result => result,
     }
@@ -273,9 +259,12 @@ fn decode(decoder: &mut Session, x: &[f32], length: usize, frames: usize) -> Res
 #[test]
 #[ignore = "requires ONNX Runtime with CUDA and FF_TEST_SA3_TOKENIZER"]
 fn broken_model_does_not_fall_back() {
-    let tokenizer = std::path::PathBuf::from(env::var_os("FF_TEST_SA3_TOKENIZER").unwrap());
+    let tokenizer = std::path::PathBuf::from(std::env::var_os("FF_TEST_SA3_TOKENIZER").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let encoder = dir.path().join("invalid.onnx");
+    std::fs::write(&encoder, b"not an ONNX model").unwrap();
     let assets = Assets {
-        encoder: tokenizer.with_extension("missing.onnx"),
+        encoder,
         tokenizer,
         dit: std::path::PathBuf::new(),
         decoder: std::path::PathBuf::new(),
@@ -288,6 +277,10 @@ fn broken_model_does_not_fall_back() {
         cfg: None,
     };
     let reject = &mut |event: Progress<'_>| panic!("unexpected progress: {event:?}");
-    let error = generate(runtime().unwrap(), &assets, &request, 1.0, reject).unwrap_err();
-    assert!(format!("{error:#}").contains("does not exist"));
+    let runtime = crate::runtime::get(reject).unwrap();
+    let error = generate(runtime, &assets, &request, 1.0, reject).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<ort::Error>().unwrap().code(),
+        ErrorCode::InvalidProtobuf
+    );
 }

@@ -4,7 +4,7 @@
 
 Build drums and bass with editable Fast Forward notes, kits and patches. Use generation for a chord part, keys or a texture the arrangement needs. Full mixes from the model sound poor. It cannot sing words.
 
-Run `fast-forward generate models --json` to find the model ID, license and maximum duration in `max_seconds`. Review the terms before the first use. Fast Forward writes the license and download progress to stderr, even with `--json`. Inference runs locally and needs ONNX Runtime 1.31 or newer. If the loader cannot find it, set `ORT_DYLIB_PATH` to its shared library.
+Run `fast-forward generate models --json` to find the model ID, license and maximum duration in `max_seconds`. Review the terms before the first use. Fast Forward writes the license and download progress to stderr, even with `--json`. Inference runs locally. On Linux x86-64, Fast Forward downloads ONNX Runtime on first use. On other platforms it looks for ONNX Runtime 1.31 or newer on the system loader path. `ORT_DYLIB_PATH` is only an optional override.
 
 ## Write the prompt from the song
 

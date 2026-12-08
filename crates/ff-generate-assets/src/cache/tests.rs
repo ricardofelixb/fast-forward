@@ -9,6 +9,48 @@ use std::{
 use super::{download_agent, verified_file, write_verified};
 use crate::ModelFile;
 
+#[test]
+fn runtime_reuses_only_a_complete_verified_install() {
+    use crate::runtime::{Member, Package, install};
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o644);
+    header.set_size(3);
+    tar.append_data(&mut header, "fixture/lib/libfake.so", b"abc".as_slice())
+        .unwrap();
+    let archive = tar.into_inner().unwrap().finish().unwrap();
+    let hash = format!("{:x}", Sha256::digest(&archive));
+    let package = Package {
+        url: "unused",
+        archive: ModelFile {
+            path: "fixture.tgz",
+            bytes: archive.len() as u64,
+            sha256: hash.leak(),
+        },
+        members: &[Member("fixture/lib/libfake.so", "libfake.so")],
+    };
+    let cache = |bytes: &[u8]| {
+        install(root.path(), &package, |path| {
+            write_verified(path, &package.archive, bytes, |_| {})
+        })
+    };
+    assert!(cache(b"unverified").is_err());
+    let installed = cache(&archive).unwrap();
+    let lib = installed.join("libfake.so");
+    assert_eq!(fs::read(&lib).unwrap(), b"abc");
+    assert_eq!(cache(b"offline").unwrap(), installed);
+    fs::remove_file(&lib).unwrap();
+    assert!(cache(b"offline").is_err());
+    assert_eq!(cache(&archive).unwrap(), installed);
+    assert_eq!(fs::read(lib).unwrap(), b"abc");
+}
+
 const FILE: ModelFile = ModelFile {
     path: "weight.onnx",
     bytes: 3,

@@ -1,6 +1,7 @@
 //! Local text-to-audio generation. Nothing is downloaded until [`generate`] is called.
 #![forbid(unsafe_code)]
 
+mod runtime;
 mod sa3;
 
 use anyhow::{Result, ensure};
@@ -45,7 +46,7 @@ pub struct Audio {
 /// Synchronous status updates. The caller owns presentation.
 #[derive(Debug)]
 pub enum Progress<'a> {
-    /// Terms or byte counts from preparing the model assets.
+    /// Terms or byte counts from preparing the model or native runtime.
     Download(Download),
     /// CUDA setup failed; inference will use CPU instead.
     CpuFallback(&'a anyhow::Error),
@@ -53,7 +54,8 @@ pub enum Progress<'a> {
 
 /// Download and verify the model as needed, then block until one stereo part is ready.
 ///
-/// Set `ORT_DYLIB_PATH` to the ONNX Runtime 1.31+ shared library if it is off the loader path.
+/// On Linux x86-64, the runtime is downloaded automatically. `ORT_DYLIB_PATH`
+/// overrides it with an ONNX Runtime 1.31 or newer library.
 ///
 /// # Errors
 /// Returns an error for invalid input, download or cache errors, or failed inference.
@@ -75,7 +77,7 @@ pub fn generate(
         cfg.is_finite() && cfg >= 1.0,
         "CFG must be finite and at least 1"
     );
-    let runtime = sa3::runtime()?;
+    let runtime = runtime::get(&mut progress)?;
     let assets = ff_generate_assets::prepare(&mut |event| progress(Progress::Download(event)))?;
     sa3::generate(runtime, &assets, request, cfg, &mut progress)
 }

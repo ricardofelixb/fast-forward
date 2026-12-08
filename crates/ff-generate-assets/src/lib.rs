@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 mod cache;
+mod runtime;
 mod samel;
+
+pub use runtime::{prepare_cpu, prepare_cuda, prepare_gpu};
 
 use std::path::PathBuf;
 
@@ -29,10 +32,10 @@ pub struct Model {
     pub max_seconds: f64,
 }
 
-/// One pinned model asset.
+/// One pinned downloadable asset.
 #[derive(Debug)]
 pub struct ModelFile {
-    /// Path within the pinned repository.
+    /// Path in the model repository or name of the runtime archive.
     pub path: &'static str,
     /// Expected size in bytes.
     pub bytes: u64,

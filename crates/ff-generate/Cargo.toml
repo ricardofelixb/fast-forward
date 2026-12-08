@@ -15,5 +15,8 @@ once_cell.workspace = true
 ort.workspace = true
 sentencepiece-rs.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
