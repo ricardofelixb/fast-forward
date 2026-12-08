@@ -35,6 +35,30 @@ fn reloads(before: &Project, after: &Project, pools: (&AudioPool, &AudioPool)) -
 }
 
 #[test]
+fn live_oscillator_changes_rebuild_only_for_effective_unison_edits() {
+    let mut doc = Document::new(Project::new("unison edits"));
+    edit(&mut doc, "patch new", &["synth", "--from", "init"]);
+    edit(&mut doc, "track add", &["keys", "--patch", "synth"]);
+    let pool = AudioPool::default();
+    for (setting, value, replaces_instrument) in [
+        ("osc1.spread", "25", false),
+        ("osc1.unison", "5", true),
+        ("osc1.wave", "square", false),
+        ("osc1.spread", "40", true),
+        ("osc1.spread", "0", true),
+        ("osc1.unison", "7", false),
+    ] {
+        let before = doc.project().clone();
+        edit(&mut doc, "block set", &["synth", setting, value]);
+        assert_eq!(
+            reloads(&before, doc.project(), (&pool, &pool)),
+            replaces_instrument,
+            "{setting} {value}"
+        );
+    }
+}
+
+#[test]
 fn volume_lane_edit_only_updates_the_lane_on_a_kit_track() {
     let mut doc = kit_track();
     let before = doc.project().clone();

@@ -203,6 +203,8 @@ static CATALOG: [BlockSpec; 11] = [
             integer("octave", "octaves", 0, -3, 3),
             integer("semi", "semitones", 0, -12, 12),
             number("detune", "ct", 0.0, -100.0, 100.0, None),
+            integer("unison", "voices", 1, 1, 7),
+            number("spread", "ct", 20.0, 0.0, 100.0, None),
             number("level", "", 1.0, 0.0, 1.0, Some("")),
             BlockParam {
                 name: "pitch",

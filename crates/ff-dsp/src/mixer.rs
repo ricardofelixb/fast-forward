@@ -12,7 +12,7 @@ use crate::{
     AudioPool, CompiledPatch, Mixer, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{AutomationFrame, cutoff_lane},
-    blocks::BlockDsp,
+    blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
     inserts::{InsertChain, InsertEdit},
@@ -1053,7 +1053,8 @@ fn instrument_changes(
                 && (a == b
                     || (a.cables() == b.cables() && same_blocks(a.blocks(), b.blocks())))
                 && a.blocks().iter().zip(b.blocks()).all(|(a, b)| {
-                    a.sample() == b.sample()
+                    same_osc_unison(a, b)
+                        && a.sample() == b.sample()
                         && b.sample()
                             .is_none_or(|file| !pool.reference_changed(old_pool, file))
                 }) =>
