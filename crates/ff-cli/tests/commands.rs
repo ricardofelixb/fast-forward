@@ -88,6 +88,58 @@ fn generate_lists_available_models_without_a_runtime_or_song() {
 }
 
 #[test]
+fn generate_checks_arguments_before_inference() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    let args = [
+        "generate",
+        "--model",
+        "stable-audio-3-medium",
+        "--prompt",
+        "one part",
+    ];
+    for (extra, message) in [
+        (&[][..], "--seconds and --out"),
+        (
+            &["--bars", "16", "--out", "take.wav"][..],
+            "--seconds and --out",
+        ),
+        (&["--seconds", "1", "--out", "take.mp3"][..], "WAV"),
+        (&["--seconds", "381", "--out", "take.wav"][..], "380"),
+        (&["--seed", "-1"][..], "integer"),
+        (&["--cfg", "0.5"][..], "cfg"),
+        (
+            &["-p", "song.ffp", "--seconds", "1", "--out", "take.wav"][..],
+            "--bars, --track and --start",
+        ),
+        (
+            &[
+                "-p", "song.ffp", "--bars", "16", "--track", "t1", "--start", "8",
+            ][..],
+            "note track",
+        ),
+    ] {
+        let output = fast_forward(dir, &[&args[..], extra, &["--json"]].concat())
+            .env("ORT_DYLIB_PATH", dir.join("no-runtime.so"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message),
+            "{extra:?}: {error}"
+        );
+    }
+    assert!(!dir.join("take.wav").exists());
+    assert!(!dir.join("audio").exists());
+}
+
+#[test]
 fn command_catalog_snapshots() {
     // The catalog doesn't use HOME or XDG; keep temp paths out of snapshot metadata.
     let mut catalog = Command::new(BIN);
