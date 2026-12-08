@@ -37,17 +37,7 @@ pub(super) fn prepare(
         .truncate(false)
         .open(dir.join(".lock"))?;
     lock.lock()?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(Duration::from_secs(60)))
-        .build()
-        .into();
+    let agent = download_agent(Duration::from_secs(60));
     let mut announced = false;
     for file in model.files {
         let path = dir.join(file.path);
@@ -72,6 +62,20 @@ pub(super) fn prepare(
         .with_context(|| format!("caching {}", file.path))?;
     }
     Ok((dir, lock))
+}
+
+fn download_agent(response_timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(response_timeout))
+        .build()
+        .into()
 }
 
 fn verified_file(path: &Path, asset: &ModelFile) -> Result<bool> {
