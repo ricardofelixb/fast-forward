@@ -80,7 +80,7 @@ fast-forward loop set <start> <end>   Set the loop range
 fast-forward loop on   Enable looping
 fast-forward loop off   Disable looping
 fast-forward master volume <db>   Set master volume
-fast-forward master limiter [on|off]   Set or toggle the master limiter
+fast-forward master limiter [on|off] [--gain-db NUMBER]   Set limiter state or input gain
 fast-forward midi list   List MIDI inputs and their connection status
 fast-forward midi connect <port>   Connect one MIDI input
 fast-forward midi rescan   Find and connect new MIDI inputs

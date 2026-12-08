@@ -69,6 +69,7 @@ impl Mixer {
         let target = match control {
             Control::Volume => "volume",
             Control::Pan => "pan",
+            Control::Drive => "drive",
             Control::Send(ret) => ret.id(),
         };
         let id = ui.make_persistent_id((strip.id(), target));
@@ -117,6 +118,7 @@ impl Mixer {
         let label = match control {
             Control::Volume => format!("{:.1} dB", value.unwrap_or_default()),
             Control::Pan => pan_label(value.unwrap_or_default()),
+            Control::Drive => format!("Drive {:.1}", value.unwrap_or_default()),
             Control::Send(ret) => {
                 value.map_or_else(|| "–".into(), |db| format!("{} {db:.1}", ret.id()))
             }

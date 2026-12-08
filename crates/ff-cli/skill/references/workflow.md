@@ -42,7 +42,7 @@ See the [sound and mix reference](sound-and-mix.md) for adjusting sounds and lev
 
 ## 7. Export
 
-Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. The reply's `clipped_samples` must be `0` and `peak_dbfs` must be at or below the limiter ceiling, which defaults to -1 dBFS. If `limiter_reduction_db` in the mix measurement shows the limiter working hard, read `master.volume_db` from `fast-forward -p song.ffp mixer --json`. The master volume command sets an absolute value. Choose a lower value than the current one: if it's -6 dB, try `fast-forward -p song.ffp master volume -9`. Then measure and render again.
+Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. The reply's `clipped_samples` must be `0` and `peak_dbfs` must be at or below the limiter ceiling, which defaults to -1 dBFS. If `limiter_reduction_db` shows the limiter working hard, read `master.limiter_gain_db` from `fast-forward -p song.ffp mixer --json` and lower it. For example, if it's 6 dB, try `fast-forward -p song.ffp master limiter --gain-db 3`. If drive is already at 0 dB, lower the master fader. Measure and render again.
 
 WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. In a live session without a project path, use `fast-forward save song.ffp` for the first save, then `fast-forward save` for later saves.
 

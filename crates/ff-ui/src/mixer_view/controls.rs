@@ -1,4 +1,4 @@
-use ff_core::{Command, PAN, Project, Return, TrackKind, VOLUME};
+use ff_core::{Command, LIMITER_GAIN, PAN, Project, Return, TrackKind, VOLUME};
 
 use super::{Mixer, Strip, strips};
 use crate::keys::MixerKey;
@@ -24,10 +24,10 @@ impl Mixer {
                 None
             }
             MixerKey::Step(delta) => {
-                let control = self.control(project)?;
+                let control = self.control(project, strip)?;
                 control.command(strip, Some(control.step(control.value(strip), delta)?))
             }
-            MixerKey::Reset => self.control(project)?.command(strip, None),
+            MixerKey::Reset => self.control(project, strip)?.command(strip, None),
             MixerKey::AddReturn => Some(Command::ReturnAdd {
                 name: None,
                 effect: Some("reverb".into()),
@@ -45,10 +45,10 @@ impl Mixer {
         }
     }
 
-    fn control<'a>(&self, project: &'a Project) -> Option<Control<'a>> {
+    fn control<'a>(&self, project: &'a Project, strip: Strip<'_>) -> Option<Control<'a>> {
         match self.row {
             0 => Some(Control::Volume),
-            1 => Some(Control::Pan),
+            1 => Some(strip.secondary_control()),
             row => project.returns().get(row - 2).map(|ret| Control::Send(ret)),
         }
     }
@@ -80,7 +80,10 @@ impl Strip<'_> {
                 track: track.id().to_owned(),
                 on: None,
             }),
-            (MixerKey::Limiter, Self::Master(_)) => Some(Command::MasterLimiter { on: None }),
+            (MixerKey::Limiter, Self::Master(_)) => Some(Command::MasterLimiter {
+                on: None,
+                gain_db: None,
+            }),
             _ => None,
         }
     }
@@ -92,6 +95,7 @@ const NEW_SEND_DB: f64 = -12.0;
 pub(super) enum Control<'a> {
     Volume,
     Pan,
+    Drive,
     Send(&'a Return),
 }
 
@@ -100,19 +104,20 @@ impl Control<'_> {
         match (self, strip) {
             (Self::Volume, _) => Some(strip.volume()),
             (Self::Pan, _) => strip.pan(),
+            (Self::Drive, Strip::Master(master)) => Some(master.limiter_gain_db),
             (Self::Send(ret), Strip::Track(track)) => track
                 .sends()
                 .iter()
                 .find(|send| send.return_id() == ret.id())
                 .map(ff_core::Send::level_db),
-            (Self::Send(_), _) => None,
+            (Self::Send(_) | Self::Drive, _) => None,
         }
     }
 
     pub(super) fn step(self, value: Option<f64>, delta: f64) -> Option<f64> {
         match (self, value) {
             (Self::Pan, Some(pan)) => Some(step_pan(pan, delta)),
-            (_, Some(db)) => Some(clamp_gain(db + delta)),
+            (_, Some(db)) => Some(self.clamp_gain(db + delta)),
             (Self::Send(_), None) if delta > 0.0 => Some(NEW_SEND_DB),
             _ => None,
         }
@@ -122,7 +127,7 @@ impl Control<'_> {
         let start = value.unwrap_or(NEW_SEND_DB);
         match self {
             Self::Pan => clamp_pan(start + f64::from(delta.x) / 100.0),
-            _ => clamp_gain(start - f64::from(delta.y) / 4.0),
+            _ => self.clamp_gain(start - f64::from(delta.y) / 4.0),
         }
     }
 
@@ -133,6 +138,10 @@ impl Control<'_> {
             (Self::Volume, Strip::Track(_)) => Command::TrackVolume { track: id(), db: v },
             (Self::Volume, Strip::Return(_)) => Command::ReturnVolume { ret: id(), db: v },
             (Self::Volume, Strip::Master(_)) => Command::MasterVolume { db: v },
+            (Self::Drive, Strip::Master(_)) => Command::MasterLimiter {
+                on: None,
+                gain_db: Some(v),
+            },
             (Self::Pan, Strip::Track(_)) => Command::TrackPan {
                 track: id(),
                 pan: v,
@@ -152,10 +161,15 @@ impl Control<'_> {
             _ => return None,
         })
     }
-}
 
-fn clamp_gain(db: f64) -> f64 {
-    db.clamp(*VOLUME.start(), *VOLUME.end())
+    fn clamp_gain(self, db: f64) -> f64 {
+        let range = if matches!(self, Self::Drive) {
+            LIMITER_GAIN
+        } else {
+            VOLUME
+        };
+        db.clamp(*range.start(), *range.end())
+    }
 }
 
 fn clamp_pan(pan: f64) -> f64 {

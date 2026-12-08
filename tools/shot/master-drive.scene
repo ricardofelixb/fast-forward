@@ -1,0 +1,17 @@
+# Select and step the master drive, keeping the fader at unity.
+ff track add Lead
+ff track add Bass
+ff return add Room
+ff clip add t1 4 12
+ff clip add t2 8 12
+ff master limiter on --gain-db 5
+key x
+key Right
+key Right
+key Right
+key Down
+key equal
+expect has selection 300
+expect has dark_background 300
+expect has green 500
+expect has blue 500

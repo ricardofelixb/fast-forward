@@ -8,9 +8,9 @@ const CEILING: f32 = 0.891_250_9;
 /// Master gain and a stereo-linked, sample-peak lookahead limiter.
 #[derive(Debug)]
 pub struct Master {
-    volume: Ramp<1>,
+    gains: Ramp<2>,
     enabled: bool,
-    delay: Box<[Stereo]>,
+    delay: Box<[(Stereo, f64)]>,
     minimum: VecDeque<(usize, f64)>,
     index: usize,
     gain: f64,
@@ -23,9 +23,9 @@ impl Master {
     pub fn new(master: &ff_core::Master, rate: u32) -> Self {
         let latency = frames(0.001, rate).max(1);
         Self {
-            volume: Ramp::new([f64::from(volume_gain(master.volume_db))]),
+            gains: Ramp::new(master_gains(master)),
             enabled: master.limiter,
-            delay: vec![[0.0; 2]; latency].into_boxed_slice(),
+            delay: vec![([0.0; 2], 1.0); latency].into_boxed_slice(),
             minimum: VecDeque::with_capacity(latency + 1),
             index: 0,
             gain: 1.0,
@@ -53,18 +53,21 @@ impl Master {
         self.gain
     }
 
-    pub(crate) fn change(&mut self, gain: f32, limiter: bool, fade: usize) {
-        self.volume.set([f64::from(gain)], fade);
+    pub(crate) fn change(&mut self, gains: [f64; 2], limiter: bool, fade: usize) {
+        self.gains.set(gains, fade);
         self.enabled = limiter;
     }
 
     /// Delays one stereo frame and applies master volume and limiting.
     pub fn process(&mut self, frame: Stereo) -> Stereo {
-        self.volume.step();
-        let [volume] = self.volume.value;
+        self.gains.step();
+        let [volume, drive] = self.gains.value;
         let frame = frame.map(|sample| scale_sample(sample, volume));
+        let drive = if self.enabled { drive } else { 1.0 };
         let latency = self.latency();
-        let delayed = mem::replace(&mut self.delay[self.index % latency], frame);
+        // Keep drive separate so bypass also skips it for frames already in the delay.
+        let (delayed, delayed_drive) =
+            mem::replace(&mut self.delay[self.index % latency], (frame, drive));
         let first = self.index.saturating_sub(latency);
         if self
             .minimum
@@ -73,7 +76,7 @@ impl Master {
         {
             self.minimum.pop_front();
         }
-        let peak = frame[0].abs().max(frame[1].abs());
+        let peak = scale_sample(frame[0].abs().max(frame[1].abs()), drive);
         if peak > CEILING {
             let gain = f64::from(CEILING) / f64::from(peak);
             // A newer, lower gain will stay in the window longer.
@@ -92,6 +95,11 @@ impl Master {
         // minimum until it has left, including the frame being output now.
         self.gain = target.min(1.0 - (1.0 - self.gain) * self.release);
         self.min_gain = self.min_gain.min(self.gain);
+        let delayed = if self.enabled {
+            delayed.map(|sample| scale_sample(sample, delayed_drive))
+        } else {
+            delayed
+        };
         if self.gain < 1.0 {
             delayed.map(|sample| scale_sample(sample, self.gain))
         } else {
@@ -108,6 +116,13 @@ fn scale_sample(sample: f32, gain: f64) -> f32 {
 #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
 pub(crate) fn volume_gain(db: f64) -> f32 {
     volume_gain_f64(db) as f32
+}
+
+pub(crate) fn master_gains(master: &ff_core::Master) -> [f64; 2] {
+    [
+        f64::from(volume_gain(master.volume_db)),
+        volume_gain_f64(master.limiter_gain_db),
+    ]
 }
 
 pub(crate) fn volume_gain_f64(db: f64) -> f64 {

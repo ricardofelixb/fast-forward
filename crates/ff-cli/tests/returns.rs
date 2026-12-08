@@ -65,7 +65,7 @@ fn mixer_lists_ordered_strips_with_sends_and_effects() {
     assert_eq!(
         mixer(),
         json!({
-            "master": {"volume_db": -3.0, "limiter": false},
+            "master": {"volume_db": -3.0, "limiter": false, "limiter_gain_db": 0.0},
             "tracks": [
                 {"id": "t1", "name": "lead", "volume_db": -6.0, "pan": -0.3, "muted": true, "soloed": true,
                  "audible": true, "sends": [{"return": "r1", "level_db": -12.0}]},

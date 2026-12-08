@@ -23,7 +23,8 @@ exit_code: 0
   },
   "master": {
     "volume_db": 0.0,
-    "limiter": true
+    "limiter": true,
+    "limiter_gain_db": 0.0
   },
   "tracks": [
     {

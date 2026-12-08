@@ -45,6 +45,7 @@ fn limiter_drive_raises_mix_rms_at_the_ceiling_and_is_ignored_when_bypassed() {
     edit(&mut doc, "master limiter", &["on", "--gain-db", "18"]);
     let driven = Render::new(doc.project(), None).measure();
     assert!(driven.rms_dbfs.unwrap() > clean.rms_dbfs.unwrap());
+    assert!(driven.lufs.unwrap() > clean.lufs.unwrap());
     assert!(driven.limiter_reduction_db < 0.0);
     assert!((-1.001..=-1.0).contains(&driven.peak_dbfs.unwrap()));
     assert_eq!(driven.clipped_samples, 0);

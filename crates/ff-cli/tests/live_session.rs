@@ -146,15 +146,27 @@ fn master_confirmation_and_undo_use_the_committed_state() {
     );
     assert_eq!(ok(run(root, &["master", "limiter"])), b"Limiter off.\n");
     let master = || json_ok(run(root, &["state", "--json"]))["master"].clone();
+    let bypassed = serde_json::json!({"volume_db": -3.0, "limiter": false, "limiter_gain_db": 0.0});
+    assert_eq!(master(), bypassed);
     assert_eq!(
-        master(),
-        serde_json::json!({"volume_db": -3.0, "limiter": false})
+        ok(run(root, &["master", "limiter", "--gain-db", "6"])),
+        b"Limiter off. Input gain: 6.0 dB.\n"
     );
+    let edits = r#"{"cmd":"master limiter","args":{"on":true,"gain-db":9}}"#;
+    assert_eq!(json_ok(apply_batch(root, edits).unwrap())["applied"], 1);
+    let driven = serde_json::json!({"volume_db": -3.0, "limiter": true, "limiter_gain_db": 9.0});
+    assert_eq!(master(), driven);
+    assert_eq!(json_ok(run(root, &["mixer", "--json"]))["master"], driven);
+    ok(run(root, &["undo"]));
+    assert_eq!(master()["limiter"], false);
+    assert_eq!(master()["limiter_gain_db"], 6.0);
+    ok(run(root, &["undo"]));
+    assert_eq!(master(), bypassed);
     ok(run(root, &["undo"]));
     ok(run(root, &["undo"]));
     assert_eq!(
         master(),
-        serde_json::json!({"volume_db": 0.0, "limiter": true})
+        serde_json::json!({"volume_db": 0.0, "limiter": true, "limiter_gain_db": 0.0})
     );
 }
 
@@ -183,7 +195,7 @@ fn live_mixer_shows_returns_and_undoes_sends() {
     let before = mixer();
     assert_eq!(
         before["master"],
-        serde_json::json!({"volume_db": 0.0, "limiter": true})
+        serde_json::json!({"volume_db": 0.0, "limiter": true, "limiter_gain_db": 0.0})
     );
     assert_eq!(
         before["tracks"][0]["sends"],

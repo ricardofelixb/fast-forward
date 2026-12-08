@@ -193,9 +193,14 @@ pub(crate) fn master_volume(db: f64) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn master_limiter(on: bool) -> Result<()> {
+pub(crate) fn master_limiter(on: bool, gain_db: Option<f64>) -> Result<()> {
     let state = if on { "on" } else { "off" };
-    writeln!(io::stdout().lock(), "Limiter {state}.")?;
+    let mut out = io::stdout().lock();
+    if let Some(db) = gain_db {
+        writeln!(out, "Limiter {state}. Input gain: {db:.1} dB.")?;
+    } else {
+        writeln!(out, "Limiter {state}.")?;
+    }
     Ok(())
 }
 

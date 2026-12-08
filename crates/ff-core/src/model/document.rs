@@ -607,8 +607,15 @@ impl Project {
                 self.master.volume_db = db;
                 changed
             }
-            Command::MasterLimiter { on } => {
-                self.master.limiter = on.unwrap_or(!self.master.limiter);
+            Command::MasterLimiter { on, gain_db } => {
+                if let Some(db) = gain_db {
+                    self.master.limiter_gain_db = db;
+                }
+                if let Some(on) = on {
+                    self.master.limiter = on;
+                } else if gain_db.is_none() {
+                    self.master.limiter = !self.master.limiter;
+                }
                 changed
             }
             Command::ReturnAdd { name, effect } => Outcome::Return {
