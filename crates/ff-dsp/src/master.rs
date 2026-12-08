@@ -54,6 +54,12 @@ impl Master {
     }
 
     pub(crate) fn change(&mut self, gains: [f64; 2], limiter: bool, fade: usize) {
+        if self.enabled && !limiter {
+            // Start the release at the net gain of the next queued frame, not
+            // the undelayed ramp value. Bypass can attenuate but never boost.
+            let (_, drive) = self.delay[self.index % self.latency()];
+            self.gain = (self.gain * drive).min(1.0);
+        }
         self.gains.set(gains, fade);
         self.enabled = limiter;
     }
