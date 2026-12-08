@@ -74,6 +74,7 @@ fn download_agent(response_timeout: Duration) -> ureq::Agent {
         )
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(response_timeout))
+        .timeout_per_read(Some(response_timeout))
         .build()
         .into()
 }
