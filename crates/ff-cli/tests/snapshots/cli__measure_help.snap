@@ -17,6 +17,7 @@ Options:
   -p, --project <FILE>  Edit a project file
       --track <T>       Measure one track even if muted; defaults to the mix
       --json            Print JSON instead of text
+      --pad <PAD>       Measure one kit pad by MIDI number, note name or label; requires --track
       --return <R>      Measure one return fed by audible tracks, without the master
       --from <B>        First beat to keep; defaults to zero
       --to <B>          End beat before the tail; defaults to the last note end

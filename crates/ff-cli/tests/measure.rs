@@ -169,7 +169,7 @@ fn measure_pad_matches_a_track_with_only_that_pads_notes() {
             "36",
             "t1 pad 36 (Kick)",
             "n2",
-            &["--from", "4.25", "--tail", "0.25"][..],
+            &["--from", "4.01", "--tail", "0.25"][..],
         ),
         (
             "Eb2",
@@ -196,14 +196,21 @@ fn measure_pad_matches_a_track_with_only_that_pads_notes() {
         assert_eq!(isolated, expected);
     }
 
-    let args = ["measure", "--track", "t1", "--pad", "clap", "--json"];
+    let args = ["measure", "--track", "t1", "--pad", "clap"];
+    let text = run(dir, &[&["-p", "song.ffp"], &args[..]].concat());
+    let text = String::from_utf8(text).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("scope") && line.ends_with("t1 pad 39 (Clap)"))
+    );
     let expected = project(dir, &args);
     fs::create_dir(dir.join("run")).unwrap();
     let _live = server::Live::spawn(
         command(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"]),
         &dir.join("run"),
     );
-    let actual: Value = serde_json::from_slice(&run(dir, &args)).unwrap();
+    let actual: Value =
+        serde_json::from_slice(&run(dir, &[&args[..], &["--json"]].concat())).unwrap();
     assert_eq!(actual["scope"], "t1 pad 39 (Clap)");
     assert_eq!(actual, expected);
 }

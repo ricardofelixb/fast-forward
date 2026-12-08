@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use ff_core::{CommandError, Project, Ticks};
+use ff_core::{CommandError, Pitch, Project, Ticks, Track};
 
 use crate::{
     AudioPool, Master, Mixer, SAMPLE_RATE, Scope,
@@ -147,10 +147,32 @@ impl Render {
         rate: u32,
     ) -> Result<Self, CommandError> {
         let scope = track
-            .map(|id| project.track(id).map(Scope::Track))
+            .map(|id| project.track(id).map(|track| Scope::Track(track, None)))
             .transpose()?
             .unwrap_or(Scope::Mix);
         Ok(Self::build(project, scope, from, to, tail, rate, pool))
+    }
+
+    /// Renders one receive pitch on a kit track at the measurement sample rate.
+    /// Range, tail and strip processing follow [`Self::track_range`].
+    pub fn pad_with_audio(
+        project: &Project,
+        pool: &AudioPool,
+        track: &Track,
+        pad: Pitch,
+        from: Ticks,
+        to: Option<Ticks>,
+        tail: Option<f64>,
+    ) -> Self {
+        Self::build(
+            project,
+            Scope::Track(track, Some(pad)),
+            from,
+            to,
+            tail,
+            SAMPLE_RATE,
+            pool,
+        )
     }
 
     fn build(
