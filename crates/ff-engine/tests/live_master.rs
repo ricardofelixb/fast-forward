@@ -55,6 +55,38 @@ fn master_volume_fades_over_ten_ms_after_the_lookahead() {
 }
 
 #[test]
+fn limiter_drive_ramps_live_and_bypass_skips_it_even_in_the_delay() {
+    let mut doc = steady_note("64", "-12");
+    let (mut engine, mut input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let source = run(&mut engine, 240)[478];
+    assert!(source > 0.0);
+    let target = 10.0_f32.powf(6.0 / 20.0);
+    for args in [&["--gain-db", "6"][..], &["on"]] {
+        edit(&mut doc, "master limiter", args);
+        input.update(doc.project());
+        let audio = run(&mut engine, LATENCY + usize::from(FADE) + 2);
+        for (i, frame) in (1_u16..).zip(audio.as_chunks::<2>().0) {
+            let step = i.saturating_sub(48).min(FADE);
+            let gain = 1.0 + (target - 1.0) * f32::from(step) / f32::from(FADE);
+            assert!(
+                (frame[0] - source * gain).abs() < 1e-6,
+                "{args:?}, frame {i}: got {}, expected {}",
+                frame[0],
+                source * gain
+            );
+        }
+        edit(&mut doc, "master limiter", &["off"]);
+        input.update(doc.project());
+        assert!(
+            run(&mut engine, LATENCY * 2)
+                .iter()
+                .all(|sample| (*sample - source).abs() < 1e-6)
+        );
+    }
+}
+
+#[test]
 fn bypass_releases_gradually_during_limiting() {
     let mut doc = steady_note("127", "6");
     for pitch in ["E4", "G4"] {
@@ -64,20 +96,28 @@ fn bypass_releases_gradually_during_limiting() {
             &["t1", pitch, "0", "8", "--vel", "127"],
         );
     }
-    let (mut engine, mut input) = engine::new(doc.project(), RATE);
-    input.transport(TransportCommand::Play);
-    let limited = f64::from(run(&mut engine, 240)[478]);
-    let ceiling = 10.0_f64.powf(-1.0 / 20.0);
-    assert!((limited - ceiling).abs() < 1e-6);
-    edit(&mut doc, "master limiter", &["off"]);
-    let (mut control, mut control_input) = engine::new(doc.project(), RATE);
-    control_input.transport(TransportCommand::Play);
-    let raw = f64::from(run(&mut control, 240)[478]);
-    assert!(raw > 1.0);
-    input.update(doc.project());
-    let audio = run(&mut engine, 24_000);
-    for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {
-        let expected = raw - (raw - limited) * (-f64::from(i) / 4_800.0).exp();
-        assert!((f64::from(frame[0]) - expected).abs() < 1e-6, "frame {i}");
+    for (volume, drive) in [("6", "0"), ("6", "18"), ("-12", "18")] {
+        edit(&mut doc, "track volume", &["t1", volume]);
+        edit(&mut doc, "master limiter", &["on", "--gain-db", drive]);
+        let (mut engine, mut input) = engine::new(doc.project(), RATE);
+        input.transport(TransportCommand::Play);
+        let limited = f64::from(run(&mut engine, 240)[478]);
+        let ceiling = 10.0_f64.powf(-1.0 / 20.0);
+        assert!((limited - ceiling).abs() < 1e-6);
+        edit(&mut doc, "master limiter", &["off"]);
+        let (mut control, mut control_input) = engine::new(doc.project(), RATE);
+        control_input.transport(TransportCommand::Play);
+        let raw = f64::from(run(&mut control, 240)[478]);
+        let start = limited.min(raw);
+        input.update(doc.project());
+        let audio = run(&mut engine, 24_000);
+        for (i, frame) in (1..).zip(audio.as_chunks::<2>().0) {
+            let expected = raw - (raw - start) * (-f64::from(i) / 4_800.0).exp();
+            assert!(
+                (f64::from(frame[0]) - expected).abs() < 1e-6,
+                "volume {volume}, drive {drive}, frame {i}: got {}, expected {expected}",
+                frame[0]
+            );
+        }
     }
 }

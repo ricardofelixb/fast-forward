@@ -52,8 +52,14 @@ impl<'a> Strip<'a> {
     fn last_row(self, project: &Project) -> usize {
         match self {
             Self::Track(_) => 1 + project.returns().len(),
-            Self::Return(_) => 1,
-            Self::Master(_) => 0,
+            Self::Return(_) | Self::Master(_) => 1,
+        }
+    }
+
+    fn secondary_control(self) -> Control<'static> {
+        match self {
+            Self::Master(_) => Control::Drive,
+            _ => Control::Pan,
         }
     }
 
@@ -175,19 +181,14 @@ impl StripPaint<'_> {
                 let volume = self
                     .mixer
                     .control_row(ui, strip, 0, Control::Volume, self.input);
-                let pan = strip.pan().map(|_| {
+                let secondary =
                     self.mixer
-                        .control_row(ui, strip, 1, Control::Pan, self.input)
-                });
+                        .control_row(ui, strip, 1, strip.secondary_control(), self.input);
                 ui.horizontal(|ui| {
                     ui.set_opacity(opacity);
                     self.flags(ui, strip);
                 });
-                let mut row = if selected_row == 1 {
-                    pan.unwrap_or(volume)
-                } else {
-                    volume
-                };
+                let mut row = if selected_row == 1 { secondary } else { volume };
                 if matches!(strip, Strip::Track(_)) {
                     for (index, ret) in self.project.returns().iter().enumerate() {
                         let send = self.mixer.control_row(

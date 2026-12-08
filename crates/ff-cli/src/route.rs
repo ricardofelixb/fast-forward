@@ -19,7 +19,7 @@ enum Confirmation {
     Pan(String, f64),
     Solo(String),
     MasterVolume(f64),
-    MasterLimiter,
+    MasterLimiter(Option<f64>),
 }
 
 pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
@@ -73,8 +73,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         Some(Confirmation::Solo(track.clone()))
     } else if let Command::MasterVolume { db } = &command {
         Some(Confirmation::MasterVolume(*db))
-    } else if matches!(command, Command::MasterLimiter { .. }) {
-        Some(Confirmation::MasterLimiter)
+    } else if let Command::MasterLimiter { gain_db, .. } = &command {
+        Some(Confirmation::MasterLimiter(*gain_db))
     } else {
         None
     };
@@ -104,8 +104,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
                 output::soloed(&track, toggle.context("missing committed solo state")?)
             }
             Confirmation::MasterVolume(db) => output::master_volume(db),
-            Confirmation::MasterLimiter => {
-                output::master_limiter(toggle.context("missing committed limiter state")?)
+            Confirmation::MasterLimiter(gain_db) => {
+                output::master_limiter(toggle.context("missing committed limiter state")?, gain_db)
             }
         };
     }
@@ -264,7 +264,7 @@ fn headless(
     }
     let toggle = match confirmation {
         Some(Confirmation::Solo(track)) => Some(document.project().track(track)?.soloed()),
-        Some(Confirmation::MasterLimiter) => Some(document.project().master().limiter),
+        Some(Confirmation::MasterLimiter(_)) => Some(document.project().master().limiter),
         _ => None,
     };
     Ok((json!(result), toggle))

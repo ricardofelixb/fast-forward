@@ -17,7 +17,7 @@ use crate::{
     frames, graph,
     inserts::{InsertChain, InsertEdit},
     instrument::Instrument,
-    master::volume_gain,
+    master::master_gains,
     meter::Peak,
     ramp::Ramp,
     returns::{ReturnMixer, return_gains},
@@ -278,7 +278,7 @@ pub struct LiveChange(Change);
 
 #[derive(Debug)]
 enum Change {
-    Master { gain: f32, limiter: bool },
+    Master { gains: [f64; 2], limiter: bool },
     Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
     Block(usize, usize, [f64; 6]),
@@ -604,9 +604,9 @@ impl Mixer {
                 _data: Change::Layout(layout),
             });
         }
-        if let Change::Master { gain, limiter } = change.0 {
+        if let Change::Master { gains, limiter } = change.0 {
             if let Some(master) = &mut self.master {
-                master.change(gain, limiter, self.fade_frames);
+                master.change(gains, limiter, self.fade_frames);
             }
             return None;
         }
@@ -919,7 +919,7 @@ pub fn live_changes(
     let mut send = |message| changes.push(LiveChange(message));
     if before.master() != after.master() {
         send(Change::Master {
-            gain: volume_gain(after.master().volume_db),
+            gains: master_gains(after.master()),
             limiter: after.master().limiter,
         });
     }

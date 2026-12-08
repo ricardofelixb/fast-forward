@@ -114,6 +114,8 @@ Balance the tracks, process a track on its own, or send several tracks to a shar
 @ send set
 @ send remove
 @ return remove
+Set whole-mix loudness with limiter input gain, keeping the master fader at 0 dB or below. With `--gain-db` alone the limiter stays on or off as it was; while off, its input gain is ignored.
+
 @ master volume
 @ master limiter
 

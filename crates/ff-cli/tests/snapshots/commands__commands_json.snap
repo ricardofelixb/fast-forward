@@ -2138,7 +2138,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward master limiter off",
+      "example": "fast-forward master limiter on --gain-db 6",
       "group": "master",
       "kind": "edit",
       "name": "master limiter",
@@ -2146,7 +2146,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "On or off; omit to toggle",
+          "help": "On or off; with no arguments, toggle",
           "max": null,
           "min": null,
           "name": "on",
@@ -2157,9 +2157,20 @@ exit_code: 0
             "on",
             "off"
           ]
+        },
+        {
+          "default": null,
+          "help": "Input boost while limiting is on",
+          "max": 18.0,
+          "min": 0.0,
+          "name": "gain-db",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
         }
       ],
-      "summary": "Set or toggle the master limiter",
+      "summary": "Set limiter state or input gain",
       "undoable": true
     },
     {

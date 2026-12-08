@@ -52,7 +52,10 @@ fn master_edits_apply_to_a_saved_project() {
     let error: Value = serde_json::from_slice(&invalid.stderr).unwrap();
     assert_eq!(error["error"]["code"], "invalid_volume");
     let state: Value = serde_json::from_str(&ok(song().args(["state", "--json"]))).unwrap();
-    assert_eq!(state["master"], json!({"volume_db": -3.0, "limiter": true}));
+    assert_eq!(
+        state["master"],
+        json!({"volume_db": -3.0, "limiter": true, "limiter_gain_db": 0.0})
+    );
 }
 
 #[test]

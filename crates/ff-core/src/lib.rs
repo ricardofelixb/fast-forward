@@ -27,7 +27,7 @@ pub use model::{
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{
-    Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, OUTPUT_BUFFER_FRAMES, PAN,
-    ParamSpec, ParamType, VOLUME, registry,
+    Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, LIMITER_GAIN,
+    OUTPUT_BUFFER_FRAMES, PAN, ParamSpec, ParamType, VOLUME, registry,
 };
 pub use values::{Pitch, Ticks, ValueError};

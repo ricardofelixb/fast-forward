@@ -180,11 +180,25 @@ fn toggles_mute_solo_and_limiter() {
     press(&mut ui, Key::S);
     assert!(handle.snapshot().returns()[0].muted());
     assert!(handle.snapshot().tracks()[0].soloed());
+    press(&mut ui, Key::ArrowUp);
     press(&mut ui, Key::Minus);
     assert!((handle.snapshot().master().volume_db + 1.0).abs() < f64::EPSILON);
     ui.key_press_modifiers(Modifiers::SHIFT, Key::L);
     ui.step();
     assert!(!handle.snapshot().master().limiter);
+    press(&mut ui, Key::ArrowDown);
+    press(&mut ui, Key::Equals);
+    ui.get_by_label("Drive 1.0");
+    assert_eq!(
+        handle.snapshot().master().limiter_gain_db.to_bits(),
+        1.0_f64.to_bits()
+    );
+    assert!(!handle.snapshot().master().limiter);
+    press(&mut ui, Key::Num0);
+    assert_eq!(
+        handle.snapshot().master().limiter_gain_db.to_bits(),
+        0.0_f64.to_bits()
+    );
     press(&mut ui, Key::L);
     assert!(handle.snapshot().loop_region().enabled());
     assert!(!handle.snapshot().master().limiter);

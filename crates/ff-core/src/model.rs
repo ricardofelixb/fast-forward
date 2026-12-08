@@ -60,6 +60,7 @@ impl Project {
             master: Master {
                 volume_db: 0.0,
                 limiter: true,
+                limiter_gain_db: 0.0,
             },
             tracks: Vec::new(),
             returns: Vec::new(),
@@ -128,6 +129,9 @@ pub struct Master {
     pub volume_db: f64,
     /// Whether the master limiter is enabled.
     pub limiter: bool,
+    /// Input boost in decibels, applied only while limiting is enabled.
+    #[serde(default)]
+    pub limiter_gain_db: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

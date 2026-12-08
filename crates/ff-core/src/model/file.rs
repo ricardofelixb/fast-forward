@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     CatalogKind, CatalogOrigin, Ticks,
-    registry::{CLIP_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number},
+    registry::{CLIP_GAIN, LIMITER_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number},
     write_atomic,
 };
 
@@ -143,6 +143,11 @@ impl Project {
         }
         if !VOLUME.contains(&self.master.volume_db) {
             return Err(FileError::Data("master volume must be from -60 to 6 dB"));
+        }
+        if !LIMITER_GAIN.contains(&self.master.limiter_gain_db) {
+            return Err(FileError::Data(
+                "limiter input gain must be from 0 to 18 dB",
+            ));
         }
         if self.next_id.track == 0
             || self.next_id.note == 0

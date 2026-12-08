@@ -239,6 +239,8 @@ use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 /// Valid gain in dB for tracks, returns, sends and the master.
 pub const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
+/// Valid input boost in dB for the master limiter.
+pub const LIMITER_GAIN: std::ops::RangeInclusive<f64> = 0.0..=18.0;
 /// Valid pan from hard left to hard right.
 pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
@@ -268,7 +270,7 @@ const EQ_BAND: ParamSpec = param(
     "Band number, counting from 1",
 );
 
-const fn insert_float(
+const fn optional_float(
     name: &'static str,
     range: std::ops::RangeInclusive<f64>,
     unit: &'static str,
@@ -632,23 +634,23 @@ commands! {
         band: u8 => EQ_BAND,
         shape: Option<EqShape> => param("shape", ParamType::OneOf { values: &["low_shelf", "peak", "high_shelf"] }, false, None, Flag("SHAPE"), "Filter shape"),
         #[serde(rename = "frequency-hz")]
-        frequency_hz: Option<f64> => insert_float("frequency-hz", EQ_FREQUENCY_HZ, "Hz", "Peak centre or shelf midpoint"),
+        frequency_hz: Option<f64> => optional_float("frequency-hz", EQ_FREQUENCY_HZ, "Hz", "Peak centre or shelf midpoint"),
         #[serde(rename = "gain-db")]
-        gain_db: Option<f64> => insert_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
-        q: Option<f64> => insert_float("q", EQ_Q, "", "Quality factor for a peak band"),
+        gain_db: Option<f64> => optional_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
+        q: Option<f64> => optional_float("q", EQ_Q, "", "Quality factor for a peak band"),
     } => "track insert eq", Edit, "Edit one band of an EQ insert", "fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2";
     InsertCompressor {
         track: String => TRACK,
         insert: String => INSERT,
         #[serde(rename = "threshold-db")]
-        threshold_db: Option<f64> => insert_float("threshold-db", THRESHOLD_DB, "dBFS", "Compression threshold"),
-        ratio: Option<f64> => insert_float("ratio", RATIO, "", "Ratio of input dB to output dB above threshold"),
+        threshold_db: Option<f64> => optional_float("threshold-db", THRESHOLD_DB, "dBFS", "Compression threshold"),
+        ratio: Option<f64> => optional_float("ratio", RATIO, "", "Ratio of input dB to output dB above threshold"),
         #[serde(rename = "attack-ms")]
-        attack_ms: Option<f64> => insert_float("attack-ms", ATTACK_MS, "ms", "Attack time"),
+        attack_ms: Option<f64> => optional_float("attack-ms", ATTACK_MS, "ms", "Attack time"),
         #[serde(rename = "release-ms")]
-        release_ms: Option<f64> => insert_float("release-ms", RELEASE_MS, "ms", "Release time"),
+        release_ms: Option<f64> => optional_float("release-ms", RELEASE_MS, "ms", "Release time"),
         #[serde(rename = "makeup-db")]
-        makeup_db: Option<f64> => insert_float("makeup-db", MAKEUP_DB, "dB", "Gain after compression"),
+        makeup_db: Option<f64> => optional_float("makeup-db", MAKEUP_DB, "dB", "Gain after compression"),
         detector: Option<DetectorSource> => param("detector", ParamType::TrackOrInternal { values: ["internal"] }, false, None, Flag("SOURCE"), "Internal signal or another track's ID"),
     } => "track insert compressor", Edit, "Edit a compressor insert", "fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2";
     TrackRemove { track: String => TRACK }
@@ -682,8 +684,10 @@ commands! {
         db: f64 => param("db", Float { min: *VOLUME.start(), max: Some(*VOLUME.end()), unit: "dB" }, true, None, Positional, "Master gain in decibels"),
     } => "master volume", Edit, "Set master volume", "fast-forward master volume -3";
     MasterLimiter {
-        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
-    } => "master limiter", Edit, "Set or toggle the master limiter", "fast-forward master limiter off";
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; with no arguments, toggle"),
+        #[serde(rename = "gain-db")]
+        gain_db: Option<f64> => optional_float("gain-db", LIMITER_GAIN, "dB", "Input boost while limiting is on"),
+    } => "master limiter", Edit, "Set limiter state or input gain", "fast-forward master limiter on --gain-db 6";
     ReturnAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Return name; defaults to its ID"),
         effect: Option<String> => param("effect", Text, false, None, Flag("KIND"), "Initial track effect, set fully wet"),
@@ -1009,6 +1013,11 @@ impl Command {
             | Self::ReturnVolume { db, .. }
             | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
             Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
+            Self::MasterLimiter {
+                gain_db: Some(db), ..
+            } if !LIMITER_GAIN.contains(db) => {
+                Err(self.spec().arg_error("--gain-db must be from 0 to 18 dB"))
+            }
             Self::AudioTempo {
                 near: Some(bpm), ..
             } if !bpm.is_finite() || *bpm <= 0.0 => {
