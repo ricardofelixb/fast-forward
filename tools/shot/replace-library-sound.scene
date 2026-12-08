@@ -1,0 +1,13 @@
+# Confirm replacement of a personal kit from the inspector.
+ff track add Drums
+ff track patch t1 factory:drums
+key i
+key Tab
+key Tab
+key alt+s
+wait 0.2
+ff kit show library:drums
+key alt+s
+wait 0.2
+expect has selection
+expect has foreground

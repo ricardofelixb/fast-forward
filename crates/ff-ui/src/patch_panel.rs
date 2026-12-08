@@ -90,19 +90,19 @@ pub(crate) struct LibrarySave {
 }
 
 impl LibrarySave {
-    pub(crate) fn command(&self, alias: Option<String>) -> Command {
+    pub(crate) fn command(&self, alias: Option<String>, replace: bool) -> Command {
         match self.kind {
             CatalogKind::Kit => Command::KitExport {
                 kit: self.source.clone(),
                 file: None,
                 r#as: alias,
-                replace: false,
+                replace,
             },
             CatalogKind::Patch => Command::PatchExport {
                 patch: self.source.clone(),
                 file: None,
                 r#as: alias,
-                replace: false,
+                replace,
             },
         }
     }

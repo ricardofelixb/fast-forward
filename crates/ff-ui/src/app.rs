@@ -144,6 +144,7 @@ pub struct App {
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
     patch_picker: Option<PatchPicker>,
+    confirm_library_save: Option<patch_panel::LibrarySave>,
     confirm_leave: Option<(Departure, u64)>,
     file_picker: Box<dyn FilePicker>,
     pending_pick: Option<PendingPick>,
@@ -184,6 +185,7 @@ impl App {
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
             patch_picker: None,
+            confirm_library_save: None,
             confirm_leave: None,
             file_picker: Box::new(NativeFilePicker),
             pending_pick: None,
@@ -301,6 +303,7 @@ impl App {
                 self.info_panel = None;
                 self.prompt.active = false;
                 self.sound_form = None;
+                self.confirm_library_save = None;
                 self.request_leave(ctx, Departure::Quit);
             }
             if self.handle.is_quitting() {
@@ -578,6 +581,7 @@ impl App {
 
     fn pane_input_enabled(&self) -> bool {
         !(self.prompt.active
+            || self.confirm_library_save.is_some()
             || self.confirm_leave.is_some()
             || self.pending_pick.is_some()
             || self.overlay.is_some()
@@ -596,6 +600,7 @@ impl App {
         match click {
             Some(track_list::Click::Select(id))
                 if self.info_panel.is_none()
+                    && self.confirm_library_save.is_none()
                     && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none() =>
             {
@@ -816,6 +821,17 @@ impl App {
                 }
                 return;
             }
+            if let Some(save) = &self.confirm_library_save {
+                ui.add(Label::new(format!("Replace library {}?", save.name)).truncate());
+                if ui.button("Replace").on_hover_text("Y").clicked() {
+                    self.answer_library_save(true);
+                } else if ui.button("Rename").clicked() {
+                    self.answer_library_save(false);
+                } else if ui.button("Cancel").on_hover_text("Esc").clicked() {
+                    self.confirm_library_save = None;
+                }
+                return;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(format!("rev {}  ? for keys", status.revision));
                 let question = self
@@ -1000,6 +1016,14 @@ impl App {
         }
         if self.prompt.active || self.confirm_leave.is_some() || self.overlay.is_some() {
             self.overlay_input(ctx);
+            return true;
+        }
+        if self.confirm_library_save.is_some() {
+            match keys::patch_answer(ctx) {
+                Some(true) => self.answer_library_save(true),
+                Some(false) => self.confirm_library_save = None,
+                None => {}
+            }
             return true;
         }
         if self.patch_panel.pending.is_some() {
@@ -1212,6 +1236,7 @@ impl App {
                 self.apply_patch_edit(edit);
             }
             if self.prompt.active
+                || self.confirm_library_save.is_some()
                 || self.patch_picker.is_some()
                 || self.patch_panel.pending.is_some()
             {
@@ -1241,7 +1266,9 @@ impl App {
                 self.sound_form = Some(form);
                 true
             }
-            patch_panel::Edit::SaveToLibrary(save, alias) => self.save_to_library(save, alias),
+            patch_panel::Edit::SaveToLibrary(save, alias) => {
+                self.save_to_library(save, alias, false)
+            }
             patch_panel::Edit::Pick(track, mode) => {
                 let project = self.handle.snapshot();
                 if let Ok(track) = project.track(&track) {
@@ -1262,11 +1289,29 @@ impl App {
         }
     }
 
-    fn save_to_library(&mut self, save: patch_panel::LibrarySave, alias: Option<String>) -> bool {
+    fn answer_library_save(&mut self, replace: bool) {
+        if let Some(save) = self.confirm_library_save.take() {
+            if replace {
+                self.save_to_library(save, None, true);
+            } else {
+                self.apply_patch_edit(patch_panel::Edit::Form(
+                    patch_panel::Form::LibraryName(save),
+                    None,
+                ));
+            }
+        }
+    }
+
+    fn save_to_library(
+        &mut self,
+        save: patch_panel::LibrarySave,
+        alias: Option<String>,
+        replace: bool,
+    ) -> bool {
         let name = alias.as_deref().unwrap_or(&save.name);
         let message = format!("Saved {name} to the library.");
-        let first_attempt = alias.is_none();
-        let request = save.command(alias).into();
+        let first_attempt = alias.is_none() && !replace;
+        let request = save.command(alias, replace).into();
         let reply = self.handle.execute_in_generation(request, save.generation);
         match reply.result {
             Ok(_) => {
@@ -1274,9 +1319,10 @@ impl App {
                 self.error = false;
                 true
             }
-            Err(error) if error.code == "library_exists" && first_attempt => self.apply_patch_edit(
-                patch_panel::Edit::Form(patch_panel::Form::LibraryName(save), None),
-            ),
+            Err(error) if error.code == "library_exists" && first_attempt => {
+                self.confirm_library_save = Some(save);
+                true
+            }
             Err(error) => {
                 self.fail(error.message);
                 false
