@@ -701,6 +701,19 @@ fn skill_targeted_removes_bar_nine_and_reseeds_the_copied_drums() {
 }
 
 #[test]
+fn skill_generation_guide_uses_the_song_instead_of_a_fixed_prompt() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let skill = run(root, &["skill"]);
+    assert!(skill.contains("](references/generation.md)"));
+    let text = run(root, &["skill", "--reference", "generation"]);
+    assert!(text.contains("TrackType: Instrument"));
+    assert!(text.contains("song's BPM"));
+    assert!(text.contains("--prompt \"$PROMPT\""));
+    assert!(text.contains("cannot sing words"));
+}
+
+#[test]
 fn skill_fantasi_prints_the_linked_guide_and_model_rules() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
