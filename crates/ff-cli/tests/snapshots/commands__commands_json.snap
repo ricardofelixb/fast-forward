@@ -1885,7 +1885,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Remove an unassigned kit",
+      "summary": "Remove an unassigned project kit or a library kit",
       "undoable": true
     },
     {
@@ -2708,7 +2708,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Patch name",
+          "help": "Project patch name or library:NAME",
           "max": null,
           "min": null,
           "name": "name",
@@ -2718,7 +2718,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Remove an unused patch",
+      "summary": "Remove an unused project patch or a library patch",
       "undoable": true
     },
     {

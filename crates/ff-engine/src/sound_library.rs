@@ -7,8 +7,8 @@ use std::{
 };
 
 use ff_core::{
-    CatalogEntry, CatalogId, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX, Patch, Project,
-    check_sound_name,
+    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX,
+    Patch, Project, check_sound_name,
 };
 
 use crate::music_folder;
@@ -18,6 +18,7 @@ use crate::music_folder;
 pub(crate) struct Sound {
     pub project: Project,
     name: String,
+    path: PathBuf,
 }
 
 impl Sound {
@@ -90,7 +91,11 @@ impl Library {
             anyhow::bail!("not a regular sound file");
         }
         let (name, project) = Project::load_sound_file(path)?;
-        let sound = Sound { project, name };
+        let sound = Sound {
+            project,
+            name,
+            path: path.to_owned(),
+        };
         if let Some(patch) = sound.entry().patch() {
             check_portable_samples(patch)?;
         }
@@ -123,6 +128,40 @@ impl Library {
                 )
             })
     }
+}
+
+pub(crate) fn removal(command: &Command) -> Option<(CatalogKind, &str)> {
+    let (kind, reference) = match command {
+        Command::PatchRemove { name } => (CatalogKind::Patch, name.as_str()),
+        Command::KitRemove { kit } => (CatalogKind::Kit, kit.as_str()),
+        _ => return None,
+    };
+    reference
+        .starts_with(LIBRARY_PREFIX)
+        .then_some((kind, reference))
+}
+
+pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandError> {
+    let library = Library::read();
+    let sound = library.sound(reference)?;
+    if sound.entry().kind() != kind {
+        let kind = match kind {
+            CatalogKind::Patch => "patch",
+            CatalogKind::Kit => "kit",
+        };
+        return Err(CommandError::new(
+            "library_kind",
+            format!("{reference:?} is not a library {kind}."),
+            "Use the remove command for the sound's kind.",
+        ));
+    }
+    fs::remove_file(&sound.path).map_err(|error| {
+        CommandError::new(
+            "library_remove",
+            format!("could not remove library sound {reference:?}: {error}"),
+            "Check that the Sounds folder is writable.",
+        )
+    })
 }
 
 pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<(), CommandError> {

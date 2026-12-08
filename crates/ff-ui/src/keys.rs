@@ -110,6 +110,7 @@ pub(crate) enum PickerAction {
     Last,
     Choose,
     Hear,
+    Delete,
     Search,
     ClearOrClose,
     Close,
@@ -150,6 +151,11 @@ const PICKER_KEYS: &[PickerBinding] = &[
         &[Key::Space],
         PickerAction::Hear,
         Some(("Space", "Hear the highlighted patch")),
+    ),
+    PickerBinding(
+        &[Key::Delete, Key::Backspace],
+        PickerAction::Delete,
+        Some(("Del / Backspace", "Delete highlighted sound")),
     ),
     PickerBinding(
         &[Key::Slash],

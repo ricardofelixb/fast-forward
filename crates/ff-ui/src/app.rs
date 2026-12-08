@@ -326,11 +326,11 @@ impl App {
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
         }
-        let project = self.handle.snapshot();
+        let (project, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
-        self.input(&ctx, &project, &status, body_height);
+        self.input(&ctx, &project, &status, generation, body_height);
         // A focused roll already consumed note-copy shortcuts. Let widgets
         // handle the remaining copy and cut shortcuts, including in overlays.
         keys::forward_text_copy_or_cut(&ctx);
@@ -823,7 +823,10 @@ impl App {
                     .pending
                     .as_ref()
                     .map(patch_panel::FactoryEdit::question);
-                let mut label = RichText::new(question.as_deref().unwrap_or(&self.message));
+                let question = question
+                    .as_deref()
+                    .or_else(|| self.patch_picker.as_ref()?.deletion_question());
+                let mut label = RichText::new(question.unwrap_or(&self.message));
                 if self.error && question.is_none() {
                     label = label.color(self.palette.red);
                 }
@@ -834,11 +837,18 @@ impl App {
         });
     }
 
-    fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
+    fn input(
+        &mut self,
+        ctx: &Context,
+        project: &Project,
+        status: &Status,
+        generation: u64,
+        body_height: f32,
+    ) {
         let editor = self.pane_input_enabled();
         self.keyboard_midi
             .input(ctx, &self.handle, editor, self.focus == Focus::Patch);
-        if self.modal_or_drag_input(ctx, project) || self.effects_input(ctx) {
+        if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
@@ -977,7 +987,7 @@ impl App {
         self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
     }
 
-    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project) -> bool {
+    fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, generation: u64) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
         if escape && (self.timeline.cancel_drag() || self.patch_panel.cancel_drag()) {
             return true;
@@ -1000,7 +1010,7 @@ impl App {
             while let Some(decision) = self
                 .patch_picker
                 .as_mut()
-                .and_then(|picker| picker.input(ctx, project))
+                .and_then(|picker| picker.input(ctx, project, generation))
             {
                 self.picker_decision(decision);
             }
@@ -1150,6 +1160,20 @@ impl App {
             patch_picker::Decision::Audition(command) => {
                 self.execute(command.into());
             }
+            patch_picker::Decision::Remove(command, generation) => {
+                if self
+                    .execute_with_message(
+                        command.into(),
+                        Some("Sound deleted.".into()),
+                        Some(generation),
+                    )
+                    .is_some()
+                    && let Some(picker) = &mut self.patch_picker
+                {
+                    picker.refresh_library();
+                }
+            }
+            patch_picker::Decision::Refused(message) => self.fail(message),
         }
     }
 

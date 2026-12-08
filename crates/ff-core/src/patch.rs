@@ -17,6 +17,8 @@ const MAX_BLOCKS: usize = 32;
 #[serde(try_from = "PatchData")]
 pub struct Patch {
     pub(crate) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) category: Option<String>,
     blocks: Vec<Block>,
     cables: Vec<Cable>,
 }
@@ -131,6 +133,7 @@ pub struct Cable {
 #[derive(Deserialize)]
 struct PatchData {
     name: String,
+    category: Option<String>,
     blocks: Vec<Block>,
     cables: Vec<Cable>,
 }
@@ -141,6 +144,7 @@ impl TryFrom<PatchData> for Patch {
     fn try_from(data: PatchData) -> Result<Self, Self::Error> {
         check_name("patch name", &data.name)?;
         let mut patch = Self::empty(data.name);
+        patch.category = data.category;
         for block in data.blocks {
             let id = block.id;
             patch.add_block(block.kind, Some(id.clone()))?;
@@ -179,6 +183,7 @@ impl Patch {
     pub(crate) const fn empty(name: String) -> Self {
         Self {
             name,
+            category: None,
             blocks: Vec::new(),
             cables: Vec::new(),
         }

@@ -25,19 +25,19 @@ pub(crate) const AUDITION: &str = "patch audition";
 const WIDTH_CHARS: f32 = 48.0;
 const PADDING: i8 = 4;
 const BORDER: f32 = 1.0;
-const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
+const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nDel delete  Esc clear/close  B close";
 const SEARCH_HINT: &str = "Type to filter  Down/Enter results\nEsc clear/close";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Category {
     All,
-    Named(&'static str),
+    Named(String),
     Project,
     Library,
 }
 
 impl Category {
-    fn label(self) -> &'static str {
+    fn label(&self) -> &str {
         match self {
             Self::All => "All",
             Self::Named(name) => name,
@@ -47,7 +47,7 @@ impl Category {
     }
 
     fn entries<'a, 'query>(
-        self,
+        &'query self,
         project: &'a Project,
         library: &'a Library,
         query: &'query str,
@@ -76,7 +76,7 @@ fn categories(project: &Project, library: &Library) -> Vec<Category> {
         .entries(project, library, "")
         .filter_map(|entry| entry.category)
     {
-        let category = Category::Named(name);
+        let category = Category::Named(name.into());
         if !categories.contains(&category) {
             categories.push(category);
         }
@@ -112,11 +112,14 @@ pub(crate) struct PatchPicker {
     reveal: bool,
     selected: Option<(CatalogOrigin, String)>,
     library: Rc<Library>,
+    removal: Option<(Command, u64, String)>,
 }
 
 pub(crate) enum Decision {
     Choose(Command),
     Audition(Command),
+    Remove(Command, u64),
+    Refused(String),
     Close,
     Unavailable(String),
 }
@@ -135,6 +138,7 @@ impl PatchPicker {
             reveal: true,
             selected,
             library: Rc::new(Library::read()),
+            removal: None,
         }
     }
 
@@ -206,7 +210,30 @@ impl PatchPicker {
         Ok(track)
     }
 
-    pub(crate) fn input(&mut self, ctx: &Context, project: &Project) -> Option<Decision> {
+    pub(crate) fn deletion_question(&self) -> Option<&str> {
+        self.removal
+            .as_ref()
+            .map(|(_, _, question)| question.as_str())
+    }
+
+    pub(crate) fn refresh_library(&mut self) {
+        self.library = Rc::new(Library::read());
+        if self.category == Category::Library && self.library.entries().next().is_none() {
+            self.category = Category::All;
+        }
+    }
+
+    pub(crate) fn input(
+        &mut self,
+        ctx: &Context,
+        project: &Project,
+        generation: u64,
+    ) -> Option<Decision> {
+        if self.removal.is_some() {
+            let confirm = keys::patch_answer(ctx)?;
+            let (command, generation, _) = self.removal.take()?;
+            return confirm.then_some(Decision::Remove(command, generation));
+        }
         let track = match self.track(project) {
             Ok(track) => track,
             Err(message) => return Some(Decision::Unavailable(message)),
@@ -224,15 +251,31 @@ impl PatchPicker {
                     let categories = categories(project, &library);
                     let index = categories
                         .iter()
-                        .position(|&category| category == self.category)
+                        .position(|category| category == &self.category)
                         .unwrap_or(0);
-                    let category = categories[index
+                    let category = &categories[index
                         .saturating_add_signed(isize::from(delta))
                         .min(categories.len() - 1)];
-                    self.change_category(category, (project, &library), track, &mut entries)
+                    self.change_category(category.clone(), (project, &library), track, &mut entries)
                 }
                 PickerAction::Choose => self.choice(track, project),
                 PickerAction::Hear => self.audition(track, project, &entries),
+                PickerAction::Delete => {
+                    let entry = entries.get(self.row)?;
+                    let reference = entry.id.reference().into_owned();
+                    if entry.id.origin == CatalogOrigin::Factory {
+                        return Some(Decision::Refused(format!(
+                            "Cannot delete factory sound {reference}."
+                        )));
+                    }
+                    let question = format!("Delete {reference}? Y confirms, Esc cancels");
+                    let command = match entry.kind() {
+                        CatalogKind::Patch => Command::PatchRemove { name: reference },
+                        CatalogKind::Kit => Command::KitRemove { kit: reference },
+                    };
+                    self.removal = Some((command, generation, question));
+                    return None;
+                }
                 PickerAction::Search if self.mode.browses() => {
                     self.search_focused = true;
                     return None;
@@ -285,7 +328,7 @@ impl PatchPicker {
         }
         let previous = entries.get(self.row).map(|entry| entry.id);
         self.category = category;
-        *entries = category.entries(project, library, &self.query).collect();
+        *entries = self.entries(project, library);
         self.sync(entries);
         if self.selected() == previous {
             None
@@ -399,7 +442,7 @@ impl PatchPicker {
 
     fn draw_categories(&self, ui: &mut Ui, project: &Project, library: &Library) -> Category {
         ui.horizontal_wrapped(|ui| {
-            let mut category = self.category;
+            let mut category = self.category.clone();
             for item in categories(project, library) {
                 if ui
                     .selectable_label(item == self.category, item.label())
@@ -443,6 +486,9 @@ impl PatchPicker {
             .backdrop_color(palette.background.gamma_multiply(0.0))
             .show(ctx, |ui| {
                 ui.set_width(inner_width);
+                if self.removal.is_some() {
+                    ui.disable();
+                }
                 // A larger category must not inherit the previous list's height limit.
                 ui.set_max_height((body_height - frame_space).max(0.0));
                 let top = ui.cursor().top();
@@ -455,7 +501,7 @@ impl PatchPicker {
                 draw_warnings(ui, library.warnings());
                 let simple = !self.mode.browses();
                 let category = if simple {
-                    self.category
+                    self.category.clone()
                 } else {
                     self.draw_categories(ui, project, &library)
                 };
@@ -469,7 +515,7 @@ impl PatchPicker {
                 let hint = WidgetText::from(if self.search_focused {
                     SEARCH_HINT
                 } else if simple {
-                    "Up/Down select  Enter choose  Space hear\nEsc close"
+                    "Up/Down select  Enter choose  Space hear\nDel delete  Esc close"
                 } else {
                     HINT
                 })

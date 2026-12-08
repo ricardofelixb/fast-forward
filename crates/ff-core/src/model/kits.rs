@@ -19,6 +19,8 @@ use crate::{
 #[serde(try_from = "KitData")]
 pub struct Kit {
     pub(super) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) category: Option<String>,
     pub(super) pads: Vec<Pad>,
 }
 
@@ -63,13 +65,20 @@ pub struct Pad {
 #[derive(Deserialize)]
 struct KitData {
     name: String,
+    category: Option<String>,
     pads: Vec<Pad>,
 }
 
 impl TryFrom<KitData> for Kit {
     type Error = CommandError;
 
-    fn try_from(KitData { name, mut pads }: KitData) -> Result<Self, Self::Error> {
+    fn try_from(
+        KitData {
+            name,
+            category,
+            mut pads,
+        }: KitData,
+    ) -> Result<Self, Self::Error> {
         check_name("kit name", &name)?;
         if pads.len() > 8 {
             return Err(invalid(format!("kit {name:?} can have at most 8 pads")));
@@ -89,7 +98,11 @@ impl TryFrom<KitData> for Kit {
                 )));
             }
         }
-        Ok(Self { name, pads })
+        Ok(Self {
+            name,
+            category,
+            pads,
+        })
     }
 }
 
@@ -98,7 +111,7 @@ pub(crate) fn factory_kits() -> &'static [Kit] {
         let definitions: &[&str] = &[
             include_str!("../../../../patches/drums.json"),
             #[cfg(test)]
-            r#"{"name":"stub-rack","pads":[{"note":36,"label":"Kick","patch":"init","pitch":60}]}"#,
+            r#"{"name":"stub-rack","category":"drums","pads":[{"note":36,"label":"Kick","patch":"init","pitch":60}]}"#,
         ];
         let kits: Vec<_> = definitions
             .iter()
@@ -213,19 +226,24 @@ impl Project {
 
     pub(super) fn add_kit(&mut self, name: String, from: Option<&str>) -> Result<(), CommandError> {
         self.vacant_kit(&name)?;
-        let mut pads = Vec::new();
+        let mut copy = Kit {
+            name,
+            category: None,
+            pads: Vec::new(),
+        };
         if let Some(source) = from {
             let (kit, id) = self.resolve_kit(source)?;
-            pads.clone_from(&kit.pads);
+            copy.category.clone_from(&kit.category);
+            copy.pads.clone_from(&kit.pads);
             if id.origin == CatalogOrigin::Factory {
-                for pad in &mut pads {
+                for pad in &mut copy.pads {
                     // Keep the factory target even if a project sound later shadows it.
                     let (_, target) = self.resolve_pad(id.origin, pad)?;
                     pad.patch = format!("{FACTORY_PREFIX}{}", target.name);
                 }
             }
         }
-        self.kits.push(Arc::new(Kit { name, pads }));
+        self.kits.push(Arc::new(copy));
         Ok(())
     }
 
@@ -259,6 +277,7 @@ impl Project {
         }
         let updated = Kit::try_from(KitData {
             name: kit.name.clone(),
+            category: kit.category.clone(),
             pads,
         })?;
         self.kits[index] = Arc::new(updated);

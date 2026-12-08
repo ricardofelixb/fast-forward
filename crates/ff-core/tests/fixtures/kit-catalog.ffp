@@ -6,7 +6,7 @@
   "loop": {"on": false, "start": 0, "end": 16},
   "master": {"volume_db": 0, "limiter": true},
   "patches": [{"name": "drums", "blocks": [], "cables": []}],
-  "kits": [{"name": "init", "pads": [
+  "kits": [{"name": "init", "category": "drums", "pads": [
     {"note": 36, "label": "Local kick", "patch": "factory:init", "pitch": 60}
   ]}],
   "tracks": [
