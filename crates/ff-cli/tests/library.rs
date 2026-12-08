@@ -216,6 +216,11 @@ fn unreadable_library_file_requires_a_different_export_name() {
             assert!(!hint.contains("--replace"), "{hint}");
             assert_eq!(fs::read_to_string(&file).unwrap(), "{broken");
         }
+        let plain = ff(dir, &args[..args.len() - 1]);
+        assert!(!plain.status.success());
+        let stderr = String::from_utf8_lossy(&plain.stderr);
+        assert!(stderr.contains("Hint: Use --as NAME"), "{stderr}");
+        assert!(!stderr.contains("--replace"), "{stderr}");
     }
 }
 
