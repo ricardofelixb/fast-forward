@@ -39,6 +39,23 @@ fn stacked_tracks_stay_below_the_ceiling_only_with_limiting() {
 }
 
 #[test]
+fn limiter_drive_raises_mix_rms_at_the_ceiling_and_is_ignored_when_bypassed() {
+    let mut doc = chord(1, "0");
+    let clean = Render::new(doc.project(), None).measure();
+    edit(&mut doc, "master limiter", &["on", "--gain-db", "18"]);
+    let driven = Render::new(doc.project(), None).measure();
+    assert!(driven.rms_dbfs.unwrap() > clean.rms_dbfs.unwrap());
+    assert!(driven.limiter_reduction_db < 0.0);
+    assert!((-1.001..=-1.0).contains(&driven.peak_dbfs.unwrap()));
+    assert_eq!(driven.clipped_samples, 0);
+
+    edit(&mut doc, "master limiter", &["off"]);
+    let bypassed = render(doc.project(), None);
+    edit(&mut doc, "master limiter", &["--gain-db", "0"]);
+    assert_eq!(bypassed, render(doc.project(), None));
+}
+
+#[test]
 fn quiet_renders_keep_their_samples_length_and_onset() {
     let mut doc = chord(1, "-24");
     let limited = render(doc.project(), None);
