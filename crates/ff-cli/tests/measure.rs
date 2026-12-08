@@ -68,6 +68,36 @@ fn cutoff_volume_and_mute_change_the_right_measurements() {
 }
 
 #[test]
+fn measure_reports_side_to_mid_for_mix_track_return_and_file() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    project(dir, &["note", "add", "t1", "C4", "0", "4"]);
+    let key = "side_to_mid_db";
+    assert_eq!(project(dir, &["measure"]).get(key), Some(&Value::Null));
+    project(dir, &["track", "pan", "t1", "-1"]);
+    for args in [&["measure"][..], &["measure", "--track", "t1"]] {
+        assert!(project(dir, args)[key].as_f64().unwrap().abs() < 0.001);
+    }
+    project(dir, &["render", "panned.wav"]);
+    let args = ["audio", "measure", "panned.wav"];
+    let file: Value =
+        serde_json::from_slice(&run(dir, &[&args[..], &["--json"]].concat())).unwrap();
+    assert!(file[key].as_f64().unwrap().abs() < 0.001);
+    let text = String::from_utf8(run(dir, &args)).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("side/mid") && line.ends_with("0.0 dB"))
+    );
+
+    project(dir, &["track", "pan", "t1", "0"]);
+    project(dir, &["return", "add", "wide"]);
+    project(dir, &["return", "effect", "add", "r1", "chorus"]);
+    project(dir, &["send", "set", "t1", "r1", "-6"]);
+    assert!(project(dir, &["measure", "--return", "r1"])[key].is_number());
+}
+
+#[test]
 fn empty_project_is_silent_and_measure_is_a_query() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
