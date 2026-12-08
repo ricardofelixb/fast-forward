@@ -61,22 +61,29 @@ fn limiter_drive_ramps_live_and_bypass_skips_it_even_in_the_delay() {
     input.transport(TransportCommand::Play);
     let source = run(&mut engine, 240)[478];
     assert!(source > 0.0);
-    edit(&mut doc, "master limiter", &["--gain-db", "6"]);
-    input.update(doc.project());
-    let audio = run(&mut engine, LATENCY + usize::from(FADE) + 2);
     let target = 10.0_f32.powf(6.0 / 20.0);
-    for (i, frame) in (1_u16..).zip(audio.as_chunks::<2>().0) {
-        let step = i.saturating_sub(48).min(FADE);
-        let gain = 1.0 + (target - 1.0) * f32::from(step) / f32::from(FADE);
-        assert!((frame[0] - source * gain).abs() < 1e-6, "frame {i}");
+    for args in [&["--gain-db", "6"][..], &["on"]] {
+        edit(&mut doc, "master limiter", args);
+        input.update(doc.project());
+        let audio = run(&mut engine, LATENCY + usize::from(FADE) + 2);
+        for (i, frame) in (1_u16..).zip(audio.as_chunks::<2>().0) {
+            let step = i.saturating_sub(48).min(FADE);
+            let gain = 1.0 + (target - 1.0) * f32::from(step) / f32::from(FADE);
+            assert!(
+                (frame[0] - source * gain).abs() < 1e-6,
+                "{args:?}, frame {i}: got {}, expected {}",
+                frame[0],
+                source * gain
+            );
+        }
+        edit(&mut doc, "master limiter", &["off"]);
+        input.update(doc.project());
+        assert!(
+            run(&mut engine, LATENCY * 2)
+                .iter()
+                .all(|sample| (*sample - source).abs() < 1e-6)
+        );
     }
-    edit(&mut doc, "master limiter", &["off"]);
-    input.update(doc.project());
-    assert!(
-        run(&mut engine, LATENCY * 2)
-            .iter()
-            .all(|sample| (*sample - source).abs() < 1e-6)
-    );
 }
 
 #[test]
