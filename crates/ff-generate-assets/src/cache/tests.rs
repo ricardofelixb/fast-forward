@@ -19,16 +19,52 @@ const FILE: ModelFile = ModelFile {
 fn only_complete_verified_bytes_enter_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(FILE.path);
+    let marker = path.with_added_extension("verified");
     for bad in [b"ab".as_slice(), b"bad", b"abcd"] {
         assert!(write_verified(&path, &FILE, bad, |_| {}).is_err());
         assert!(!path.exists());
+        assert!(!marker.exists());
     }
     let mut bytes = 0;
     write_verified(&path, &FILE, b"abc".as_slice(), |total| bytes = total).unwrap();
     assert_eq!(bytes, 3);
+    assert!(marker.is_file());
     assert!(verified_file(&path, &FILE).unwrap());
-    fs::write(&path, b"bad").unwrap();
+}
+
+#[test]
+fn matching_marker_skips_hashing_until_metadata_or_pin_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE.path);
+    write_verified(&path, &FILE, b"abc".as_slice(), |_| {}).unwrap();
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+
+    // Preserve size and mtime to distinguish trusting the marker from rehashing.
+    file.write_all(b"bad").unwrap();
+    file.set_modified(modified).unwrap();
+    assert!(verified_file(&path, &FILE).unwrap());
+    let other_pin = ModelFile {
+        sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ..FILE
+    };
+    assert!(!verified_file(&path, &other_pin).unwrap());
+    file.set_modified(modified + Duration::from_secs(2))
+        .unwrap();
     assert!(!verified_file(&path, &FILE).unwrap());
+}
+
+#[test]
+fn valid_cached_asset_rebuilds_missing_or_invalid_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE.path);
+    let marker = path.with_added_extension("verified");
+    fs::write(&path, b"abc").unwrap();
+    assert!(verified_file(&path, &FILE).unwrap());
+    let stamp = fs::read(&marker).unwrap();
+    fs::write(&marker, b"truncated").unwrap();
+    assert!(verified_file(&path, &FILE).unwrap());
+    assert_eq!(fs::read(marker).unwrap(), stamp);
 }
 
 #[test]
