@@ -23,7 +23,7 @@ use crate::{
     drawer::{Drawer, DrawerContent},
     file_picker::{FilePicker, FilePickerRequest, NativeFilePicker},
     font,
-    keys::{self, Action, FileAction},
+    keys::{self, Action, FileAction, KeyboardMidi},
     live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
     motion::Motion,
@@ -128,6 +128,7 @@ pub struct App {
     info_panel: Option<InfoPanel>,
     settings: settings::Settings,
     prompt: Prompt,
+    keyboard_midi: KeyboardMidi,
     sound_form: Option<patch_panel::Form>,
     roll: Roll,
     drawer: Drawer,
@@ -167,6 +168,7 @@ impl App {
             info_panel: None,
             settings: settings::Settings::default(),
             prompt: Prompt::default(),
+            keyboard_midi: KeyboardMidi::default(),
             sound_form: None,
             roll: Roll::default(),
             drawer: Drawer::default(),
@@ -374,6 +376,7 @@ impl App {
                     self.peak_marks.view(&self.meter_frame),
                     &self.palette,
                     recording_colour,
+                    self.keyboard_midi.octave(),
                 );
             });
         Panel::bottom("status")
@@ -832,6 +835,9 @@ impl App {
     }
 
     fn input(&mut self, ctx: &Context, project: &Project, status: &Status, body_height: f32) {
+        let editor = self.pane_input_enabled();
+        self.keyboard_midi
+            .input(ctx, &self.handle, editor, self.focus == Focus::Patch);
         if self.modal_or_drag_input(ctx, project) || self.effects_input(ctx) {
             return;
         }
@@ -842,9 +848,18 @@ impl App {
             return;
         }
         self.cursor_keys(ctx, status.armed.as_deref());
-        if self.prompt.active || self.pending_pick.is_some() {
-            return;
+        if !self.prompt.active && self.pending_pick.is_none() {
+            self.shortcut_input(ctx, project, status, body_height);
         }
+    }
+
+    fn shortcut_input(
+        &mut self,
+        ctx: &Context,
+        project: &Project,
+        status: &Status,
+        body_height: f32,
+    ) {
         let selected = self.selected_index(project, status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
         match keys::pressed(ctx, self.focus != Focus::Mixer) {

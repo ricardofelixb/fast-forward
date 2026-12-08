@@ -21,7 +21,7 @@ use crate::{
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{EngineInput, TransportCommand, TransportStatus},
     media,
-    midi::{MidiStatus, Ports},
+    midi::{MidiRouter, MidiStatus, Ports},
     query,
     sound_library::Library,
 };
@@ -106,6 +106,7 @@ enum Message {
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
     AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
+    AttachMidi(mpsc::SyncSender<MidiRouter>),
 }
 
 /// A cloneable connection to the document owner.
@@ -290,6 +291,9 @@ impl Session {
                         Ok(Message::AttachInput(track, respond)) => {
                             let reader = session.input.attach(track, session.document.project());
                             let _sent = respond.send(reader);
+                        }
+                        Ok(Message::AttachMidi(respond)) => {
+                            let _sent = respond.send(session.engine.midi_router());
                         }
                         Ok(Message::Execute(request, generation, respond)) => {
                             let reply =
@@ -997,6 +1001,14 @@ impl SessionHandle {
         receive.recv().map_err(|_disconnected| session_closed())?
     }
 
+    /// Attaches a virtual MIDI source, independent of the hardware ports.
+    /// Returns `None` if the session has ended. Dropping it releases its keys.
+    pub fn midi_router(&self) -> Option<MidiRouter> {
+        let (send, receive) = mpsc::sync_channel(1);
+        self.send.send(Message::AttachMidi(send)).ok()?;
+        receive.recv().ok()
+    }
+
     /// Returns the current project's status.
     pub fn status(&self) -> Status {
         let (send, receive) = mpsc::sync_channel(1);
@@ -1015,7 +1027,7 @@ impl SessionHandle {
 
     /// Registers a callback for project revisions, status changes, and when stopped meters wake.
     /// The callback runs on the owner thread and must not execute commands, read `status`,
-    /// attach input, or panic.
+    /// attach input or MIDI, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
     }

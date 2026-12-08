@@ -77,7 +77,15 @@ fn keyboard_mode_takes_precedence_over_letter_shortcuts() {
     ui.key_press(Key::X);
     ui.step();
     ui.get_by_label("KEYS C3");
-    assert!(ui.query_by_label("MASTER").is_none());
+    assert!(ui.query_by_label("Mixer").is_none());
+    for (modifiers, count) in [
+        (Modifiers::CTRL, 1),
+        (Modifiers::CTRL | Modifiers::SHIFT, 2),
+    ] {
+        ui.key_press_modifiers(modifiers, Key::Z);
+        ui.step();
+        assert_eq!(session.snapshot().tracks().len(), count);
+    }
     ui.key_press(Key::ArrowDown);
     ui.step();
     assert_eq!(session.status().armed.as_deref(), Some("t2"));
@@ -95,7 +103,10 @@ fn keyboard_mode_takes_precedence_over_letter_shortcuts() {
 fn advance(session: &SessionHandle) {
     let target = session.status().transport.position + 0.035;
     let deadline = Instant::now() + Duration::from_secs(2);
-    while session.status().transport.position < target {
+    loop {
+        if session.status().transport.position >= target {
+            return;
+        }
         assert!(Instant::now() < deadline, "silent clock did not advance");
         thread::sleep(Duration::from_millis(2));
     }
@@ -123,6 +134,8 @@ fn records_keyboard_notes_and_releases_them_at_input_boundaries() {
         ui.key_down(key);
         ui.step();
         advance(&session);
+        ui.key_down(key); // A second key-down without release is an OS repeat.
+        ui.step();
         match release {
             Some(Key::M) => ui.key_press_modifiers(Modifiers::SHIFT, Key::M),
             Some(octave) => ui.key_press(octave),
@@ -149,7 +162,7 @@ fn records_keyboard_notes_and_releases_them_at_input_boundaries() {
     let stop = session.status().transport.position;
     command(&session, "stop", &[]);
     let project = session.snapshot();
-    assert!(project.tracks()[0].notes().is_empty());
+    assert_eq!(project.tracks()[0].notes(), Vec::<&ff_core::Note>::new());
     let notes = project.tracks()[1].notes();
     assert_eq!(
         notes

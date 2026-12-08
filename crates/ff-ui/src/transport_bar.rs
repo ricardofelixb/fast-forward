@@ -17,6 +17,7 @@ const TOTAL: usize = 15; // Space, eight digits/punctuation, " beats"
 const TEMPO: usize = 10; // Space, five digits/punctuation, " BPM"
 const WARNING: usize = 24;
 const LIMITER: usize = SEPARATOR + 9; // "LIM -23.7"
+const KEYS: usize = 7; // "KEYS C3"
 const METER_WIDTH: f32 = 48.0;
 const METER_HEIGHT: f32 = 10.0;
 
@@ -28,6 +29,7 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette
         MeterView::from_frame(meters),
         palette,
         palette.red,
+        None,
     );
 }
 
@@ -37,6 +39,7 @@ pub(crate) fn draw_with_recording_colour(
     meters: MeterView<'_>,
     palette: &Palette,
     recording_colour: Color32,
+    keyboard_octave: Option<u8>,
 ) {
     let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
@@ -45,6 +48,10 @@ pub(crate) fn draw_with_recording_colour(
 
     // Carve out the right readouts before deciding which left groups fit.
     let meter = take_right(&mut left, METER_WIDTH);
+    let keys = take_right(
+        &mut left,
+        keyboard_octave.map_or(0.0, |_| cells(SEPARATOR + KEYS + 1, cell)),
+    );
     let core = cells(STATE + SEPARATOR + BAR_BEAT + TEMPO, cell);
     let spare = (left.width() - core).max(0.0);
     let missing = status.missing_audio.len();
@@ -91,6 +98,16 @@ pub(crate) fn draw_with_recording_colour(
             "limiter",
             format!("LIM {db:.1}"),
             palette.yellow,
+        );
+    }
+    if let Some(octave) = keyboard_octave {
+        row.rest = keys;
+        row.separator(palette);
+        row.text(
+            KEYS,
+            "keyboard-midi",
+            format!("KEYS C{octave}"),
+            palette.accent(),
         );
     }
     draw_meter(ui, meter, &meters.stereo("master"), palette);

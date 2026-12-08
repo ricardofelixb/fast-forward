@@ -4,8 +4,8 @@ use egui::{
 };
 
 use super::{
-    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HUM_KEY, HelpRow, KEYS, MIXER_KEYS, PATCH_KEYS,
-    PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS, TRACK_KEYS,
+    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HUM_KEY, HelpRow, KEYBOARD_MIDI_KEY, KEYS,
+    MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS, TRACK_KEYS,
 };
 
 const TIMELINE_POINTER: &[HelpRow] = &[
@@ -109,6 +109,15 @@ fn sections(char_width: f32) -> [Section; 8] {
                     SETTINGS_KEY.2,
                     ("Tab", "Focus next visible panel"),
                     ("Alt+Up/Down", "Resize drawer or drag top edge"),
+                    KEYBOARD_MIDI_KEY.2,
+                    ("White keys", "A S D F G H J K L ;"),
+                    ("Black keys", "W E T Y U O P"),
+                    ("Z / X", "Octave down / up"),
+                    ("While on", "Piano keys override shortcuts"),
+                    ("", "M does not mute"),
+                    ("", "Ctrl and Alt shortcuts still work"),
+                    ("", "Space, arrows and Esc still work"),
+                    ("", "No notes in dialogs or text fields"),
                 ]),
             char_width,
         ),
