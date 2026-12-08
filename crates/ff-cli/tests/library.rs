@@ -195,6 +195,31 @@ fn replacing_library_exports_updates_the_sound_and_bundled_pad_patches() {
 }
 
 #[test]
+fn unreadable_library_file_requires_a_different_export_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let sounds = dir.join("Music/Fast Forward/Sounds");
+    fs::create_dir_all(&sounds).unwrap();
+    let file = sounds.join("taken.json");
+    fs::write(&file, "{broken").unwrap();
+    for (kind, source) in [("patch", "factory:kick"), ("kit", "factory:drums")] {
+        let args = [
+            "-p", "song.ffp", kind, "export", source, "--as", "taken", "--json",
+        ];
+        for flags in [&[][..], &["--replace"]] {
+            let rejected = ff(dir, &[&args[..], flags].concat());
+            assert!(!rejected.status.success());
+            let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+            let hint = error["error"]["hint"].as_str().unwrap();
+            assert!(hint.contains("--as NAME"), "{hint}");
+            assert!(!hint.contains("--replace"), "{hint}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), "{broken");
+        }
+    }
+}
+
+#[test]
 fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

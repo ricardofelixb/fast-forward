@@ -302,6 +302,19 @@ home::test_in_temporary_home!(save_to_library_confirms_before_replacing_a_patch 
     assert_eq!(handle.status().revision, revision);
 });
 
+home::test_in_temporary_home!(save_to_library_offers_only_rename_for_an_unreadable_file {
+    let handle = session();
+    let folder = sounds_folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("init.json"), "{broken").unwrap();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label("Save to library").click();
+    ui.run();
+    ui.get_by_label_contains("already exists. New name:");
+    assert!(ui.query_by_label("Replace library init?").is_none());
+});
+
 #[test]
 fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
     in_temporary_home(
@@ -309,10 +322,10 @@ fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
         || {
             let handle = session();
             execute(&handle, "track patch", &["t1", "factory:drums"]);
+            execute(&handle, "kit export", &["factory:drums"]);
             let folder = sounds_folder();
-            std::fs::create_dir_all(&folder).unwrap();
             let existing = folder.join("drums.json");
-            std::fs::write(&existing, "leave this alone").unwrap();
+            let original = std::fs::read(&existing).unwrap();
             let mut ui = frame(&handle);
             press(&mut ui, Key::I);
             press(&mut ui, Key::Tab);
@@ -327,10 +340,7 @@ fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
             press(&mut ui, Key::Enter);
             ui.run();
             ui.get_by_label("Saved room-drums to the library.");
-            assert_eq!(
-                std::fs::read_to_string(existing).unwrap(),
-                "leave this alone"
-            );
+            assert_eq!(std::fs::read(existing).unwrap(), original);
             let (name, project) =
                 Project::load_sound_file(&folder.join("room-drums.json")).unwrap();
             assert_eq!(name, "room-drums");
