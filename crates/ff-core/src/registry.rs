@@ -524,6 +524,11 @@ commands! {
     AudioInfo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio info", Query, "Inspect a WAV, FLAC, MP3 or Ogg Vorbis file", "fast-forward audio info drums/kick.wav --json";
+    AudioMeasure {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+        from: f64 => param("from", Float { min: 0.0, max: None, unit: "seconds" }, false, Some("0"), Flag("SECONDS"), "Start of the range in seconds"),
+        to: Option<f64> => param("to", Float { min: 0.0, max: None, unit: "seconds" }, false, None, Flag("SECONDS"), "End of the range in seconds; omit to read through the end"),
+    } => "audio measure", Query, "Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file", "fast-forward audio measure take.wav --json";
     AudioTempo {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
         near: Option<f64> => param("near", Float { min: 0.0, max: None, unit: "BPM" }, false, None, Flag("BPM"), "Expected tempo; search within a third of this value"),
@@ -1146,6 +1151,7 @@ impl Command {
             | Self::CableRemove { .. }
             | Self::Blocks
             | Self::AudioInfo { .. }
+            | Self::AudioMeasure { .. }
             | Self::AudioTempo { .. }
             | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }

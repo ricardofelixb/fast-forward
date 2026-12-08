@@ -40,6 +40,20 @@ Use the IDs returned by edits and list commands in place of the example insert `
 | Fade, sweep, build | Run `fast-forward automation targets t3 --json` first. With `factory:sub-bass` only `volume` is exposed; `factory:bass` also exposes `filter1.cutoff`. Set points at song beats, e.g. `fast-forward automation set t3 volume 0 0` and `fast-forward automation set t3 volume 32 -60` for a fade. For a sweep, set different cutoff values at the two beats. | Check the points with `fast-forward automation list --json`. Measure early and late ranges for the expected change in level or centroid. |
 | Out for a while | Use `fast-forward track mute t3 on`, then `fast-forward track mute t3 off` to bring it back. If it should drop out for specific bars on each play, set a low volume across that beat range with automation and restore the level after it. | Check `muted` in `fast-forward mixer --json`, or the points in `fast-forward automation list --json`, then listen across the change. Track measurements still hear muted tracks. |
 
+## Check a mix against a reference
+
+Pick a full-groove section from each track, where the bass, drums and main parts are all playing. Skip sparse intros and breakdowns. For example:
+
+```sh
+fast-forward -p song.ffp render mix.wav --from 64 --to 128
+fast-forward audio measure mix.wav --json
+fast-forward audio measure reference.mp3 --from 90 --to 210 --json
+```
+
+`render` takes beats; `audio measure` takes seconds from the start of the file. Omit both bounds to measure the whole file. WAV, FLAC, MP3 and Ogg Vorbis files are measured at their own sample rates. Use `audio compare` for render diffs, not for comparing two different songs.
+
+Compare `lufs` for loudness, `centroid_hz` for brightness, and `low_db`, `low_mid_db`, `mid_db` and `high_db` for balance. The four bands are below 100 Hz, 100–500 Hz, 500 Hz–4 kHz and above 4 kHz. Each is in dB relative to that section's full-band RMS, so a less negative value means more of that band relative to the rest of the mix. The filters roll off at 12 dB per octave per edge, so adjacent bands overlap. The same band readings are available from `fast-forward measure` for the mix, a track or a return. Use the differences to guide what you listen for, not as EQ targets.
+
 ## What the reading proves
 
 A lower `centroid_hz` means the track got darker by that measure. It doesn't tell you whether it's the bass the user wanted. Report the before and after numbers and ask the user to listen: “The bass centroid fell from X Hz to Y Hz. Is that dark enough, or should the bass keep more bite?”

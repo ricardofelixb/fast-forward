@@ -15,6 +15,7 @@ Usage: fast-forward audio [OPTIONS] <COMMAND>
 
 Commands:
   info     Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+  measure  Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
   tempo    Estimate an audio file's steady tempo and first onset
   compare  Compare two audio files in beat windows at the project tempo
   buffer   Reopen the live audio output and remember the buffer size
@@ -30,6 +31,7 @@ Options:
 
 Examples:
   fast-forward audio info drums/kick.wav --json
+  fast-forward audio measure take.wav --json
   fast-forward audio tempo take.wav --near 110 --json
   fast-forward audio compare before.wav after.wav --json
   fast-forward audio buffer 32

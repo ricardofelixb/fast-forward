@@ -4,7 +4,10 @@ use ebur128::{EbuR128, Mode};
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex64};
 use serde::{Deserialize, Serialize};
 
-use crate::Render;
+use crate::{
+    Render,
+    eq::biquad::{Coefficients, Section},
+};
 
 const WINDOW: usize = 4096;
 
@@ -21,6 +24,14 @@ pub struct Measurement {
     pub lufs: Option<f64>,
     /// Magnitude-weighted mean frequency in Hz, averaged over audible windows.
     pub centroid_hz: Option<f64>,
+    /// RMS below 100 Hz relative to full-band RMS, in dB.
+    pub low_db: Option<f64>,
+    /// RMS from 100 to 500 Hz relative to full-band RMS, in dB.
+    pub low_mid_db: Option<f64>,
+    /// RMS from 500 Hz to 4 kHz relative to full-band RMS, in dB.
+    pub mid_db: Option<f64>,
+    /// RMS above 4 kHz relative to full-band RMS, in dB.
+    pub high_db: Option<f64>,
     /// Number of individual samples at or above full scale in magnitude.
     pub clipped_samples: usize,
     /// Largest limiter attenuation in dB, or zero when not limiting.
@@ -35,6 +46,10 @@ pub struct Measurement {
 /// shorter than one window, taper its samples before zero-padding the FFT input.
 /// Each channel contributes its own magnitudes.
 /// Loudness is absent if the sample rate is unsupported by the EBU R128 meter.
+///
+/// Bands use second-order Butterworth filters (12 dB/octave per edge) on each
+/// channel. The bands overlap near their cutoffs. A band level is absent for
+/// silence, zero band energy, or a band wholly above Nyquist.
 ///
 /// # Panics
 /// Panics if `rate` is zero.
@@ -67,6 +82,7 @@ struct Meter {
     clipped: usize,
     loudness: Option<EbuR128>,
     spectrum: Spectrum,
+    bands: [Option<Band>; 4],
     centroids: f64,
     windows: usize,
 }
@@ -82,6 +98,13 @@ impl Meter {
             clipped: 0,
             loudness: EbuR128::new(2, rate, Mode::I).ok(),
             spectrum: Spectrum::new(),
+            bands: [
+                (0.0, 100.0),
+                (100.0, 500.0),
+                (500.0, 4_000.0),
+                (4_000.0, f64::INFINITY),
+            ]
+            .map(|(low, high)| Band::new(low, high, f64::from(rate))),
             centroids: 0.0,
             windows: 0,
         }
@@ -97,6 +120,11 @@ impl Meter {
             squares += f64::from(sample).powi(2);
         }
         self.squares += squares;
+        for band in self.bands.iter_mut().flatten() {
+            for &frame in samples.as_chunks::<2>().0 {
+                band.push(frame.map(f64::from));
+            }
+        }
         if let Some(loudness) = &mut self.loudness {
             loudness
                 .add_frames_f32(samples)
@@ -122,6 +150,10 @@ impl Meter {
                 .and_then(|meter| meter.loudness_global().ok())
                 .filter(|value| value.is_finite())
         };
+        let [low_db, low_mid_db, mid_db, high_db] = self.bands.map(|band| {
+            let squares = band?.squares;
+            (!silent && squares > 0.0).then(|| 10.0 * (squares / self.squares).log10())
+        });
         Measurement {
             duration_s,
             peak_dbfs: (!silent).then_some(peak_dbfs),
@@ -130,10 +162,38 @@ impl Meter {
             centroid_hz: (self.windows != 0).then(|| {
                 self.centroids / self.windows as f64 * f64::from(self.rate) / WINDOW as f64
             }),
+            low_db,
+            low_mid_db,
+            mid_db,
+            high_db,
             clipped_samples: self.clipped,
             limiter_reduction_db: 0.0,
             silent,
         }
+    }
+}
+
+struct Band {
+    highpass: Section,
+    lowpass: Section,
+    squares: f64,
+}
+
+impl Band {
+    fn new(low: f64, high: f64, rate: f64) -> Option<Self> {
+        let nyquist = rate * 0.5;
+        (low < nyquist).then(|| Self {
+            highpass: Section::new((low > 0.0).then(|| Coefficients::butterworth(low, rate, true))),
+            lowpass: Section::new(
+                (high < nyquist).then(|| Coefficients::butterworth(high, rate, false)),
+            ),
+            squares: 0.0,
+        })
+    }
+
+    fn push(&mut self, frame: [f64; 2]) {
+        let [left, right] = self.lowpass.process(self.highpass.process(frame));
+        self.squares += left * left + right * right;
     }
 }
 

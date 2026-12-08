@@ -251,6 +251,72 @@ fn write_tempo_wav(file: &Path, sample: impl Fn(u32) -> f32) {
 }
 
 #[test]
+fn audio_measure_reads_native_rate_and_only_the_requested_seconds() {
+    let root = live::dirs();
+    let root = root.path();
+    let client = root.join("client");
+    write_tempo_wav(&client.join("take.wav"), |frame| {
+        if (8_000..16_000).contains(&frame) {
+            0.5 * (std::f32::consts::TAU * (frame % 32) as f32 / 32.0).sin()
+        } else {
+            0.0
+        }
+    });
+    fs::copy(
+        Path::new(FIXTURES).join("tone-stereo.mp3"),
+        client.join("tone.mp3"),
+    )
+    .unwrap();
+    let args = ["audio", "measure", "take.wav", "--from", "1", "--to", "2"];
+    let mut wav = ff(&client, &args);
+    wav.arg("--json");
+    let stdout = ok(wav);
+    let wav: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(wav["file"], "take.wav");
+    assert_eq!(wav["rate"], 8_000);
+    assert_eq!(wav["from"], 1.0);
+    assert_eq!(wav["to"], 2.0);
+    assert_eq!(wav["duration_s"], 1.0);
+    assert!((wav["rms_dbfs"].as_f64().unwrap() + 9.03).abs() < 0.01);
+    assert!(wav["low_mid_db"].as_f64().unwrap() > -0.5);
+    assert!(wav["high_db"].is_null());
+
+    let mut mp3 = ff(
+        &client,
+        &[
+            "audio", "measure", "tone.mp3", "--from", "0.1", "--to", "0.3",
+        ],
+    );
+    mp3.arg("--json");
+    let mp3: Value = serde_json::from_slice(&ok(mp3)).unwrap();
+    assert_eq!(mp3["rate"], 44_100);
+    assert_eq!(mp3["duration_s"], 0.2);
+    assert!(mp3["rms_dbfs"].is_number());
+
+    for (from, to) in [("2", "2"), ("9", "11"), ("1", "1.00001")] {
+        let reply = ff(
+            &client,
+            &[
+                "audio", "measure", "take.wav", "--from", from, "--to", to, "--json",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert_eq!(reply.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&reply.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_argument");
+    }
+    let text = String::from_utf8(ok(ff(&client, &args))).unwrap();
+    assert!(text.contains("low-mid"));
+
+    project_fixture::save_empty(&root.join("server/song.ffp"));
+    let _live = live::Live::start_with_project(root, Some("song.ffp"));
+    let mut live_json = live::ff(root, "client", &args);
+    live_json.arg("--json");
+    assert_eq!(ok(live_json), stdout);
+}
+
+#[test]
 fn audio_tempo_reports_the_same_pulse_offline_on_disk_and_live() {
     let root = live::dirs();
     let root = root.path();

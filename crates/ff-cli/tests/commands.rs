@@ -271,7 +271,7 @@ fn each_registry_example_runs_against_a_fixture() {
             "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain" => {
                 seed_audio_for_example(dir, spec.name);
             }
-            "audio tempo" => copy_tone(&dir.join("take.wav")),
+            "audio measure" | "audio tempo" => copy_tone(&dir.join("take.wav")),
             "sample set" => {
                 edit(dir, &["patch", "new", "mypad"]);
                 edit(dir, &["block", "add", "mypad", "sampler"]);
