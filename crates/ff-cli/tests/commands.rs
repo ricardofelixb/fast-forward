@@ -13,12 +13,14 @@ use insta_cmd::assert_cmd_snapshot;
 use serde_json::Value;
 use tempfile::tempdir;
 
+#[path = "support/home.rs"]
+mod home;
+
 const BIN: &str = env!("CARGO_BIN_EXE_fast-forward");
 
 fn fast_forward(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(BIN);
+    let mut command = home::command_in_home(BIN, dir);
     command
-        .current_dir(dir)
         .env("HOME", dir.join("home"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("XDG_RUNTIME_DIR", dir.join("run"))

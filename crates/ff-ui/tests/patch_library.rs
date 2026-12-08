@@ -1,6 +1,8 @@
 //! The instrument picker and the CLI browse the same sound catalog.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
 
@@ -11,6 +13,7 @@ use egui_kittest::{
 };
 use ff_core::{CatalogFilter, CatalogOrigin, Command, Project};
 use ff_engine::SessionHandle;
+use home::in_temporary_home;
 use patch::{execute, frame, press, session};
 
 fn assert_order(
@@ -87,8 +90,7 @@ fn assert_order(
     }
 }
 
-#[test]
-fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
+home::test_in_temporary_home!(kit_catalog_category_buttons_and_arrows_show_the_cli_order {
     let handle = session();
     execute(&handle, "patch new", &["z-pad", "--from", "factory:pad"]);
     execute(&handle, "patch new", &["a-pad"]);
@@ -162,10 +164,9 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     ui.run();
     assert_order(&ui, &handle, CatalogFilter::default(), &[]);
     ui.get_by_label_contains(">   project-kit");
-}
+});
 
-#[test]
-fn picker_deletes_only_unused_project_sounds_after_confirmation() {
+home::test_in_temporary_home!(picker_deletes_only_unused_project_sounds_after_confirmation {
     let handle = session();
     execute(&handle, "track rename", &["t1", "Lead"]);
     execute(&handle, "patch new", &["used", "--from", "init"]);
@@ -187,7 +188,7 @@ fn picker_deletes_only_unused_project_sounds_after_confirmation() {
     press(&mut ui, Key::Y);
     assert!(handle.snapshot().patch("unused").is_err());
     assert!(ui.query_by_label_contains("unused  project").is_none());
-}
+});
 
 #[test]
 fn picker_deletes_a_library_sound_without_reopening() {
@@ -209,25 +210,6 @@ fn picker_deletes_a_library_sound_without_reopening() {
         press(&mut ui, Key::Delete);
         ui.get_by_label_contains("Cannot delete factory sound factory:init");
     });
-}
-
-const LIBRARY_CHILD: &str = "FF_UI_LIBRARY_TEST_CHILD";
-
-/// Runs `test` in a child test process whose personal library lives in a temporary home.
-fn in_temporary_home(test: &str, run: impl FnOnce()) {
-    if std::env::var_os(LIBRARY_CHILD).is_some() {
-        run();
-        return;
-    }
-    let home = tempfile::tempdir().expect("create a temporary home");
-    let status = std::process::Command::new(std::env::current_exe().expect("test binary path"))
-        .args(["--exact", test, "--nocapture"])
-        .env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", home.path())
-        .env(LIBRARY_CHILD, "1")
-        .status()
-        .expect("run the test in a temporary home");
-    assert!(status.success(), "{test} failed in a temporary home");
 }
 
 fn sounds_folder() -> std::path::PathBuf {

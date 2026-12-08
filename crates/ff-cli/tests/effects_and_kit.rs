@@ -1,15 +1,13 @@
 //! Patch files, sample-accurate WAV ranges and factory racks exercised through the CLI.
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{fs, path::Path, process::Output};
 
 use ff_core::{Command as Edit, Document, Project};
 use hound::{SampleFormat, WavReader};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
+#[path = "support/home.rs"]
+mod home;
 #[path = "support/live.rs"]
 mod live;
 
@@ -18,8 +16,7 @@ fn ff(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn invoke(bin: &Path, dir: &Path, args: &[&str]) -> Output {
-    Command::new(bin)
-        .current_dir(dir)
+    home::command_in_home(bin, dir)
         .args(args)
         .output()
         .expect("test binary can run")

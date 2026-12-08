@@ -1,6 +1,8 @@
 //! Settings keyboard and pointer routing in a device-free live session.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
 
@@ -72,8 +74,7 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 2);
 }
 
-#[test]
-fn settings_does_not_open_over_help_or_the_instrument_picker() {
+home::test_in_temporary_home!(settings_does_not_open_over_help_or_the_instrument_picker {
     let mut ui = frame(&session());
     press(&mut ui, Key::Questionmark);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Comma);
@@ -90,4 +91,4 @@ fn settings_does_not_open_over_help_or_the_instrument_picker() {
     ui.run();
     ui.get_by_label_contains("Instrument  t1");
     assert!(ui.query_by_label("Settings").is_none());
-}
+});

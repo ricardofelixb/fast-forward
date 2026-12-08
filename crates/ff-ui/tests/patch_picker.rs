@@ -1,6 +1,8 @@
 //! The instrument picker reads and edits the live session.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
 
@@ -47,8 +49,7 @@ fn audition_message(entry: CatalogEntry<'_>) -> String {
     }
 }
 
-#[test]
-fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
+home::test_in_temporary_home!(shadowed_picker_rows_keep_separate_selection_and_edit_policies {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("growth.ffp");
     std::fs::write(
@@ -104,10 +105,9 @@ fn shadowed_picker_rows_keep_separate_selection_and_edit_policies() {
     assert_eq!(copy.cables(), factory.cables());
     assert_eq!(project.tracks()[0].patch(), "pad-1");
     assert_eq!(handle.status().undo_depth, 3);
-}
+});
 
-#[test]
-fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
+home::test_in_temporary_home!(kit_and_pad_choosers_distinguish_shadowed_sounds {
     let handle = session();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("rack-shadow.ffp");
@@ -166,10 +166,9 @@ fn kit_and_pad_choosers_distinguish_shadowed_sounds() {
     assert_eq!(after.kits()[0].pads()[0].label, "My snare");
     press(&mut ui, Key::Delete);
     assert_eq!(handle.snapshot().kits()[0].pads(), []);
-}
+});
 
-#[test]
-fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
+home::test_in_temporary_home!(b_opens_the_armed_tracks_instruments_in_patch_list_order {
     let handle = session();
     execute(&handle, "track rename", &["t1", "lead"]);
     execute(&handle, "patch new", &["z-pad"]);
@@ -199,10 +198,9 @@ fn b_opens_the_armed_tracks_instruments_in_patch_list_order() {
             entry.category.unwrap_or("—")
         )));
     }
-}
+});
 
-#[test]
-fn picker_and_panel_keep_shadowed_factory_patch_separate() {
+home::test_in_temporary_home!(picker_and_panel_keep_shadowed_factory_patch_separate {
     let handle = session();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("shadow.ffp");
@@ -246,10 +244,9 @@ fn picker_and_panel_keep_shadowed_factory_patch_separate() {
     assert_eq!(project.tracks()[0].patch(), "init-1");
     assert_ne!(project.patch("init-1").unwrap().blocks(), []);
     assert_eq!(project.patch("init").unwrap().blocks(), []);
-}
+});
 
-#[test]
-fn choosing_with_the_keyboard_is_one_undo_step() {
+home::test_in_temporary_home!(choosing_with_the_keyboard_is_one_undo_step {
     let handle = session();
     let before = handle.status();
     let mut ui = frame(&handle);
@@ -264,10 +261,9 @@ fn choosing_with_the_keyboard_is_one_undo_step() {
     ui.get_by_label("Applied track patch.");
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
-}
+});
 
-#[test]
-fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight() {
+home::test_in_temporary_home!(browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight {
     let handle = session();
     for start in ["0", "8", "16"] {
         execute(&handle, "clip add", &["t1", start, "4"]);
@@ -299,10 +295,9 @@ fn browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight()
     ui.get_by_label("Playing factory:pad at C2.");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
     assert!(ui.query_by_label("Command output").is_none());
-}
+});
 
-#[test]
-fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch() {
+home::test_in_temporary_home!(picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch {
     let handle = session();
     execute(&handle, "track patch", &["t1", "factory:kick"]);
     execute(&handle, "note add", &["t1", "C8", "0", "1"]);
@@ -369,20 +364,18 @@ fn picker_auditions_single_drums_at_reference_pitch_and_kit_pads_at_play_pitch()
     assert_eq!(pad.note.midi(), 39);
     assert_eq!(pad.patch, "factory:kick");
     assert_eq!(pad.pitch.midi(), 60);
-}
+});
 
-#[test]
-fn browsing_an_empty_track_uses_c4() {
+home::test_in_temporary_home!(browsing_an_empty_track_uses_c4 {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
     press(&mut ui, Key::ArrowDown);
     ui.get_by_label("Playing factory:pad at C4.");
     assert!(ff_ui::shortcut_commands().any(|name| name == "patch audition"));
-}
+});
 
-#[test]
-fn closing_or_choosing_the_current_patch_does_not_edit_the_project() {
+home::test_in_temporary_home!(closing_or_choosing_the_current_patch_does_not_edit_the_project {
     let handle = session();
     let before = handle.status();
     let mut ui = frame(&handle);
@@ -394,10 +387,9 @@ fn closing_or_choosing_the_current_patch_does_not_edit_the_project() {
         assert_eq!(handle.status().revision, before.revision, "{key:?}");
         assert_eq!(handle.status().undo_depth, before.undo_depth, "{key:?}");
     }
-}
+});
 
-#[test]
-fn navigation_clamps_and_repeats_without_wrapping() {
+home::test_in_temporary_home!(navigation_clamps_and_repeats_without_wrapping {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
@@ -437,10 +429,9 @@ fn navigation_clamps_and_repeats_without_wrapping() {
         ui.key_up(key);
         ui.step();
     }
-}
+});
 
-#[test]
-fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
+home::test_in_temporary_home!(a_click_assigns_the_patch_and_refreshes_the_patch_panel {
     let handle = session();
     let mut ui = frame(&handle);
     for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
@@ -454,10 +445,9 @@ fn a_click_assigns_the_patch_and_refreshes_the_patch_panel() {
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.step();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
-}
+});
 
-#[test]
-fn preview_and_assignment_stay_with_the_opening_armed_note_track() {
+home::test_in_temporary_home!(preview_and_assignment_stay_with_the_opening_armed_note_track {
     let handle = session();
     execute(&handle, "track add", &["Bass"]);
     execute(&handle, "track add", &["Drums", "--audio"]);
@@ -477,10 +467,9 @@ fn preview_and_assignment_stay_with_the_opening_armed_note_track() {
     let project = handle.snapshot();
     assert_eq!(project.tracks()[0].patch(), "factory:pad");
     assert_eq!(project.tracks()[1].patch(), "init");
-}
+});
 
-#[test]
-fn removing_the_pickers_track_closes_it_even_when_another_track_remains() {
+home::test_in_temporary_home!(removing_the_pickers_track_closes_it_even_when_another_track_remains {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
@@ -490,7 +479,7 @@ fn removing_the_pickers_track_closes_it_even_when_another_track_remains() {
     ui.step();
     ui.get_by_label("Track t1 is gone.");
     assert!(ui.query_by_label(HINT).is_none());
-}
+});
 
 #[test]
 fn opening_without_a_track_explains_what_to_do() {
@@ -502,8 +491,7 @@ fn opening_without_a_track_explains_what_to_do() {
     assert!(ui.query_by_label(HINT).is_none());
 }
 
-#[test]
-fn the_picker_blocks_shortcuts_and_clicks_outside() {
+home::test_in_temporary_home!(the_picker_blocks_shortcuts_and_clicks_outside {
     let handle = session();
     let before = handle.status();
     let mut ui = frame(&handle);
@@ -543,7 +531,7 @@ fn the_picker_blocks_shortcuts_and_clicks_outside() {
     assert!(ui.query_by_label("CABLES").is_none());
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.snapshot().tracks().len(), 1);
-}
+});
 
 #[test]
 fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
@@ -604,8 +592,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!(ui.query_by_label(HINT).is_none());
 }
 
-#[test]
-fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
+home::test_in_temporary_home!(live_patch_changes_keep_the_cursor_on_the_same_patch_or_row {
     let handle = session();
     let other = handle.clone();
     execute(&other, "patch new", &["before"]);
@@ -644,10 +631,9 @@ fn live_patch_changes_keep_the_cursor_on_the_same_patch_or_row() {
     execute(&other, "patch new", &["new"]);
     ui.step();
     ui.get_by_label(">   new  project  patch  —");
-}
+});
 
-#[test]
-fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
+home::test_in_temporary_home!(the_cursor_and_key_hint_stay_visible_in_a_short_window {
     let handle = session();
     for index in 0..20 {
         execute(&handle, "patch new", &[&format!("patch-{index:02}")]);
@@ -681,4 +667,4 @@ fn the_cursor_and_key_hint_stay_visible_in_a_short_window() {
             "{row:?} not between {project:?} and {hint:?}"
         );
     }
-}
+});
