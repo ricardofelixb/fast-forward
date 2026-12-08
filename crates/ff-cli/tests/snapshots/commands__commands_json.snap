@@ -378,6 +378,17 @@ exit_code: 0
         },
         {
           "default": null,
+          "help": "Measure one kit pad by MIDI number, note name or label; requires --track",
+          "max": null,
+          "min": null,
+          "name": "pad",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
           "help": "Measure one return fed by audible tracks, without the master",
           "max": null,
           "min": null,

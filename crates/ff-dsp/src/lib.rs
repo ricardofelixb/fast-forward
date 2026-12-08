@@ -30,7 +30,7 @@ use automation::AutomationFrame;
 pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
-use ff_core::{Cursor, Lane, Project, Return, Track, TrackKind};
+use ff_core::{Cursor, Lane, Pitch, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
@@ -77,8 +77,14 @@ pub struct Mixer {
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Mix,
-    Track(&'a Track),
+    Track(&'a Track, Option<Pitch>),
     Return(&'a Arc<Return>),
+}
+
+#[derive(Clone, Copy)]
+enum Schedule {
+    Live,
+    Offline { pad: Option<Pitch> },
 }
 
 impl Mixer {
@@ -102,10 +108,15 @@ impl Mixer {
         pool: &AudioPool,
         live: bool,
     ) -> Self {
-        let returns = match scope {
-            Scope::Mix => project.returns(),
-            Scope::Track(_) => &[],
-            Scope::Return(ret) => std::slice::from_ref(ret),
+        let (returns, pad) = match scope {
+            Scope::Mix => (project.returns(), None),
+            Scope::Track(_, pad) => (&[][..], pad),
+            Scope::Return(ret) => (std::slice::from_ref(ret), None),
+        };
+        let schedule = if live {
+            Schedule::Live
+        } else {
+            Schedule::Offline { pad }
         };
         let frames_per_beat = f64::from(rate) * (60.0 / project.tempo());
         let mut tracks: Vec<_> = project
@@ -115,7 +126,7 @@ impl Mixer {
                 let sends = strip::send_gains(track, returns);
                 let routed = match scope {
                     Scope::Mix => live || project.audible(track),
-                    Scope::Track(target) => track.id() == target.id(),
+                    Scope::Track(target, _) => track.id() == target.id(),
                     Scope::Return(_) => sends[0] != 0.0 && project.audible(track),
                 };
                 if !routed && !matches!(scope, Scope::Mix) {
@@ -129,7 +140,8 @@ impl Mixer {
                 } else {
                     strip::strip_gains(track)
                 };
-                let mut mixer = TrackMixer::compile(project, track, rate, end, gain, pool, live);
+                let mut mixer =
+                    TrackMixer::compile(project, track, rate, end, gain, pool, schedule);
                 mixer.routed = routed;
                 if routed {
                     mixer.inserts = InsertChain::compile(project, track, rate);
@@ -162,8 +174,15 @@ impl Mixer {
             }
             for ((slot, track), needed) in tracks.iter_mut().zip(project.tracks()).zip(detectors) {
                 if needed && slot.is_none() {
-                    let mut mixer =
-                        TrackMixer::compile(project, track, rate, end, [0.0; 2], pool, false);
+                    let mut mixer = TrackMixer::compile(
+                        project,
+                        track,
+                        rate,
+                        end,
+                        [0.0; 2],
+                        pool,
+                        Schedule::Offline { pad: None },
+                    );
                     mixer.routed = false;
                     *slot = Some(Box::new(mixer));
                 }
@@ -310,21 +329,18 @@ impl TrackMixer {
         end: Option<f64>,
         gain: Stereo,
         pool: &AudioPool,
-        live: bool,
+        schedule: Schedule,
     ) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
         if track.kind() == TrackKind::Audio {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
             let instrument = Instrument::compile(project, track, rate, pool);
-            Self::notes(
-                track,
-                instrument,
-                seconds_per_beat,
-                rate,
-                if live { Some(0.0) } else { end },
-                gain,
-            )
+            let (cutoff, pad) = match schedule {
+                Schedule::Live => (Some(0.0), None),
+                Schedule::Offline { pad } => (end, pad),
+            };
+            Self::notes(track, instrument, seconds_per_beat, rate, cutoff, gain, pad)
         }
     }
 
@@ -335,6 +351,7 @@ impl TrackMixer {
         rate: u32,
         cutoff: Option<f64>,
         gain: Stereo,
+        pad: Option<Pitch>,
     ) -> Self {
         // Simulate the allocated gates to find the last surviving release.
         let mut slots = vec![[(0, 0); POLYPHONY]; instrument.graph_count()];
@@ -347,6 +364,7 @@ impl TrackMixer {
             Some((note, frames(note.start.beats() * seconds_per_beat, rate)))
         })
         .take_while(|&(_, start)| cutoff_frame.is_none_or(|end| start < end))
+        .filter(|(note, _)| pad.is_none_or(|pitch| note.note.pitch() == pitch))
         .enumerate()
         .filter_map(|(order, (note, start))| {
             let end = voice::end_beat(note) * seconds_per_beat;

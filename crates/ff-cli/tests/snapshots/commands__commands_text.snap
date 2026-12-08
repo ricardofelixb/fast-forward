@@ -26,7 +26,7 @@ fast-forward record   Start or end a MIDI take
 fast-forward stop   Stop playback; stop again to rewind
 fast-forward seek <beat>   Move the playhead
 fast-forward serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a headless live session
-fast-forward measure [--track T] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
+fast-forward measure [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file

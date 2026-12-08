@@ -1030,10 +1030,8 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     if json {
         return write_json(out, report);
     }
-    let scope = report
-        .scope
-        .starts_with('r')
-        .then(|| ["scope".into(), report.scope.clone()]);
+    let scope = (report.scope.starts_with('r') || report.scope.contains(" pad "))
+        .then(|| ["scope".into(), report.scope.escape_debug().to_string()]);
     measurement_rows(out, scope, &report.measurement)
 }
 

@@ -9,7 +9,7 @@ use ff_core::{
 };
 
 use crate::{
-    AudioPool, CompiledPatch, Mixer, TrackMixer,
+    AudioPool, CompiledPatch, Mixer, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{AutomationFrame, cutoff_lane},
     blocks::BlockDsp,
@@ -934,7 +934,8 @@ pub fn live_changes(
                 if old.is_some() {
                     return None;
                 }
-                let mut mixer = TrackMixer::compile(after, track, rate, None, [0.0; 2], pool, true);
+                let mut mixer =
+                    TrackMixer::compile(after, track, rate, None, [0.0; 2], pool, Schedule::Live);
                 mixer.inserts = InsertChain::compile(after, track, rate);
                 // The return layout edit, if any, remaps from these slots.
                 mixer.sends = Sends::new(send_gains(track, before.returns()));
