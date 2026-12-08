@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use egui::{Event, Key, Modifiers, vec2};
+use egui::{Event, Key, Modifiers, ViewportEvent, ViewportId, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Command;
 use ff_engine::{Session, SessionHandle, audio::AudioOptions};
@@ -98,6 +98,49 @@ fn keyboard_mode_takes_precedence_over_letter_shortcuts() {
     ui.key_press(Key::M);
     ui.step();
     assert!(session.snapshot().tracks()[1].muted());
+}
+
+#[test]
+fn note_keys_cannot_answer_the_unsaved_changes_prompt() {
+    let (session, mut ui) = window();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    command(&session, "save", &[path.to_str().unwrap()]);
+    command(&session, "track rename", &["t1", "Lead"]);
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::M);
+    ui.step();
+    ui.get_by_label("KEYS C3");
+    assert!(session.status().dirty);
+
+    let close = |ui: &mut Harness<'_>| {
+        ui.input_mut()
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .expect("root viewport exists")
+            .events
+            .push(ViewportEvent::Close);
+        ui.step();
+        ui.get_by_label("Unsaved changes:");
+    };
+    close(&mut ui);
+    for key in [Key::D, Key::S] {
+        ui.key_press(key);
+        ui.step();
+        assert!(!session.is_quitting(), "{key:?} answered the prompt");
+        assert!(session.status().dirty);
+        ui.get_by_label("Unsaved changes:");
+    }
+
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!(ui.query_by_label("Unsaved changes:").is_none());
+    assert!(!session.is_quitting());
+    assert!(session.status().dirty);
+
+    close(&mut ui);
+    ui.get_by_label("Discard").click();
+    ui.run();
+    assert!(session.is_quitting());
 }
 
 fn advance(session: &SessionHandle) {
