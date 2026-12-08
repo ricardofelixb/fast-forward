@@ -1,6 +1,8 @@
 //! Arrangement shortcuts against a real, device-free session.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/roll.rs"]
 #[expect(
     dead_code,
@@ -106,8 +108,7 @@ fn enter_on_an_empty_bar_adds_a_clip_and_immediately_focuses_its_roll() {
     assert_eq!(project.clip("c1").unwrap().1.notes().len(), 1);
 }
 
-#[test]
-fn escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement() {
+home::test_in_temporary_home!(escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement {
     let (handle, mut ui) = arrangement();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "clip add", &["t1", "4", "4"]);
@@ -128,7 +129,7 @@ fn escape_closes_the_roll_and_returns_to_the_same_clip_in_the_arrangement() {
     let project = handle.snapshot();
     assert!(project.clip("c1").is_ok());
     assert!(project.clip("c2").is_err());
-}
+});
 
 #[test]
 fn holding_enter_on_a_clip_focuses_the_roll_without_editing() {

@@ -1,9 +1,5 @@
 //! Build, inspect and render a pad with the headless binary.
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{fs, path::Path, process::Output};
 
 use ff_core::{CatalogOrigin, Project};
 use hound::WavReader;
@@ -12,10 +8,11 @@ use tempfile::tempdir;
 
 #[path = "support/project.rs"]
 mod fixture;
+#[path = "support/home.rs"]
+mod home;
 
 fn ff(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ff"))
-        .current_dir(dir)
+    home::command_in_home(env!("CARGO_BIN_EXE_ff"), dir)
         .args(args)
         .output()
         .expect("test binary can run")

@@ -11,6 +11,9 @@ use std::{
 
 use serde_json::{Value, json};
 
+#[path = "support/home.rs"]
+mod home;
+
 struct Server(Child);
 
 impl Drop for Server {
@@ -21,12 +24,8 @@ impl Drop for Server {
 }
 
 fn ff(dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ff"));
-    cmd.current_dir(dir)
-        .env("XDG_RUNTIME_DIR", dir)
-        .env("HOME", dir)
-        .env("XDG_CONFIG_HOME", dir)
-        .args(args);
+    let mut cmd = home::command_in_home(env!("CARGO_BIN_EXE_ff"), dir);
+    cmd.args(args);
     cmd
 }
 

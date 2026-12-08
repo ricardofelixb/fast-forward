@@ -1,6 +1,8 @@
 //! The patch panel reads the selected track and its live patch from the session.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
 
@@ -12,8 +14,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use patch::{execute, frame, press, session};
 use serde_json::json;
 
-#[test]
-fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
+home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks {
     let handle = session();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("rack.ffp");
@@ -109,7 +110,7 @@ fn rack_edits_keep_notes_and_use_the_same_panel_for_keys_and_clicks() {
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowDown);
     ui.get_by_label("Routing");
-}
+});
 
 fn submit(ui: &mut Harness<'_>, text: &str) {
     ui.input_mut().events.push(Event::Text(text.into()));

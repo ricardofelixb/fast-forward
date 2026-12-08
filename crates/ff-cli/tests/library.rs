@@ -11,17 +11,14 @@ use serde_json::{Value, json};
 
 #[path = "support/project.rs"]
 mod fixture;
+#[path = "support/home.rs"]
+mod home;
 #[path = "support/live/server.rs"]
 mod server;
 
 fn cli(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
-    command
-        .current_dir(dir)
-        .env("XDG_RUNTIME_DIR", dir)
-        .env("HOME", dir)
-        .env("XDG_CONFIG_HOME", dir)
-        .args(args);
+    let mut command = home::command_in_home(env!("CARGO_BIN_EXE_ff"), dir);
+    command.args(args);
     command
 }
 

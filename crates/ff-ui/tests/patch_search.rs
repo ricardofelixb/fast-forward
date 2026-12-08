@@ -1,6 +1,8 @@
 //! Keyboard search owns text events without editing or previewing a track.
 #![forbid(unsafe_code)]
 
+#[path = "fixtures/home.rs"]
+mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
 
@@ -25,8 +27,7 @@ fn type_key(ui: &mut Harness<'_>, key: Key, text: &str) {
     ]);
 }
 
-#[test]
-fn typing_keeps_shortcuts_in_the_field_until_enter_moves_to_results() {
+home::test_in_temporary_home!(typing_keeps_shortcuts_in_the_field_until_enter_moves_to_results {
     let handle = session();
     execute(&handle, "patch new", &["bjk-pad"]);
     let before = handle.status();
@@ -62,10 +63,9 @@ fn typing_keeps_shortcuts_in_the_field_until_enter_moves_to_results() {
     assert!(ui.query_by_label_contains("Instrument  t1").is_none());
     assert_eq!(handle.snapshot().tracks()[0].patch(), "bjk-pad");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
-}
+});
 
-#[test]
-fn shifted_slash_focuses_search_without_inserting_text() {
+home::test_in_temporary_home!(shifted_slash_focuses_search_without_inserting_text {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
@@ -82,7 +82,7 @@ fn shifted_slash_focuses_search_without_inserting_text() {
     ]);
     ui.step();
     assert!(search_field(&ui, "").is_focused());
-}
+});
 
 fn search_field<'h>(ui: &'h Harness<'_>, value: &'h str) -> egui_kittest::Node<'h> {
     ui.get(By::new().role(Role::TextInput).value(value))
@@ -98,8 +98,7 @@ fn paste(ui: &mut Harness<'_>, text: &str) {
     ui.step();
 }
 
-#[test]
-fn kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit() {
+home::test_in_temporary_home!(kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit {
     let handle = session();
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -164,10 +163,9 @@ fn kit_catalog_picker_hears_and_assigns_the_selected_identity_in_one_edit() {
         assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:lead");
         assert_eq!(handle.status().undo_depth, before.undo_depth);
     }
-}
+});
 
-#[test]
-fn search_keeps_text_focus_when_the_window_loses_and_regains_focus() {
+home::test_in_temporary_home!(search_keeps_text_focus_when_the_window_loses_and_regains_focus {
     let handle = session();
     let mut ui = frame(&handle);
     press(&mut ui, Key::B);
@@ -181,10 +179,9 @@ fn search_keeps_text_focus_when_the_window_loses_and_regains_focus() {
     type_key(&mut ui, Key::B, "b");
     ui.step();
     assert!(search_field(&ui, "b").is_focused());
-}
+});
 
-#[test]
-fn search_intersects_words_in_the_current_category_and_keeps_a_matching_id() {
+home::test_in_temporary_home!(search_intersects_words_in_the_current_category_and_keeps_a_matching_id {
     let handle = session();
     for name in ["glow-pad", "glow-lead", "dust-pad", "glow-pad-2"] {
         execute(&handle, "patch new", &[name]);
@@ -235,10 +232,9 @@ fn search_intersects_words_in_the_current_category_and_keeps_a_matching_id() {
     press(&mut ui, Key::Escape);
     assert!(ui.query(By::new().role(Role::TextInput)).is_none());
     assert_eq!(handle.status().revision, before.revision);
-}
+});
 
-#[test]
-fn a_filtered_out_row_cannot_be_previewed_or_chosen_and_escape_recovers() {
+home::test_in_temporary_home!(a_filtered_out_row_cannot_be_previewed_or_chosen_and_escape_recovers {
     let handle = session();
     for name in ["first", "second", "former"] {
         execute(&handle, "patch new", &[name]);
@@ -287,4 +283,4 @@ fn a_filtered_out_row_cannot_be_previewed_or_chosen_and_escape_recovers() {
     focus_search(&mut ui);
     press(&mut ui, Key::Escape);
     assert!(ui.query(By::new().role(Role::TextInput)).is_none());
-}
+});
