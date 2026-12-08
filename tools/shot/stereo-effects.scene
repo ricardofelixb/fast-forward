@@ -1,0 +1,21 @@
+# A short patch that keeps chorus and delay parameters visible together.
+ff track add Keys
+ff patch new scene-stereo
+ff track patch t1 scene-stereo
+ff block add scene-stereo osc
+ff block add scene-stereo chorus
+ff block add scene-stereo delay
+ff cable add scene-stereo osc1.out chorus1.in
+ff cable add scene-stereo chorus1.out delay1.in
+ff cable add scene-stereo delay1.out out.in
+ff block set scene-stereo delay1.spread 0.5
+ff clip add t1 0 8
+ff note add t1 C4 0 8
+ff loop set 0 8
+ff loop on
+key i
+key Tab
+key Tab
+ff play
+expect has selection
+expect has accent
