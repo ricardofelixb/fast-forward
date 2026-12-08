@@ -59,6 +59,33 @@ fn sampler_catalog_and_saved_settings() {
 }
 
 #[test]
+fn osc_unison_values_follow_the_catalog() {
+    let mut doc = Document::new(Project::new("song"));
+    for (name, args) in [
+        ("patch new", &["unison-test"][..]),
+        ("block add", &["unison-test", "osc"]),
+    ] {
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
+    }
+    let osc = &doc.project().patch("unison-test").unwrap().blocks()[0];
+    assert_eq!(osc.value("unison"), Some(json!(1)));
+    assert_eq!(osc.value("spread"), Some(json!(20.0)));
+    for (param, value, valid) in [
+        ("unison", "0", false),
+        ("unison", "8", false),
+        ("unison", "2.5", false),
+        ("unison", "7", true),
+        ("spread", "-1", false),
+        ("spread", "40.5", true),
+    ] {
+        let path = format!("osc1.{param}");
+        let cmd = Command::parse_text("block set", &["unison-test", &path, value]).unwrap();
+        assert_eq!(doc.execute(cmd).is_ok(), valid, "{path} {value}");
+    }
+}
+
+#[test]
 fn defaults_and_names_are_valid() {
     let kinds = block_catalog()
         .iter()
