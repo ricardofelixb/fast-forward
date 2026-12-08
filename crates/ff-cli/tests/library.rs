@@ -90,6 +90,7 @@ fn personal_patch_exports_and_imports_without_library_references() {
     assert_eq!(rows[0]["origin"], "library");
     assert_eq!(rows[0]["kind"], "patch");
     assert_eq!(rows[0]["factory"], false);
+    assert_eq!(rows[0]["category"], "drums");
     let mut shown = data(target(&["patch", "show", "library:my-kick", "--json"]));
     let shown = shown.as_object_mut().unwrap();
     assert_eq!(shown.remove("reference").unwrap(), "library:my-kick");
@@ -175,6 +176,7 @@ fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
     text(run(&["track", "patch", "t3", "library:kick"]));
     let state = data(run(&["state", "--json"]));
     assert_eq!(state["patches"].as_array().unwrap().len(), 1);
+    assert_eq!(state["patches"][0]["category"], "drums");
     assert_eq!(state["tracks"][0]["patch"], "factory:kick");
     assert_eq!(state["tracks"][2]["patch"], "kick");
     assert_eq!(state["kits"][0]["pads"][0]["patch"], "factory:kick");
@@ -303,7 +305,7 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
     let source = |args: &[&str]| ff(dir, &[&["-p", "source.ffp"][..], args].concat());
     text(source(&["patch", "new", "my-kick", "--from", "kick"]));
     text(source(&["patch", "new", "my-snare", "--from", "snare"]));
-    text(source(&["kit", "new", "my-kit"]));
+    text(source(&["kit", "new", "my-kit", "--from", "drums"]));
     text(source(&["kit", "pad", "set", "my-kit", "36", "my-kick"]));
     text(source(&["kit", "pad", "set", "my-kit", "38", "my-snare"]));
     text(source(&["kit", "pad", "set", "my-kit", "42", "closed-hat"]));
@@ -329,10 +331,11 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["id"], "library:my-kit");
     assert_eq!(rows[0]["kind"], "kit");
+    assert_eq!(rows[0]["category"], "drums");
     let kit = data(run(&["kit", "show", "library:my-kit", "--json"]));
     assert_eq!(kit["reference"], "library:my-kit");
     assert_eq!(kit["pads"][0]["patch"], "my-kick");
-    assert_eq!(kit["pads"][2]["patch"], "factory:closed-hat");
+    assert_eq!(kit["pads"][4]["patch"], "factory:closed-hat");
     let kits = data(run(&["kit", "list", "--json"]));
     assert!(kits["kits"].as_array().unwrap().contains(&kit));
 
@@ -372,6 +375,7 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
     assert_eq!(song["patches"].as_array().unwrap().len(), 3);
     assert_eq!(song["kits"].as_array().unwrap().len(), 1);
     assert_eq!(song["kits"][0]["pads"], kit["pads"]);
+    assert_eq!(song["kits"][0]["category"], "drums");
 }
 
 #[test]

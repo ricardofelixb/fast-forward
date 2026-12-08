@@ -90,7 +90,7 @@ fn assert_order(
 #[test]
 fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     let handle = session();
-    execute(&handle, "patch new", &["z-pad"]);
+    execute(&handle, "patch new", &["z-pad", "--from", "factory:pad"]);
     execute(&handle, "patch new", &["a-pad"]);
     execute(&handle, "kit new", &["project-kit"]);
     execute(&handle, "track patch", &["t1", "pad"]);
@@ -121,6 +121,7 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
         &["--category", "pad"],
     );
     ui.get_by_label_contains("> * pad");
+    ui.get_by_label_contains("z-pad");
     ui.get_by_label("drums").click();
     ui.run();
     assert_order(
