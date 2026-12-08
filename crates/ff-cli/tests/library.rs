@@ -194,7 +194,15 @@ fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
     text(run(&["patch", "rename", "kick", "local-kick"]));
     text(run(&["track", "patch", "t1", "library:kick"]));
 
-    fs::remove_file(exported["file"].as_str().unwrap()).unwrap();
+    let path = Path::new(exported["file"].as_str().unwrap());
+    let renamed = path.with_file_name("not-the-sound-name.json");
+    fs::rename(path, &renamed).unwrap();
+    assert!(!run(&["kit", "remove", "library:kick"]).status.success());
+    assert!(renamed.is_file());
+    let before = fs::read(dir.join("song.ffp")).unwrap();
+    text(run(&["patch", "remove", "library:kick"]));
+    assert!(!renamed.exists());
+    assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), before);
     assert!(
         !fs::read_to_string(dir.join("song.ffp"))
             .unwrap()
@@ -347,7 +355,10 @@ fn personal_kit_bundles_patches_and_assigns_as_one_edit() {
         "library:my-kit",
     ]));
     text(run(&["save"]));
-    fs::remove_file(file).unwrap();
+    let before = state();
+    text(run(&["kit", "remove", "library:my-kit"]));
+    assert!(!file.exists());
+    assert_eq!(state(), before);
     let song = data(ff(dir, &["-p", "target.ffp", "state", "--json"]));
     assert_eq!(song["tracks"][0]["patch"], "my-kit");
     assert_eq!(song["tracks"][2]["patch"], "my-kit");

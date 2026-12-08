@@ -163,6 +163,51 @@ fn kit_catalog_category_buttons_and_arrows_show_the_cli_order() {
     ui.get_by_label_contains(">   project-kit");
 }
 
+#[test]
+fn picker_deletes_only_unused_project_sounds_after_confirmation() {
+    let handle = session();
+    execute(&handle, "track rename", &["t1", "Lead"]);
+    execute(&handle, "patch new", &["used", "--from", "init"]);
+    execute(&handle, "patch new", &["unused"]);
+    execute(&handle, "track patch", &["t1", "used"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Project").click();
+    ui.run();
+    press(&mut ui, Key::Delete);
+    press(&mut ui, Key::Y);
+    ui.get_by_label_contains("used by t1 (Lead)");
+    press(&mut ui, Key::End);
+    press(&mut ui, Key::Delete);
+    ui.get_by_label_contains("Delete unused");
+    press(&mut ui, Key::Escape);
+    assert!(handle.snapshot().patch("unused").is_ok());
+    press(&mut ui, Key::Backspace);
+    press(&mut ui, Key::Y);
+    assert!(handle.snapshot().patch("unused").is_err());
+    assert!(ui.query_by_label_contains("unused  project").is_none());
+}
+
+#[test]
+fn picker_deletes_a_library_sound_without_reopening() {
+    in_temporary_home("picker_deletes_a_library_sound_without_reopening", || {
+        let handle = session();
+        execute(&handle, "patch export", &["init"]);
+        let revision = handle.status().revision;
+        let mut ui = frame(&handle);
+        press(&mut ui, Key::B);
+        ui.get_by_label("Library").click();
+        ui.run();
+        press(&mut ui, Key::Delete);
+        assert!(sounds_folder().join("init.json").exists());
+        press(&mut ui, Key::Y);
+        assert!(!sounds_folder().join("init.json").exists());
+        assert_eq!(handle.status().revision, revision);
+        assert!(ui.query_by_label("Library").is_none());
+        ui.get_by_label_contains("init  factory");
+    });
+}
+
 const LIBRARY_CHILD: &str = "FF_UI_LIBRARY_TEST_CHILD";
 
 /// Runs `test` in a child test process whose personal library lives in a temporary home.
