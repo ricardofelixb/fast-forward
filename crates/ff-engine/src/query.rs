@@ -244,7 +244,7 @@ pub fn execute(
     revision: u64,
     command: &Command,
 ) -> Result<Value> {
-    if let Some(reply) = standalone_audio(command) {
+    if let Some(reply) = standalone_audio(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
     Ok(match command {
@@ -297,18 +297,6 @@ pub fn execute(
         Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
-        Command::KitExport {
-            kit,
-            file,
-            r#as,
-            replace,
-        } => export_kit(project, kit, file.as_deref(), r#as.as_deref(), *replace)?,
-        Command::PatchExport {
-            patch,
-            file,
-            r#as,
-            replace,
-        } => export_patch(project, patch, file.as_deref(), r#as.as_deref(), *replace)?,
         Command::Measure {
             track,
             pad,
@@ -622,6 +610,24 @@ fn patch_show(project: &Project, patch: &str) -> Result<Value> {
     row["origin"] = json!(CatalogOrigin::Library);
     row["reference"] = json!(patch);
     Ok(with_warnings(row, &library))
+}
+
+fn sound_export(project: &Project, command: &Command) -> Option<Result<Value>> {
+    Some(match command {
+        Command::KitExport {
+            kit,
+            file,
+            r#as,
+            replace,
+        } => export_kit(project, kit, file.as_deref(), r#as.as_deref(), *replace),
+        Command::PatchExport {
+            patch,
+            file,
+            r#as,
+            replace,
+        } => export_patch(project, patch, file.as_deref(), r#as.as_deref(), *replace),
+        _ => return None,
+    })
 }
 
 fn check_file_export(alias: Option<&str>, replace: bool) -> Result<()> {
