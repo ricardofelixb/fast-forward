@@ -96,11 +96,13 @@ impl LibrarySave {
                 kit: self.source.clone(),
                 file: None,
                 r#as: alias,
+                replace: false,
             },
             CatalogKind::Patch => Command::PatchExport {
                 patch: self.source.clone(),
                 file: None,
                 r#as: alias,
+                replace: false,
             },
         }
     }

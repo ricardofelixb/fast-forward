@@ -432,6 +432,15 @@ const LIBRARY_COPY_NAME: ParamSpec = param(
     "Name of the sound library copy; requires omitting the file",
 );
 
+const LIBRARY_REPLACE: ParamSpec = param(
+    "replace",
+    OnOff,
+    false,
+    Some("off"),
+    Argument::Switch,
+    "Replace an existing sound in the personal library; requires omitting the file",
+);
+
 const fn text(name: &'static str, help: &'static str) -> ParamSpec {
     param(name, Text, true, None, Positional, help)
 }
@@ -461,6 +470,7 @@ commands! {
         kit: String => KIT,
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Path of the new kit file; omit to save to the sound library"),
         r#as: Option<String> => LIBRARY_COPY_NAME,
+        replace: bool => LIBRARY_REPLACE,
     } => "kit export", Session, "Export a kit and its project patches to a JSON file", "fast-forward kit export beats beats.json";
     KitAudition {
         kit: String => KIT,
@@ -491,6 +501,7 @@ commands! {
         patch: String => PATCH,
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Path of the new patch file; omit to save to the sound library"),
         r#as: Option<String> => LIBRARY_COPY_NAME,
+        replace: bool => LIBRARY_REPLACE,
     } => "patch export", Session, "Export one patch to a JSON file", "fast-forward patch export init init.json";
     PatchAudition {
         patch: String => text("patch", "Sound ID from fast-forward patch list, or a bare name"),

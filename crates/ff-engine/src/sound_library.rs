@@ -188,11 +188,19 @@ fn folder() -> io::Result<PathBuf> {
     music_folder().map(|base| base.join("Sounds"))
 }
 
-pub(crate) fn export_path(name: &str) -> Result<PathBuf, CommandError> {
+/// Selects the destination and whether its existing contents may be replaced.
+pub(crate) fn export_target(name: &str, replace: bool) -> Result<(PathBuf, bool), CommandError> {
     check_sound_name(name)?;
+    if let Some(sound) = Library::read().sounds.remove(name) {
+        return if replace {
+            Ok((sound.path, true))
+        } else {
+            Err(name_conflict(name))
+        };
+    }
     let path = folder().and_then(|folder| {
         fs::create_dir_all(&folder)?;
-        Ok(folder.join(format!("{name}.json")))
+        Ok((folder.join(format!("{name}.json")), false))
     });
     path.map_err(|error| {
         CommandError::new(
@@ -206,8 +214,8 @@ pub(crate) fn export_path(name: &str) -> Result<PathBuf, CommandError> {
 pub(crate) fn name_conflict(name: &str) -> CommandError {
     CommandError::new(
         "library_exists",
-        format!("The sound library already has a file named {name}.json."),
-        "Use --as NAME to save the library copy under a different name.",
+        format!("The sound library already has an entry for {name:?}."),
+        "Use --replace to update an existing library sound, or --as NAME to save under a different name.",
     )
 }
 
