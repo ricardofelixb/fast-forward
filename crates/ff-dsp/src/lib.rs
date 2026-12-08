@@ -108,20 +108,15 @@ impl Mixer {
         pool: &AudioPool,
         live: bool,
     ) -> Self {
-        let returns = match scope {
-            Scope::Mix => project.returns(),
-            Scope::Track(..) => &[],
-            Scope::Return(ret) => std::slice::from_ref(ret),
+        let (returns, pad) = match scope {
+            Scope::Mix => (project.returns(), None),
+            Scope::Track(_, pad) => (&[][..], pad),
+            Scope::Return(ret) => (std::slice::from_ref(ret), None),
         };
         let schedule = if live {
             Schedule::Live
         } else {
-            Schedule::Offline {
-                pad: match scope {
-                    Scope::Track(_, pad) => pad,
-                    _ => None,
-                },
-            }
+            Schedule::Offline { pad }
         };
         let frames_per_beat = f64::from(rate) * (60.0 / project.tempo());
         let mut tracks: Vec<_> = project

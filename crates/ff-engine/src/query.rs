@@ -297,16 +297,10 @@ pub fn execute(
             tail,
         } => {
             command.validate()?;
-            let scope = match (track, pad, ret) {
-                (Some(track), Some(pad), _) => MeasureScope::Pad(track, pad),
-                (Some(track), None, _) => MeasureScope::Track(track),
-                (_, _, Some(ret)) => MeasureScope::Return(ret),
-                _ => MeasureScope::Mix,
-            };
             json!(measure(
                 project,
                 path,
-                scope,
+                (track.as_deref(), pad.as_deref(), ret.as_deref()),
                 from.unwrap_or(Ticks::ZERO),
                 *to,
                 *tail
@@ -390,45 +384,34 @@ fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Resu
     }))
 }
 
-enum MeasureScope<'a> {
-    Mix,
-    Track(&'a str),
-    Return(&'a str),
-    Pad(&'a str, &'a str),
-}
-
 fn measure(
     project: &Project,
     path: Option<&Path>,
-    scope: MeasureScope<'_>,
+    (track, pad, ret): (Option<&str>, Option<&str>, Option<&str>),
     from: Ticks,
     to: Option<Ticks>,
     tail: Option<f64>,
 ) -> Result<MeasureReport> {
     let pool = render_pool(project, path, SAMPLE_RATE)?;
-    let (render, scope) = match scope {
-        MeasureScope::Mix => (
-            Render::with_audio(project, &pool, None, from, to, tail, SAMPLE_RATE)?,
-            "mix".into(),
-        ),
-        MeasureScope::Track(track) => (
-            Render::with_audio(project, &pool, Some(track), from, to, tail, SAMPLE_RATE)?,
-            track.into(),
-        ),
-        MeasureScope::Return(ret) => (
-            Render::return_with_audio(project, &pool, ret, from, to, tail, SAMPLE_RATE)?,
-            ret.into(),
-        ),
-        MeasureScope::Pad(id, selector) => {
+    let (render, scope) = match (track, pad, ret) {
+        (Some(id), Some(selector), None) => {
             let track = project.note_track(id)?;
             let (kit, _) = project.resolve_kit(track.patch())?;
             let pad = kit.pad(selector)?;
-            let render = Render::pad_with_audio(project, &pool, track, pad.note, from, to, tail);
+            let render = Render::pad_with_audio(project, &pool, track, pad.note, from, to, tail)?;
             (
                 render,
                 format!("{id} pad {} ({})", pad.note.midi(), pad.label),
             )
         }
+        (_, _, Some(ret)) => (
+            Render::return_with_audio(project, &pool, ret, from, to, tail, SAMPLE_RATE)?,
+            ret.into(),
+        ),
+        (track, _, None) => (
+            Render::with_audio(project, &pool, track, from, to, tail, SAMPLE_RATE)?,
+            track.unwrap_or("mix").into(),
+        ),
     };
     let (from, to) = render.beat_range();
     Ok(MeasureReport {
