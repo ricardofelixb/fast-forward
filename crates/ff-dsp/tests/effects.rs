@@ -36,10 +36,26 @@ fn reverb_extends_the_tail_but_dry_effects_are_transparent() {
     assert!(wet.len() > plain.len());
     assert!(peak(&wet[plain.len()..]) > 10.0_f32.powf(-90.0 / 20.0));
     assert!(peak(&wet[wet.len() - 9_600..]) < 10.0_f32.powf(-90.0 / 20.0));
-    for kind in ["reverb", "delay", "drive"] {
+    for kind in ["reverb", "delay", "drive", "chorus"] {
         let dry = render(&song(1.0, 1.0, &[(kind, json!({"mix":0}))]), None);
         assert_eq!(plain, dry, "{kind}");
     }
+}
+
+#[test]
+fn chorus_decorrelates_a_mono_patch() {
+    let wet = render(&song(1.0, 2.0, &[("chorus", json!({}))]), None);
+    let mut power = [0.0; 2];
+    let mut cross = 0.0;
+    for &[left, right] in wet.as_chunks::<2>().0 {
+        let (left, right) = (f64::from(left), f64::from(right));
+        power[0] += left * left;
+        power[1] += right * right;
+        cross += left * right;
+    }
+    assert!(power.into_iter().all(|p| p > 1.0));
+    let correlation = cross / (power[0] * power[1]).sqrt();
+    assert!(correlation.abs() < 0.95, "correlation: {correlation}");
 }
 
 #[test]
