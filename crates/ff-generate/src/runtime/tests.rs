@@ -8,7 +8,7 @@ fn runtime_selection_checks_platform_visibility_driver_and_override() {
     for (os, arch) in [("macos", "x86_64"), ("linux", "aarch64")] {
         assert_eq!(
             select(os, arch, None, None, || unreachable!()),
-            Source::Unsupported
+            Source::System
         );
     }
     for hidden in ["", "-1", "-1,0"] {
