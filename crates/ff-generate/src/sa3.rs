@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use ff_generate_assets::Assets;
 use half::f16;
 use once_cell::sync::OnceCell;
-use ort::{environment::Environment, ep, session::Session, value::TensorRef};
+use ort::{environment::Environment, ep, error::ErrorCode, session::Session, value::TensorRef};
 use sentencepiece_rs::SentencePieceProcessor;
 
 use crate::{Audio, Backend, Progress, Request, STABLE_AUDIO_3_MEDIUM};
@@ -22,11 +22,8 @@ const HIDDEN: usize = 768;
 pub(super) fn runtime() -> Result<&'static Environment> {
     static ENV: OnceCell<Environment> = OnceCell::new();
     ENV.get_or_try_init(|| {
-        let name = format!(
-            "{}onnxruntime{}",
-            env::consts::DLL_PREFIX,
-            env::consts::DLL_SUFFIX
-        );
+        use env::consts::{DLL_PREFIX, DLL_SUFFIX};
+        let name = format!("{DLL_PREFIX}onnxruntime{DLL_SUFFIX}");
         let path = env::var_os("ORT_DYLIB_PATH")
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| name.into());
@@ -48,25 +45,47 @@ pub(super) fn generate(
 ) -> Result<Audio> {
     let tokenizer = SentencePieceProcessor::open(&assets.tokenizer)?;
     match infer(env, assets, &tokenizer, request, cfg, Backend::Cuda) {
-        Ok(audio) => Ok(audio),
-        Err(cuda) => {
+        Err(cuda) if cuda.is::<CudaSetup>() => {
             progress(Progress::CpuFallback(&cuda));
             infer(env, assets, &tokenizer, request, cfg, Backend::Cpu)
                 .with_context(|| format!("CPU fallback after CUDA failed: {cuda:#}"))
         }
+        result => result,
+    }
+}
+
+#[derive(Debug)]
+struct CudaSetup;
+
+impl std::fmt::Display for CudaSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("setting up CUDA")
     }
 }
 
 fn session(env: &Environment, file: &Path, backend: Backend) -> Result<Session> {
+    use ErrorCode::{DeviceReset, ExecutionProviderFailure, GenericFailure, RuntimeException};
     let mut builder = Session::builder(env)?;
     if backend == Backend::Cuda {
         builder = builder
             .with_execution_providers([ep::CUDA::default().build().error_on_failure()])
-            .map_err(|err| anyhow::anyhow!("registering the CUDA execution provider: {err}"))?;
+            .map_err(ort::Error::<()>::from)
+            .context(CudaSetup)?;
     }
-    builder
-        .commit_from_file(file)
-        .with_context(|| format!("loading {}", file.display()))
+    let result = builder.commit_from_file(file);
+    if backend == Backend::Cuda
+        && result.as_ref().is_err_and(|err| match err.code() {
+            ExecutionProviderFailure | DeviceReset => true,
+            // ORT also reports CUDA call failures such as cudaSetDevice as ORT_FAIL.
+            GenericFailure | RuntimeException => {
+                err.message().contains("cuda_call.cc:") && err.message().contains(" ; GPU=")
+            }
+            _ => false,
+        })
+    {
+        return result.context(CudaSetup);
+    }
+    result.with_context(|| format!("loading {}", file.display()))
 }
 
 struct Text {
@@ -117,14 +136,9 @@ fn infer(
 ) -> Result<Audio> {
     let mut encoder = session(env, &assets.encoder, backend)?;
     let text = encode(&mut encoder, tokenizer, request.prompt).context("encoding prompt")?;
+    let negative_prompt = request.negative_prompt.unwrap_or_default();
     let negative = (cfg > 1.0)
-        .then(|| {
-            encode(
-                &mut encoder,
-                tokenizer,
-                request.negative_prompt.unwrap_or(""),
-            )
-        })
+        .then(|| encode(&mut encoder, tokenizer, negative_prompt))
         .transpose()
         .context("encoding negative prompt")?;
     drop(encoder);
@@ -273,11 +287,7 @@ fn broken_model_does_not_fall_back() {
         negative_prompt: None,
         cfg: None,
     };
-    let mut fell_back = false;
-    let error = generate(runtime().unwrap(), &assets, &request, 1.0, &mut |_| {
-        fell_back = true
-    })
-    .unwrap_err();
-    assert!(!fell_back, "{error:#}");
+    let reject = &mut |event: Progress<'_>| panic!("unexpected progress: {event:?}");
+    let error = generate(runtime().unwrap(), &assets, &request, 1.0, reject).unwrap_err();
     assert!(format!("{error:#}").contains("does not exist"));
 }

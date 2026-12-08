@@ -47,14 +47,13 @@ pub struct Audio {
 pub enum Progress<'a> {
     /// Terms or byte counts from preparing the model assets.
     Download(Download),
-    /// CUDA failed; inference is being retried on CPU.
+    /// CUDA setup failed; inference will use CPU instead.
     CpuFallback(&'a anyhow::Error),
 }
 
-/// Download and verify the model as needed, then generate one stereo part.
+/// Download and verify the model as needed, then block until one stereo part is ready.
 ///
-/// Blocks until the samples are ready. Set `ORT_DYLIB_PATH` to the path to an
-/// ONNX Runtime 1.31 or newer shared library if it isn't on the loader path.
+/// Set `ORT_DYLIB_PATH` to the ONNX Runtime 1.31+ shared library if it is off the loader path.
 ///
 /// # Errors
 /// Returns an error for invalid input, download or cache errors, or failed inference.
