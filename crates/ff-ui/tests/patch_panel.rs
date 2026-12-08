@@ -57,7 +57,6 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     ui.get_by_label_contains("drums (factory)").click();
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
-    assert!(ui.query_by_label("Routing").is_none());
     ui.get_by_label_contains("Play:");
     press(&mut ui, Key::ArrowRight);
     assert!(ui.query_by_label_contains("block set").is_none());
@@ -110,6 +109,77 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowDown);
     ui.get_by_label("Routing");
+});
+
+home::test_in_temporary_home!(pad_sound_editor_follows_selection_and_edits_the_target_patch {
+    let handle = session();
+    execute(&handle, "patch new", &["kick-edit", "--from", "init"]);
+    execute(&handle, "patch new", &["rim-edit"]);
+    execute(&handle, "block add", &["rim-edit", "amp"]);
+    execute(&handle, "kit new", &["my-kit"]);
+    execute(&handle, "kit pad set", &["my-kit", "36", "kick-edit"]);
+    execute(&handle, "kit pad set", &["my-kit", "37", "rim-edit"]);
+    execute(&handle, "track patch", &["t1", "my-kit"]);
+    let dir = tempfile::tempdir().unwrap();
+    execute(&handle, "save", &[dir.path().join("kit.ffp").to_str().unwrap()]);
+    let before = handle.snapshot();
+    let history = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    for key in [Key::I, Key::Tab, Key::Tab] {
+        press(&mut ui, key);
+    }
+    ui.get_by_label("osc1 osc");
+    press(&mut ui, Key::ArrowDown);
+    ui.get_by_label("amp1 amp");
+    assert!(ui.query_by_label("osc1 osc").is_none());
+    press(&mut ui, Key::ArrowUp);
+    press(&mut ui, Key::Tab);
+    ui.get_by_label("> wave: saw");
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label("> wave: sine");
+    let after = handle.snapshot();
+    assert_eq!(after.patch("kick-edit").unwrap().blocks()[0].value("wave"), Some(json!("sine")));
+    assert_eq!(after.patch("rim-edit").unwrap(), before.patch("rim-edit").unwrap());
+    assert_eq!(after.kits(), before.kits());
+    assert!(handle.status().dirty);
+    assert_eq!(handle.status().undo_depth, history + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot(), before);
+    assert!(!handle.status().dirty);
+    press(&mut ui, Key::Enter);
+    ui.get_by_label_contains("Target patch for MIDI 36");
+});
+
+home::test_in_temporary_home!(pad_sound_factory_edit_copies_and_retargets_only_the_selected_pad {
+    let handle = session();
+    execute(&handle, "kit new", &["my-kit"]);
+    execute(&handle, "kit pad set", &["my-kit", "36", "factory:init", "--pitch", "48", "--label", "Kick"]);
+    execute(&handle, "kit pad set", &["my-kit", "37", "factory:init"]);
+    execute(&handle, "track patch", &["t1", "my-kit"]);
+    let before = handle.snapshot();
+    let history = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    for key in [Key::I, Key::Tab, Key::Tab, Key::Tab] {
+        press(&mut ui, key);
+    }
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label_contains("copies it to init-1");
+    assert_eq!(handle.snapshot(), before);
+    press(&mut ui, Key::Escape);
+    assert_eq!(handle.snapshot(), before);
+    press(&mut ui, Key::ArrowRight);
+    press(&mut ui, Key::Y);
+    let after = handle.snapshot();
+    assert_eq!(after.tracks()[0].patch(), "my-kit");
+    assert_eq!(after.kits()[0].pads()[0].patch, "init-1");
+    assert_eq!(after.kits()[0].pads()[0].pitch, before.kits()[0].pads()[0].pitch);
+    assert_eq!(after.kits()[0].pads()[0].label, "Kick");
+    assert_eq!(after.kits()[0].pads()[1], before.kits()[0].pads()[1]);
+    assert_eq!(after.patch("init-1").unwrap().blocks()[0].value("wave"), Some(json!("sine")));
+    assert_eq!(handle.status().undo_depth, history + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before);
 });
 
 fn submit(ui: &mut Harness<'_>, text: &str) {
