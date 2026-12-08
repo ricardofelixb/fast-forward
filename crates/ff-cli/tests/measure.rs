@@ -216,6 +216,50 @@ fn measure_pad_matches_a_track_with_only_that_pads_notes() {
 }
 
 #[test]
+fn measure_pad_reports_invalid_scope_and_empty_ranges() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let error = |args: &[&str], code: &str, message: &str| {
+        let out = ff(
+            dir,
+            &[&["-p", "song.ffp", "measure", "--json"], args].concat(),
+        );
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        let reply: Value = serde_json::from_slice(&out.stderr).expect("JSON error");
+        assert_eq!(reply["error"]["code"], code);
+        let actual = reply["error"]["message"].as_str().expect("error message");
+        assert!(actual.contains(message), "{actual}");
+    };
+    error(&["--pad", "36"], "cli_error", "--pad requires --track");
+    error(
+        &["--track", "t1", "--pad", "36"],
+        "invalid_patch",
+        "not a kit",
+    );
+    for line in [
+        "track patch t1 factory:drums",
+        "note add t1 36 0 0.5",
+        "note add t1 39 1 0.5",
+        "note add t1 36 2 0.5",
+    ] {
+        project(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    error(
+        &["--track", "t1", "--pad", "40"],
+        "missing_pad",
+        "no pad at MIDI note 40",
+    );
+    for args in [
+        &["--track", "t1", "--pad", "Snare"][..],
+        &["--track", "t1", "--pad", "36", "--from", "0.5", "--to", "2"],
+        &["--track", "t1", "--pad", "36", "--from", "4"],
+    ] {
+        error(args, "no_pad_notes", "in the requested range");
+    }
+}
+
+#[test]
 fn loud_mix_is_limited_in_the_measurement_and_wav() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
