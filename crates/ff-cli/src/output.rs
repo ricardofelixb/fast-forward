@@ -1089,7 +1089,10 @@ fn measurement_rows(
                 ],
                 ["mid".into(), level(measurement.mid_db, 1, "dB rel. RMS")],
                 ["high".into(), level(measurement.high_db, 1, "dB rel. RMS")],
-                ["side/mid".into(), level(measurement.side_to_mid_db, 1, "dB")],
+                [
+                    "side/mid".into(),
+                    level(measurement.side_to_mid_db, 1, "dB"),
+                ],
                 ["clipped".into(), clipped],
             ])
             .chain(limiter),
