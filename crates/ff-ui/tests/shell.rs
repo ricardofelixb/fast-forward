@@ -99,6 +99,18 @@ fn keyboard_and_other_clients_change_the_same_project() {
     assert!(handle.status().transport.playing);
     harness.key_press(Key::Q);
     harness.step();
+    assert!(harness.query_by_label("Unsaved changes:").is_none());
+    assert!(!handle.is_quitting());
+    assert!(handle.status().dirty);
+
+    harness
+        .input_mut()
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .events
+        .push(ViewportEvent::Close);
+    harness.step();
     harness.get_by_label("Unsaved changes:");
     assert!(!handle.is_quitting());
     harness.key_down(Key::D);

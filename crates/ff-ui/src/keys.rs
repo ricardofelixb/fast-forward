@@ -28,7 +28,6 @@ pub(crate) enum Action {
     PatchPicker,
     ResizeDrawer(i8),
     Escape,
-    Quit,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -295,7 +294,6 @@ const KEYS: &[Binding] = &[
         ("Esc", "Dismiss, close drawer, cancel"),
         Action::Escape,
     ),
-    Binding(&[Key::Q], Modifiers::NONE, ("Q", "Quit"), Action::Quit),
 ];
 
 const HUM_KEY: Binding = Binding(
@@ -775,7 +773,6 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
             Action::Rename => ["track rename", ""],
             Action::File(FileAction::Open) => ["open", ""],
             Action::File(FileAction::Save) => ["save", ""],
-            Action::Quit => ["quit", ""],
             Action::Help
             | Action::PatchPanel
             | Action::TrackEffects

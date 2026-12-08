@@ -1,0 +1,7 @@
+# Show the shortcut list after pressing Q with keyboard MIDI on.
+ff track add Lead
+key Tab
+key shift+m
+key q
+key question
+key Return

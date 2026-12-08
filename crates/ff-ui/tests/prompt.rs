@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use egui::{Event, Key, Modifiers, Role};
+use egui::{Event, Key, Modifiers, Role, ViewportEvent, ViewportId};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -235,9 +235,17 @@ fn quitting_with_save_uses_the_picker_and_waits_for_a_path() {
         (save_picker(&handle), Some(path.clone())),
     ]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
-    ui.key_press(Key::Q);
-    ui.step();
-    ui.get_by_label_contains("Unsaved changes");
+    let close = |ui: &mut Harness<'_>| {
+        ui.input_mut()
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .expect("root viewport exists")
+            .events
+            .push(ViewportEvent::Close);
+        ui.step();
+        ui.get_by_label("Unsaved changes:");
+    };
+    close(&mut ui);
     type_key(&mut ui, Key::S, "s");
     ui.step();
     ui.step();
@@ -245,8 +253,7 @@ fn quitting_with_save_uses_the_picker_and_waits_for_a_path() {
     assert!(handle.status().dirty);
     assert!(ui.query(By::new().role(Role::TextInput)).is_none());
 
-    ui.key_press(Key::Q);
-    ui.step();
+    close(&mut ui);
     click(&mut ui, "Save");
     assert!(picks.is_empty());
     assert!(handle.is_quitting());

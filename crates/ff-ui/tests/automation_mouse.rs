@@ -248,13 +248,13 @@ fn modal_and_unresolved_rows_ignore_mouse_edits() {
     let bar = enter_mode(&mut ui);
     let lane = row(&ui, "t1");
     let empty = pos2(bar.left() + bar.width(), lane.center().y);
-    for modal in [Key::Colon, Key::Q] {
-        key(&mut ui, modal);
-        ui.get_by_label(if modal == Key::Colon {
-            ":"
-        } else {
-            "Unsaved changes:"
-        });
+    for (modifiers, shortcut, label) in [
+        (Modifiers::NONE, Key::Colon, ":"),
+        (Modifiers::CTRL, Key::O, "Unsaved changes:"),
+    ] {
+        ui.key_press_modifiers(modifiers, shortcut);
+        ui.step();
+        ui.get_by_label(label);
         click(&mut ui, empty, PointerButton::Primary, 2, Modifiers::NONE);
         key(&mut ui, Key::Escape);
         ui.get_by_label("bar 1");

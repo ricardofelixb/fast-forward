@@ -807,9 +807,14 @@ impl App {
             }
             if self.confirm_leave.is_some() {
                 ui.add(Label::new("Unsaved changes:").truncate());
-                if ui.button("Save").on_hover_text("S").clicked() {
+                let (save_hint, discard_hint) = if self.keyboard_midi.octave().is_some() {
+                    ("Save the project", "Discard unsaved changes")
+                } else {
+                    ("S", "D")
+                };
+                if ui.button("Save").on_hover_text(save_hint).clicked() {
                     self.answer_leave(ui.ctx(), LeaveChoice::Save);
-                } else if ui.button("Discard").on_hover_text("D").clicked() {
+                } else if ui.button("Discard").on_hover_text(discard_hint).clicked() {
                     self.answer_leave(ui.ctx(), LeaveChoice::Discard);
                 } else if ui.button("Cancel").on_hover_text("Esc").clicked() {
                     self.confirm_leave = None;
@@ -942,7 +947,6 @@ impl App {
             Some(Action::TrackEffects) => self.focus_effects(),
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
-            Some(Action::Quit) => self.request_leave(ctx, Departure::Quit),
             Some(Action::ResizeDrawer(direction)) => {
                 self.drawer.nudge(direction, body_height, self.size + 6.0);
             }
@@ -1125,7 +1129,10 @@ impl App {
             self.confirm_leave = None;
             self.overlay = None;
             self.info_panel = None;
-        } else if self.confirm_leave.is_some() && !self.prompt.active {
+        } else if self.confirm_leave.is_some()
+            && !self.prompt.active
+            && self.keyboard_midi.octave().is_none()
+        {
             if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::D)) {
                 self.answer_leave(ctx, LeaveChoice::Discard);
             } else if keys::save_answer(ctx) {
