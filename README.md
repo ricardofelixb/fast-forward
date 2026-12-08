@@ -31,19 +31,26 @@ To run from the checkout without installing, use `cargo run --locked -p ff-cli -
 
 ## Local audio generation
 
-The `ff-generate` Rust library generates 44.1 kHz stereo with Stable Audio 3 Medium. No CLI yet.
-It downloads 4.76 GB to `$XDG_CACHE_HOME/fast-forward/models` or `~/.cache/fast-forward/models`,
-checks SHA-256 hashes, and caches a converted SAME-L decoder, about 1.19 GB extra.
+`fast-forward generate` makes stereo parts at 44.1 kHz with Stable Audio 3 Medium.
+The first generation downloads about 4.76 GB of official model files. Fast Forward checks their
+SHA-256 hashes and caches a converted SAME-L decoder, about 1.19 GB extra. It uses
+`$XDG_CACHE_HOME/fast-forward` or `~/.cache/fast-forward` for both models and runtimes.
 
-The [Stability AI Community License](crates/ff-generate-assets/vendor/license.md) permits research and
-noncommercial use. Commercial use under US$1 million in annual revenue requires registration.
-The encoder also uses the [Gemma terms](crates/ff-generate-assets/vendor/license-gemma.md).
-The caller receives both licenses before the first download.
+The model uses the [Stability AI Community License](crates/ff-generate-assets/vendor/license.md).
+It is free for research and noncommercial use. Commercial use under US$1 million in annual revenue
+requires registration with Stability AI. The [Gemma terms](crates/ff-generate-assets/vendor/license-gemma.md)
+also apply to the text encoder. Fast Forward prints the terms and download progress on stderr.
 
-Install [ONNX Runtime 1.31+](https://github.com/microsoft/onnxruntime/releases) and set `ORT_DYLIB_PATH`
-if its shared library is off the loader path. For NVIDIA GPUs, use the GPU release with its required
-CUDA libraries and keep its providers next to `libonnxruntime.so`. Only CUDA setup errors trigger a
-CPU retry. No Python, CUDA plugin, or model download is needed at build time.
+On Linux x86-64, Fast Forward also downloads and verifies ONNX Runtime 1.32.0. The CPU runtime
+adds 13.4 MB. With a compatible NVIDIA driver, the CUDA 13 provider, CUDA runtime, cuBLAS,
+cuRAND, and cuDNN add another 1.08 GB. If CUDA is unavailable or fails setup, generation runs on CPU.
+No Python, CUDA toolkit, or separate ONNX Runtime install is needed. `ORT_DYLIB_PATH` remains an
+optional override.
+
+The runtime uses the [ONNX Runtime MIT license](crates/ff-generate-assets/vendor/license-onnxruntime.txt)
+and the [NVIDIA CUDA Toolkit](https://docs.nvidia.com/cuda/archive/13.0.2/eula/index.html) and
+[cuDNN](https://docs.nvidia.com/cudnn/reference/eula/) licenses.
+Fast Forward keeps the exact licenses and third-party notices alongside the cached libraries.
 
 ## Render a chord
 

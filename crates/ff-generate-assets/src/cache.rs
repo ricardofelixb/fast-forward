@@ -1,4 +1,4 @@
-//! Model downloads are staged beside their final path and published only after verification.
+//! Downloads are staged beside their final path and published only after verification.
 
 use std::{
     env,
@@ -17,26 +17,49 @@ use crate::{Download, Model, ModelFile};
 #[cfg(test)]
 mod tests;
 
-pub(super) fn prepare(
-    model: &Model,
-    progress: &mut impl FnMut(Download),
-) -> Result<(PathBuf, File)> {
-    let base = env::var_os("XDG_CACHE_HOME")
+pub(super) fn root() -> Result<PathBuf> {
+    env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| env::home_dir().map(|home| home.join(".cache")))
-        .context("cannot locate the Fast Forward model cache")?;
-    let dir = base
-        .join("fast-forward/models")
-        .join(model.id)
-        .join(model.revision);
-    fs::create_dir_all(&dir)?;
+        .map(|base| base.join("fast-forward"))
+        .context("cannot locate the Fast Forward cache")
+}
+
+pub(super) fn lock(dir: &Path) -> Result<File> {
+    fs::create_dir_all(dir)?;
     let lock = File::options()
         .write(true)
         .create(true)
         .truncate(false)
         .open(dir.join(".lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+pub(super) fn download(
+    agent: &ureq::Agent,
+    url: &str,
+    path: &Path,
+    file: &'static ModelFile,
+    progress: &mut impl FnMut(Download),
+) -> Result<()> {
+    let mut response = agent
+        .get(url)
+        .call()
+        .with_context(|| format!("downloading {}", file.path))?;
+    write_verified(path, file, response.body_mut().as_reader(), |bytes| {
+        progress(Download::Bytes(file, bytes));
+    })
+    .with_context(|| format!("caching {}", file.path))
+}
+
+pub(super) fn prepare(
+    model: &Model,
+    progress: &mut impl FnMut(Download),
+) -> Result<(PathBuf, File)> {
+    let dir = root()?.join("models").join(model.id).join(model.revision);
+    let lock = lock(&dir)?;
     let agent = download_agent(Duration::from_secs(60));
     let mut announced = false;
     for file in model.files {
@@ -52,19 +75,12 @@ pub(super) fn prepare(
             "https://huggingface.co/{}/resolve/{}/{}",
             model.repository, model.revision, file.path
         );
-        let mut response = agent
-            .get(&url)
-            .call()
-            .with_context(|| format!("downloading {}", file.path))?;
-        write_verified(&path, file, response.body_mut().as_reader(), |bytes| {
-            progress(Download::Bytes(file, bytes));
-        })
-        .with_context(|| format!("caching {}", file.path))?;
+        download(&agent, &url, &path, file, progress)?;
     }
     Ok((dir, lock))
 }
 
-fn download_agent(response_timeout: Duration) -> ureq::Agent {
+pub(super) fn download_agent(response_timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(
             TlsConfig::builder()
@@ -135,7 +151,7 @@ fn write_verified(
     mut source: impl Read,
     mut progress: impl FnMut(u64),
 ) -> Result<()> {
-    let parent = path.parent().context("model path has no parent")?;
+    let parent = path.parent().context("asset path has no parent")?;
     fs::create_dir_all(parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     let mut hash = Sha256::new();
@@ -158,7 +174,7 @@ fn write_verified(
     }
     ensure!(
         total == asset.bytes && format!("{:x}", hash.finalize()) == asset.sha256,
-        "model asset failed size or SHA-256 verification"
+        "asset failed size or SHA-256 verification"
     );
     temp.as_file().sync_all()?;
     let stamp = verification_stamp(&temp.persist(path)?.metadata()?, asset);
