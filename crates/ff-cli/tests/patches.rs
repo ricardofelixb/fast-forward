@@ -41,13 +41,13 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
     let dir = tempdir().unwrap();
     let catalog = data(&run(dir.path(), &["blocks", "--json"]));
     let blocks = catalog["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 10);
+    assert_eq!(blocks.len(), 11);
     assert_eq!(
         blocks
             .iter()
             .filter(|block| block["scope"] == "track")
             .count(),
-        3
+        4
     );
     assert_eq!(blocks[0]["kind"], "osc");
     assert_eq!(blocks[0]["scope"], "voice");

@@ -53,5 +53,9 @@ sampler (voice): inputs none; outputs out
   sample: ""
   mode: pitched [pitched, drum]
   key: 60 [0..127]
+chorus (track): inputs in; outputs out
+  rate: 0.8 Hz [0.05..5]
+  depth: 4 ms [0..8]
+  mix: 0.4 [0..1]
 
 ----- stderr -----

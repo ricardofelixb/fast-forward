@@ -1,3 +1,5 @@
+use std::f64::consts::{FRAC_PI_2, TAU};
+
 use ff_core::{Block, BlockKind};
 
 use crate::{frames, ramp::Ramp};
@@ -18,6 +20,7 @@ enum Processor {
     Drive(f32),
     Delay(Delay),
     Reverb(Box<Reverb>),
+    Chorus(Chorus),
 }
 
 impl Effect {
@@ -35,6 +38,7 @@ impl Effect {
                 pending: 0,
             }),
             BlockKind::Reverb => Processor::Reverb(Box::new(Reverb::new(a, b as f32, rate))),
+            BlockKind::Chorus => Processor::Chorus(Chorus::new(a, b, rate)),
             _ => unreachable!("only track blocks construct effects"),
         };
         Self {
@@ -58,6 +62,10 @@ impl Effect {
                 number("feedback"),
             ],
             BlockKind::Reverb => [number("size"), number("damp")],
+            BlockKind::Chorus => [
+                TAU * number("rate") / f64::from(rate),
+                number("depth") * f64::from(rate) / 1_000.0,
+            ],
             _ => unreachable!("only track blocks have effect settings"),
         };
         [number("mix"), a, b]
@@ -86,6 +94,10 @@ impl Effect {
                 reverb.feedback = 0.65 + 0.2 * a as f32;
                 reverb.damp = 0.9 * b as f32;
             }
+            Processor::Chorus(chorus) => {
+                chorus.step = a;
+                chorus.depth = b;
+            }
         }
     }
 
@@ -107,6 +119,7 @@ impl Effect {
             }),
             Processor::Delay(delay) => delay.process(dry, self.mix),
             Processor::Reverb(reverb) => reverb.process(dry),
+            Processor::Chorus(chorus) => chorus.process(dry),
         };
         std::array::from_fn(|ch| {
             (dry[ch] * (1.0 - self.mix) + wet[ch] * self.mix).clamp(-CEILING, CEILING)
@@ -183,6 +196,36 @@ impl Delay {
             self.pending.saturating_sub(1)
         };
         echo
+    }
+}
+
+#[derive(Debug)]
+struct Chorus {
+    line: Line<2>,
+    phase: f64,
+    step: f64,
+    depth: f64,
+}
+
+impl Chorus {
+    fn new(step: f64, depth: f64, rate: u32) -> Self {
+        // A 12 ms center leaves room for the full 8 ms excursion on either side.
+        Self {
+            line: Line::new(0.012 * f64::from(rate), frames(0.020, rate) + 1),
+            phase: 0.0,
+            step,
+            depth,
+        }
+    }
+
+    fn process(&mut self, input: Stereo) -> Stereo {
+        let wet = [self.phase, self.phase + FRAC_PI_2].map(|phase| {
+            self.line
+                .read((self.line.delay + self.depth * phase.sin()).max(1.0))
+        });
+        self.line.write(input);
+        self.phase = (self.phase + self.step) % TAU;
+        [wet[0][0], wet[1][1]]
     }
 }
 
