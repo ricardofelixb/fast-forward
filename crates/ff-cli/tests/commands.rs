@@ -125,7 +125,7 @@ fn generate_checks_arguments_before_inference() {
             .output()
             .unwrap();
         assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let error: Value = serde_json::from_slice(&output.stderr).unwrap();
         assert!(
             error["error"]["message"]

@@ -72,7 +72,7 @@ pub(crate) fn generation_progress() -> impl FnMut(ff_generate::Progress<'_>) {
                 }
             }
             Progress::CpuFallback(error) => {
-                drop(writeln!(err, "CUDA failed; retrying on CPU: {error:#}"))
+                drop(writeln!(err, "CUDA failed; retrying on CPU: {error:#}"));
             }
         }
     }

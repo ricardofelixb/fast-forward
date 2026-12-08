@@ -28,14 +28,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if command == Command::Commands {
         return output::commands(json);
     }
-    if matches!(command, Command::Generate { .. }) {
-        let result = generate::run(command, project, |model, request| {
-            ff_generate::generate(model, request, output::generation_progress())
-        })?;
-        return output::result("generate", result, json);
-    }
-    if command == Command::GenerateModels {
-        return output::generation_models(json);
+    if matches!(command, Command::Generate { .. } | Command::GenerateModels) {
+        return generate::route(command, project, json);
     }
     if command == Command::Blocks {
         return output::patches::blocks(json);

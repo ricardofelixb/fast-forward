@@ -247,6 +247,8 @@ pub const LIMITER_GAIN: std::ops::RangeInclusive<f64> = 0.0..=18.0;
 pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
 const TIMING_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
+const MAX_GENERATION_BARS: i64 = u32::MAX as i64;
+const MAX_GENERATION_CFG: f64 = f32::MAX as f64;
 /// Accepted audio clip gain in decibels.
 pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
 /// Accepted repeat counts for `clip loop`, including the first pass.
@@ -817,8 +819,8 @@ commands! {
         seed: u64 => param("seed", ParamType::Seed, false, Some("0"), Flag("N"), "Unsigned 64-bit seed"),
         #[serde(rename = "negative-prompt")]
         negative_prompt: Option<String> => param("negative-prompt", Text, false, None, Flag("TEXT"), "What to avoid; used only when CFG is above 1"),
-        cfg: Option<f32> => param("cfg", Float { min: 1.0, max: Some(f32::MAX as f64), unit: "" }, false, None, Flag("NUMBER"), "Guidance scale; defaults to 1"),
-        bars: Option<u32> => param("bars", Integer { min: 1, max: u32::MAX as i64 }, false, None, Flag("N"), "Whole 4/4 bars at the song tempo; requires a song"),
+        cfg: Option<f32> => param("cfg", Float { min: 1.0, max: Some(MAX_GENERATION_CFG), unit: "" }, false, None, Flag("NUMBER"), "Guidance scale; defaults to 1"),
+        bars: Option<u32> => param("bars", Integer { min: 1, max: MAX_GENERATION_BARS }, false, None, Flag("N"), "Whole 4/4 bars at the song tempo; requires a song"),
         seconds: Option<f64> => param("seconds", Float { min: 0.0, max: None, unit: "s" }, false, None, Flag("SECONDS"), "Positive duration in seconds; standalone only"),
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Destination audio track; requires a song"),
         start: Option<Ticks> => param("start", ParamType::SongBeat, false, None, Flag("BEAT"), "Clip start in beats; requires a song"),
@@ -1520,17 +1522,7 @@ impl ParamSpec {
                     .map_err(|error| self.invalid(&error.to_string()))?;
                 Ok(Value::from(time.beats()))
             }
-            ParamType::SongBeat => {
-                let beat = text
-                    .parse::<f64>()
-                    .map_err(|_parse| self.invalid("expected a number"))?;
-                if beat < 0.0 {
-                    return Err(self.invalid("must not be negative"));
-                }
-                let time =
-                    Ticks::try_from(beat).map_err(|error| self.invalid(&error.to_string()))?;
-                Ok(Value::from(time.beats()))
-            }
+            ParamType::SongBeat => self.song_beat(text),
             ParamType::AutomationValue => text
                 .parse::<f64>()
                 .ok()
@@ -1574,6 +1566,17 @@ impl ParamSpec {
             | ParamType::FilePath
             | ParamType::BlockValue => Ok(input),
         }
+    }
+
+    fn song_beat(&self, text: &str) -> Result<Value, CommandError> {
+        let beat = text
+            .parse::<f64>()
+            .map_err(|_parse| self.invalid("expected a number"))?;
+        if beat < 0.0 {
+            return Err(self.invalid("must not be negative"));
+        }
+        let time = Ticks::try_from(beat).map_err(|error| self.invalid(&error.to_string()))?;
+        Ok(Value::from(time.beats()))
     }
 
     fn float(

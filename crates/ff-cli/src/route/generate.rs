@@ -8,11 +8,22 @@ use hound::{SampleFormat, WavSpec, WavWriter};
 use serde_json::{Value, json};
 
 use super::{absolute_file, check_conflict, headless};
+use crate::output;
 
 #[cfg(test)]
 mod tests;
 
-pub(super) fn run(
+pub(super) fn route(command: Command, project: Option<&Path>, json: bool) -> Result<()> {
+    if command == Command::GenerateModels {
+        return output::generation_models(json);
+    }
+    let result = run(command, project, |model, request| {
+        ff_generate::generate(model, request, output::generation_progress())
+    })?;
+    output::result("generate", result, json)
+}
+
+fn run(
     command: Command,
     project: Option<&Path>,
     infer: impl FnOnce(&str, &Request<'_>) -> Result<Audio>,
@@ -127,7 +138,7 @@ fn staging(path: &Path) -> Result<tempfile::TempDir> {
     let folder = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."))
+        .unwrap_or_else(|| Path::new("."))
         .canonicalize()?;
     let temp = tempfile::tempdir()?;
     // Import references files already in the song folder in place. The WAV must outlive staging.
