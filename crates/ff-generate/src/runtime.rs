@@ -14,7 +14,7 @@ mod tests;
 #[derive(Debug, PartialEq, Eq)]
 enum Source<'a> {
     Override(&'a OsStr),
-    Unsupported,
+    System,
     Cpu,
     Cuda,
 }
@@ -30,7 +30,7 @@ fn select<'a>(
         return Source::Override(path);
     }
     if (os, arch) != ("linux", "x86_64") {
-        return Source::Unsupported;
+        return Source::System;
     }
     let hidden = visibility
         .and_then(OsStr::to_str)
@@ -64,9 +64,13 @@ pub(super) fn get(progress: &mut impl FnMut(Progress<'_>)) -> Result<&'static Ru
             Source::Override(path) => path.into(),
             Source::Cpu => ff_generate_assets::prepare_cpu(&mut download)?,
             Source::Cuda => ff_generate_assets::prepare_gpu(&mut download)?,
-            Source::Unsupported => anyhow::bail!("bundled ONNX Runtime is only available on Linux x86-64; use ORT_DYLIB_PATH to override"),
+            Source::System => {
+                use env::consts::{DLL_PREFIX, DLL_SUFFIX};
+                format!("{DLL_PREFIX}onnxruntime{DLL_SUFFIX}").into()
+            }
         };
-        let env = ort::init_from(&path).context("loading ONNX Runtime")?
+        let env = ort::init_from(&path)
+            .context("loading ONNX Runtime")?
             .with_name("fast-forward")
             .with_telemetry(false)
             .with_logger(Arc::new(|_, _, _, _, _| {}))
@@ -79,8 +83,8 @@ pub(super) fn get(progress: &mut impl FnMut(Progress<'_>)) -> Result<&'static Ru
                     false
                 }
             },
-            Source::Override(_) => true,
-            _ => false,
+            Source::Override(_) | Source::System => true,
+            Source::Cpu => false,
         };
         Ok(Runtime { env, cuda })
     })
