@@ -25,6 +25,8 @@ pub enum BlockKind {
     Reverb,
     /// One-shot playback of a recording.
     Sampler,
+    /// Stereo modulation of short delay taps.
+    Chorus,
 }
 
 /// The catalog entry for one block.
@@ -191,7 +193,7 @@ const fn choice(name: &'static str, values: &'static [&'static str]) -> BlockPar
     }
 }
 
-static CATALOG: [BlockSpec; 10] = [
+static CATALOG: [BlockSpec; 11] = [
     spec(
         BlockKind::Osc,
         "osc",
@@ -269,6 +271,7 @@ static CATALOG: [BlockSpec; 10] = [
             number("time", "s", 0.3, 0.01, 2.0, None),
             number("feedback", "", 0.35, 0.0, 0.95, None),
             number("mix", "", 0.25, 0.0, 1.0, None),
+            number("spread", "", 0.0, 0.0, 1.0, None),
         ],
     ),
     effect(
@@ -293,6 +296,15 @@ static CATALOG: [BlockSpec; 10] = [
             },
             choice("mode", &["pitched", "drum"]),
             integer("key", "", 60, 0, 127),
+        ],
+    ),
+    effect(
+        BlockKind::Chorus,
+        "chorus",
+        &[
+            number("rate", "Hz", 0.8, 0.05, 5.0, None),
+            number("depth", "ms", 4.0, 0.0, 8.0, None),
+            number("mix", "", 0.4, 0.0, 1.0, None),
         ],
     ),
 ];

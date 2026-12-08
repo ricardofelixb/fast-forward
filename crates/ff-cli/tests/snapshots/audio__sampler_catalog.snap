@@ -45,6 +45,7 @@ delay (track): inputs in; outputs out
   time: 0.3 s [0.01..2]
   feedback: 0.35 [0..0.95]
   mix: 0.25 [0..1]
+  spread: 0 [0..1]
 reverb (track): inputs in; outputs out
   size: 0.5 [0..1]
   damp: 0.5 [0..1]
@@ -53,5 +54,9 @@ sampler (voice): inputs none; outputs out
   sample: ""
   mode: pitched [pitched, drum]
   key: 60 [0..127]
+chorus (track): inputs in; outputs out
+  rate: 0.8 Hz [0.05..5]
+  depth: 4 ms [0..8]
+  mix: 0.4 [0..1]
 
 ----- stderr -----

@@ -290,7 +290,7 @@ enum Change {
     Layout(Layout),
     Sends(usize, Box<[f32]>),
     ReturnGain(usize, Stereo),
-    ReturnBlock(usize, usize, [f64; 3]),
+    ReturnBlock(usize, usize, [f64; 4]),
     Returns(ReturnLayout),
 }
 
@@ -1061,8 +1061,8 @@ fn instrument_changes(
             for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
                 if a != b {
                     let values = if b.kind().spec().scope == "track" {
-                        let [a, b, c] = Effect::settings(b, rate);
-                        [a, b, c, 0.0, 0.0, 0.0]
+                        let [a, b, c, d] = Effect::settings(b, rate);
+                        [a, b, c, d, 0.0, 0.0]
                     } else {
                         BlockDsp::at_rate(b, rate, None).settings()
                     };

@@ -116,7 +116,7 @@ impl BlockDsp {
                     sample,
                 ))
             }
-            BlockKind::Drive | BlockKind::Delay | BlockKind::Reverb => {
+            BlockKind::Drive | BlockKind::Delay | BlockKind::Reverb | BlockKind::Chorus => {
                 unreachable!("track blocks do not run in a voice")
             }
         };

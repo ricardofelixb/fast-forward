@@ -1,3 +1,5 @@
+use std::f64::consts::{FRAC_PI_2, TAU};
+
 use ff_core::{Block, BlockKind};
 
 use crate::{frames, ramp::Ramp};
@@ -10,7 +12,7 @@ pub(crate) type Stereo = [f32; 2];
 pub(crate) struct Effect {
     mix: f32,
     processor: Processor,
-    settings: Ramp<3>,
+    settings: Ramp<4>,
 }
 
 #[derive(Debug)]
@@ -18,6 +20,7 @@ enum Processor {
     Drive(f32),
     Delay(Delay),
     Reverb(Box<Reverb>),
+    Chorus(Chorus),
 }
 
 impl Effect {
@@ -26,44 +29,52 @@ impl Effect {
         reason = "effect settings are applied to f32 audio"
     )]
     pub(crate) fn new(block: &Block, rate: u32) -> Self {
-        let [mix, a, b] = Self::settings(block, rate);
+        let [mix, a, b, spread] = Self::settings(block, rate);
         let processor = match block.kind() {
             BlockKind::Drive => Processor::Drive(a as f32),
             BlockKind::Delay => Processor::Delay(Delay {
                 line: Line::new(a, frames(2.0, rate)),
                 feedback: b as f32,
+                spread,
                 pending: 0,
             }),
             BlockKind::Reverb => Processor::Reverb(Box::new(Reverb::new(a, b as f32, rate))),
+            BlockKind::Chorus => Processor::Chorus(Chorus::new(a, b, rate)),
             _ => unreachable!("only track blocks construct effects"),
         };
         Self {
             mix: mix as f32,
             processor,
-            settings: Ramp::new([mix, a, b]),
+            settings: Ramp::new([mix, a, b, spread]),
         }
     }
 
-    pub(crate) fn settings(block: &Block, rate: u32) -> [f64; 3] {
+    pub(crate) fn settings(block: &Block, rate: u32) -> [f64; 4] {
         let number = |name| {
             block
                 .value(name)
                 .and_then(|value| value.as_f64())
                 .expect("each effect setting has a numeric default")
         };
-        let [a, b] = match block.kind() {
-            BlockKind::Drive => [number("amount"), 0.0],
+        let [a, b, spread] = match block.kind() {
+            BlockKind::Drive => [number("amount"), 0.0, 0.0],
             BlockKind::Delay => [
                 frames(number("time"), rate).max(1) as f64,
                 number("feedback"),
+                number("spread"),
             ],
-            BlockKind::Reverb => [number("size"), number("damp")],
+            BlockKind::Reverb => [number("size"), number("damp"), 0.0],
+            BlockKind::Chorus => [
+                TAU * number("rate") / f64::from(rate),
+                number("depth") * f64::from(rate) / 1_000.0,
+                0.0,
+            ],
             _ => unreachable!("only track blocks have effect settings"),
         };
-        [number("mix"), a, b]
+        [number("mix"), a, b, spread]
     }
 
-    pub(crate) fn configure(&mut self, settings: [f64; 3], frames: usize) {
+    pub(crate) fn configure(&mut self, settings: [f64; 4], frames: usize) {
         self.settings.set(settings, frames);
         if let Processor::Reverb(reverb) = &mut self.processor {
             reverb.resize(settings[1], frames);
@@ -74,17 +85,22 @@ impl Effect {
         clippy::cast_possible_truncation,
         reason = "the effect mix and feedback are f32"
     )]
-    fn apply(&mut self, [mix, a, b]: [f64; 3]) {
+    fn apply(&mut self, [mix, a, b, spread]: [f64; 4]) {
         self.mix = mix as f32;
         match &mut self.processor {
             Processor::Drive(amount) => *amount = a as f32,
             Processor::Delay(delay) => {
                 delay.line.delay = a;
                 delay.feedback = b as f32;
+                delay.spread = spread;
             }
             Processor::Reverb(reverb) => {
                 reverb.feedback = 0.65 + 0.2 * a as f32;
                 reverb.damp = 0.9 * b as f32;
+            }
+            Processor::Chorus(chorus) => {
+                chorus.step = a;
+                chorus.depth = b;
             }
         }
     }
@@ -107,6 +123,7 @@ impl Effect {
             }),
             Processor::Delay(delay) => delay.process(dry, self.mix),
             Processor::Reverb(reverb) => reverb.process(dry),
+            Processor::Chorus(chorus) => chorus.process(dry),
         };
         std::array::from_fn(|ch| {
             (dry[ch] * (1.0 - self.mix) + wet[ch] * self.mix).clamp(-CEILING, CEILING)
@@ -161,6 +178,7 @@ impl<const N: usize> Line<N> {
 struct Delay {
     line: Line<2>,
     feedback: f32,
+    spread: f64,
     pending: usize,
 }
 
@@ -171,7 +189,11 @@ impl Delay {
         reason = "validated delay fits the preallocated line"
     )]
     fn process(&mut self, input: Stereo, mix: f32) -> Stereo {
-        let echo = self.line.read(self.line.delay);
+        let mut echo = self.line.read(self.line.delay);
+        if self.spread > 0.0 {
+            let right_delay = (self.line.delay * (1.0 - 0.5 * self.spread)).max(1.0);
+            echo[1] = self.line.read(right_delay)[1];
+        }
         let next = std::array::from_fn(|ch| {
             input[ch].clamp(-1.0, 1.0) * (1.0 - self.feedback) + echo[ch] * self.feedback
         });
@@ -183,6 +205,36 @@ impl Delay {
             self.pending.saturating_sub(1)
         };
         echo
+    }
+}
+
+#[derive(Debug)]
+struct Chorus {
+    line: Line<2>,
+    phase: f64,
+    step: f64,
+    depth: f64,
+}
+
+impl Chorus {
+    fn new(step: f64, depth: f64, rate: u32) -> Self {
+        // A 12 ms center leaves room for the full 8 ms excursion on either side.
+        Self {
+            line: Line::new(0.012 * f64::from(rate), frames(0.020, rate) + 1),
+            phase: 0.0,
+            step,
+            depth,
+        }
+    }
+
+    fn process(&mut self, input: Stereo) -> Stereo {
+        let wet = [self.phase, self.phase + FRAC_PI_2].map(|phase| {
+            self.line
+                .read((self.line.delay + self.depth * phase.sin()).max(1.0))
+        });
+        self.line.write(input);
+        self.phase = (self.phase + self.step) % TAU;
+        [wet[0][0], wet[1][1]]
     }
 }
 

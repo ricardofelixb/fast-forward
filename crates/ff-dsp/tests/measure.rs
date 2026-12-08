@@ -34,6 +34,20 @@ fn sine_has_known_peak_rms_and_centroid() {
 }
 
 #[test]
+fn side_to_mid_distinguishes_mono_from_panned_audio() {
+    assert_eq!(measure(&[0.5, 0.5], SAMPLE_RATE).side_to_mid_db, None);
+    assert_eq!(measure(&[0.5, -0.5], SAMPLE_RATE).side_to_mid_db, None);
+    for samples in [[0.0, 0.5], [0.5, 0.0]] {
+        near(measure(&samples, SAMPLE_RATE).side_to_mid_db, 0.0, 1e-12);
+    }
+    near(
+        measure(&[0.75, 0.25], SAMPLE_RATE).side_to_mid_db,
+        -6.02,
+        0.01,
+    );
+}
+
+#[test]
 fn each_tone_has_the_most_relative_rms_in_its_own_band() {
     for (index, hz) in [50.0, 250.0, 1_000.0, 8_000.0].into_iter().enumerate() {
         let mut tone = sine(hz, 0.5, SAMPLE_RATE);

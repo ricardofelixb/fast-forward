@@ -139,7 +139,7 @@ fn new_effect(kind: &str, id: Option<String>, existing: &[Block]) -> Result<Bloc
     if kind.spec().scope != "track" {
         return Err(CommandError::new(
             "invalid_effect",
-            "returns take track effects: drive, delay, reverb",
+            "returns take track effects: drive, delay, reverb, chorus",
             "Use fast-forward blocks to check effect kinds.",
         ));
     }

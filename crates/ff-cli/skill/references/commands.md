@@ -70,6 +70,8 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ patch export
 @ patch rename
 @ patch remove
+`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
+
 @ blocks
 @ block add
 @ block set
@@ -144,7 +146,7 @@ Inspect recordings, estimate their timing, and bring them into the arrangement.
 
 ## Listening, measuring and export
 
-Play a passage, compare the sound before and after edits, or write a mix to audio.
+Play a passage, compare the sound before and after edits, or write a mix to audio. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it.
 
 @ play
 @ seek

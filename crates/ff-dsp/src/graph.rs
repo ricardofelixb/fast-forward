@@ -291,8 +291,8 @@ impl CompiledPatch {
         if let Some(node) = self.nodes.iter_mut().find(|node| node.index == index) {
             node.settings.set(settings, frames);
         } else if let Some(node) = self.effects.iter_mut().find(|node| node.index == index) {
-            let [a, b, c, ..] = settings;
-            node.effect.configure([a, b, c], frames);
+            let [a, b, c, d, ..] = settings;
+            node.effect.configure([a, b, c, d], frames);
         }
     }
 

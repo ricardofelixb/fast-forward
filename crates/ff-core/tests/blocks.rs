@@ -77,6 +77,7 @@ fn defaults_and_names_are_valid() {
             BlockKind::Delay,
             BlockKind::Reverb,
             BlockKind::Sampler,
+            BlockKind::Chorus,
         ]
     );
     assert_eq!(
@@ -84,7 +85,7 @@ fn defaults_and_names_are_valid() {
             .iter()
             .filter(|spec| spec.scope == "track")
             .count(),
-        3
+        4
     );
     for spec in block_catalog() {
         let mut names = BTreeSet::new();

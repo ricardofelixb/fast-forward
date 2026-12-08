@@ -36,26 +36,51 @@ fn reverb_extends_the_tail_but_dry_effects_are_transparent() {
     assert!(wet.len() > plain.len());
     assert!(peak(&wet[plain.len()..]) > 10.0_f32.powf(-90.0 / 20.0));
     assert!(peak(&wet[wet.len() - 9_600..]) < 10.0_f32.powf(-90.0 / 20.0));
-    for kind in ["reverb", "delay", "drive"] {
+    for kind in ["reverb", "delay", "drive", "chorus"] {
         let dry = render(&song(1.0, 1.0, &[(kind, json!({"mix":0}))]), None);
         assert_eq!(plain, dry, "{kind}");
     }
 }
 
 #[test]
-fn delay_plays_one_echo_even_after_a_gap_of_more_than_100_ms() {
-    let wet = render(
-        &song(
-            1.0,
-            0.1,
-            &[("delay", json!({"time":0.5,"feedback":0,"mix":0.5}))],
-        ),
-        None,
-    );
+fn chorus_decorrelates_a_mono_patch() {
+    let wet = render(&song(1.0, 2.0, &[("chorus", json!({}))]), None);
+    let mut power = [0.0; 2];
+    let mut cross = 0.0;
+    for &[left, right] in wet.as_chunks::<2>().0 {
+        let (left, right) = (f64::from(left), f64::from(right));
+        power[0] += left * left;
+        power[1] += right * right;
+        cross += left * right;
+    }
+    assert!(power.into_iter().all(|p| p > 1.0));
+    let correlation = cross / (power[0] * power[1]).sqrt();
+    assert!(correlation.abs() < 0.95, "correlation: {correlation}");
+}
+
+#[test]
+fn delay_preserves_the_original_echo_at_zero_spread_and_offsets_it_at_full_spread() {
+    let echo = |spread: Option<f64>| {
+        let mut params = json!({"time":0.5,"feedback":0,"mix":0.5});
+        if let Some(spread) = spread {
+            params["spread"] = json!(spread);
+        }
+        render(&song(1.0, 0.1, &[("delay", params)]), None)
+    };
+    let wet = echo(None);
+    assert_eq!(wet, echo(Some(0.0)));
+    // The default still plays both echoes together after a half-second gap.
     assert!(peak(&wet[6_000..48_000]) < f32::EPSILON);
     assert_eq!(&wet[..5_280], &wet[48_000..53_280]);
     assert!(peak(&wet[53_280..]) < f32::EPSILON);
     assert!((31_400..=31_440).contains(&(wet.len() / 2)));
+
+    let wide = echo(Some(1.0));
+    for (i, &[left, right]) in wet[..5_280].as_chunks::<2>().0.iter().enumerate() {
+        let i = i * 2;
+        assert_eq!(wide[24_000 + i..24_002 + i], [0.0, right]);
+        assert_eq!(wide[48_000 + i..48_002 + i], [left, 0.0]);
+    }
 }
 
 #[test]

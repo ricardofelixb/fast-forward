@@ -11,7 +11,7 @@ use crate::{
 
 const WINDOW: usize = 4096;
 
-/// Levels and brightness of interleaved stereo audio.
+/// Levels, brightness and width of interleaved stereo audio.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Measurement {
     /// Duration in seconds, including any tail.
@@ -32,6 +32,8 @@ pub struct Measurement {
     pub mid_db: Option<f64>,
     /// RMS above 4 kHz relative to full-band RMS, in dB.
     pub high_db: Option<f64>,
+    /// Side RMS relative to mid RMS, in dB; none for silence or zero energy in either.
+    pub side_to_mid_db: Option<f64>,
     /// Number of individual samples at or above full scale in magnitude.
     pub clipped_samples: usize,
     /// Largest limiter attenuation in dB, or zero when not limiting.
@@ -50,6 +52,7 @@ pub struct Measurement {
 /// Bands use second-order Butterworth filters (12 dB/octave per edge) on each
 /// channel. The bands overlap near their cutoffs. A band level is absent for
 /// silence, zero band energy, or a band wholly above Nyquist.
+/// Stereo width uses the difference (side) and sum (mid) of each stereo frame.
 ///
 /// # Panics
 /// Panics if `rate` is zero.
@@ -79,6 +82,8 @@ struct Meter {
     samples: usize,
     peak: f32,
     squares: f64,
+    mid_squares: f64,
+    side_squares: f64,
     clipped: usize,
     loudness: Option<EbuR128>,
     spectrum: Spectrum,
@@ -95,6 +100,8 @@ impl Meter {
             samples: 0,
             peak: 0.0,
             squares: 0.0,
+            mid_squares: 0.0,
+            side_squares: 0.0,
             clipped: 0,
             loudness: EbuR128::new(2, rate, Mode::I).ok(),
             spectrum: Spectrum::new(),
@@ -113,15 +120,21 @@ impl Meter {
     fn push(&mut self, samples: &[f32]) {
         self.samples += samples.len();
         let mut squares = 0.0;
-        for &sample in samples {
-            let magnitude = sample.abs();
-            self.peak = self.peak.max(magnitude);
-            self.clipped += usize::from(magnitude >= 1.0);
-            squares += f64::from(sample).powi(2);
+        let (frames, _) = samples.as_chunks::<2>();
+        for &frame in frames {
+            let [left, right] = frame.map(f64::from);
+            self.mid_squares += (left + right).powi(2);
+            self.side_squares += (left - right).powi(2);
+            for sample in frame {
+                let magnitude = sample.abs();
+                self.peak = self.peak.max(magnitude);
+                self.clipped += usize::from(magnitude >= 1.0);
+                squares += f64::from(sample).powi(2);
+            }
         }
         self.squares += squares;
         for band in self.bands.iter_mut().flatten() {
-            for &frame in samples.as_chunks::<2>().0 {
+            for &frame in frames {
                 band.push(frame.map(f64::from));
             }
         }
@@ -166,6 +179,8 @@ impl Meter {
             low_mid_db,
             mid_db,
             high_db,
+            side_to_mid_db: (!silent && self.mid_squares > 0.0 && self.side_squares > 0.0)
+                .then(|| 10.0 * (self.side_squares / self.mid_squares).log10()),
             clipped_samples: self.clipped,
             limiter_reduction_db: 0.0,
             silent,
