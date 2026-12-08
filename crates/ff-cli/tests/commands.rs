@@ -92,6 +92,7 @@ fn generate_checks_arguments_before_inference() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
     project(dir);
+    fs::write(dir.join("not-a-folder"), "").unwrap();
     let args = [
         "generate",
         "--model",
@@ -106,6 +107,14 @@ fn generate_checks_arguments_before_inference() {
             "--seconds and --out",
         ),
         (&["--seconds", "1", "--out", "take.mp3"][..], "WAV"),
+        (
+            &["--seconds", "1", "--out", "missing/take.wav"][..],
+            "--out requires an existing directory: missing",
+        ),
+        (
+            &["--seconds", "1", "--out", "not-a-folder/take.wav"][..],
+            "--out requires an existing directory: not-a-folder",
+        ),
         (&["--seconds", "381", "--out", "take.wav"][..], "380"),
         (&["--seed", "-1"][..], "integer"),
         (&["--cfg", "0.5"][..], "cfg"),
