@@ -44,6 +44,7 @@ fn cutoff_nudges_use_the_live_value_and_add_one_undo_step_each() {
     for _ in 0..6 {
         press(&mut ui, Key::ArrowDown);
     }
+    ui.get_by_label("> cutoff: 2000 Hz");
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     press(&mut ui, Key::ArrowRight);
     assert_eq!(value(&handle, 1, "cutoff"), json!(2100.0));
@@ -116,6 +117,7 @@ fn repeated_resonance_nudges_show_and_save_a_clean_decimal() {
     for _ in 0..7 {
         press(&mut ui, Key::ArrowDown);
     }
+    ui.get_by_label("> resonance: 0.1");
     assert_eq!(value(&handle, 1, "resonance"), json!(0.1));
     for _ in 0..5 {
         press(&mut ui, Key::ArrowRight);
