@@ -482,11 +482,13 @@ fn compact_scope(tracks: &mut Vec<Option<Box<TrackMixer>>>) {
     tracks.retain(Option::is_some);
 }
 
+/// Converts seconds to the nearest sample frame, saturating at `usize` bounds.
+#[must_use]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "rounded sample counts saturate at usize bounds"
 )]
-fn frames(seconds: f64, rate: u32) -> usize {
+pub fn frames(seconds: f64, rate: u32) -> usize {
     (seconds * f64::from(rate)).round() as usize
 }

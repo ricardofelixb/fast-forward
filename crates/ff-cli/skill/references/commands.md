@@ -152,6 +152,7 @@ Play a passage, compare the sound before and after edits, or write a mix to audi
 @ stop
 @ meters
 @ measure
+@ audio measure
 @ audio compare
 @ render
 

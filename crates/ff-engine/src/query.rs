@@ -9,13 +9,13 @@ use ff_core::{
     block_catalog, registry,
 };
 use ff_dsp::{
-    AudioPool, Measurement, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate,
-    compare_windows, estimate_tempo,
+    AudioPool, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate, compare_windows,
+    estimate_tempo,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use ff_dsp::Comparison;
+pub use ff_dsp::{Comparison, Measurement};
 
 pub use crate::query_wav::WavReport;
 use crate::{
@@ -32,6 +32,22 @@ pub struct MeasureReport {
     /// Start in beats.
     pub from: f64,
     /// End in beats.
+    pub to: f64,
+    /// Measured levels and brightness.
+    #[serde(flatten)]
+    pub measurement: Measurement,
+}
+
+/// Audio measurement at a file's native sample rate.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AudioMeasureReport {
+    /// File name without its directory.
+    pub file: String,
+    /// Native sample rate in Hz.
+    pub rate: u32,
+    /// Start in seconds, rounded to a sample frame.
+    pub from: f64,
+    /// End in seconds, rounded to a sample frame.
     pub to: f64,
     /// Measured levels and brightness.
     #[serde(flatten)]
@@ -194,6 +210,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::Skill { .. }
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
             | Command::AudioCompare { .. }
             | Command::AudioList
@@ -227,14 +244,12 @@ pub fn execute(
     revision: u64,
     command: &Command,
 ) -> Result<Value> {
+    if let Some(reply) = standalone_audio(command) {
+        return reply;
+    }
     Ok(match command {
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
-        Command::AudioInfo { file } => audio_info(Path::new(file))?,
-        Command::AudioTempo { file, near } => {
-            command.validate()?;
-            json!(audio_tempo(Path::new(file), *near)?)
-        }
         Command::AudioCompare { a, b, window, from } => {
             command.validate()?;
             audio_compare(Path::new(a), Path::new(b), project.tempo(), *window, *from)?
@@ -329,12 +344,59 @@ pub fn execute(
     })
 }
 
+/// Dispatches audio file queries that do not need a project or session.
+#[must_use]
+pub fn standalone_audio(command: &Command) -> Option<Result<Value>> {
+    Some(match command {
+        Command::AudioInfo { file } => audio_info(Path::new(file)),
+        Command::AudioMeasure { file, from, to } => audio_measure(Path::new(file), *from, *to),
+        Command::AudioTempo { file, near } => command
+            .validate()
+            .map_err(Into::into)
+            .and_then(|()| audio_tempo(Path::new(file), *near).map(|report| json!(report))),
+        _ => return None,
+    })
+}
+
 /// Reports native audio metadata without requiring a project.
 ///
 /// # Errors
 /// Returns an error if the audio file cannot be read or is unsupported.
 pub fn audio_info(file: &Path) -> Result<Value> {
     Ok(json!(media::probe(file).map_err(CommandError::from)?))
+}
+
+/// Measures a range in seconds at the file's native sample rate. An omitted end
+/// measures through the end of the file.
+///
+/// # Errors
+/// Returns an error if decoding fails or the range is empty or outside the file.
+fn audio_measure(file: &Path, from: f64, to: Option<f64>) -> Result<Value> {
+    let pcm = media::decode(file).map_err(CommandError::from)?;
+    let duration = pcm.seconds();
+    let to = to.unwrap_or(duration);
+    let start = ff_dsp::frames(from, pcm.rate);
+    let end = ff_dsp::frames(to, pcm.rate);
+    let Some(frames) = pcm
+        .frames
+        .get(start..end)
+        .filter(|frames| !frames.is_empty() && (0.0..to).contains(&from) && to <= duration)
+    else {
+        return Err(CommandError::new(
+            "invalid_argument",
+            format!("audio measure: range must select at least one frame within the {duration:.3} s file."),
+            "Pass --from and --to in seconds, or omit them to measure the whole file.",
+        )
+        .into());
+    };
+    let rate = f64::from(pcm.rate);
+    Ok(json!(AudioMeasureReport {
+        file: media::file_name(file).into_owned(),
+        rate: pcm.rate,
+        from: start as f64 / rate,
+        to: end as f64 / rate,
+        measurement: ff_dsp::measure(frames.as_flattened(), pcm.rate),
+    }))
 }
 
 /// Estimates an audio file's pulse without requiring a project.

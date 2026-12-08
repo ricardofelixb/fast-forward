@@ -13,7 +13,10 @@ use ff_engine::{
     input::{InputDevice, InputStatus},
     media::AudioInfo,
     midi::MidiPortStatus,
-    query::{Comparison, MeasureReport, TempoReport, WavReport, command_catalog},
+    query::{
+        AudioMeasureReport, Comparison, MeasureReport, Measurement, TempoReport, WavReport,
+        command_catalog,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -113,6 +116,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "audio info" => audio_info(&serde_json::from_value(data)?),
+        "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
         "audio buffer" => {
@@ -1026,16 +1030,32 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     if json {
         return write_json(out, report);
     }
-    let measurement = &report.measurement;
     let scope = report
         .scope
         .starts_with('r')
         .then(|| ["scope".into(), report.scope.clone()]);
+    measurement_rows(out, scope, &report.measurement)
+}
+
+fn audio_measured(report: &AudioMeasureReport) -> Result<()> {
+    measurement_rows(
+        io::stdout().lock(),
+        [
+            ["file".into(), report.file.clone()],
+            ["rate".into(), format!("{} Hz", report.rate)],
+        ],
+        &report.measurement,
+    )
+}
+
+fn measurement_rows(
+    out: impl Write,
+    header: impl IntoIterator<Item = [String; 2]>,
+    measurement: &Measurement,
+) -> Result<()> {
+    let header = header.into_iter();
     if measurement.silent {
-        return rows(
-            out,
-            scope.into_iter().chain([["silent".into(), String::new()]]),
-        );
+        return rows(out, header.chain([["silent".into(), String::new()]]));
     }
     let level = |value: Option<f64>, precision: usize, unit: &str| {
         value.map_or_else(|| "n/a".into(), |v| format!("{v:.precision$} {unit}"))
@@ -1049,8 +1069,7 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     let limiter = (reduction < -0.05).then(|| ["limiter".into(), format!("{reduction:.1} dB")]);
     rows(
         out,
-        scope
-            .into_iter()
+        header
             .chain([
                 [
                     "duration".into(),
@@ -1060,6 +1079,13 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
                 ["rms".into(), level(measurement.rms_dbfs, 1, "dBFS")],
                 ["loudness".into(), level(measurement.lufs, 1, "LUFS")],
                 ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
+                ["low".into(), level(measurement.low_db, 1, "dB rel. RMS")],
+                [
+                    "low-mid".into(),
+                    level(measurement.low_mid_db, 1, "dB rel. RMS"),
+                ],
+                ["mid".into(), level(measurement.mid_db, 1, "dB rel. RMS")],
+                ["high".into(), level(measurement.high_db, 1, "dB rel. RMS")],
                 ["clipped".into(), clipped],
             ])
             .chain(limiter),

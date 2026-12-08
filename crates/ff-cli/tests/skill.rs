@@ -466,6 +466,7 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
             "Edit a sound",
             "Reuse sounds in other songs",
             "From words to edits",
+            "Check a mix against a reference",
             "What the reading proves",
             "Limits",
             "Worked example: Darker bass",

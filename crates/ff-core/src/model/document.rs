@@ -797,6 +797,7 @@ impl Project {
             | Command::InsertList { .. }
             | Command::Blocks
             | Command::AudioInfo { .. }
+            | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
             | Command::AudioCompare { .. }
             | Command::AudioBuffer { .. }

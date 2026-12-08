@@ -274,6 +274,8 @@ fn audio_measure_reads_native_rate_and_only_the_requested_seconds() {
     let wav: Value = serde_json::from_slice(&stdout).unwrap();
     assert_eq!(wav["file"], "take.wav");
     assert_eq!(wav["rate"], 8_000);
+    assert_eq!(wav["from"], 1.0);
+    assert_eq!(wav["to"], 2.0);
     assert_eq!(wav["duration_s"], 1.0);
     assert!((wav["rms_dbfs"].as_f64().unwrap() + 9.03).abs() < 0.01);
     assert!(wav["low_mid_db"].as_f64().unwrap() > -0.5);
@@ -291,11 +293,19 @@ fn audio_measure_reads_native_rate_and_only_the_requested_seconds() {
     assert_eq!(mp3["duration_s"], 0.2);
     assert!(mp3["rms_dbfs"].is_number());
 
-    let mut bad_range = ff(
-        &client,
-        &["audio", "measure", "take.wav", "--from", "2", "--to", "2"],
-    );
-    assert!(!bad_range.output().unwrap().status.success());
+    for (from, to) in [("2", "2"), ("9", "11"), ("1", "1.00001")] {
+        let reply = ff(
+            &client,
+            &[
+                "audio", "measure", "take.wav", "--from", from, "--to", to, "--json",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert_eq!(reply.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&reply.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_argument");
+    }
     let text = String::from_utf8(ok(ff(&client, &args))).unwrap();
     assert!(text.contains("low-mid"));
 

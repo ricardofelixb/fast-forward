@@ -29,6 +29,7 @@ fast-forward serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a h
 fast-forward measure [--track T] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio tempo <file> [--near BPM]   Estimate an audio file's steady tempo and first onset
 fast-forward audio compare <a> <b> [--window BEATS] [--from BEAT]   Compare two audio files in beat windows at the project tempo
 fast-forward audio buffer <frames>   Reopen the live audio output and remember the buffer size
