@@ -75,6 +75,19 @@ fn batch(dir: &Path, input: &str) -> Output {
 }
 
 #[test]
+fn generate_lists_available_models_without_a_runtime_or_song() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let models: Value =
+        serde_json::from_slice(&run(dir, &["generate", "models", "--json"])).unwrap();
+    let model = &models["models"][0];
+    assert_eq!(model["id"], "stable-audio-3-medium");
+    assert_eq!(model["name"], "Stable Audio 3 Medium");
+    assert!(model["license"].as_str().unwrap().contains("Stability AI"));
+    assert_eq!(model["max_seconds"], 380.0);
+}
+
+#[test]
 fn command_catalog_snapshots() {
     // The catalog doesn't use HOME or XDG; keep temp paths out of snapshot metadata.
     let mut catalog = Command::new(BIN);
