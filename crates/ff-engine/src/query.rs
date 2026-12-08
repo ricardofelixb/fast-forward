@@ -659,7 +659,7 @@ fn export_kit(
         .export_kit_as(kit, &path, alias, replace)
         .map_err(|error| {
             if error.code() == "kit_file_exists" {
-                sound_library::name_conflict(name)
+                sound_library::file_conflict(name)
             } else {
                 error
             }
@@ -688,7 +688,7 @@ fn export_patch(
     let (path, replace) = sound_library::export_target(patch.name(), replace)?;
     patch.export_file(&path, replace).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
-            return sound_library::name_conflict(patch.name());
+            return sound_library::file_conflict(patch.name());
         }
         CommandError::new(
             "library_export",

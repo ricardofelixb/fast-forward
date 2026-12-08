@@ -211,11 +211,20 @@ pub(crate) fn export_target(name: &str, replace: bool) -> Result<(PathBuf, bool)
     })
 }
 
-pub(crate) fn name_conflict(name: &str) -> CommandError {
+fn name_conflict(name: &str) -> CommandError {
     CommandError::new(
         "library_exists",
         format!("The sound library already has an entry for {name:?}."),
         "Use --replace to update an existing library sound, or --as NAME to save under a different name.",
+    )
+}
+
+/// The filename is occupied but does not resolve to the requested library sound.
+pub(crate) fn file_conflict(name: &str) -> CommandError {
+    CommandError::new(
+        "library_file_exists",
+        format!("The sound library already has a file named {name}.json."),
+        "Use --as NAME to save the library copy under a different name.",
     )
 }
 

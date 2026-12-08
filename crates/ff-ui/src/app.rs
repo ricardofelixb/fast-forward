@@ -1310,7 +1310,7 @@ impl App {
     ) -> bool {
         let name = alias.as_deref().unwrap_or(&save.name);
         let message = format!("Saved {name} to the library.");
-        let first_attempt = alias.is_none() && !replace;
+        let original_name = alias.is_none();
         let request = save.command(alias, replace).into();
         let reply = self.handle.execute_in_generation(request, save.generation);
         match reply.result {
@@ -1319,10 +1319,15 @@ impl App {
                 self.error = false;
                 true
             }
-            Err(error) if error.code == "library_exists" && first_attempt => {
+            Err(error) if error.code == "library_exists" && original_name && !replace => {
                 self.confirm_library_save = Some(save);
                 true
             }
+            Err(error) if error.code == "library_file_exists" && original_name => self
+                .apply_patch_edit(patch_panel::Edit::Form(
+                    patch_panel::Form::LibraryName(save),
+                    None,
+                )),
             Err(error) => {
                 self.fail(error.message);
                 false

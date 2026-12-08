@@ -1,0 +1,12 @@
+# Saving to an occupied filename that is not the requested sound asks for a new name.
+ff track add Drums
+ff track patch t1 factory:drums
+ff patch export factory:kick
+ff patch export factory:kick "home/Music/Fast Forward/Sounds/drums.json"
+key i
+key Tab
+key Tab
+key alt+s
+wait 0.2
+expect has selection
+expect has foreground
