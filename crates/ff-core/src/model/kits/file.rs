@@ -144,7 +144,8 @@ impl Project {
     }
 
     fn same_portable_kit(&self, old: &Kit, bundle: &Kit) -> bool {
-        old.pads.len() == bundle.pads.len()
+        old.category == bundle.category
+            && old.pads.len() == bundle.pads.len()
             && old.pads.iter().zip(&bundle.pads).all(|(left, right)| {
                 left.note == right.note
                     && left.label == right.label

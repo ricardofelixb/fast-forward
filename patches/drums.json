@@ -1,5 +1,6 @@
 {
   "name": "drums",
+  "category": "drums",
   "pads": [
     {"note": 36, "label": "Kick", "patch": "kick", "pitch": 31},
     {"note": 37, "label": "Rim", "patch": "rim", "pitch": 82},

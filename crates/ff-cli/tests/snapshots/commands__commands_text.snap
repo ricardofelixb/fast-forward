@@ -71,7 +71,7 @@ fast-forward kit import <file> [--as NAME]   Import a kit file and its bundled p
 fast-forward kit export <kit> [file] [--as NAME]   Export a kit and its project patches to a JSON file
 fast-forward kit audition <kit> [--pad NOTE]   Play a kit or one pad without changing the project
 fast-forward kit rename <kit> <name>   Rename a kit and update its tracks
-fast-forward kit remove <kit>   Remove an unassigned kit
+fast-forward kit remove <kit>   Remove an unassigned project kit or a library kit
 fast-forward kit pad set <kit> <note> <patch> [--pitch P] [--label L]   Add a pad or replace its patch
 fast-forward kit pad remove <kit> <note>   Remove a pad by receive note
 fast-forward launcher install   Add Fast Forward to the app launcher
@@ -96,7 +96,7 @@ fast-forward patch new <name> [--from PATCH]   Create an empty patch or copy one
 fast-forward patch import <file> [--as NAME]   Import a patch file into the project
 fast-forward patch export <patch> [file] [--as NAME]   Export one patch to a JSON file
 fast-forward patch audition <patch> [--pitch P] [--vel N] [--length B] [--track T]   Hear a patch note or a two-second kit beat without changing the project
-fast-forward patch remove <name>   Remove an unused patch
+fast-forward patch remove <name>   Remove an unused project patch or a library patch
 fast-forward patch rename <name> <new>   Rename a patch and update its tracks
 fast-forward patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches and kits with their tracks and pad usage
 fast-forward patch show <patch>   Show blocks, settings and cables

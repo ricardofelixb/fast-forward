@@ -28,16 +28,16 @@ const BORDER: f32 = 1.0;
 const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nDel delete  Esc clear/close  B close";
 const SEARCH_HINT: &str = "Type to filter  Down/Enter results\nEsc clear/close";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Category {
     All,
-    Named(&'static str),
+    Named(String),
     Project,
     Library,
 }
 
 impl Category {
-    fn label(self) -> &'static str {
+    fn label(&self) -> &str {
         match self {
             Self::All => "All",
             Self::Named(name) => name,
@@ -47,7 +47,7 @@ impl Category {
     }
 
     fn entries<'a, 'query>(
-        self,
+        &'query self,
         project: &'a Project,
         library: &'a Library,
         query: &'query str,
@@ -76,7 +76,7 @@ fn categories(project: &Project, library: &Library) -> Vec<Category> {
         .entries(project, library, "")
         .filter_map(|entry| entry.category)
     {
-        let category = Category::Named(name);
+        let category = Category::Named(name.into());
         if !categories.contains(&category) {
             categories.push(category);
         }
@@ -251,12 +251,12 @@ impl PatchPicker {
                     let categories = categories(project, &library);
                     let index = categories
                         .iter()
-                        .position(|&category| category == self.category)
+                        .position(|category| category == &self.category)
                         .unwrap_or(0);
-                    let category = categories[index
+                    let category = &categories[index
                         .saturating_add_signed(isize::from(delta))
                         .min(categories.len() - 1)];
-                    self.change_category(category, (project, &library), track, &mut entries)
+                    self.change_category(category.clone(), (project, &library), track, &mut entries)
                 }
                 PickerAction::Choose => self.choice(track, project),
                 PickerAction::Hear => self.audition(track, project, &entries),
@@ -328,7 +328,7 @@ impl PatchPicker {
         }
         let previous = entries.get(self.row).map(|entry| entry.id);
         self.category = category;
-        *entries = category.entries(project, library, &self.query).collect();
+        *entries = self.entries(project, library);
         self.sync(entries);
         if self.selected() == previous {
             None
@@ -442,7 +442,7 @@ impl PatchPicker {
 
     fn draw_categories(&self, ui: &mut Ui, project: &Project, library: &Library) -> Category {
         ui.horizontal_wrapped(|ui| {
-            let mut category = self.category;
+            let mut category = self.category.clone();
             for item in categories(project, library) {
                 if ui
                     .selectable_label(item == self.category, item.label())
@@ -501,7 +501,7 @@ impl PatchPicker {
                 draw_warnings(ui, library.warnings());
                 let simple = !self.mode.browses();
                 let category = if simple {
-                    self.category
+                    self.category.clone()
                 } else {
                     self.draw_categories(ui, project, &library)
                 };

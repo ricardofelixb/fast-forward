@@ -147,10 +147,7 @@ const PICKER_KEYS: &[PickerBinding] = &[
     PickerBinding(
         &[Key::Delete, Key::Backspace],
         PickerAction::Delete,
-        Some((
-            "Del / Backspace",
-            "Delete highlighted project or library sound",
-        )),
+        Some(("Del / Backspace", "Delete highlighted sound")),
     ),
     PickerBinding(
         &[Key::Slash],

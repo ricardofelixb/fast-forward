@@ -150,8 +150,8 @@ pub enum CatalogPayload<'a> {
 pub struct CatalogEntry<'a> {
     /// Stable identity within the catalog.
     pub id: CatalogId<'a>,
-    /// Sound category, absent for project patches.
-    pub category: Option<&'static str>,
+    /// Sound category, absent for sounds created from scratch.
+    pub category: Option<&'a str>,
     /// Descriptive keywords for the sound.
     pub tags: &'static [&'static str],
     /// Audition policy.
@@ -162,13 +162,13 @@ pub struct CatalogEntry<'a> {
 
 impl<'a> CatalogEntry<'a> {
     /// Builds an entry for a patch without factory metadata.
-    pub fn uncategorized_patch(origin: CatalogOrigin, patch: &'a Patch) -> Self {
+    pub fn project_patch(origin: CatalogOrigin, patch: &'a Patch) -> Self {
         Self {
             id: CatalogId {
                 origin,
                 name: patch.name(),
             },
-            category: None,
+            category: patch.category.as_deref(),
             tags: &[],
             preview: PreviewPolicy::Melodic,
             payload: CatalogPayload::Patch(patch),
@@ -280,7 +280,10 @@ pub fn factory_patches() -> &'static [Patch] {
         FACTORY
             .iter()
             .map(|entry| {
-                serde_json::from_str(entry.graph).expect("the embedded factory patch is valid")
+                let mut patch: Patch =
+                    serde_json::from_str(entry.graph).expect("the embedded factory patch is valid");
+                patch.category = Some(entry.category.into());
+                patch
             })
             .collect()
     });
@@ -310,7 +313,7 @@ fn kit_entry(origin: CatalogOrigin, kit: &Kit) -> CatalogEntry<'_> {
             origin,
             name: kit.name(),
         },
-        category: Some("drums"),
+        category: kit.category.as_deref(),
         tags: &["percussion", "pads"],
         preview: PreviewPolicy::Kit,
         payload: CatalogPayload::Kit(kit),
@@ -418,7 +421,7 @@ impl Project {
     fn project_entries(&self) -> impl Iterator<Item = CatalogEntry<'_>> {
         self.patches()
             .iter()
-            .map(|patch| CatalogEntry::uncategorized_patch(CatalogOrigin::Project, patch))
+            .map(|patch| CatalogEntry::project_patch(CatalogOrigin::Project, patch))
             .chain(
                 self.kits()
                     .iter()

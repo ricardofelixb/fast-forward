@@ -286,9 +286,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
 
     ui.key_press(Key::End);
     ui.run_steps(4);
-    let last = ui
-        .get_by_label("Copy factory patch and edit / cancel")
-        .rect();
+    let last = ui.get_by_label("Return from search to results").rect();
     assert!(last.top() > ui.get_by_label("Keys").rect().bottom() && last.bottom() < 280.0);
     ui.key_press(Key::Escape);
     ui.step();
