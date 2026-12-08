@@ -65,7 +65,11 @@ A lower `centroid_hz` means the track got darker by that measure. It doesn't tel
 
 ## Limits
 
-There is no time-stretch. Audio export is WAV only. Kit pads are patches, so you edit a pad sound the same way: copy its patch, edit the copy and assign it to the pad. Copy a factory kit into the project before changing its pad assignments.
+There is no time-stretch. Audio export is WAV only.
+
+On a kit track, open the inspector with `I` and select a pad. Its sound blocks appear below the pad list. From the pad list, press `Tab` to focus the parameters, `Up/Down` to select one and `Left/Right` to adjust it. `Enter` still replaces the pad's sound. Copy a factory kit before editing it; changing a factory pad sound in a project kit asks to copy the patch and reassign that pad. Editing a project patch changes it everywhere the song uses it.
+
+From the CLI, copy a pad's patch, edit the copy and assign it to the pad if you want to change only that hit.
 
 ## Worked example: Darker bass
 

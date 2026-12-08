@@ -1,15 +1,20 @@
 use egui::{
-    Frame as Surface, Label, Margin, PointerButton, RichText, Role, ScrollArea, TextStyle,
+    Context, Frame as Surface, Label, Margin, PointerButton, RichText, Role, ScrollArea, TextStyle,
     TextWrapMode, Ui, WidgetInfo, WidgetText, style::ScrollAnimation,
 };
 use ff_core::{
-    Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogKind, CatalogOrigin,
-    CatalogPayload, Clip, Command, Patch, Project, Track, TrackKind,
+    Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogId, CatalogKind,
+    CatalogOrigin, CatalogPayload, Clip, Command, Pad, Patch, Project, Track, TrackKind,
 };
 use ff_engine::{Request, SessionHandle};
 use serde_json::Value;
 
-use crate::{Palette, keys::PatchAction, patch_picker::Mode, piano_roll};
+use crate::{
+    Palette,
+    keys::{self, PatchAction},
+    patch_picker::Mode,
+    piano_roll,
+};
 
 mod audio;
 mod graphs;
@@ -29,6 +34,8 @@ pub(crate) struct PatchPanel {
     track: Option<String>,
     cursor: usize,
     kit_reference: Option<String>,
+    pad_cursor: usize,
+    pad_sound_focused: bool,
     reveal: bool,
     drag: Option<graphs::Drag>,
     stamp: Option<(u64, u64)>,
@@ -111,6 +118,7 @@ pub(crate) struct FactoryEdit {
     source: String,
     copy: String,
     track: String,
+    pad: Option<kit::PadSlot>,
     changes: Vec<(String, Value)>,
     generation: u64,
 }
@@ -124,20 +132,31 @@ impl FactoryEdit {
     }
 
     pub(crate) fn confirm(self, project: &Project) -> Option<Edit> {
-        let track = project.track(&self.track).ok()?;
-        let source = project.resolve_sound(track.patch()).ok()?;
-        if project.sound_reference(source.id) != self.source {
+        let (source, assign) = if let Some(slot) = &self.pad {
+            let pad = slot.pad(project).ok()??;
+            let (_, id) = project.resolve_pad(CatalogOrigin::Project, pad).ok()?;
+            (id, slot.set(self.copy.clone(), None, None))
+        } else {
+            let track = project.track(&self.track).ok()?;
+            let id = project.resolve_sound(track.patch()).ok()?.id;
+            (
+                id,
+                Command::TrackPatch {
+                    track: self.track,
+                    patch: self.copy.clone(),
+                },
+            )
+        };
+        if source.origin != CatalogOrigin::Factory || project.sound_reference(source) != self.source
+        {
             return None;
         }
         let commands = [
             Command::PatchNew {
                 name: self.copy.clone(),
-                from: Some(self.source),
+                from: Some(source.reference().into_owned()),
             },
-            Command::TrackPatch {
-                track: self.track,
-                patch: self.copy.clone(),
-            },
+            assign,
         ];
         let commands = commands
             .into_iter()
@@ -149,16 +168,67 @@ impl FactoryEdit {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PatchTarget<'a> {
+    patch: &'a Patch,
+    id: CatalogId<'a>,
+    pad: Option<(CatalogId<'a>, &'a Pad)>,
+}
+
 impl PatchPanel {
-    pub(crate) fn reveal_cursor(&mut self) {
+    pub(crate) fn enter(&mut self) {
+        self.pad_sound_focused = false;
         self.reveal = true;
+    }
+
+    pub(crate) fn tab_to_pad_sound(&mut self, project: &Project, track: &Track) -> bool {
+        let sound = project.resolve_sound(track.patch()).ok();
+        self.sync(project, Some(track), sound);
+        self.pad_sound_focused = !self.pad_sound_focused
+            && self.kit_reference.is_some()
+            && self
+                .target(project, sound)
+                .is_some_and(|target| parameters(target.patch).next().is_some());
+        self.reveal |= self.pad_sound_focused;
+        self.pad_sound_focused
+    }
+
+    fn target<'a>(
+        &self,
+        project: &'a Project,
+        sound: Option<CatalogEntry<'a>>,
+    ) -> Option<PatchTarget<'a>> {
+        let sound = sound?;
+        match sound.payload {
+            CatalogPayload::Patch(patch) => Some(PatchTarget {
+                patch,
+                id: sound.id,
+                pad: None,
+            }),
+            CatalogPayload::Kit(kit) => {
+                let pad = kit.pads().get(self.pad_cursor)?;
+                let (patch, id) = project.resolve_pad(sound.id.origin, pad).ok()?;
+                Some(PatchTarget {
+                    patch,
+                    id,
+                    pad: Some((sound.id, pad)),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn reset_parameters(&mut self) {
+        self.cursor = 0;
+        self.pad_sound_focused = false;
+        self.cancel_drag();
     }
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.drag.take().is_some()
     }
 
-    fn sync(&mut self, track: Option<&Track>, sound: Option<CatalogEntry<'_>>) {
+    fn sync(&mut self, project: &Project, track: Option<&Track>, sound: Option<CatalogEntry<'_>>) {
         let kit_reference = sound
             .filter(|item| matches!(item.payload, CatalogPayload::Kit(_)))
             .map(|item| item.id.reference());
@@ -167,23 +237,32 @@ impl PatchPanel {
         {
             self.track = track.map(|t| t.id().to_owned());
             self.kit_reference = kit_reference.map(std::borrow::Cow::into_owned);
-            self.cursor = 0;
-            self.cancel_drag();
-            self.reveal_cursor();
+            self.pad_cursor = 0;
+            self.reset_parameters();
+            self.reveal = true;
         }
-        let count = match sound.map(|item| item.payload) {
-            Some(CatalogPayload::Patch(patch)) => parameters(patch).count(),
-            Some(CatalogPayload::Kit(kit)) => kit.pads().len(),
-            _ => 0,
-        };
+        if let Some(CatalogPayload::Kit(kit)) = sound.map(|item| item.payload) {
+            let last = kit.pads().len().saturating_sub(1);
+            if self.pad_cursor > last {
+                self.pad_cursor = last;
+                self.reset_parameters();
+                self.reveal = true;
+            }
+        }
+        let count = self
+            .target(project, sound)
+            .map_or(0, |target| parameters(target.patch).count());
+        if count == 0 {
+            self.pad_sound_focused = false;
+        }
         let last = count.saturating_sub(1);
         if self.cursor > last {
             self.cursor = last;
-            self.reveal_cursor();
+            self.reveal = true;
         }
     }
 
-    pub(crate) fn kit_key(
+    fn kit_key(
         &mut self,
         action: kit::Action,
         project: &Project,
@@ -191,7 +270,6 @@ impl PatchPanel {
         generation: u64,
     ) -> Option<Edit> {
         let sound = project.resolve_sound(track.patch()).ok();
-        self.sync(Some(track), sound);
         if matches!(action, kit::Action::SaveToLibrary) {
             let sound = sound?;
             return Some(Edit::SaveToLibrary(
@@ -209,35 +287,62 @@ impl PatchPanel {
                 return None;
             };
             let last = kit.pads().len().saturating_sub(1);
-            self.cursor = self
-                .cursor
+            let cursor = self
+                .pad_cursor
                 .saturating_add_signed(isize::from(delta))
                 .min(last);
-            self.reveal_cursor();
+            if cursor != self.pad_cursor {
+                self.pad_cursor = cursor;
+                self.reset_parameters();
+            }
+            self.reveal = true;
             return None;
         }
-        kit::edit(action, project, track, self.cursor)
+        kit::edit(action, project, track, self.pad_cursor)
     }
 
-    pub(crate) fn key(
+    pub(crate) fn input(
         &mut self,
-        action: PatchAction,
-        delta: i8,
+        ctx: &Context,
         project: &Project,
         track: &Track,
         generation: u64,
+    ) -> (bool, Option<Edit>) {
+        let sound = project.resolve_sound(track.patch()).ok();
+        self.sync(project, Some(track), sound);
+        let is_kit = self.kit_reference.is_some();
+        if let Some(action) = keys::kit_pressed(ctx, is_kit, !self.pad_sound_focused) {
+            return (true, self.kit_key(action, project, track, generation));
+        }
+        if (!is_kit || self.pad_sound_focused)
+            && let Some(target) = self.target(project, sound)
+            && let Some((action, delta)) = keys::patch_pressed(ctx, !is_kit)
+        {
+            return (
+                true,
+                self.key((action, delta), project, track, target, generation),
+            );
+        }
+        (false, None)
+    }
+
+    fn key(
+        &mut self,
+        (action, delta): (PatchAction, i8),
+        project: &Project,
+        track: &Track,
+        target: PatchTarget<'_>,
+        generation: u64,
     ) -> Option<Edit> {
         self.cancel_drag();
-        let item = project.resolve_sound(track.patch()).ok()?;
-        let patch = item.patch()?;
-        self.sync(Some(track), Some(item));
+        let patch = target.patch;
         if matches!(action, PatchAction::Routing) {
             self.routing.open = !self.routing.open;
             self.routing.reveal = true;
             self.reveal = false;
             return None;
         }
-        self.reveal_cursor();
+        self.reveal = true;
         if matches!(action, PatchAction::Row) {
             self.cursor = self
                 .cursor
@@ -250,7 +355,7 @@ impl PatchPanel {
             return Some(Edit::Prompt {
                 prefix: format!(
                     "{BLOCK_SET} {} {}.{}",
-                    project.sound_reference(item.id),
+                    project.sound_reference(target.id),
                     block.id(),
                     param.name,
                 ),
@@ -259,19 +364,25 @@ impl PatchPanel {
             });
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
-        self.set_values(project, track, generation, block, vec![(param.name, value)])
+        self.set_values(
+            project,
+            track,
+            target,
+            generation,
+            block,
+            vec![(param.name, value)],
+        )
     }
 
     fn set_values(
         &mut self,
         project: &Project,
         track: &Track,
+        target: PatchTarget<'_>,
         generation: u64,
         block: &Block,
         values: graphs::Values,
     ) -> Option<Edit> {
-        let item = project.resolve_sound(track.patch()).ok()?;
-        let patch = item.patch()?;
         let changes: Vec<_> = values
             .into_iter()
             .filter(|(name, value)| block.value(name).as_ref() != Some(value))
@@ -280,20 +391,28 @@ impl PatchPanel {
         if changes.is_empty() {
             return None;
         }
-        if item.id.origin == CatalogOrigin::Factory {
+        if let Some((kit, _)) = target.pad
+            && kit.origin == CatalogOrigin::Factory
+        {
+            return Some(kit::copy_before_edit(track, kit));
+        }
+        if target.id.origin == CatalogOrigin::Factory {
             let copy = (1..=project.catalog().count() + 1)
-                .map(|n| format!("{}-{n}", patch.name()))
+                .map(|n| format!("{}-{n}", target.patch.name()))
                 .find(|name| !project.catalog().any(|entry| entry.id.name == name))?;
             self.pending = Some(FactoryEdit {
-                source: project.sound_reference(item.id).into_owned(),
+                source: project.sound_reference(target.id).into_owned(),
                 copy,
                 track: track.id().into(),
+                pad: target
+                    .pad
+                    .map(|(kit, pad)| kit::PadSlot::existing(track, kit, pad)),
                 changes,
                 generation,
             });
             None
         } else {
-            let mut commands = block_sets(patch.name(), changes);
+            let mut commands = block_sets(target.patch.name(), changes);
             let first = commands.next()?;
             let request = if commands.len() == 0 {
                 first.into()
@@ -315,7 +434,7 @@ impl PatchPanel {
     ) -> (bool, Option<Edit>) {
         let note_track = track.filter(|track| track.kind() == TrackKind::Notes);
         let sound = note_track.and_then(|track| project.resolve_sound(track.patch()).ok());
-        self.sync(track, sound);
+        self.sync(project, track, sound);
         let stamp = (frame.generation, frame.status.revision);
         if self.stamp.replace(stamp) != Some(stamp) || !ui.is_enabled() {
             self.cancel_drag();
@@ -325,37 +444,76 @@ impl PatchPanel {
         let mut selected = false;
         let mut edit = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            match (track, sound) {
-                (Some(track), _) if track.kind() == TrackKind::Audio => {
-                    edit = audio::draw(ui, project.tempo(), track, palette, frame);
+            let Some(track) = track else {
+                ui.label("No track selected");
+                return;
+            };
+            if track.kind() == TrackKind::Audio {
+                edit = audio::draw(ui, project.tempo(), track, palette, frame);
+                return;
+            }
+            let Some(item) = sound else {
+                ui.label("No track selected");
+                return;
+            };
+            if let CatalogPayload::Kit(kit) = item.payload {
+                let previous = self.pad_cursor;
+                let (pad_selected, pad_action) = kit::draw(
+                    ui,
+                    kit,
+                    item.id,
+                    &mut self.pad_cursor,
+                    !self.pad_sound_focused && std::mem::take(&mut self.reveal),
+                );
+                if previous != self.pad_cursor {
+                    self.reset_parameters();
+                } else if pad_selected {
+                    self.pad_sound_focused = false;
+                    self.cancel_drag();
                 }
-                (_, Some(item)) if let CatalogPayload::Kit(kit) = item.payload => {
-                    let (pad_selected, pad_action) = kit::draw(
-                        ui,
-                        project,
-                        kit,
-                        item.id,
-                        &mut self.cursor,
-                        &mut self.reveal,
-                    );
-                    selected = pad_selected;
-                    action = action.or(pad_action);
-                }
-                (Some(track), Some(item)) => {
-                    let activity = activity(project, track, frame);
-                    let (graph_selected, change) =
-                        self.draw_patch(ui, item, palette, focused, activity);
-                    selected = graph_selected;
-                    if let Some((block, values)) = change {
-                        edit = self.set_values(project, track, frame.generation, block, values);
-                        if self.pending.is_some() {
-                            // A pointer edit queues confirmation after the status line was drawn.
-                            ui.ctx().request_repaint();
-                        }
+                selected = pad_selected;
+                action = action.or(pad_action);
+            }
+            let target = self.target(project, sound);
+            if let CatalogPayload::Kit(kit) = item.payload
+                && let Some(pad) = kit.pads().get(self.pad_cursor)
+            {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Target patch:");
+                    if target.is_some_and(|target| parameters(target.patch).next().is_some()) {
+                        ui.weak(if focused && self.pad_sound_focused {
+                            "Up/Down: select parameter"
+                        } else {
+                            "Tab: focus sound"
+                        });
                     }
+                });
+                if target.is_none() {
+                    let missing = format!("{} (missing)", pad.patch);
+                    ui.add(Label::new(&missing).truncate())
+                        .on_hover_text(missing);
                 }
-                _ => {
-                    ui.label("No track selected");
+            }
+            if let Some(target) = target {
+                let activity = activity(project, track, frame);
+                let parameter_focus = focused && (!is_kit || self.pad_sound_focused);
+                let id = (target.id.origin.as_str(), target.id.name);
+                let (graph_selected, change) = ui
+                    .push_id(id, |ui| {
+                        self.draw_patch(ui, target, palette, parameter_focus, activity)
+                    })
+                    .inner;
+                if graph_selected && is_kit {
+                    self.pad_sound_focused = true;
+                }
+                selected |= graph_selected;
+                if let Some((block, values)) = change {
+                    edit = self.set_values(project, track, target, frame.generation, block, values);
+                    if self.pending.is_some() {
+                        // A pointer edit queues confirmation after the status line was drawn.
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
         });
@@ -376,26 +534,26 @@ impl PatchPanel {
     fn draw_patch<'a>(
         &mut self,
         ui: &mut Ui,
-        item: CatalogEntry<'a>,
+        target: PatchTarget<'a>,
         palette: &Palette,
         focused: bool,
         activity: graphs::Activity,
     ) -> (bool, Option<(&'a Block, graphs::Values)>) {
-        let Some(patch) = item.patch() else {
-            return (false, None);
-        };
+        let patch = target.patch;
         let mut selected = false;
         let mut change = None;
         Surface::new()
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
-                let suffix = if item.id.origin == CatalogOrigin::Factory {
-                    " (factory)"
+                if target.pad.is_some() || target.id.origin == CatalogOrigin::Factory {
+                    heading(
+                        ui,
+                        format!("{} ({})", patch.name(), target.id.origin.as_str()),
+                    );
                 } else {
-                    ""
-                };
-                heading(ui, format!("{}{suffix}", patch.name()));
+                    heading(ui, patch.name());
+                }
                 let mut index = 0;
                 for block in patch.blocks() {
                     ui.separator();
