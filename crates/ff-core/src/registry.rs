@@ -806,6 +806,7 @@ commands! {
         => "project new", Session, "Create a project", "fast-forward project new fresh.ffp";
     Measure {
         track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Measure one track even if muted; defaults to the mix"),
+        pad: Option<String> => param("pad", Text, false, None, Flag("PAD"), "Measure one kit pad by MIDI number, note name or label; requires --track"),
         #[serde(rename = "return")]
         ret: Option<String> => param("return", ParamType::ReturnId, false, None, Flag("R"), "Measure one return fed by audible tracks, without the master"),
         from: Option<Ticks> => AUDIO_FROM,
@@ -1079,6 +1080,15 @@ impl Command {
                 "cli_error",
                 "--track and --return cannot be used together.",
                 "Pass only one scope, or omit both to measure the mix.",
+            )),
+            Self::Measure {
+                track: None,
+                pad: Some(_),
+                ..
+            } => Err(CommandError::new(
+                "cli_error",
+                "--pad requires --track.",
+                "Pass the ID of a track with a kit assigned.",
             )),
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }

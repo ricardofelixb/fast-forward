@@ -11,13 +11,20 @@ use insta_cmd::assert_cmd_snapshot;
 use serde_json::Value;
 use tempfile::tempdir;
 
-fn ff(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ff"))
+#[path = "support/live/server.rs"]
+mod server;
+
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ff"));
+    command
         .current_dir(dir)
         .env("XDG_RUNTIME_DIR", dir.join("run"))
-        .args(args)
-        .output()
-        .expect("test binary can run")
+        .args(args);
+    command
+}
+
+fn ff(dir: &Path, args: &[&str]) -> Output {
+    command(dir, args).output().expect("test binary can run")
 }
 
 fn run(dir: &Path, args: &[&str]) -> Vec<u8> {
@@ -132,6 +139,123 @@ fn measure_return_uses_audible_sends_and_rejects_a_second_scope() {
             let message = reply["error"]["message"].as_str().unwrap();
             assert!(message.contains("--track") && message.contains("--return"));
         }
+    }
+}
+
+#[test]
+fn measure_pad_matches_a_track_with_only_that_pads_notes() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    for line in [
+        "kit new beats",
+        "kit pad set beats 36 factory:kick --pitch 31 --label Kick",
+        "kit pad set beats 39 factory:clap --label Clap",
+        "track patch t1 beats",
+        "clip add t1 0 4",
+        "note add t1 36 0 0.5 --vel 78",
+        "note add t1 39 1 0.5 --vel 98",
+        "clip loop c1 2",
+        "track volume t1 -8",
+        "track pan t1 0.3",
+        "track mute t1 on",
+    ] {
+        project(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    let file = dir.join("song.ffp");
+    let before = fs::read(&file).unwrap();
+    for (selector, scope, other, range) in [
+        (
+            "36",
+            "t1 pad 36 (Kick)",
+            "n2",
+            &["--from", "4.01", "--tail", "0.25"][..],
+        ),
+        (
+            "Eb2",
+            "t1 pad 39 (Clap)",
+            "n1",
+            &["--from", "4", "--to", "6", "--tail", "0.25"],
+        ),
+    ] {
+        let measure = [&["measure", "--track", "t1"], range].concat();
+        let args = [&measure[..], &["--pad", selector]].concat();
+        let mut isolated = project(dir, &args);
+        assert_eq!(isolated["scope"], scope);
+        assert_eq!(isolated["silent"], false);
+        assert_eq!(before, fs::read(&file).unwrap());
+
+        fs::write(dir.join("one-pad.ffp"), &before).unwrap();
+        run(dir, &["-p", "one-pad.ffp", "note", "remove", other]);
+        let output = run(
+            dir,
+            &[&["-p", "one-pad.ffp", "--json"], &measure[..]].concat(),
+        );
+        let expected: Value = serde_json::from_slice(&output).unwrap();
+        isolated["scope"] = Value::from("t1");
+        assert_eq!(isolated, expected);
+    }
+
+    let args = ["measure", "--track", "t1", "--pad", "clap"];
+    let text = run(dir, &[&["-p", "song.ffp"], &args[..]].concat());
+    let text = String::from_utf8(text).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("scope") && line.ends_with("t1 pad 39 (Clap)"))
+    );
+    let expected = project(dir, &args);
+    fs::create_dir(dir.join("run")).unwrap();
+    let _live = server::Live::spawn(
+        command(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"]),
+        &dir.join("run"),
+    );
+    let actual: Value =
+        serde_json::from_slice(&run(dir, &[&args[..], &["--json"]].concat())).unwrap();
+    assert_eq!(actual["scope"], "t1 pad 39 (Clap)");
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn measure_pad_reports_invalid_scope_and_empty_ranges() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    let error = |args: &[&str], code: &str, message: &str| {
+        let out = ff(
+            dir,
+            &[&["-p", "song.ffp", "measure", "--json"], args].concat(),
+        );
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        let reply: Value = serde_json::from_slice(&out.stderr).expect("JSON error");
+        assert_eq!(reply["error"]["code"], code);
+        let actual = reply["error"]["message"].as_str().expect("error message");
+        assert!(actual.contains(message), "{actual}");
+    };
+    error(&["--pad", "36"], "cli_error", "--pad requires --track");
+    error(
+        &["--track", "t1", "--pad", "36"],
+        "invalid_patch",
+        "not a kit",
+    );
+    for line in [
+        "track patch t1 factory:drums",
+        "note add t1 36 0 0.5",
+        "note add t1 39 1 0.5",
+        "note add t1 36 2 0.5",
+    ] {
+        project(dir, &line.split_whitespace().collect::<Vec<_>>());
+    }
+    error(
+        &["--track", "t1", "--pad", "40"],
+        "missing_pad",
+        "no pad at MIDI note 40",
+    );
+    for args in [
+        &["--track", "t1", "--pad", "Snare"][..],
+        &["--track", "t1", "--pad", "36", "--from", "0.5", "--to", "2"],
+        &["--track", "t1", "--pad", "36", "--from", "4"],
+    ] {
+        error(args, "no_pad_notes", "in the requested range");
     }
 }
 

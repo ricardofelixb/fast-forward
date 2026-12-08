@@ -35,6 +35,36 @@ impl Kit {
         &self.pads
     }
 
+    /// Finds a pad by its receive note or, failing pitch parsing, by its label (ASCII case-insensitive).
+    ///
+    /// # Errors
+    /// Returns an error if no pad matches or if more than one pad shares the label.
+    pub fn pad(&self, selector: &str) -> Result<&Pad, CommandError> {
+        if let Ok(note) = selector.parse::<Pitch>() {
+            return self.pad_index(note).map(|index| &self.pads[index]);
+        }
+        let mut matching = self
+            .pads
+            .iter()
+            .filter(|pad| pad.label.eq_ignore_ascii_case(selector));
+        let name = &self.name;
+        let pad = matching.next().ok_or_else(|| {
+            CommandError::new(
+                "missing_pad",
+                format!("Kit {name:?} has no pad labelled {selector:?}."),
+                format!("Use fast-forward kit show {name} to list its pads."),
+            )
+        })?;
+        if matching.next().is_some() {
+            return Err(CommandError::new(
+                "ambiguous_pad",
+                format!("Kit {name:?} has more than one pad labelled {selector:?}."),
+                "Select the pad by MIDI number or note name instead.",
+            ));
+        }
+        Ok(pad)
+    }
+
     pub(crate) fn pad_index(&self, note: Pitch) -> Result<usize, CommandError> {
         self.pads
             .binary_search_by_key(&note, |pad| pad.note)
