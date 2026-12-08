@@ -180,10 +180,10 @@ impl Project {
     /// # Errors
     /// Returns an error for unresolved sounds, non-factory sample files, or failed writes.
     pub fn export_kit(&self, reference: &str, path: &Path) -> Result<(), CommandError> {
-        self.export_kit_as(reference, path, None)
+        self.export_kit_as(reference, path, None, false)
     }
 
-    /// Exports a kit with an optional new name, without changing the project.
+    /// Exports a kit with an optional new name and file replacement, without changing the project.
     ///
     /// # Errors
     /// Returns an error for invalid names, unportable kits, or failed writes.
@@ -192,6 +192,7 @@ impl Project {
         reference: &str,
         path: &Path,
         name: Option<&str>,
+        replace: bool,
     ) -> Result<(), CommandError> {
         let (kit, id) = self.resolve_kit(reference)?;
         let mut kit = kit.clone();
@@ -216,7 +217,7 @@ impl Project {
             format_version: VERSION,
             contents: KitContents { kit, patches },
         };
-        write_atomic(path, false, |writer| {
+        write_atomic(path, replace, |writer| {
             serde_json::to_writer_pretty(&mut *writer, &file)?;
             writer.write_all(b"\n")
         })

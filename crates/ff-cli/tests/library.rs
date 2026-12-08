@@ -145,6 +145,86 @@ fn library_exports_can_name_a_copy_without_renaming_the_source() {
 }
 
 #[test]
+fn replacing_library_exports_updates_the_sound_and_bundled_pad_patches() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let run = |args: &[&str]| ff(dir, &[&["-p", "song.ffp"][..], args].concat());
+    text(run(&["patch", "new", "hit", "--from", "kick"]));
+    text(run(&["kit", "new", "room"]));
+    text(run(&["kit", "pad", "set", "room", "36", "hit"]));
+    let patch = ["patch", "export", "hit"];
+    let kit = ["kit", "export", "room"];
+    text(run(&patch));
+    text(run(&kit));
+    let sounds = dir.join("Music/Fast Forward/Sounds");
+    fs::rename(sounds.join("hit.json"), sounds.join("renamed.json")).unwrap();
+    text(run(&["block", "add", "hit", "osc", "--id", "extra"]));
+    let updated = data(run(&["patch", "show", "hit", "--json"]));
+
+    for (args, file) in [(patch, "renamed.json"), (kit, "room.json")] {
+        let path = sounds.join(file);
+        let original = fs::read(&path).unwrap();
+        let duplicate = run(&args);
+        assert!(!duplicate.status.success());
+        assert!(String::from_utf8_lossy(&duplicate.stderr).contains("--replace"));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        text(run(&[&args[..], &["--replace"]].concat()));
+        assert_ne!(fs::read(&path).unwrap(), original);
+        assert!(
+            !run(&[&args[..], &["out.json", "--replace"]].concat())
+                .status
+                .success()
+        );
+        assert!(!dir.join("out.json").exists());
+    }
+    assert!(!sounds.join("hit.json").exists());
+    let standalone = data(run(&["patch", "show", "library:hit", "--json"]));
+    assert_eq!(standalone["blocks"], updated["blocks"]);
+    text(ff(dir, &["project", "new", "target.ffp"]));
+    let room = sounds.join("room.json");
+    text(ff(
+        dir,
+        &["-p", "target.ffp", "kit", "import", room.to_str().unwrap()],
+    ));
+    let bundled = data(ff(
+        dir,
+        &["-p", "target.ffp", "patch", "show", "hit", "--json"],
+    ));
+    assert_eq!(bundled, updated);
+}
+
+#[test]
+fn unreadable_library_file_requires_a_different_export_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    text(ff(dir, &["project", "new", "song.ffp"]));
+    let sounds = dir.join("Music/Fast Forward/Sounds");
+    fs::create_dir_all(&sounds).unwrap();
+    let file = sounds.join("taken.json");
+    fs::write(&file, "{broken").unwrap();
+    for (kind, source) in [("patch", "factory:kick"), ("kit", "factory:drums")] {
+        let args = [
+            "-p", "song.ffp", kind, "export", source, "--as", "taken", "--json",
+        ];
+        for flags in [&[][..], &["--replace"]] {
+            let rejected = ff(dir, &[&args[..], flags].concat());
+            assert!(!rejected.status.success());
+            let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+            let hint = error["error"]["hint"].as_str().unwrap();
+            assert!(hint.contains("--as NAME"), "{hint}");
+            assert!(!hint.contains("--replace"), "{hint}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), "{broken");
+        }
+        let plain = ff(dir, &args[..args.len() - 1]);
+        assert!(!plain.status.success());
+        let stderr = String::from_utf8_lossy(&plain.stderr);
+        assert!(stderr.contains("Hint: Use --as NAME"), "{stderr}");
+        assert!(!stderr.contains("--replace"), "{stderr}");
+    }
+}
+
+#[test]
 fn personal_patch_assignment_reuses_copies_and_keeps_the_song_self_contained() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

@@ -71,7 +71,15 @@ impl Patch {
     /// # Errors
     /// Returns an error if writing fails or the destination already exists.
     pub fn export(&self, path: &Path) -> std::io::Result<()> {
-        write_atomic(path, false, |file| {
+        self.export_file(path, false)
+    }
+
+    /// Writes a standalone version 1 patch file, optionally replacing the destination.
+    ///
+    /// # Errors
+    /// Returns an error if writing fails or replacement is disabled and the file exists.
+    pub fn export_file(&self, path: &Path, replace: bool) -> std::io::Result<()> {
+        write_atomic(path, replace, |file| {
             serde_json::to_writer_pretty(
                 &mut *file,
                 &PatchFile {

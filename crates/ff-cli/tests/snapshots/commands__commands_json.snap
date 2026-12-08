@@ -1981,6 +1981,20 @@ exit_code: 0
           "type": "text",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "off",
+          "help": "Replace an existing sound in the personal library; requires omitting the file",
+          "max": null,
+          "min": null,
+          "name": "replace",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
       "summary": "Export a kit and its project patches to a JSON file",
@@ -2825,6 +2839,20 @@ exit_code: 0
           "type": "text",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "off",
+          "help": "Replace an existing sound in the personal library; requires omitting the file",
+          "max": null,
+          "min": null,
+          "name": "replace",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
       "summary": "Export one patch to a JSON file",

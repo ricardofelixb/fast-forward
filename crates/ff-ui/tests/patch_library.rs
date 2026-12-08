@@ -274,6 +274,47 @@ fn save_to_library_exports_a_kit_with_its_pads_and_project_patches() {
     );
 }
 
+home::test_in_temporary_home!(save_to_library_confirms_before_replacing_a_patch {
+    let handle = session();
+    execute(&handle, "patch new", &["my-hit", "--from", "kick"]);
+    execute(&handle, "track patch", &["t1", "my-hit"]);
+    execute(&handle, "patch export", &["my-hit"]);
+    let file = sounds_folder().join("my-hit.json");
+    let original = std::fs::read(&file).unwrap();
+    execute(&handle, "block add", &["my-hit", "osc", "--id", "extra"]);
+    let revision = handle.status().revision;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label("Save to library").click();
+    ui.run();
+    ui.get_by_label("Replace library my-hit?");
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    press(&mut ui, Key::Escape);
+    assert!(ui.query_by_label("Replace library my-hit?").is_none());
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+
+    ui.get_by_label("Save to library").click();
+    ui.run();
+    press(&mut ui, Key::Y);
+    ui.get_by_label("Saved my-hit to the library.");
+    let (_, saved) = Project::load_sound_file(&file).unwrap();
+    assert_eq!(saved.patch("my-hit").unwrap(), handle.snapshot().patch("my-hit").unwrap());
+    assert_eq!(handle.status().revision, revision);
+});
+
+home::test_in_temporary_home!(save_to_library_offers_only_rename_for_an_unreadable_file {
+    let handle = session();
+    let folder = sounds_folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("init.json"), "{broken").unwrap();
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::I);
+    ui.get_by_label("Save to library").click();
+    ui.run();
+    ui.get_by_label_contains("already exists. New name:");
+    assert!(ui.query_by_label("Replace library init?").is_none());
+});
+
 #[test]
 fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
     in_temporary_home(
@@ -281,25 +322,25 @@ fn save_to_library_shortcut_prompts_for_a_new_name_on_conflict() {
         || {
             let handle = session();
             execute(&handle, "track patch", &["t1", "factory:drums"]);
+            execute(&handle, "kit export", &["factory:drums"]);
             let folder = sounds_folder();
-            std::fs::create_dir_all(&folder).unwrap();
             let existing = folder.join("drums.json");
-            std::fs::write(&existing, "leave this alone").unwrap();
+            let original = std::fs::read(&existing).unwrap();
             let mut ui = frame(&handle);
             press(&mut ui, Key::I);
             press(&mut ui, Key::Tab);
             press(&mut ui, Key::Tab);
             ui.key_press_modifiers(Modifiers::ALT, Key::S);
             ui.step();
+            ui.get_by_label("Replace library drums?");
+            ui.get_by_label("Rename").click();
+            ui.run();
             ui.get_by_label_contains("already exists. New name:");
             ui.event(Event::Text("room-drums".into()));
             press(&mut ui, Key::Enter);
             ui.run();
             ui.get_by_label("Saved room-drums to the library.");
-            assert_eq!(
-                std::fs::read_to_string(existing).unwrap(),
-                "leave this alone"
-            );
+            assert_eq!(std::fs::read(existing).unwrap(), original);
             let (name, project) =
                 Project::load_sound_file(&folder.join("room-drums.json")).unwrap();
             assert_eq!(name, "room-drums");

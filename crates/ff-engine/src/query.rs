@@ -244,7 +244,7 @@ pub fn execute(
     revision: u64,
     command: &Command,
 ) -> Result<Value> {
-    if let Some(reply) = standalone_audio(command) {
+    if let Some(reply) = standalone_audio(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
     Ok(match command {
@@ -297,12 +297,6 @@ pub fn execute(
         Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
-        Command::KitExport { kit, file, r#as } => {
-            export_kit(project, kit, file.as_deref(), r#as.as_deref())?
-        }
-        Command::PatchExport { patch, file, r#as } => {
-            export_patch(project, patch, file.as_deref(), r#as.as_deref())?
-        }
         Command::Measure {
             track,
             pad,
@@ -618,9 +612,30 @@ fn patch_show(project: &Project, patch: &str) -> Result<Value> {
     Ok(with_warnings(row, &library))
 }
 
-fn check_file_export(alias: Option<&str>) -> Result<()> {
+fn sound_export(project: &Project, command: &Command) -> Option<Result<Value>> {
+    Some(match command {
+        Command::KitExport {
+            kit,
+            file,
+            r#as,
+            replace,
+        } => export_kit(project, kit, file.as_deref(), r#as.as_deref(), *replace),
+        Command::PatchExport {
+            patch,
+            file,
+            r#as,
+            replace,
+        } => export_patch(project, patch, file.as_deref(), r#as.as_deref(), *replace),
+        _ => return None,
+    })
+}
+
+fn check_file_export(alias: Option<&str>, replace: bool) -> Result<()> {
     if alias.is_some() {
         bail!("--as is only available when saving to the sound library; omit the file.");
+    }
+    if replace {
+        bail!("--replace is only available when saving to the sound library; omit the file.");
     }
     Ok(())
 }
@@ -630,22 +645,25 @@ fn export_kit(
     kit: &str,
     file: Option<&str>,
     alias: Option<&str>,
+    replace: bool,
 ) -> Result<Value> {
     if let Some(file) = file {
-        check_file_export(alias)?;
+        check_file_export(alias, replace)?;
         project.export_kit(kit, Path::new(file))?;
         return Ok(json!({"file": file}));
     }
     let (graph, _) = project.resolve_kit(kit)?;
     let name = alias.unwrap_or_else(|| graph.name());
-    let path = sound_library::export_path(name)?;
-    project.export_kit_as(kit, &path, alias).map_err(|error| {
-        if error.code() == "kit_file_exists" {
-            sound_library::name_conflict(name)
-        } else {
-            error
-        }
-    })?;
+    let (path, replace) = sound_library::export_target(name, replace)?;
+    project
+        .export_kit_as(kit, &path, alias, replace)
+        .map_err(|error| {
+            if error.code() == "kit_file_exists" {
+                sound_library::file_conflict(name)
+            } else {
+                error
+            }
+        })?;
     Ok(json!({"file": path.to_string_lossy()}))
 }
 
@@ -654,10 +672,11 @@ fn export_patch(
     patch: &str,
     file: Option<&str>,
     alias: Option<&str>,
+    replace: bool,
 ) -> Result<Value> {
     let patch = project.patch(patch)?;
     if let Some(file) = file {
-        check_file_export(alias)?;
+        check_file_export(alias, replace)?;
         patch
             .export(Path::new(file))
             .with_context(|| format!("could not export patch to {file}"))?;
@@ -666,10 +685,10 @@ fn export_patch(
     sound_library::check_portable_samples(patch)?;
     let copy = alias.map(|name| patch.renamed(name)).transpose()?;
     let patch = copy.as_ref().unwrap_or(patch);
-    let path = sound_library::export_path(patch.name())?;
-    patch.export(&path).map_err(|error| {
+    let (path, replace) = sound_library::export_target(patch.name(), replace)?;
+    patch.export_file(&path, replace).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
-            return sound_library::name_conflict(patch.name());
+            return sound_library::file_conflict(patch.name());
         }
         CommandError::new(
             "library_export",
