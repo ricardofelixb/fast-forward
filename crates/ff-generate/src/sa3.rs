@@ -261,7 +261,7 @@ fn decode(decoder: &mut Session, x: &[f32], length: usize, frames: usize) -> Res
 fn broken_model_does_not_fall_back() {
     let tokenizer = std::path::PathBuf::from(env::var_os("FF_TEST_SA3_TOKENIZER").unwrap());
     let assets = Assets {
-        encoder: tokenizer.clone(), // Valid SentencePiece, invalid ONNX.
+        encoder: tokenizer.with_extension("missing.onnx"),
         tokenizer,
         dit: std::path::PathBuf::new(),
         decoder: std::path::PathBuf::new(),
@@ -278,6 +278,6 @@ fn broken_model_does_not_fall_back() {
         fell_back = true
     })
     .unwrap_err();
-    assert!(format!("{error:#}").contains("Protobuf parsing failed"));
-    assert!(!fell_back);
+    assert!(!fell_back, "{error:#}");
+    assert!(format!("{error:#}").contains("does not exist"));
 }
