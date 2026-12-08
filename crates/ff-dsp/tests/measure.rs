@@ -34,6 +34,24 @@ fn sine_has_known_peak_rms_and_centroid() {
 }
 
 #[test]
+fn each_tone_has_the_most_relative_rms_in_its_own_band() {
+    for (index, hz) in [50.0, 250.0, 1_000.0, 8_000.0].into_iter().enumerate() {
+        let mut tone = sine(hz, 0.5, SAMPLE_RATE);
+        for [left, right] in tone.as_chunks_mut::<2>().0 {
+            *right = -*left;
+        }
+        let level = measure(&tone, SAMPLE_RATE);
+        let bands = [level.low_db, level.low_mid_db, level.mid_db, level.high_db];
+        near(bands[index], 0.0, 0.5);
+        for (other, band) in bands.into_iter().enumerate() {
+            if other != index {
+                assert!(band.unwrap() < -10.0, "{hz} Hz: {bands:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn loudness_matches_the_ebu_stereo_reference_and_needs_400_ms() {
     let amplitude = 10.0_f64.powf(-23.0 / 20.0);
     let tone = sine(1_000.0, amplitude, SAMPLE_RATE);
@@ -81,6 +99,10 @@ fn full_scale_counts_and_silence_has_no_levels() {
         assert!(silence.rms_dbfs.is_none());
         assert!(silence.lufs.is_none());
         assert!(silence.centroid_hz.is_none());
+        assert!(silence.low_db.is_none());
+        assert!(silence.low_mid_db.is_none());
+        assert!(silence.mid_db.is_none());
+        assert!(silence.high_db.is_none());
         assert_eq!(silence.clipped_samples, 0);
     }
 }
