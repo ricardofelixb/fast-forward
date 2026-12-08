@@ -1,8 +1,8 @@
 use super::Wave;
 
-// Stagger note-on phases without random state or a linear phase ramp that can
-// line up again as soon as the evenly spaced pitches beat against one another.
-const START_PHASES: [f64; 7] = [0.0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375];
+// Keep the stagger within part of a cycle. Spreading phases around the whole
+// cycle cancels the bass fundamental before the detuned copies drift apart.
+const START_PHASES: [f64; 7] = [0.0, 0.17, 0.83, 0.98, 0.79, 0.21, 0.91];
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Osc {
