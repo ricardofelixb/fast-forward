@@ -587,20 +587,26 @@ fn skill_mixing_runs_the_documented_role_balance() {
     let text = run(root, &["skill", "--reference", "mixing"]);
     let replies = run_example(root, &text, "drums-and-bass").unwrap();
     let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
-    let kick = reply("fast-forward -p song.ffp measure --track t1 --pad Kick --from 0 --to 16 --json");
-    let clap = reply("fast-forward -p song.ffp measure --track t1 --pad Clap --from 0 --to 16 --json");
-    let bass = reply("fast-forward -p song.ffp measure --track t3 --from 0 --to 16 --json");
+    let kick = reply(
+        "fast-forward -p song.ffp measure --track t1 --pad Kick --from 0 --to 16 --tail 0 --json",
+    );
+    let clap = reply(
+        "fast-forward -p song.ffp measure --track t1 --pad Clap --from 0 --to 16 --tail 0 --json",
+    );
+    let bass =
+        reply("fast-forward -p song.ffp measure --track t3 --from 0 --to 16 --tail 0 --json");
     let kick_peak = kick["peak_dbfs"].as_f64().unwrap();
     let clap_gap = kick_peak - clap["peak_dbfs"].as_f64().unwrap();
     assert!((-10.0..=-8.0).contains(&kick_peak), "{kick}");
     assert!((3.0..=5.0).contains(&clap_gap), "{clap}");
-    assert!(bass["rms_dbfs"].is_number(), "{bass}");
+    let rms_gap = kick["rms_dbfs"].as_f64().unwrap() - bass["rms_dbfs"].as_f64().unwrap();
+    assert!(rms_gap.abs() <= 1.5, "{bass}");
 
-    let mix = reply("fast-forward -p song.ffp measure --from 0 --to 16 --json");
+    let mix = reply("fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json");
     assert_eq!(mix["clipped_samples"], 0);
     assert!(mix["lufs"].is_number(), "{mix}");
     let reduction = mix["limiter_reduction_db"].as_f64().unwrap();
-    assert!(reduction > 0.0 && reduction <= 4.0, "{mix}");
+    assert!((-4.0..0.0).contains(&reduction), "{mix}");
 }
 
 #[test]
