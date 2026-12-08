@@ -79,3 +79,38 @@ pub fn generate(
     let assets = ff_generate_assets::prepare(&mut |event| progress(Progress::Download(event)))?;
     sa3::generate(runtime, &assets, request, cfg, &mut progress)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::runtime::{Source, select};
+    use std::ffi::OsStr;
+
+    #[test]
+    fn runtime_selection_checks_platform_visibility_driver_and_override() {
+        for (os, arch) in [("macos", "x86_64"), ("linux", "aarch64")] {
+            assert_eq!(
+                select(os, arch, None, None, || unreachable!()),
+                Source::Unsupported
+            );
+        }
+        assert_eq!(select("linux", "x86_64", None, None, || false), Source::Cpu);
+        for hidden in ["", "-1", "-1,0"] {
+            assert_eq!(
+                select(
+                    "linux",
+                    "x86_64",
+                    None,
+                    Some(hidden.as_ref()),
+                    || unreachable!()
+                ),
+                Source::Cpu
+            );
+        }
+        assert_eq!(select("linux", "x86_64", None, None, || true), Source::Cuda);
+        let path = OsStr::new("/custom/libonnxruntime.so");
+        assert_eq!(
+            select("linux", "aarch64", Some(path), None, || unreachable!()),
+            Source::Override(path)
+        );
+    }
+}
