@@ -59,6 +59,9 @@ impl Master {
             // the undelayed ramp value. Bypass can attenuate but never boost.
             let (_, drive) = self.delay[self.index % self.latency()];
             self.gain = (self.gain * drive).min(1.0);
+        } else if !self.enabled && limiter {
+            // While bypassed the applied drive was unity, regardless of its setting.
+            self.gains.value[1] = 1.0;
         }
         self.gains.set(gains, fade);
         self.enabled = limiter;
