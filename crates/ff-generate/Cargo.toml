@@ -1,0 +1,19 @@
+[package]
+name = "ff-generate"
+description = "Local text-to-audio inference for Fast Forward"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+fastrand.workspace = true
+ff-generate-assets.workspace = true
+half.workspace = true
+once_cell.workspace = true
+ort.workspace = true
+sentencepiece-rs.workspace = true
+
+[lints]
+workspace = true

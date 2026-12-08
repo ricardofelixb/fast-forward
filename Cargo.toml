@@ -18,10 +18,13 @@ ebur128 = "0.1"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "accesskit"] }
 egui = "0.38"
 egui_kittest = "0.38"
+fastrand = "2.5"
 ff-core = { version = "0.1", path = "crates/ff-core" }
 ff-dsp = { version = "0.1", path = "crates/ff-dsp" }
 ff-engine = { version = "0.1", path = "crates/ff-engine" }
+ff-generate-assets = { version = "0.1", path = "crates/ff-generate-assets" }
 ff-ui = { version = "0.1", path = "crates/ff-ui" }
+half = "2.7"
 hound = "3.5"
 insta-cmd = "0.7"
 landlock = "0.4"
@@ -29,12 +32,15 @@ lewton = "0.10"
 midir = "0.11"
 nanomp3 = "0.2"
 notify = "9.0"
+once_cell = "1.21"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "api-31", "cuda", "half", "load-dynamic"] }
 prost = "0.14"
 pulldown-cmark = { version = "0.13", default-features = false }
 realfft = "3.5"
 rfd = "0.18"
 rtrb = "0.4"
 rubato = "5.1"
+sentencepiece-rs = "0.2"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 sha2 = { version = "0.10", features = ["std"] }

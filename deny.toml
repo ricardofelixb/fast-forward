@@ -39,6 +39,7 @@ skip = [
     { name = "syn", version = "=2.0.119", reason = "bindgen requires syn 2; serde_derive and thiserror-impl require syn 3" },
     { name = "hashbrown", version = "=0.16.1", reason = "gpu-allocator requires hashbrown 0.16" },
     { name = "itertools", version = "=0.13.0", reason = "bindgen requires itertools 0.13" },
+    { name = "libloading", version = "=0.9.1", reason = "ort requires libloading 0.9 for fallible runtime loading; the windowing stack requires 0.8" },
     { name = "linux-raw-sys", version = "=0.4.15", reason = "rustix 0.38 in the windowing stack requires linux-raw-sys 0.4" },
     { name = "miniz_oxide", version = "=0.8.9", reason = "png requires miniz_oxide 0.8" },
     { name = "rustc-hash", version = "=1.1.0", reason = "naga requires rustc-hash 1" },
