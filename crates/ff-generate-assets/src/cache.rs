@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -85,12 +85,48 @@ fn verified_file(path: &Path, asset: &ModelFile) -> Result<bool> {
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(err.into()),
     };
-    if file.metadata()?.len() != asset.bytes {
+    let metadata = file.metadata()?;
+    if metadata.len() != asset.bytes {
         return Ok(false);
+    }
+    // Reuse verification only for the same pin, size and modification time.
+    let stamp = verification_stamp(&metadata, asset);
+    if let Some(stamp) = &stamp
+        && fs::read(path.with_added_extension("verified"))
+            .is_ok_and(|bytes| bytes == stamp.as_bytes())
+    {
+        return Ok(true);
     }
     let mut hash = Sha256::new();
     let bytes = io::copy(&mut file, &mut hash)?;
-    Ok(bytes == asset.bytes && format!("{:x}", hash.finalize()) == asset.sha256)
+    if bytes != asset.bytes || format!("{:x}", hash.finalize()) != asset.sha256 {
+        return Ok(false);
+    }
+    if let Some(stamp) = stamp {
+        if verification_stamp(&file.metadata()?, asset).as_deref() != Some(&stamp) {
+            return Ok(false);
+        }
+        write_marker(path, &stamp)?;
+    }
+    Ok(true)
+}
+
+fn verification_stamp(metadata: &fs::Metadata, asset: &ModelFile) -> Option<String> {
+    let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!(
+        "{} {} {}\n",
+        asset.sha256,
+        metadata.len(),
+        modified.as_nanos()
+    ))
+}
+
+fn write_marker(path: &Path, stamp: &str) -> Result<()> {
+    let parent = path.parent().context("model path has no parent")?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(stamp.as_bytes())?;
+    temp.persist(path.with_added_extension("verified"))?;
+    Ok(())
 }
 
 fn write_verified(
@@ -125,6 +161,9 @@ fn write_verified(
         "model asset failed size or SHA-256 verification"
     );
     temp.as_file().sync_all()?;
-    temp.persist(path)?;
+    let stamp = verification_stamp(&temp.persist(path)?.metadata()?, asset);
+    if let Some(stamp) = stamp {
+        write_marker(path, &stamp)?;
+    }
     Ok(())
 }
