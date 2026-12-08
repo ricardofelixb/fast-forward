@@ -1,0 +1,7 @@
+ff track add Lead
+ff click on
+ff loop set 0 16
+ff loop on
+key ctrl+s
+key shift+m
+ff play

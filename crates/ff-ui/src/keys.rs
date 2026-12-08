@@ -4,7 +4,9 @@ use ff_engine::Status;
 use crate::{patch_panel, patch_panel::kit, patch_picker};
 
 mod help;
+mod keyboard_midi;
 pub(crate) use help::{Help, HelpContext};
+pub(crate) use keyboard_midi::KeyboardMidi;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Action {
@@ -41,6 +43,12 @@ const SETTINGS_KEY: (Key, Modifiers, HelpRow) = (
     Key::Comma,
     Modifiers::CTRL,
     ("Ctrl+,", "Audio input and output settings"),
+);
+
+const KEYBOARD_MIDI_KEY: (Key, Modifiers, HelpRow) = (
+    Key::M,
+    Modifiers::SHIFT,
+    ("Shift+M", "Toggle keyboard MIDI"),
 );
 
 struct Binding(&'static [Key], Modifiers, HelpRow, Action);
@@ -1074,7 +1082,10 @@ pub(crate) fn paste_key(event: &Event) -> bool {
         || (cfg!(windows) && key == Key::Insert && modifiers.shift)
 }
 
-pub(crate) fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<T>) -> Option<T> {
+pub(crate) fn take_shortcut<T>(
+    ctx: &Context,
+    mut action: impl FnMut(&Event) -> Option<T>,
+) -> Option<T> {
     ctx.input_mut(|input| {
         let (index, action) = input
             .events
@@ -1084,7 +1095,7 @@ pub(crate) fn take_shortcut<T>(ctx: &Context, action: impl Fn(&Event) -> Option<
         let event = input.events.remove(index);
         // egui-winit puts a printable key's text immediately after its key event.
         // Consume that pair, not text from later keystrokes in the same frame.
-        if matches!(event, Event::Key { modifiers, .. }
+        if matches!(event, Event::Key { pressed: true, modifiers, .. }
             if !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd)
             && matches!(input.events.get(index), Some(Event::Text(_)))
         {
