@@ -154,6 +154,8 @@ pub enum ParamType {
         /// Upper bound.
         max: i64,
     },
+    /// An unsigned 64-bit seed.
+    Seed,
     /// A 1-based input channel number or `off`.
     InputChannel {
         /// Smallest channel number.
@@ -809,6 +811,19 @@ commands! {
         no_midi: bool => NO_MIDI,
     } => "serve", Session, "Start a headless live session", "fast-forward serve song.ffp";
     SkillInstall => "skill install", Session, "Install the bundled Fast Forward skill", "fast-forward skill install";
+    Generate {
+        model: String => param("model", Text, true, None, Flag("ID"), "Model ID from generate models"),
+        prompt: String => param("prompt", Text, true, None, Flag("TEXT"), "Description of one part"),
+        seed: u64 => param("seed", ParamType::Seed, false, Some("0"), Flag("N"), "Unsigned 64-bit seed"),
+        #[serde(rename = "negative-prompt")]
+        negative_prompt: Option<String> => param("negative-prompt", Text, false, None, Flag("TEXT"), "What to avoid; used only when CFG is above 1"),
+        cfg: Option<f32> => param("cfg", Float { min: 1.0, max: Some(f32::MAX as f64), unit: "" }, false, None, Flag("NUMBER"), "Guidance scale; defaults to 1"),
+        bars: Option<u32> => param("bars", Integer { min: 1, max: u32::MAX as i64 }, false, None, Flag("N"), "Whole 4/4 bars at the song tempo; requires a song"),
+        seconds: Option<f64> => param("seconds", Float { min: 0.0, max: None, unit: "s" }, false, None, Flag("SECONDS"), "Positive duration in seconds; standalone only"),
+        track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Destination audio track; requires a song"),
+        start: Option<Ticks> => param("start", ParamType::SongBeat, false, None, Flag("BEAT"), "Clip start in beats; requires a song"),
+        out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "New output WAV; standalone only"),
+    } => "generate", Session, "Generate a local audio part as a WAV or clip", "fast-forward generate --model stable-audio-3-medium --prompt \"$PROMPT\" --seconds 8 --out take.wav";
     GenerateModels => "generate models", Query, "List local audio generation models and licenses", "fast-forward generate models";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
@@ -1244,6 +1259,7 @@ impl Command {
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }
+            | Self::Generate { .. }
             | Self::GenerateModels
             | Self::LauncherInstall
             | Self::LauncherRemove
@@ -1464,6 +1480,7 @@ impl ParamSpec {
                         | ParamType::AutomationValue
                         | Float { .. }
                         | Integer { .. }
+                        | ParamType::Seed
                         | ParamType::InputChannel { .. }
                         | ParamType::OneOf { .. }
                 ) =>
@@ -1527,6 +1544,10 @@ impl ParamSpec {
                 .filter(|n| (min..=max).contains(n))
                 .map(Value::from)
                 .ok_or_else(|| self.invalid(&format!("expected an integer from {min} to {max}"))),
+            ParamType::Seed => text
+                .parse::<u64>()
+                .map(Value::from)
+                .map_err(|_parse| self.invalid("expected an unsigned 64-bit integer")),
             ParamType::InputChannel { min, max, values } => {
                 if values.contains(&text) {
                     return Ok(Value::Null);

@@ -321,6 +321,9 @@ fn each_registry_example_runs_against_a_fixture() {
             .example
             .strip_prefix("fast-forward ")
             .unwrap_or_else(|| panic!("{} must use fast-forward: {}", spec.name, spec.example));
+        if spec.name == "generate" {
+            continue; // The example needs a prompt, model assets and inference.
+        }
         if spec.needs_app() || spec.name == "serve" || spec.parts().0 == "launcher" {
             continue; // Covered by the live session and launcher tests.
         }

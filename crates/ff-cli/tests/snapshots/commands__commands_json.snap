@@ -359,6 +359,127 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward generate --model stable-audio-3-medium --prompt \"$PROMPT\" --seconds 8 --out take.wav",
+      "group": "",
+      "kind": "session",
+      "name": "generate",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Model ID from generate models",
+          "max": null,
+          "min": null,
+          "name": "model",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Description of one part",
+          "max": null,
+          "min": null,
+          "name": "prompt",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "0",
+          "help": "Unsigned 64-bit seed",
+          "max": null,
+          "min": null,
+          "name": "seed",
+          "required": false,
+          "type": "seed",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "What to avoid; used only when CFG is above 1",
+          "max": null,
+          "min": null,
+          "name": "negative-prompt",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Guidance scale; defaults to 1",
+          "max": 3.4028234663852886e+38,
+          "min": 1.0,
+          "name": "cfg",
+          "required": false,
+          "type": "float",
+          "unit": "",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Whole 4/4 bars at the song tempo; requires a song",
+          "max": 4294967295,
+          "min": 1,
+          "name": "bars",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Positive duration in seconds; standalone only",
+          "max": null,
+          "min": 0.0,
+          "name": "seconds",
+          "required": false,
+          "type": "float",
+          "unit": "s",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Destination audio track; requires a song",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Clip start in beats; requires a song",
+          "max": null,
+          "min": null,
+          "name": "start",
+          "required": false,
+          "type": "song_beat",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New output WAV; standalone only",
+          "max": null,
+          "min": null,
+          "name": "out",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Generate a local audio part as a WAV or clip",
+      "undoable": false
+    },
+    {
       "example": "fast-forward measure --track t1",
       "group": "",
       "kind": "query",

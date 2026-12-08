@@ -52,6 +52,32 @@ pub(crate) fn generation_models(json: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn generation_progress() -> impl FnMut(ff_generate::Progress<'_>) {
+    use ff_generate::{Download, Progress};
+
+    let mut last = 0;
+    move |event| {
+        let mut err = io::stderr().lock();
+        match event {
+            Progress::Download(Download::License(license)) => drop(writeln!(err, "{license}")),
+            Progress::Download(Download::Bytes(file, bytes)) => {
+                let step = bytes * 10 / file.bytes;
+                if bytes == 0 || step != last {
+                    drop(writeln!(
+                        err,
+                        "Downloading {}: {bytes}/{} bytes",
+                        file.path, file.bytes
+                    ));
+                    last = step;
+                }
+            }
+            Progress::CpuFallback(error) => {
+                drop(writeln!(err, "CUDA failed; retrying on CPU: {error:#}"))
+            }
+        }
+    }
+}
+
 pub(crate) fn created(path: &Path, json: bool) -> Result<()> {
     let path = path.display();
     let mut out = io::stdout().lock();
@@ -150,6 +176,17 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
             Ok(())
         }
         "audio import" => audio_import(&data),
+        "generate" if data["clip"].is_string() => audio_import(&data),
+        "generate" => {
+            let file = data["file"]
+                .as_str()
+                .context("missing generated filename")?;
+            let seconds = data["seconds"]
+                .as_f64()
+                .context("missing generated duration")?;
+            writeln!(io::stdout().lock(), "Generated {file} ({seconds:.3} s).")?;
+            Ok(())
+        }
         "audio list" => audio_list(&data),
         "input list" => input_devices(&serde_json::from_value::<Vec<InputDevice>>(data)?),
         "input select" | "input off" | "input status" => {

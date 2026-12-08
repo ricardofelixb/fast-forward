@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::output;
 
+mod generate;
+
 const NOT_RUNNING: &str = "Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.";
 
 enum Confirmation {
@@ -25,6 +27,12 @@ enum Confirmation {
 pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
     if command == Command::Commands {
         return output::commands(json);
+    }
+    if matches!(command, Command::Generate { .. }) {
+        let result = generate::run(command, project, |model, request| {
+            ff_generate::generate(model, request, output::generation_progress())
+        })?;
+        return output::result("generate", result, json);
     }
     if command == Command::GenerateModels {
         return output::generation_models(json);

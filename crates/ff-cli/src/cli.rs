@@ -111,6 +111,7 @@ fn arg(param: &ParamSpec) -> Arg {
                 | ParamType::AutomationValue
                 | ParamType::Float { .. }
                 | ParamType::Integer { .. }
+                | ParamType::Seed
                 | ParamType::InputChannel { .. }
                 | ParamType::Pitch
                 | ParamType::BlockValue
@@ -155,6 +156,12 @@ pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
         anyhow::bail!("-p is not available in the window prompt");
     }
     let mut command = operation(&matches)?;
+    if matches!(
+        command,
+        Operation::Generate { .. } | Operation::GenerateModels
+    ) {
+        anyhow::bail!("{} is available only in the terminal", command.spec().name);
+    }
     crate::route::absolute_file(&mut command)?;
     Ok(command.into())
 }
