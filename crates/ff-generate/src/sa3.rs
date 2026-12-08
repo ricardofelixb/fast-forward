@@ -10,10 +10,7 @@ use half::f16;
 use ort::{environment::Environment, ep, error::ErrorCode, session::Session, value::TensorRef};
 use sentencepiece_rs::SentencePieceProcessor;
 
-use crate::{
-    Audio, Backend, Progress, Request, STABLE_AUDIO_3_MEDIUM,
-    runtime::{CpuRequired, Cuda, Runtime},
-};
+use crate::{Audio, Backend, Progress, Request, STABLE_AUDIO_3_MEDIUM, runtime::Runtime};
 
 const RATE: u32 = STABLE_AUDIO_3_MEDIUM.sample_rate;
 const HOP: usize = 4096;
@@ -30,18 +27,15 @@ pub(super) fn generate(
 ) -> Result<Audio> {
     let tokenizer = SentencePieceProcessor::open(&assets.tokenizer)?;
     let env = &runtime.env;
-    let Some(cuda) = runtime.cuda else {
+    if !runtime.cuda {
         return infer(env, assets, &tokenizer, request, cfg, Backend::Cpu);
-    };
+    }
     match infer(env, assets, &tokenizer, request, cfg, Backend::Cuda) {
-        Err(error) if error.is::<CudaSetup>() => match cuda {
-            Cuda::Bundled => Err(error).context(CpuRequired),
-            Cuda::Override => {
-                progress(Progress::CpuFallback(&error));
-                infer(env, assets, &tokenizer, request, cfg, Backend::Cpu)
-                    .with_context(|| format!("CPU fallback after CUDA failed: {error:#}"))
-            }
-        },
+        Err(error) if error.is::<CudaSetup>() => {
+            progress(Progress::CpuFallback(&error));
+            infer(env, assets, &tokenizer, request, cfg, Backend::Cpu)
+                .with_context(|| format!("CPU fallback after CUDA failed: {error:#}"))
+        }
         result => result,
     }
 }
@@ -266,8 +260,11 @@ fn decode(decoder: &mut Session, x: &[f32], length: usize, frames: usize) -> Res
 #[ignore = "requires ONNX Runtime with CUDA and FF_TEST_SA3_TOKENIZER"]
 fn broken_model_does_not_fall_back() {
     let tokenizer = std::path::PathBuf::from(std::env::var_os("FF_TEST_SA3_TOKENIZER").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let encoder = dir.path().join("invalid.onnx");
+    std::fs::write(&encoder, b"not an ONNX model").unwrap();
     let assets = Assets {
-        encoder: tokenizer.with_extension("missing.onnx"),
+        encoder,
         tokenizer,
         dit: std::path::PathBuf::new(),
         decoder: std::path::PathBuf::new(),
@@ -282,5 +279,8 @@ fn broken_model_does_not_fall_back() {
     let reject = &mut |event: Progress<'_>| panic!("unexpected progress: {event:?}");
     let runtime = crate::runtime::get(reject).unwrap();
     let error = generate(runtime, &assets, &request, 1.0, reject).unwrap_err();
-    assert!(format!("{error:#}").contains("does not exist"));
+    assert_eq!(
+        error.downcast_ref::<ort::Error>().unwrap().code(),
+        ErrorCode::InvalidProtobuf
+    );
 }

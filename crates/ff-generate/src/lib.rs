@@ -81,9 +81,3 @@ pub fn generate(
     let assets = ff_generate_assets::prepare(&mut |event| progress(Progress::Download(event)))?;
     sa3::generate(runtime, &assets, request, cfg, &mut progress)
 }
-
-/// Whether CUDA setup failed after loading the bundled GPU runtime.
-/// A fresh process with `CUDA_VISIBLE_DEVICES=-1` can load the CPU build and retry.
-pub fn needs_cpu_restart(error: &anyhow::Error) -> bool {
-    error.is::<runtime::CpuRequired>()
-}

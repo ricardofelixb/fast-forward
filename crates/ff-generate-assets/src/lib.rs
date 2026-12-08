@@ -5,7 +5,7 @@ mod cache;
 mod runtime;
 mod samel;
 
-pub use runtime::{prepare_cpu, prepare_cuda};
+pub use runtime::{prepare_cpu, prepare_cuda, prepare_gpu};
 
 use std::path::PathBuf;
 

@@ -130,12 +130,19 @@ pub fn prepare_cpu(progress: &mut impl FnMut(Download)) -> Result<PathBuf> {
     Ok(prepare_package(&CPU, &mut Some(ORT_LICENSE), progress)?.join(CORE))
 }
 
-/// Verify or install the CUDA runtime, returning its core and preloads in order.
+/// Verify or install the pinned Linux x86-64 GPU runtime.
 ///
 /// # Errors
 /// Returns an error if download, verification, extraction, or cache I/O fails.
-pub fn prepare_cuda(progress: &mut impl FnMut(Download)) -> Result<(PathBuf, Vec<PathBuf>)> {
-    let core = prepare_package(&GPU, &mut Some(ORT_LICENSE), progress)?.join(CORE);
+pub fn prepare_gpu(progress: &mut impl FnMut(Download)) -> Result<PathBuf> {
+    Ok(prepare_package(&GPU, &mut Some(ORT_LICENSE), progress)?.join(CORE))
+}
+
+/// Verify or install the NVIDIA dependencies, returning paths in preload order.
+///
+/// # Errors
+/// Returns an error if download, verification, extraction, or cache I/O fails.
+pub fn prepare_cuda(progress: &mut impl FnMut(Download)) -> Result<Vec<PathBuf>> {
     let mut notice = Some(NVIDIA_LICENSE);
     let mut dependencies = Vec::new();
     for package in &CUDA {
@@ -149,7 +156,7 @@ pub fn prepare_cuda(progress: &mut impl FnMut(Download)) -> Result<(PathBuf, Vec
                 .map(|m| dir.join(m.1)),
         );
     }
-    Ok((core, dependencies))
+    Ok(dependencies)
 }
 
 fn prepare_package(

@@ -41,11 +41,11 @@ It is free for research and noncommercial use. Commercial use under US$1 million
 requires registration with Stability AI. The [Gemma terms](crates/ff-generate-assets/vendor/license-gemma.md)
 also apply to the text encoder. Fast Forward prints the terms and download progress on stderr.
 
-On Linux x86-64, Fast Forward also downloads and verifies ONNX Runtime 1.32.0. The CPU runtime
-adds 13.4 MB. With a compatible NVIDIA driver, the CUDA 13 provider, CUDA runtime, cuBLAS,
-cuRAND, and cuDNN add another 1.08 GB. If CUDA is unavailable or fails setup, generation runs on CPU.
-No Python, CUDA toolkit, or separate ONNX Runtime install is needed. `ORT_DYLIB_PATH` remains an
-optional override.
+On Linux x86-64, Fast Forward also downloads and verifies ONNX Runtime 1.32.0. With no visible
+NVIDIA driver it downloads the 13.4 MB CPU build. With a visible driver it downloads the CUDA 13
+build, CUDA runtime, cuBLAS, cuRAND, and cuDNN, 1.08 GB total. If CUDA setup fails, the GPU build
+runs generation on CPU. No Python, CUDA toolkit, or separate ONNX Runtime install is needed.
+`ORT_DYLIB_PATH` remains an optional override.
 
 The runtime uses the [ONNX Runtime MIT license](crates/ff-generate-assets/vendor/license-onnxruntime.txt)
 and the [NVIDIA CUDA Toolkit](https://docs.nvidia.com/cuda/archive/13.0.2/eula/index.html) and
