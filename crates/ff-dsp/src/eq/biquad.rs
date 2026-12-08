@@ -4,7 +4,7 @@ use super::{EqBand, EqBandKind};
 use crate::master::volume_gain_f64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Coefficients {
+pub(crate) struct Coefficients {
     b: [f64; 3],
     a: [f64; 2],
 }
@@ -27,6 +27,18 @@ impl Coefficients {
         Self {
             b: b.map(|b| b / a0),
             a: [a1 / a0, a2 / a0],
+        }
+    }
+
+    pub(crate) fn butterworth(hz: f64, rate: f64, highpass: bool) -> Self {
+        let (sin, cos) = (TAU * hz / rate).sin_cos();
+        let alpha = sin * std::f64::consts::FRAC_1_SQRT_2;
+        let sign = if highpass { -1.0 } else { 1.0 };
+        let a0 = 1.0 + alpha;
+        let b0 = (1.0 - sign * cos) / (2.0 * a0);
+        Self {
+            b: [b0, 2.0 * sign * b0, b0],
+            a: [-2.0 * cos / a0, (1.0 - alpha) / a0],
         }
     }
 
@@ -62,20 +74,20 @@ impl Coefficients {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Section {
+pub(crate) struct Section {
     coefficients: Option<Coefficients>,
     state: [[f64; 2]; 2],
 }
 
 impl Section {
-    pub(super) const fn new(coefficients: Option<Coefficients>) -> Self {
+    pub(crate) const fn new(coefficients: Option<Coefficients>) -> Self {
         Self {
             coefficients,
             state: [[0.0; 2]; 2],
         }
     }
 
-    pub(super) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
         let Some(Coefficients { b, a }) = self.coefficients else {
             return input;
         };

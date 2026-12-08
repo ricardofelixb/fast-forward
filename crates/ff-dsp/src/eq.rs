@@ -23,7 +23,7 @@
 //! # }
 //! ```
 
-mod biquad;
+pub(crate) mod biquad;
 mod transition;
 
 use std::fmt;
