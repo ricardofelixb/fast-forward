@@ -11,7 +11,7 @@ use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
 use serde_json::json;
 
-const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nEsc clear/close  B close";
+const HINT: &str = "/ or Ctrl+F search  Left/Right category\nUp/Down browse  Enter choose  Space hear\nDel delete  Esc clear/close  B close";
 
 // The picker can pad or shorten a name to fit the name column.
 fn row(label: &str) -> By<'_> {

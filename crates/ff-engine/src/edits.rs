@@ -13,6 +13,12 @@ pub fn execute_edit(
     command: Command,
     dir: Option<&Path>,
 ) -> Result<Outcome, CommandError> {
+    if let Some((kind, reference)) = sound_library::removal(&command) {
+        sound_library::remove(kind, reference)?;
+        return Ok(Outcome::Changed {
+            command: command.spec().name,
+        });
+    }
     document.execute_with(command, |project, command| prepare(project, command, dir))
 }
 
@@ -25,8 +31,16 @@ pub fn execute_batch(
     commands: Vec<(usize, Command)>,
     dir: Option<&Path>,
 ) -> Result<Outcome, CommandError> {
-    document
-        .execute_numbered_batch_with(commands, |project, command| prepare(project, command, dir))
+    document.execute_numbered_batch_with(commands, |project, command| {
+        if sound_library::removal(command).is_some() {
+            return Err(CommandError::new(
+                "library_remove_batch",
+                "Library sounds cannot be removed in a batch.",
+                "Run the remove command separately.",
+            ));
+        }
+        prepare(project, command, dir)
+    })
 }
 
 fn prepare(

@@ -463,7 +463,7 @@ commands! {
     KitRename { kit: String => KIT, name: String => text("name", "New kit name") }
         => "kit rename", Edit, "Rename a kit and update its tracks", "fast-forward kit rename beats groove";
     KitRemove { kit: String => KIT }
-        => "kit remove", Edit, "Remove an unassigned kit", "fast-forward kit remove beats";
+        => "kit remove", Edit, "Remove an unassigned project kit or a library kit", "fast-forward kit remove beats";
     KitPadSet {
         kit: String => KIT,
         note: Pitch => PAD_NOTE,
@@ -493,8 +493,8 @@ commands! {
         length: Option<Ticks> => param("length", Beats, false, None, Flag("B"), "Patch only: length in beats; melodic default: 1"),
         track: Option<String> => param("track", Text, false, None, Flag("T"), "Patch only: use this track's volume, even if muted"),
     } => "patch audition", Session, "Hear a patch note or a two-second kit beat without changing the project", "fast-forward patch audition factory:pad --pitch C3";
-    PatchRemove { name: String => PATCH_NAME }
-        => "patch remove", Edit, "Remove an unused patch", "fast-forward patch remove mypad";
+    PatchRemove { name: String => text("name", "Project patch name or library:NAME") }
+        => "patch remove", Edit, "Remove an unused project patch or a library patch", "fast-forward patch remove mypad";
     PatchRename { name: String => PATCH_NAME, new: String => text("new", "New patch name") }
         => "patch rename", Edit, "Rename a patch and update its tracks", "fast-forward patch rename mypad warm";
     BlockAdd {

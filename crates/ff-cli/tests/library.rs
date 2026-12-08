@@ -247,6 +247,13 @@ fn personal_patch_assignment_batches_are_atomic_on_disk_and_live() {
                 .expect("run batch")
         };
         let before = state();
+        let remove = batch(r#"{"cmd":"patch remove","args":{"name":"library:kick"}}"#);
+        assert!(!remove.status.success());
+        assert!(
+            String::from_utf8(remove.stderr)
+                .unwrap()
+                .contains("cannot be removed in a batch")
+        );
         let edits = concat!(
             r#"{"cmd":"track patch","args":{"track":"t1","patch":"library:kick"}}"#,
             "\n",

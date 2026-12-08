@@ -204,7 +204,9 @@ fn picker_deletes_a_library_sound_without_reopening() {
         assert!(!sounds_folder().join("init.json").exists());
         assert_eq!(handle.status().revision, revision);
         assert!(ui.query_by_label("Library").is_none());
-        ui.get_by_label_contains("init  factory");
+        ui.get_by_label_contains("> * init");
+        press(&mut ui, Key::Delete);
+        ui.get_by_label_contains("Cannot delete factory sound factory:init");
     });
 }
 
