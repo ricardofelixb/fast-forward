@@ -59,19 +59,28 @@ fn chorus_decorrelates_a_mono_patch() {
 }
 
 #[test]
-fn delay_plays_one_echo_even_after_a_gap_of_more_than_100_ms() {
-    let wet = render(
-        &song(
-            1.0,
-            0.1,
-            &[("delay", json!({"time":0.5,"feedback":0,"mix":0.5}))],
-        ),
-        None,
-    );
+fn delay_preserves_the_original_echo_at_zero_spread_and_offsets_it_at_full_spread() {
+    let echo = |spread: Option<f64>| {
+        let mut params = json!({"time":0.5,"feedback":0,"mix":0.5});
+        if let Some(spread) = spread {
+            params["spread"] = json!(spread);
+        }
+        render(&song(1.0, 0.1, &[("delay", params)]), None)
+    };
+    let wet = echo(None);
+    assert_eq!(wet, echo(Some(0.0)));
+    // The default still plays both echoes together after a half-second gap.
     assert!(peak(&wet[6_000..48_000]) < f32::EPSILON);
     assert_eq!(&wet[..5_280], &wet[48_000..53_280]);
     assert!(peak(&wet[53_280..]) < f32::EPSILON);
     assert!((31_400..=31_440).contains(&(wet.len() / 2)));
+
+    let wide = echo(Some(1.0));
+    for (i, &[left, right]) in wet[..5_280].as_chunks::<2>().0.iter().enumerate() {
+        let i = i * 2;
+        assert_eq!(wide[24_000 + i..24_002 + i], [0.0, right]);
+        assert_eq!(wide[48_000 + i..48_002 + i], [left, 0.0]);
+    }
 }
 
 #[test]
