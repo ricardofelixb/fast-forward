@@ -889,7 +889,7 @@ pub(crate) fn picker_pressed(ctx: &Context) -> Option<PickerAction> {
     })
 }
 
-pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
+pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool, pad_list: bool) -> Option<kit::Action> {
     const PADS: &[(Key, kit::Action)] = &[
         (Key::C, kit::Action::Copy),
         (Key::ArrowUp, kit::Action::Move(-1)),
@@ -926,13 +926,17 @@ pub(crate) fn kit_pressed(ctx: &Context, is_kit: bool) -> Option<kit::Action> {
             return None;
         }
         PADS.iter().find_map(|&(binding, action)| {
-            (binding == *key && (!repeat || matches!(action, kit::Action::Move(_))))
-                .then_some(action)
+            let allowed = if matches!(action, kit::Action::Move(_)) {
+                pad_list
+            } else {
+                !repeat
+            };
+            (binding == *key && allowed).then_some(action)
         })
     })
 }
 
-pub(crate) fn patch_pressed(ctx: &Context) -> Option<(PatchAction, i8)> {
+pub(crate) fn patch_pressed(ctx: &Context, exact: bool) -> Option<(PatchAction, i8)> {
     take_shortcut(ctx, |event| {
         let Event::Key {
             key,
@@ -946,6 +950,7 @@ pub(crate) fn patch_pressed(ctx: &Context) -> Option<(PatchAction, i8)> {
         };
         PATCH_KEYS.iter().find_map(|binding| {
             if !modifiers.matches_exact(binding.2)
+                || (!exact && matches!(binding.3, PatchAction::Exact))
                 || (*repeat && matches!(binding.3, PatchAction::Routing))
             {
                 return None;

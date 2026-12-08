@@ -65,6 +65,11 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     press(&mut ui, Key::Enter);
     ui.get_by_label_contains("Copy factory kit");
     press(&mut ui, Key::Escape);
+    press(&mut ui, Key::Tab);
+    ui.get_by_label("> wave: sine");
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label_contains("Copy factory kit");
+    press(&mut ui, Key::Escape);
     assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
 
     let history = handle.status().undo_depth;
@@ -122,6 +127,7 @@ home::test_in_temporary_home!(pad_sound_editor_follows_selection_and_edits_the_t
     execute(&handle, "track patch", &["t1", "my-kit"]);
     let dir = tempfile::tempdir().unwrap();
     execute(&handle, "save", &[dir.path().join("kit.ffp").to_str().unwrap()]);
+    assert!(!handle.status().dirty);
     let before = handle.snapshot();
     let history = handle.status().undo_depth;
     let mut ui = frame(&handle);
@@ -146,7 +152,7 @@ home::test_in_temporary_home!(pad_sound_editor_follows_selection_and_edits_the_t
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
     assert_eq!(handle.snapshot(), before);
-    assert!(!handle.status().dirty);
+    assert_eq!(handle.status().undo_depth, history);
     press(&mut ui, Key::Enter);
     ui.get_by_label_contains("Target patch for MIDI 36");
 });

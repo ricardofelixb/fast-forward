@@ -1,4 +1,4 @@
-use egui::{Button, Label, PointerButton, Ui};
+use egui::{Button, PointerButton, Ui};
 use ff_core::{CatalogId, CatalogOrigin, Command, Kit, Pad, Pitch, Project, Track, TrackKind};
 use ff_engine::Request;
 
@@ -131,6 +131,15 @@ pub(crate) struct PadSlot {
 }
 
 impl PadSlot {
+    pub(super) fn existing(track: &Track, kit: CatalogId<'_>, pad: &Pad) -> Self {
+        Self {
+            track: track.id().into(),
+            kit: kit.reference().into_owned(),
+            note: pad.note,
+            replace: true,
+        }
+    }
+
     pub(crate) fn pad<'a>(&self, project: &'a Project) -> Result<Option<&'a Pad>, String> {
         let (kit, _) = assigned_kit(project, &self.track, &self.kit)?;
         let pad = kit.pads().iter().find(|pad| pad.note == self.note);
@@ -169,23 +178,15 @@ pub(super) fn edit(
     if track.kind() != TrackKind::Notes {
         return None;
     }
-    let name = |from, before_edit| {
-        Form::Name {
-            track: track.id().into(),
-            from,
-            before_edit,
-        }
-        .open(None)
-    };
     match action {
-        Action::New => return Some(name(None, false)),
+        Action::New => return Some(name(track, None, false)),
         Action::Assign => return Some(Edit::Pick(track.id().into(), Mode::Kit)),
         _ => {}
     }
     let (kit, id) = project.resolve_kit(track.patch()).ok()?;
     let reference = id.reference().into_owned();
     if matches!(action, Action::Copy) {
-        return Some(name(Some(reference), false));
+        return Some(name(track, Some(reference), false));
     }
     let pad = kit.pads().get(cursor);
     if matches!(action, Action::Preview) {
@@ -203,7 +204,7 @@ pub(super) fn edit(
         return Some(Edit::Error("No pad selected. Add a pad first.".into()));
     }
     if id.origin == CatalogOrigin::Factory {
-        return Some(name(Some(reference), true));
+        return Some(copy_before_edit(track, id));
     }
     if matches!(action, Action::Add) {
         return Some(
@@ -215,12 +216,7 @@ pub(super) fn edit(
         );
     }
     let pad = pad?;
-    let slot = PadSlot {
-        track: track.id().into(),
-        kit: reference,
-        note: pad.note,
-        replace: true,
-    };
+    let slot = PadSlot::existing(track, id, pad);
     match action {
         Action::Replace => Some(Edit::Pick(track.id().into(), Mode::Pad(slot))),
         Action::Pitch => Some(Form::Pitch(slot).open(Some(pitch_name(pad.pitch.midi())))),
@@ -231,6 +227,19 @@ pub(super) fn edit(
         })),
         _ => None,
     }
+}
+
+fn name(track: &Track, from: Option<String>, before_edit: bool) -> Edit {
+    Form::Name {
+        track: track.id().into(),
+        from,
+        before_edit,
+    }
+    .open(None)
+}
+
+pub(super) fn copy_before_edit(track: &Track, id: CatalogId<'_>) -> Edit {
+    name(track, Some(id.reference().into_owned()), true)
 }
 
 pub(super) fn toolbar(ui: &mut Ui, is_kit: bool, has_sound: bool) -> Option<Action> {
@@ -254,11 +263,10 @@ pub(super) fn toolbar(ui: &mut Ui, is_kit: bool, has_sound: bool) -> Option<Acti
 
 pub(super) fn draw(
     ui: &mut Ui,
-    project: &Project,
     kit: &Kit,
     id: CatalogId<'_>,
     cursor: &mut usize,
-    reveal: &mut bool,
+    reveal: bool,
 ) -> (bool, Option<Action>) {
     super::heading(ui, format!("{} ({} kit)", id.name, id.origin.as_str()));
     if id.origin == CatalogOrigin::Factory {
@@ -280,7 +288,7 @@ pub(super) fn draw(
         let response = ui
             .add(Button::selectable(*cursor == index, &row).truncate())
             .on_hover_text(row);
-        if *cursor == index && std::mem::take(reveal) {
+        if *cursor == index && reveal {
             response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
         }
         if response.clicked_by(PointerButton::Primary) {
@@ -296,12 +304,6 @@ pub(super) fn draw(
             pitch_name(pad.pitch.midi()),
             pad.pitch.midi()
         ));
-        let target = project.resolve_pad(id.origin, pad).map_or_else(
-            |_| format!("{} (missing)", pad.patch),
-            |(_, target)| format!("{} ({})", target.name, target.origin.as_str()),
-        );
-        ui.label("Target patch:");
-        ui.add(Label::new(&target).truncate()).on_hover_text(target);
     }
     let action = ui
         .horizontal_wrapped(|ui| {

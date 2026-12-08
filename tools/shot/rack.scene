@@ -1,4 +1,4 @@
-# Inspect a factory drum kit alongside the unchanged chromatic piano roll.
+# Inspect a kit's selected pad sound alongside the unchanged chromatic piano roll.
 ff track add Drums
 ff track patch t1 factory:drums
 ff clip add t1 0 4
@@ -17,5 +17,6 @@ key v
 key Tab
 key Down
 key Down
+key Tab
 expect has selection
 expect has accent

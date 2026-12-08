@@ -852,7 +852,7 @@ impl App {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
-            self.next_pane();
+            self.next_pane(project, status.armed.as_deref());
         }
         if self.focus == Focus::Patch && self.patch_keys(ctx) {
             return;
@@ -1045,7 +1045,15 @@ impl App {
         }
     }
 
-    fn next_pane(&mut self) {
+    fn next_pane(&mut self, project: &Project, armed: Option<&str>) {
+        if self.focus == Focus::Patch
+            && let Some(index) = self.selected_index(project, armed)
+            && self
+                .patch_panel
+                .tab_to_pad_sound(project, &project.tracks()[index])
+        {
+            return;
+        }
         self.focus = match self.focus {
             Focus::Tracks => Focus::Timeline,
             Focus::Timeline if self.drawer.open => match self.drawer.content {
@@ -1058,7 +1066,7 @@ impl App {
             Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
         };
         if self.focus == Focus::Patch {
-            self.patch_panel.reveal_cursor();
+            self.patch_panel.enter();
         }
     }
 
@@ -1198,16 +1206,10 @@ impl App {
             else {
                 return false;
             };
-            let is_kit = project.resolve_kit(track.patch()).is_ok();
-            let edit = if let Some(action) = keys::kit_pressed(ctx, is_kit) {
-                self.patch_panel
-                    .kit_key(action, &project, track, generation)
-            } else if !is_kit && let Some((action, delta)) = keys::patch_pressed(ctx) {
-                self.patch_panel
-                    .key(action, delta, &project, track, generation)
-            } else {
+            let (handled, edit) = self.patch_panel.input(ctx, &project, track, generation);
+            if !handled {
                 return false;
-            };
+            }
             if let Some(edit) = edit {
                 self.apply_patch_edit(edit);
             }
