@@ -93,6 +93,14 @@ fn run(
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("wav")),
             "--out must name a WAV file"
         );
+        // A bare filename uses the current directory, as in write_atomic.
+        if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            ensure!(
+                parent.is_dir(),
+                "--out requires an existing directory: {}",
+                parent.display()
+            );
+        }
         ensure!(!path.try_exists()?, "{} already exists", path.display());
         let audio = infer(&model, &request(seconds))?;
         wav(path, &audio)?;
