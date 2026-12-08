@@ -145,6 +145,8 @@ Inspect recordings, estimate their timing, and bring them into the arrangement.
 @ audio list
 @ audio offset
 @ audio gain
+@ generate
+@ generate models
 
 ## Listening, measuring and export
 

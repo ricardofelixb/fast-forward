@@ -75,6 +75,80 @@ fn batch(dir: &Path, input: &str) -> Output {
 }
 
 #[test]
+fn generate_lists_available_models_without_a_runtime_or_song() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let models: Value =
+        serde_json::from_slice(&run(dir, &["generate", "models", "--json"])).unwrap();
+    let model = &models["models"][0];
+    assert_eq!(model["id"], "stable-audio-3-medium");
+    assert_eq!(model["name"], "Stable Audio 3 Medium");
+    assert!(model["license"].as_str().unwrap().contains("Stability AI"));
+    assert_eq!(model["max_seconds"], 380.0);
+}
+
+#[test]
+fn generate_checks_arguments_before_inference() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    fs::write(dir.join("not-a-folder"), "").unwrap();
+    let args = [
+        "generate",
+        "--model",
+        "stable-audio-3-medium",
+        "--prompt",
+        "one part",
+    ];
+    for (extra, message) in [
+        (&[][..], "--seconds and --out"),
+        (
+            &["--bars", "16", "--out", "take.wav"][..],
+            "--seconds and --out",
+        ),
+        (&["--seconds", "1", "--out", "take.mp3"][..], "WAV"),
+        (
+            &["--seconds", "1", "--out", "missing/take.wav"][..],
+            "--out requires an existing directory: missing",
+        ),
+        (
+            &["--seconds", "1", "--out", "not-a-folder/take.wav"][..],
+            "--out requires an existing directory: not-a-folder",
+        ),
+        (&["--seconds", "381", "--out", "take.wav"][..], "380"),
+        (&["--seed", "-1"][..], "integer"),
+        (&["--cfg", "0.5"][..], "cfg"),
+        (
+            &["-p", "song.ffp", "--seconds", "1", "--out", "take.wav"][..],
+            "--bars, --track and --start",
+        ),
+        (
+            &[
+                "-p", "song.ffp", "--bars", "16", "--track", "t1", "--start", "8",
+            ][..],
+            "note track",
+        ),
+    ] {
+        let output = fast_forward(dir, &[&args[..], extra, &["--json"]].concat())
+            .env("ORT_DYLIB_PATH", dir.join("no-runtime.so"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert_eq!(output.stdout, b"");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message),
+            "{extra:?}: {error}"
+        );
+    }
+    assert!(!dir.join("take.wav").exists());
+    assert!(!dir.join("audio").exists());
+}
+
+#[test]
 fn command_catalog_snapshots() {
     // The catalog doesn't use HOME or XDG; keep temp paths out of snapshot metadata.
     let mut catalog = Command::new(BIN);
@@ -256,6 +330,9 @@ fn each_registry_example_runs_against_a_fixture() {
             .example
             .strip_prefix("fast-forward ")
             .unwrap_or_else(|| panic!("{} must use fast-forward: {}", spec.name, spec.example));
+        if spec.name == "generate" {
+            continue; // The example needs a prompt, model assets and inference.
+        }
         if spec.needs_app() || spec.name == "serve" || spec.parts().0 == "launcher" {
             continue; // Covered by the live session and launcher tests.
         }
