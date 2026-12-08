@@ -2,6 +2,8 @@
 
 Start with the smallest edit that could match what the user hears. Use the track ID, and measure the same beat range before and after. These commands use the live session unless you add `-p song.ffp` for a project on disk.
 
+Use the [mixing guide](mixing.md) to balance the whole song and set final loudness.
+
 ## Find a sound
 
 - Start with `fast-forward patch list --category bass`. Use `fast-forward patch list --kind patch` to skip kits, or `fast-forward patch list --search lowpass` to search names, categories and tags.

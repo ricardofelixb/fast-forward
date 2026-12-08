@@ -19,6 +19,7 @@ const OUTLINE_PROSE_LIMIT: usize = 120;
 const REFERENCES: &[(&str, &str)] = &[
     ("commands", COMMANDS_OUTLINE),
     ("fantasi", include_str!("../skill/references/fantasi.md")),
+    ("mixing", include_str!("../skill/references/mixing.md")),
     ("session", include_str!("../skill/references/session.md")),
     (
         "sound-and-mix",
