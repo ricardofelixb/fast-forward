@@ -139,7 +139,7 @@ fn note_keys_cannot_answer_the_unsaved_changes_prompt() {
 
     close(&mut ui);
     ui.get_by_label("Discard").click();
-    ui.run();
+    ui.run_steps(2);
     assert!(session.is_quitting());
 }
 
