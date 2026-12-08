@@ -50,7 +50,7 @@ impl ReturnMixer {
         self.gain.set(gain.map(f64::from), frames);
     }
 
-    pub(crate) fn configure(&mut self, block: usize, settings: [f64; 3], frames: usize) {
+    pub(crate) fn configure(&mut self, block: usize, settings: [f64; 4], frames: usize) {
         if let Some(effect) = self.effects.get_mut(block) {
             effect.configure(settings, frames);
         }

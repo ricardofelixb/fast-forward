@@ -70,7 +70,7 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ patch export
 @ patch rename
 @ patch remove
-`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return.
+`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
 
 @ blocks
 @ block add

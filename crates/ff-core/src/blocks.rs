@@ -271,6 +271,7 @@ static CATALOG: [BlockSpec; 11] = [
             number("time", "s", 0.3, 0.01, 2.0, None),
             number("feedback", "", 0.35, 0.0, 0.95, None),
             number("mix", "", 0.25, 0.0, 1.0, None),
+            number("spread", "", 0.0, 0.0, 1.0, None),
         ],
     ),
     effect(
