@@ -29,6 +29,22 @@ Cargo installs both `fast-forward` and `ff` in its bin directory. Use `fast-forw
 Omarchy's Bash aliases `ff` to `fzf`. Existing scripts can still call the `ff` executable.
 To run from the checkout without installing, use `cargo run --locked -p ff-cli -- <args>`.
 
+## Local audio generation
+
+The `ff-generate` Rust library generates 44.1 kHz stereo with Stable Audio 3 Medium. No CLI yet.
+It downloads 4.76 GB to `$XDG_CACHE_HOME/fast-forward/models` or `~/.cache/fast-forward/models`,
+checks SHA-256 hashes, and caches a converted SAME-L decoder, about 1.19 GB extra.
+
+The [Stability AI Community License](crates/ff-generate-assets/vendor/license.md) permits research and
+noncommercial use. Commercial use under US$1 million in annual revenue requires registration.
+The encoder also uses the [Gemma terms](crates/ff-generate-assets/vendor/license-gemma.md).
+The caller receives both licenses before the first download.
+
+Install [ONNX Runtime 1.31+](https://github.com/microsoft/onnxruntime/releases) and set `ORT_DYLIB_PATH`
+if its shared library is off the loader path. For NVIDIA GPUs, use the GPU release with its required
+CUDA libraries and keep its providers next to `libonnxruntime.so`. Only CUDA setup errors trigger a
+CPU retry. No Python, CUDA plugin, or model download is needed at build time.
+
 ## Render a chord
 
 ```bash
