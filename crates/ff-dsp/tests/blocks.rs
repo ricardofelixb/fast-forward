@@ -188,18 +188,18 @@ fn oscillator_unison_spans_the_requested_cents() {
     }
 }
 
+fn oscillator_levels(mut osc: BlockDsp, midi: u8, samples: usize) -> (f64, f64) {
+    let (mut peak, mut squares) = (0.0_f64, 0.0);
+    for i in 0..samples {
+        let v = f64::from(osc.sample([0.0; 3], note(midi, i)));
+        peak = peak.max(v.abs());
+        squares += v * v;
+    }
+    (peak, (squares / samples as f64).sqrt())
+}
+
 #[test]
 fn oscillator_five_detuned_voices_keep_peak_and_rms_close() {
-    let n = 96_000;
-    let measure = |mut osc: BlockDsp| {
-        let (mut peak, mut squares) = (0.0_f64, 0.0);
-        for i in 0..n {
-            let v = f64::from(osc.sample([0.0; 3], note(69, i)));
-            peak = peak.max(v.abs());
-            squares += v * v;
-        }
-        (peak, (squares / n as f64).sqrt())
-    };
     for wave in ["saw", "square"] {
         let mut single = dsp("osc", &json!({"wave": wave}));
         let mut unison = dsp("osc", &json!({"wave": wave, "unison": 5}));
@@ -208,11 +208,31 @@ fn oscillator_five_detuned_voices_keep_peak_and_rms_close() {
             unison.sample([0.0; 3], note(69, 0)).to_bits(),
             "{wave} copies must start at different phases"
         );
-        let (single_peak, single_rms) = measure(single);
-        let (unison_peak, unison_rms) = measure(unison);
+        let (single_peak, single_rms) = oscillator_levels(single, 69, 96_000);
+        let (unison_peak, unison_rms) = oscillator_levels(unison, 69, 96_000);
         let peak_db = 20.0 * (unison_peak / single_peak).log10();
         let rms_db = 20.0 * (unison_rms / single_rms).log10();
         assert!(peak_db.abs() < 2.5, "{wave} peak changed by {peak_db} dB");
         assert!(rms_db.abs() < 2.0, "{wave} RMS changed by {rms_db} dB");
+    }
+}
+
+#[test]
+fn oscillator_unison_keeps_short_bass_notes_close_in_level() {
+    let samples = ff_dsp::SAMPLE_RATE as usize / 10;
+    for midi in [33, 57] {
+        for wave in ["square", "saw"] {
+            let single = dsp("osc", &json!({"wave": wave}));
+            let (_, single_rms) = oscillator_levels(single, midi, samples);
+            for voices in 2..=7 {
+                let unison = dsp("osc", &json!({"wave": wave, "unison": voices}));
+                let (_, unison_rms) = oscillator_levels(unison, midi, samples);
+                let rms_db = 20.0 * (unison_rms / single_rms).log10();
+                assert!(
+                    rms_db.abs() < 3.0,
+                    "{wave} note {midi} with {voices} voices: RMS changed by {rms_db} dB"
+                );
+            }
+        }
     }
 }
