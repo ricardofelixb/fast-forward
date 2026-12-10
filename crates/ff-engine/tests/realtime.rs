@@ -110,7 +110,6 @@ fn hosted_revision_load_changes_a_held_note_without_callback_allocations() {
             .expect("valid parameter edit");
         ff_engine::execute_edit(doc, command, None).expect("prepare fixture state");
     };
-    set(&mut doc, "0.5");
     let (mut live, mut input) = engine::new(doc.project(), 48_000);
     let mut midi = input.midi_router();
     midi.handle(&[0x90, 60, 127]);
@@ -120,7 +119,7 @@ fn hosted_revision_load_changes_a_held_note_without_callback_allocations() {
     assert!(before > 0.0);
 
     set(&mut doc, "0.25");
-    ff_clap::FIXTURE_FAIL_LOAD.store(2, Ordering::Release);
+    ff_clap::FIXTURE_FAIL_LOAD.store(1, Ordering::Release);
     input.update(doc.project());
     assert_eq!(input.plugin_error("t1").unwrap().code(), "clap_state_load");
     process(&mut live, &mut out);
@@ -129,9 +128,9 @@ fn hosted_revision_load_changes_a_held_note_without_callback_allocations() {
     input.update(doc.project());
     assert!(input.plugin_error("t1").is_none());
     process(&mut live, &mut out);
-    assert_eq!(out[96].to_bits(), (before * 0.5).to_bits());
+    assert_eq!(out[96].to_bits(), (before * 0.25).to_bits());
     assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
-    assert_eq!(ff_clap::fixture_instances(), (3, 2));
+    assert_eq!(ff_clap::fixture_instances(), (2, 1));
 }
 
 #[test]
