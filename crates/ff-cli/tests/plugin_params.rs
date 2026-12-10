@@ -184,14 +184,16 @@ fn live_get_reads_unsaved_editor_changes() {
         run(&[&["-p", "song.ffp"][..], &get].concat())["param"]["value"],
         128.0
     );
-    json_error(
-        &cli(dir)
-            .args(["plugin", "param", "set", "t1", "Gain", "32", "--json"])
-            .output()
-            .unwrap(),
-        "plugin_param_live",
-    );
+    let level = ["plugin", "param", "get", "t1", "Level"];
+    run(&["plugin", "param", "set", "t1", "Level", "0.25"]);
     assert_eq!(run(&get), edited);
+    assert_eq!(run(&level)["param"]["value"], 0.25);
+    assert_eq!(run(&["status"])["dirty"], true);
+    run(&["save"]);
+    assert_eq!(run(&["status"])["dirty"], false);
+    run(&["undo"]);
+    assert_eq!(run(&level)["param"]["value"], 1.0);
+    assert_eq!(run(&["status"])["dirty"], true);
     run(&["quit", "--force"]);
     live.join().unwrap();
 }

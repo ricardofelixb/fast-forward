@@ -6,9 +6,9 @@ mod gate;
 pub use echo::fixture_edit_feedback;
 pub use events::{HostEvent, fixture_socket};
 pub use gate::{
-    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
-    FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, fixture_edit_gain,
-    fixture_instances,
+    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_LOAD, FIXTURE_FAIL_SAVE,
+    FIXTURE_LATE_DIRTY, FIXTURE_LIVE_FRAMES, FIXTURE_LIVE_LOADS, FIXTURE_OFFSETS, FIXTURE_RESETS,
+    FIXTURE_STOPS, fixture_edit_gain, fixture_instances,
 };
 
 use std::{

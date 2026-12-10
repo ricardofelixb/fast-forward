@@ -23,9 +23,10 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
 #[cfg(feature = "test-synth")]
 pub use discovery::fixture::{
-    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
-    FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, HostEvent,
-    fixture_edit_feedback, fixture_edit_gain, fixture_instances, fixture_socket,
+    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_LOAD, FIXTURE_FAIL_SAVE,
+    FIXTURE_LATE_DIRTY, FIXTURE_LIVE_FRAMES, FIXTURE_LIVE_LOADS, FIXTURE_OFFSETS, FIXTURE_RESETS,
+    FIXTURE_STOPS, HostEvent, fixture_edit_feedback, fixture_edit_gain, fixture_instances,
+    fixture_socket,
 };
 pub use discovery::{Catalog, Descriptor};
 pub use effect::{OfflineEffect, prepare_effect, prepare_live_effect};

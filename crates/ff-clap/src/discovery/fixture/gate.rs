@@ -26,7 +26,7 @@ use clack_plugin::stream::{InputStream, OutputStream};
 
 mod edit;
 mod gui;
-pub use edit::{FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
+pub use edit::{FIXTURE_FAIL_LOAD, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
 
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
 static CREATED: AtomicU32 = AtomicU32::new(0);
@@ -39,6 +39,8 @@ pub static FIXTURE_CALLBACKS: AtomicU32 = AtomicU32::new(0);
 pub static FIXTURE_OFFSETS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_LIVE_FRAMES: AtomicU32 = AtomicU32::new(0);
+#[doc(hidden)]
+pub static FIXTURE_LIVE_LOADS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_DEACTIVATIONS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
@@ -85,6 +87,7 @@ pub(super) fn instance<'a>(
                 midi,
                 read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 mode: Cell::new(RenderMode::Realtime),
+                active: Cell::new(false),
                 events,
             })
         },
@@ -103,6 +106,7 @@ struct Main<'a> {
     host: HostMainThreadHandle<'a>,
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
+    active: Cell<bool>,
     midi: bool,
     read_only: bool,
     events: Option<events::Probe>,
@@ -287,7 +291,7 @@ impl PluginStateImpl for Main<'_> {
         }
         self.shared.edit.set(gain);
         self.shared.edit.set_level(level);
-        Ok(())
+        self.after_load()
     }
 }
 
@@ -349,6 +353,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         if config.min_frames_count != 1 || config.max_frames_count != 64 {
             return Err(FAILURE);
         }
+        main.active.set(main.mode.get() == RenderMode::Realtime);
         Ok(Self {
             shared,
             rate: config.sample_rate,
@@ -375,7 +380,8 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         Ok(())
     }
 
-    fn deactivate(self, _: &Main<'a>) {
+    fn deactivate(self, main: &Main<'a>) {
+        main.active.set(false);
         if self.shared.check(false).is_ok() && !self.processing {
             FIXTURE_DEACTIVATIONS.fetch_add(1, Ordering::Relaxed);
         }

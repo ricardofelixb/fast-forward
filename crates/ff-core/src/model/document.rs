@@ -188,6 +188,20 @@ pub struct Document {
     redo: Vec<Project>,
 }
 
+/// The two validation points of a staged document edit.
+#[derive(Debug)]
+pub enum EditPhase<'a> {
+    /// Prepare an individual command against the project at its position in the edit.
+    Command(&'a mut Project, &'a mut Command),
+    /// Validate the complete change before publishing it and advancing history.
+    Commit {
+        /// Current project, which still owns the undo boundary.
+        before: &'a Project,
+        /// Staged project to commit only if validation succeeds.
+        after: &'a Project,
+    },
+}
+
 impl Document {
     /// Wraps a project at revision zero.
     pub fn new(project: Project) -> Self {
@@ -236,7 +250,7 @@ impl Document {
     /// # Errors
     /// Returns a [`CommandError`] when the edit is invalid or an ID is unavailable.
     pub fn execute(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
-        self.execute_with(cmd, |_, _| Ok(()))
+        self.execute_with(cmd, |_| Ok(()))
     }
 
     /// Prepares and applies one edit in the same undo step.
@@ -246,12 +260,16 @@ impl Document {
     pub fn execute_with(
         &mut self,
         mut cmd: Command,
-        prepare: impl FnOnce(&mut Project, &mut Command) -> Result<(), CommandError>,
+        mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let command = cmd.spec().name;
         let mut staged = self.stage_edit();
-        prepare(&mut staged, &mut cmd)?;
+        prepare(EditPhase::Command(&mut staged, &mut cmd))?;
         if let Some(outcome) = staged.apply(cmd, LaneResponse::Include)? {
+            prepare(EditPhase::Commit {
+                before: &self.project,
+                after: &staged,
+            })?;
             self.commit_edit(staged);
             Ok(outcome)
         } else {
@@ -279,31 +297,35 @@ impl Document {
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
     ) -> Result<Outcome, CommandError> {
-        self.execute_numbered_batch_with(cmds, |_, _| Ok(()))
+        self.execute_numbered_batch_with(cmds, |_| Ok(()))
     }
 
-    /// Prepares each batch command against the staged project before applying it.
+    /// Prepares each batch command and validates the result before committing the batch.
     ///
     /// # Errors
-    /// Reports the failed line and leaves the project and history untouched. Side effects
-    /// of `prepare` outside the document are not rolled back.
+    /// Leaves the project and history untouched on failure, reporting the line for
+    /// command errors. Side effects of `prepare` outside the document are not rolled back.
     pub fn execute_numbered_batch_with(
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
-        mut prepare: impl FnMut(&mut Project, &mut Command) -> Result<(), CommandError>,
+        mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let mut staged = self.stage_edit();
         let mut applied = 0;
         let mut changed = false;
         for (line, mut cmd) in cmds {
             let name = cmd.spec().name;
-            let outcome = prepare(&mut staged, &mut cmd)
+            let outcome = prepare(EditPhase::Command(&mut staged, &mut cmd))
                 .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
             changed |= outcome.is_some();
             applied += 1;
         }
         if changed {
+            prepare(EditPhase::Commit {
+                before: &self.project,
+                after: &staged,
+            })?;
             self.commit_edit(staged);
         }
         Ok(Outcome::Batch { applied })

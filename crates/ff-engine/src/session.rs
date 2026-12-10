@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    CatalogKind, Command, CommandError, DetectorSource, Document, InsertEffect, Kind,
+    CatalogKind, Command, CommandError, DetectorSource, Document, EditPhase, InsertEffect, Kind,
     LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
@@ -606,7 +606,9 @@ impl Session {
                 let captures = self
                     .engine
                     .capture_plugins(self.document.project(), |track| {
-                        commands.iter().any(|(_, command)| detaches(command, track))
+                        commands
+                            .iter()
+                            .any(|(_, command)| captures_before(command, track))
                     })?;
                 self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
@@ -614,12 +616,7 @@ impl Session {
                     &mut self.document,
                     commands,
                     folder,
-                    |project, command| prepare_live_sound(
-                        &mut self.engine,
-                        assignments,
-                        project,
-                        command
-                    ),
+                    |phase| prepare_live_sound(&mut self.engine, assignments, phase),
                 )?))
             }
             Request::Command(command) => {
@@ -731,14 +728,16 @@ impl Session {
         }
         let captures = self
             .engine
-            .capture_plugins(self.document.project(), |track| detaches(&edit, track))?;
+            .capture_plugins(self.document.project(), |track| {
+                captures_before(&edit, track)
+            })?;
         self.preserve_captures(&captures);
         let folder = self.project_path.as_deref().and_then(Path::parent);
         Ok(json!(execute_edit_with(
             &mut self.document,
             edit,
             folder,
-            |project, command| prepare_live_sound(&mut self.engine, assignments, project, command),
+            |phase| prepare_live_sound(&mut self.engine, assignments, phase),
         )?))
     }
 
@@ -794,7 +793,7 @@ impl Session {
                 .capture_plugins(self.document.project(), |track| {
                     !target
                         .track(track.id())
-                        .is_ok_and(|next| track.same_clap_assignment(next))
+                        .is_ok_and(|next| track.same_clap_revision(next))
                 })?;
             self.preserve_captures(&captures);
             let target = self
@@ -824,6 +823,7 @@ impl Session {
                     return Err(error.into());
                 }
             }
+            self.engine.load_live_revisions(project, target)?;
         }
         Ok(json!(if redo {
             self.document.redo()?
@@ -1042,35 +1042,14 @@ impl Session {
 fn prepare_live_sound(
     engine: &mut EngineInput,
     assignments: &mut Assignments,
-    project: &mut Project,
-    command: &mut Command,
+    phase: EditPhase<'_>,
 ) -> Result<(), CommandError> {
-    if let Command::PluginParamSet { track, .. } = command
-        && engine.hosts_plugins()
-    {
-        let source = project.track(track)?;
-        if let Some(plugin) = source.clap_id() {
-            // A pending assignment can have a live instance not yet visible through the handle.
-            if !engine.wait_for_plugin_assignments() {
-                return Err(CommandError::new(
-                    "clap_state",
-                    "CLAP assignment update timed out.",
-                    "Check the live audio output and retry.",
-                ));
-            }
-            if engine.plugin_state_handle(source).is_some()
-                || assignments.get(track).is_some_and(|(id, _)| id == plugin)
-            {
-                return Err(CommandError::new(
-                    "plugin_param_live",
-                    format!(
-                        "{track}: cannot set a parameter while its CLAP instrument is hosted live."
-                    ),
-                    "Use the plugin editor, or set the parameter in a session started with --no-audio.",
-                ));
-            }
+    let (project, command) = match phase {
+        EditPhase::Command(project, command) => (project, command),
+        EditPhase::Commit { before, after } => {
+            return engine.prepare_revisions(before, after, assignments);
         }
-    }
+    };
     sound_library::prepare(project, command)?;
     if let Command::TrackPlugin { track, plugin } = command
         && project.note_track(track)?.clap_id() != Some(plugin)
@@ -1080,9 +1059,11 @@ fn prepare_live_sound(
     Ok(())
 }
 
-fn detaches(command: &Command, source: &Track) -> bool {
+fn captures_before(command: &Command, source: &Track) -> bool {
     match command {
-        Command::TrackRemove { track } | Command::TrackPatch { track, .. } => track == source.id(),
+        Command::TrackRemove { track }
+        | Command::TrackPatch { track, .. }
+        | Command::PluginParamSet { track, .. } => track == source.id(),
         Command::TrackPlugin { track, plugin } => {
             track == source.id() && source.clap_id() != Some(plugin)
         }

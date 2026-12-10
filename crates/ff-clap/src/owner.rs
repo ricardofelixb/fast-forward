@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
-    sync::{Arc, Mutex, PoisonError, mpsc},
+    sync::{Arc, Mutex, PoisonError, atomic::Ordering, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -57,6 +57,7 @@ pub(crate) enum Message {
     Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
     QueueParam(u64, ParamChange, Reply<bool>),
     Save(u64, Reply<Option<Arc<[u8]>>>),
+    Load(u64, Arc<[u8]>, Reply<u64>),
     Params(u64, Reply<Vec<Param>>),
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
     EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
@@ -285,6 +286,9 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     .map(|bytes| bytes.map(Arc::from));
                 let _sent = reply.send(snapshot);
             }
+            Some(Message::Load(token, bytes, reply)) => {
+                let _sent = reply.send(load_live_state(active.get_mut(&token), &bytes));
+            }
             Some(Message::Params(token, reply)) => {
                 let retired = || ClapError::Owner(io::Error::other("instance has retired"));
                 let params = active
@@ -336,11 +340,23 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
         }
         dispatch_events(&registrations, &ready, &mut active);
         let timeout = poll_timeout(&registrations, had_message, !active.is_empty());
-        if let Err(err) = poll.poll(&mut ready, timeout) {
-            ready.clear();
-            if err.kind() != io::ErrorKind::Interrupted {
-                thread::sleep(IDLE);
-            }
+        poll_events(&mut poll, &mut ready, timeout);
+    }
+}
+
+fn load_live_state(active: Option<&mut Active>, bytes: &[u8]) -> Result<u64, ClapError> {
+    let instance = &mut active
+        .ok_or(ClapError::StateLoad("instance has retired"))?
+        .instance;
+    instance.restore_state(bytes)?;
+    Ok(instance.signals().generation.load(Ordering::Acquire))
+}
+
+fn poll_events(poll: &mut Poll, ready: &mut Events, timeout: Option<Duration>) {
+    if let Err(err) = poll.poll(ready, timeout) {
+        ready.clear();
+        if err.kind() != io::ErrorKind::Interrupted {
+            thread::sleep(IDLE);
         }
     }
 }

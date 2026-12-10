@@ -96,6 +96,44 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
 }
 
 #[test]
+fn hosted_revision_load_changes_a_held_note_without_callback_allocations() {
+    if !plugin::in_fixture("hosted_revision_load_changes_a_held_note_without_callback_allocations")
+    {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP revision"));
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    let set = |doc: &mut Document, value: &str| {
+        let command = Command::parse_text("plugin param set", &["t1", "Level", value])
+            .expect("valid parameter edit");
+        ff_engine::execute_edit(doc, command, None).expect("prepare fixture state");
+    };
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 60, 127]);
+    let mut out = [0.0; 128];
+    process(&mut live, &mut out);
+    let before = out[96];
+    assert!(before > 0.0);
+
+    set(&mut doc, "0.25");
+    ff_clap::FIXTURE_FAIL_LOAD.store(1, Ordering::Release);
+    input.update(doc.project());
+    assert_eq!(input.plugin_error("t1").unwrap().code(), "clap_state_load");
+    process(&mut live, &mut out);
+    assert_eq!(out[96].to_bits(), before.to_bits());
+
+    input.update(doc.project());
+    assert!(input.plugin_error("t1").is_none());
+    process(&mut live, &mut out);
+    assert_eq!(out[96].to_bits(), (before * 0.25).to_bits());
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
+    assert_eq!(ff_clap::fixture_instances(), (2, 1));
+}
+
+#[test]
 fn hosted_restart_does_not_deliver_old_note_offs_to_the_new_processor() {
     if !plugin::in_fixture("hosted_restart_does_not_deliver_old_note_offs_to_the_new_processor") {
         return;

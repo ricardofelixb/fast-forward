@@ -19,7 +19,7 @@ mod walk;
 pub use automation::{AutomationScale, AutomationTarget, Lane, Point};
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
-pub use document::{CommandError, Document, Outcome};
+pub use document::{CommandError, Document, EditPhase, Outcome};
 pub use file::FileError;
 pub use inserts::{
     CompressorSettings, DetectorSource, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape, Insert,
@@ -391,6 +391,11 @@ impl Track {
         self.clap_sound()
             .zip(other.clap_sound())
             .is_some_and(|(a, b)| a.same_revision(b))
+    }
+
+    /// A live host can retain this marker and compare it by pointer identity.
+    pub fn clap_revision(&self) -> Option<&Arc<()>> {
+        self.clap_sound().map(|sound| &sound.revision)
     }
 
     /// Returns the instrument's saved state. No state means factory defaults.
