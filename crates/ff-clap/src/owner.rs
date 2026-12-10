@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
-    sync::{Arc, Mutex, PoisonError, mpsc},
+    sync::{Arc, Mutex, PoisonError, atomic::Ordering, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -287,11 +287,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 let _sent = reply.send(snapshot);
             }
             Some(Message::Load(token, bytes, reply)) => {
-                let loaded = active
-                    .get_mut(&token)
-                    .ok_or(ClapError::StateLoad("instance has retired"))
-                    .and_then(|active| active.instance.restore_live_state(&bytes));
-                let _sent = reply.send(loaded);
+                let _sent = reply.send(load_live_state(active.get_mut(&token), &bytes));
             }
             Some(Message::Params(token, reply)) => {
                 let retired = || ClapError::Owner(io::Error::other("instance has retired"));
@@ -346,6 +342,14 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
         let timeout = poll_timeout(&registrations, had_message, !active.is_empty());
         poll_events(&mut poll, &mut ready, timeout);
     }
+}
+
+fn load_live_state(active: Option<&mut Active>, bytes: &[u8]) -> Result<u64, ClapError> {
+    let instance = &mut active
+        .ok_or(ClapError::StateLoad("instance has retired"))?
+        .instance;
+    instance.restore_state(bytes)?;
+    Ok(instance.signals().generation.load(Ordering::Acquire))
 }
 
 fn poll_events(poll: &mut Poll, ready: &mut Events, timeout: Option<Duration>) {
