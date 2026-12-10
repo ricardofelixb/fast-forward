@@ -12,6 +12,18 @@ The user runs `fast-forward open song.ffp` to open the window. There is one sess
 
 If no session is running, you can start `fast-forward serve song.ffp` in the background to play a draft through the speakers. Use `fast-forward serve --no-audio --no-midi` when you don't want to open any devices. Transport commands such as `fast-forward play` and `fast-forward stop` still work without audio.
 
+## Check a Komplete Kontrol keyboard
+
+`fast-forward status --json` reports the live session's `controller.state`:
+
+- `disabled`: this session isn't running the controller (for example, `--no-midi`).
+- `absent`: no supported keyboard is available.
+- `no_access`: the session found the keyboard but can't open its device. Follow `controller.hint`: `Run fast-forward controller setup once.`
+- `busy`: another Fast Forward session owns the device.
+- `connected`: this session drives the keyboard. Its screen shows the armed note track.
+
+`controller.model` and `controller.verified` identify the model and say whether it has been checked on hardware. They are null when no model is known; `controller.hint` is null unless access is denied. Controller status is separate from MIDI input. Use `fast-forward midi list` to check which ports carry notes.
+
 ## Record the user's playing
 
 Use the same live session so the user's playing lands in the project you're editing. You don't need the window to run these commands:

@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test session && cargo nextest run --locked -p ff-cli --test live_session --test commands"
   - id: 3
     description: Describe the controller status field in session.md.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

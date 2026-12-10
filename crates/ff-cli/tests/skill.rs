@@ -385,6 +385,7 @@ fn skill_session_prints_the_linked_guide() {
         [
             "Find the project",
             "Start a session",
+            "Check a Komplete Kontrol keyboard",
             "Record the user's playing",
             "Stay in step",
             "Save without discarding work",
