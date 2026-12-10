@@ -49,23 +49,26 @@ fn installed_plugin_can_be_searched_chosen_and_undone() {
     ui.get(row("> Fixture Synth   plugin  Fast Forward"));
 
     press(&mut ui, Key::Slash);
-    ui.event(Event::Text("fIXTURE Synth".into()));
+    ui.event(Event::Text("fIXTURE mIDI1".into()));
     ui.run();
-    ui.get(row("> Fixture Synth   plugin  Fast Forward"));
-    assert!(ui.query_by_label_contains("Fixture GUI").is_none());
+    ui.get(row("> Fixture MIDI1 Synth plugin"));
+    assert!(ui.query(row("Fixture Synth plugin Fast Forward")).is_none());
     press(&mut ui, Key::Enter);
     press(&mut ui, Key::Space);
     assert!(ui.query_by_label_contains("Playing ").is_none());
     assert_eq!(handle.status().undo_depth, undo_depth);
     press(&mut ui, Key::Enter);
     assert!(ui.query_by_label_contains("Instrument  t1").is_none());
-    assert_eq!(handle.snapshot().tracks()[0].clap_id(), Some("ff.fixture"));
+    assert_eq!(
+        handle.snapshot().tracks()[0].clap_id(),
+        Some("ff.fixture.midi")
+    );
     assert_eq!(handle.status().undo_depth, undo_depth + 1);
 
     press(&mut ui, Key::B);
     ui.get_by_label("Plugins").click();
     ui.run();
-    ui.get(row("> * Fixture Synth   plugin  Fast Forward"));
+    ui.get(row("> * Fixture MIDI1 Synth plugin"));
     press(&mut ui, Key::Enter);
     assert_eq!(handle.status().undo_depth, undo_depth + 1);
     execute(&handle, "undo", &[]);

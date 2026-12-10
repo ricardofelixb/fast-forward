@@ -2,6 +2,7 @@ use std::{
     env, io,
     ops::Range,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, mpsc},
 };
 
@@ -30,6 +31,7 @@ use crate::{
     patch_panel::{self, PatchPanel, effects::EffectsPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
+    plugin_catalog::PluginCatalog,
     prompt::{self, Prompt},
     settings,
     timeline::{self, Selection, Timeline, view::Rows},
@@ -144,6 +146,7 @@ pub struct App {
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
     patch_picker: Option<PatchPicker>,
+    plugins: PluginCatalog,
     confirm_library_save: Option<patch_panel::LibrarySave>,
     confirm_leave: Option<(Departure, u64)>,
     file_picker: Box<dyn FilePicker>,
@@ -185,6 +188,7 @@ impl App {
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
             patch_picker: None,
+            plugins: PluginCatalog::default(),
             confirm_library_save: None,
             confirm_leave: None,
             file_picker: Box::new(NativeFilePicker),
@@ -492,6 +496,7 @@ impl App {
                         &patch_panel::Frame {
                             status,
                             handle: &self.handle,
+                            plugins: &self.plugins,
                             audio_clip: track
                                 .filter(|track| track.kind() == TrackKind::Audio)
                                 .and_then(|track| self.timeline.chosen_clip(track)),
@@ -1178,10 +1183,19 @@ impl App {
             .and_then(|id| project.track(id).ok())
             .filter(|track| track.kind() == TrackKind::Notes)
         {
-            self.patch_picker = Some(PatchPicker::new(track, project, patch_picker::Mode::Browse));
+            self.pick_instrument(track, project, patch_picker::Mode::Browse);
         } else {
             self.fail("Add a track first (A).".into());
         }
+    }
+
+    fn pick_instrument(&mut self, track: &Track, project: &Project, mode: patch_picker::Mode) {
+        let plugins = if matches!(mode, patch_picker::Mode::Browse) {
+            Rc::clone(self.plugins.get(&self.handle))
+        } else {
+            Rc::from([])
+        };
+        self.patch_picker = Some(PatchPicker::new(track, project, mode, plugins));
     }
 
     fn picker_decision(&mut self, decision: patch_picker::Decision) {
@@ -1290,7 +1304,7 @@ impl App {
             patch_panel::Edit::Pick(track, mode) => {
                 let project = self.handle.snapshot();
                 if let Ok(track) = project.track(&track) {
-                    self.patch_picker = Some(PatchPicker::new(track, &project, mode));
+                    self.pick_instrument(track, &project, mode);
                     true
                 } else {
                     self.fail(format!("Track {track} is gone. Select another track."));
