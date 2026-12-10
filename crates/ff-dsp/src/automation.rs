@@ -293,6 +293,28 @@ mod tests {
     }
 
     #[test]
+    fn overflow_waits_for_the_next_song_block_even_in_short_callbacks() {
+        let lanes = (0..129)
+            .map(|id| ParamLane {
+                lane: lane(false, &[(0.0, 0.25)]),
+                id,
+                last: None,
+                pending: None,
+                cursor: None,
+            })
+            .collect();
+        let mut schedule = ParamSchedule::new(Some(lanes));
+        let first = schedule.refill(0..31, 128.0, 0);
+        assert_eq!(first.len(), AUTOMATION_EVENTS);
+        assert!(first.iter().all(|edge| edge.frame == 0));
+        assert!(schedule.refill(31..64, 128.0, 31).is_empty());
+        let [remaining] = schedule.refill(64..95, 128.0, 64) else {
+            panic!("one parameter should remain");
+        };
+        assert_eq!((remaining.frame, remaining.id), (64, 128));
+    }
+
+    #[test]
     fn parameter_edges_round_and_clamp_before_checking_for_changes() {
         let lane = lane(true, &[(0.0, -1.0), (2.0, 2.0)]);
         let first = next_param_edge(&lane, 1, 0..256, 128.0, None).unwrap();
