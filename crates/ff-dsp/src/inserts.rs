@@ -5,7 +5,7 @@ use ff_core::{CommandError, DetectorSource, EqBandKind, Insert, InsertEffect, Pr
 
 use crate::{
     Compressor, CompressorSettings,
-    clap_effect::{ClapSlot, LiveEffects},
+    clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
     eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
 };
@@ -52,21 +52,10 @@ impl InsertEdit {
     pub(crate) fn prepare_live(
         &mut self,
         track: &Track,
-        old: &Track,
         rate: u32,
-        effects: &mut LiveEffects,
+        prepare: &mut PrepareEffect<'_>,
     ) {
-        for ((slot, insert), &previous) in self
-            .chain
-            .0
-            .iter_mut()
-            .zip(track.inserts())
-            .zip(&self.previous)
-        {
-            let reuse =
-                previous.is_some_and(|index| same_clap_revision(insert, &old.inserts()[index]));
-            slot.prepare_live(insert, rate, effects, reuse);
-        }
+        self.chain.prepare_live(track, rate, prepare);
     }
 }
 
@@ -110,9 +99,16 @@ impl InsertChain {
         InsertEdit { chain, previous }
     }
 
-    pub(crate) fn prepare_live(&mut self, track: &Track, rate: u32, effects: &mut LiveEffects) {
+    pub(crate) fn prepare_live(
+        &mut self,
+        track: &Track,
+        rate: u32,
+        prepare: &mut PrepareEffect<'_>,
+    ) {
         for (slot, insert) in self.0.iter_mut().zip(track.inserts()) {
-            slot.prepare_live(insert, rate, effects, false);
+            if let Processor::Clap(clap) = &mut slot.processor {
+                prepare(insert, &mut || clap.prepare_live(rate));
+            }
         }
     }
 
@@ -192,14 +188,6 @@ impl InsertChain {
 }
 
 impl Slot {
-    fn prepare_live(&mut self, insert: &Insert, rate: u32, effects: &mut LiveEffects, reuse: bool) {
-        if let Processor::Clap(clap) = &mut self.processor
-            && !(reuse && effects.get(insert.id()).is_some_and(Result::is_ok))
-        {
-            effects.insert(insert.id().to_owned(), clap.prepare_live(rate));
-        }
-    }
-
     fn compile(
         project: &Project,
         track: &Track,

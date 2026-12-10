@@ -11,7 +11,7 @@ use ff_core::{
 };
 
 use crate::{
-    AudioPool, CompiledPatch, LiveEffects, Mixer, Schedule, TrackMixer,
+    AudioPool, CompiledPatch, Mixer, PrepareEffect, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{AutomationFrame, cutoff_lane},
     blocks::{BlockDsp, same_osc_unison},
@@ -358,32 +358,25 @@ impl LiveChange {
     /// Activates only the insert instances this edit cannot take from the running mixer.
     pub fn prepare_live_effects(
         &mut self,
-        before: &Project,
         after: &Project,
         rate: u32,
-        effects: &mut LiveEffects,
+        prepare: &mut PrepareEffect<'_>,
     ) {
         match &mut self.0 {
             Change::Inserts(index, edit) => {
-                edit.prepare_live(
-                    &after.tracks()[*index],
-                    &before.tracks()[*index],
-                    rate,
-                    effects,
-                );
+                edit.prepare_live(&after.tracks()[*index], rate, prepare);
             }
             Change::Layout(layout) => {
-                for (((slot, edit), &previous), track) in layout
+                for ((slot, edit), track) in layout
                     .slots
                     .iter_mut()
                     .zip(&mut layout.inserts)
-                    .zip(&layout.previous)
                     .zip(after.tracks())
                 {
                     if let Some(slot) = slot {
-                        slot.inserts.prepare_live(track, rate, effects);
-                    } else if let (Some(edit), Some(previous)) = (edit, previous) {
-                        edit.prepare_live(track, &before.tracks()[previous], rate, effects);
+                        slot.inserts.prepare_live(track, rate, prepare);
+                    } else if let Some(edit) = edit {
+                        edit.prepare_live(track, rate, prepare);
                     }
                 }
             }
@@ -478,9 +471,9 @@ impl Mixer {
     }
 
     /// Activates the project's original live CLAP inserts before playback starts.
-    pub fn prepare_live_effects(&mut self, project: &Project, effects: &mut LiveEffects) {
+    pub fn prepare_live_effects(&mut self, project: &Project, prepare: &mut PrepareEffect<'_>) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
-            slot.inserts.prepare_live(track, self.rate, effects);
+            slot.inserts.prepare_live(track, self.rate, prepare);
         }
     }
 

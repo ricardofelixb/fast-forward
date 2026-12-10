@@ -333,9 +333,16 @@ impl Document {
 
     /// Preserves the last captured sound wherever this CLAP revision appears in history.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
-        self.project.capture_clap_state(source, bytes);
+        if let Some(sound) = source.clap_sound() {
+            self.capture_clap_target(source.id(), sound, bytes);
+        }
+    }
+
+    /// Preserves captured instrument or insert bytes wherever this revision appears.
+    pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
+        self.project.capture_clap_target(id, source, bytes);
         for project in self.undo.iter_mut().chain(&mut self.redo) {
-            project.capture_clap_state(source, bytes);
+            project.capture_clap_target(id, source, bytes);
         }
     }
 

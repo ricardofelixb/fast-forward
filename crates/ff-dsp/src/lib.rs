@@ -28,7 +28,7 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use automation::AutomationFrame;
-pub use clap_effect::LiveEffects;
+pub use clap_effect::PrepareEffect;
 pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
