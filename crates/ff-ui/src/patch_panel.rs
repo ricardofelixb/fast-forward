@@ -15,7 +15,7 @@ use crate::{
     keys::{self, PatchAction},
     patch_picker::Mode,
     piano_roll,
-    plugin_catalog::PluginCatalog,
+    plugin_catalog::{Plugin, PluginCatalog},
     theme::show_focus,
 };
 
@@ -58,8 +58,9 @@ pub(crate) struct Frame<'a> {
 
 pub(crate) enum Edit {
     Set(Command),
+    Insert(Command, u64),
     OpenPlugin {
-        track: String,
+        target: String,
         generation: u64,
     },
     Parameters(Request, u64),
@@ -548,27 +549,18 @@ impl PatchPanel {
             self.plugin_id = Some(id.into());
             self.reveal = true;
         }
-        let name = frame
-            .plugins
-            .instruments(frame.handle)
-            .iter()
-            .find(|plugin| plugin.id == id)
-            .map(|plugin| plugin.name.as_str());
+        let name = Plugin::name_for(frame.plugins.instruments(frame.handle), id);
         Surface::new()
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
-                heading(ui, name.unwrap_or("Plugin missing"));
-                ui.weak(id);
-                if name.is_none() {
-                    ui.label(
-                        "Install this CLAP plugin and restart Fast Forward to restore its sound.",
-                    );
-                    ui.weak(
-                        "Run plugin list to find installed instruments. \
-                             Replace this one with track plugin or track patch.",
-                    );
-                    return None;
-                }
+                plugin_details(
+                    ui,
+                    name,
+                    id,
+                    "Run plugin list to find installed instruments. \
+                     Replace this one with track plugin or track patch.",
+                );
+                name?;
                 let button = ui
                     .push_id((frame.generation, track.id(), id), |ui| {
                         ui.button("Open editor")
@@ -582,7 +574,7 @@ impl PatchPanel {
                 }
                 show_focus(ui, &button);
                 opened.then(|| Edit::OpenPlugin {
-                    track: track.id().into(),
+                    target: track.id().into(),
                     generation: frame.generation,
                 })
             })
@@ -870,6 +862,15 @@ fn round_to_catalog_precision(value: f64) -> f64 {
     format!("{value:.5e}")
         .parse()
         .expect("formatted f64 parses as f64")
+}
+
+fn plugin_details(ui: &mut Ui, name: Option<&str>, id: &str, missing_hint: &str) {
+    heading(ui, name.unwrap_or("Plugin missing"));
+    ui.weak(id);
+    if name.is_none() {
+        ui.label("Install this CLAP plugin and restart Fast Forward to restore its sound.");
+        ui.weak(missing_hint);
+    }
 }
 
 fn heading(ui: &mut Ui, text: impl Into<RichText>) {

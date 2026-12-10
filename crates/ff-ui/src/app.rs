@@ -509,21 +509,8 @@ impl App {
                     (effect, patch)
                 });
             let (effect, (selected, edit)) = response.inner;
-            if let Some(command) = effect {
-                let added_plugin = matches!(
-                    command,
-                    Command::InsertAdd {
-                        kind: ff_core::InsertKind::Clap,
-                        ..
-                    }
-                );
-                if let Some(reply) =
-                    self.execute_with_message(command.into(), None, Some(generation))
-                    && added_plugin
-                    && let Some(id) = reply["insert"].as_str()
-                {
-                    self.effects_panel.select(id);
-                }
+            if let Some(edit) = effect {
+                self.apply_patch_edit(edit);
                 ui.ctx().request_repaint();
             }
             if selected || edit.is_some() {
@@ -1285,10 +1272,26 @@ impl App {
     fn apply_patch_edit(&mut self, edit: patch_panel::Edit) -> bool {
         match edit {
             patch_panel::Edit::Set(command) => self.execute(command.into()).is_some(),
-            patch_panel::Edit::OpenPlugin { track, generation } => {
-                let message = format!("Opened editor for {track}.");
+            patch_panel::Edit::Insert(command, generation) => {
+                let adds_plugin = matches!(
+                    command,
+                    Command::InsertAdd {
+                        kind: ff_core::InsertKind::Clap,
+                        ..
+                    }
+                );
+                let reply = self.execute_with_message(command.into(), None, Some(generation));
+                if adds_plugin
+                    && let Some(id) = reply.as_ref().and_then(|value| value["insert"].as_str())
+                {
+                    self.effects_panel.select(id);
+                }
+                reply.is_some()
+            }
+            patch_panel::Edit::OpenPlugin { target, generation } => {
+                let message = format!("Opened editor for {target}.");
                 self.execute_with_message(
-                    Command::PluginShow { target: track }.into(),
+                    Command::PluginShow { target }.into(),
                     Some(message),
                     Some(generation),
                 )

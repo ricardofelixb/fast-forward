@@ -260,10 +260,13 @@ impl Dropdown {
     ) -> Option<T> {
         let trigger = Self::trigger_id(ui, label);
         let opening = self.trigger != Some(trigger);
-        let menu = ComboBox::from_id_salt(label)
-            .selected_text(value.into())
-            .truncate()
-            .width(ui.available_width())
+        let combo = ComboBox::from_id_salt(label).selected_text(value.into());
+        let combo = if ui.layout().is_horizontal() {
+            combo.width(0.0).wrap_mode(TextWrapMode::Extend)
+        } else {
+            combo.width(ui.available_width()).truncate()
+        };
+        let menu = combo
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);

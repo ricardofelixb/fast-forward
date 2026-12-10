@@ -10,6 +10,15 @@ pub(crate) struct Plugin {
     pub(crate) vendor: String,
 }
 
+impl Plugin {
+    pub(crate) fn name_for<'a>(plugins: &'a [Self], id: &str) -> Option<&'a str> {
+        plugins
+            .iter()
+            .find(|plugin| plugin.id == id)
+            .map(|plugin| plugin.name.as_str())
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct PluginCatalog {
     instruments: OnceCell<Rc<[Plugin]>>,

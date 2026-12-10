@@ -26,13 +26,20 @@ if (( ${#scenes[@]} == 0 )); then
     echo 'shot: no scenes found' >&2
     exit 1
 fi
+clap_fixture_scene() {
+    case $1 in
+        picker-plugins|track-effects-clap|track-effects-plugin|automation-clap) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 clap_features=()
 for scene in "${scenes[@]}"; do
     if [[ -z $scene || $scene == */* || ! -f tools/shot/$scene.scene ]]; then
         printf 'shot: unknown scene: %s\n' "$scene" >&2
         exit 1
     fi
-    if [[ $scene == picker-plugins || $scene == track-effects-clap || $scene == automation-clap ]]; then
+    if clap_fixture_scene "$scene"; then
         clap_features=(--features ff-cli/test-synth)
     fi
 done
@@ -329,7 +336,7 @@ run_shot() {
         "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
     if (( ${#clap_features[@]} )); then
         isolated+=("FF_TEST_CLAP_SYSTEM_ROOT=$scratch/clap")
-        if [[ $scene == picker-plugins || $scene == track-effects-clap || $scene == automation-clap ]]; then
+        if clap_fixture_scene "$scene"; then
             run mkdir "$scratch/clap" && run touch "$scratch/clap/fixture-live.clap" \
                 || { fail 'could not install CLAP fixture'; return 1; }
         fi
