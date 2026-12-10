@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-ui --test automation_params --test aut
 tasks:
   - id: 1
     description: Add the per-track parameter catalog, the Shift+V search prompt, empty parameter lanes from cached ranges and range-based rounding, covered by ff-ui tests.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [timeline, automation, accessibility]}
     verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys --test automation_mouse --test automation_view"
   - id: 2
     description: Add the plugin-automation shot scene with its saved song and inspect both theme pictures.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [screenshots]}
     verify: "bash tools/shot.sh plugin-automation"
