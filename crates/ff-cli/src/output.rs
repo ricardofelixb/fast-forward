@@ -756,6 +756,7 @@ fn status(status: &Status, json: bool) -> Result<()> {
     } else if let Some(reason) = &status.audio_reason {
         writeln!(out, "Audio: silent ({reason}).")?;
     }
+    controller::write_live(&mut out, &status.controller)?;
     write_input_summary(&mut out, &status.input)?;
     if status.hum.mode != HumMode::Off {
         write_hum_status(&mut out, &status.hum)?;

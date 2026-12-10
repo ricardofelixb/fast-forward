@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test controller_runtime && bash tools/check.sh deny shear"
   - id: 2
     description: Add Status.controller with its states and hint through a shared slot, start the controller from serve and the window unless --no-midi, print the no-access hint once, and update status tests and snapshots.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [session, status]}
     verify: "cargo nextest run --locked -p ff-engine --test session && cargo nextest run --locked -p ff-cli --test live_session --test commands"
