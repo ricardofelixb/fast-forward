@@ -5,18 +5,20 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
-#[cfg(feature = "ui")]
-use ff_engine::Session;
 use ff_engine::{
     Controller, ControllerOptions, Request, RequestError, Status, audio::AudioOptions,
     execute_batch, execute_edit, ipc, query,
 };
+#[cfg(feature = "ui")]
+use ff_engine::{Session, SessionHandle};
 use serde_json::{Value, json};
 
 use crate::output;
 
 mod generate;
 mod serve;
+#[cfg(test)]
+mod tests;
 
 const NOT_RUNNING: &str = "Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.";
 
@@ -204,21 +206,39 @@ fn open(command: Command, json: bool) -> Result<()> {
 
 #[cfg(feature = "ui")]
 fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Result<()> {
+    run_window(
+        file,
+        audio,
+        no_midi,
+        |session| (!no_midi).then(|| Controller::start(session, ControllerOptions::default())),
+        |session| {
+            ff_ui::run(
+                session,
+                ff_ui::UiOptions {
+                    parse_line: crate::cli::parse_line,
+                },
+            )
+        },
+    )
+}
+
+#[cfg(feature = "ui")]
+fn run_window(
+    file: Option<&str>,
+    audio: AudioOptions,
+    no_midi: bool,
+    start_controller: impl FnOnce(SessionHandle) -> Option<Controller>,
+    show_window: impl FnOnce(SessionHandle) -> Result<()>,
+) -> Result<()> {
     let server = ipc::Server::bind(&ipc::socket_path()?)?;
     let session = Session::open_with_options(file.map(PathBuf::from), audio, no_midi)?;
-    let _controller =
-        (!no_midi).then(|| Controller::start(session.clone(), ControllerOptions::default()));
+    let _controller = start_controller(session.clone());
     let handle = session.clone();
     let shutdown = server.shutdown_handle();
     let ipc = std::thread::Builder::new()
         .name("ff-ipc".into())
         .spawn(move || server.run(&handle))?;
-    let window = ff_ui::run(
-        session,
-        ff_ui::UiOptions {
-            parse_line: crate::cli::parse_line,
-        },
-    );
+    let window = show_window(session);
     shutdown.stop();
     let result = ipc
         .join()
