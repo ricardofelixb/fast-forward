@@ -11,14 +11,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{Command, GestureId};
+use ff_core::{Command, GestureId, Project, Track, TrackKind};
 use ff_kontrol::{
     Decoder, Event, Leds, discovery, host_mode, midi_mode, models::Model, report, screen::Frame,
 };
 use mio::{Events, Interest, Poll, Registry, Token, Waker, unix::SourceFd};
 use serde::{Deserialize, Serialize};
 
-use crate::{SessionHandle, Status};
+use crate::{SessionHandle, Status, session::Snapshot};
 
 mod bindings;
 mod device;
@@ -33,6 +33,21 @@ pub use tap::TapTempo;
 const DISCOVERY: Duration = Duration::from_secs(1);
 const DEVICE: Token = Token(0);
 const STOP: Token = Token(1);
+
+fn note_tracks(project: &Project) -> impl DoubleEndedIterator<Item = &Track> {
+    project
+        .tracks()
+        .iter()
+        .filter(|track| track.kind() == TrackKind::Notes)
+        .map(AsRef::as_ref)
+}
+
+fn selected_track(view: &Snapshot) -> Option<&Track> {
+    view.status
+        .armed
+        .as_deref()
+        .and_then(|id| view.project.note_track(id).ok())
+}
 
 fn next_gesture() -> GestureId {
     // A reconnect must not join the last gesture from the old connection.
@@ -53,7 +68,7 @@ pub enum ControllerState {
     NoAccess,
     /// Another session already owns the keyboard.
     Busy,
-    /// The session is driving the keyboard in host mode.
+    /// The session is driving the keyboard over HID.
     Connected,
 }
 
@@ -270,10 +285,11 @@ impl Connected {
         io.write_report(&host_mode())?;
         let bindings = Bindings::default();
         let status = session.status();
-        let leds = bindings.leds(&status);
+        let view = session.view();
+        let leds = bindings.leds(&status, selected_track(&view), false);
         let display = io
             .write_report(&report(model, &leds))
-            .and_then(|()| Display::start(session, &status, model, &mut *io));
+            .and_then(|()| Display::start(&view, model, &mut *io));
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
@@ -300,20 +316,31 @@ impl Connected {
                 buttons_changed |= self.read(registry, session)?;
             }
         }
-        let refresh = Instant::now() >= self.display.deadline();
+        let now = Instant::now();
+        let refresh = now >= self.display.deadline();
         if buttons_changed || refresh {
             let status = session.status();
-            self.update_leds(&status)?;
+            let view = session.view();
+            self.update_leds(&status, &view, now)?;
             if refresh {
-                self.display
-                    .update(session, &status, self.model, &mut *self.io)?;
+                self.display.update(
+                    &view,
+                    now,
+                    self.bindings.knobs_midi(),
+                    self.model,
+                    &mut *self.io,
+                )?;
             }
         }
         Ok(())
     }
 
-    fn update_leds(&mut self, status: &Status) -> io::Result<()> {
-        let leds = self.bindings.leds(status);
+    fn update_leds(&mut self, status: &Status, view: &Snapshot, now: Instant) -> io::Result<()> {
+        let leds = self.bindings.leds(
+            status,
+            selected_track(view),
+            self.display.showing_tracks(now),
+        );
         if leds != self.leds {
             self.io.write_report(&report(self.model, &leds))?;
             self.leds = leds;
@@ -330,9 +357,15 @@ impl Connected {
                 let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
+                let was_midi = self.bindings.knobs_midi();
                 for event in events {
                     buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
                     self.bindings.handle(event, now, session, &mut self.display);
+                }
+                let midi = self.bindings.knobs_midi();
+                if midi != was_midi {
+                    self.io
+                        .write_report(&if midi { midi_mode() } else { host_mode() })?;
                 }
             }
             Err(error)
