@@ -202,6 +202,42 @@ fn clap_return_delays_the_send_in_chain_order_and_bypass_passes_it_through() {
 }
 
 #[test]
+fn automatic_tail_keeps_return_echoes_after_the_dry_track_ends() {
+    if !plugin::in_fixture("automatic_tail_keeps_return_echoes_after_the_dry_track_ends") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let dir = dir.path();
+    let mut song = song();
+    let dry = wav(dir, &load(dir, &song), &[]);
+    send_to_effect(&mut song, "ff.effect");
+    let project = load(dir, &song);
+    let wet = wav(dir, &project, &[]);
+    let period = RATE as usize / 10;
+    for (index, gain) in [(1, 1.0), (2, 0.5)] {
+        let start = index * period + BLOCK;
+        assert!(start > last_audible(&dry));
+        for (offset, &frame) in dry.frames[..period].iter().enumerate() {
+            assert_eq!(wet.frames[start + offset], frame.map(|x| x * gain));
+        }
+    }
+    let last = last_audible(&wet);
+    assert!(
+        last > RATE as usize,
+        "the return has more than 1 s of audible echoes"
+    );
+    assert!(
+        wet.frames.len() > last + period,
+        "ends after the echoes decay"
+    );
+    assert!(
+        wet.frames.len() >= 128 * period,
+        "honors the plugin's declared tail"
+    );
+    assert!(wet.frames.len() <= dry.frames.len() + 30 * RATE as usize);
+}
+
+#[test]
 fn unplayable_return_effects_fail_only_when_the_render_includes_their_sends() {
     if !plugin::in_fixture(
         "unplayable_return_effects_fail_only_when_the_render_includes_their_sends",
