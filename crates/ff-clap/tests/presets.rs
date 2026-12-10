@@ -34,13 +34,14 @@ fn indexes_presets_once_per_plugin() {
         other => panic!("expected a completed index, got {other:?}"),
     };
     let file = |path: &str, name: &str, category: &str| {
-        let path = root.join(path).display().to_string();
+        let path = root.join(path);
         Preset {
             name: name.into(),
-            reference: path.clone(),
+            reference: path.display().to_string(),
             category: category.into(),
             collection: "On Disk".into(),
-            location: path,
+            location: PresetLocation::File(path),
+            load_key: None,
             features: vec!["Fixture".into()],
             factory: false,
             user: true,
@@ -51,7 +52,8 @@ fn indexes_presets_once_per_plugin() {
         reference: format!("plugin#{key}"),
         category: "Dynamics".into(),
         collection: collection.into(),
-        location: "plugin".into(),
+        location: PresetLocation::Plugin,
+        load_key: Some(std::ffi::CString::new(key).unwrap()),
         features: vec!["Dynamics".into()],
         factory: true,
         user: false,

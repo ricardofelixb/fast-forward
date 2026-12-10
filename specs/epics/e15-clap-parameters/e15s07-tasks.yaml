@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test pres
 tasks:
   - id: 1
     description: Add Edit::Preset with HostPresetLoad registration in ff-clap and fixture preset loading for files and container presets.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [presets, plugin-state]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets"

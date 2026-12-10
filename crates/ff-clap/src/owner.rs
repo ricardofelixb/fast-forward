@@ -494,15 +494,17 @@ fn edit_inactive(
     edit: Edit,
 ) -> Result<Edited, ClapError> {
     let mut instance = load_inactive(catalog, id, state)?;
-    let (param, previous) = instance.edit_param(edit)?;
+    let params = match edit {
+        Edit::Preset { location, load_key } => {
+            instance.load_preset(&location, load_key.as_deref())?;
+            None
+        }
+        param => Some(instance.edit_param(param)?),
+    };
     let bytes = instance
         .save_state()?
         .ok_or(ClapError::StateSave("plugin has no state extension"))?;
-    Ok(Edited {
-        bytes,
-        param,
-        previous,
-    })
+    Ok(Edited { bytes, params })
 }
 
 fn activate(

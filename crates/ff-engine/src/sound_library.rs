@@ -283,12 +283,13 @@ pub(crate) fn prepare_param_state(
 ) -> Result<PreparedClapEdit, CommandError> {
     let edited = ff_clap::edit_state(plugin, track.clap_state().map(AsRef::as_ref), edit)
         .map_err(|error| param_edit_error(track, plugin, selector, error))?;
+    let (param, previous) = edited.params.expect("a parameter edit returns readback");
     Ok(param_result(
         track,
         plugin,
         edited.bytes.into(),
-        &edited.param,
-        &edited.previous,
+        &param,
+        &previous,
     ))
 }
 

@@ -11,7 +11,16 @@ use std::{
 use clack_extensions::preset_discovery::prelude::*;
 use clack_host::prelude::HostError;
 
-use crate::{Catalog, ClapError, Entry, discovery, owner};
+use crate::{Catalog, ClapError, Entry, Instance, discovery, owner};
+
+/// Where a CLAP preset is stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PresetLocation {
+    /// A filesystem location provided by the plugin.
+    File(PathBuf),
+    /// A preset stored by the plugin itself.
+    Plugin,
+}
 
 /// Display metadata for one discovered preset.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,14 +33,61 @@ pub struct Preset {
     pub category: String,
     /// Soundpack or declared location name.
     pub collection: String,
-    /// File path or `plugin` for built-in presets.
-    pub location: String,
+    /// File or built-in location as supplied by the provider.
+    pub location: PresetLocation,
+    /// Provider key for a preset within the location, if any.
+    pub load_key: Option<CString>,
     /// Features declared by the provider.
     pub features: Vec<String>,
     /// Whether this is factory content.
     pub factory: bool,
     /// Whether this is user content.
     pub user: bool,
+}
+
+impl PresetLocation {
+    /// The file path or `plugin`, for display.
+    pub fn label(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::File(path) => path.to_string_lossy(),
+            Self::Plugin => "plugin".into(),
+        }
+    }
+}
+
+impl Instance {
+    pub(crate) fn load_preset(
+        &mut self,
+        location: &PresetLocation,
+        load_key: Option<&CStr>,
+    ) -> Result<(), ClapError> {
+        let path = match location {
+            PresetLocation::File(path) => Some(
+                CString::new(path.as_os_str().as_bytes())
+                    .map_err(|error| ClapError::PresetLoadFailed(error.to_string()))?,
+            ),
+            PresetLocation::Plugin => None,
+        };
+        self.0.access_handler(|host| host.preset.error.set(None));
+        let plugin = self.0.plugin_handle();
+        let load = plugin
+            .get_extension::<PluginPresetLoad>()
+            .ok_or(ClapError::NoPresetLoad)?;
+        let location = path
+            .as_deref()
+            .map_or(Location::Plugin, |path| Location::File { path });
+        load.load_from_location(&plugin, location, load_key)
+            .map_err(|error| {
+                ClapError::PresetLoadFailed(
+                    self.0
+                        .access_handler(|host| host.preset.error.take())
+                        .unwrap_or_else(|| error.to_string()),
+                )
+            })?;
+        // A successful return is enough; the loaded callback may arrive later or not at all.
+        self.dispatch_callback();
+        Ok(())
+    }
 }
 
 /// A finished scan of a plugin's providers.
@@ -139,10 +195,10 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, &'static str> {
         };
         let indexer = std::mem::take(provider.indexer_mut());
         indexer.visit(|declared, folder, file| {
-            let path = file.map_or_else(
-                || "plugin".into(),
-                |path| path.to_string_lossy().into_owned(),
-            );
+            let source = file.map_or(PresetLocation::Plugin, |path| {
+                PresetLocation::File(path.to_owned())
+            });
+            let path = source.label().into_owned();
             let mut receiver = Receiver {
                 id,
                 soundpacks: &indexer.soundpacks,
@@ -152,8 +208,9 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, &'static str> {
                     name: file
                         .and_then(Path::file_stem)
                         .map_or_else(|| path.clone(), |stem| stem.to_string_lossy().into_owned()),
-                    reference: path.clone(),
-                    location: path,
+                    reference: path,
+                    location: source,
+                    load_key: None,
                     category: folder.into(),
                     collection: declared.name.clone(),
                     features: Vec::new(),
@@ -277,6 +334,7 @@ impl MetadataReceiverImpl for Receiver<'_> {
         if let Some(key) = key {
             preset.reference.push('#');
             preset.reference.push_str(&key.to_string_lossy());
+            preset.load_key = Some(key.to_owned());
         }
         self.presets.push((preset, None));
         Ok(())

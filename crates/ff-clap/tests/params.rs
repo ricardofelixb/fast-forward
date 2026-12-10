@@ -95,7 +95,7 @@ fn edits_plain_and_text_values_and_rounds_gain() {
             text: Some("0.25".into()),
             ..level()
         };
-        assert_eq!(edited.param, quiet_level);
+        assert_eq!(edited.params, Some((quiet_level.clone(), level())));
         assert_eq!(
             describe_state(SYNTH, Some(&edited.bytes)).unwrap(),
             [gain(), quiet_level]
@@ -110,8 +110,9 @@ fn edits_plain_and_text_values_and_rounds_gain() {
         },
     )
     .unwrap();
+    let (param, _) = edited.params.unwrap();
     assert_eq!(
-        edited.param,
+        param,
         Param {
             value: 4.0,
             text: Some("4".into()),
@@ -120,7 +121,7 @@ fn edits_plain_and_text_values_and_rounds_gain() {
     );
     assert_eq!(
         describe_state(SYNTH, Some(&edited.bytes)).unwrap(),
-        [edited.param, level()]
+        [param, level()]
     );
     assert_eq!(fixture_instances(), (6, 6));
     assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);

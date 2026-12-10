@@ -13,13 +13,24 @@ use super::SYSTEM_ROOT;
 
 const BUILT_IN: [(&CStr, &CStr, f64); 2] = [(c"Quiet", c"quiet", 0.25), (c"Loud", c"loud", 1.0)];
 
-pub(super) fn load_level(location: Location<'_>, key: Option<&CStr>) -> Result<f64, PluginError> {
-    if location == Location::Plugin
-        && let Some((_, _, level)) = BUILT_IN.iter().find(|(_, known, _)| Some(*known) == key)
-    {
-        return Ok(*level);
+pub(super) fn load_level(location: Location<'_>, key: Option<&CStr>) -> Result<f64, &'static CStr> {
+    match location {
+        Location::Plugin => BUILT_IN
+            .iter()
+            .find(|(_, known, _)| Some(*known) == key)
+            .map(|(_, _, level)| *level)
+            .ok_or(c"unknown built-in fixture preset"),
+        Location::File { path } => {
+            let content = fs::read_to_string(OsStr::from_bytes(path.to_bytes()))
+                .map_err(|_| c"could not read fixture preset")?;
+            content
+                .lines()
+                .nth(2)
+                .and_then(|line| line.parse().ok())
+                .filter(|level| (0.0..=1.0).contains(level))
+                .ok_or(c"invalid fixture preset level")
+        }
     }
-    Err(PluginError::Message("unknown built-in fixture preset"))
 }
 
 pub(super) type Discovery = PresetDiscoveryFactoryWrapper<Factory>;
