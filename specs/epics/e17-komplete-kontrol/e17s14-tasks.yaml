@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo nextest
 tasks:
   - id: 1
     description: Write references/controllers.md, register it in REFERENCES and link it from SKILL.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
   - id: 2
     description: Add the ignored device smoke test that finds the keyboard, writes host mode, LEDs and a test frame, then restores it.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [hardware, smoke]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_device --run-ignored all"

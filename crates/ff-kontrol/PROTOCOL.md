@@ -137,6 +137,19 @@ python3 -I tools/kontrol-probe.py check "$fixtures"
 cargo nextest run --locked -p ff-kontrol --test fixtures
 ```
 
+## Manual check
+
+- 2026-12-10, M32 (`17cc:1860`): USB device revision `0045`, consistent
+  with firmware `0.4.5` per the bench notes above; the version screen has
+  not been read. `controller setup` reported that the rule was already
+  installed and the device was accessible. The ignored `controller_device`
+  smoke test passed: all HID writes completed in host mode and on restore.
+  A separate `serve --no-audio` run reported the M32 connected and accepted
+  CLI play, stop and quit. Neither run verified the LEDs, screen or physical
+  controls. The numbered musician checks in the e17s14 story are still pending
+  in both the window and `serve`.
+- A61: not yet connected
+
 ## A-series
 
 *Unverified until the A61 check in e17s14.*

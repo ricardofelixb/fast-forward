@@ -737,6 +737,7 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
 
     let names: Vec<String> = serde_json::from_value(manifest(root)["references"].clone()).unwrap();
     assert!(names.iter().any(|name| name == "commands"));
+    assert!(names.iter().any(|name| name == "controllers"));
     let mut files = vec!["SKILL.md".to_owned()];
     for name in names {
         let file = format!("references/{name}.md");
