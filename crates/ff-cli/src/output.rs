@@ -26,6 +26,7 @@ use crate::{
     skill::{self, install::ClaudeLink},
 };
 
+pub(crate) mod controller;
 pub(crate) mod patches;
 
 fn write_json(mut out: impl Write, value: &impl Serialize) -> Result<()> {
@@ -1237,8 +1238,10 @@ pub(crate) fn failure(error: &anyhow::Error, json: bool) -> ExitCode {
                     .downcast_ref::<ff_core::CommandError>()
                     .map(|error| (error.code(), error.hint()))
             });
-        if let Some(("library_exists" | "library_file_exists" | "library_export", hint)) =
-            correction
+        if let Some((
+            "library_exists" | "library_file_exists" | "library_export" | "pkexec_missing",
+            hint,
+        )) = correction
         {
             drop(writeln!(out, "Hint: {hint}"));
         }

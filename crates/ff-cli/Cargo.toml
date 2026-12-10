@@ -27,6 +27,7 @@ ff-clap.workspace = true
 ff-core.workspace = true
 ff-engine.workspace = true
 ff-generate.workspace = true
+ff-kontrol.workspace = true
 ff-ui = { workspace = true, optional = true }
 hound.workspace = true
 serde.workspace = true

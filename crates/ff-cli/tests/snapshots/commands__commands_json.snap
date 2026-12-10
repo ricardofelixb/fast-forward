@@ -1753,6 +1753,41 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward controller setup --print",
+      "group": "controller",
+      "kind": "session",
+      "name": "controller setup",
+      "needs_app": false,
+      "params": [
+        {
+          "default": "off",
+          "help": "Print the udev rule without installing it",
+          "max": null,
+          "min": null,
+          "name": "print",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Install the Komplete Kontrol udev rule once",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward controller status --json",
+      "group": "controller",
+      "kind": "query",
+      "name": "controller status",
+      "needs_app": false,
+      "params": [],
+      "summary": "Show the udev rule and access to supported Komplete Kontrol keyboards",
+      "undoable": false
+    },
+    {
       "example": "fast-forward generate models",
       "group": "generate",
       "kind": "query",

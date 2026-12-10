@@ -877,6 +877,9 @@ commands! {
     GenerateModels => "generate models", Query, "List local audio generation models and licenses", "fast-forward generate models";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
+    ControllerSetup { print: bool => param("print", OnOff, false, Some("off"), Argument::Switch, "Print the udev rule without installing it") }
+        => "controller setup", Session, "Install the Komplete Kontrol udev rule once", "fast-forward controller setup --print";
+    ControllerStatus => "controller status", Query, "Show the udev rule and access to supported Komplete Kontrol keyboards", "fast-forward controller status --json";
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "fast-forward project new fresh.ffp";
     Measure {
@@ -1319,6 +1322,8 @@ impl Command {
             | Self::GenerateModels
             | Self::LauncherInstall
             | Self::LauncherRemove
+            | Self::ControllerSetup { .. }
+            | Self::ControllerStatus
             | Self::ProjectNew { .. } => Ok(()),
         }
     }

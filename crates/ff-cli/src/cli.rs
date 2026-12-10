@@ -159,7 +159,10 @@ pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
     let mut command = operation(&matches)?;
     if matches!(
         command,
-        Operation::Generate { .. } | Operation::GenerateModels
+        Operation::Generate { .. }
+            | Operation::GenerateModels
+            | Operation::ControllerSetup { .. }
+            | Operation::ControllerStatus
     ) {
         anyhow::bail!("{} is available only in the terminal", command.spec().name);
     }
