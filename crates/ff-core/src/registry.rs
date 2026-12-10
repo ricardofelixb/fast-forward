@@ -62,6 +62,8 @@ impl CommandSpec {
                 | "record"
                 | "click on"
                 | "click off"
+                | "count-in on"
+                | "count-in off"
                 | "midi list"
                 | "midi connect"
                 | "midi rescan"
@@ -873,6 +875,8 @@ commands! {
     Record => "record", Session, "Start or end a MIDI take", "fast-forward record";
     ClickOn => "click on", Session, "Enable the metronome", "fast-forward click on";
     ClickOff => "click off", Session, "Disable the metronome", "fast-forward click off";
+    CountInOn => "count-in on", Session, "Count four beats before recording from stop", "fast-forward count-in on";
+    CountInOff => "count-in off", Session, "Record immediately from stop", "fast-forward count-in off";
     MidiList => "midi list", Query, "List MIDI inputs and their connection status", "fast-forward midi list";
     MidiConnect { port: String => param("port", Text, true, None, Positional, "Case-insensitive part of the port name") }
         => "midi connect", Session, "Connect one MIDI input", "fast-forward midi connect UR28M";
@@ -1381,6 +1385,8 @@ impl Command {
             | Self::Record
             | Self::ClickOn
             | Self::ClickOff
+            | Self::CountInOn
+            | Self::CountInOff
             | Self::MidiList
             | Self::MidiConnect { .. }
             | Self::MidiRescan

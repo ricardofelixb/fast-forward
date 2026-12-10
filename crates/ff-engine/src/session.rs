@@ -56,10 +56,13 @@ pub struct Status {
     pub transport: TransportStatus,
     /// Track listening to the keyboard.
     pub armed: Option<String>,
-    /// Whether a MIDI take is active.
+    /// Whether the session is counting in or recording a MIDI take.
     pub recording: bool,
     /// Whether the playback metronome is enabled.
     pub click: bool,
+    /// Whether recording from stop starts with a four-beat count-in.
+    #[serde(default)]
+    pub count_in: bool,
     /// MIDI inputs, or null when disabled.
     pub midi: Option<MidiStatus>,
     /// State of the supported hardware controller, separate from MIDI input.
@@ -452,6 +455,7 @@ impl Session {
             armed: self.engine.armed().map(str::to_owned),
             recording: self.engine.recording(),
             click: self.engine.click_enabled(),
+            count_in: self.engine.count_in_enabled(),
             midi: self.midi.as_ref().map(|midi| MidiStatus {
                 ports: midi.list(),
                 dropped: self.engine.dropped_midi(),
@@ -741,6 +745,10 @@ impl Session {
             Command::PluginShow { target } => self.show_plugin(&target),
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
+                Ok(json!({"command":command.spec().name}))
+            }
+            Command::CountInOn | Command::CountInOff => {
+                self.engine.count_in(matches!(command, Command::CountInOn));
                 Ok(json!({"command":command.spec().name}))
             }
             Command::Record => self.record(),
@@ -1285,6 +1293,8 @@ fn changes_live_status(request: &Request) -> bool {
                 | Command::Record
                 | Command::ClickOn
                 | Command::ClickOff
+                | Command::CountInOn
+                | Command::CountInOff
                 | Command::AudioBuffer { .. }
                 | Command::HumEnable
                 | Command::HumDisable

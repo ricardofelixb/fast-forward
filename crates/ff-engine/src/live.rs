@@ -1083,7 +1083,11 @@ impl EngineInput {
         }
     }
 
-    /// Whether the current take is active.
+    pub(crate) const fn count_in_enabled(&self) -> bool {
+        self.count_in
+    }
+
+    /// Whether the current take is active or counting in.
     pub const fn recording(&self) -> bool {
         self.recording
     }

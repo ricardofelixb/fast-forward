@@ -1799,6 +1799,26 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward count-in on",
+      "group": "count-in",
+      "kind": "session",
+      "name": "count-in on",
+      "needs_app": true,
+      "params": [],
+      "summary": "Count four beats before recording from stop",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward count-in off",
+      "group": "count-in",
+      "kind": "session",
+      "name": "count-in off",
+      "needs_app": true,
+      "params": [],
+      "summary": "Record immediately from stop",
+      "undoable": false
+    },
+    {
       "example": "fast-forward generate models",
       "group": "generate",
       "kind": "query",
