@@ -122,6 +122,7 @@ enum RequestMode {
 
 enum Message {
     Execute(Request, RequestMode, mpsc::SyncSender<Reply>),
+    Shutdown,
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
     SoundSnapshot(
@@ -290,13 +291,7 @@ impl Session {
                     if let Some(midi) = &mut session.midi {
                         midi.poll();
                     }
-                    let revision = session.document.revision();
-                    if let Err(error) = session.engine.commit_recording(&mut session.document) {
-                        session.capture_error = Some(error.into());
-                    }
-                    if revision != session.document.revision() {
-                        session.publish(&published, &callbacks);
-                    }
+                    session.poll_recording(&published, &callbacks);
                     if let Some(bank) = &published_meters {
                         session.notify_meter_onset(bank, &mut meters_active, &callbacks);
                     }
@@ -334,6 +329,11 @@ impl Session {
                                 break;
                             }
                         }
+                        Ok(Message::Shutdown) => {
+                            session.quit = true;
+                            session.publish(&published, &callbacks);
+                            break;
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -345,6 +345,16 @@ impl Session {
             controller,
             meters,
         })
+    }
+
+    fn poll_recording(&mut self, published: &RwLock<Snapshot>, callbacks: &[Callback]) {
+        let revision = self.document.revision();
+        if let Err(error) = self.engine.commit_recording(&mut self.document) {
+            self.capture_error = Some(error.into());
+        }
+        if revision != self.document.revision() {
+            self.publish(published, callbacks);
+        }
     }
 
     fn poll_status(&mut self, published: &RwLock<Snapshot>) -> bool {
@@ -1506,7 +1516,13 @@ impl SessionHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = status;
     }
 
-    /// Whether a quit command has been accepted by the session.
+    /// Tell the session owner to quit and notify subscribers, discarding unsaved work.
+    /// Process shutdown must not wait for a save prompt or a failing audio device.
+    pub fn request_shutdown(&self) {
+        let _sent = self.send.send(Message::Shutdown);
+    }
+
+    /// Whether the session has begun quitting.
     pub fn is_quitting(&self) -> bool {
         self.view().quitting
     }
