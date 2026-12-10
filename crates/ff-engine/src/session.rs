@@ -26,7 +26,7 @@ use crate::{
     media,
     midi::{MidiRouter, MidiStatus, Ports},
     query,
-    sound_library::Library,
+    sound_library::{self, Library},
 };
 
 mod hum;
@@ -614,7 +614,12 @@ impl Session {
                     &mut self.document,
                     commands,
                     folder,
-                    |track, id| self.engine.prepare_assignment(track, id, None, assignments),
+                    |project, command| prepare_live_sound(
+                        &mut self.engine,
+                        assignments,
+                        project,
+                        command
+                    ),
                 )?))
             }
             Request::Command(command) => {
@@ -707,28 +712,34 @@ impl Session {
                 self.quit = true;
                 Ok(json!({"command":"quit"}))
             }
-            edit if edit.spec().kind == Kind::Edit => {
-                if self.removes_armed(&edit) {
-                    self.finish_recording()?;
-                }
-                let captures = self
-                    .engine
-                    .capture_plugins(self.document.project(), |track| detaches(&edit, track))?;
-                self.preserve_captures(&captures);
-                let folder = self.project_path.as_deref().and_then(Path::parent);
-                Ok(json!(execute_edit_with(
-                    &mut self.document,
-                    edit,
-                    folder,
-                    |track, id| self.engine.prepare_assignment(track, id, None, assignments),
-                )?))
-            }
+            edit if edit.spec().kind == Kind::Edit => self.execute_project_edit(edit, assignments),
             other => Err(RequestError::new(
                 "invalid_command",
                 format!("cannot execute {} on the document.", other.spec().name),
                 "Pass an edit or session command.",
             )),
         }
+    }
+
+    fn execute_project_edit(
+        &mut self,
+        edit: Command,
+        assignments: &mut Assignments,
+    ) -> Result<Value, RequestError> {
+        if self.removes_armed(&edit) {
+            self.finish_recording()?;
+        }
+        let captures = self
+            .engine
+            .capture_plugins(self.document.project(), |track| detaches(&edit, track))?;
+        self.preserve_captures(&captures);
+        let folder = self.project_path.as_deref().and_then(Path::parent);
+        Ok(json!(execute_edit_with(
+            &mut self.document,
+            edit,
+            folder,
+            |project, command| prepare_live_sound(&mut self.engine, assignments, project, command),
+        )?))
     }
 
     fn show_plugin(&mut self, id: &str) -> Result<Value, RequestError> {
@@ -1026,6 +1037,47 @@ impl Session {
         }
         Ok(())
     }
+}
+
+fn prepare_live_sound(
+    engine: &mut EngineInput,
+    assignments: &mut Assignments,
+    project: &mut Project,
+    command: &mut Command,
+) -> Result<(), CommandError> {
+    if let Command::PluginParamSet { track, .. } = command
+        && engine.hosts_plugins()
+    {
+        let source = project.track(track)?;
+        if let Some(plugin) = source.clap_id() {
+            // A pending assignment can have a live instance not yet visible through the handle.
+            if !engine.wait_for_plugin_assignments() {
+                return Err(CommandError::new(
+                    "clap_state",
+                    "CLAP assignment update timed out.",
+                    "Check the live audio output and retry.",
+                ));
+            }
+            if engine.plugin_state_handle(source).is_some()
+                || assignments.get(track).is_some_and(|(id, _)| id == plugin)
+            {
+                return Err(CommandError::new(
+                    "plugin_param_live",
+                    format!(
+                        "{track}: cannot set a parameter while its CLAP instrument is hosted live."
+                    ),
+                    "Use the plugin editor, or set the parameter in a session started with --no-audio.",
+                ));
+            }
+        }
+    }
+    sound_library::prepare(project, command)?;
+    if let Command::TrackPlugin { track, plugin } = command
+        && project.note_track(track)?.clap_id() != Some(plugin)
+    {
+        engine.prepare_assignment(track, plugin, None, assignments)?;
+    }
+    Ok(())
 }
 
 fn detaches(command: &Command, source: &Track) -> bool {

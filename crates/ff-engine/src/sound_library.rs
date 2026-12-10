@@ -6,12 +6,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ff_clap::{ClapError, Edit, ParamLookup, ParamValue};
 use ff_core::{
     CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX,
-    Patch, Project, check_sound_name,
+    Patch, PreparedClapEdit, Project, Track, check_sound_name,
 };
+use serde_json::json;
 
-use crate::music_folder;
+use crate::{music_folder, query::plugin_params};
 
 /// One standalone patch or kit with its own bundled patches.
 #[derive(Debug)]
@@ -169,6 +171,16 @@ pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<()
         Command::TrackPlugin { track, plugin } => {
             return prepare_plugin(project, track, plugin);
         }
+        Command::PluginParamSet {
+            track,
+            param,
+            value,
+            text,
+            state,
+        } => {
+            *state = Some(prepare_param(project.track(track)?, param, value, *text)?);
+            return Ok(());
+        }
         Command::TrackPatch { patch, .. }
         | Command::TrackAdd {
             patch: Some(patch), ..
@@ -206,6 +218,70 @@ fn prepare_plugin(project: &Project, track: &str, plugin: &str) -> Result<(), Co
         ));
     }
     Ok(())
+}
+
+fn prepare_param(
+    track: &Track,
+    selector: &str,
+    input: &str,
+    text: bool,
+) -> Result<PreparedClapEdit, CommandError> {
+    let plugin = plugin_params::instrument(track)?;
+    let value = if text {
+        ParamValue::Text(input.to_owned())
+    } else {
+        ParamValue::Plain(input.parse().map_err(|_error| {
+            CommandError::new(
+                "param_text",
+                format!("{input:?} is not a plain CLAP parameter value."),
+                "Pass a number in the plugin's units, or add --text to let the plugin parse it.",
+            )
+        })?)
+    };
+    let edited = ff_clap::edit_state(
+        plugin,
+        track.clap_state().map(AsRef::as_ref),
+        Edit::ParamBySelector {
+            selector: selector.into(),
+            value,
+        },
+    )
+    .map_err(|error| param_edit_error(track, plugin, selector, error))?;
+    Ok(PreparedClapEdit {
+        bytes: edited.bytes.into(),
+        reply: json!({
+            "track": track.id(), "plugin": plugin, "param": plugin_params::row(&edited.param),
+            "previous": {"value": edited.previous.value, "text": edited.previous.text},
+        }),
+    })
+}
+
+fn param_edit_error(track: &Track, plugin: &str, selector: &str, error: ClapError) -> CommandError {
+    let message = || format!("{}: {error}.", track.id());
+    match error {
+        ClapError::NoParams => plugin_params::no_params(track, plugin),
+        ClapError::ParamLookup(error) => plugin_params::lookup_error(track, selector, error),
+        ClapError::UnknownParam(_) => {
+            plugin_params::lookup_error(track, selector, ParamLookup::Unknown)
+        }
+        ClapError::ParamRange { min, max } => CommandError::new(
+            "param_range",
+            message(),
+            "Pass a value within the plugin's parameter range.",
+        )
+        .with_details(json!({"min": min, "max": max})),
+        ClapError::ParamText => CommandError::new(
+            "param_text",
+            message(),
+            "Use text the plugin recognizes or pass a plain number without --text.",
+        ),
+        ClapError::ReadOnly(_) => CommandError::new(
+            "param_read_only",
+            message(),
+            "Use plugin param list to find writable parameters.",
+        ),
+        _ => ff_dsp::clap_unavailable(track.id(), plugin, error),
+    }
 }
 
 fn folder() -> io::Result<PathBuf> {

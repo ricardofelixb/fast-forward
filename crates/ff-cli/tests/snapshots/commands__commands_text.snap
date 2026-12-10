@@ -106,6 +106,7 @@ fast-forward patch show <patch>   Show blocks, settings and cables
 fast-forward plugin list [--kind KIND]   List installed CLAP instruments and effects by descriptor ID
 fast-forward plugin param list <track> [--find TEXT] [--automatable]   List visible parameters and values for a track's CLAP instrument
 fast-forward plugin param get <track> <param>   Read one parameter and its value from a track's CLAP instrument
+fast-forward plugin param set <track> <param> <value> [--text]   Set a CLAP parameter and save it in the instrument state
 fast-forward plugin show <track>   Open or raise the embedded X11 editor of a live CLAP instrument
 fast-forward project new <file>   Create a project
 fast-forward return add [name] [--effect KIND]   Add a shared effect return

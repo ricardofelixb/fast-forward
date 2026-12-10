@@ -63,13 +63,14 @@ Write or revise a performance, or adjust the timing of a group of notes.
 
 Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused.
 
-Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono.
+Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
 
 @ plugin list
 @ plugin param list
 @ plugin param get
+@ plugin param set
 @ plugin show
-Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
+
 @ patch list
 @ patch show
 @ patch audition
@@ -78,7 +79,7 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ patch export
 @ patch rename
 @ patch remove
-`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
+`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
 @ blocks
 @ block add
 @ block set

@@ -60,11 +60,11 @@ impl Project {
                 && old.patch == next.patch)
     }
 
-    /// Records captured bytes for this assignment without changing its identity.
+    /// Records captured bytes for this assignment and revision without changing either.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
         if let Some(track) = self.tracks.iter_mut().find(|track| {
             track.id() == source.id()
-                && track.same_clap_assignment(source)
+                && track.same_clap_revision(source)
                 && track.clap_state() != Some(bytes)
         }) && let TrackSound::Clap { state, .. } = &mut Arc::make_mut(track).patch
         {
@@ -227,6 +227,8 @@ enum TrackSound {
         clap_id: String,
         #[serde(skip)]
         assignment: Arc<()>,
+        #[serde(skip)]
+        revision: Arc<()>,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "clap_state")]
         state: Option<Arc<[u8]>>,
     },
@@ -331,6 +333,16 @@ impl Track {
         match (&self.patch, &other.patch) {
             (TrackSound::Clap { assignment: a, .. }, TrackSound::Clap { assignment: b, .. }) => {
                 Arc::ptr_eq(a, b)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether these tracks share the same revision of the same CLAP assignment.
+    pub fn same_clap_revision(&self, other: &Self) -> bool {
+        match (&self.patch, &other.patch) {
+            (TrackSound::Clap { revision: a, .. }, TrackSound::Clap { revision: b, .. }) => {
+                self.same_clap_assignment(other) && Arc::ptr_eq(a, b)
             }
             _ => false,
         }

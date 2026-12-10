@@ -115,6 +115,7 @@ fn arg(param: &ParamSpec) -> Arg {
                 | ParamType::InputChannel { .. }
                 | ParamType::Pitch
                 | ParamType::BlockValue
+                | ParamType::ClapValue
         ));
     if let Some(default) = param.default.filter(|_| param.argument != Argument::Switch) {
         arg = arg.default_value(default);

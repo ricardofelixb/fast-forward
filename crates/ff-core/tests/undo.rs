@@ -2,7 +2,9 @@
 
 use std::{path::Path, sync::Arc};
 
-use ff_core::{Command, Document, Kind, Outcome, Project, Ticks, init_patch, registry};
+use ff_core::{
+    Command, Document, Kind, Outcome, PreparedClapEdit, Project, Ticks, init_patch, registry,
+};
 
 fn edit(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("fixture command parses")
@@ -21,6 +23,19 @@ fn fixture() -> Document {
         doc.execute(command).expect("fixture edit succeeds");
     }
     doc
+}
+
+fn prepared_clap_edit() -> Command {
+    Command::PluginParamSet {
+        track: "t1".into(),
+        param: "Level".into(),
+        value: "0.25".into(),
+        text: false,
+        state: Some(PreparedClapEdit {
+            bytes: Arc::from([1]),
+            reply: serde_json::Value::Null,
+        }),
+    }
 }
 
 fn prepared_audio_import() -> Command {
@@ -159,6 +174,10 @@ fn every_edit_round_trips_through_history() {
             "track patch" => {
                 doc.execute(edit("track patch", &["t1", "mypad"])).unwrap();
             }
+            "plugin param set" => {
+                doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
+                    .unwrap();
+            }
             "cable remove" => {
                 doc.execute(edit("cable add", &["mypad", "osc2.out", "filter1.in"]))
                     .unwrap();
@@ -181,9 +200,10 @@ fn every_edit_round_trips_through_history() {
         } else {
             None
         };
-        let before = doc.project().clone();
         let command = if spec.name == "audio import" {
             prepared_audio_import()
+        } else if spec.name == "plugin param set" {
+            prepared_clap_edit()
         } else {
             let example = spec.example.strip_prefix("fast-forward ").unwrap();
             let mut words: Vec<_> = example
@@ -203,18 +223,20 @@ fn every_edit_round_trips_through_history() {
             }
             edit(spec.name, &words)
         };
-        doc.execute(command).unwrap();
-        let after = doc.project().clone();
-        assert_ne!(
-            before, after,
-            "{} must actually edit the fixture",
-            spec.name
-        );
-        doc.undo().unwrap();
-        assert_eq!(doc.project(), &before, "undo {}", spec.name);
-        doc.redo().unwrap();
-        assert_eq!(doc.project(), &after, "redo {}", spec.name);
+        assert_history_round_trip(doc, command);
     }
+}
+
+fn assert_history_round_trip(mut doc: Document, command: Command) {
+    let name = command.spec().name;
+    let before = doc.project().clone();
+    doc.execute(command).expect("fixture edit succeeds");
+    let after = doc.project().clone();
+    assert_ne!(before, after, "{name} must actually edit the fixture");
+    doc.undo().expect("edit can be undone");
+    assert_eq!(doc.project(), &before, "undo {name}");
+    doc.redo().expect("edit can be redone");
+    assert_eq!(doc.project(), &after, "redo {name}");
 }
 
 #[test]

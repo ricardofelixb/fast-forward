@@ -3,15 +3,15 @@
 use std::{
     fs,
     path::Path,
-    sync::atomic::Ordering::Release,
+    sync::{Arc, atomic::Ordering::Release},
     thread,
     time::{Duration, Instant},
 };
 
 use ff_clap::{FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
-use ff_core::{Command, Project, Ticks};
+use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, Render};
-use ff_engine::{Request, RequestError, Session, SessionHandle};
+use ff_engine::{Request, RequestError, Session, SessionHandle, execute_edit};
 use serde_json::{Value, json};
 
 #[path = "support/plugin.rs"]
@@ -236,6 +236,40 @@ fn playing_gain_edit_survives_export_history_and_reopen() {
     }
     let reopened = open(&file);
     assert_eq!(samples(&reopened, &dir.path().join("reopened.wav")), edited);
+}
+
+#[test]
+fn capture_after_parameter_set_preserves_the_pre_set_undo_state() {
+    if !plugin::in_fixture("capture_after_parameter_set_preserves_the_pre_set_undo_state") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    fs::write(&file, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
+    let mut doc = Document::new(Project::load(&file).unwrap());
+    let before = Arc::clone(&doc.project().tracks()[0]);
+    let original = Arc::from(fixture_state(64));
+    doc.capture_clap_state(&before, &original);
+    let mut canonical = Vec::new();
+    doc.project().write_json(&mut canonical, None).unwrap();
+
+    let set = Command::parse_text("plugin param set", &["t1", "Level", "0.25"]).unwrap();
+    execute_edit(&mut doc, set, None).unwrap();
+    let after = Arc::clone(&doc.project().tracks()[0]);
+    let mut captured = fixture_state(32);
+    captured[4..].copy_from_slice(&0.25_f64.to_le_bytes());
+    let captured: Arc<[u8]> = captured.into();
+    doc.capture_clap_state(&after, &captured);
+    assert_eq!(doc.project().tracks()[0].clap_state(), Some(&captured));
+    doc.undo().unwrap();
+    assert_eq!(doc.project().tracks()[0].clap_state(), Some(&original));
+
+    doc.project().save(&file).unwrap();
+    let reopened = Project::load(&file).unwrap();
+    reopened.save(&file).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), canonical);
+    doc.redo().unwrap();
+    assert_eq!(doc.project().tracks()[0].clap_state(), Some(&captured));
 }
 
 #[test]

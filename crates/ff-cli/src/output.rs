@@ -211,7 +211,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
-        "plugin param list" | "plugin param get" => plugin_params(&data),
+        "plugin param list" | "plugin param get" | "plugin param set" => plugin_params(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),

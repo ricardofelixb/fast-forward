@@ -1,10 +1,11 @@
-//! Read CLAP parameter values through the disk and live CLI routes.
+//! Read and edit CLAP parameter values through the disk and live CLI routes.
 #![forbid(unsafe_code)]
 
 use std::{
     fs,
+    io::Write,
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -50,13 +51,28 @@ fn disk_song(dir: &Path) {
     .expect("write fixture project");
 }
 
-fn disk(dir: &Path, args: &[&str]) -> Output {
-    cli(dir)
+fn disk_cli(dir: &Path) -> Command {
+    let mut command = cli(dir);
+    command
         .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"))
-        .args(["-p", "song.ffp", "plugin", "param"])
+        .args(["-p", "song.ffp"]);
+    command
+}
+
+fn disk(dir: &Path, args: &[&str]) -> Output {
+    disk_cli(dir)
+        .args(["plugin", "param"])
         .args(args)
         .output()
         .expect("run the CLI on disk")
+}
+
+fn json_error(output: &Output, code: &str) -> Value {
+    assert!(!output.status.success());
+    let mut error: Value =
+        serde_json::from_slice(&output.stderr).expect("CLI returns a JSON error");
+    assert_eq!(error["error"]["code"], code, "{error}");
+    error["error"].take()
 }
 
 #[test]
@@ -152,18 +168,170 @@ fn live_get_reads_unsaved_editor_changes() {
 
     fixture_edit_gain(1, 64, true);
     let deadline = Instant::now() + Duration::from_secs(2);
-    while run(&["status"])["dirty"] != true {
+    let edited = loop {
+        let edited = run(&get);
+        // The plugin can mark the session dirty when it requests a flush, before
+        // the audio thread applies the value.
+        if edited["param"]["value"] == 64.0 && run(&["status"])["dirty"] == true {
+            break edited;
+        }
         assert!(Instant::now() < deadline, "fixture did not report its edit");
         thread::sleep(Duration::from_millis(10));
-    }
-    let edited = run(&get);
-    assert_eq!(edited["param"]["value"], 64.0);
+    };
     assert_eq!(edited["param"]["text"], "64");
     assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), original);
     assert_eq!(
         run(&[&["-p", "song.ffp"][..], &get].concat())["param"]["value"],
         128.0
     );
+    json_error(
+        &cli(dir)
+            .args(["plugin", "param", "set", "t1", "Gain", "32", "--json"])
+            .output()
+            .unwrap(),
+        "plugin_param_live",
+    );
+    assert_eq!(run(&get), edited);
     run(&["quit", "--force"]);
+    live.join().unwrap();
+}
+
+#[test]
+fn disk_set_changes_render_and_measure_and_reports_the_previous_value() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    disk_song(dir);
+    let run = |args: &[&str]| json_ok(disk_cli(dir).args(args).arg("--json").output().unwrap());
+    let measure = || {
+        run(&["measure", "--track", "t1", "--tail", "0"])["peak_dbfs"]
+            .as_f64()
+            .unwrap()
+    };
+    let render = |file| {
+        run(&["render", file, "--bits", "32f", "--tail", "0"]);
+        hound::WavReader::open(dir.join(file))
+            .unwrap()
+            .samples::<f32>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let baseline = render("baseline.wav");
+    let baseline_db = measure();
+    let reply = json_ok(disk(dir, &["set", "t1", "Level", "0.25", "--json"]));
+    let get = || json_ok(disk(dir, &["get", "t1", "1", "--json"]));
+    assert_eq!(reply["track"], "t1");
+    assert_eq!(reply["plugin"], "ff.fixture");
+    assert_eq!(reply["previous"], json!({"value": 1.0, "text": "1.00"}));
+    assert_eq!(reply["param"]["value"], 0.25);
+    assert_eq!(reply["param"], get()["param"]);
+    let edited = render("edited.wav");
+    assert!(baseline.iter().any(|&sample| sample > 0.0));
+    assert_eq!(edited.len(), baseline.len());
+    assert!(
+        edited
+            .iter()
+            .zip(baseline)
+            .all(|(&sample, before)| { (sample - before * 0.25).abs() <= f32::EPSILON })
+    );
+    assert!((measure() - baseline_db - 20.0 * 0.25_f64.log10()).abs() < 0.01);
+
+    let reply = json_ok(disk(
+        dir,
+        &["set", "t1", "Level", "0.5", "--text", "--json"],
+    ));
+    assert_eq!(reply["previous"], json!({"value": 0.25, "text": "0.25"}));
+    assert_eq!(get()["param"]["value"], 0.5);
+}
+
+#[test]
+fn disk_set_rejects_invalid_edits_without_saving() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    disk_song(dir);
+    fs::write(dir.join("system/fixture-params.clap"), []).unwrap();
+    let song = dir.join("song.ffp");
+    let before = fs::read(&song).unwrap();
+    for (args, code) in [
+        (&["Level", "-0.1"][..], "param_range"),
+        (&["Level", "not a level", "--text"], "param_text"),
+        (&["missing", "0.5"], "unknown_param"),
+    ] {
+        let args = [&["set", "t1", "--json"][..], args].concat();
+        let error = json_error(&disk(dir, &args), code);
+        if code == "param_range" {
+            assert_eq!(error["details"], json!({"min": 0.0, "max": 1.0}));
+        }
+        assert_eq!(fs::read(&song).unwrap(), before);
+    }
+    json_ok(
+        disk_cli(dir)
+            .args(["track", "plugin", "t1", "ff.fixture.read-only", "--json"])
+            .output()
+            .unwrap(),
+    );
+    let before = fs::read(&song).unwrap();
+    json_error(
+        &disk(dir, &["set", "t1", "Level", "0.5", "--json"]),
+        "param_read_only",
+    );
+    assert_eq!(fs::read(&song).unwrap(), before);
+}
+
+#[test]
+fn disk_batch_sets_two_parameters_against_the_working_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    disk_song(dir);
+    let mut child = disk_cli(dir)
+        .args(["batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for (param, value) in [("Level", json!(0.25)), ("Gain", json!(64))] {
+        writeln!(stdin, "{}", json!({"cmd": "plugin param set", "args": {"track": "t1", "param": param, "value": value}})).unwrap();
+    }
+    drop(stdin);
+    assert_eq!(json_ok(child.wait_with_output().unwrap())["applied"], 2);
+    for (param, value) in [("Level", 0.25), ("Gain", 64.0)] {
+        assert_eq!(
+            json_ok(disk(dir, &["get", "t1", param, "--json"]))["param"]["value"],
+            value
+        );
+    }
+}
+
+#[test]
+fn no_audio_set_is_undoable_and_persists_after_reopen() {
+    if !plugin::in_fixture("no_audio_set_is_undoable_and_persists_after_reopen") {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let song = dir.join("song.ffp");
+    fs::write(
+        &song,
+        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
+    let session = Session::start_with_input(Some(song), true, NoInput).unwrap();
+    let live = thread::spawn(move || server.run(&session).expect("serve fixture session"));
+    let run = |args: &[&str]| json_ok(cli(dir).args(args).arg("--json").output().unwrap());
+    let level = || run(&["plugin", "param", "get", "t1", "Level"])["param"]["value"].clone();
+    run(&["plugin", "param", "set", "t1", "Level", "0.25"]);
+    assert_eq!(level(), 0.25);
+    assert_eq!(run(&["status"])["dirty"], true);
+    run(&["undo"]);
+    assert_eq!(level(), 1.0);
+    run(&["redo"]);
+    assert_eq!(level(), 0.25);
+    run(&["save"]);
+    assert_eq!(run(&["status"])["dirty"], false);
+    run(&["open", "song.ffp", "--no-audio", "--no-midi"]);
+    assert_eq!(level(), 0.25);
+    run(&["quit"]);
     live.join().unwrap();
 }
