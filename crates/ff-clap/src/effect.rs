@@ -5,13 +5,12 @@ use clack_host::{events::event_types::ParamValueEvent, prelude::*};
 use rtrb::Consumer;
 
 use crate::{
-    BLOCK_FRAMES, BlockTime, ClapError, ParamEdge, StateHandle,
+    AUTOMATION_EVENTS, BLOCK_FRAMES, BlockTime, ClapError, ParamEdge, StateHandle,
     offline::AudioProcessor,
     owner::{Ports, Role, prepare},
     params::{PARAM_QUEUE, ParamChange},
 };
 
-const AUTOMATION_EVENTS: usize = 128;
 const QUIET: f32 = 0.000_031_622_777; // -90 dBFS
 
 /// A stereo effect's audio handle and reusable buffers.
@@ -99,7 +98,7 @@ impl OfflineEffect {
         if params.windows(2).any(|pair| pair[0].frame > pair[1].frame) {
             return Err(ClapError::RenderSettings);
         }
-        let automation = params.iter().map(|edge| param_event(edge, time.frame, len));
+        let automation = params.iter().map(|edge| edge.event(time.frame, len));
         // Reject a bad block before taking any pending control edits off the queue.
         automation.clone().try_for_each(|event| event.map(|_| ()))?;
         self.audio.buffers.output.clear(0..len);
@@ -148,22 +147,6 @@ impl OfflineEffect {
     pub fn state_handle(&self) -> StateHandle {
         self.audio.state.clone()
     }
-}
-
-fn param_event(edge: &ParamEdge, start: usize, len: usize) -> Result<ParamValueEvent, ClapError> {
-    let offset = edge
-        .frame
-        .checked_sub(start)
-        .filter(|&offset| offset < len && edge.value.is_finite())
-        .and_then(|offset| u32::try_from(offset).ok())
-        .ok_or(ClapError::RenderSettings)?;
-    let id = ClapId::from_raw(edge.id).ok_or(ClapError::UnknownParam(edge.id))?;
-    Ok(ParamValueEvent::new(
-        offset,
-        id,
-        Pckn::match_all(),
-        edge.value,
-    ))
 }
 
 #[derive(Default)]

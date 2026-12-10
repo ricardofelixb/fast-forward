@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 
-use ff_clap::BLOCK_FRAMES;
 use ff_core::{CommandError, Pitch, Project, Ticks, Track};
 
 use crate::{
     AudioPool, Master, Mixer, SAMPLE_RATE, Scope,
+    automation::song_block_end,
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
@@ -399,7 +399,7 @@ impl Render {
             ]
             .into_iter()
             .filter(|&boundary| boundary > start)
-            .fold(start.saturating_add(BLOCK_FRAMES), usize::min);
+            .fold(song_block_end(start), usize::min);
             for hosted in self
                 .mixer
                 .tracks
@@ -407,7 +407,7 @@ impl Render {
                 .flatten()
                 .filter_map(|track| track.hosted.as_mut())
             {
-                hosted.refill(start, end, self.mixer.tempo)?;
+                hosted.refill(start, end, self.mixer.tempo, self.mixer.frames_per_beat)?;
             }
             self.block_end = Some(end);
         }

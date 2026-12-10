@@ -43,7 +43,8 @@ pub use owner::{
     prepare_instrument_with_state, prepare_live_instrument, require_preset_load, shutdown,
 };
 pub use params::{
-    Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param,
+    AUTOMATION_EVENTS, Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup,
+    ParamValue, find_param,
 };
 pub use presets::{Preset, PresetIndex, PresetLocation, PresetStatus, preset_index};
 pub use state::{StateHandle, StateSnapshot};

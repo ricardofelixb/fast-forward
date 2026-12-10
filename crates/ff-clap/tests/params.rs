@@ -10,8 +10,8 @@ use std::{
 
 use ff_clap::{
     BlockTime, ClapError, Edit, FIXTURE_DEACTIVATIONS, HostEvent, LiveEdit, NoteEdge, Param,
-    ParamFlags, ParamLookup, ParamValue, describe_state, edit_state, find_param, fixture_instances,
-    fixture_socket, prepare_instrument_with_state, prepare_live_instrument,
+    ParamEdge, ParamFlags, ParamLookup, ParamValue, describe_state, edit_state, find_param,
+    fixture_instances, fixture_socket, prepare_instrument_with_state, prepare_live_instrument,
 };
 
 #[path = "support/fixture.rs"]
@@ -207,6 +207,7 @@ fn reads_restored_values_and_renders_at_the_edited_level() {
                     key: 60,
                     velocity: Some(127),
                 }],
+                &mut [].as_slice(),
                 120.0,
             )
             .expect("render test note");
@@ -240,7 +241,8 @@ fn queued_level_changes_the_next_block_and_the_queue_is_bounded() {
         key: 60,
         velocity: Some(127),
     };
-    live.process_live(time(0), 0, 8, &[note], false).unwrap();
+    live.process_live(time(0), 0, 8, &[note], &mut [].as_slice(), false)
+        .unwrap();
     let full = live.sample(0)[0];
     assert!(full > 0.0);
     for _ in 0..63 {
@@ -257,7 +259,8 @@ fn queued_level_changes_the_next_block_and_the_queue_is_bounded() {
         LiveEdit::Fallback { id: 1, value: 0.5 }
     ));
     assert_eq!(state.params().unwrap()[1].value, 1.0);
-    live.process_live(time(8), 0, 8, &[], false).unwrap();
+    live.process_live(time(8), 0, 8, &[], &mut [].as_slice(), false)
+        .unwrap();
     assert_eq!(live.sample(0)[0], full * 0.25);
     assert_eq!(live.sample(7)[0], full * 0.25);
     assert_eq!(state.params().unwrap()[1].value, 0.25);
@@ -282,7 +285,10 @@ fn owner_flushes_the_pending_edit_while_restarting() {
         tempo: 120.0,
         playing: false,
     };
-    assert!(live.process_live(block(0), 0, 1, &[], false).unwrap());
+    assert!(
+        live.process_live(block(0), 0, 1, &[], &mut [].as_slice(), false)
+            .unwrap()
+    );
     let deadline = Instant::now() + Duration::from_secs(2);
     while !state.process_requested() {
         assert!(
@@ -307,13 +313,96 @@ fn owner_flushes_the_pending_edit_while_restarting() {
             }
         }
         // Give the stopped processor back to the owner but do not run another block.
-        assert!(!live.process_live(block(1), 0, 1, &[], false).unwrap());
+        assert!(
+            !live
+                .process_live(block(1), 0, 1, &[], &mut [].as_slice(), false)
+                .unwrap()
+        );
         let LiveEdit::Applied { param, previous } = editing.join().unwrap().unwrap() else {
             panic!("the inactive plugin must flush the edit instead of waiting for audio");
         };
         assert_eq!((previous.value, param.value), (1.0, 0.25));
         assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     });
+}
+
+#[test]
+fn automation_merges_at_sample_offsets_and_defers_the_overflow() {
+    if !in_fixture("automation_merges_at_sample_offsets_and_defers_the_overflow") {
+        return;
+    }
+    let mut instrument = prepare_instrument_with_state(SYNTH, None, 48_000).unwrap();
+    let note = NoteEdge {
+        frame: 2,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    let edge = |frame, value| ParamEdge {
+        frame,
+        id: 1,
+        value,
+    };
+    let mut edits = vec![edge(2, 0.5), edge(4, 0.25)];
+    edits.extend([edge(5, 0.125); 126]);
+    edits.extend([edge(6, 0.75); 129]);
+    edits.push(edge(7, 1.0));
+    let mut pending = edits.as_slice();
+    // The fixture rejects a parameter event after a note at the same offset.
+    instrument
+        .process(0, 8, &[note], &mut pending, 120.0)
+        .unwrap();
+    let full = 1.0;
+    assert_eq!(instrument.sample(1)[0], 0.0);
+    assert_eq!(instrument.sample(2)[0], full * 0.5);
+    assert_eq!(instrument.sample(3)[0], full * 0.5);
+    assert_eq!(instrument.sample(4)[0], full * 0.25);
+    assert_eq!(instrument.sample(7)[0], full * 0.125);
+    assert_eq!(pending.len(), 130);
+    instrument.process(8, 8, &[], &mut pending, 120.0).unwrap();
+    assert_eq!(instrument.sample(0)[0], full * 0.75);
+    assert_eq!(pending.len(), 2);
+    instrument.process(16, 8, &[], &mut pending, 120.0).unwrap();
+    assert_eq!(instrument.sample(0)[0], full);
+    assert!(pending.is_empty());
+}
+
+#[test]
+fn a_queued_edit_wins_its_sample_until_the_next_automation_edge() {
+    if !in_fixture("a_queued_edit_wins_its_sample_until_the_next_automation_edge") {
+        return;
+    }
+    let mut live = prepare_live_instrument(SYNTH, 48_000, 1, None).unwrap();
+    assert!(live.state_handle().queue_param(1, 0.5).unwrap());
+    let time = BlockTime {
+        frame: 0,
+        beat: 0.0,
+        tempo: 120.0,
+        playing: true,
+    };
+    let note = NoteEdge {
+        frame: 0,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    let lanes = [
+        ParamEdge {
+            frame: 0,
+            id: 1,
+            value: 0.25,
+        },
+        ParamEdge {
+            frame: 4,
+            id: 1,
+            value: 0.75,
+        },
+    ];
+    live.process_live(time, 0, 8, &[note], &mut lanes.as_slice(), false)
+        .unwrap();
+    assert_eq!(live.sample(0), [0.5; 2]);
+    assert_eq!(live.sample(3), [0.5; 2]);
+    assert_eq!(live.sample(4), [0.75; 2]);
 }
 
 #[test]

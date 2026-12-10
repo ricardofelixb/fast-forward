@@ -13,7 +13,7 @@ use ff_core::{
 use crate::{
     AudioPool, CompiledPatch, Mixer, PrepareEffect, Schedule, TrackMixer,
     audio::AudioLane,
-    automation::{AutomationFrame, cutoff_lane},
+    automation::{AutomationFrame, ParamLane, cutoff_lane, prepare_params, resolved_params},
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
@@ -283,6 +283,7 @@ enum Change {
     Master { gains: [f64; 2], limiter: bool },
     Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
+    Params(usize, Option<Arc<[ParamLane]>>),
     Block(usize, usize, [f64; 6]),
     Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
@@ -499,9 +500,14 @@ impl Mixer {
     pub fn refill_hosted(
         &mut self,
         len: usize,
+        project_frame: usize,
         time: impl Fn(usize) -> BlockTime,
         at: impl Fn(f64) -> f64,
     ) -> u64 {
+        let automation = AutomationFrame {
+            project_frame,
+            frames_per_beat: self.frames_per_beat,
+        };
         self.tracks
             .iter_mut()
             .flatten()
@@ -519,13 +525,20 @@ impl Mixer {
                         start..end.min(fade.end),
                         &time,
                         &at,
-                        false,
+                        None,
                     );
                 }
                 let Instrument::Hosted(hosted) = &mut track.instrument else {
                     return None;
                 };
-                Some(hosted.refill(&live.track, &mut live.next, start..end, &time, &at, true))
+                Some(hosted.refill(
+                    &live.track,
+                    &mut live.next,
+                    start..end,
+                    &time,
+                    &at,
+                    Some(automation),
+                ))
             })
             .sum()
     }
@@ -692,15 +705,15 @@ impl Mixer {
         }
     }
 
-    /// Repositions audio clips at a transport jump and fades in any pass already in progress.
-    pub fn restart_audio(&mut self, frame: usize) {
-        for lane in self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .filter_map(|track| track.audio.as_mut())
-        {
-            lane.restart(frame);
+    /// Repositions audio clips and reseeds hosted parameters at a transport jump.
+    pub fn restart_live_sources(&mut self, frame: usize) {
+        for track in self.tracks.iter_mut().flatten() {
+            if let Some(lane) = &mut track.audio {
+                lane.restart(frame);
+            }
+            if let Instrument::Hosted(hosted) = &mut track.instrument {
+                hosted.params.reset();
+            }
         }
     }
 
@@ -820,6 +833,7 @@ impl Mixer {
             }
             Change::Strip(index, _)
             | Change::Lane(index, _)
+            | Change::Params(index, _)
             | Change::Block(index, ..)
             | Change::Cutoff(index, ..)
             | Change::Notes(index, _)
@@ -878,6 +892,14 @@ impl Mixer {
                 live.fade_lane(from, self.frame, self.fade_frames);
                 return old.map(|lane| Retired {
                     _data: Change::Lane(index, Some(lane)),
+                });
+            }
+            Change::Params(_, mut lanes) => {
+                if let Instrument::Hosted(hosted) = &mut track.instrument {
+                    mem::swap(&mut hosted.params.lanes, &mut lanes);
+                }
+                return lanes.map(|lanes| Retired {
+                    _data: Change::Params(index, Some(lanes)),
                 });
             }
             Change::Sends(_, target) => {
@@ -1123,8 +1145,9 @@ fn prepare_hosted(
     prepare: &mut impl FnMut(&Track, &str) -> Option<PreparedHosted>,
 ) {
     if let Some(id) = track.clap_id()
-        && let Some(PreparedHosted(hosted)) = prepare(track, id)
+        && let Some(PreparedHosted(mut hosted)) = prepare(track, id)
     {
+        hosted.params.lanes = prepare_params(track);
         *instrument = Instrument::Hosted(hosted);
     }
 }
@@ -1211,6 +1234,12 @@ pub fn live_changes(
         }
         if lane_changed(old, track) {
             send(Change::Lane(index, prepared_lane(track)));
+        }
+        if !Arc::ptr_eq(old, track)
+            && before.keeps_clap_source(old, after, track)
+            && resolved_params(old).ne(resolved_params(track))
+        {
+            send(Change::Params(index, prepare_params(track)));
         }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
