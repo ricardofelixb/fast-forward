@@ -147,6 +147,8 @@ fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
         "hum_live_only"
     } else if command == "audio buffer" {
         "audio_live_only"
+    } else if command == "plugin show" {
+        "plugin_live_only"
     } else {
         return None;
     };

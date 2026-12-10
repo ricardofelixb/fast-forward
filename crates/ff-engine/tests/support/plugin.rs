@@ -11,6 +11,7 @@ pub(crate) fn in_fixture(test: &str) -> bool {
     let output = process::Command::new(env::current_exe().expect("test executable"))
         .args(["--exact", test])
         .env(ROOT, plugins.path())
+        .env_remove("DISPLAY")
         .output()
         .expect("run isolated fixture test");
     assert!(

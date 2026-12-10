@@ -1184,6 +1184,23 @@ impl EngineInput {
             })
     }
 
+    pub(crate) fn plugin_state_handle(&self, track: &Track) -> Option<&ff_clap::StateHandle> {
+        // An edit waiting behind a processor fence must not open/capture the old instance.
+        if !self
+            .sent
+            .project
+            .track(track.id())
+            .is_ok_and(|sent| sent.same_clap_assignment(track))
+        {
+            return None;
+        }
+        self.plugins
+            .as_ref()?
+            .states
+            .get(track.id())
+            .map(|(handle, _)| handle)
+    }
+
     pub(crate) const fn hosts_plugins(&self) -> bool {
         self.plugins.is_some()
     }
@@ -1232,19 +1249,10 @@ impl EngineInput {
             }
             thread::sleep(Duration::from_millis(1));
         }
-        let plugins = self.plugins.as_ref().expect("hosting is enabled");
         selected
             .into_iter()
             .filter_map(|track| {
-                if !self
-                    .sent
-                    .project
-                    .track(track.id())
-                    .is_ok_and(|sent| sent.same_clap_assignment(track))
-                {
-                    return None;
-                }
-                let (handle, _) = plugins.states.get(track.id())?;
+                let handle = self.plugin_state_handle(track)?;
                 Some(
                     handle
                         .snapshot()

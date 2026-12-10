@@ -59,6 +59,7 @@ tempfile = "3.27"
 thiserror = "2.0"
 toml = "1.2"
 ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
+x11rb = "0.13"
 xdg-user = "0.3"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

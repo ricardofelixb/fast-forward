@@ -151,6 +151,25 @@ fn generate_checks_arguments_before_inference() {
 }
 
 #[test]
+fn plugin_show_requires_a_running_session_even_with_a_project_argument() {
+    let temp = tempdir().unwrap();
+    for prefix in [&[][..], &["-p", "missing.ffp"][..]] {
+        let args = [prefix, &["plugin", "show", "t1", "--json"]].concat();
+        let output = fast_forward(temp.path(), &args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stdout, b"");
+        let data: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(data["error"]["code"], "plugin_live_only");
+        let hint = data["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains(if prefix.is_empty() {
+            "fast-forward serve"
+        } else {
+            "Drop -p"
+        }));
+    }
+}
+
+#[test]
 fn command_catalog_snapshots() {
     // The catalog doesn't use HOME or XDG; keep temp paths out of snapshot metadata.
     let mut catalog = Command::new(BIN);

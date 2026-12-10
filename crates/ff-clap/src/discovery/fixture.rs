@@ -21,7 +21,15 @@ pub(super) const SYSTEM_ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
 
 pub(super) fn load(path: &Path) -> Option<crate::Entry> {
     let file = path.file_name()?;
-    if file != "fixture.clap" && file != "fixture-live.clap" && file != "fixture-events.clap" {
+    if ![
+        "fixture.clap",
+        "fixture-live.clap",
+        "fixture-events.clap",
+        "fixture-gui.clap",
+    ]
+    .iter()
+    .any(|name| file == *name)
+    {
         return None;
     }
     let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
@@ -52,6 +60,15 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
             );
         }
+        if path.is_some_and(|path| {
+            let path = path.to_bytes();
+            path.ends_with(b"/fixture-gui.clap") || path.ends_with(b"/fixture-live.clap")
+        }) {
+            descriptors.push(
+                PluginDescriptor::new("ff.fixture.gui", "Fixture GUI Synth")
+                    .with_features([INSTRUMENT]),
+            );
+        }
         Ok(Self(PluginFactoryWrapper::new(Factory(descriptors))))
     }
 
@@ -73,7 +90,7 @@ impl PluginFactoryImpl for Factory {
 
     fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
         let midi = match id.to_bytes() {
-            b"ff.fixture" | b"ff.fixture.events" => false,
+            b"ff.fixture" | b"ff.fixture.events" | b"ff.fixture.gui" => false,
             b"ff.fixture.midi" => true,
             _ => return None,
         };

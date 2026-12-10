@@ -212,6 +212,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "plugin list" => plugins(&data),
+        "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
         "patch export" | "kit export" => {
@@ -236,6 +237,12 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn plugin_opened(data: &Value) -> Result<()> {
+    let track = data["track"].as_str().context("missing editor track ID")?;
+    writeln!(io::stdout().lock(), "Opened plugin editor for {track}.")?;
+    Ok(())
 }
 
 pub(crate) fn panned(track: &str, pan: f64) -> Result<()> {

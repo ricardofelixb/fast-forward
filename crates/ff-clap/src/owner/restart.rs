@@ -3,6 +3,7 @@ use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
 use rtrb::{Consumer, Producer, RingBuffer};
 
+use super::editor::Editor;
 use crate::{ClapError, Instance, host::Host};
 
 pub(crate) type Stopped = StoppedPluginAudioProcessor<Host>;
@@ -15,6 +16,8 @@ pub(crate) struct AudioRestart {
 
 pub(super) struct Active {
     pub(super) instance: Instance,
+    pub(super) offline: bool,
+    pub(super) editor: Option<Editor>,
     config: PluginAudioConfiguration,
     dialect: NoteDialects,
     returned: Consumer<Stopped>,
@@ -26,12 +29,15 @@ impl Active {
         instance: Instance,
         config: PluginAudioConfiguration,
         dialect: NoteDialects,
+        offline: bool,
     ) -> (Self, AudioRestart) {
         let (returned, from_audio) = RingBuffer::new(1);
         let (activated, from_owner) = RingBuffer::new(1);
         (
             Self {
                 instance,
+                offline,
+                editor: None,
                 config,
                 dialect,
                 returned: from_audio,
@@ -46,6 +52,7 @@ impl Active {
 
     pub(super) fn service(&mut self) {
         self.instance.dispatch_callback();
+        self.service_editor();
         if let Ok(stopped) = self.returned.pop() {
             self.instance.0.deactivate(stopped);
             let activated = self.activate_again();
@@ -63,6 +70,7 @@ impl Active {
     }
 
     pub(super) fn retire(mut self, stopped: Option<Stopped>, mut audio: AudioRestart) {
+        self.close_editor();
         self.instance.dispatch_callback();
         // Once audio hands over its end, the processor can be in either
         // direction of the exchange, or absent after a failed activation.
