@@ -1,0 +1,19 @@
+story_id: e16s10
+title: "Open a CLAP effect's editor and report its latency from the CLI"
+spec: e16s10-effect-editor.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-engine --test plugin_show && cargo nextest run --locked -p ff-cli --all-features --test plugin_info --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe"
+tasks:
+  - id: 1
+    description: Add the PluginTarget param type and ff.effect.gui fixture, and open effect editors through plugin show <target> with not_clap_effect and unknown_plugin_target.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [editor, cli]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-engine --test plugin_show && bash tools/check.sh unsafe"
+  - id: 2
+    description: Add plugin info <target> with live or offline latency, the 64-frame buffer and text output, and update the snapshots and the skill.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [cli, latency]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_info --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -232,7 +232,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::NoteList { .. }
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
-            | Command::PluginList
+            | Command::PluginList { .. }
             | Command::KitList
             | Command::KitShow { .. }
             | Command::KitExport { .. }
@@ -359,15 +359,23 @@ pub fn standalone(command: &Command) -> Option<Result<Value>> {
             .validate()
             .map_err(Into::into)
             .and_then(|()| audio_tempo(Path::new(file), *near).map(|report| json!(report))),
-        Command::PluginList => plugin_list(),
+        Command::PluginList { kind } => command
+            .validate()
+            .map_err(Into::into)
+            .and_then(|()| plugin_list(kind.as_deref())),
         _ => return None,
     })
 }
 
-fn plugin_list() -> Result<Value> {
-    let plugins: Vec<_> = ff_clap::installed_instruments()?
+fn plugin_list(kind: Option<&str>) -> Result<Value> {
+    let plugins: Vec<_> = ff_clap::installed_plugins()?
         .into_iter()
-        .map(|plugin| json!({"id": plugin.id, "name": plugin.name, "vendor": plugin.vendor}))
+        .filter_map(|plugin| {
+            let kinds = plugin.kinds();
+            kind.is_none_or(|kind| kinds.contains(&kind)).then(|| {
+                json!({"id": plugin.id, "name": plugin.name, "vendor": plugin.vendor, "kinds": kinds})
+            })
+        })
         .collect();
     Ok(json!({"plugins": plugins}))
 }

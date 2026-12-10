@@ -103,7 +103,7 @@ fast-forward patch remove <name>   Remove an unused project patch or a library p
 fast-forward patch rename <name> <new>   Rename a patch and update its tracks
 fast-forward patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches and kits with their tracks and pad usage
 fast-forward patch show <patch>   Show blocks, settings and cables
-fast-forward plugin list   List installed CLAP instruments by descriptor ID
+fast-forward plugin list [--kind KIND]   List installed CLAP instruments and effects by descriptor ID
 fast-forward plugin param list <track> [--find TEXT] [--automatable]   List visible parameters and values for a track's CLAP instrument
 fast-forward plugin param get <track> <param>   Read one parameter and its value from a track's CLAP instrument
 fast-forward plugin show <track>   Open or raise the embedded X11 editor of a live CLAP instrument

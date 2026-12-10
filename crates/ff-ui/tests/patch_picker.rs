@@ -47,6 +47,7 @@ fn installed_plugin_can_be_searched_chosen_and_undone() {
     ui.get_by_label("Plugins").click();
     ui.run();
     ui.get(row("> Fixture Synth   plugin  Fast Forward"));
+    assert!(ui.query_by_label_contains("Fixture Effect").is_none());
 
     press(&mut ui, Key::Slash);
     ui.event(Event::Text("fIXTURE mIDI1".into()));

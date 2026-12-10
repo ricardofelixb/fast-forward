@@ -588,7 +588,9 @@ commands! {
     } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "fast-forward patch list --category pad --search reverb";
     PatchShow { patch: String => text("patch", "Patch name, factory:<name>, or library:<name>") }
         => "patch show", Query, "Show blocks, settings and cables", "fast-forward patch show init";
-    PluginList => "plugin list", Query, "List installed CLAP instruments by descriptor ID", "fast-forward plugin list --json";
+    PluginList {
+        kind: Option<String> => param("kind", ParamType::OneOf { values: &["instrument", "effect"] }, false, None, Flag("KIND"), "Match a declared plugin kind"),
+    } => "plugin list", Query, "List installed CLAP instruments and effects by descriptor ID", "fast-forward plugin list --json";
     PluginParamList {
         track: String => TRACK,
         find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across parameter name and module, ignoring case"),
@@ -1215,7 +1217,7 @@ impl Command {
             | Self::AudioList
             | Self::PatchList { .. }
             | Self::PatchShow { .. }
-            | Self::PluginList
+            | Self::PluginList { .. }
             | Self::PluginParamList { .. }
             | Self::PluginParamGet { .. }
             | Self::PluginShow { .. }

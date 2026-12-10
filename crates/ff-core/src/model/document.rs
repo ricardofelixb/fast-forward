@@ -840,7 +840,7 @@ impl Project {
             | Command::AudioList
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
-            | Command::PluginList
+            | Command::PluginList { .. }
             | Command::PluginParamList { .. }
             | Command::PluginParamGet { .. }
             | Command::PluginShow { .. }

@@ -28,7 +28,7 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Tracks
 
-`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing instrument.
+`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing instrument.
 
 @ track add
 @ track rename
@@ -69,7 +69,7 @@ Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from
 @ plugin param list
 @ plugin param get
 @ plugin show
-
+Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
 @ patch list
 @ patch show
 @ patch audition
@@ -79,7 +79,6 @@ Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from
 @ patch rename
 @ patch remove
 `blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
-
 @ blocks
 @ block add
 @ block set

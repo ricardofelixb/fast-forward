@@ -1,0 +1,13 @@
+story_id: e16s14
+title: "List and load CLAP effect presets with the e15 commands"
+spec: e16s14-effect-presets.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe"
+tasks:
+  - id: 1
+    description: Accept plugin targets in plugin preset list and load, add the fixture effect's Short and Long presets and preset-load, load presets into effects as new revisions, live and offline, and update the skill.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [presets, cli]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe"

@@ -17,7 +17,10 @@ impl PluginCatalog {
     pub(crate) fn get(&self, handle: &SessionHandle) -> &Rc<[Plugin]> {
         // Discovery is fixed for the life of this session, including across project opens.
         self.0.get_or_init(|| {
-            let Ok(list) = handle.execute(Command::PluginList.into()).result else {
+            let command = Command::PluginList {
+                kind: Some("instrument".into()),
+            };
+            let Ok(list) = handle.execute(command.into()).result else {
                 return Rc::from([]);
             };
             list["plugins"]

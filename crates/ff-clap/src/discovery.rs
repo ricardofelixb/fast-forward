@@ -1,11 +1,12 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
+    ffi::CStr,
     path::{Path, PathBuf},
     rc::Rc,
 };
 
-use clack_host::plugin::features::INSTRUMENT;
+use clack_host::plugin::features::{AUDIO_EFFECT, INSTRUMENT};
 
 use crate::Entry;
 
@@ -26,10 +27,32 @@ pub struct Descriptor {
 }
 
 impl Descriptor {
-    fn is_instrument(&self) -> bool {
+    pub(super) fn is_instrument(&self) -> bool {
+        self.has_feature(INSTRUMENT)
+    }
+
+    /// Whether the descriptor declares the CLAP `audio-effect` feature.
+    #[must_use]
+    pub fn is_effect(&self) -> bool {
+        self.has_feature(AUDIO_EFFECT)
+    }
+
+    /// Declared plugin kinds, with instrument before effect when both apply.
+    #[must_use]
+    pub fn kinds(&self) -> Vec<&'static str> {
+        [
+            self.is_instrument().then_some("instrument"),
+            self.is_effect().then_some("effect"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    fn has_feature(&self, expected: &CStr) -> bool {
         self.features
             .iter()
-            .any(|feature| feature.as_bytes() == INSTRUMENT.to_bytes())
+            .any(|feature| feature.as_bytes() == expected.to_bytes())
     }
 }
 
@@ -119,17 +142,39 @@ impl<E> Catalog<E> {
         Self(by_id)
     }
 
+    fn descriptors(&self) -> impl Iterator<Item = &Descriptor> {
+        self.0.values().map(|(descriptor, _)| descriptor)
+    }
+
+    pub(super) fn plugins(&self) -> impl Iterator<Item = &Descriptor> {
+        self.descriptors()
+            .filter(|descriptor| descriptor.is_instrument() || descriptor.is_effect())
+    }
+
     /// Lists instrument descriptors in ID order.
     pub fn instruments(&self) -> impl Iterator<Item = &Descriptor> {
-        self.0
-            .values()
-            .map(|(descriptor, _)| descriptor)
+        self.descriptors()
             .filter(|descriptor| descriptor.is_instrument())
     }
 
-    pub(super) fn instrument(&self, id: &str) -> Option<&E> {
+    /// Lists effect descriptors in ID order.
+    pub fn effects(&self) -> impl Iterator<Item = &Descriptor> {
+        self.descriptors()
+            .filter(|descriptor| descriptor.is_effect())
+    }
+
+    /// Looks up the winning entry if the descriptor is an instrument.
+    #[must_use]
+    pub fn instrument(&self, id: &str) -> Option<&E> {
         let (descriptor, entry) = self.0.get(id)?;
         descriptor.is_instrument().then_some(entry.as_ref())
+    }
+
+    /// Looks up the winning entry if the descriptor is an effect.
+    #[must_use]
+    pub fn effect(&self, id: &str) -> Option<&E> {
+        let (descriptor, entry) = self.0.get(id)?;
+        descriptor.is_effect().then_some(entry.as_ref())
     }
 
     /// Looks up the winning entry by descriptor ID, regardless of plugin kind.
