@@ -139,6 +139,34 @@ fn batch_loads_only_the_final_revision() {
 }
 
 #[test]
+fn batch_assignment_starts_the_live_instance_with_the_set_value() {
+    if !plugin::in_fixture("batch_assignment_starts_the_live_instance_with_the_set_value") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    let batch = vec![
+        (
+            1,
+            Command::parse_text("track plugin", &["t1", "ff.fixture.gui"]).unwrap(),
+        ),
+        (
+            2,
+            Command::parse_text("plugin param set", &["t1", "Level", "0.25"]).unwrap(),
+        ),
+    ];
+    session.execute(Request::Batch(batch)).result.unwrap();
+    assert_eq!(value(&session, "Level"), 0.25);
+    assert_eq!(session.status().undo_depth, 1);
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(value(&session, "Level"), 1.0);
+    execute(&session, &["redo"]).unwrap();
+    assert_eq!(value(&session, "Level"), 0.25);
+}
+
+#[test]
 fn rejected_live_load_restores_the_sound_and_leaves_history_untouched() {
     if !plugin::in_fixture("rejected_live_load_restores_the_sound_and_leaves_history_untouched") {
         return;
