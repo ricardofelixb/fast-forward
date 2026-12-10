@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Patch, Pitch, Ticks};
 
 mod automation;
+mod clap_state;
 mod clip;
 mod document;
 mod file;
@@ -199,8 +200,8 @@ enum TrackSound {
     Native(String),
     Clap {
         clap_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        state: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "clap_state")]
+        state: Option<Arc<[u8]>>,
     },
 }
 
@@ -295,6 +296,14 @@ impl Track {
         match &self.patch {
             TrackSound::Native(_) => None,
             TrackSound::Clap { clap_id, .. } => Some(clap_id),
+        }
+    }
+
+    /// Returns the instrument's saved state. No state means factory defaults.
+    pub fn clap_state(&self) -> Option<&Arc<[u8]>> {
+        match &self.patch {
+            TrackSound::Native(_) => None,
+            TrackSound::Clap { state, .. } => state.as_ref(),
         }
     }
 
