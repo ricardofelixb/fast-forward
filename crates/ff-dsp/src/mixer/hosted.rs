@@ -206,6 +206,7 @@ impl Hosted {
                 start - self.start,
                 end - start,
                 &self.edges,
+                &mut [].as_slice(),
                 reset,
             ) {
                 Ok(true) => {}

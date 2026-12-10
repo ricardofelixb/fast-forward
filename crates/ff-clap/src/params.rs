@@ -5,6 +5,8 @@ use clack_host::{events::event_types::ParamValueEvent, prelude::*};
 
 use crate::{ClapError, Instance};
 
+/// Parameter automation events reserved per processor block, apart from queued edits.
+pub const AUTOMATION_EVENTS: usize = 128;
 pub(crate) const PARAM_QUEUE: usize = 64;
 pub(crate) type ParamChange = (ClapId, f64);
 
@@ -17,6 +19,24 @@ pub struct ParamEdge {
     pub id: u32,
     /// Plain, unnormalized parameter value.
     pub value: f64,
+}
+
+impl ParamEdge {
+    pub(crate) fn event(self, start: usize, len: usize) -> Result<ParamValueEvent, ClapError> {
+        let offset = self
+            .frame
+            .checked_sub(start)
+            .filter(|&offset| offset < len && self.value.is_finite())
+            .and_then(|offset| u32::try_from(offset).ok())
+            .ok_or(ClapError::RenderSettings)?;
+        let id = ClapId::from_raw(self.id).ok_or(ClapError::UnknownParam(self.id))?;
+        Ok(ParamValueEvent::new(
+            offset,
+            id,
+            Pckn::match_all(),
+            self.value,
+        ))
+    }
 }
 
 /// Metadata and current value of one plugin parameter.

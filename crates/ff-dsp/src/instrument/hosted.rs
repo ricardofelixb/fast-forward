@@ -75,7 +75,13 @@ impl Hosted {
             return Err(self.error("offline instrument was not prepared"));
         };
         self.tail = processor
-            .process(start, end - start, &self.edges[self.next..next], tempo)
+            .process(
+                start,
+                end - start,
+                &self.edges[self.next..next],
+                &mut [].as_slice(),
+                tempo,
+            )
             .map_err(|err| self.error(err))?;
         self.start = start;
         self.next = next;

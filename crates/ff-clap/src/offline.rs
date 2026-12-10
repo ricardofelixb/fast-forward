@@ -20,7 +20,7 @@ use clack_host::utils::{BeatTime, SecondsTime};
 use rtrb::Consumer;
 
 use crate::{
-    ClapError, StateHandle,
+    AUTOMATION_EVENTS, ClapError, ParamEdge, StateHandle,
     host::{Host, PROCESS, ParamOutput, RESTART, Signals, audio_call},
     owner::{AudioRestart, Message, Stopped},
     params::{PARAM_QUEUE, ParamChange},
@@ -262,7 +262,9 @@ impl OfflineInstrument {
         self.audio.stop();
     }
 
-    /// Processes `[start, start + len)` with time-ordered note edges within that span.
+    /// Processes `[start, start + len)` with time-ordered note and parameter edges.
+    /// Consumes up to [`AUTOMATION_EVENTS`] due parameter edges from `params`.
+    /// Pass the remaining slice to the next block, where overdue edges use offset zero.
     /// Returns whether the plugin still needs processing even if its output is quiet.
     ///
     /// # Errors
@@ -272,6 +274,7 @@ impl OfflineInstrument {
         start: usize,
         len: usize,
         edges: &[NoteEdge],
+        params: &mut &[ParamEdge],
         tempo: f64,
     ) -> Result<bool, ClapError> {
         if !self.audio.ready_to_process()? {
@@ -284,12 +287,13 @@ impl OfflineInstrument {
             tempo,
             playing: true,
         };
-        self.block(time, 0, len, edges, false)
+        self.block(time, 0, len, edges, params, false)
     }
 
     /// Processes part of a live span into its preallocated source cache.
     /// A reset block advances the plugin's clock and contributes silence.
-    /// Queued parameter changes still apply after the reset.
+    /// Queued parameter changes still apply after the reset. Parameter slices
+    /// advance as in [`Self::process`] only when the plugin processes the block.
     /// Returns `false` for a silent block while the owner reactivates the instrument.
     /// The old processor's note gates are gone and the block's edges were not delivered.
     ///
@@ -301,10 +305,11 @@ impl OfflineInstrument {
         offset: usize,
         len: usize,
         edges: &[NoteEdge],
+        params: &mut &[ParamEdge],
         reset: bool,
     ) -> Result<bool, ClapError> {
         // Live callers must never let EventBuffer grow. Its reserved capacity
-        // covers live_capacity note events plus the parameter queue.
+        // covers live_capacity note events plus the parameter queue and automation.
         if edges.len() > self.live_capacity || len == 0 || offset.saturating_add(len) > BLOCK_FRAMES
         {
             return Err(ClapError::RenderSettings);
@@ -314,7 +319,8 @@ impl OfflineInstrument {
             self.audio.buffers.output.clear(offset..offset + len);
             return Ok(false);
         }
-        self.block(time, offset, len, edges, reset).map(|_| true)
+        self.block(time, offset, len, edges, params, reset)
+            .map(|_| true)
     }
 
     fn block(
@@ -323,6 +329,7 @@ impl OfflineInstrument {
         offset: usize,
         len: usize,
         edges: &[NoteEdge],
+        params: &mut &[ParamEdge],
         reset: bool,
     ) -> Result<bool, ClapError> {
         if len == 0 || offset.saturating_add(len) > BLOCK_FRAMES {
@@ -330,7 +337,20 @@ impl OfflineInstrument {
         }
         let start = time.frame;
         let span = offset..offset + len;
+        let (due, remaining) = params.split_at(
+            params
+                .iter()
+                .take(AUTOMATION_EVENTS)
+                .take_while(|edge| edge.frame < start.saturating_add(len))
+                .count(),
+        );
+        if edges.windows(2).any(|pair| pair[0].frame > pair[1].frame)
+            || due.windows(2).any(|pair| pair[0].frame > pair[1].frame)
+        {
+            return Err(ClapError::RenderSettings);
+        }
         self.audio.buffers.events.clear();
+        let mut automation = due.iter().copied().peekable();
         for edge in edges {
             let offset = edge
                 .frame
@@ -338,9 +358,19 @@ impl OfflineInstrument {
                 .filter(|&offset| offset < len)
                 .and_then(|offset| u32::try_from(offset).ok())
                 .ok_or(ClapError::RenderSettings)?;
+            while automation
+                .peek()
+                .is_some_and(|param| param.frame <= edge.frame)
+            {
+                let param = automation.next().expect("peek found an edge");
+                self.push_param(param, start, len)?;
+            }
             edge.push(&mut self.audio.buffers.events, self.dialect, offset)?;
         }
-        // Validate the note list before taking edits out of the queue.
+        for param in automation {
+            self.push_param(param, start, len)?;
+        }
+        // Validate both lists before taking edits out of the queue.
         let signals = &self.audio.state.signals;
         let mut drained = signals.params_drained.load(Ordering::Relaxed);
         let mut inserted = 0;
@@ -365,6 +395,7 @@ impl OfflineInstrument {
         }
         signals.params_drained.store(drained, Ordering::Release);
         let (status, tail, restarted) = result?;
+        *params = remaining;
         if restarted {
             self.tail_start = None;
         }
@@ -385,6 +416,17 @@ impl OfflineInstrument {
             }
             Some(TailLength::Infinite) | None => true,
         })
+    }
+
+    fn push_param(
+        &mut self,
+        mut param: ParamEdge,
+        start: usize,
+        len: usize,
+    ) -> Result<(), ClapError> {
+        param.frame = param.frame.max(start);
+        self.audio.buffers.events.push(&param.event(start, len)?);
+        Ok(())
     }
 
     /// Reads a stereo frame of the most recently processed block by offset.

@@ -27,7 +27,7 @@ use crate::{
     OfflineInstrument, Param, StateHandle,
     host::Signals,
     offline::{AudioProcessor, BlockResult, Buffers, Processing, RenderBlock, RetiringAudio},
-    params::{PARAM_QUEUE, ParamChange},
+    params::{AUTOMATION_EVENTS, PARAM_QUEUE, ParamChange},
 };
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner::Idle);
@@ -223,7 +223,7 @@ fn prepare_note_processor(
     events: usize,
 ) -> Result<OfflineInstrument, ClapError> {
     let capacity = events
-        .checked_add(PARAM_QUEUE)
+        .checked_add(PARAM_QUEUE + AUTOMATION_EVENTS)
         .ok_or(ClapError::RenderSettings)?;
     let (audio, Ports::Instrument(dialect, params)) =
         prepare(Role::Instrument, id, state, rate, offline, capacity)?

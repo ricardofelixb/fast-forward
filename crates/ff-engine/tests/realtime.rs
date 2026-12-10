@@ -125,7 +125,7 @@ fn draining_a_full_parameter_queue_and_note_edge_does_not_allocate() {
     assert_no_allocation(|| {
         assert!(
             instrument
-                .process_live(time, 0, 64, &[note], false)
+                .process_live(time, 0, 64, &[note], &mut [].as_slice(), false)
                 .unwrap()
         );
     });

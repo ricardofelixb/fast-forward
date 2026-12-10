@@ -55,6 +55,7 @@ fn queued_parameter_events_precede_notes_at_offset_zero() {
                     key: 60,
                     velocity: Some(127)
                 }],
+                &mut [].as_slice(),
                 false,
             )
             .unwrap()
@@ -128,7 +129,9 @@ fn offline_restart_keeps_the_first_block() {
         key: 60,
         velocity: Some(127),
     };
-    instrument.process(0, 1, &[note], 120.0).unwrap();
+    instrument
+        .process(0, 1, &[note], &mut [].as_slice(), 120.0)
+        .unwrap();
     assert_eq!(instrument.sample(0), [1.0; 2]);
     assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     assert!(FIXTURE_CALLBACKS.load(Ordering::Relaxed) > 0);
@@ -167,6 +170,7 @@ fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
                 0,
                 1,
                 &[],
+                &mut [].as_slice(),
                 false,
             )
             .expect("a restart does not permanently fail the instrument");
