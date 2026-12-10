@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test pres
 tasks:
   - id: 1
     description: Enable preset-discovery, add the fixture's preset factory and the ff-clap-presets index thread that crawls declared locations and caches presets per plugin.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [presets, threading]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && bash tools/check.sh unsafe deny shear"
   - id: 2
     description: Register plugin preset list with --find and --no-wait, format its output, update the commands snapshot and document it in the skill.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, presets]}
     verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

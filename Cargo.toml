@@ -14,7 +14,7 @@ anyhow = "1.0"
 async-channel = "2.5"
 async-signal = "0.2"
 base64 = "0.23"
-clack-extensions = "0.2"
+clack-extensions = { version = "0.2", features = ["preset-discovery"] }
 clack-host = "0.2"
 clack-plugin = "0.2"
 mio = "1.2"

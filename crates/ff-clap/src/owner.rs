@@ -3,6 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
+    path::PathBuf,
     sync::{Arc, Mutex, PoisonError, atomic::Ordering, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -51,9 +52,10 @@ pub(crate) enum Ports {
 type Prepared = (u64, Stopped, Ports, Arc<Signals>, AudioRestart);
 type Activated = (Active, Stopped, Layout, AudioRestart);
 type Reply<T> = mpsc::SyncSender<Result<T, ClapError>>;
+type CatalogQuery = Box<dyn FnOnce(&Catalog) + Send>;
 
 pub(crate) enum Message {
-    List(mpsc::Sender<Vec<Descriptor>>),
+    Catalog(CatalogQuery),
     Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
     QueueParam(u64, ParamChange, Reply<bool>),
     EditLiveParam(u64, Edit, Reply<LiveEdit>),
@@ -123,9 +125,24 @@ pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
 pub fn installed_plugins() -> io::Result<Vec<Descriptor>> {
     let (reply, result) = mpsc::channel();
     owner()?
-        .send(Message::List(reply))
+        .send(Message::Catalog(Box::new(move |catalog| {
+            let _sent = reply.send(catalog.plugins().cloned().collect());
+        })))
         .map_err(|_disconnected| closed())?;
     result.recv().map_err(|_disconnected| closed())
+}
+
+pub(super) fn preset_bundle(id: &str) -> Result<Option<PathBuf>, ClapError> {
+    let id = id.to_owned();
+    owner().map_err(ClapError::Owner)?.request(|reply| {
+        Message::Catalog(Box::new(move |catalog| {
+            let bundle = catalog
+                .entry(&id)
+                .ok_or(ClapError::MissingDescriptor(id))
+                .map(Entry::preset_bundle);
+            let _sent = reply.send(bundle);
+        }))
+    })
 }
 
 /// Reads parameters from a fresh, inactive instrument or effect, optionally restoring saved state.
@@ -263,9 +280,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
         };
         let had_message = message.is_some();
         match message {
-            Some(Message::List(reply)) if !closing => {
-                let _sent = reply.send(catalog.plugins().cloned().collect());
-            }
+            Some(Message::Catalog(query)) if !closing => query(&catalog),
             Some(Message::Prepare(role, id, state, rate, offline, reply)) if !closing => {
                 let token = generation;
                 generation = generation
@@ -334,7 +349,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 }
             }
             Some(
-                Message::List(_)
+                Message::Catalog(_)
                 | Message::Prepare(..)
                 | Message::DescribeState(..)
                 | Message::EditState(..),

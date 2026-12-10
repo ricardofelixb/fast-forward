@@ -3262,6 +3262,53 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward plugin preset list t1 --find bass --json",
+      "group": "plugin",
+      "kind": "query",
+      "name": "plugin preset list",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Match all words across preset name, category, collection and features, ignoring case",
+          "max": null,
+          "min": null,
+          "name": "find",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Return immediately if the preset index is not ready",
+          "max": null,
+          "min": null,
+          "name": "no-wait",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "List presets for a track's CLAP instrument",
+      "undoable": false
+    },
+    {
       "example": "fast-forward plugin show t1",
       "group": "plugin",
       "kind": "session",

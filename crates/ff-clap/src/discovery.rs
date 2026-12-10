@@ -71,45 +71,43 @@ impl Catalog {
             .filter(|path| !path.as_os_str().is_empty())
             .chain(home);
         // CLI tests must not load native code from the machine's installation.
+        let system = PathBuf::from("/usr/lib/clap");
         #[cfg(feature = "test-synth")]
-        if let Some(system) = env::var_os(fixture::SYSTEM_ROOT) {
-            return Self::from_entries(roots.chain([PathBuf::from(system)]), fixture::load);
-        }
-        Self::from_entries(roots.chain([PathBuf::from("/usr/lib/clap")]), |path| {
-            Entry::load_trusted(path).ok()
-        })
+        let system = env::var_os(fixture::SYSTEM_ROOT).map_or(system, PathBuf::from);
+        Self::from_entries(roots.chain([system]))
     }
 
-    fn from_entries(
-        roots: impl IntoIterator<Item = PathBuf>,
-        mut load: impl FnMut(&Path) -> Option<Entry>,
-    ) -> Self {
+    fn from_entries(roots: impl IntoIterator<Item = PathBuf>) -> Self {
         Self::discover(roots, |path| {
-            let entry = load(path)?;
+            let entry = load_installed(path)?;
             let descriptors = entry.descriptors();
             Some((entry, descriptors))
         })
     }
 }
 
+// Reopen only paths that came from the installed catalog.
+pub(super) fn load_installed(path: &Path) -> Option<Entry> {
+    #[cfg(feature = "test-synth")]
+    if env::var_os(fixture::SYSTEM_ROOT).is_some() {
+        return fixture::load(path);
+    }
+    Entry::load_trusted(path).ok()
+}
+
 impl<E> Catalog<E> {
-    /// Scans roots in order and visits children in filename order.
-    /// The source receives the discovered path, never the canonical target.
-    pub fn discover(
+    // Visit files in lexical order without following a directory more than once.
+    pub(super) fn walk_files(
         roots: impl IntoIterator<Item = impl AsRef<Path>>,
-        mut load: impl FnMut(&Path) -> Option<(E, Vec<Descriptor>)>,
-    ) -> Self {
-        let (mut visited_dirs, mut visited_libraries) = (BTreeSet::new(), BTreeSet::new());
-        let mut by_id = BTreeMap::new();
+        visited_dirs: &mut BTreeSet<PathBuf>,
+        mut visit: impl FnMut(&Path, &Path, PathBuf),
+    ) {
         for root in roots {
             let Ok(root) = std::path::absolute(root) else {
                 continue;
             };
-            let mut pending = vec![root];
+            let mut pending = vec![root.clone()];
             while let Some(path) = pending.pop() {
-                let is_bundle = path
-                    .file_name()
-                    .is_some_and(|name| name.as_encoded_bytes().ends_with(b".clap"));
                 let Ok(canonical) = path.canonicalize() else {
                     continue;
                 };
@@ -125,20 +123,37 @@ impl<E> Catalog<E> {
                         paths.sort_unstable();
                         pending.extend(paths.into_iter().rev());
                     }
-                } else if is_bundle
-                    && metadata.is_file()
-                    && visited_libraries.insert(canonical)
-                    && let Some((entry, descriptors)) = load(&path)
-                {
-                    let entry = Rc::new(entry);
-                    for descriptor in descriptors {
-                        by_id
-                            .entry(descriptor.id.clone())
-                            .or_insert_with(|| (descriptor, Rc::clone(&entry)));
-                    }
+                } else if metadata.is_file() {
+                    visit(&root, &path, canonical);
                 }
             }
         }
+    }
+
+    /// Scans roots in order and visits children in filename order.
+    /// The source receives the discovered path, never the canonical target.
+    pub fn discover(
+        roots: impl IntoIterator<Item = impl AsRef<Path>>,
+        mut load: impl FnMut(&Path) -> Option<(E, Vec<Descriptor>)>,
+    ) -> Self {
+        let (mut visited_dirs, mut visited_libraries) = (BTreeSet::new(), BTreeSet::new());
+        let mut by_id = BTreeMap::new();
+        Self::walk_files(roots, &mut visited_dirs, |_, path, canonical| {
+            let is_bundle = path
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().ends_with(b".clap"));
+            if is_bundle
+                && visited_libraries.insert(canonical)
+                && let Some((entry, descriptors)) = load(path)
+            {
+                let entry = Rc::new(entry);
+                for descriptor in descriptors {
+                    by_id
+                        .entry(descriptor.id.clone())
+                        .or_insert_with(|| (descriptor, Rc::clone(&entry)));
+                }
+            }
+        });
         Self(by_id)
     }
 

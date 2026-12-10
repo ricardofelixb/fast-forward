@@ -1,0 +1,85 @@
+//! Discover file and built-in presets from an installed CLAP entry.
+#![cfg(feature = "test-synth")]
+#![forbid(unsafe_code)]
+
+use std::{env, fs, os::unix::fs::symlink, path::PathBuf};
+
+use ff_clap::{Preset, PresetStatus, preset_index};
+
+#[path = "support/fixture.rs"]
+mod fixture;
+
+#[test]
+fn indexes_presets_once_per_plugin() {
+    if !fixture::in_fixture("indexes_presets_once_per_plugin", "fixture.clap") {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap()).join("presets");
+    fs::create_dir_all(root.join("1 BASS")).unwrap();
+    fs::create_dir_all(root.join("2 KEYS/Nested")).unwrap();
+    fs::write(root.join("1 BASS/z.ffpreset"), "Alpha").unwrap();
+    fs::write(root.join("1 BASS/a.ffpreset"), "Zulu").unwrap();
+    fs::write(root.join("2 KEYS/Nested/b.ffpreset"), "Keys").unwrap();
+    fs::write(root.join("plain.ffpreset"), "Plain").unwrap();
+    fs::write(root.join("foreign.ffpreset"), "Foreign\nff.effect").unwrap();
+    fs::write(root.join("ignored.txt"), "Ignored").unwrap();
+    fs::write(root.join("broken.ffpreset"), b"Bad\0Name").unwrap();
+    symlink(&root, root.join("1 BASS/loop")).unwrap();
+
+    let index = || match preset_index("ff.fixture", false).unwrap() {
+        PresetStatus::Complete(index) => index,
+        other => panic!("expected a completed index, got {other:?}"),
+    };
+    let file = |path: &str, name: &str, category: &str| {
+        let path = root.join(path).display().to_string();
+        Preset {
+            name: name.into(),
+            reference: path.clone(),
+            category: category.into(),
+            collection: "On Disk".into(),
+            location: path,
+            features: vec!["Fixture".into()],
+            factory: false,
+            user: true,
+        }
+    };
+    let built_in = |name: &str, key: &str, collection: &str| Preset {
+        name: name.into(),
+        reference: format!("plugin#{key}"),
+        category: "Dynamics".into(),
+        collection: collection.into(),
+        location: "plugin".into(),
+        features: vec!["Dynamics".into()],
+        factory: true,
+        user: false,
+    };
+    let first = index();
+    assert_eq!(first.skipped, 1);
+    assert_eq!(
+        first.presets,
+        [
+            file("1 BASS/z.ffpreset", "Alpha", "1 BASS"),
+            file("1 BASS/a.ffpreset", "Zulu", "1 BASS"),
+            file("2 KEYS/Nested/b.ffpreset", "Keys", "2 KEYS/Nested"),
+            built_in("Loud", "loud", "Built-in"),
+            built_in("Quiet", "quiet", "Fixture Pack"),
+            file("plain.ffpreset", "Plain", "Fixture"),
+        ]
+    );
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(index(), first, "a second listing must not crawl again");
+}
+
+#[test]
+fn plugin_without_a_factory_is_unsupported() {
+    if !fixture::in_fixture(
+        "plugin_without_a_factory_is_unsupported",
+        "fixture-params.clap",
+    ) {
+        return;
+    }
+    assert!(matches!(
+        preset_index("ff.fixture.no-params", true).unwrap(),
+        PresetStatus::Unsupported
+    ));
+}

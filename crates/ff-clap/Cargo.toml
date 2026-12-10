@@ -37,6 +37,10 @@ name = "params"
 required-features = ["test-synth"]
 
 [[test]]
+name = "presets"
+required-features = ["test-synth"]
+
+[[test]]
 name = "editor"
 required-features = ["test-synth"]
 

@@ -67,8 +67,8 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ plugin param list
 @ plugin param get
 @ plugin param set
+@ plugin preset list
 @ plugin show
-
 @ patch list
 @ patch show
 @ patch audition

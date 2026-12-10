@@ -3,6 +3,7 @@
 mod echo;
 mod events;
 mod gate;
+mod presets;
 pub use echo::fixture_edit_feedback;
 pub use events::{HostEvent, fixture_socket};
 pub use gate::{
@@ -39,7 +40,7 @@ pub(super) fn load(path: &Path) -> Option<crate::Entry> {
     crate::Entry::from_clack::<Fixture>(&path).ok()
 }
 
-struct Fixture(PluginFactoryWrapper<Factory>);
+struct Fixture(PluginFactoryWrapper<Factory>, Option<presets::Discovery>);
 
 impl Entry for Fixture {
     fn new(path: Option<&CStr>) -> Result<Self, EntryLoadError> {
@@ -86,11 +87,21 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
             ]);
         }
-        Ok(Self(PluginFactoryWrapper::new(Factory(descriptors))))
+        let presets = path.is_some_and(|path| {
+            let path = path.to_bytes();
+            path.ends_with(b"/fixture.clap") || path.ends_with(b"/fixture-live.clap")
+        });
+        Ok(Self(
+            PluginFactoryWrapper::new(Factory(descriptors)),
+            presets.then(presets::factory),
+        ))
     }
 
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {
         builder.register_factory(&self.0);
+        if let Some(presets) = &self.1 {
+            builder.register_factory(presets);
+        }
     }
 }
 
