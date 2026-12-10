@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
 };
 
 /// A keyboard action to perform in the window instead of on the controller thread.
@@ -59,7 +59,7 @@ impl UiLink {
     /// Replace the window connection. Dropping the receiver restores headless behavior.
     pub fn attach(&self, wake: Box<dyn Fn() + Send + Sync>) -> mpsc::Receiver<UiRequest> {
         let (send, receive) = mpsc::channel();
-        *self.0.lock().expect("no window callback holds the lock") = Some(Window {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Window {
             send,
             wake: wake.into(),
         });
@@ -68,7 +68,7 @@ impl UiLink {
 
     pub(super) fn send(&self, request: UiRequest) -> bool {
         let wake = {
-            let mut window = self.0.lock().expect("no window callback holds the lock");
+            let mut window = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(attached) = window.as_ref() else {
                 return false;
             };
