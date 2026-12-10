@@ -102,7 +102,7 @@ impl Keyboard {
     fn expect_leds(&self, changes: &[(Button, Level)]) {
         let mut levels = vec![(Button::Undo, Level::Dim)];
         levels.extend_from_slice(changes);
-        self.expect_report(&led_report(MODEL, &levels));
+        self.expect_report(&led_report(MODEL, true, &levels));
     }
 
     fn expect_frame(&self, frame: &screen::Frame) {
@@ -256,8 +256,8 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     let path = dir.path().join("clap.ffp");
     fs::write(&path, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
     keyboard.execute(Command::parse_text("open", &[path.to_str().unwrap(), "--discard"]).unwrap());
-    // Opening replaces the project and clears the undo history.
-    keyboard.expect_report(&led_report(MODEL, &[]));
+    // Opening clears the undo history. The missing plugins have no available presets.
+    keyboard.expect_report(&led_report(MODEL, false, &[]));
     // Without the fixture installed, the knob page reports the parameter list error first.
     keyboard.expect_frame(&screen::message(&["clap_unavailable"]));
     keyboard.expect_page("Gate");
@@ -281,7 +281,7 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     let track = (Button::Track, Level::Bright);
     let mute = (Button::PageLeft, Level::Bright);
     let expect_leds = |keyboard: &Keyboard, changes: &[_]| {
-        keyboard.expect_report(&led_report(MODEL, changes));
+        keyboard.expect_report(&led_report(MODEL, false, changes));
     };
     keyboard.press(&[Button::Shift, Button::Plugin]);
     keyboard.expect_report(&midi_mode());

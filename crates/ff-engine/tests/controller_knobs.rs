@@ -165,7 +165,7 @@ impl Keyboard {
         assert_eq!(keyboard.receive(), host_mode());
         assert_eq!(
             keyboard.receive(),
-            controller::led_report(MODEL, &[(Button::Undo, Level::Dim)])
+            controller::led_report(MODEL, true, &[(Button::Undo, Level::Dim)])
         );
         keyboard.expect_frame(&controller::patch_page("Bass", Some(init_patch()), 1));
         keyboard

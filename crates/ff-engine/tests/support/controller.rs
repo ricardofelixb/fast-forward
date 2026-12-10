@@ -2,7 +2,7 @@ use ff_core::Patch;
 use ff_engine::KnobMap;
 use ff_kontrol::{Button, Leds, Level, models::Model, report, screen};
 
-pub(crate) fn led_report(model: Model, changes: &[(Button, Level)]) -> Vec<u8> {
+pub(crate) fn led_report(model: Model, presets: bool, changes: &[(Button, Level)]) -> Vec<u8> {
     let mut leds = Leds::default();
     for button in [
         Button::Shift,
@@ -18,6 +18,10 @@ pub(crate) fn led_report(model: Model, changes: &[(Button, Level)]) -> Vec<u8> {
         Button::Plugin,
     ] {
         leds.set(button, Level::Dim);
+    }
+    if presets {
+        leds.set(Button::PresetUp, Level::Dim);
+        leds.set(Button::PresetDown, Level::Dim);
     }
     for &(button, level) in changes {
         leds.set(button, level);

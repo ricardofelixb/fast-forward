@@ -13,7 +13,7 @@ use super::{
 use crate::{
     Request, SessionHandle,
     controller::{
-        clap_worker::{ClapWorker, Edit},
+        clap_worker::{Change, ClapWorker, Edit},
         next_gesture, selected_track,
     },
     session::Snapshot,
@@ -32,7 +32,7 @@ pub(in crate::controller) struct KnobControls {
     detail: Option<Detail>,
     clap: Option<ClapPage>,
     worker: Option<ClapWorker>,
-    error: Option<String>,
+    message: Option<Vec<String>>,
 }
 
 struct Gesture {
@@ -52,21 +52,51 @@ impl KnobControls {
         self.worker.as_ref().is_some_and(ClapWorker::busy)
     }
 
+    pub(in crate::controller) fn preset_pending(&self) -> bool {
+        self.worker.as_ref().is_some_and(ClapWorker::preset_pending)
+    }
+
     pub(in crate::controller) fn poll_clap(&mut self) {
-        if let Some((edit, reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll)
-            && let (Some(track), Some(page)) = (&self.track, &mut self.clap)
-            && edit.targets(track, &page.sound)
-        {
-            match reply.result {
-                Ok(mut result) => {
-                    if let Some(sound) = sound
-                        && let Ok(param) = serde_json::from_value(result["param"].take())
-                    {
-                        page.update(sound, param);
-                    }
-                }
-                Err(error) => self.error = Some(error.code),
+        let Some((edit, reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll) else {
+            return;
+        };
+        let page = match (&self.track, &mut self.clap) {
+            (Some(track), Some(page)) if edit.targets(track, &page.sound) => Some(page),
+            _ => None,
+        };
+        let preset = matches!(edit.change, Change::Preset(_));
+        match reply.result {
+            Ok(result) if preset => {
+                let field = |name| {
+                    result["preset"][name]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                self.message = Some(vec![field("name"), field("category")]);
             }
+            Ok(mut result) => {
+                if let (Some(page), Some(sound)) = (page, sound)
+                    && let Ok(param) = serde_json::from_value(result["param"].take())
+                {
+                    page.update(sound, param);
+                }
+            }
+            Err(error) if preset || page.is_some() => self.message = Some(vec![error.code]),
+            Err(_) => (),
+        }
+    }
+
+    pub(in crate::controller) fn queue_clap(&mut self, session: &SessionHandle, edit: Edit) {
+        if self.worker.is_none() {
+            self.worker = ClapWorker::start(session.clone()).ok();
+        }
+        if !self
+            .worker
+            .as_mut()
+            .is_some_and(|worker| worker.queue(edit))
+        {
+            self.message = Some(vec!["Controller worker unavailable".into()]);
         }
     }
 
@@ -88,7 +118,7 @@ impl KnobControls {
         {
             self.track = id.map(str::to_owned);
             self.clap = None;
-            self.error = None;
+            self.message = None;
             self.clear_focus();
         }
         // The session owner may be waiting for a set. Use the cached page until it replies.
@@ -101,13 +131,15 @@ impl KnobControls {
         {
             let (page, error) = ClapPage::load(session, id, sound);
             self.clap = Some(page);
-            self.error = error.or_else(|| self.error.take());
+            if let Some(error) = error {
+                self.message = Some(vec![error]);
+            }
             self.gesture = None;
         }
     }
 
-    pub(in crate::controller) fn take_error(&mut self) -> Option<String> {
-        self.error.take()
+    pub(in crate::controller) fn take_message(&mut self) -> Option<Vec<String>> {
+        self.message.take()
     }
 
     pub(in crate::controller) fn reset_input(&mut self) {
@@ -206,23 +238,13 @@ impl KnobControls {
             if value.to_bits() == current.to_bits() {
                 return;
             }
-            if self.worker.is_none() {
-                self.worker = ClapWorker::start(session.clone()).ok();
-            }
             let edit = Edit {
                 track,
                 sound,
-                param: id,
-                value,
+                change: Change::Param { id, value },
                 gesture,
             };
-            if !self
-                .worker
-                .as_mut()
-                .is_some_and(|worker| worker.queue(edit))
-            {
-                self.error = Some("Controller worker unavailable".into());
-            }
+            self.queue_clap(session, edit);
         } else if let Some(patch) = selected_patch(&view) {
             let map = KnobMap::new(patch);
             let Some(knob) = map.page(self.page_index(map.pages())).get(slot) else {

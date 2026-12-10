@@ -102,7 +102,11 @@ fn the_tempo_button_lights_shows_the_bpm_and_undoes_the_run_at_once() {
         data[..length].to_vec()
     };
     let led = |level| {
-        controller::led_report(model, &[(Button::Tempo, level), (Button::Undo, Level::Dim)])
+        controller::led_report(
+            model,
+            false,
+            &[(Button::Tempo, level), (Button::Undo, Level::Dim)],
+        )
     };
     let bright = led(Level::Bright);
     let dim = led(Level::Dim);
