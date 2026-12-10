@@ -243,11 +243,8 @@ pub(crate) fn parameter_query<'a>(
     command: &Command,
     live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, crate::RequestError>> {
-    plugin_params::execute(project, command, &live).or_else(|| {
-        automation::execute(project, command, |track| {
-            live(track.id(), track.clap_sound()?)
-        })
-    })
+    plugin_params::execute(project, command, &live)
+        .or_else(|| automation::execute(project, command, live))
 }
 
 /// Executes a query, export or render without mutating the project.

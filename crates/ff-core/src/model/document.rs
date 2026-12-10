@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use super::{
     AudioClip, ClapSound, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end,
+    split_param_target,
 };
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
@@ -525,7 +526,7 @@ impl Project {
                 value,
                 param,
             } => {
-                let param = param.filter(|_| target.starts_with("param:"));
+                let param = param.filter(|_| split_param_target(&target).is_some());
                 let value = self
                     .require_automation_target(&track, &target, param.as_ref())?
                     .point_value(&target, value)?;

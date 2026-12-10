@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Parse, prepare, resolve, validate and list <insert>.param lanes with e15s08 descriptors, including automation targets rows.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [automation, model]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test commands"

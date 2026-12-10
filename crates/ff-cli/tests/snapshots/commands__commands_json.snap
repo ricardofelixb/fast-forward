@@ -968,7 +968,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+          "help": "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
           "max": null,
           "min": null,
           "name": "target",
@@ -1023,7 +1023,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+          "help": "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
           "max": null,
           "min": null,
           "name": "target",
@@ -1067,7 +1067,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+          "help": "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
           "max": null,
           "min": null,
           "name": "target",
@@ -1122,7 +1122,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+          "help": "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
           "max": null,
           "min": null,
           "name": "target",
@@ -1188,7 +1188,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+          "help": "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
           "max": null,
           "min": null,
           "name": "target",

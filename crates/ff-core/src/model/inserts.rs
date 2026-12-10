@@ -81,6 +81,15 @@ impl Track {
         &self.inserts
     }
 
+    /// Returns the CLAP sound assigned to an insert on this track.
+    pub fn clap_insert(&self, id: &str) -> Option<&ClapSound> {
+        let insert = self.inserts.iter().find(|insert| insert.id() == id)?;
+        match insert.effect() {
+            InsertEffect::Clap(sound) => Some(sound),
+            _ => None,
+        }
+    }
+
     pub(super) fn clap_insert_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
         let insert = self.inserts.iter_mut().find(|insert| insert.id() == id)?;
         match &mut insert.effect {

@@ -69,7 +69,9 @@ pub(crate) fn execute_batch_with(
 
 fn prepare_sound(phase: EditPhase<'_>) -> Result<(), CommandError> {
     match phase {
-        EditPhase::Command(project, command) => sound_library::prepare(project, command, |_| None),
+        EditPhase::Command(project, command) => {
+            sound_library::prepare(project, command, |_, _| None)
+        }
         EditPhase::Commit { .. } => Ok(()),
     }
 }

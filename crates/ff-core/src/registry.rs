@@ -368,7 +368,7 @@ const NO_MIDI: ParamSpec = param(
 );
 const AUTOMATION_TARGET: ParamSpec = text(
     "target",
-    "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
+    "Control to automate; CLAP uses param:<id|name|module/name> with an <insert>. prefix for inserts. See automation targets.",
 );
 const AUTOMATION_BEAT: ParamSpec = param(
     "beat",

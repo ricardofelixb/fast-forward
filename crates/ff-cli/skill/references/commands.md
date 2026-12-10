@@ -129,7 +129,7 @@ Set whole-mix loudness with limiter input gain, keeping the master fader at 0 dB
 
 ## Automation
 
-Use automation when a mix or sound setting should change over the course of the song. For CLAP instruments, `automation targets` lists visible, writable, automatable parameters. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. A digits-only selector is always an ID, and the song stores the ID. Use that ID to edit an existing lane without loading the plugin; name selectors require the plugin's parameter catalog. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
+Use automation when a mix or sound setting should change over the course of the song. `automation targets` lists visible, writable, automatable parameters for the track's CLAP instrument and inserts. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. For inserts, prefix the selector with the insert ID and a dot, as in `i1.param:Feedback`. A digits-only selector is always an ID, and the song stores the ID. Use that ID to edit an existing lane without loading the plugin; name selectors require the plugin's parameter catalog. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
 
 @ automation targets
 @ automation list
