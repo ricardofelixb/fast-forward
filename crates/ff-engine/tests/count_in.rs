@@ -52,7 +52,7 @@ fn count_in_clicks_four_times_and_starts_playback_inside_the_callback() {
         assert!(audible(&samples[..1_920]), "click at beat {count}");
         assert!(!audible(&samples[1_920..]), "only the click plays");
         assert!(!input.status().playing);
-        assert_eq!(input.status().position, START);
+        assert_eq!(input.status().position.to_bits(), START.to_bits());
     }
     let mut crossing = [0.0; 512];
     live.process(&mut crossing);
@@ -97,7 +97,7 @@ fn only_notes_played_after_the_count_in_are_recorded() {
     let notes = doc.project().tracks()[0].notes();
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].pitch().midi(), 67);
-    assert_eq!(notes[0].start().beats(), START);
+    assert_eq!(notes[0].start(), Ticks::try_from(START).unwrap());
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn stop_or_record_cancels_without_rewinding_or_leaving_a_take() {
         assert!(!audible(&block), "cancel silences the current click");
         assert!(!input.recording());
         assert!(!input.status().playing);
-        assert_eq!(input.status().position, START);
+        assert_eq!(input.status().position.to_bits(), START.to_bits());
         assert!(!input.commit_recording(&mut doc).unwrap());
         assert_eq!(doc.history_depths(), history);
         assert!(input.record(), "cancel must release the empty take");

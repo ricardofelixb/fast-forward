@@ -37,6 +37,10 @@ use hum::HumInput;
 pub use hum::{HumBindingChange, HumMode, HumReason, HumStatus};
 
 /// The running project's identity and edit history.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "status exposes independent flags as booleans for wire clients"
+)]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Status {
     /// Location of the project, if it has one.

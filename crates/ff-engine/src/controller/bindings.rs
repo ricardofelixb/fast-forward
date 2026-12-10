@@ -286,14 +286,7 @@ impl Bindings {
             Action::ToggleClick if session.status().click => Command::ClickOff,
             Action::ToggleClick => Command::ClickOn,
             Action::ToggleCountIn => {
-                let (command, message) = if session.status().count_in {
-                    (Command::CountInOff, "Count-in off")
-                } else {
-                    (Command::CountInOn, "Count-in on")
-                };
-                if session.execute(command.into()).result.is_ok() {
-                    display.show_message(&[message]);
-                }
+                toggle_count_in(session, display);
                 return;
             }
             Action::Undo => Command::Undo,
@@ -378,6 +371,17 @@ impl Bindings {
         {
             display.show_message(&["Tempo", &format!("{bpm:.1} BPM")]);
         }
+    }
+}
+
+fn toggle_count_in(session: &SessionHandle, display: &mut Display) {
+    let (command, message) = if session.status().count_in {
+        (Command::CountInOff, "Count-in off")
+    } else {
+        (Command::CountInOn, "Count-in on")
+    };
+    if session.execute(command.into()).result.is_ok() {
+        display.show_message(&[message]);
     }
 }
 

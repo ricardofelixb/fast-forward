@@ -145,8 +145,7 @@ pub struct LiveEngine {
     dropped: Arc<AtomicU64>,
     capture: Capture,
     click: Click,
-    click_on: bool,
-    count_in_on: bool,
+    metronome: MetronomeSettings,
     count_in: Option<CountIn>,
     plugin_overloads: u64,
 }
@@ -172,9 +171,14 @@ pub struct EngineInput {
     hum: Option<Arc<Fence>>,
     recorder: Recorder,
     recording: bool,
-    click: bool,
-    count_in: bool,
+    metronome: MetronomeSettings,
     plugins: Option<Plugins>,
+}
+
+#[derive(Debug, Default)]
+struct MetronomeSettings {
+    playback: bool,
+    count_in: bool,
 }
 
 #[derive(Debug, Default)]
@@ -286,8 +290,7 @@ impl LiveEngine {
                 dropped: Arc::clone(&dropped),
                 capture,
                 click: Click::new(rate),
-                click_on: false,
-                count_in_on: false,
+                metronome: MetronomeSettings::default(),
                 count_in: None,
                 plugin_overloads: 0,
             },
@@ -310,8 +313,7 @@ impl LiveEngine {
                 hum: None,
                 recorder,
                 recording: false,
-                click: false,
-                count_in: false,
+                metronome: MetronomeSettings::default(),
                 plugins,
             },
         )
@@ -358,7 +360,7 @@ impl LiveEngine {
                 );
                 if let Some(count_in) = &mut self.count_in {
                     count_in.mix(frame);
-                } else if playing && self.click_on {
+                } else if playing && self.metronome.playback {
                     self.click.mix(clock, self.state.transport.frame, frame);
                 }
                 self.state.transport.advance();
@@ -413,15 +415,15 @@ impl LiveEngine {
             match message {
                 Message::Transport(command, sequence) => self.apply_transport(command, sequence),
                 Message::Click(on) => {
-                    self.click_on = on;
+                    self.metronome.playback = on;
                     self.click.silence();
                     self.click.sync(&self.state.transport);
                 }
-                Message::CountIn(on) => self.count_in_on = on,
+                Message::CountIn(on) => self.metronome.count_in = on,
                 Message::Record(active, sequence) => {
                     if active {
                         self.invalidate_hum(self.state.transport.beat());
-                        if self.count_in_on && !self.state.transport.playing {
+                        if self.metronome.count_in && !self.state.transport.playing {
                             self.count_in =
                                 Some(self.click.count_in(self.state.transport.count_in_clock()));
                         } else {
@@ -1069,20 +1071,20 @@ impl EngineInput {
 
     /// Enables or disables the live metronome.
     pub fn click(&mut self, on: bool) {
-        if self.click != on {
-            self.click = on;
+        if self.metronome.playback != on {
+            self.metronome.playback = on;
             self.push(Message::Click(on));
         }
     }
 
     pub(crate) const fn click_enabled(&self) -> bool {
-        self.click
+        self.metronome.playback
     }
 
     /// Enables or disables the one-bar count-in before recording from stop.
     pub fn count_in(&mut self, on: bool) {
-        if self.count_in != on {
-            self.count_in = on;
+        if self.metronome.count_in != on {
+            self.metronome.count_in = on;
             self.push(Message::CountIn(on));
         }
     }
@@ -1092,7 +1094,7 @@ impl EngineInput {
     }
 
     pub(crate) const fn count_in_enabled(&self) -> bool {
-        self.count_in
+        self.metronome.count_in
     }
 
     /// Whether the current take is active or counting in.
