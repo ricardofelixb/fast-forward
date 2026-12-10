@@ -266,3 +266,44 @@ impl Instance {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::Write,
+        os::{fd::AsRawFd, unix::net::UnixStream},
+    };
+
+    use mio::{Events, Poll};
+
+    use super::*;
+
+    #[test]
+    fn queued_readiness_does_not_survive_descriptor_reuse() {
+        let mut poll = Poll::new().unwrap();
+        let regs = Registrations::new(poll.registry().try_clone().unwrap());
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        let fd = socket.as_raw_fd();
+        Scope::new(0, &regs)
+            .put_fd(fd, FdFlags::READ, false)
+            .unwrap();
+        peer.write_all(b"x").unwrap();
+        let mut previous = Events::with_capacity(1);
+        let limit = Some(Duration::from_secs(1));
+        poll.poll(&mut previous, limit).unwrap();
+        let stale = previous
+            .iter()
+            .next()
+            .expect("readiness queued before retirement");
+
+        regs.borrow_mut().remove(0);
+        Scope::new(1, &regs)
+            .put_fd(fd, FdFlags::READ, false)
+            .unwrap();
+        assert!(regs.borrow_mut().ready(stale).is_none());
+        let mut current = Events::with_capacity(1);
+        poll.poll(&mut current, limit).unwrap();
+        let ready = current.iter().next().expect("reused fd is still readable");
+        assert_eq!(regs.borrow_mut().ready(ready), Some((1, fd, FdFlags::READ)));
+    }
+}

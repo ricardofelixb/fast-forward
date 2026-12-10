@@ -1,4 +1,9 @@
-use std::{fmt, sync::mpsc};
+use std::{
+    fmt, io,
+    sync::{atomic::Ordering, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
 
 use clack_extensions::{
     note_ports::NoteDialects,
@@ -14,8 +19,8 @@ use clack_host::utils::{BeatTime, SecondsTime};
 
 use crate::{
     ClapError, StateHandle,
-    host::{Host, ParamOutput, audio_call},
-    owner::Message,
+    host::{Host, PROCESS, ParamOutput, RESTART, audio_call},
+    owner::{AudioRestart, Message, Stopped},
 };
 
 /// Largest block requested by the instrument host.
@@ -77,6 +82,7 @@ pub struct BlockTime {
 pub struct OfflineInstrument {
     state: StateHandle,
     processor: Option<PluginAudioProcessor<Host>>,
+    restart: Option<AudioRestart>,
     dialect: NoteDialects,
     ports: AudioPorts,
     events: EventBuffer,
@@ -95,7 +101,8 @@ impl fmt::Debug for OfflineInstrument {
 impl OfflineInstrument {
     pub(crate) fn new(
         state: StateHandle,
-        processor: StoppedPluginAudioProcessor<Host>,
+        processor: Stopped,
+        restart: AudioRestart,
         dialect: NoteDialects,
         rate: u32,
         capacity: usize,
@@ -103,6 +110,7 @@ impl OfflineInstrument {
         Self {
             state,
             processor: Some(PluginAudioProcessor::Stopped(processor)),
+            restart: Some(restart),
             dialect,
             ports: AudioPorts::with_capacity(2, 1),
             events: EventBuffer::with_capacity(capacity),
@@ -140,6 +148,47 @@ impl OfflineInstrument {
         }
     }
 
+    fn take_stopped(&mut self) -> Option<Stopped> {
+        self.stop();
+        self.processor.take().map(|processor| {
+            let PluginAudioProcessor::Stopped(stopped) = processor else {
+                unreachable!("the audio owner has stopped processing");
+            };
+            stopped
+        })
+    }
+
+    fn ready_to_process(&mut self) -> Result<bool, ClapError> {
+        if self.processor.is_none() {
+            let restart = self
+                .restart
+                .as_mut()
+                .expect("audio owns its restart exchange");
+            let Some(result) = restart.resume() else {
+                return Ok(false);
+            };
+            self.processor = Some(PluginAudioProcessor::Stopped(result?));
+        }
+        if self
+            .state
+            .signals
+            .processing_requests
+            .fetch_and(!RESTART, Ordering::AcqRel)
+            & RESTART
+            != 0
+        {
+            let processor = self.take_stopped().expect("audio has the processor");
+            self.restart
+                .as_mut()
+                .expect("audio owns its restart exchange")
+                .quiesced(processor);
+            self.tail_start = None;
+            return Ok(false);
+        }
+        self.start()?;
+        Ok(true)
+    }
+
     /// Processes `[start, start + len)` with time-ordered note edges within that span.
     /// Returns whether the plugin still needs processing even if its output is quiet.
     ///
@@ -152,6 +201,18 @@ impl OfflineInstrument {
         edges: &[NoteEdge],
         tempo: f64,
     ) -> Result<bool, ClapError> {
+        // This render worker owns its clock. Wait without advancing it or
+        // silently losing a rendered block when the owner has to reactivate.
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !self.ready_to_process()? {
+            if Instant::now() >= deadline {
+                return Err(ClapError::Owner(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "CLAP restart timed out",
+                )));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
         let time = BlockTime {
             frame: start,
             beat: start as f64 / f64::from(self.rate) * tempo / 60.0,
@@ -163,6 +224,7 @@ impl OfflineInstrument {
 
     /// Processes part of a live span into its preallocated source cache.
     /// A reset block advances the plugin's clock with no events and contributes silence.
+    /// A block played while the owner is reactivating the instrument is silent.
     ///
     /// # Errors
     /// Returns an error if the block exceeds capacity or fails to process.
@@ -176,10 +238,16 @@ impl OfflineInstrument {
     ) -> Result<(), ClapError> {
         // Live callers must never let EventBuffer grow. Its reserved capacity
         // covers note events, which are no larger than a TransportEvent.
-        if edges.len() > self.live_capacity {
+        if edges.len() > self.live_capacity || len == 0 || offset.saturating_add(len) > BLOCK_FRAMES
+        {
             return Err(ClapError::RenderSettings);
         }
-        self.start()?;
+        if !self.ready_to_process()? {
+            for channel in &mut self.samples {
+                channel[offset..offset + len].fill(0.0);
+            }
+            return Ok(());
+        }
         self.block(time, offset, len, edges, reset).map(|_| ())
     }
 
@@ -225,6 +293,9 @@ impl OfflineInstrument {
                 processor.reset();
             }
             let signals = &self.state.signals;
+            signals
+                .processing_requests
+                .fetch_and(!PROCESS, Ordering::AcqRel);
             let mut output_events = ParamOutput(signals);
             let mut events = OutputEvents::from_buffer(&mut output_events);
             if let Some(request) = signals.pending_flush() {
@@ -284,20 +355,19 @@ impl OfflineInstrument {
 
 impl Drop for OfflineInstrument {
     fn drop(&mut self) {
-        self.stop();
-        if let Some(processor) = self.processor.take() {
-            let PluginAudioProcessor::Stopped(processor) = processor else {
-                unreachable!("the audio owner has stopped processing");
-            };
-            let (done, wait) = mpsc::sync_channel(0);
-            if self
-                .state
-                .owner
-                .send(Message::Dispose(self.state.token, processor, done))
-                .is_ok()
-            {
-                let _done = wait.recv();
-            }
+        let processor = self.take_stopped();
+        let restart = self
+            .restart
+            .take()
+            .expect("audio owns its restart exchange");
+        let (done, wait) = mpsc::sync_channel(0);
+        if self
+            .state
+            .owner
+            .send(Message::Dispose(self.state.token, processor, restart, done))
+            .is_ok()
+        {
+            let _done = wait.recv();
         }
     }
 }

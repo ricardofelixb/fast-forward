@@ -13,6 +13,7 @@ clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", 
 clack-host.workspace = true
 clack-plugin = { workspace = true, optional = true }
 mio = { workspace = true, features = ["os-poll", "os-ext"] }
+rtrb.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

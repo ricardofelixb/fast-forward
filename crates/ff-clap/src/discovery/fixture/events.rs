@@ -31,6 +31,8 @@ pub enum HostEvent {
     Tick,
     /// The fd became writable after modifying its interest.
     Write,
+    /// The peer closed and the fd reported an error/hangup.
+    Error,
     /// Plugin destruction returned its still-open socket.
     Retired(UnixStream),
 }
@@ -76,6 +78,12 @@ impl Probe {
             return Err(FAILURE);
         }
         let timer = timers.register_timer(&host, 20).map_err(|_timer| FAILURE)?;
+        let other = timers
+            .register_timer(&host, 60_000)
+            .map_err(|_timer| FAILURE)?;
+        if timer == other || timers.unregister_timer(&host, other).is_err() {
+            return Err(FAILURE);
+        }
         let owner = thread::current().id();
         let _sent = send.send(HostEvent::Init(owner));
         Ok(Self {
@@ -136,12 +144,16 @@ impl Probe {
                     .expect("modify from fd callback");
             }
             let _sent = self.send.send(HostEvent::Read(byte[0]));
+        } else if flags == FdFlags::WRITE {
+            ext.modify_fd(&host, fd, FdFlags::ERROR)
+                .expect("monitor peer shutdown only");
+            let _sent = self.send.send(HostEvent::Write);
         } else {
-            assert_eq!(flags, FdFlags::WRITE);
+            assert_eq!(flags, FdFlags::ERROR);
             ext.unregister_fd(&host, fd)
                 .expect("unregister from fd callback");
             assert!(ext.unregister_fd(&host, fd).is_err());
-            let _sent = self.send.send(HostEvent::Write);
+            let _sent = self.send.send(HostEvent::Error);
         }
     }
 }

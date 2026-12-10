@@ -9,7 +9,7 @@ use clack_extensions::state::PluginState;
 
 use crate::{
     ClapError, Instance,
-    host::Signals,
+    host::{PROCESS, Signals},
     owner::{Mailbox, Message},
 };
 
@@ -43,6 +43,12 @@ impl StateHandle {
     /// Current notification generation of this instance.
     pub fn generation(&self) -> u64 {
         self.signals.generation.load(Ordering::Acquire)
+    }
+
+    /// Whether the owner has forwarded a request for a processing block.
+    /// Live audio already supplies blocks while stopped. This does not start a device.
+    pub fn process_requested(&self) -> bool {
+        self.signals.processing_requests.load(Ordering::Acquire) & PROCESS != 0
     }
 
     /// Captures the state on the plugin's main thread; unsupported state is absent.

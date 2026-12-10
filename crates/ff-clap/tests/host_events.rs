@@ -72,6 +72,8 @@ fn socket_and_timers_run_without_audio_or_frames() {
     }
     assert_eq!(ticks, 2);
     assert_eq!(reads, [12, 34]);
+    drop(peer);
+    assert!(matches!(next(&events, deadline), HostEvent::Error));
     assert_eq!(
         instrument
             .state_handle()
@@ -101,6 +103,7 @@ fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
     peer.write_all(&[21, 42]).unwrap();
     while !matches!(next(&retired, deadline), HostEvent::Read(21)) {}
 
+    let state = first.state_handle();
     let mut frame = 0;
     let mut process = || {
         first
@@ -120,7 +123,7 @@ fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
         frame += 1;
     };
     process(); // first audio-role call requests callback, process and restart
-    while FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 {
+    while FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 || !state.process_requested() {
         assert!(
             Instant::now() < deadline,
             "audio callback request must reach idle owner"
@@ -145,6 +148,11 @@ fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
         thread::sleep(Duration::from_millis(1));
     }
 
+    assert!(
+        !state.process_requested(),
+        "the resumed audio block services the process request"
+    );
+
     // Retire with pending input and live registrations, then present the exact
     // same open descriptor to a new instance; no owner may close it or keep it registered.
     let dropped = thread::spawn(move || drop(first));
@@ -162,10 +170,9 @@ fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
     let second = prepare_live_instrument("ff.fixture.events", 48_000, 0, None).unwrap();
     assert!(matches!(next(&replacement, deadline), HostEvent::Init(_)));
     while !matches!(next(&replacement, deadline), HostEvent::Read(42)) {}
-    drop(second);
-
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
+        drop(second);
         dropped.join().expect("retirement completed");
         ff_clap::shutdown();
         done.send(()).expect("test is waiting for shutdown");
