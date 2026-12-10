@@ -16,6 +16,7 @@ Usage: fast-forward track [OPTIONS] <COMMAND>
 Commands:
   add     Add a track
   patch   Assign a patch or kit to a note track
+  plugin  Assign an installed CLAP instrument to a note track
   remove  Remove a track and its notes
   rename  Rename a track
   volume  Set track volume
@@ -23,7 +24,7 @@ Commands:
   input   Set a track's input channel
   mute    Set or toggle track mute
   solo    Set or toggle track solo
-  list    List tracks
+  list    List tracks and their assigned sounds in JSON
   arm     Play MIDI on this track
   insert  insert commands
 
@@ -35,6 +36,7 @@ Options:
 Examples:
   fast-forward track add drums --audio
   fast-forward track patch t1 factory:init
+  fast-forward track plugin t1 ff.fixture
   fast-forward track insert add t1 eq
   fast-forward track insert list t1
   fast-forward track insert move t1 i1 2
@@ -49,7 +51,7 @@ Examples:
   fast-forward track input t1 2
   fast-forward track mute t1
   fast-forward track solo t1
-  fast-forward track list
+  fast-forward track list --json
   fast-forward track arm t2
 
 ----- stderr -----

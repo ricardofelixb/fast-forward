@@ -164,8 +164,15 @@ pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandEr
     })
 }
 
-pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<(), CommandError> {
+pub(crate) fn prepare(
+    project: &mut Project,
+    command: &mut Command,
+    playing_live: bool,
+) -> Result<(), CommandError> {
     let reference = match command {
+        Command::TrackPlugin { track, plugin } => {
+            return prepare_plugin(project, track, plugin, playing_live);
+        }
         Command::TrackPatch { patch, .. }
         | Command::TrackAdd {
             patch: Some(patch), ..
@@ -181,6 +188,41 @@ pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<()
     let sound = library.sound(reference)?;
     project.reuse_portable_sound(&sound.project)?;
     reference.clone_from(&sound.name);
+    Ok(())
+}
+
+fn prepare_plugin(
+    project: &Project,
+    track: &str,
+    plugin: &str,
+    playing_live: bool,
+) -> Result<(), CommandError> {
+    if project.note_track(track)?.clap_id() == Some(plugin) {
+        return Ok(());
+    }
+    // Until CLAP swaps can run on the audio thread, a batch must not replace a
+    // source mid-playback (even if the track is muted at this line).
+    if playing_live {
+        return Err(CommandError::new(
+            "clap_live_swap",
+            format!("{track}: cannot assign a CLAP instrument during live playback."),
+            "Stop playback before assigning a CLAP instrument; use render or measure to hear it.",
+        ));
+    }
+    let instruments = ff_clap::installed_instruments().map_err(|error| {
+        CommandError::new(
+            "clap_discovery",
+            format!("could not list installed CLAP instruments: {error}"),
+            "Check the plugin search paths and restart the session.",
+        )
+    })?;
+    if !instruments.iter().any(|descriptor| descriptor.id == plugin) {
+        return Err(CommandError::new(
+            "clap_instrument_not_found",
+            format!("{plugin:?} is not an installed CLAP instrument."),
+            "Use a descriptor ID from fast-forward plugin list.",
+        ));
+    }
     Ok(())
 }
 

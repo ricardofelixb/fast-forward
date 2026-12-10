@@ -18,6 +18,7 @@ path = "src/bin/ff.rs"
 [features]
 default = ["ui"]
 ui = ["dep:ff-ui", "dep:shlex"]
+test-synth = ["ff-clap/test-synth"]
 
 [dependencies]
 anyhow.workspace = true

@@ -258,8 +258,8 @@ fn headless(
     }
     let mut document = Document::new(project);
     let result = match request(command)? {
-        Request::Command(edit) => execute_edit(&mut document, edit, file.parent())?,
-        Request::Batch(commands) => execute_batch(&mut document, commands, file.parent())?,
+        Request::Command(edit) => execute_edit(&mut document, edit, file.parent(), false)?,
+        Request::Batch(commands) => execute_batch(&mut document, commands, file.parent(), false)?,
     };
     if document.revision() > 0 {
         document

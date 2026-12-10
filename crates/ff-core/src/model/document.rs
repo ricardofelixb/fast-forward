@@ -715,6 +715,17 @@ impl Project {
                 Arc::make_mut(&mut self.tracks[index]).patch = TrackSound::Native(patch);
                 changed
             }
+            Command::TrackPlugin { track, plugin } => {
+                let index = self.track_index_of_kind(&track, TrackKind::Notes)?;
+                if self.tracks[index].clap_id() == Some(plugin.as_str()) {
+                    return Ok(None);
+                }
+                Arc::make_mut(&mut self.tracks[index]).patch = TrackSound::Clap {
+                    clap_id: plugin,
+                    state: None,
+                };
+                changed
+            }
             Command::PatchNew { name, from } => {
                 self.add_patch(name, from.as_deref())?;
                 changed

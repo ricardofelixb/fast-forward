@@ -455,6 +455,10 @@ commands! {
         track: String => TRACK,
         patch: String => text("patch", "Patch ID from fast-forward patch list, kit reference, or bare name"),
     } => "track patch", Edit, "Assign a patch or kit to a note track", "fast-forward track patch t1 factory:init";
+    TrackPlugin {
+        track: String => TRACK,
+        plugin: String => text("plugin", "CLAP descriptor ID from fast-forward plugin list"),
+    } => "track plugin", Edit, "Assign an installed CLAP instrument to a note track", "fast-forward track plugin t1 ff.fixture";
     KitNew {
         name: String => text("name", "New kit name"),
         from: Option<String> => param("from", Text, false, None, Flag("KIT"), "Existing kit to copy without copying its patches"),
@@ -769,7 +773,7 @@ commands! {
         => "note remove", Edit, "Remove notes by ID", "fast-forward note remove n1 n2";
     NoteClear { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
         => "note clear", Edit, "Clear notes from a track", "fast-forward note clear t1 --from 0 --to 4";
-    TrackList => "track list", Query, "List tracks", "fast-forward track list";
+    TrackList => "track list", Query, "List tracks and their assigned sounds in JSON", "fast-forward track list --json";
     TrackArm { track: String => TRACK }
         => "track arm", Session, "Play MIDI on this track", "fast-forward track arm t2";
     NoteList { track: String => TRACK, from: Option<Ticks> => FROM, to: Option<Ticks> => TO }
@@ -1177,6 +1181,7 @@ impl Command {
             Self::AutomationEnable { .. }
             | Self::AutomationTargets { .. }
             | Self::TrackPatch { .. }
+            | Self::TrackPlugin { .. }
             | Self::PatchNew { .. }
             | Self::PatchImport { .. }
             | Self::PatchExport { .. }

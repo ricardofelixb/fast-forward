@@ -120,6 +120,11 @@ fn track_list(project: &Project) -> Value {
                 "muted": track.muted(), "pan": track.pan(), "soloed": track.soloed(),
                 "audible": project.audible(track), "clips": track.clips().len(), "notes": track.note_count(),
             });
+            if let Some(clap_id) = track.clap_id() {
+                row["patch"] = json!({"clap_id": clap_id});
+            } else if track.kind() == TrackKind::Notes {
+                row["patch"] = json!(track.patch());
+            }
             if let Some(channel) = track.input_channel() {
                 row["input_channel"] = json!(channel);
             }

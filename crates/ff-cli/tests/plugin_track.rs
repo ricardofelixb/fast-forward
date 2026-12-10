@@ -33,7 +33,8 @@ fn json_ok(output: Output) -> Value {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).expect("CLI returns JSON")
+    let stdout = String::from_utf8(output.stdout).expect("CLI returns UTF-8");
+    serde_json::from_str(&stdout).expect("CLI returns JSON")
 }
 
 #[test]
@@ -61,6 +62,7 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
     json_ok(disk(&["return", "add", "verb", "--effect", "reverb"]));
     json_ok(disk(&["send", "set", "t1", "r1", "-12"]));
     json_ok(disk(&["automation", "set", "t1", "volume", "0", "-6"]));
+    json_ok(disk(&["track", "pan", "t1", "-0.25"]));
     assert_eq!(list()["tracks"][0]["patch"], json!({"clap_id":"missing"}));
     assert_eq!(
         json_ok(disk(&["plugin", "list"]))["plugins"][0]["id"],
@@ -86,6 +88,7 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
     assert_eq!(fs::read(&song).unwrap(), before);
 
     json_ok(disk(&["track", "add", "Audio", "--audio"]));
+    assert!(list()["tracks"][2].get("patch").is_none());
     let before = fs::read(&song).unwrap();
     for (id, plugin, error) in [
         ("t1", "unknown", "unknown"),
@@ -126,21 +129,23 @@ fn session_batch_assignment_undoes_and_failed_batch_is_atomic() {
             .output()
             .unwrap()
     };
-    let source = || run(&["track", "list"])["tracks"][0]["patch"].clone();
-    let assign = r#"{"cmd":"track plugin","args":{"track":"t1","plugin":"ff.fixture"}}"#;
-    let edits = format!("{{\"cmd\":\"track add\",\"args\":{{\"name\":\"Keys\"}}}}\n{assign}");
-    assert_eq!(json_ok(batch(&edits))["applied"], 2);
+    let list = || run(&["track", "list"]);
+    let source = || list()["tracks"][2]["patch"].clone();
+    let initial = list();
+    let edits = r#"{"cmd":"track add","args":{"name":"Keys"}}
+{"cmd":"track plugin","args":{"track":"t3","plugin":"ff.fixture"}}"#;
+    assert_eq!(json_ok(batch(edits))["applied"], 2);
     assert_eq!(source(), json!({"clap_id":"ff.fixture"}));
     run(&["undo"]);
-    assert_eq!(run(&["track", "list"])["tracks"], json!([]));
+    assert_eq!(list(), initial);
     run(&["redo"]);
     assert_eq!(source(), json!({"clap_id":"ff.fixture"}));
     run(&["save", "song.ffp"]);
 
     let before = run(&["state"]);
     let bytes = fs::read(dir.join("song.ffp")).unwrap();
-    let bad = r#"{"cmd":"track patch","args":{"track":"t1","patch":"factory:init"}}
-{"cmd":"track plugin","args":{"track":"t1","plugin":"unknown"}}"#;
+    let bad = r#"{"cmd":"track patch","args":{"track":"t3","patch":"factory:init"}}
+{"cmd":"track plugin","args":{"track":"t3","plugin":"unknown"}}"#;
     let output = batch(bad);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("line 2 (track plugin)"));
