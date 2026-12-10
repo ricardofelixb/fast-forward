@@ -66,6 +66,23 @@ fn count_in_clicks_four_times_and_starts_playback_inside_the_callback() {
 }
 
 #[test]
+fn count_in_ends_at_the_held_position_even_beyond_the_loop_end() {
+    let (mut doc, mut live, mut input) = setup();
+    for (name, args) in [("loop set", &["0", "2"][..]), ("loop on", &[])] {
+        doc.execute(Command::parse_text(name, args).unwrap()).unwrap();
+    }
+    input.update(doc.project());
+    input.count_in(true);
+    assert!(input.record());
+    let mut block = [0.0; 512];
+    for _ in 0..375 {
+        live.process(&mut block);
+    }
+    assert!(input.status().playing);
+    assert_eq!(input.status().position.to_bits(), START.to_bits());
+}
+
+#[test]
 fn only_notes_played_after_the_count_in_are_recorded() {
     let (mut doc, mut live, mut input) = setup();
     let mut midi = input.midi_router();
