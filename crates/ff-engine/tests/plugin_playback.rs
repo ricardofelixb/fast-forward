@@ -61,15 +61,17 @@ fn actual_callback_sizes_match_offline_without_source_delay() {
     let mut expected = [0.0; 4096];
     assert_eq!(render.try_read(&mut expected).unwrap(), 2048);
     drop(render);
+    // The live master already has 48 frames of lookahead, even in bypass.
+    const LOOKAHEAD: usize = 48 * 2;
     for size in [1, 31, 64, 257, 2048] {
         let (mut live, mut input) = LiveEngine::new(project, 48_000, Arc::default());
         input.transport(TransportCommand::Play);
-        let mut actual = [0.0; 4096];
+        let mut actual = [0.0; 4096 + LOOKAHEAD];
         for chunk in actual.chunks_mut(size * 2) {
             live.process(chunk);
         }
         assert_eq!(
-            actual
+            actual[LOOKAHEAD..]
                 .iter()
                 .zip(expected)
                 .position(|(a, b)| a.to_bits() != b.to_bits()),
