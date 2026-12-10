@@ -117,6 +117,31 @@ fn replacing_a_plugin_reserves_stale_lane_ids_until_cleared() {
 }
 
 #[test]
+fn target_discovery_keeps_volume_and_saved_parameters_without_the_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
+    let args = ["automation", "targets", "t1", "--json"];
+    let before = ok(dir, &args);
+    fs::remove_file(dir.join("system/fixture.clap")).unwrap();
+    assert_eq!(ok(dir, &args), before);
+    for selector in ["param:Level", "param:Amp/Level"] {
+        let reply = error(
+            dir,
+            &["automation", "set", "t1", selector, "4", "0.5", "--json"],
+        );
+        assert_eq!(reply["code"], "clap_unavailable", "{reply}");
+    }
+
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
+    let reply: Value = serde_json::from_slice(&ok(dir, &args)).unwrap();
+    let targets = reply["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0]["target"], "volume");
+}
+
+#[test]
 fn disk_parameter_lanes_use_saved_ids_and_metadata() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
