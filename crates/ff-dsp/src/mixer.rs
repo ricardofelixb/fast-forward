@@ -309,22 +309,35 @@ pub struct Retired {
     _data: Change,
 }
 
+/// An activated processor and bounded scratch, not yet installed on a track.
+#[derive(Debug)]
+pub struct PreparedHosted(Box<hosted::Hosted>);
+
+impl PreparedHosted {
+    /// Activates an assignment before the document or the callback adopts it.
+    ///
+    /// # Errors
+    /// Returns an error if the descriptor cannot be loaded or activated at this rate.
+    pub fn new(track: &str, id: &str, rate: u32) -> Result<Self, CommandError> {
+        Ok(Self(Box::new(hosted::Hosted::new(track, id, rate)?)))
+    }
+}
+
 impl LiveChange {
-    /// Activates only instruments introduced by this edit, before handing it to audio.
+    /// Installs only the prepared CLAP processors introduced by this edit.
     pub fn prepare_hosted(
         &mut self,
         project: &Project,
-        rate: u32,
-        mut failed: impl FnMut(&Track, CommandError),
+        mut prepare: impl FnMut(&Track, &str) -> Option<PreparedHosted>,
     ) {
         match &mut self.0 {
             Change::Patch(index, instrument) => {
-                prepare_hosted(instrument, &project.tracks()[*index], rate, &mut failed);
+                prepare_hosted(instrument, &project.tracks()[*index], &mut prepare);
             }
             Change::Layout(layout) => {
                 for (slot, track) in layout.slots.iter_mut().zip(project.tracks()) {
                     if let Some(slot) = slot {
-                        prepare_hosted(&mut slot.instrument, track, rate, &mut failed);
+                        prepare_hosted(&mut slot.instrument, track, &mut prepare);
                     }
                 }
             }
@@ -414,14 +427,18 @@ impl Mixer {
         mut failed: impl FnMut(&Track, CommandError),
     ) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
-            prepare_hosted(&mut slot.instrument, track, self.rate, &mut failed);
+            prepare_hosted(&mut slot.instrument, track, &mut |track, id| {
+                PreparedHosted::new(track.id(), id, self.rate)
+                    .map_err(|error| failed(track, error))
+                    .ok()
+            });
         }
     }
 
     /// Stops processing before returning live tracks to the session thread.
     pub fn stop_hosted(&mut self) {
         for track in self.tracks.iter_mut().flatten() {
-            stop_hosted(&mut track.instrument);
+            track.stop_hosted();
         }
     }
 
@@ -438,16 +455,25 @@ impl Mixer {
             .flatten()
             .filter_map(|track| {
                 let live = track.live.as_mut()?;
+                let start = self.frame;
+                let end = start + len;
+                if let Some(fade) = &mut live.fading
+                    && start < fade.end
+                    && let Instrument::Hosted(hosted) = &mut fade.source
+                {
+                    hosted.refill(
+                        &live.track,
+                        &mut Cursor::default(),
+                        start..end.min(fade.end),
+                        &time,
+                        &at,
+                        false,
+                    );
+                }
                 let Instrument::Hosted(hosted) = &mut track.instrument else {
                     return None;
                 };
-                Some(hosted.refill(
-                    &live.track,
-                    &mut live.next,
-                    self.frame..self.frame + len,
-                    &time,
-                    &at,
-                ))
+                Some(hosted.refill(&live.track, &mut live.next, start..end, &time, &at, true))
             })
             .sum()
     }
@@ -662,6 +688,29 @@ impl Mixer {
         true
     }
 
+    /// Visits tracks whose pending previews no longer address the same instrument.
+    pub fn replaced_live_tracks(&self, change: &LiveChange, mut visit: impl FnMut(&str)) {
+        for (index, track) in self
+            .tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, track)| Some((i, track.as_ref()?)))
+        {
+            let replaced = match &change.0 {
+                Change::Patch(slot, next) => {
+                    *slot == index
+                        && (matches!(track.instrument, Instrument::Hosted(_))
+                            || matches!(next, Instrument::Hosted(_)))
+                }
+                Change::Layout(layout) => !layout.previous.contains(&Some(index)),
+                _ => return,
+            };
+            if replaced && let Some(live) = &track.live {
+                visit(live.track.id());
+            }
+        }
+    }
+
     /// Applies a prepared edit, returning any data displaced immediately.
     pub fn change(
         &mut self,
@@ -688,7 +737,7 @@ impl Mixer {
             }
             // Kept tracks have moved; only removed tracks are still in self.tracks.
             for removed in self.tracks.iter_mut().flatten() {
-                stop_hosted(&mut removed.instrument);
+                removed.stop_hosted();
             }
             mem::swap(&mut self.tracks, &mut layout.slots);
             mem::swap(&mut self.sources, &mut layout.sources);
@@ -833,12 +882,8 @@ impl Mixer {
                 if matches!(track.instrument, Instrument::Hosted(_))
                     || matches!(patch, Instrument::Hosted(_))
                 {
-                    stop_hosted(&mut track.instrument);
+                    track.instrument.release_live(self.frame, true);
                     live.position(self.frame, &frame_at);
-                    let old = mem::replace(&mut track.instrument, patch);
-                    return Some(Retired {
-                        _data: Change::Patch(index, old),
-                    });
                 }
                 live.fading = Some(Fading {
                     source: mem::replace(&mut track.instrument, patch),
@@ -888,6 +933,9 @@ impl LiveSchedule {
             let [l, r] = fade.source.sample(frame, Some(time));
             out[0] += l * gain;
             out[1] += r * gain;
+            if frame + 1 == fade.end {
+                stop_hosted(&mut fade.source);
+            }
         }
     }
 
@@ -1016,13 +1064,20 @@ impl TrackMixer {
 fn prepare_hosted(
     instrument: &mut Instrument,
     track: &Track,
-    rate: u32,
-    failed: &mut impl FnMut(&Track, CommandError),
+    prepare: &mut impl FnMut(&Track, &str) -> Option<PreparedHosted>,
 ) {
-    if track.clap_id().is_some() {
-        match hosted::Hosted::new(track, rate) {
-            Ok(hosted) => *instrument = Instrument::Hosted(Box::new(hosted)),
-            Err(error) => failed(track, error),
+    if let Some(id) = track.clap_id()
+        && let Some(PreparedHosted(hosted)) = prepare(track, id)
+    {
+        *instrument = Instrument::Hosted(hosted);
+    }
+}
+
+impl TrackMixer {
+    fn stop_hosted(&mut self) {
+        stop_hosted(&mut self.instrument);
+        if let Some(fade) = self.live.as_mut().and_then(|live| live.fading.as_mut()) {
+            stop_hosted(&mut fade.source);
         }
     }
 }

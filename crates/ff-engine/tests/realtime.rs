@@ -118,6 +118,37 @@ fn hosted_fade_survives_a_full_retirement_ring() {
     input.reclaim();
     assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     assert_eq!(ff_clap::fixture_instances(), (1, 1));
+
+    doc.undo().unwrap();
+    edit(&mut doc, "tempo set", &["187.5"]);
+    edit(&mut doc, "loop set", &["0", "0.016666667"]);
+    edit(&mut doc, "loop on", &[]);
+    input.reset(doc.project());
+    let mut midi = input.midi_router();
+    assert!(input.record());
+    process(&mut live, out[..96].as_flattened_mut());
+    midi.handle(&[0x90, 60, 90]);
+    process(&mut live, out[..32].as_flattened_mut());
+    midi.handle(&[0x80, 60, 0]);
+    process(&mut live, out[..32].as_flattened_mut());
+    process(&mut live, out[..176].as_flattened_mut()); // Wrap and start the preview.
+    assert!(input.commit_recording(&mut doc).unwrap());
+    process(&mut live, out[..128].as_flattened_mut()); // Adopt its gate.
+    assert!(out[32][0] > 0.6);
+    input.reclaim();
+    drop(live);
+    drop(input);
+    assert_eq!(ff_clap::fixture_instances(), (2, 2));
+
+    // A rebuilt stream prepares a new processor at its own rate after shutdown.
+    let (mut live, mut input) = engine::new(doc.project(), 44_100);
+    input.transport(TransportCommand::Play);
+    process(&mut live, out.as_flattened_mut());
+    assert!(out.iter().any(|frame| frame[0] > 0.6));
+    drop(live);
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 3);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 3);
+    assert_eq!(ff_clap::fixture_instances(), (3, 3));
 }
 
 #[test]

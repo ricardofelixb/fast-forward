@@ -17,7 +17,8 @@ use ff_core::{
     CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, Track, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
+    AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
+    open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -66,10 +67,13 @@ struct Snapshot {
     pool: AudioPool,
 }
 
+// These handles belong to one staged document transition, not a global cache.
+pub(crate) type Assignments = BTreeMap<String, (String, PreparedHosted)>;
+
 #[derive(Debug)]
 enum Pending {
     Control(Message),
-    Update(Arc<Snapshot>, Option<(String, Commit)>),
+    Update(Arc<Snapshot>, Option<(String, Commit)>, Assignments),
     Reset(Arc<Snapshot>),
 }
 
@@ -393,6 +397,7 @@ impl LiveEngine {
     fn reset(&mut self, mut state: Box<State>, lane_fades: Vec<(usize, usize)>) {
         self.invalidate_hum(self.state.transport.beat());
         self.clear_keys();
+        self.midi_epoch.fetch_add(2, Relaxed);
         state.mixer.fade_open_lanes(
             &self.state.mixer,
             self.state.transport.project_frame(),
@@ -440,7 +445,26 @@ impl LiveEngine {
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
-        let clock = self.state.transport.clock;
+        let transport = &self.state.transport;
+        let clock = transport.clock;
+        let mut replaced_armed = false;
+        self.state.mixer.replaced_live_tracks(&change, |track| {
+            let armed = self.state.armed.as_deref() == Some(track);
+            self.capture.replace_track(
+                track_number(track),
+                armed,
+                clock,
+                transport.frame,
+                transport.beat(),
+            );
+            replaced_armed |= armed;
+        });
+        if replaced_armed {
+            self.invalidate_hum(self.state.transport.beat());
+            self.clear_keys();
+            // Input queued for the old assignment cannot start a key on its replacement.
+            self.midi_epoch.fetch_add(2, Relaxed);
+        }
         if let Some(commit) = commit {
             // Adopt the voice into the new schedule before its onset can be played again.
             self.state.mixer.adopt_previews(
@@ -853,6 +877,7 @@ impl EngineInput {
                         first_id,
                     },
                 )),
+                Assignments::new(),
             );
             edited = true;
         }
@@ -887,10 +912,32 @@ impl EngineInput {
 
     /// Queues changes since the previous project snapshot.
     pub fn update(&mut self, project: &Project) {
-        self.update_with_commit(project, None);
+        self.update_prepared(project, Assignments::new());
     }
 
-    fn update_with_commit(&mut self, project: &Project, committed: Option<(&str, Commit)>) {
+    pub(crate) fn update_prepared(&mut self, project: &Project, assignments: Assignments) {
+        self.update_with_commit(project, None, assignments);
+    }
+
+    pub(crate) fn prepare_assignment(
+        &self,
+        track: &str,
+        id: &str,
+        assignments: &mut Assignments,
+    ) -> Result<(), CommandError> {
+        if self.hosts_plugins() {
+            let prepared = PreparedHosted::new(track, id, self.rate)?;
+            assignments.insert(track.to_owned(), (id.to_owned(), prepared));
+        }
+        Ok(())
+    }
+
+    fn update_with_commit(
+        &mut self,
+        project: &Project,
+        committed: Option<(&str, Commit)>,
+        assignments: Assignments,
+    ) {
         if self
             .armed()
             .is_some_and(|id| project.note_track(id).is_err())
@@ -901,7 +948,9 @@ impl EngineInput {
         // Supersede unheard edits, but not across controls, take commits or
         // schedule changes (including delete/undo, which must release holds).
         if committed.is_none()
-            && let Some(Pending::Update(tail, None)) = self.pending.back_mut()
+            && assignments.is_empty()
+            && let Some(Pending::Update(tail, None, previous)) = self.pending.back_mut()
+            && previous.is_empty()
             && same_timeline(&tail.project, project)
         {
             *tail = snapshot;
@@ -909,6 +958,7 @@ impl EngineInput {
             self.pending.push_back(Pending::Update(
                 snapshot,
                 committed.map(|(track, commit)| (track.to_owned(), commit)),
+                assignments,
             ));
         }
         if self.armed.is_none() {
@@ -925,7 +975,12 @@ impl EngineInput {
         Arc::clone(&self.desired)
     }
 
-    fn prepare_update(&mut self, snapshot: Arc<Snapshot>, mut committed: Option<(String, Commit)>) {
+    fn prepare_update(
+        &mut self,
+        snapshot: Arc<Snapshot>,
+        mut committed: Option<(String, Commit)>,
+        mut assignments: Assignments,
+    ) {
         let before = &self.sent;
         let project = &snapshot.project;
         if project.tempo().to_bits() != before.project.tempo().to_bits() {
@@ -951,7 +1006,16 @@ impl EngineInput {
             (&before.pool, &snapshot.pool),
         ) {
             if let Some(errors) = &mut self.plugin_errors {
-                change.prepare_hosted(project, self.rate, remember_error(errors));
+                change.prepare_hosted(project, |track, id| {
+                    if let Some((prepared_id, hosted)) = assignments.remove(track.id())
+                        && prepared_id == id
+                    {
+                        return Some(hosted);
+                    }
+                    PreparedHosted::new(track.id(), id, self.rate)
+                        .map_err(|error| remember_error(errors)(track, error))
+                        .ok()
+                });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
@@ -1120,7 +1184,9 @@ impl EngineInput {
             }
             match self.pending.pop_front()? {
                 Pending::Control(message) => return Some(message),
-                Pending::Update(snapshot, committed) => self.prepare_update(snapshot, committed),
+                Pending::Update(snapshot, committed, assignments) => {
+                    self.prepare_update(snapshot, committed, assignments);
+                }
                 Pending::Reset(snapshot) => self.prepare_reset(snapshot),
             }
         }

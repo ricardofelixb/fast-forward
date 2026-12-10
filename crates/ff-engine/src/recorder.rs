@@ -185,6 +185,22 @@ impl Capture {
         self.next = 0;
     }
 
+    pub(crate) fn replace_track(
+        &mut self,
+        track: u64,
+        armed: bool,
+        clock: Clock,
+        frame: usize,
+        beat: f64,
+    ) {
+        if armed {
+            self.close_keys(beat);
+            self.pass.clear();
+        }
+        self.previews.retain(|preview| preview.track != track);
+        self.position(clock, frame);
+    }
+
     pub(crate) fn acknowledge(&mut self, serials: &Range<u64>, clock: Clock, frame: usize) {
         self.previews.retain(|note| !serials.contains(&note.serial));
         self.position(clock, frame);

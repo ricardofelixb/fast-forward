@@ -32,12 +32,9 @@ pub(crate) struct Hosted {
 }
 
 impl Hosted {
-    pub(super) fn new(track: &Track, rate: u32) -> Result<Self, CommandError> {
-        let id = track
-            .clap_id()
-            .expect("only CLAP tracks prepare a hosted source");
+    pub(super) fn new(track: &str, id: &str, rate: u32) -> Result<Self, CommandError> {
         let processor = ff_clap::prepare_live_instrument(id, rate, EDGES)
-            .map_err(|err| crate::instrument::hosted::unavailable(track.id(), id, err))?;
+            .map_err(|err| crate::instrument::hosted::unavailable(track, id, err))?;
         Ok(Self {
             keys: processor.uses_midi1().then_some([0; 128]),
             processor,
@@ -156,6 +153,7 @@ impl Hosted {
         range: std::ops::Range<usize>,
         time_at: &impl Fn(usize) -> BlockTime,
         at: &impl Fn(f64) -> f64,
+        schedule: bool,
     ) -> u64 {
         self.start = range.start;
         let mut start = range.start;
@@ -164,7 +162,7 @@ impl Hosted {
             let time = time_at(start);
             self.edges.clear();
             let mut end = start;
-            while end < range.end && self.collect(track, next, end, time.playing, at) {
+            while end < range.end && self.collect(track, next, end, time.playing && schedule, at) {
                 end += 1;
             }
             let reset = end == start;

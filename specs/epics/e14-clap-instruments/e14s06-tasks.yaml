@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test plugin_keys --test live_notes --test midi_record"
   - id: 2
     description: Swap prepared processors during playback and retire the faded instance off the callback. Cover backpressure, deletion, undo and unchanged neighboring tracks with lifecycle and allocation counters.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [retirement, realtime]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_keys --test live_edits --test realtime"
