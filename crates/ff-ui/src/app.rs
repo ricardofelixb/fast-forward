@@ -28,6 +28,7 @@ use crate::{
     live_meters::LiveMeters,
     mixer_view::{Mixer, step_pan},
     motion::Motion,
+    param_catalog::{self, ParamSearch},
     patch_panel::{self, PatchPanel, effects::EffectsPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
@@ -130,6 +131,7 @@ pub struct App {
     info_panel: Option<InfoPanel>,
     settings: settings::Settings,
     prompt: Prompt,
+    param_search: Option<ParamSearch>,
     keyboard_midi: KeyboardMidi,
     sound_form: Option<patch_panel::Form>,
     roll: Roll,
@@ -172,6 +174,7 @@ impl App {
             info_panel: None,
             settings: settings::Settings::default(),
             prompt: Prompt::default(),
+            param_search: None,
             keyboard_midi: KeyboardMidi::default(),
             sound_form: None,
             roll: Roll::default(),
@@ -306,6 +309,7 @@ impl App {
             if self.pending_pick.is_none() && self.confirm_leave.is_none() {
                 self.info_panel = None;
                 self.prompt.active = false;
+                self.param_search = None;
                 self.sound_form = None;
                 self.confirm_library_save = None;
                 self.request_leave(ctx, Departure::Quit);
@@ -345,7 +349,8 @@ impl App {
         // edit cannot apply to a replacement project with the same IDs.
         let (before_status, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
-        let project = self.handle.snapshot();
+        let (project, project_generation) = self.handle.snapshot_with_generation();
+        self.timeline.params.sync(&project, project_generation);
         // If a publication raced the status read, let its wakeup deliver a matched pair.
         if let Some(motion) = &mut self.motion
             && Arc::ptr_eq(&before_status, &project)
@@ -394,6 +399,7 @@ impl App {
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
         self.body(ui, &project, &status, generation, track_width, char_width);
+        self.draw_param_search(&ctx);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) = picker.draw(
                 &ctx,
@@ -428,6 +434,20 @@ impl App {
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn draw_param_search(&mut self, ctx: &Context) {
+        if let Some(search) = &mut self.param_search
+            && let Some(choice) = search.draw(ctx, &self.timeline.params, &self.prompt)
+        {
+            if let param_catalog::Choice::Select(id) = choice {
+                self.timeline
+                    .show_target(&search.track, format!("param:{id}"));
+            }
+            self.param_search = None;
+            ctx.memory_mut(egui::Memory::stop_text_input);
+            ctx.request_repaint();
         }
     }
 
@@ -586,6 +606,7 @@ impl App {
 
     fn pane_input_enabled(&self) -> bool {
         !(self.prompt.active
+            || self.param_search.is_some()
             || self.confirm_library_save.is_some()
             || self.confirm_leave.is_some()
             || self.pending_pick.is_some()
@@ -607,7 +628,8 @@ impl App {
                 if self.info_panel.is_none()
                     && self.confirm_library_save.is_none()
                     && self.patch_panel.pending.is_none()
-                    && self.patch_picker.is_none() =>
+                    && self.patch_picker.is_none()
+                    && self.param_search.is_none() =>
             {
                 self.focus = Focus::Tracks;
                 self.select_track(id);
@@ -1020,7 +1042,7 @@ impl App {
         if self.info_panel.is_some() {
             return true;
         }
-        if self.pending_pick.is_some() {
+        if self.pending_pick.is_some() || self.param_search.is_some() {
             return true;
         }
         if self.prompt.active || self.confirm_leave.is_some() || self.overlay.is_some() {
@@ -1125,7 +1147,10 @@ impl App {
                         .timeline
                         .key(shortcut, &fresh, selected, armed.as_deref());
                     self.apply_timeline(ctx, result, generation);
-                    if self.prompt.active || self.pending_pick.is_some() {
+                    if self.prompt.active
+                        || self.param_search.is_some()
+                        || self.pending_pick.is_some()
+                    {
                         break;
                     }
                     if self.focus == Focus::Roll {
@@ -1694,6 +1719,16 @@ impl App {
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
                 self.prompt.open(&prefix, value.as_deref(), None);
+            }
+            Ok(Some(TimelineAction::SearchParams(track))) => {
+                let (project, generation) = self.handle.snapshot_with_generation();
+                self.timeline.params.sync(&project, generation);
+                if let Ok(track) = project.track(&track) {
+                    match self.timeline.params.open(&self.handle, track) {
+                        Ok(search) => self.param_search = Some(search),
+                        Err(error) => self.fail(error.to_string()),
+                    }
+                }
             }
             Ok(Some(TimelineAction::ImportAudio { track, start })) => self.start_pick(
                 ctx,

@@ -14,6 +14,7 @@ use crate::keys::TimelineShortcut as Shortcut;
 pub(crate) enum TimelineAction {
     Run(Request, AfterCommand),
     Prompt(String, Option<String>),
+    SearchParams(String),
     Refused(String),
     FocusRoll,
     Point { track: String, next: PointAction },
@@ -232,6 +233,19 @@ impl Timeline {
                 }
                 Ok(None)
             }
+            Shortcut::SearchAutomationParams if self.in_automation_mode() => Ok(Some(
+                armed
+                    .and_then(|id| project.track(id).ok())
+                    .filter(|track| track.clap_id().is_some())
+                    .map_or_else(
+                        || {
+                            TimelineAction::Refused(
+                                "Arm a note track with a CLAP instrument first.".into(),
+                            )
+                        },
+                        |track| TimelineAction::SearchParams(track.id().to_owned()),
+                    ),
+            )),
             Shortcut::Automation(edit) => {
                 let Some(track) = armed.and_then(|id| project.track(id).ok()) else {
                     return Ok(Some(TimelineAction::Refused(

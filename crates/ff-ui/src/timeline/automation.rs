@@ -1,6 +1,6 @@
 //! Editing and paint for a track envelope in song time.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use egui::{
     Color32, FontId, Painter, PointerButton, Pos2, Rect, Response, Shape, StrokeKind, pos2, vec2,
@@ -15,7 +15,7 @@ use super::{
     input::{AfterCommand, PointAction, TimelineAction, seek},
     view::{Hit, Rows, View},
 };
-use crate::{Palette, keys::AutomationEdit};
+use crate::{Palette, keys::AutomationEdit, param_catalog};
 
 struct ValueAxis {
     scale: AutomationScale,
@@ -42,7 +42,12 @@ impl ValueAxis {
         reason = "egui positions are single precision"
     )]
     fn y(&self, value: f64) -> f32 {
-        let fraction = (scaled(self.scale, value) - self.low) / (self.high - self.low);
+        let span = self.high - self.low;
+        let fraction = if span > 0.0 {
+            (scaled(self.scale, value) - self.low) / span
+        } else {
+            0.5
+        };
         egui::lerp(self.bottom..=self.top, fraction.clamp(0.0, 1.0) as f32)
     }
 
@@ -90,7 +95,7 @@ pub(super) struct PointPreview {
 pub(super) struct BreakpointDrag {
     track: String,
     target: String,
-    original: Point,
+    original: Option<Point>,
     origin: Pos2,
     preview: PointPreview,
 }
@@ -113,6 +118,18 @@ impl Envelope {
         preview: Option<PointPreview>,
     ) -> Self {
         let axis = ValueAxis::new(row, target);
+        if lane.is_none()
+            && let Some(point) = preview
+        {
+            let y = axis.y(point.value);
+            return Self {
+                ends: [pos2(row.left(), y), pos2(row.right(), y)],
+                points: vec![(
+                    point.beat,
+                    pos2(row.left() + view.x_of(point.beat.beats()), y),
+                )],
+            };
+        }
         let points = lane.map_or(&[][..], AutomationLane::points);
         // A preview stays between its neighbors, so it can stand in for the original
         // point without copying or sorting the lane, including at the viewport edges.
@@ -206,6 +223,7 @@ fn line_y(left: Pos2, right: Pos2, x: f32) -> f32 {
 
 pub(super) struct ShownEnvelope<'a> {
     name: &'a str,
+    label: Cow<'a, str>,
     target: Option<AutomationTarget>,
     lane: Option<&'a AutomationLane>,
 }
@@ -213,10 +231,25 @@ pub(super) struct ShownEnvelope<'a> {
 impl Timeline {
     pub(super) fn envelope<'a>(&'a self, project: &Project, track: &'a Track) -> ShownEnvelope<'a> {
         let name = self.shown_target(track);
+        let lane = track.automation().iter().find(|lane| lane.target() == name);
+        let resolved = project.resolve_automation_target(track, name);
+        let (target, label) = if let Some(param) = lane.and_then(AutomationLane::param) {
+            (
+                resolved,
+                param_catalog::label(&param.module, &param.name).into(),
+            )
+        } else if lane.is_none()
+            && let Some((target, label)) = self.params.target(track, name)
+        {
+            (Some(target), label.into())
+        } else {
+            (resolved, Cow::Borrowed(name))
+        };
         ShownEnvelope {
             name,
-            target: project.resolve_automation_target(track, name),
-            lane: track.automation().iter().find(|lane| lane.target() == name),
+            label,
+            target,
+            lane,
         }
     }
 
@@ -235,22 +268,24 @@ impl Timeline {
             let track = &tracks[index];
             let envelope = self.envelope(project, track);
             let lane = rows.lane(response.rect, index);
-            if let Some(target) = envelope.target
-                && let Some(beat) =
-                    Envelope::visible(lane, self.view, target, envelope.lane, None).point_at(origin)
-                && let Some(point) = envelope.point(beat)
-            {
-                self.breakpoint_drag = Some(BreakpointDrag {
-                    track: track.id().to_owned(),
-                    target: envelope.name.to_owned(),
-                    original: point,
-                    origin,
-                    preview: PointPreview {
-                        from: beat,
-                        beat,
-                        value: point.value(),
-                    },
-                });
+            if let Some(target) = envelope.target {
+                let original = Envelope::visible(lane, self.view, target, envelope.lane, None)
+                    .point_at(origin)
+                    .and_then(|beat| envelope.point(beat));
+                if original.is_some() || envelope.empty_param() {
+                    let from = original.map_or(Ticks::ZERO, |point| point.beat());
+                    self.breakpoint_drag = Some(BreakpointDrag {
+                        track: track.id().to_owned(),
+                        target: envelope.name.to_owned(),
+                        original,
+                        origin,
+                        preview: PointPreview {
+                            from,
+                            beat: from,
+                            value: target.base,
+                        },
+                    });
+                }
             }
         }
         if let Some(drag) = self.breakpoint_drag.take() {
@@ -274,8 +309,10 @@ impl Timeline {
         let Some(target) = envelope.target.filter(|_| envelope.name == drag.target) else {
             return Ok(None);
         };
-        let from = drag.original.beat();
-        if envelope.point(from) != Some(drag.original) {
+        let from = drag.preview.from;
+        if envelope.point(from) != drag.original
+            || (drag.original.is_none() && !envelope.empty_param())
+        {
             return Ok(None);
         }
         let Some(pointer) = response.interact_pointer_pos() else {
@@ -287,36 +324,48 @@ impl Timeline {
         let lane = rows.lane(response.rect, index);
         let delta = pointer - drag.origin;
         let axis = ValueAxis::new(lane, target);
-        let beat = if delta.x.abs() < f32::EPSILON {
-            from
+        let snapped = || snap_beat(self.view.beat_at(pointer.x - lane.left()), mods.alt);
+        let (beat, value) = if let Some(original) = drag.original {
+            let beat = if delta.x.abs() < f32::EPSILON {
+                from
+            } else {
+                envelope.moved_beat(from, snapped())?
+            };
+            let value = if delta.y.abs() < f32::EPSILON {
+                original.value()
+            } else {
+                let y = axis.y(original.value()) + delta.y * if mods.shift { 0.1 } else { 1.0 };
+                round_value(target, axis.value(y), mods.shift)
+            };
+            (beat, value)
         } else {
-            let beat = self.view.beat_at(pointer.x - lane.left());
-            envelope.moved_beat(from, snap_beat(beat, mods.alt))?
-        };
-        let original_value = drag.original.value();
-        let value = if delta.y.abs() < f32::EPSILON {
-            original_value
-        } else {
-            let y = axis.y(original_value) + delta.y * if mods.shift { 0.1 } else { 1.0 };
-            let precision = if target.unit == "dB" { 10.0 } else { 1.0 };
-            ((axis.value(y) * precision).round() / precision).clamp(target.min, target.max)
+            (
+                Ticks::try_from(snapped().max(0.0))?,
+                round_value(target, axis.value(pointer.y), mods.shift),
+            )
         };
         if response.drag_stopped_by(PointerButton::Primary) {
-            let to = (beat != from).then_some(beat);
-            let value = ((value - original_value).abs() >= f64::EPSILON).then_some(value);
-            if to.is_some() || value.is_some() {
-                self.follow_automation_cursor(beat);
-                return Ok(Some(TimelineAction::Point {
+            let command = if let Some(original) = drag.original {
+                let to = (beat != from).then_some(beat);
+                let value = ((value - original.value()).abs() >= f64::EPSILON).then_some(value);
+                if to.is_none() && value.is_none() {
+                    return Ok(None);
+                }
+                Ok(Command::AutomationMove {
                     track: drag.track.clone(),
-                    next: PointAction::EditAutomation(Ok(Command::AutomationMove {
-                        track: drag.track,
-                        target: drag.target,
-                        beat: from,
-                        to,
-                        value,
-                    })),
-                }));
-            }
+                    target: drag.target,
+                    beat: from,
+                    to,
+                    value,
+                })
+            } else {
+                envelope.add_point(&drag.track, beat, value)
+            };
+            self.follow_automation_cursor(beat);
+            return Ok(Some(TimelineAction::Point {
+                track: drag.track,
+                next: PointAction::EditAutomation(command),
+            }));
         } else if down {
             drag.preview = PointPreview { from, beat, value };
             self.breakpoint_drag = Some(drag);
@@ -367,13 +416,18 @@ impl Timeline {
                 _ => None,
             });
         }
-        let alt = response.ctx.input(|input| input.modifiers.alt);
+        let mods = response.ctx.input(|input| input.modifiers);
         let beat = match hit {
             EnvelopeHit::Point(beat) => beat,
-            _ => Ticks::try_from(snap_beat(beat, alt))?,
+            _ => Ticks::try_from(snap_beat(beat, mods.alt))?,
         };
         let value = match hit {
             EnvelopeHit::Line => Some(envelope.value_at(beat.beats(), target)),
+            EnvelopeHit::Empty if envelope.empty_param() => Some(round_value(
+                target,
+                ValueAxis::new(lane, target).value(pointer.y),
+                mods.shift,
+            )),
             EnvelopeHit::Empty if response.double_clicked_by(PointerButton::Primary) => Some(
                 ValueAxis::new(lane, target)
                     .value(pointer.y)
@@ -417,7 +471,26 @@ fn snap_beat(beat: f64, alt: bool) -> f64 {
     (beat / step).round() * step
 }
 
+fn narrow(target: AutomationTarget) -> bool {
+    !target.stepped && target.unit.is_empty() && target.max - target.min <= 2.0
+}
+
+fn round_value(target: AutomationTarget, value: f64, fine: bool) -> f64 {
+    let precision = if narrow(target) {
+        if fine { 10_000.0 } else { 1000.0 }
+    } else if target.unit == "dB" {
+        10.0
+    } else {
+        1.0
+    };
+    ((value * precision).round() / precision).clamp(target.min, target.max)
+}
+
 impl ShownEnvelope<'_> {
+    fn empty_param(&self) -> bool {
+        self.lane.is_none() && self.name.starts_with("param:")
+    }
+
     fn point(&self, beat: Ticks) -> Option<Point> {
         let points = self.lane?.points();
         let index = points.binary_search_by_key(&beat, Point::beat).ok()?;
@@ -475,7 +548,7 @@ impl ShownEnvelope<'_> {
         let Some(control) = self.target else {
             return Ok(TimelineAction::Refused(format!(
                 "{} is unresolved.",
-                self.name
+                self.label
             )));
         };
         let point = self.point(beat).is_some();
@@ -591,23 +664,32 @@ impl ShownEnvelope<'_> {
         font: &FontId,
         palette: &Palette,
     ) {
-        let name = self.name;
-        let label = if let (Some(target), Some(value)) = (self.target, value) {
+        let name = &self.label;
+        let (label, color) = if let (Some(target), Some(value)) = (self.target, value) {
             let suffix = if self.lane.is_some_and(|lane| !lane.enabled()) {
                 " off"
             } else {
                 ""
             };
-            let precision = usize::from(target.unit == "dB");
-            format!("{name} {value:.precision$} {}{suffix}", target.unit)
+            let label = if self.name.starts_with("param:") {
+                let precision = if narrow(target) { 4 } else { 0 };
+                format!(
+                    "{name} {value:.precision$} [{}..{}]{suffix}",
+                    target.min, target.max
+                )
+            } else {
+                let precision = usize::from(target.unit == "dB");
+                format!("{name} {value:.precision$} {}{suffix}", target.unit)
+            };
+            (label, palette.foreground)
         } else {
-            format!("{name} unresolved")
+            (format!("{name} unresolved"), palette.dark_foreground)
         };
-        let galley = painter.layout_no_wrap(label, font.clone(), palette.foreground);
+        let galley = painter.layout_no_wrap(label, font.clone(), color);
         let origin = row.left_top() + vec2(4.0, 2.0);
         let plate = Rect::from_min_size(origin, galley.size()).expand2(vec2(2.0, 1.0));
         painter.rect_filled(plate, 0, palette.background);
-        painter.galley(origin, galley, palette.foreground);
+        painter.galley(origin, galley, color);
     }
 }
 

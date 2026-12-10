@@ -387,6 +387,7 @@ pub(crate) enum TimelineShortcut {
     Seek,
     AutomationMode,
     NextAutomationTarget,
+    SearchAutomationParams,
     Automation(AutomationEdit),
     Enter,
     ImportAudio,
@@ -551,6 +552,12 @@ const AUTOMATION_MODE_KEYS: &[TimelineBinding] = &[
         &[(Key::V, TimelineShortcut::NextAutomationTarget)],
         ("V", "Next automation target"),
         &[],
+    ),
+    TimelineBinding(
+        Modifiers::SHIFT,
+        &[(Key::V, TimelineShortcut::SearchAutomationParams)],
+        ("Shift+V", "Search plugin parameters"),
+        &["plugin param list"],
     ),
 ];
 

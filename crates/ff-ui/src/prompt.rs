@@ -49,12 +49,33 @@ impl Prompt {
     ) -> Option<&str> {
         let command_history = field_label.is_none();
         self.paste_input(ui.ctx());
-        let id = Id::unique("command-line");
         let enter = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         if command_history {
             self.navigate_history(ui);
         }
-        if self.move_cursor {
+        self.edit_line(ui, width, Id::unique("command-line"), field_label, true);
+        let command = self.line.trim();
+        if !enter || command.is_empty() {
+            return None;
+        }
+        if command_history && self.history.last().is_none_or(|line| line != command) {
+            self.history.push(command.to_owned());
+        }
+        self.position = None;
+        Some(command)
+    }
+
+    pub(crate) fn search(&mut self, ui: &mut Ui, width: f32, label: Id) -> &str {
+        self.edit_line(ui, width, label.with("input"), Some(label), false);
+        self.line.trim()
+    }
+
+    fn edit_line(&mut self, ui: &mut Ui, width: f32, id: Id, label: Option<Id>, lock_focus: bool) {
+        let place_cursor = self.move_cursor && !ui.is_sizing_pass();
+        if lock_focus || place_cursor {
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+        if place_cursor {
             let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             let end = CCursor::new(self.line.chars().count());
             let range = self.select_from.take().map_or_else(
@@ -65,24 +86,14 @@ impl Prompt {
             state.store(ui.ctx(), id);
             self.move_cursor = false;
         }
-        ui.memory_mut(|memory| memory.request_focus(id));
         let edit = ui.add(
             TextEdit::singleline(&mut self.line)
                 .id(id)
                 .desired_width(width),
         );
-        if let Some(label) = field_label {
+        if let Some(label) = label {
             edit.labelled_by(label);
         }
-        let command = self.line.trim();
-        if !enter || command.is_empty() {
-            return None;
-        }
-        if command_history && self.history.last().is_none_or(|line| line != command) {
-            self.history.push(command.to_owned());
-        }
-        self.position = None;
-        Some(command)
     }
 
     fn navigate_history(&mut self, ui: &Ui) {

@@ -7,7 +7,7 @@ mod plugin;
 #[expect(dead_code, reason = "only the arrangement fixture is needed here")]
 mod roll;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Shape, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Shape, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{By, Queryable},
@@ -42,43 +42,17 @@ fn button(ui: &mut Window, pos: Pos2, pressed: bool, modifiers: Modifiers) {
     ui.step();
 }
 
-#[test]
-fn search_edit_and_cycle_plugin_parameter_lanes() {
-    if !plugin::in_fixture("search_edit_and_cycle_plugin_parameter_lanes") {
-        return;
-    }
-    let handle = session();
-    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
-    execute(&handle, "track add", &[]);
-    execute(&handle, "track arm", &["t1"]);
-    let mut ui = frame(&handle);
-    key(&mut ui, Key::Tab);
-    key(&mut ui, Key::E);
-    press(&mut ui, Key::V, Modifiers::SHIFT);
-    let search = By::new()
-        .role(Role::TextInput)
-        .label("Search plugin parameters");
-    assert!(ui.get(search.clone()).is_focused());
-    ui.get_by_label("Amp/Level");
-    assert!(ui.query_by_label("Gain").is_none());
-    ui.event(Event::Text("lev".into()));
+fn drag(ui: &mut Window, from: Pos2, to: Pos2, mods: Modifiers) {
+    ui.event(Event::ModifiersChanged(mods));
+    ui.event(Event::PointerMoved(from));
+    button(ui, from, true, mods);
+    ui.event(Event::PointerMoved(to));
     ui.step();
-    ui.get_by_label("Amp/Level");
-    key(&mut ui, Key::Enter);
-    assert!(ui.query(search.clone()).is_none());
-    assert!(readout(&ui, "Amp/Level 1.000"));
-    assert!(
-        handle
-            .snapshot()
-            .track("t1")
-            .unwrap()
-            .automation()
-            .is_empty()
-    );
+    button(ui, to, false, mods);
+}
 
-    let row = ui.get_by_label_contains("t1 ").rect();
-    let base = ui
-        .output()
+fn max_line(ui: &Window, row: Rect) -> Pos2 {
+    ui.output()
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
@@ -91,21 +65,11 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
             }
             _ => None,
         })
-        .expect("default Level envelope at the top of t1");
-    let depth = handle.status().undo_depth;
-    ui.event(Event::PointerMoved(base));
-    button(&mut ui, base, true, Modifiers::NONE);
-    button(&mut ui, base, false, Modifiers::NONE);
-    assert_eq!(handle.status().undo_depth, depth + 1);
-    let project = handle.snapshot();
-    assert!(project.track("t2").unwrap().automation().is_empty());
-    let lanes = project.track("t1").unwrap().automation();
-    assert_eq!(lanes.len(), 1);
-    assert_eq!(lanes[0].target(), "param:1");
-    assert_eq!(lanes[0].points().len(), 1);
-    assert!((lanes[0].points()[0].value() - 1.0).abs() < f64::EPSILON);
-    let point = ui
-        .output()
+        .expect("default parameter envelope at the top of the row")
+}
+
+fn painted_point(ui: &Window, row: Rect) -> Pos2 {
+    ui.output()
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
@@ -117,13 +81,66 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
             }
             _ => None,
         })
-        .expect("inserted breakpoint");
-    let end = pos2(point.x, point.y + 11.0);
-    ui.event(Event::PointerMoved(point));
-    button(&mut ui, point, true, Modifiers::NONE);
-    ui.event(Event::PointerMoved(end));
+        .expect("inserted breakpoint")
+}
+
+#[test]
+fn search_edit_and_cycle_plugin_parameter_lanes() {
+    if !plugin::in_fixture("search_edit_and_cycle_plugin_parameter_lanes") {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
+    execute(&handle, "track add", &[]);
+    execute(&handle, "track arm", &["t1"]);
+    let mut ui = frame(&handle);
+    key(&mut ui, Key::Tab);
+    key(&mut ui, Key::E);
+    let instances = ff_clap::fixture_instances().0;
+    press(&mut ui, Key::V, Modifiers::SHIFT);
+    ui.run();
+    assert_eq!(ff_clap::fixture_instances().0, instances + 1);
+    let search = By::new()
+        .role(Role::TextInput)
+        .label("Search plugin parameters");
+    assert!(ui.get(search.clone()).is_focused());
+    ui.get_by_label("Amp/Level");
+    assert!(ui.query_by_label("Gain").is_none());
+    key(&mut ui, Key::Escape);
+    press(&mut ui, Key::V, Modifiers::SHIFT);
+    ui.run();
+    assert_eq!(ff_clap::fixture_instances().0, instances + 1);
+    ui.event(Event::Text("lev".into()));
     ui.step();
-    button(&mut ui, end, false, Modifiers::NONE);
+    ui.get_by_label("Amp/Level");
+    key(&mut ui, Key::Enter);
+    ui.run();
+    assert!(ui.query(search.clone()).is_none());
+    assert!(readout(&ui, "Amp/Level 1.000"));
+    assert_eq!(handle.snapshot().track("t1").unwrap().automation(), []);
+
+    let row = ui.get_by_label_contains("t1 ").rect();
+    let base = max_line(&ui, row);
+    let depth = handle.status().undo_depth;
+    ui.event(Event::PointerMoved(base));
+    button(&mut ui, base, true, Modifiers::NONE);
+    button(&mut ui, base, false, Modifiers::NONE);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    let project = handle.snapshot();
+    assert_eq!(project.track("t2").unwrap().automation(), []);
+    let lanes = project.track("t1").unwrap().automation();
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].target(), "param:1");
+    assert_eq!(lanes[0].points().len(), 1);
+    assert!((lanes[0].points()[0].value() - 1.0).abs() < f64::EPSILON);
+    ui.run();
+    let point = painted_point(&ui, row);
+    drag(
+        &mut ui,
+        point,
+        pos2(point.x, point.y + 11.0),
+        Modifiers::NONE,
+    );
     let expected = ((1.0 - 11.0 / f64::from(row.height() - 6.0)) * 1000.0).round() / 1000.0;
     let project = handle.snapshot();
     let value = project.track("t1").unwrap().automation()[0].points()[0].value();
@@ -143,7 +160,61 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
     ui.step();
     ui.get_by_label("Amp/Level");
     assert!(ui.query_by_label("Gain").is_none());
+    key(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("Amp/Level").is_focused());
     key(&mut ui, Key::Escape);
+    ui.run();
     assert!(ui.query(search).is_none());
     assert!(readout(&ui, "Amp/Level unresolved"));
+}
+
+#[test]
+fn keyboard_selection_and_first_drag_use_the_selected_parameter_range() {
+    if !plugin::in_fixture("keyboard_selection_and_first_drag_use_the_selected_parameter_range") {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track plugin", &["t1", "ff.fixture.gui"]);
+    let mut ui = frame(&handle);
+    key(&mut ui, Key::Tab);
+    key(&mut ui, Key::E);
+    let row = ui.get_by_label_contains("t1 ").rect();
+    for (name, id, navigation, expected) in [
+        (
+            "Amp/Level",
+            "param:1",
+            vec![Key::ArrowDown],
+            ((1.0 - 11.0 / f64::from(row.height() - 6.0)) * 10_000.0).round() / 10_000.0,
+        ),
+        (
+            "Gain",
+            "param:0",
+            vec![Key::ArrowDown, Key::ArrowUp],
+            ((1.0 - 11.0 / f64::from(row.height() - 6.0)) * 128.0).round(),
+        ),
+    ] {
+        press(&mut ui, Key::V, Modifiers::SHIFT);
+        ui.run();
+        for arrow in navigation {
+            key(&mut ui, arrow);
+        }
+        key(&mut ui, Key::Enter);
+        ui.run();
+        assert!(readout(&ui, name));
+        let start = max_line(&ui, row);
+        let depth = handle.status().undo_depth;
+        drag(&mut ui, start, start + vec2(0.0, 11.0), Modifiers::SHIFT);
+        let project = handle.snapshot();
+        let lane = project
+            .track("t1")
+            .unwrap()
+            .automation()
+            .iter()
+            .find(|lane| lane.target() == id)
+            .unwrap();
+        assert_eq!(lane.points().len(), 1);
+        let value = lane.points()[0].value();
+        assert!((value - expected).abs() < 1e-8, "{value} != {expected}");
+        assert_eq!(handle.status().undo_depth, depth + 1);
+    }
 }
