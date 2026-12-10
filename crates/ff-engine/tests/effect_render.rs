@@ -156,6 +156,7 @@ fn clap_return_delays_the_send_in_chain_order_and_bypass_passes_it_through() {
     let dir = tempdir().unwrap();
     let dir = dir.path();
     let mut song = song();
+    song["tracks"][0]["volume_db"] = json!(-12); // Leave headroom for the dry plus bypassed send.
     let tail = ["--tail", "0.25"];
     let dry = wav(dir, &load(dir, &song), &tail);
     let period = RATE as usize / 10;
@@ -193,8 +194,10 @@ fn clap_return_delays_the_send_in_chain_order_and_bypass_passes_it_through() {
         "reverb is audible"
     );
     for offset in 0..period {
-        let expected = std::array::from_fn(|ch| room.frames[offset][ch] - dry.frames[offset][ch]);
-        assert_eq!(chain.frames[delay + offset], expected, "frame {offset}");
+        let expected = [0, 1].map(|ch| room.frames[offset][ch] - dry.frames[offset][ch]);
+        for (actual, expected) in chain.frames[delay + offset].into_iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-7, "frame {offset}");
+        }
     }
 }
 

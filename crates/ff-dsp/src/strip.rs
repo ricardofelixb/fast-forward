@@ -93,6 +93,10 @@ impl Sends {
         }
     }
 
+    pub(crate) fn feeds(&self, index: usize) -> bool {
+        self.current.get(index).is_some_and(|&gain| gain != 0.0)
+    }
+
     pub(crate) fn for_layout(target: Box<[f32]>) -> Self {
         Self {
             current: vec![0.0; target.len()].into_boxed_slice(),

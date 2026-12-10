@@ -254,16 +254,29 @@ impl Render {
         }
     }
 
-    /// Creates fresh CLAP processors for routed inserts and for routed or detector-only instruments.
+    /// Creates fresh CLAP processors for routed inserts, returns fed by routed tracks,
+    /// and routed or detector-only instruments.
     ///
     /// # Errors
-    /// Returns the track, descriptor ID and, for effects, insert ID if preparation fails.
+    /// Returns the track or return, descriptor ID and, for effects, effect ID if preparation fails.
     pub fn prepare_plugins(mut self) -> Result<Self, CommandError> {
         for track in self.mixer.tracks.iter_mut().flatten() {
             if let Some(hosted) = &mut track.hosted {
                 hosted.prepare(self.rate)?;
             }
             track.inserts.prepare_offline(self.rate)?;
+        }
+        for (index, ret) in self.mixer.returns.iter_mut().enumerate() {
+            if let Some(ret) = ret
+                && self
+                    .mixer
+                    .tracks
+                    .iter()
+                    .flatten()
+                    .any(|track| track.routed && track.sends.feeds(index))
+            {
+                ret.prepare_offline(self.rate)?;
+            }
         }
         Ok(self)
     }
@@ -286,7 +299,7 @@ impl Render {
     /// Measures the remaining audio of a render that may include prepared CLAP plugins.
     ///
     /// # Errors
-    /// Returns the track, descriptor ID and, for effects, insert ID on a CLAP failure.
+    /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
     pub fn try_measure(mut self) -> Result<Measurement, CommandError> {
         let rate = self.rate;
         self.min_limiter_gain = 1.0;
@@ -313,7 +326,7 @@ impl Render {
     /// Fills interleaved stereo frames, returning the number written.
     ///
     /// # Errors
-    /// Returns the track, descriptor ID and, for effects, insert ID on a CLAP failure.
+    /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
     /// Discard the render on failure.
     pub fn try_read(&mut self, out: &mut [f32]) -> Result<usize, CommandError> {
         if self.mixer.frame == 0

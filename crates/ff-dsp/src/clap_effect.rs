@@ -31,9 +31,9 @@ struct Running {
 }
 
 impl ClapSlot {
-    pub(crate) fn new(owner: &str, insert: &str, sound: &ClapSound) -> Self {
+    pub(crate) fn new(location: String, sound: &ClapSound) -> Self {
         Self {
-            location: format!("{owner} insert {insert}"),
+            location,
             sound: sound.clone(),
             running: None,
         }
