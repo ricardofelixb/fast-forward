@@ -28,12 +28,14 @@ mod display;
 mod knobs;
 mod presets;
 mod tap;
+mod ui;
 
 use bindings::Bindings;
 pub use device::Device;
 use display::Display;
 pub use knobs::{Knob, KnobMap};
 pub use tap::TapTempo;
+pub use ui::{UiKey, UiLink, UiRequest};
 
 const DISCOVERY: Duration = Duration::from_secs(1);
 const DEVICE: Token = Token(0);
@@ -125,6 +127,7 @@ impl Default for ControllerOptions {
 pub struct Controller {
     worker: Option<(Waker, JoinHandle<()>)>,
     initial_status: ControllerStatus,
+    ui: UiLink,
 }
 
 impl Controller {
@@ -176,6 +179,11 @@ impl Controller {
         &self.initial_status
     }
 
+    /// Get the connection used to attach the live window.
+    pub fn link(&self) -> UiLink {
+        self.ui.clone()
+    }
+
     fn spawn(
         session: SessionHandle,
         discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>
@@ -185,12 +193,14 @@ impl Controller {
         let absent = ControllerStatus::new(ControllerState::Absent, None);
         session.set_controller(absent.clone());
         let (started, ready) = mpsc::sync_channel(0);
+        let ui = UiLink::default();
+        let worker_ui = ui.clone();
         let worker = (|| {
             let poll = Poll::new()?;
             let waker = Waker::new(poll.registry(), STOP)?;
             let thread = thread::Builder::new()
                 .name("ff-controller".into())
-                .spawn(move || run(poll, &session, discover, started))?;
+                .spawn(move || run(poll, &session, discover, started, worker_ui))?;
             Ok::<_, io::Error>((waker, thread))
         })()
         .ok();
@@ -198,6 +208,7 @@ impl Controller {
         Self {
             worker,
             initial_status,
+            ui,
         }
     }
 }
@@ -228,8 +239,9 @@ fn run(
     session: &SessionHandle,
     mut discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>,
     started: SyncSender<ControllerStatus>,
+    ui: UiLink,
 ) {
-    let mut bindings = Bindings::default();
+    let mut bindings = Bindings::new(ui);
     let mut active = discover(poll.registry(), session, &mut bindings);
     let mut next_discovery = Instant::now() + DISCOVERY;
     drop(started.send(session.controller_status()));

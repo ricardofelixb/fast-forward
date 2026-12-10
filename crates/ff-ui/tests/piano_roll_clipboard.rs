@@ -375,6 +375,7 @@ fn prompt_applies_copy_and_paste_before_submitting_the_command() {
                     ui.ctx(),
                     app_handle.clone(),
                     UiOptions {
+                        controller: None,
                         parse_line: |line| {
                             let args: Vec<_> = line.split_whitespace().collect();
                             Ok(Command::parse_text("tempo set", &args[2..])?.into())

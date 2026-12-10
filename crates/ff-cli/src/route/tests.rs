@@ -52,7 +52,7 @@ fn window_restores_keyboard_on_shutdown_signals() -> Result<()> {
                     });
                     Some(Controller::start_with_device(session, Model::M32, device))
                 },
-                |session| {
+                |session, _| {
                     // Like the native window, wake on session updates and close on quit.
                     while !session.is_quitting() {
                         wake.recv()?;

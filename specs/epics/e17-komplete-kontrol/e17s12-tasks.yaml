@@ -7,19 +7,19 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_window && car
 tasks:
   - id: 1
     description: Add UiRequest, UiKey and UiLink to the controller with headless fallback when no window is attached, and bind BROWSER, QUANTIZE, the 4-D pushes and PLUG-IN on built-in patches.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, window]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_window"
   - id: 2
     description: Attach the link in the window, drain requests each frame, open the picker or patch panel, inject keys through raw_input_hook, and wire it from route.rs.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, window]}
     verify: "cargo nextest run --locked -p ff-ui --test controller --test patch_picker --test piano_roll_keyboard"
   - id: 3
     description: Quantize the piano roll's selected notes to its current grid in one undo step, with a status message when nothing is selected.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, notes]}
     verify: "cargo nextest run --locked -p ff-ui --test controller"

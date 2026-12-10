@@ -168,9 +168,7 @@ impl StemHit {
     }
 }
 
-fn select_first() -> Edit {
-    Edit::Message("Select notes first (Ctrl+A selects the clip).".into())
-}
+const SELECT_FIRST: &str = "Select notes first (Ctrl+A selects the clip).";
 
 fn note_count(verb: &str, count: usize) -> String {
     let noun = if count == 1 { "note" } else { "notes" };
@@ -214,14 +212,14 @@ impl Editor {
             KeyAction::All => self.selected = notes.iter().map(|note| note.id().into()).collect(),
             KeyAction::Copy => {
                 if self.selected.is_empty() {
-                    return Ok(Some(select_first()));
+                    return Ok(Some(Edit::Message(SELECT_FIRST.into())));
                 }
                 copied.clone_from(&self.selected);
                 return Ok(Some(Edit::Message(note_count("Copied", copied.len()))));
             }
             KeyAction::Paste => return self.paste(copied, project),
-            KeyAction::Quantize => return self.timing(notes, None),
-            KeyAction::Swing(delta) => return self.timing(notes, Some(delta)),
+            KeyAction::Quantize => return self.timing(notes, None, SELECT_FIRST),
+            KeyAction::Swing(delta) => return self.timing(notes, Some(delta), SELECT_FIRST),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
             KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
             KeyAction::Seek => {
@@ -291,10 +289,15 @@ impl Editor {
         }))
     }
 
-    fn timing(&mut self, notes: &[Note], swing_delta: Option<i8>) -> EditResult {
+    pub(super) fn timing(
+        &mut self,
+        notes: &[Note],
+        swing_delta: Option<i8>,
+        empty_message: &str,
+    ) -> EditResult {
         let note: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
         if note.is_empty() {
-            return Ok(Some(select_first()));
+            return Ok(Some(Edit::Message(empty_message.into())));
         }
         let grid = Ticks::try_from(self.view.step())?;
         let grid_name = match self.view.divisions() {

@@ -163,6 +163,7 @@ fn live_overs_clear_but_the_same_peaks_fall_in_both_masters_even_with_the_drawer
                             session.clone(),
                             UiOptions {
                                 parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                                controller: None,
                             },
                         )
                     })

@@ -51,6 +51,7 @@ pub(super) fn frame_at_scale(
             move |ui, app: &mut Option<App>| {
                 let options = UiOptions {
                     parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                    controller: None,
                 };
                 app.get_or_insert_with(|| configure(App::new(ui.ctx(), handle.clone(), options)))
                     .show(ui);

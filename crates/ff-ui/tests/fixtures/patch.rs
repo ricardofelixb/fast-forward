@@ -34,6 +34,7 @@ pub(super) fn frame(handle: &SessionHandle) -> Harness<'static> {
         .build_ui(move |ui| {
             let options = UiOptions {
                 parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                controller: None,
             };
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options))
                 .show(ui);

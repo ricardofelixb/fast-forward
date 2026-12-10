@@ -4,7 +4,10 @@ use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
 use super::presets::{Direction, Presets};
-use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
+use super::{
+    Display, TapTempo, UiKey, UiLink, UiRequest, knobs::KnobControls, next_gesture, note_tracks,
+    selected_track,
+};
 use crate::{SessionHandle, session::Snapshot};
 
 #[derive(Clone, Copy)]
@@ -66,9 +69,17 @@ pub(super) struct Bindings {
     knobs_midi: bool,
     knobs: KnobControls,
     presets: Presets,
+    ui: UiLink,
 }
 
 impl Bindings {
+    pub(super) fn new(ui: UiLink) -> Self {
+        Self {
+            ui,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn poll_clap(&mut self) {
         self.knobs.poll_clap();
     }
@@ -80,7 +91,7 @@ impl Bindings {
         *self = Self {
             knobs,
             presets: std::mem::take(&mut self.presets),
-            ..Self::default()
+            ..Self::new(self.ui.clone())
         };
     }
 
@@ -184,8 +195,22 @@ impl Bindings {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Up) => self.move_track(session, -1),
-            Event::Pressed(Button::Down) => self.move_track(session, 1),
+            Event::Pressed(Button::Up) => self.push(UiKey::Up, session),
+            Event::Pressed(Button::Down) => self.push(UiKey::Down, session),
+            Event::Pressed(Button::Left) => self.push(UiKey::Left, session),
+            Event::Pressed(Button::Right) => self.push(UiKey::Right, session),
+            Event::Pressed(Button::Press) => self.push(UiKey::Enter, session),
+            Event::Pressed(button @ (Button::Browser | Button::Quantize)) if !self.shift => {
+                let track = session.status().armed;
+                let request = if button == Button::Browser {
+                    UiRequest::Browser { track }
+                } else {
+                    UiRequest::Quantize { track }
+                };
+                if !self.ui.send(request) {
+                    display.show_message(&["Open the window"]);
+                }
+            }
             Event::Encoder { steps } => self.move_track(session, steps),
             Event::Touched { knob, on } => {
                 if on {
@@ -204,6 +229,16 @@ impl Bindings {
             }
             Event::Released(Button::Tempo) => self.tempo_held = false,
             Event::Released(_) => (),
+        }
+    }
+
+    fn push(&mut self, key: UiKey, session: &SessionHandle) {
+        if !self.ui.send(UiRequest::Key(key)) {
+            match key {
+                UiKey::Up => self.move_track(session, -1),
+                UiKey::Down => self.move_track(session, 1),
+                UiKey::Left | UiKey::Right | UiKey::Enter => {}
+            }
         }
     }
 
@@ -286,7 +321,7 @@ impl Bindings {
                 }
             }
             Action::ShowPlugin => {
-                show_plugin(session, display);
+                show_plugin(session, display, &self.ui);
                 return;
             }
             Action::StepPreset(direction) => {
@@ -330,13 +365,17 @@ impl Bindings {
     }
 }
 
-fn show_plugin(session: &SessionHandle, display: &mut Display) {
+fn show_plugin(session: &SessionHandle, display: &mut Display, ui: &UiLink) {
     let view = session.view();
     let Some(track) = selected_track(&view) else {
         return;
     };
     if track.clap_id().is_none() {
-        display.show_message(&["No plugin editor"]);
+        if !ui.send(UiRequest::PatchPanel {
+            track: track.id().into(),
+        }) {
+            display.show_message(&["No plugin editor"]);
+        }
     } else if let Err(error) = session
         .execute(
             Command::PluginShow {

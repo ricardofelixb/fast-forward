@@ -228,6 +228,7 @@ fn envelope_signal_uses_the_selected_track_and_respects_reduced_motion() {
                         session.clone(),
                         UiOptions {
                             parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                            controller: None,
                         },
                     );
                     app.set_motion_enabled(motion);
@@ -295,6 +296,7 @@ fn a_stopped_silent_window_does_not_schedule_meter_repaints() {
                 session.clone(),
                 UiOptions {
                     parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                    controller: None,
                 },
             )
         })

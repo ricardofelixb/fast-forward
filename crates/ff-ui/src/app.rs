@@ -14,7 +14,7 @@ use egui::{
 use ff_core::{Command, Project, Ticks, Track, TrackKind};
 use ff_dsp::MeterFrame;
 use ff_engine::{
-    HumMode, Request, SessionHandle, Status,
+    HumMode, Request, SessionHandle, Status, UiKey, UiLink, UiRequest,
     input::{InputState, TrackInputState},
 };
 use serde_json::Value;
@@ -40,10 +40,12 @@ use crate::{
 };
 
 /// Services supplied by the application hosting the window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct UiOptions {
     /// Parse a prompt line with the same parser as the CLI.
     pub parse_line: fn(&str) -> Result<Request>,
+    /// Receive actions from the live keyboard controller, if present.
+    pub controller: Option<UiLink>,
 }
 
 /// Run the window on the main thread until the session quits.
@@ -121,7 +123,8 @@ struct PendingPick {
 #[derive(Debug)]
 pub struct App {
     handle: SessionHandle,
-    options: UiOptions,
+    parse_line: fn(&str) -> Result<Request>,
+    controller: Option<mpsc::Receiver<UiRequest>>,
     palette: Palette,
     size: f32,
     title: String,
@@ -162,9 +165,10 @@ impl App {
     pub fn new(ctx: &Context, handle: SessionHandle, options: UiOptions) -> Self {
         let repaint = ctx.clone();
         handle.subscribe(move |_| repaint.request_repaint());
-        let app = Self {
+        let mut app = Self {
             handle,
-            options,
+            parse_line: options.parse_line,
+            controller: None,
             palette: Palette::default(),
             size: 12.0,
             title: String::new(),
@@ -199,8 +203,19 @@ impl App {
             appearance: None,
             motion: None,
         };
+        if let Some(link) = options.controller {
+            let repaint = ctx.clone();
+            app = app.with_controller(link.attach(Box::new(move || repaint.request_repaint())));
+        }
         app.style(ctx);
         app
+    }
+
+    /// Receive controller actions in the window's input pass.
+    #[must_use]
+    pub fn with_controller(mut self, receiver: mpsc::Receiver<UiRequest>) -> Self {
+        self.controller = Some(receiver);
+        self
     }
 
     /// Use a caller-supplied file picker instead of the system dialog.
@@ -816,9 +831,7 @@ impl App {
                         }
                         Err(error) => self.fail(error),
                     }
-                } else if let Some(result) =
-                    line.map(|line| prompt::parse(line, self.options.parse_line))
-                {
+                } else if let Some(result) = line.map(|line| prompt::parse(line, self.parse_line)) {
                     match result {
                         Ok(request) => {
                             if self
@@ -1202,6 +1215,39 @@ impl App {
                 self.answer_leave(ctx, LeaveChoice::Save);
             }
         }
+    }
+
+    fn controller_input(&mut self, input: &mut RawInput) {
+        while let Some(request) = self.controller.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            match request {
+                UiRequest::Browser { track } => {
+                    self.open_patch_picker(&self.handle.snapshot(), track.as_deref());
+                }
+                UiRequest::PatchPanel { track } => {
+                    if self.handle.snapshot().note_track(&track).is_ok()
+                        && self.select_track(&track)
+                    {
+                        self.patch_panel.visible = true;
+                    }
+                }
+                UiRequest::Key(key) => inject_key(input, key),
+                UiRequest::Quantize { track } => self.quantize_selected(track.as_deref()),
+            }
+        }
+    }
+
+    fn quantize_selected(&mut self, track: Option<&str>) {
+        let (project, generation) = self.handle.snapshot_with_generation();
+        let target = track
+            .and_then(|id| {
+                project
+                    .tracks()
+                    .iter()
+                    .find(|track| track.id() == id && track.kind() == TrackKind::Notes)
+            })
+            .map(|track| self.roll_target(track, &project));
+        let edit = self.roll.quantize(target);
+        self.apply_roll(track, edit, Some(generation));
     }
 
     fn open_patch_picker(&mut self, project: &Project, armed: Option<&str>) {
@@ -1975,8 +2021,29 @@ fn audition_message(name: &str, value: &Value) -> Option<String> {
     }
 }
 
+fn inject_key(input: &mut RawInput, key: UiKey) {
+    let key = match key {
+        UiKey::Up => Key::ArrowUp,
+        UiKey::Down => Key::ArrowDown,
+        UiKey::Left => Key::ArrowLeft,
+        UiKey::Right => Key::ArrowRight,
+        UiKey::Enter => Key::Enter,
+    };
+    // Every hardware push is a tap, not a held or repeating key.
+    for pressed in [true, false] {
+        input.events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
+        self.controller_input(input);
         // If a backend delivers both forms in a frame, prefer the text event.
         let mut pastes = input
             .events

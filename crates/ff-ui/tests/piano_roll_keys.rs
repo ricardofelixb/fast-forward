@@ -160,6 +160,7 @@ fn each_roll_key_in_one_frame_uses_the_previous_keys_result() {
         handle.clone(),
         UiOptions {
             parse_line: |_| anyhow::bail!("unexpected prompt"),
+            controller: None,
         },
     );
     let mut run = |keys: &[Key]| {

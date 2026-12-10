@@ -46,6 +46,7 @@ fn window() -> (SessionHandle, Harness<'static>) {
                     handle.clone(),
                     UiOptions {
                         parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                        controller: None,
                     },
                 )
             })

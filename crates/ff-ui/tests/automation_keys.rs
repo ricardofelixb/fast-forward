@@ -212,6 +212,7 @@ fn the_exact_value_prompt_owns_input_until_submission() {
                         ui.ctx(),
                         live.clone(),
                         UiOptions {
+                            controller: None,
                             parse_line: |line| {
                                 let words: Vec<_> = line.split_whitespace().collect();
                                 let args = words
