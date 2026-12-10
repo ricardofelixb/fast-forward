@@ -3,7 +3,10 @@ use std::time::Instant;
 use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
-use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
+use super::{
+    Display, TapTempo, clap_worker::ClapWorker, knobs::KnobControls, next_gesture, note_tracks,
+    selected_track,
+};
 use crate::{SessionHandle, Status, session::Snapshot};
 
 #[derive(Clone, Copy)]
@@ -58,6 +61,21 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
+    pub(super) fn new(worker: Option<ClapWorker>) -> Self {
+        Self {
+            knobs: KnobControls::new(worker),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn clap_busy(&self) -> bool {
+        self.knobs.clap_busy()
+    }
+
+    pub(super) fn poll_clap(&mut self) {
+        self.knobs.poll_clap();
+    }
+
     pub(super) fn reset_connection(&mut self) {
         // Page selection belongs to the live session, not the USB connection.
         let mut knobs = std::mem::take(&mut self.knobs);
@@ -129,9 +147,9 @@ impl Bindings {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Up) => move_track(session, -1),
-            Event::Pressed(Button::Down) => move_track(session, 1),
-            Event::Encoder { steps } => move_track(session, steps),
+            Event::Pressed(Button::Up) => self.move_track(session, -1),
+            Event::Pressed(Button::Down) => self.move_track(session, 1),
+            Event::Encoder { steps } => self.move_track(session, steps),
             Event::Touched { knob, on } => {
                 if on {
                     display.clear_overlays();
@@ -152,6 +170,11 @@ impl Bindings {
             Event::Released(Button::Tempo) => self.tempo_held = false,
             Event::Released(_) => (),
         }
+    }
+
+    fn move_track(&mut self, session: &SessionHandle, steps: i32) {
+        move_track(session, steps);
+        self.knobs.sync(session, &session.view());
     }
 
     fn execute(

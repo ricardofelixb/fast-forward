@@ -14,11 +14,13 @@ pub(super) struct ClapPage {
 
 #[derive(Deserialize)]
 pub(super) struct Param {
+    pub(super) id: u32,
     name: String,
     min: f64,
     max: f64,
-    value: f64,
+    pub(super) value: f64,
     text: Option<String>,
+    flags: Vec<String>,
 }
 
 impl ClapPage {
@@ -75,22 +77,60 @@ impl ClapPage {
     pub(super) fn page(&self, index: usize) -> &[Param] {
         self.params.chunks(SLOTS).nth(index).unwrap_or_default()
     }
+
+    pub(super) fn update(&mut self, sound: ClapSound, param: Param) {
+        self.sound = sound;
+        if let Some(previous) = self
+            .params
+            .iter_mut()
+            .find(|previous| previous.id == param.id)
+        {
+            *previous = param;
+        }
+    }
 }
 
 impl Param {
-    pub(super) fn label(&self) -> KnobLabel {
+    fn stepped(&self) -> bool {
+        self.flags.iter().any(|flag| flag == "stepped")
+    }
+
+    pub(super) fn turn(&self, current: f64, steps: i32) -> f64 {
+        let step = if self.stepped() {
+            1.0
+        } else {
+            (self.max - self.min) / 100.0
+        };
+        (current + f64::from(steps) * step).clamp(self.min, self.max)
+    }
+
+    pub(super) fn label(&self, target: Option<f64>) -> KnobLabel {
+        let value = target.unwrap_or(self.value);
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the screen needs only pixel precision"
         )]
         let fraction = if self.min < self.max {
-            ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) as f32
+            ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) as f32
         } else {
             0.0
         };
         KnobLabel {
             name: self.name.chars().take(8).collect(),
-            value: self.text.clone().unwrap_or_else(|| self.value.to_string()),
+            value: match target {
+                Some(_) if !self.stepped() => {
+                    if value.abs() >= 1e6 || (0.0 < value.abs() && value.abs() < 1e-4) {
+                        format!("{value:.2e}")
+                    } else {
+                        format!("{value:.6}")
+                            .trim_end_matches('0')
+                            .trim_end_matches('.')
+                            .into()
+                    }
+                }
+                Some(_) => value.to_string(),
+                None => self.text.clone().unwrap_or_else(|| value.to_string()),
+            },
             fraction: Some(fraction),
         }
     }

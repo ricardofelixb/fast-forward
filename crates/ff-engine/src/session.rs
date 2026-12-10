@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    CatalogKind, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
+    CatalogKind, ClapSound, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
     InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
@@ -113,15 +113,18 @@ pub(crate) struct Snapshot {
 
 type Callback = Box<dyn Fn(&Status) + Send>;
 
-#[derive(Clone, Copy)]
 enum RequestMode {
     Current,
     Generation(u64),
-    Gesture(GestureId),
+    Gesture(GestureId, Option<Box<(String, ClapSound)>>),
 }
 
 enum Message {
-    Execute(Request, RequestMode, mpsc::SyncSender<Reply>),
+    Execute(
+        Request,
+        RequestMode,
+        mpsc::SyncSender<(Reply, Option<ClapSound>)>,
+    ),
     Shutdown,
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
@@ -323,7 +326,7 @@ impl Session {
                         }
                         Ok(Message::Execute(request, mode, respond)) => {
                             let reply =
-                                session.handle_request(request, mode, &published, &callbacks);
+                                session.handle_request(request, &mode, &published, &callbacks);
                             let _sent = respond.send(reply);
                             if session.quit {
                                 break;
@@ -376,10 +379,10 @@ impl Session {
     fn handle_request(
         &mut self,
         request: Request,
-        mode: RequestMode,
+        mode: &RequestMode,
         published: &RwLock<Snapshot>,
         callbacks: &[Callback],
-    ) -> Reply {
+    ) -> (Reply, Option<ClapSound>) {
         let revision = self.document.revision();
         let saved = self.saved_revision;
         let path = self.project_path.clone();
@@ -412,7 +415,13 @@ impl Session {
         {
             self.publish(published, callbacks);
         }
-        reply
+        let applied = match mode {
+            RequestMode::Gesture(_, Some(target)) if reply.result.is_ok() => {
+                self.document.project().clap_target(&target.0).cloned()
+            }
+            _ => None,
+        };
+        (reply, applied)
     }
 
     fn sync_engine(
@@ -526,10 +535,19 @@ impl Session {
     fn execute_reply(
         &mut self,
         request: Request,
-        mode: RequestMode,
+        mode: &RequestMode,
         assignments: &mut Assignments,
     ) -> Reply {
-        if matches!(mode, RequestMode::Generation(expected) if expected != self.load_generation) {
+        let stale = match mode {
+            RequestMode::Generation(expected) => *expected != self.load_generation,
+            RequestMode::Gesture(_, Some(target)) => self
+                .document
+                .project()
+                .clap_target(&target.0)
+                .is_none_or(|sound| !sound.same_revision(&target.1)),
+            _ => false,
+        };
+        if stale {
             return Reply {
                 result: Err(project_changed()),
                 revision: self.document.revision(),
@@ -543,7 +561,7 @@ impl Session {
         };
         let limiter_edit = matches!(request, Request::Command(Command::MasterLimiter { .. }));
         let gesture = match mode {
-            RequestMode::Gesture(id) => Some(id),
+            RequestMode::Gesture(id, _) => Some(*id),
             RequestMode::Current | RequestMode::Generation(_) => None,
         };
         let result = self.execute(request, gesture, assignments);
@@ -1291,6 +1309,17 @@ impl SessionHandle {
 
     /// Executes an in-process edit or edit batch as part of a gesture, never over IPC.
     pub fn execute_gesture(&self, request: Request, gesture: GestureId) -> Reply {
+        self.execute_gesture_checked(request, gesture, None).0
+    }
+
+    // A delayed knob edit must not land on a reloaded or replaced instrument.
+    // Return the committed sound so the next target can check its revision too.
+    pub(crate) fn execute_gesture_checked(
+        &self,
+        request: Request,
+        gesture: GestureId,
+        sound: Option<(String, ClapSound)>,
+    ) -> (Reply, Option<ClapSound>) {
         let edit_only = match &request {
             Request::Command(command) => command.spec().kind == Kind::Edit,
             Request::Batch(commands) => commands
@@ -1298,18 +1327,21 @@ impl SessionHandle {
                 .all(|(_, cmd)| cmd.spec().kind == Kind::Edit),
         };
         if !edit_only {
-            return Reply {
-                result: Err(RequestError::new(
-                    "gesture_edit_only",
-                    "gestures can only contain edit commands.",
-                    "Use execute for commands that are not edits.",
-                )),
-                revision: self.view().status.revision,
-                soloed: None,
-                limiter: None,
-            };
+            return (
+                Reply {
+                    result: Err(RequestError::new(
+                        "gesture_edit_only",
+                        "gestures can only contain edit commands.",
+                        "Use execute for commands that are not edits.",
+                    )),
+                    revision: self.view().status.revision,
+                    soloed: None,
+                    limiter: None,
+                },
+                None,
+            );
         }
-        self.execute_on_owner(request, RequestMode::Gesture(gesture))
+        self.execute_on_owner(request, RequestMode::Gesture(gesture, sound.map(Box::new)))
     }
 
     /// Executes a request only if the project observed by the caller is still loaded.
@@ -1372,6 +1404,7 @@ impl SessionHandle {
             request,
             generation.map_or(RequestMode::Current, RequestMode::Generation),
         )
+        .0
     }
 
     fn sound_query(&self, command: &Command, generation: Option<u64>) -> Reply {
@@ -1403,7 +1436,7 @@ impl SessionHandle {
         }
     }
 
-    fn execute_on_owner(&self, request: Request, mode: RequestMode) -> Reply {
+    fn execute_on_owner(&self, request: Request, mode: RequestMode) -> (Reply, Option<ClapSound>) {
         let (send, receive) = mpsc::sync_channel(1);
         if self
             .send
@@ -1413,12 +1446,15 @@ impl SessionHandle {
         {
             return reply;
         }
-        Reply {
-            result: Err(session_closed()),
-            revision: self.view().status.revision,
-            soloed: None,
-            limiter: None,
-        }
+        (
+            Reply {
+                result: Err(session_closed()),
+                revision: self.view().status.revision,
+                soloed: None,
+                limiter: None,
+            },
+            None,
+        )
     }
 
     /// Returns a stable view of the current project.

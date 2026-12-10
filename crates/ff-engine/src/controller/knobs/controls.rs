@@ -6,10 +6,16 @@ use std::{
 use ff_core::{CatalogPayload, Command, GestureId, Patch, Project, factory_copy};
 use ff_kontrol::screen::{self, Frame};
 
-use super::{Knob, KnobMap, SLOTS, clap::ClapPage};
+use super::{
+    Knob, KnobMap, SLOTS,
+    clap::{ClapPage, Param},
+};
 use crate::{
     Request, SessionHandle,
-    controller::{next_gesture, selected_track},
+    controller::{
+        clap_worker::{ClapWorker, Edit},
+        next_gesture, selected_track,
+    },
     session::Snapshot,
 };
 
@@ -25,6 +31,7 @@ pub(in crate::controller) struct KnobControls {
     gesture: Option<Gesture>,
     detail: Option<Detail>,
     clap: Option<ClapPage>,
+    worker: Option<ClapWorker>,
     error: Option<String>,
 }
 
@@ -41,7 +48,49 @@ struct Detail {
 }
 
 impl KnobControls {
-    fn sync(&mut self, session: &SessionHandle, view: &Snapshot) {
+    pub(in crate::controller) fn new(worker: Option<ClapWorker>) -> Self {
+        Self {
+            worker,
+            ..Self::default()
+        }
+    }
+
+    pub(in crate::controller) fn clap_busy(&self) -> bool {
+        self.worker.as_ref().is_some_and(ClapWorker::busy)
+    }
+
+    pub(in crate::controller) fn poll_clap(&mut self) {
+        let Some((edit, mut reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll) else {
+            return;
+        };
+        let (Some(track), Some(page)) = (&self.track, &mut self.clap) else {
+            return;
+        };
+        if !edit.targets(track, &page.sound) {
+            return;
+        }
+        match &mut reply.result {
+            Ok(result) => {
+                if let Some(sound) = sound
+                    && let Ok(param) = serde_json::from_value(result["param"].take())
+                {
+                    page.update(sound, param);
+                }
+            }
+            Err(error) => {
+                if self
+                    .gesture
+                    .as_ref()
+                    .is_some_and(|gesture| gesture.id == edit.gesture)
+                {
+                    self.gesture = None;
+                }
+                self.error = Some(error.code.clone());
+            }
+        }
+    }
+
+    pub(in crate::controller) fn sync(&mut self, session: &SessionHandle, view: &Snapshot) {
         if self.generation != view.load_generation {
             self.generation = view.load_generation;
             self.pages.clear();
@@ -63,11 +112,24 @@ impl KnobControls {
             if self
                 .clap
                 .as_ref()
-                .is_none_or(|page| !page.sound.same_revision(sound))
+                .is_some_and(|page| !page.sound.same_assignment(sound))
+            {
+                self.clap = None;
+                self.error = None;
+                self.clear_focus();
+            }
+            // The session owner may be waiting on the active set. Keep serving the
+            // cached page until the worker can hand back its new sound revision.
+            if !self.clap_busy()
+                && self
+                    .clap
+                    .as_ref()
+                    .is_none_or(|page| !page.sound.same_revision(sound))
             {
                 let (page, error) = ClapPage::load(session, track.id(), sound);
                 self.clap = Some(page);
-                self.error = error;
+                self.error = error.or_else(|| self.error.take());
+                self.gesture = None;
             }
         } else if self.clap.take().is_some() {
             self.error = None;
@@ -134,14 +196,10 @@ impl KnobControls {
             self.gesture = None;
         }
         if on {
-            self.detail = selected_patch(&view).and_then(|patch| {
-                let map = KnobMap::new(patch);
-                let knob = map.page(self.page_index(map.pages())).get(slot)?;
-                Some(Detail {
-                    slot,
-                    parameter: knob.parameter().into(),
-                    until: None,
-                })
+            self.detail = self.parameter(&view, slot).map(|parameter| Detail {
+                slot,
+                parameter,
+                until: None,
             });
         } else if let Some(detail) = &mut self.detail
             && detail.slot == slot
@@ -164,16 +222,60 @@ impl KnobControls {
         }) {
             self.gesture = None;
         }
-        let (Some(track), Some(patch)) = (&self.track, selected_patch(&view)) else {
+        let Some(track) = self.track.clone() else {
             return;
         };
-        let map = KnobMap::new(patch);
-        let Some(knob) = map.page(self.page_index(map.pages())).get(slot) else {
-            return;
-        };
+        if let Some(page) = &self.clap {
+            let Some(param) = page.page(self.page_index(page.pages())).get(slot) else {
+                return;
+            };
+            let id = param.id;
+            let sound = page.sound.clone();
+            let current = self.target(&track, page, param).unwrap_or(param.value);
+            let value = param.turn(current, steps);
+            let gesture = self.focus(slot, id.to_string(), now);
+            if value.to_bits() != current.to_bits()
+                && !self.worker.as_mut().is_some_and(|worker| {
+                    worker.queue(Edit {
+                        track,
+                        sound,
+                        param: id,
+                        value,
+                        gesture,
+                    })
+                })
+            {
+                self.error = Some("Controller worker unavailable".into());
+                self.gesture = None;
+            }
+        } else if let Some(patch) = selected_patch(&view) {
+            let map = KnobMap::new(patch);
+            let Some(knob) = map.page(self.page_index(map.pages())).get(slot) else {
+                return;
+            };
+            let gesture = self.focus(slot, knob.parameter().into(), now);
+            if let Some(request) = edit_request(&view.project, &track, patch, knob, steps)
+                && session.execute_gesture(request, gesture).result.is_err()
+            {
+                self.gesture = None;
+            }
+        }
+    }
+
+    fn parameter(&self, view: &Snapshot, slot: usize) -> Option<String> {
+        if let Some(clap) = &self.clap {
+            let param = clap.page(self.page_index(clap.pages())).get(slot)?;
+            return Some(param.id.to_string());
+        }
+        let map = KnobMap::new(selected_patch(view)?);
+        let knob = map.page(self.page_index(map.pages())).get(slot)?;
+        Some(knob.parameter().into())
+    }
+
+    fn focus(&mut self, slot: usize, parameter: String, now: Instant) -> GestureId {
         self.detail = Some(Detail {
             slot,
-            parameter: knob.parameter().into(),
+            parameter,
             until: (!self.touched[slot]).then_some(now + DETAIL_LINGER),
         });
         let gesture = self.gesture.get_or_insert_with(|| Gesture {
@@ -182,11 +284,11 @@ impl KnobControls {
             last_turn: now,
         });
         gesture.last_turn = now;
-        if let Some(request) = edit_request(&view.project, track, patch, knob, steps)
-            && session.execute_gesture(request, gesture.id).result.is_err()
-        {
-            self.gesture = None;
-        }
+        gesture.id
+    }
+
+    fn target(&self, track: &str, page: &ClapPage, param: &Param) -> Option<f64> {
+        self.worker.as_ref()?.target(track, &page.sound, param.id)
     }
 
     pub(in crate::controller) fn frame(
@@ -196,17 +298,29 @@ impl KnobControls {
         now: Instant,
     ) -> Frame {
         self.sync(session, view);
-        if let Some(clap) = &self.clap {
+        if let (Some(track), Some(clap)) = (&self.track, &self.clap) {
             if clap.empty {
                 return screen::message(&["No parameters"]);
             }
             let page = self.page_index(clap.pages());
             let knobs = clap.page(page);
-            let labels = std::array::from_fn(|i| knobs.get(i).map(super::clap::Param::label));
+            let label = |param: &Param| param.label(self.target(track, clap, param));
+            if let Some(detail) = &self.detail
+                && detail.until.is_none_or(|until| now < until)
+                && let Some(param) = knobs.get(detail.slot)
+                && param.id.to_string() == detail.parameter
+            {
+                let label = label(param);
+                return screen::detail(&label.name, &label.value, label.fraction);
+            }
+            let labels = std::array::from_fn(|i| knobs.get(i).map(label));
             return screen::page(&clap.title, page + 1, clap.pages(), &labels);
         }
         let track = selected_track(view);
         let title = track.map_or("", ff_core::Track::name);
+        if track.is_some_and(|track| track.clap_id().is_some()) {
+            return screen::message(&["Loading parameters"]);
+        }
         let message = match track
             .and_then(|track| view.project.track_sound(track))
             .map(|sound| sound.payload)

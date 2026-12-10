@@ -18,9 +18,10 @@ use ff_kontrol::{
 use mio::{Events, Interest, Poll, Registry, Token, Waker, unix::SourceFd};
 use serde::{Deserialize, Serialize};
 
-use crate::{SessionHandle, Status, session::Snapshot};
+use crate::{SessionHandle, session::Snapshot};
 
 mod bindings;
+mod clap_worker;
 mod device;
 mod display;
 mod knobs;
@@ -226,7 +227,7 @@ fn run(
     mut discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>,
     started: SyncSender<ControllerStatus>,
 ) {
-    let mut bindings = Bindings::default();
+    let mut bindings = Bindings::new(clap_worker::ClapWorker::start(session.clone()).ok());
     let mut active = discover(poll.registry(), session, &mut bindings);
     let mut next_discovery = Instant::now() + DISCOVERY;
     drop(started.send(session.controller_status()));
@@ -234,9 +235,15 @@ fn run(
 
     let mut events = Events::with_capacity(2);
     loop {
+        bindings.poll_clap();
         let deadline = active
             .as_ref()
             .map_or(next_discovery, |device| device.display.deadline());
+        let deadline = if active.is_none() && bindings.clap_busy() {
+            deadline.min(Instant::now() + Duration::from_millis(100))
+        } else {
+            deadline
+        };
         if let Err(error) = poll.poll(
             &mut events,
             Some(deadline.saturating_duration_since(Instant::now())),
@@ -292,9 +299,8 @@ impl Connected {
     ) -> io::Result<Self> {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
-        let status = session.status();
         let view = session.view();
-        let leds = bindings.leds(&status, selected_track(&view), false);
+        let leds = bindings.leds(&view.status, selected_track(&view), false);
         let display = io.write_report(&report(model, &leds)).and_then(|()| {
             Display::start(
                 bindings.knob_frame(session, &view, Instant::now()),
@@ -331,9 +337,8 @@ impl Connected {
         let now = Instant::now();
         let refresh = now >= self.display.deadline();
         if buttons_changed || refresh {
-            let status = session.status();
             let view = session.view();
-            self.update_leds(bindings, &status, &view, now)?;
+            self.update_leds(bindings, &view, now)?;
             if refresh {
                 let knob_page =
                     (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));
@@ -348,12 +353,11 @@ impl Connected {
     fn update_leds(
         &mut self,
         bindings: &Bindings,
-        status: &Status,
         view: &Snapshot,
         now: Instant,
     ) -> io::Result<()> {
         let leds = bindings.leds(
-            status,
+            &view.status,
             selected_track(view),
             self.display.showing_tracks(now),
         );

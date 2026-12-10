@@ -70,17 +70,19 @@ impl Keyboard {
         let mut received = [0; 1024];
         let deadline = Instant::now() + TIMEOUT;
         let mut top_matches = false;
-        while Instant::now() < deadline {
-            let Ok(length) = self.peer.recv(&mut received) else {
-                break;
-            };
-            let packet = &received[..length];
+        loop {
+            let received_result = self.peer.recv(&mut received);
+            assert!(
+                received_result.is_ok() && Instant::now() < deadline,
+                "missing screen frame:\n{}",
+                frame.to_ascii()
+            );
+            let packet = &received[..received_result.expect("received a report")];
             if top_matches && packet == packets[1] {
                 return;
             }
             top_matches = packet == packets[0];
         }
-        panic!("missing screen frame:\n{}", frame.to_ascii());
     }
 }
 
@@ -186,13 +188,13 @@ fn a_stepped_knob_uses_integer_steps_and_the_screen_reports_a_closed_session() {
         "Fixture GUI Synth",
         &[("Gain", "128", 1.0), ("Level", "1.00", 1.0)],
     ));
-    keyboard.turn(0, 1016);
+    keyboard.turn(0, 992);
     keyboard.expect_frame(&screen::detail("Gain", "127", Some(127.0 / 128.0)));
     let gain = execute(&session, "plugin param get", &["t1", "0"]);
     assert_eq!(gain["param"]["value"], 127.0);
 
     execute(&session, "quit", &["--force"]);
-    keyboard.turn(0, 1008);
+    keyboard.turn(0, 984);
     keyboard.expect_frame(&screen::message(&["session_closed"]));
     keyboard.expect_frame(&page(
         "Fixture GUI Synth",
