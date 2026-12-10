@@ -3,6 +3,10 @@
 
 #[path = "support/controller.rs"]
 mod controller;
+#[path = "support/no_input.rs"]
+mod no_input;
+#[path = "support/plugin.rs"]
+mod plugin;
 
 use std::{
     os::unix::net::UnixDatagram,
@@ -25,6 +29,7 @@ fn execute(session: &SessionHandle, name: &str, args: &[&str]) -> Value {
 struct Keyboard {
     _controller: Controller,
     peer: UnixDatagram,
+    knob: std::cell::Cell<u16>,
 }
 
 impl Keyboard {
@@ -35,6 +40,7 @@ impl Keyboard {
         let keyboard = Self {
             _controller: Controller::start_with_device(session.clone(), MODEL, device),
             peer,
+            knob: std::cell::Cell::new(0),
         };
         keyboard.send(None);
         keyboard
@@ -42,6 +48,7 @@ impl Keyboard {
 
     fn send(&self, button: Option<Button>) {
         let mut controls = Controls::default();
+        controls.set_knob(0, self.knob.get());
         if let Some(button) = button {
             controls.set_button(button, true);
         }
@@ -52,6 +59,11 @@ impl Keyboard {
 
     fn press(&self, button: Button) {
         self.send(Some(button));
+        self.send(None);
+    }
+
+    fn turn(&self, position: u16) {
+        self.knob.set(position);
         self.send(None);
     }
 
@@ -143,4 +155,106 @@ fn preset_buttons_step_same_kind_in_catalog_order_and_undo_one_press() {
     assert_eq!(session.status().undo_depth, before + 4);
     execute(&session, "undo", &[]);
     assert_eq!(patch("t2").as_deref(), Some("factory:drums"));
+}
+
+#[test]
+fn preset_buttons_load_clap_presets_in_list_order() {
+    if !plugin::in_fixture("preset_buttons_load_clap_presets_in_list_order") {
+        return;
+    }
+    let session = Session::start_with_input(None, false, no_input::NoInput)
+        .expect("start a session with simulated audio output");
+    execute(&session, "track add", &["Synth"]);
+    execute(&session, "track plugin", &["t1", "ff.fixture"]);
+    let keyboard = Keyboard::new(&session);
+    let page = |value: &str, fraction| {
+        let level = screen::KnobLabel {
+            name: "Level".into(),
+            value: value.into(),
+            fraction: Some(fraction),
+        };
+        let mut labels = std::array::from_fn(|_| None);
+        labels[0] = Some(level);
+        screen::page("Fixture Synth", 1, 1, &labels)
+    };
+    keyboard.expect_frame(&page("1.00", 1.0));
+
+    keyboard.press(Button::PresetUp);
+    keyboard.expect_frame(&screen::message(&["Indexing presets…"]));
+    let listed = execute(&session, "plugin preset list", &["t1"]);
+    let names: Vec<_> = listed["presets"]
+        .as_array()
+        .expect("preset list")
+        .iter()
+        .map(|preset| preset["name"].as_str().expect("preset name"))
+        .collect();
+    assert_eq!(names, ["Loud", "Quiet"]);
+
+    let before = session.status().undo_depth;
+    let level =
+        || execute(&session, "plugin param get", &["t1", "Level"])["param"]["value"].clone();
+    for (button, name, value, fraction) in [
+        (Button::PresetUp, "Loud", "1.00", 1.0),
+        (Button::PresetUp, "Quiet", "0.25", 0.25),
+        (Button::PresetDown, "Loud", "1.00", 1.0),
+    ] {
+        keyboard.press(button);
+        keyboard.expect_frame(&screen::message(&[name, "Dynamics"]));
+        assert_eq!(level(), f64::from(fraction));
+        keyboard.expect_frame(&page(value, fraction));
+    }
+    assert_eq!(session.status().undo_depth, before + 3);
+
+    execute(&session, "track plugin", &["t1", "ff.fixture.gui"]);
+    // Wait for the index so the press finds the plugin's empty preset list.
+    assert_eq!(
+        execute(&session, "plugin preset list", &["t1"])["presets"],
+        serde_json::json!([])
+    );
+    keyboard.press(Button::PresetUp);
+    keyboard.expect_frame(&screen::message(&["No presets"]));
+}
+
+#[test]
+fn presses_during_a_clap_edit_move_the_queued_preset() {
+    use std::sync::atomic::Ordering::{Acquire, Release};
+
+    use ff_clap::FIXTURE_STALL_PROCESS;
+
+    if !plugin::in_fixture("presses_during_a_clap_edit_move_the_queued_preset") {
+        return;
+    }
+    let session = Session::start_with_input(None, false, no_input::NoInput)
+        .expect("start a session with simulated audio output");
+    execute(&session, "track add", &["Synth"]);
+    execute(&session, "track plugin", &["t1", "ff.fixture"]);
+    execute(&session, "plugin param set", &["t1", "Level", "0.5"]);
+    execute(&session, "plugin preset list", &["t1"]);
+    let keyboard = Keyboard::new(&session);
+    let before = session.status().undo_depth;
+
+    FIXTURE_STALL_PROCESS.store(1, Release);
+    let deadline = Instant::now() + TIMEOUT;
+    while FIXTURE_STALL_PROCESS.load(Acquire) != 2 {
+        assert!(Instant::now() < deadline, "audio did not pause");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    keyboard.turn(8);
+    keyboard.expect_frame(&screen::detail("Level", "0.51", Some(0.51)));
+    // Loud is queued behind the slow set, replaced by Quiet, then by Loud again.
+    for _ in 0..3 {
+        keyboard.press(Button::PresetUp);
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    FIXTURE_STALL_PROCESS.store(0, Release);
+    keyboard.expect_frame(&screen::message(&["Loud", "Dynamics"]));
+    assert_eq!(session.status().undo_depth, before + 2);
+    let level =
+        || execute(&session, "plugin param get", &["t1", "Level"])["param"]["value"].clone();
+    assert_eq!(level(), 1.0);
+
+    keyboard.press(Button::PresetUp);
+    keyboard.expect_frame(&screen::message(&["Quiet", "Dynamics"]));
+    assert_eq!(session.status().undo_depth, before + 3);
+    assert_eq!(level(), 0.25);
 }

@@ -256,8 +256,8 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     let path = dir.path().join("clap.ffp");
     fs::write(&path, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
     keyboard.execute(Command::parse_text("open", &[path.to_str().unwrap(), "--discard"]).unwrap());
-    // Opening replaces the project and clears the undo history.
-    keyboard.expect_report(&led_report(MODEL, false, &[]));
+    // Opening replaces the project and clears the undo history. CLAP tracks can step presets.
+    keyboard.expect_report(&led_report(MODEL, true, &[]));
     // Without the fixture installed, the knob page reports the parameter list error first.
     keyboard.expect_frame(&screen::message(&["clap_unavailable"]));
     keyboard.expect_page("Gate");
@@ -276,7 +276,7 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     let track = (Button::Track, Level::Bright);
     let mute = (Button::PageLeft, Level::Bright);
     let expect_leds = |keyboard: &Keyboard, changes: &[_]| {
-        keyboard.expect_report(&led_report(MODEL, false, changes));
+        keyboard.expect_report(&led_report(MODEL, true, changes));
     };
     keyboard.press(&[Button::Shift, Button::Plugin]);
     keyboard.expect_report(&midi_mode());
