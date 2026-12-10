@@ -200,14 +200,8 @@ fn prepare_plugin(
     if project.note_track(track)?.clap_id() == Some(plugin) {
         return Ok(());
     }
-    // Until CLAP swaps can run on the audio thread, a batch must not replace a
-    // source mid-playback (even if the track is muted at this line).
     if playing_live {
-        return Err(CommandError::new(
-            "clap_live_swap",
-            format!("{track}: cannot assign a CLAP instrument during live playback."),
-            "Stop playback before assigning a CLAP instrument; use render or measure to hear it.",
-        ));
+        return Err(live_plugin_swap(track));
     }
     let instruments = ff_clap::installed_instruments().map_err(|error| {
         CommandError::new(
@@ -224,6 +218,14 @@ fn prepare_plugin(
         ));
     }
     Ok(())
+}
+
+pub(crate) fn live_plugin_swap(track: &str) -> CommandError {
+    CommandError::new(
+        "clap_live_swap",
+        format!("{track}: cannot assign a CLAP instrument during live playback."),
+        "Stop playback before assigning a CLAP instrument; use render or measure to hear it.",
+    )
 }
 
 fn folder() -> io::Result<PathBuf> {

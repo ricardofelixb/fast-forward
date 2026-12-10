@@ -290,6 +290,15 @@ impl Document {
         Ok(Outcome::Batch { applied })
     }
 
+    /// Previews the target of an undo or redo without changing history.
+    pub fn history_target(&self, redo: bool) -> Option<&Project> {
+        if redo {
+            self.redo.last()
+        } else {
+            self.undo.back()
+        }
+    }
+
     /// Restores the state before the last edit or batch.
     ///
     /// # Errors

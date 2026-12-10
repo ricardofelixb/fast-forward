@@ -1,11 +1,13 @@
+pub(crate) mod hosted;
 #[cfg(test)]
 mod tests;
 
 use std::{mem, sync::Arc};
 
+use ff_clap::BlockTime;
 use ff_core::{
-    Block, CatalogEntry, CatalogOrigin, CatalogPayload, Cursor, KitPreview, Lane, Pad, Patch,
-    Project, Sounding, Track, TrackKind,
+    Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
+    Pad, Patch, Project, Sounding, Track, TrackKind,
 };
 
 use crate::{
@@ -308,6 +310,28 @@ pub struct Retired {
 }
 
 impl LiveChange {
+    /// Activates only instruments introduced by this edit, before handing it to audio.
+    pub fn prepare_hosted(
+        &mut self,
+        project: &Project,
+        rate: u32,
+        mut failed: impl FnMut(&Track, CommandError),
+    ) {
+        match &mut self.0 {
+            Change::Patch(index, instrument) => {
+                prepare_hosted(instrument, &project.tracks()[*index], rate, &mut failed);
+            }
+            Change::Layout(layout) => {
+                for (slot, track) in layout.slots.iter_mut().zip(project.tracks()) {
+                    if let Some(slot) = slot {
+                        prepare_hosted(&mut slot.instrument, track, rate, &mut failed);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether this edit transfers newly prepared track DSP state.
     pub fn replaces_instrument(&self) -> bool {
         matches!(self.0, Change::Patch(..) | Change::Layout(_))
@@ -381,6 +405,51 @@ impl Mixer {
             voice.init_live(project, track);
         }
         mixer
+    }
+
+    /// Activates the initial live CLAP sources, leaving failed tracks silent.
+    pub fn prepare_hosted(
+        &mut self,
+        project: &Project,
+        mut failed: impl FnMut(&Track, CommandError),
+    ) {
+        for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
+            prepare_hosted(&mut slot.instrument, track, self.rate, &mut failed);
+        }
+    }
+
+    /// Stops processing before returning live tracks to the session thread.
+    pub fn stop_hosted(&mut self) {
+        for track in self.tracks.iter_mut().flatten() {
+            stop_hosted(&mut track.instrument);
+        }
+    }
+
+    /// Fills hosted source caches before the first frame is mixed. Returns the
+    /// number of indivisible samples that exceeded the per-track capacity.
+    pub fn refill_hosted(
+        &mut self,
+        len: usize,
+        time: impl Fn(usize) -> BlockTime,
+        at: impl Fn(f64) -> f64,
+    ) -> u64 {
+        self.tracks
+            .iter_mut()
+            .flatten()
+            .filter_map(|track| {
+                let live = track.live.as_mut()?;
+                let Instrument::Hosted(hosted) = &mut track.instrument else {
+                    return None;
+                };
+                Some(hosted.refill(
+                    &live.track,
+                    &mut live.next,
+                    self.frame..self.frame + len,
+                    &time,
+                    &at,
+                ))
+            })
+            .sum()
     }
 
     /// Updates the project clock scale used to evaluate live lanes.
@@ -548,6 +617,9 @@ impl Mixer {
             .flatten()
             .filter(|track| track.live.is_some())
         {
+            if let Instrument::Hosted(hosted) = &mut track.instrument {
+                hosted.tempo(&frame_at);
+            }
             track.instrument.each_graph(|graph| {
                 graph.retime(self.frame, |beat| frame_index(frame_at(beat)));
             });
@@ -597,6 +669,10 @@ impl Mixer {
                 } else if let Some(live) = slot.as_mut().and_then(|track| track.live.as_mut()) {
                     live.position(self.frame, &frame_at);
                 }
+            }
+            // Kept tracks have moved; only removed tracks are still in self.tracks.
+            for removed in self.tracks.iter_mut().flatten() {
+                stop_hosted(&mut removed.instrument);
             }
             mem::swap(&mut self.tracks, &mut layout.slots);
             mem::swap(&mut self.sources, &mut layout.sources);
@@ -711,6 +787,9 @@ impl Mixer {
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
                 live.position(self.frame, &frame_at);
+                if let Instrument::Hosted(hosted) = &mut track.instrument {
+                    hosted.edit(&live.track, self.frame, &frame_at);
+                }
                 track.instrument.each_graph(|graph| {
                     graph.notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
                 });
@@ -733,6 +812,16 @@ impl Mixer {
                 if live.fading.is_some() {
                     return Some(Retired {
                         _data: Change::Patch(index, patch),
+                    });
+                }
+                if matches!(track.instrument, Instrument::Hosted(_))
+                    || matches!(patch, Instrument::Hosted(_))
+                {
+                    stop_hosted(&mut track.instrument);
+                    live.position(self.frame, &frame_at);
+                    let old = mem::replace(&mut track.instrument, patch);
+                    return Some(Retired {
+                        _data: Change::Patch(index, old),
                     });
                 }
                 live.fading = Some(Fading {
@@ -893,6 +982,9 @@ impl TrackMixer {
 
     fn schedule(&mut self, frame: usize, frame_at: impl Fn(f64) -> f64) {
         let Some(live) = &mut self.live else { return };
+        if matches!(self.instrument, Instrument::Hosted(_)) {
+            return;
+        }
         while let Some(note) = live.track.sounding(live.next) {
             if frame_at(note.start.beats()) > frame as f64 {
                 break;
@@ -902,6 +994,26 @@ impl TrackMixer {
             self.instrument
                 .trigger(note_on(note, frame, &frame_at), frame);
         }
+    }
+}
+
+fn prepare_hosted(
+    instrument: &mut Instrument,
+    track: &Track,
+    rate: u32,
+    failed: &mut impl FnMut(&Track, CommandError),
+) {
+    if track.clap_id().is_some() {
+        match hosted::Hosted::new(track, rate) {
+            Ok(hosted) => *instrument = Instrument::Hosted(Box::new(hosted)),
+            Err(error) => failed(track, error),
+        }
+    }
+}
+
+fn stop_hosted(instrument: &mut Instrument) {
+    if let Instrument::Hosted(hosted) = instrument {
+        hosted.stop();
     }
 }
 

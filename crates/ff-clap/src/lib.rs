@@ -20,12 +20,15 @@ use clack_host::entry::{PluginEntry, PluginEntryError};
 use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
 #[cfg(feature = "test-synth")]
-pub use discovery::fixture::{FIXTURE_CALLBACKS, fixture_instances};
+pub use discovery::fixture::{
+    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS,
+    FIXTURE_STOPS, fixture_instances,
+};
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
-pub use offline::{BLOCK_FRAMES, NoteEdge, OfflineInstrument};
-pub use owner::{installed_instruments, prepare_instrument, shutdown};
+pub use offline::{BLOCK_FRAMES, BlockTime, NoteEdge, OfflineInstrument};
+pub use owner::{installed_instruments, prepare_instrument, prepare_live_instrument, shutdown};
 
 /// A loaded CLAP entry owned by the host's main thread.
 pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
@@ -98,14 +101,6 @@ impl Entry {
     /// # Errors
     /// Returns an error if the factory or descriptor is missing or creation fails.
     pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
-        self.instantiate_on(id, None)
-    }
-
-    pub(crate) fn instantiate_on(
-        &self,
-        id: &CStr,
-        wake: Option<(u64, std::sync::mpsc::Sender<owner::Message>)>,
-    ) -> Result<Instance, ClapError> {
         const VERSION: &CStr =
             match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
                 Ok(version) => version,
@@ -130,7 +125,7 @@ impl Entry {
             VERSION.into(),
         );
         let mut instance = Instance(PluginInstance::new(
-            |()| host::Shared::new(wake),
+            |()| host::Shared::new(),
             |_| (),
             &self.0,
             id,

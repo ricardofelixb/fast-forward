@@ -595,14 +595,7 @@ impl Session {
             Command::Play => self.transport("play", TransportCommand::Play),
             Command::Stop => self.transport("stop", TransportCommand::Stop),
             Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),
-            Command::Undo => {
-                self.finish_recording()?;
-                Ok(json!(self.document.undo()?))
-            }
-            Command::Redo => {
-                self.finish_recording()?;
-                Ok(json!(self.document.redo()?))
-            }
+            Command::Undo | Command::Redo => self.history(matches!(command, Command::Redo)),
             Command::Save { file } => {
                 let file = self.path(file)?;
                 let copied = media::save_with_audio(
@@ -645,6 +638,31 @@ impl Session {
                 "Pass an edit or session command.",
             )),
         }
+    }
+
+    fn history(&mut self, redo: bool) -> Result<Value, RequestError> {
+        if self.live_output
+            && self.engine.status().playing
+            && let Some(target) = self.document.history_target(redo)
+            && let Some(track) = target.tracks().iter().find(|track| {
+                track.clap_id().is_some_and(|id| {
+                    self.document
+                        .project()
+                        .track(track.id())
+                        .ok()
+                        .and_then(ff_core::Track::clap_id)
+                        != Some(id)
+                })
+            })
+        {
+            return Err(crate::sound_library::live_plugin_swap(track.id()).into());
+        }
+        self.finish_recording()?;
+        Ok(json!(if redo {
+            self.document.redo()?
+        } else {
+            self.document.undo()?
+        }))
     }
 
     fn audition_patch(
@@ -780,12 +798,16 @@ impl Session {
                 _ => None,
             })
             .collect();
-        let warnings: Vec<_> = project.tracks().iter().filter_map(|track| {
-            let clap_id = track.clap_id()?;
-            (project.audible(track) || detectors.contains(&track.id())).then(|| format!(
-                "{}: live playback unavailable for CLAP {clap_id:?}; use render or measure.", track.id()
-            ))
-        }).collect();
+        let warnings: Vec<_> = project.tracks().iter()
+            .filter(|track| project.audible(track) || detectors.contains(&track.id()))
+            .filter_map(|track| {
+                let clap_id = track.clap_id()?;
+                if self.engine.hosts_plugins() {
+                    self.engine.plugin_error(track.id()).map(|error| error.message().to_owned())
+                } else {
+                    Some(format!("{}: live playback unavailable for CLAP {clap_id:?}; use render or measure.", track.id()))
+                }
+            }).collect();
         let mut reply = json!({"command":name});
         if !warnings.is_empty() {
             reply["warnings"] = json!(warnings);

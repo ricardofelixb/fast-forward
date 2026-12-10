@@ -17,7 +17,7 @@ use crate::{
     owner::Message,
 };
 
-/// Largest block requested by the offline instrument host.
+/// Largest block requested by the instrument host.
 pub const BLOCK_FRAMES: usize = 64;
 
 /// One scheduled instrument event on the absolute sample timeline.
@@ -59,7 +59,20 @@ impl NoteEdge {
     }
 }
 
-/// An instrument's audio handle and reusable buffers, independent of any live instance.
+/// The transport at the start of an instrument block.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockTime {
+    /// Monotonic audio frame, independent of the playhead.
+    pub frame: usize,
+    /// Project beat at this frame.
+    pub beat: f64,
+    /// Current tempo in BPM.
+    pub tempo: f64,
+    /// Whether the playhead is advancing.
+    pub playing: bool,
+}
+
+/// An instrument's audio handle and reusable buffers.
 pub struct OfflineInstrument {
     owner: mpsc::Sender<Message>,
     token: u64,
@@ -70,6 +83,7 @@ pub struct OfflineInstrument {
     samples: [[f32; BLOCK_FRAMES]; 2],
     rate: u32,
     tail_start: Option<usize>,
+    live_capacity: usize,
 }
 
 impl fmt::Debug for OfflineInstrument {
@@ -85,22 +99,37 @@ impl OfflineInstrument {
         processor: StoppedPluginAudioProcessor<Host>,
         dialect: NoteDialects,
         rate: u32,
-    ) -> Result<Self, ClapError> {
-        let mut processor = PluginAudioProcessor::Stopped(processor);
-        let started = audio_call(|| processor.start_processing().map(|_| ()));
-        let instrument = Self {
+        capacity: usize,
+    ) -> Self {
+        Self {
             owner,
             token,
-            processor: Some(processor),
+            processor: Some(PluginAudioProcessor::Stopped(processor)),
             dialect,
             ports: AudioPorts::with_capacity(2, 1),
-            events: EventBuffer::new(),
+            events: EventBuffer::with_capacity(capacity),
             samples: [[0.0; BLOCK_FRAMES]; 2],
             rate,
             tail_start: None,
-        };
-        started?;
-        Ok(instrument)
+            live_capacity: capacity,
+        }
+    }
+
+    pub(crate) fn start(&mut self) -> Result<(), ClapError> {
+        let processor = self.processor.as_mut().expect("the instrument is active");
+        if !processor.is_started() {
+            audio_call(|| processor.start_processing().map(|_| ()))?;
+        }
+        Ok(())
+    }
+
+    /// Stops a live processor in the symbolic audio role before returning it to the owner.
+    pub fn stop(&mut self) {
+        if let Some(processor) = &mut self.processor
+            && processor.is_started()
+        {
+            let _stopped = audio_call(|| processor.stop_processing().map(|_| ()));
+        }
     }
 
     /// Processes `[start, start + len)` with time-ordered note edges within that span.
@@ -115,9 +144,50 @@ impl OfflineInstrument {
         edges: &[NoteEdge],
         tempo: f64,
     ) -> Result<bool, ClapError> {
-        if !(1..=BLOCK_FRAMES).contains(&len) {
+        let time = BlockTime {
+            frame: start,
+            beat: start as f64 / f64::from(self.rate) * tempo / 60.0,
+            tempo,
+            playing: true,
+        };
+        self.block(time, 0, len, edges, false)
+    }
+
+    /// Processes part of a live span into its preallocated source cache.
+    /// A reset block advances the plugin's clock with no events and contributes silence.
+    ///
+    /// # Errors
+    /// Returns an error if the block exceeds capacity or fails to process.
+    pub fn process_live(
+        &mut self,
+        time: BlockTime,
+        offset: usize,
+        len: usize,
+        edges: &[NoteEdge],
+        reset: bool,
+    ) -> Result<(), ClapError> {
+        // Live callers must never let EventBuffer grow. Its reserved capacity
+        // covers note events, which are no larger than a TransportEvent.
+        if edges.len() > self.live_capacity {
             return Err(ClapError::RenderSettings);
         }
+        self.start()?;
+        self.block(time, offset, len, edges, reset).map(|_| ())
+    }
+
+    fn block(
+        &mut self,
+        time: BlockTime,
+        offset: usize,
+        len: usize,
+        edges: &[NoteEdge],
+        reset: bool,
+    ) -> Result<bool, ClapError> {
+        if len == 0 || offset.saturating_add(len) > BLOCK_FRAMES {
+            return Err(ClapError::RenderSettings);
+        }
+        let start = time.frame;
+        let span = offset..offset + len;
         self.events.clear();
         for edge in edges {
             let offset = edge
@@ -129,18 +199,23 @@ impl OfflineInstrument {
             edge.push(&mut self.events, self.dialect, offset)?;
         }
         for channel in &mut self.samples {
-            channel[..len].fill(0.0);
+            channel[span.clone()].fill(0.0);
         }
         let mut output = self.ports.with_output_buffers([AudioPortBuffer {
             latency: 0,
             channels: AudioPortBufferType::f32_output_only(
-                self.samples.iter_mut().map(|channel| &mut channel[..len]),
+                self.samples
+                    .iter_mut()
+                    .map(|channel| &mut channel[span.clone()]),
             ),
         }]);
-        let transport = transport(start, self.rate, tempo);
+        let transport = transport(time);
         let processor = self.processor.as_mut().ok_or(ClapError::RenderSettings)?;
         let (status, tail) = audio_call(|| -> Result<_, PluginInstanceError> {
             let processor = processor.as_started_mut()?;
+            if reset {
+                processor.reset();
+            }
             let status = processor.process(
                 &InputAudioBuffers::empty(),
                 &mut output,
@@ -159,6 +234,11 @@ impl OfflineInstrument {
             };
             Ok((status, tail))
         })?;
+        if reset {
+            for channel in &mut self.samples {
+                channel[span.clone()].fill(0.0);
+            }
+        }
         if status != ProcessStatus::Tail {
             self.tail_start = None;
             return Ok(status == ProcessStatus::Continue);
@@ -186,10 +266,8 @@ impl OfflineInstrument {
 
 impl Drop for OfflineInstrument {
     fn drop(&mut self) {
-        if let Some(mut processor) = self.processor.take() {
-            if processor.is_started() {
-                let _stopped = audio_call(|| processor.stop_processing().map(|_| ()));
-            }
+        self.stop();
+        if let Some(processor) = self.processor.take() {
             let PluginAudioProcessor::Stopped(processor) = processor else {
                 unreachable!("the audio owner has stopped processing");
             };
@@ -206,17 +284,18 @@ impl Drop for OfflineInstrument {
 }
 
 #[expect(
-    clippy::cast_precision_loss,
-    reason = "transport positions use floating-point seconds"
-)]
-#[expect(
     clippy::cast_possible_truncation,
     reason = "the bar number is floored and fits the project timeline"
 )]
-fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
-    let seconds = frame as f64 / f64::from(rate);
+fn transport(time: BlockTime) -> TransportEvent {
+    let BlockTime {
+        beat: beats,
+        tempo,
+        playing,
+        ..
+    } = time;
+    let seconds = beats * 60.0 / tempo;
     // Fast Forward's timeline uses fixed 4/4 bars.
-    let beats = seconds * tempo / 60.0;
     let bar = (beats / 4.0).floor();
     TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
@@ -224,7 +303,11 @@ fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
             | TransportFlags::HAS_SECONDS_TIMELINE
             | TransportFlags::HAS_BEATS_TIMELINE
             | TransportFlags::HAS_TIME_SIGNATURE
-            | TransportFlags::IS_PLAYING,
+            | if playing {
+                TransportFlags::IS_PLAYING
+            } else {
+                TransportFlags::empty()
+            },
         song_pos_beats: beats.into(),
         song_pos_seconds: seconds.into(),
         tempo,

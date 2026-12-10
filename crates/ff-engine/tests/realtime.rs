@@ -5,8 +5,10 @@
 mod engine;
 #[path = "support/hum.rs"]
 mod hum;
+#[path = "support/plugin.rs"]
+mod plugin;
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project, Ticks};
@@ -24,6 +26,110 @@ fn process(engine: &mut LiveEngine, out: &mut [f32]) {
     assert_eq!(count.count_total, 0, "allocation in callback");
     // With no allocations, a free can only decrease the net count.
     assert_eq!(count.count_current, 0, "free in callback");
+}
+
+#[test]
+fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
+    if !plugin::in_fixture("hosted_callback_bounds_dense_edges_and_retires_without_allocating") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("dense CLAP"));
+    edit(&mut doc, "tempo set", &["187.5"]);
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    for (count, start, length) in [
+        (128, "0", "0.001041667"),
+        (128, "0.001041667", "0.002083333"),
+        (129, "0.002083333", "0.001041667"),
+        (1, "0.004166667", "0.25"),
+    ] {
+        for _ in 0..count {
+            edit(
+                &mut doc,
+                "note add",
+                &["t1", "60", start, length, "--vel", "1"],
+            );
+        }
+    }
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    input.transport(TransportCommand::Play);
+    let mut out = [[0.0; 2]; 257];
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(live.plugin_overloads(), 1);
+    assert_eq!(ff_clap::FIXTURE_RESETS.load(Ordering::Relaxed), 1);
+    assert!(out[48..80].iter().all(|frame| frame[0] > 0.9));
+    assert!(out[80..112].iter().all(|frame| frame[0].to_bits() == 0));
+    assert!(out[112..].iter().all(|frame| frame[0] > 0.0));
+
+    input.transport(TransportCommand::Stop);
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(out[48][0].to_bits(), (1.0_f32 / 128.0).to_bits());
+    assert!(out[51..].iter().all(|frame| frame[0].to_bits() == 0));
+    input.reset(&Project::new("replacement"));
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    input.reclaim();
+    assert_eq!(ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
+fn track_layout_stops_only_the_removed_hosted_processor() {
+    if !plugin::in_fixture("track_layout_stops_only_the_removed_hosted_processor") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP layout"));
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    edit(&mut doc, "note add", &["t1", "60", "0", "1"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 128];
+    process(&mut live, &mut out);
+
+    edit(&mut doc, "track add", &["bass"]);
+    input.update(doc.project());
+    process(&mut live, &mut out);
+    let after_add = ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed);
+
+    edit(&mut doc, "track remove", &["t1"]);
+    input.update(doc.project());
+    process(&mut live, &mut out);
+    let after_remove = ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed);
+    assert_eq!((after_add, after_remove), (0, 1));
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    input.reclaim();
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
+fn moving_full_hosted_chord_to_playhead_preserves_its_gates() {
+    if !plugin::in_fixture("moving_full_hosted_chord_to_playhead_preserves_its_gates") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("full CLAP chord"));
+    edit(&mut doc, "tempo set", &["187.5"]);
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    for _ in 0..128 {
+        edit(&mut doc, "note add", &["t1", "60", "0", "1", "--vel", "1"]);
+    }
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [[0.0; 2]; 64];
+    process(&mut live, out.as_flattened_mut());
+    edit(&mut doc, "clip move", &["c1", "0.004166667"]);
+    input.update(doc.project());
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(live.plugin_overloads(), 0);
+    assert!(out.iter().all(|frame| frame[0] > 0.9));
 }
 
 #[test]
