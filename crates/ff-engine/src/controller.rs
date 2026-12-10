@@ -13,12 +13,12 @@ use std::{
 
 use ff_core::{Command, GestureId};
 use ff_kontrol::{
-    Decoder, Leds, discovery, host_mode, midi_mode, models::Model, report, screen::Frame,
+    Decoder, Event, Leds, discovery, host_mode, midi_mode, models::Model, report, screen::Frame,
 };
 use mio::{Events, Interest, Poll, Registry, Token, Waker, unix::SourceFd};
 use serde::{Deserialize, Serialize};
 
-use crate::SessionHandle;
+use crate::{SessionHandle, Status};
 
 mod bindings;
 mod device;
@@ -255,6 +255,7 @@ struct Connected {
     model: Model,
     decoder: Decoder,
     bindings: Bindings,
+    leds: Leds,
     display: Display,
 }
 
@@ -268,15 +269,18 @@ impl Connected {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
         let bindings = Bindings::default();
+        let status = session.status();
+        let leds = bindings.leds(&status);
         let display = io
-            .write_report(&report(model, bindings.leds()))
-            .and_then(|()| Display::start(session, model, &mut *io));
+            .write_report(&report(model, &leds))
+            .and_then(|()| Display::start(session, &status, model, &mut *io));
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
             model,
             decoder: Decoder::new(model),
             bindings,
+            leds,
             display,
         })
     }
@@ -287,22 +291,39 @@ impl Connected {
         session: &SessionHandle,
         events: &Events,
     ) -> io::Result<()> {
+        let mut buttons_changed = false;
         for event in events.iter().filter(|event| event.token() == DEVICE) {
             if event.is_error() || event.is_read_closed() {
                 return Err(ErrorKind::NotConnected.into());
             }
             if event.is_readable() {
-                self.read(registry, session)?;
+                buttons_changed |= self.read(registry, session)?;
             }
         }
-        if Instant::now() >= self.display.deadline() {
-            self.display.update(session, self.model, &mut *self.io)?;
+        let refresh = Instant::now() >= self.display.deadline();
+        if buttons_changed || refresh {
+            let status = session.status();
+            self.update_leds(&status)?;
+            if refresh {
+                self.display
+                    .update(session, &status, self.model, &mut *self.io)?;
+            }
         }
         Ok(())
     }
 
-    fn read(&mut self, registry: &Registry, session: &SessionHandle) -> io::Result<()> {
+    fn update_leds(&mut self, status: &Status) -> io::Result<()> {
+        let leds = self.bindings.leds(status);
+        if leds != self.leds {
+            self.io.write_report(&report(self.model, &leds))?;
+            self.leds = leds;
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, registry: &Registry, session: &SessionHandle) -> io::Result<bool> {
         let mut input = [0; 64];
+        let mut buttons_changed = false;
         match self.io.read_report(&mut input) {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(length) => {
@@ -310,10 +331,8 @@ impl Connected {
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
                 for event in events {
-                    if self.bindings.handle(event, now, session, &mut self.display) {
-                        self.io
-                            .write_report(&report(self.model, self.bindings.leds()))?;
-                    }
+                    buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
+                    self.bindings.handle(event, now, session, &mut self.display);
                 }
             }
             Err(error)
@@ -326,7 +345,8 @@ impl Connected {
             &mut SourceFd(&self.io.as_raw_fd()),
             DEVICE,
             Interest::READABLE,
-        )
+        )?;
+        Ok(buttons_changed)
     }
 }
 

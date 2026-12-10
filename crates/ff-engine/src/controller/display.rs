@@ -9,7 +9,7 @@ use ff_kontrol::{
 };
 
 use super::Device;
-use crate::SessionHandle;
+use crate::{SessionHandle, Status};
 
 const REFRESH: Duration = Duration::from_millis(100);
 const MESSAGE_DURATION: Duration = Duration::from_secs(1);
@@ -23,10 +23,11 @@ pub(super) struct Display {
 impl Display {
     pub(super) fn start(
         session: &SessionHandle,
+        status: &Status,
         model: Model,
         device: &mut dyn Device,
     ) -> io::Result<Self> {
-        let frame = page(session);
+        let frame = page(session, status);
         write(device, model, &frame)?;
         Ok(Self {
             frame,
@@ -46,6 +47,7 @@ impl Display {
     pub(super) fn update(
         &mut self,
         session: &SessionHandle,
+        status: &Status,
         model: Model,
         device: &mut dyn Device,
     ) -> io::Result<()> {
@@ -53,7 +55,7 @@ impl Display {
             Some((frame, until)) if Instant::now() < *until => frame.clone(),
             _ => {
                 self.message = None;
-                page(session)
+                page(session, status)
             }
         };
         // Each status sample can produce at most one frame. This also caps writes at 10 Hz.
@@ -66,10 +68,10 @@ impl Display {
     }
 }
 
-fn page(session: &SessionHandle) -> Frame {
-    let armed = session.status().armed;
+fn page(session: &SessionHandle, status: &Status) -> Frame {
     let project = session.snapshot();
-    let title = armed
+    let title = status
+        .armed
         .as_deref()
         .and_then(|id| project.track(id).ok())
         .map_or("", ff_core::Track::name);

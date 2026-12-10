@@ -1,6 +1,9 @@
 //! Gesture edits and Komplete Kontrol tap tempo without physical devices.
 #![forbid(unsafe_code)]
 
+#[path = "support/controller.rs"]
+mod controller;
+
 use std::{
     os::unix::net::UnixDatagram,
     time::{Duration, Instant},
@@ -10,7 +13,7 @@ use ff_core::{Command, GestureId};
 use ff_engine::{
     Controller, Request, Session, SessionHandle, audio::AudioOptions, controller::TapTempo,
 };
-use ff_kontrol::{Button, Controls, Leds, Level, encode, host_mode, models::Model, report, screen};
+use ff_kontrol::{Button, Controls, Level, encode, host_mode, models::Model, screen};
 
 fn silent_session() -> SessionHandle {
     Session::start_with_options(
@@ -99,9 +102,7 @@ fn the_tempo_button_lights_shows_the_bpm_and_undoes_the_run_at_once() {
         data[..length].to_vec()
     };
     let led = |level| {
-        let mut leds = Leds::default();
-        leds.set(Button::Tempo, level);
-        report(model, &leds)
+        controller::led_report(model, &[(Button::Tempo, level), (Button::Undo, Level::Dim)])
     };
     let bright = led(Level::Bright);
     let dim = led(Level::Dim);

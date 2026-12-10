@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_buttons --tes
 tasks:
   - id: 1
     description: Add the binding table and bind PLAY, SHIFT+PLAY, REC, STOP, LOOP, METRO, UNDO and SHIFT+UNDO with screen messages for refused actions.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [controller, transport]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_buttons --test transport"
   - id: 2
     description: Derive LED levels from session status and held buttons, writing the report only on change, including changes made by other clients.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, leds]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_buttons"

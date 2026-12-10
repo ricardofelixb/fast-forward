@@ -1,59 +1,143 @@
 use std::time::Instant;
 
-use ff_core::{Command, GestureId};
+use ff_core::{Command, GestureId, Ticks};
 use ff_kontrol::{Button, Event, Leds, Level};
 
 use super::{Display, TapTempo, next_gesture};
-use crate::SessionHandle;
+use crate::{SessionHandle, Status};
 
+#[derive(Clone, Copy)]
+enum Action {
+    TogglePlay,
+    Restart,
+    Record,
+    Stop,
+    ToggleLoop,
+    ToggleClick,
+    Undo,
+    Redo,
+    TapTempo,
+}
+
+// Button, whether SHIFT is held, action. Unlisted combinations do nothing.
+const BUTTONS: &[(Button, bool, Action)] = &[
+    (Button::Play, false, Action::TogglePlay),
+    (Button::Play, true, Action::Restart),
+    (Button::Rec, false, Action::Record),
+    (Button::Stop, false, Action::Stop),
+    (Button::Loop, false, Action::ToggleLoop),
+    (Button::Metro, false, Action::ToggleClick),
+    (Button::Undo, false, Action::Undo),
+    (Button::Undo, true, Action::Redo),
+    (Button::Tempo, false, Action::TapTempo),
+    (Button::Tempo, true, Action::TapTempo),
+];
+
+#[derive(Default)]
 pub(super) struct Bindings {
     shift: bool,
-    leds: Leds,
+    tempo_held: bool,
     tempo: TapTempo,
     tempo_gesture: Option<GestureId>,
 }
 
-impl Default for Bindings {
-    fn default() -> Self {
-        let mut leds = Leds::default();
-        leds.set(Button::Tempo, Level::Dim);
-        Self {
-            shift: false,
-            leds,
-            tempo: TapTempo::default(),
-            tempo_gesture: None,
-        }
-    }
-}
-
 impl Bindings {
-    pub(super) fn leds(&self) -> &Leds {
-        &self.leds
+    pub(super) fn leds(&self, status: &Status) -> Leds {
+        let mut leds = Leds::default();
+        for &(button, _, _) in BUTTONS {
+            leds.set(button, Level::Dim);
+        }
+        leds.set(Button::Shift, Level::Dim);
+        for (button, on) in [
+            (Button::Play, status.transport.playing),
+            (Button::Rec, status.recording),
+            (Button::Loop, status.transport.loop_region.on),
+            (Button::Metro, status.click),
+            (Button::Shift, self.shift),
+            (Button::Tempo, self.tempo_held),
+        ] {
+            if on {
+                leds.set(button, Level::Bright);
+            }
+        }
+        if status.undo_depth == 0 {
+            leds.set(Button::Undo, Level::Off);
+        }
+        leds
     }
 
-    /// Returns whether the button LEDs changed.
     pub(super) fn handle(
         &mut self,
         event: Event,
         now: Instant,
         session: &SessionHandle,
         display: &mut Display,
-    ) -> bool {
+    ) {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Tempo) => {
-                self.leds.set(Button::Tempo, Level::Bright);
-                self.tap(now, session, display);
-                return true;
+            Event::Pressed(button) => {
+                if let Some(action) = BUTTONS.iter().find_map(|&(key, shifted, action)| {
+                    (key == button && shifted == self.shift).then_some(action)
+                }) {
+                    self.execute(action, now, session, display);
+                }
             }
-            Event::Released(Button::Tempo) => {
-                self.leds.set(Button::Tempo, Level::Dim);
-                return true;
-            }
+            Event::Released(Button::Tempo) => self.tempo_held = false,
             _ => (),
         }
-        false
+    }
+
+    fn execute(
+        &mut self,
+        action: Action,
+        now: Instant,
+        session: &SessionHandle,
+        display: &mut Display,
+    ) {
+        let command = match action {
+            Action::TogglePlay if session.status().transport.playing => Command::Stop,
+            Action::TogglePlay => Command::Play,
+            Action::Restart => {
+                let project = session.snapshot();
+                let region = project.loop_region();
+                let beat = if region.enabled() {
+                    region.start()
+                } else {
+                    Ticks::ZERO
+                };
+                if session
+                    .execute(Command::Seek { beat }.into())
+                    .result
+                    .is_err()
+                {
+                    return;
+                }
+                Command::Play
+            }
+            Action::Record => Command::Record,
+            Action::Stop => Command::Stop,
+            Action::ToggleLoop if session.status().transport.loop_region.on => Command::LoopOff,
+            Action::ToggleLoop => Command::LoopOn,
+            Action::ToggleClick if session.status().click => Command::ClickOff,
+            Action::ToggleClick => Command::ClickOn,
+            Action::Undo => Command::Undo,
+            Action::Redo => Command::Redo,
+            Action::TapTempo => {
+                self.tempo_held = true;
+                self.tap(now, session, display);
+                return;
+            }
+        };
+        if let Err(error) = session.execute(command.into()).result {
+            let message = match error.code.as_str() {
+                "no_record_track" => "Arm a note track",
+                "nothing_to_undo" => "Nothing to undo",
+                "nothing_to_redo" => "Nothing to redo",
+                _ => return,
+            };
+            display.show_message(&[message]);
+        }
     }
 
     fn tap(&mut self, now: Instant, session: &SessionHandle, display: &mut Display) {
