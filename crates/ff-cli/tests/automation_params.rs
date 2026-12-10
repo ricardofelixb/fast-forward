@@ -1,17 +1,34 @@
 //! CLAP automation editing through the disk CLI, with and without the plugin.
 #![forbid(unsafe_code)]
 
-use std::{fs, path::Path, process::Output};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+    thread,
+};
 
+use ff_core::Project;
+use ff_engine::{Session, ipc::Server};
 use serde_json::{Value, json};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "../../ff-engine/tests/support/no_input.rs"]
+mod no_input;
+#[path = "../../ff-engine/tests/support/plugin.rs"]
+mod plugin;
+
+fn cli(dir: &Path) -> Command {
+    let mut command = home::command_in_home(env!("CARGO_BIN_EXE_fast-forward"), dir);
+    command
+        .env("CLAP_PATH", "")
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"));
+    command
+}
 
 fn run(dir: &Path, args: &[&str]) -> Output {
-    home::command_in_home(env!("CARGO_BIN_EXE_fast-forward"), dir)
-        .env("CLAP_PATH", "")
-        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"))
+    cli(dir)
         .args(["-p", "song.ffp"])
         .args(args)
         .output()
@@ -42,6 +59,64 @@ fn error(dir: &Path, args: &[&str]) -> Value {
     let output = run(dir, args);
     assert!(!output.status.success(), "{args:?} unexpectedly succeeded");
     serde_json::from_slice::<Value>(&output.stderr).expect("--json error reply")["error"].clone()
+}
+
+#[test]
+fn level_lane_changes_wav_and_measurement_on_disk_and_in_a_session() {
+    if !plugin::in_fixture("level_lane_changes_wav_and_measurement_on_disk_and_in_a_session") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-live.clap");
+    let song = dir.join("song.ffp");
+    Project::new("Level ramp").save(&song).unwrap();
+    for args in [
+        &["track", "add", "keys"][..],
+        &["track", "plugin", "t1", "ff.fixture"],
+        &["note", "add", "t1", "C4", "0", "32", "--vel", "127"],
+        &["automation", "set", "t1", "param:Level", "0", "0"],
+        &["automation", "set", "t1", "param:1", "32", "1"],
+    ] {
+        ok(dir, args);
+    }
+
+    let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
+    let session = Session::start_with_input(Some(song), true, no_input::NoInput).unwrap();
+    let running = thread::spawn(move || server.run(&session).expect("serve fixture session"));
+    let check = |flags: &[&str]| {
+        let call = |args: &[&str]| {
+            let out = cli(dir)
+                .args(flags)
+                .args(args)
+                .arg("--json")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()
+        };
+        let levels = [("0", "4", "early.wav"), ("28", "32", "late.wav")].map(|(from, to, file)| {
+            let range = ["--from", from, "--to", to, "--tail", "0"];
+            call(&[&["render", file, "--bits", "32f"][..], &range].concat());
+            let measurement = call(&[&["measure", "--track", "t1"][..], &range].concat());
+            let peak = hound::WavReader::open(dir.join(file))
+                .unwrap()
+                .samples::<f32>()
+                .map(|sample| sample.expect("read WAV sample").abs())
+                .fold(0.0, f32::max);
+            (peak, measurement["rms_dbfs"].as_f64().unwrap())
+        });
+        assert!(levels[0].0 < 0.15 && levels[1].0 > 0.85, "{levels:?}");
+        assert!(levels[0].1 < levels[1].1 - 15.0, "{levels:?}");
+        levels
+    };
+    assert_eq!(check(&["-p", "song.ffp"]), check(&[]));
+    assert!(cli(dir).arg("quit").output().unwrap().status.success());
+    running.join().unwrap();
 }
 
 #[test]

@@ -1,0 +1,129 @@
+//! Device-free playback of CLAP parameter lanes.
+#![forbid(unsafe_code)]
+
+#[path = "support/engine.rs"]
+mod engine;
+#[path = "support/plugin.rs"]
+mod plugin;
+
+use ff_core::{Command, Document, Project, Ticks};
+use ff_dsp::Render;
+use ff_engine::{execute_edit, live::TransportCommand};
+
+const RATE: u32 = 48_000;
+const LOOKAHEAD: usize = 2 * 48;
+
+fn edit(doc: &mut Document, name: &str, args: &[&str]) {
+    execute_edit(
+        doc,
+        Command::parse_text(name, args).expect("valid edit"),
+        None,
+    )
+    .expect("apply fixture edit");
+}
+
+fn song(level: &str) -> Document {
+    let mut doc = Document::new(Project::new("Parameter lane"));
+    edit(&mut doc, "tempo set", &["187.5"]);
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    edit(
+        &mut doc,
+        "note add",
+        &["t1", "C4", "0", "32", "--vel", "127"],
+    );
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "param:Level", "0", level],
+    );
+    doc
+}
+
+#[test]
+fn the_level_ramp_matches_offline_even_with_unaligned_callbacks() {
+    if !plugin::in_fixture("the_level_ramp_matches_offline_even_with_unaligned_callbacks") {
+        return;
+    }
+    let mut doc = song("0");
+    edit(&mut doc, "automation set", &["t1", "param:1", "32", "1"]);
+    let project = doc.project();
+    let mut render = Render::new(project, Some(0.0)).prepare_plugins().unwrap();
+    let mut expected = vec![0.0; render.max_frames() * 2];
+    assert_eq!(render.try_read(&mut expected).unwrap() * 2, expected.len());
+    assert_eq!(expected[0].to_bits(), 0);
+    assert!(expected[expected.len() - 2] > 0.99);
+    drop(render);
+
+    let (mut live, mut input) = engine::new(project, RATE);
+    input.transport(TransportCommand::Play);
+    let mut actual = vec![0.0; expected.len() + LOOKAHEAD];
+    for chunk in actual.chunks_mut(2 * 257) {
+        live.process(chunk);
+    }
+    assert_eq!(
+        actual[LOOKAHEAD..]
+            .iter()
+            .zip(&expected)
+            .position(|(a, b)| a.to_bits() != b.to_bits()),
+        None,
+    );
+}
+
+#[test]
+fn a_stopped_seek_sends_the_lane_value_to_held_keys() {
+    if !plugin::in_fixture("a_stopped_seek_sends_the_lane_value_to_held_keys") {
+        return;
+    }
+    let mut doc = song("0.25");
+    edit(&mut doc, "automation set", &["t1", "param:1", "32", "0.75"]);
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 60, 127]);
+    let mut block = [0.0; 128];
+    live.process(&mut block);
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.25_f32.to_bits());
+    input.transport(TransportCommand::Seek(Ticks::try_from(16.0).unwrap()));
+    live.process(&mut block);
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.5_f32.to_bits());
+    assert_eq!(
+        ff_clap::FIXTURE_RESETS.load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+}
+
+#[test]
+fn editing_and_disabling_the_lane_preserves_sounding_notes() {
+    if !plugin::in_fixture("editing_and_disabling_the_lane_preserves_sounding_notes") {
+        return;
+    }
+    let mut doc = song("0.25");
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let mut block = [0.0; 128];
+    live.process(&mut block);
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.25_f32.to_bits());
+    edit(&mut doc, "automation set", &["t1", "param:1", "0", "0.75"]);
+    input.update(doc.project());
+    live.process(&mut block);
+    assert_eq!(block[0].to_bits(), 0.25_f32.to_bits());
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.75_f32.to_bits());
+
+    // Load a different saved value. The lane must resend even on its flat segment.
+    edit(&mut doc, "plugin param set", &["t1", "Level", "0.125"]);
+    input.update(doc.project());
+    live.process(&mut block);
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.75_f32.to_bits());
+
+    edit(&mut doc, "automation enable", &["t1", "param:1", "off"]);
+    edit(&mut doc, "automation set", &["t1", "param:1", "0", "0"]);
+    edit(&mut doc, "plugin param set", &["t1", "Level", "0.5"]);
+    input.update(doc.project());
+    live.process(&mut block);
+    assert_eq!(block[LOOKAHEAD].to_bits(), 0.5_f32.to_bits());
+    assert_eq!(
+        ff_clap::FIXTURE_STOPS.load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+}

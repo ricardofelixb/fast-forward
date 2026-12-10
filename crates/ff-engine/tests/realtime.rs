@@ -134,6 +134,45 @@ fn draining_a_full_parameter_queue_and_note_edge_does_not_allocate() {
 }
 
 #[test]
+fn replacing_and_seeking_hosted_parameter_lanes_does_not_allocate() {
+    if !plugin::in_fixture("replacing_and_seeking_hosted_parameter_lanes_does_not_allocate") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP automation"));
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    for beat in ["0", "2"] {
+        edit(
+            &mut doc,
+            "note add",
+            &["t1", "C4", beat, "1", "--vel", "127"],
+        );
+    }
+    let set = |doc: &mut Document, beat, level| {
+        let command = Command::parse_text("automation set", &["t1", "param:1", beat, level])
+            .expect("valid parameter lane edit");
+        ff_engine::execute_edit(doc, command, None).expect("prepare fixture lane");
+    };
+    set(&mut doc, "0", "0.25");
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 256];
+    process(&mut live, &mut out);
+    let first = out[96];
+    set(&mut doc, "0", "0.5");
+    set(&mut doc, "2", "0.75");
+    input.update(doc.project());
+    process(&mut live, &mut out);
+    assert_eq!(first.to_bits(), 0.25_f32.to_bits());
+    assert!(out[96] > first);
+    input.reclaim();
+    input.transport(TransportCommand::Seek(Ticks::try_from(2.0).unwrap()));
+    process(&mut live, &mut out);
+    assert_eq!(out[96].to_bits(), 0.75_f32.to_bits());
+}
+
+#[test]
 fn hosted_revision_load_changes_a_held_note_without_callback_allocations() {
     if !plugin::in_fixture("hosted_revision_load_changes_a_held_note_without_callback_allocations")
     {
