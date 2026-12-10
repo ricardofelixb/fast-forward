@@ -54,6 +54,10 @@ impl Hosted {
         })
     }
 
+    pub(super) fn state_handle(&self) -> ff_clap::StateHandle {
+        self.processor.state_handle()
+    }
+
     pub(crate) fn sample(&self, frame: usize) -> Stereo {
         if self.failed {
             [0.0; 2]

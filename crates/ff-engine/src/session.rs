@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result};
 use ff_core::{
     CatalogKind, Command, CommandError, DetectorSource, Document, InsertEffect, Kind,
-    LIBRARY_PREFIX, Pitch, Project, Ticks,
+    LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,9 @@ use crate::{
     audio::{AudioOptions, AudioOutput, AudioStatus},
     edits::{execute_batch_with, execute_edit_with},
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
-    live::{Assignments, EngineInput, TransportCommand, TransportStatus},
+    live::{
+        Assignments, EngineInput, LiveEngine, PluginCapture, TransportCommand, TransportStatus,
+    },
     media,
     midi::{MidiRouter, MidiStatus, Ports},
     query,
@@ -41,7 +43,7 @@ pub struct Status {
     pub name: String,
     /// Current revision of the document.
     pub revision: u64,
-    /// Whether this revision differs from the saved revision.
+    /// Whether the document or a hosted instrument has unsaved changes.
     pub dirty: bool,
     /// Number of available undo steps.
     pub undo_depth: usize,
@@ -106,6 +108,10 @@ enum Message {
     Execute(Request, Option<u64>, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
+    SoundSnapshot(
+        Option<u64>,
+        mpsc::SyncSender<Result<Snapshot, RequestError>>,
+    ),
     AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
     AttachMidi(mpsc::SyncSender<MidiRouter>),
 }
@@ -191,15 +197,19 @@ impl Session {
             backend,
             true,
             |project, options, meters, path| {
-                AudioOutput::open_with_audio(
+                let (engine, input) = LiveEngine::new_with_plugins(
                     project,
-                    AudioOptions {
-                        no_audio: true,
-                        ..options
-                    },
+                    ff_dsp::SAMPLE_RATE,
                     meters,
                     path,
-                )
+                    !options.no_audio,
+                );
+                let reason = if options.no_audio {
+                    "disabled by --no-audio"
+                } else {
+                    "simulated output"
+                };
+                Ok((AudioOutput::silent(engine, options.buffer, reason)?, input))
             },
         )
     }
@@ -279,15 +289,16 @@ impl Session {
                         10
                     };
                     let message = receive.recv_timeout(Duration::from_millis(poll));
-                    // Fence hum before capture closes a failed stream, even with no new samples.
-                    let hum_changed = session.hum.poll(&mut session.engine);
-                    if session.input.poll(session.document.project()) || hum_changed {
+                    if session.poll_status(&published) {
                         session.publish(&published, &callbacks);
                     }
                     match message {
                         Ok(Message::Subscribe(callback)) => callbacks.push(callback),
                         Ok(Message::Status(reply)) => {
                             let _sent = reply.send(session.status());
+                        }
+                        Ok(Message::SoundSnapshot(generation, reply)) => {
+                            let _sent = reply.send(session.sound_snapshot(generation));
                         }
                         Ok(Message::AttachInput(track, respond)) => {
                             let reader = session.input.attach(track, session.document.project());
@@ -316,6 +327,12 @@ impl Session {
         })
     }
 
+    fn poll_status(&mut self, published: &RwLock<Snapshot>) -> bool {
+        // Fence hum before capture closes a failed stream, even with no new samples.
+        let hum_changed = self.hum.poll(&mut self.engine);
+        self.input.poll(self.document.project()) || hum_changed || self.dirty_changed(published)
+    }
+
     fn notify_meter_onset(&self, bank: &MeterBank, active: &mut bool, callbacks: &[Callback]) {
         let was_active = std::mem::replace(active, bank.active());
         if *active && !was_active && !callbacks.is_empty() && !self.engine.status().playing {
@@ -337,6 +354,7 @@ impl Session {
         let saved = self.saved_revision;
         let path = self.project_path.clone();
         let opening = matches!(&request, Request::Command(Command::Open { .. }));
+        let saving = matches!(&request, Request::Command(Command::Save { .. }));
         let transport = changes_live_status(&request);
         let input_change = changes_input_status(&request);
         let mut assignments = Assignments::new();
@@ -357,8 +375,9 @@ impl Session {
             || saved != self.saved_revision
             || path_changed
             || opened
-            || (transport && reply.result.is_ok())
+            || ((transport || saving) && reply.result.is_ok())
             || input_change
+            || self.dirty_changed(published)
             || self.quit
         {
             self.publish(published, callbacks);
@@ -437,6 +456,34 @@ impl Session {
 
     fn dirty(&self) -> bool {
         self.document.revision() != self.saved_revision
+            || self.engine.plugins_dirty(self.document.project())
+    }
+
+    fn dirty_changed(&self, published: &RwLock<Snapshot>) -> bool {
+        published
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .status
+            .dirty
+            != self.dirty()
+    }
+
+    fn sound_snapshot(&mut self, generation: Option<u64>) -> Result<Snapshot, RequestError> {
+        if generation.is_some_and(|expected| expected != self.load_generation) {
+            return Err(project_changed());
+        }
+        let mut view = self.snapshot();
+        let captures = self.engine.capture_plugins(&view.project, |_| true)?;
+        apply_captures(Arc::make_mut(&mut view.project), &captures);
+        Ok(view)
+    }
+
+    fn preserve_captures(&mut self, captures: &[PluginCapture]) {
+        for capture in captures {
+            if let Some(bytes) = &capture.state.bytes {
+                self.document.capture_clap_state(&capture.track, bytes);
+            }
+        }
     }
 
     fn execute_reply(
@@ -463,7 +510,7 @@ impl Session {
         let soloed = solo_track
             .filter(|_| result.is_ok())
             .and_then(|id| self.document.project().track(&id).ok())
-            .map(ff_core::Track::soloed);
+            .map(Track::soloed);
         let limiter =
             (limiter_edit && result.is_ok()).then(|| self.document.project().master().limiter);
         Reply {
@@ -548,12 +595,18 @@ impl Session {
                     }
                     self.finish_recording()?;
                 }
+                let captures = self
+                    .engine
+                    .capture_plugins(self.document.project(), |track| {
+                        commands.iter().any(|(_, command)| detaches(command, track))
+                    })?;
+                self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
                 Ok(json!(execute_batch_with(
                     &mut self.document,
                     commands,
                     folder,
-                    |track, id| self.engine.prepare_assignment(track, id, assignments),
+                    |track, id| self.engine.prepare_assignment(track, id, None, assignments),
                 )?))
             }
             Request::Command(command) => {
@@ -623,11 +676,12 @@ impl Session {
             }
             Command::Save { file } => {
                 let file = self.path(file)?;
-                let copied = media::save_with_audio(
-                    self.document.project(),
-                    self.project_path.as_deref(),
-                    &file,
-                )?;
+                let mut project = self.document.project().clone();
+                let captures = self.engine.capture_plugins(&project, |_| true)?;
+                apply_captures(&mut project, &captures);
+                let copied = media::save_with_audio(&project, self.project_path.as_deref(), &file)?;
+                self.preserve_captures(&captures);
+                self.engine.acknowledge_plugins(&captures);
                 self.saved_revision = self.document.revision();
                 self.project_path = Some(file);
                 Ok(json!({"command":"save", "copied": copied}))
@@ -648,12 +702,16 @@ impl Session {
                 if self.removes_armed(&edit) {
                     self.finish_recording()?;
                 }
+                let captures = self
+                    .engine
+                    .capture_plugins(self.document.project(), |track| detaches(&edit, track))?;
+                self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
                 Ok(json!(execute_edit_with(
                     &mut self.document,
                     edit,
                     folder,
-                    |track, id| self.engine.prepare_assignment(track, id, assignments),
+                    |track, id| self.engine.prepare_assignment(track, id, None, assignments),
                 )?))
             }
             other => Err(RequestError::new(
@@ -673,20 +731,36 @@ impl Session {
         if self.engine.hosts_plugins()
             && let Some(target) = self.document.history_target(redo)
         {
+            let captures = self
+                .engine
+                .capture_plugins(self.document.project(), |track| {
+                    !target
+                        .track(track.id())
+                        .is_ok_and(|next| track.same_clap_assignment(next))
+                })?;
+            self.preserve_captures(&captures);
+            let target = self
+                .document
+                .history_target(redo)
+                .expect("capturing sounds does not alter history depth");
             let playing = self.engine.status().playing;
             let project = self.document.project();
             for track in target.tracks() {
                 let current = project.note_track(track.id()).ok();
                 let Some(id) = track
                     .clap_id()
-                    .filter(|id| current.and_then(ff_core::Track::clap_id) != Some(*id))
+                    .filter(|_| !current.is_some_and(|old| track.same_clap_assignment(old)))
                 else {
                     continue;
                 };
                 // Like open, history can restore a silent, unavailable track.
                 // Refuse only if it would displace a working assignment during playback.
-                if let Err(error) = self.engine.prepare_assignment(track.id(), id, assignments)
-                    && playing
+                if let Err(error) = self.engine.prepare_assignment(
+                    track.id(),
+                    id,
+                    track.clap_state().cloned(),
+                    assignments,
+                ) && playing
                     && current.is_some_and(|track| !self.engine.assignment_failed(track))
                 {
                     return Err(error.into());
@@ -907,6 +981,24 @@ impl Session {
     }
 }
 
+fn detaches(command: &Command, source: &Track) -> bool {
+    match command {
+        Command::TrackRemove { track } | Command::TrackPatch { track, .. } => track == source.id(),
+        Command::TrackPlugin { track, plugin } => {
+            track == source.id() && source.clap_id() != Some(plugin)
+        }
+        _ => false,
+    }
+}
+
+fn apply_captures(project: &mut Project, captures: &[PluginCapture]) {
+    for capture in captures {
+        if let Some(bytes) = &capture.state.bytes {
+            project.capture_clap_state(&capture.track, bytes);
+        }
+    }
+}
+
 fn changes_input_status(request: &Request) -> bool {
     matches!(
         request,
@@ -1007,6 +1099,9 @@ impl SessionHandle {
                     result: Ok(query::meters(&self.meters())),
                 };
             }
+            if matches!(command, Command::Render { .. } | Command::Measure { .. }) {
+                return self.sound_query(command, generation);
+            }
             if query::handles(command) {
                 let view = self.view();
                 let result = if generation.is_some_and(|expected| expected != view.load_generation)
@@ -1036,6 +1131,35 @@ impl SessionHandle {
             }
         }
         self.execute_on_owner(request, generation)
+    }
+
+    fn sound_query(&self, command: &Command, generation: Option<u64>) -> Reply {
+        let (send, receive) = mpsc::sync_channel(0);
+        let snapshot = self
+            .send
+            .send(Message::SoundSnapshot(generation, send))
+            .map_err(|_closed| session_closed())
+            .and_then(|()| receive.recv().map_err(|_closed| session_closed()))
+            .and_then(std::convert::identity);
+        let (revision, result) = match snapshot {
+            Ok(view) => (
+                view.status.revision,
+                query::execute(
+                    &view.project,
+                    view.status.project_path.as_deref(),
+                    view.status.revision,
+                    command,
+                )
+                .map_err(RequestError::from),
+            ),
+            Err(error) => (self.view().status.revision, Err(error)),
+        };
+        Reply {
+            revision,
+            result,
+            soloed: None,
+            limiter: None,
+        }
     }
 
     fn execute_on_owner(&self, request: Request, generation: Option<u64>) -> Reply {

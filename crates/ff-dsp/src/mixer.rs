@@ -326,6 +326,11 @@ impl PreparedHosted {
     ) -> Result<Self, CommandError> {
         Ok(Self(Box::new(hosted::Hosted::new(track, id, rate, state)?)))
     }
+
+    /// Returns the control-side state handle for this instance.
+    pub fn state_handle(&self) -> ff_clap::StateHandle {
+        self.0.state_handle()
+    }
 }
 
 impl LiveChange {
@@ -425,18 +430,14 @@ impl Mixer {
         mixer
     }
 
-    /// Activates the initial live CLAP sources, leaving failed tracks silent.
+    /// Installs the initial live CLAP sources, leaving failed tracks silent.
     pub fn prepare_hosted(
         &mut self,
         project: &Project,
-        mut failed: impl FnMut(&Track, CommandError),
+        mut prepare: impl FnMut(&Track, &str) -> Option<PreparedHosted>,
     ) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
-            prepare_hosted(&mut slot.instrument, track, &mut |track, id| {
-                PreparedHosted::new(track.id(), id, self.rate, track.clap_state().cloned())
-                    .map_err(|error| failed(track, error))
-                    .ok()
-            });
+            prepare_hosted(&mut slot.instrument, track, &mut prepare);
         }
     }
 
@@ -1231,7 +1232,7 @@ fn instrument_changes(
     mut send: impl FnMut(Change),
 ) {
     let (old_pool, pool) = pools;
-    if old.clap_id().is_some_and(|id| track.clap_id() == Some(id)) {
+    if before.keeps_clap_source(old, after, track) {
         return;
     }
     let old_sound = before.track_sound(old);

@@ -11,12 +11,18 @@ use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
 
 use crate::{
-    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Instance, OfflineInstrument, host::Host,
+    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Instance, OfflineInstrument,
+    host::{Host, Signals},
 };
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner::Idle);
 
-type Prepared = (u64, StoppedPluginAudioProcessor<Host>, NoteDialects);
+type Prepared = (
+    u64,
+    StoppedPluginAudioProcessor<Host>,
+    NoteDialects,
+    Arc<Signals>,
+);
 type StateReply = mpsc::SyncSender<Result<Option<Arc<[u8]>>, ClapError>>;
 
 pub(crate) enum Message {
@@ -99,11 +105,19 @@ fn prepare(
     owner
         .send(Message::Prepare(id.to_owned(), state, rate, offline, reply))
         .map_err(|_disconnected| ClapError::Owner(closed()))?;
-    let (token, processor, dialect) = result
+    let (token, processor, dialect, signals) = result
         .recv()
         .map_err(|_disconnected| ClapError::Owner(closed()))??;
     Ok(OfflineInstrument::new(
-        owner, token, processor, dialect, rate, events,
+        crate::StateHandle {
+            token,
+            owner,
+            signals,
+        },
+        processor,
+        dialect,
+        rate,
+        events,
     ))
 }
 
@@ -150,12 +164,12 @@ fn serve(receive: &mpsc::Receiver<Message>) {
             Message::Prepare(id, state, rate, offline, reply) if !closing => {
                 match activate(&catalog, &id, state.as_deref(), rate, offline) {
                     Ok((mut instance, processor, dialect)) => {
-                        match reply.send(Ok((token, processor, dialect))) {
+                        match reply.send(Ok((token, processor, dialect, instance.signals()))) {
                             Ok(()) => {
                                 active.insert(token, instance);
                                 token += 1;
                             }
-                            Err(mpsc::SendError(Ok((_, processor, _)))) => {
+                            Err(mpsc::SendError(Ok((_, processor, _, _)))) => {
                                 instance.0.deactivate(processor);
                             }
                             Err(mpsc::SendError(Err(_))) => {
@@ -210,8 +224,9 @@ fn activate(
     if offline {
         instance.offline_mode()?;
     }
+    instance.dispatch_callback();
     let processor = instance.0.activate(
-        |_, ()| (),
+        |_, _| (),
         PluginAudioConfiguration {
             sample_rate: f64::from(rate),
             min_frames_count: 1,

@@ -23,6 +23,9 @@ use clack_plugin::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, Tr
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
 
+mod edit;
+pub use edit::{FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
+
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
 static CREATED: AtomicU32 = AtomicU32::new(0);
 static DESTROYED: AtomicU32 = AtomicU32::new(0);
@@ -58,13 +61,16 @@ pub(super) fn instance<'a>(
         host,
         descriptor,
         |host| {
-            let shared = Shared(host, AtomicU32::new(128));
+            let shared = Shared {
+                host,
+                edit: edit::Gain::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
+            };
             shared.check(false)?;
-            CREATED.fetch_add(1, Ordering::Relaxed);
             Ok(shared)
         },
-        move |_, shared| {
+        move |host, shared| {
             Ok(Main {
+                host,
                 shared,
                 midi,
                 mode: Cell::new(RenderMode::Realtime),
@@ -74,8 +80,12 @@ pub(super) fn instance<'a>(
 }
 
 struct Gate;
-struct Shared<'a>(HostSharedHandle<'a>, AtomicU32);
+struct Shared<'a> {
+    host: HostSharedHandle<'a>,
+    edit: edit::Gain,
+}
 struct Main<'a> {
+    host: HostMainThreadHandle<'a>,
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
     midi: bool,
@@ -156,9 +166,12 @@ impl Processor<'_> {
 
 impl Shared<'_> {
     fn check(&self, audio: bool) -> Result<(), PluginError> {
-        let check = self.0.get_extension::<HostThreadCheck>().ok_or(FAILURE)?;
-        if check.is_main_thread(&self.0) == Some(!audio)
-            && check.is_audio_thread(&self.0) == Some(audio)
+        let check = self
+            .host
+            .get_extension::<HostThreadCheck>()
+            .ok_or(FAILURE)?;
+        if check.is_main_thread(&self.host) == Some(!audio)
+            && check.is_audio_thread(&self.host) == Some(audio)
         {
             Ok(())
         } else {
@@ -182,6 +195,7 @@ impl Plugin for Gate {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
+            .register::<clack_extensions::params::PluginParams>()
             .register::<PluginState>()
             .register::<PluginTail>();
     }
@@ -191,27 +205,33 @@ impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
     fn on_main_thread(&self) {
         if self.shared.check(false).is_ok() {
             FIXTURE_CALLBACKS.fetch_add(1, Ordering::Relaxed);
+            self.apply_edit();
         }
     }
 }
 impl PluginStateImpl for Main<'_> {
     fn save(&self, output: &mut OutputStream<'_>) -> Result<(), PluginError> {
         self.shared.check(false)?;
-        let gain = u8::try_from(self.shared.1.load(Ordering::Relaxed)).map_err(|_| FAILURE)?;
-        output.write_all(&[0, 255, 128, gain]).map_err(|_| FAILURE)
+        self.before_save()?;
+        let gain = self.shared.edit.value();
+        output
+            .write_all(&[0, 255, 128, gain])
+            .map_err(|_stream| FAILURE)?;
+        self.after_save();
+        Ok(())
     }
 
     fn load(&self, input: &mut InputStream<'_>) -> Result<(), PluginError> {
         self.shared.check(false)?;
         let mut state = [0; 4];
-        input.read_exact(&mut state).map_err(|_| FAILURE)?;
+        input.read_exact(&mut state).map_err(|_stream| FAILURE)?;
         let [0, 255, 128, gain @ 0..=128] = state else {
             return Err(FAILURE);
         };
-        if input.read(&mut [0]).map_err(|_| FAILURE)? != 0 {
+        if input.read(&mut [0]).map_err(|_stream| FAILURE)? != 0 {
             return Err(FAILURE);
         }
-        self.shared.1.store(u32::from(gain), Ordering::Relaxed);
+        self.shared.edit.set(gain);
         Ok(())
     }
 }
@@ -290,7 +310,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
 
     fn start_processing(&mut self) -> Result<(), PluginError> {
         self.shared.check(true)?;
-        self.shared.0.request_callback();
+        self.shared.host.request_callback();
         Ok(())
     }
 
@@ -322,6 +342,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.check(true)?;
+        if self.shared.edit.has_edit() {
+            self.shared.host.request_callback();
+        }
         let steady = self.check_transport(time)?;
         let mut port = audio.output_port(0).ok_or(FAILURE)?;
         let mut channels = port
@@ -332,9 +355,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         let mut channels = channels.iter_mut();
         let left = channels.next().ok_or(FAILURE)?;
         let right = channels.next().ok_or(FAILURE)?;
-        let gain =
-            f32::from(u8::try_from(self.shared.1.load(Ordering::Relaxed)).map_err(|_| FAILURE)?)
-                / 128.0;
+        let gain = f32::from(self.shared.edit.value()) / 128.0;
         let mut pending = events.input.iter().peekable();
         for (offset, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let mut saw_on = false;

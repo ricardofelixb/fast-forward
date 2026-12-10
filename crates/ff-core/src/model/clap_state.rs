@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serializer, de::Error};
 const LIMIT: usize = 16 * 1024 * 1024;
 const TOO_LARGE: &str = "CLAP state exceeds 16 MiB";
 
+#[expect(clippy::ref_option, reason = "Serde passes a reference to the field")]
 pub(super) fn serialize<S: Serializer>(
     state: &Option<Arc<[u8]>>,
     serializer: S,

@@ -17,6 +17,8 @@ Run `fast-forward plugin list --json` to find instruments by descriptor `id`, wi
 
 On a note track, run `fast-forward track plugin t3 ff.fixture` (or `fast-forward -p song.ffp track plugin t3 ff.fixture` on disk), replacing the example ID with one from your list. This changes only the note track's sound; assigning the same ID again keeps its saved plugin state. You can assign a CLAP instrument during playback; if it fails to load, the previous assignment stays in place. `undo` and `redo` can restore a track with a missing instrument, but won't replace a working assignment with a missing one during playback. Check the source with `fast-forward track list --json`. With audio enabled, arm the track with `fast-forward track arm t3` to play it from a MIDI keyboard while stopped or playing. Record as usual to make editable notes. Use `render` or `measure --track t3` to hear or inspect the instrument without live audio. To switch back, run `fast-forward track patch t3 factory:init`, even if the old plugin is missing.
 
+`save` captures the current patch of each live CLAP instance that supports state. The bytes live in the project file, not a separate preset. Opening the project restores the patch if the installed plugin accepts it. Live `render` and `measure` use a copy of the current sound without saving it or clearing `dirty`. If an instrument is missing, saving preserves its last stored state; install the instrument before rendering a mix that needs it.
+
 ## Edit a sound
 
 Factory patches are read-only: "is a factory patch. Copy it first". A project patch is shared by every track that uses it. Check `fast-forward patch list` for those tracks before editing; copy the patch if only one track should change.

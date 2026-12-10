@@ -33,6 +33,8 @@ pub use walk::{Cursor, Sounding};
 /// A song and its tracks in creation order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(skip)]
+    lineage: Arc<()>,
     name: String,
     tempo: f64,
     #[serde(rename = "loop")]
@@ -48,9 +50,32 @@ pub struct Project {
 }
 
 impl Project {
+    /// Whether a live update can keep an existing CLAP processor for this track.
+    pub fn keeps_clap_source(&self, old: &Track, after: &Self, next: &Track) -> bool {
+        // Independently loaded snapshots can reorder the same tracks without replacing
+        // their sounds. Within a document, an explicit reassignment has a new identity.
+        old.same_clap_assignment(next)
+            || (!Arc::ptr_eq(&self.lineage, &after.lineage)
+                && old.clap_id().is_some()
+                && old.patch == next.patch)
+    }
+
+    /// Records captured bytes for this assignment without changing its identity.
+    pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
+        if let Some(track) = self.tracks.iter_mut().find(|track| {
+            track.id() == source.id()
+                && track.same_clap_assignment(source)
+                && track.clap_state() != Some(bytes)
+        }) && let TrackSound::Clap { state, .. } = &mut Arc::make_mut(track).patch
+        {
+            *state = Some(Arc::clone(bytes));
+        }
+    }
+
     /// Starts a song with no tracks at 120 BPM.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
+            lineage: Arc::default(),
             name: name.into(),
             tempo: 120.0,
             loop_region: LoopRegion {
@@ -200,6 +225,8 @@ enum TrackSound {
     Native(String),
     Clap {
         clap_id: String,
+        #[serde(skip)]
+        assignment: Arc<()>,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "clap_state")]
         state: Option<Arc<[u8]>>,
     },
@@ -296,6 +323,16 @@ impl Track {
         match &self.patch {
             TrackSound::Native(_) => None,
             TrackSound::Clap { clap_id, .. } => Some(clap_id),
+        }
+    }
+
+    /// Whether these tracks refer to the same CLAP assignment across document edits.
+    pub fn same_clap_assignment(&self, other: &Self) -> bool {
+        match (&self.patch, &other.patch) {
+            (TrackSound::Clap { assignment: a, .. }, TrackSound::Clap { assignment: b, .. }) => {
+                Arc::ptr_eq(a, b)
+            }
+            _ => false,
         }
     }
 

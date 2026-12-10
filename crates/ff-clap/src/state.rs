@@ -1,11 +1,13 @@
 use std::{
     io::{self, Write},
-    sync::{Arc, mpsc},
+    sync::{Arc, atomic::Ordering, mpsc},
+    thread,
+    time::{Duration, Instant},
 };
 
 use clack_extensions::state::PluginState;
 
-use crate::{ClapError, Instance, owner::Message};
+use crate::{ClapError, Instance, host::Signals, owner::Message};
 
 // Same decoded limit as the project format.
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -16,22 +18,54 @@ const TOO_LARGE: &str = "state exceeds 16 MiB";
 pub struct StateHandle {
     pub(crate) token: u64,
     pub(crate) owner: mpsc::Sender<Message>,
+    pub(crate) signals: Arc<Signals>,
+}
+
+/// The serialized sound and the notification generation sampled before saving it.
+#[derive(Debug)]
+pub struct StateSnapshot {
+    /// Notifications received after this generation remain unsaved.
+    pub generation: u64,
+    /// No bytes means the plugin does not provide the state extension.
+    pub bytes: Option<Arc<[u8]>>,
 }
 
 impl StateHandle {
+    /// Whether these handles belong to the same live instance.
+    pub fn same_instance(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.signals, &other.signals)
+    }
+
+    /// Current notification generation of this instance.
+    pub fn generation(&self) -> u64 {
+        self.signals.generation.load(Ordering::Acquire)
+    }
+
     /// Captures the state on the plugin's main thread; unsupported state is absent.
     ///
     /// # Errors
     /// Returns an error if the instance has retired or its plugin fails to save.
-    pub fn snapshot(&self) -> Result<Option<Arc<[u8]>>, ClapError> {
+    pub fn snapshot(&self) -> Result<StateSnapshot, ClapError> {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let generation = loop {
+            let generation = self.generation();
+            if self.signals.pending_flush().is_none() {
+                break generation;
+            }
+            if Instant::now() >= deadline {
+                return Err(ClapError::StateSave("parameter flush timed out"));
+            }
+            thread::sleep(Duration::from_millis(1));
+        };
         let (reply, result) = mpsc::sync_channel(0);
         let retired = |_| ClapError::StateSave("instance is no longer available");
         self.owner
             .send(Message::Save(self.token, reply))
             .map_err(retired)?;
-        result
+        let bytes = result
             .recv()
-            .map_err(|_closed| ClapError::StateSave("owner is no longer available"))?
+            .map_err(|_closed| ClapError::StateSave("owner is no longer available"))??;
+        Ok(StateSnapshot { generation, bytes })
     }
 }
 
@@ -81,5 +115,22 @@ impl Write for Bounded {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_stream_overflow_is_sticky_and_never_truncates_a_write() {
+        let mut stream = Bounded {
+            bytes: vec![0; LIMIT - 1],
+            overflow: false,
+        };
+        assert!(stream.write_all(&[1, 2]).is_err());
+        assert_eq!(stream.bytes.len(), LIMIT - 1);
+        assert!(stream.overflow);
+        assert!(stream.write_all(&[1]).is_err());
     }
 }

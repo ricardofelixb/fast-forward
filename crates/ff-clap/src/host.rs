@@ -1,9 +1,23 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use std::thread::{self, ThreadId};
 
-use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
+use clack_extensions::{
+    params::{
+        HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
+        ParamRescanFlags, PluginParams,
+    },
+    state::{HostState, HostStateImpl},
+    thread_check::{HostThreadCheck, HostThreadCheckImpl},
+};
+use clack_host::events::{
+    event_types::ParamValueEvent,
+    io::{OutputEventBuffer, TryPushError},
+};
 use clack_host::prelude::*;
 
 use crate::{ClapError as Error, Instance};
@@ -27,6 +41,7 @@ pub(crate) struct Host;
 pub(crate) struct Shared {
     main_owner: ThreadId,
     callback_pending: AtomicBool,
+    pub(crate) signals: Arc<Signals>,
 }
 
 impl Shared {
@@ -34,6 +49,7 @@ impl Shared {
         Self {
             main_owner: thread::current().id(),
             callback_pending: AtomicBool::new(false),
+            signals: Arc::default(),
         }
     }
 }
@@ -58,17 +74,84 @@ impl HostThreadCheckImpl for Shared {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Signals {
+    pub(crate) generation: AtomicU64,
+    pub(crate) requested: AtomicU64,
+    pub(crate) flushed: AtomicU64,
+}
+
+impl Signals {
+    fn dirty(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn pending_flush(&self) -> Option<u64> {
+        let requested = self.requested.load(Ordering::Acquire);
+        (requested != self.flushed.load(Ordering::Acquire)).then_some(requested)
+    }
+
+    pub(crate) fn complete_flush(&self, request: u64) {
+        self.dirty();
+        self.flushed.store(request, Ordering::Release);
+    }
+}
+
+pub(crate) struct ParamOutput<'a>(pub(crate) &'a Signals);
+
+impl OutputEventBuffer for ParamOutput<'_> {
+    fn try_push(&mut self, event: &UnknownEvent) -> Result<(), TryPushError> {
+        if event.as_event::<ParamValueEvent>().is_some() {
+            self.0.dirty();
+        }
+        Ok(())
+    }
+}
+
+impl HostParamsImplShared for Shared {
+    fn request_flush(&self) {
+        self.signals.requested.fetch_add(1, Ordering::Release);
+        self.signals.dirty();
+    }
+}
+
+impl<'a> MainThreadHandler<'a> for &'a Signals {}
+
+impl HostStateImpl for &'_ Signals {
+    fn mark_dirty(&self) {
+        self.dirty();
+    }
+}
+
+impl HostParamsImplMainThread for &'_ Signals {
+    fn rescan(&self, flags: ParamRescanFlags) {
+        if flags.intersects(ParamRescanFlags::VALUES | ParamRescanFlags::ALL) {
+            self.dirty();
+        }
+    }
+
+    fn clear(&self, _: ClapId, _: ParamClearFlags) {}
+}
+
 impl HostHandlers for Host {
     type Shared<'a> = Shared;
-    type MainThread<'a> = ();
+    type MainThread<'a> = &'a Signals;
     type AudioProcessor<'a> = ();
 
     fn declare_extensions(builder: &mut HostExtensions<'_, Self>, _: &Shared) {
-        builder.register::<HostThreadCheck>();
+        builder
+            .register::<HostThreadCheck>()
+            .register::<HostState>()
+            .register::<HostParams>();
     }
 }
 
 impl Instance {
+    pub(crate) fn signals(&self) -> Arc<Signals> {
+        self.0
+            .access_shared_handler(|shared| Arc::clone(&shared.signals))
+    }
+
     pub(crate) fn dispatch_callback(&mut self) {
         // A new request made during the callback stays pending for the next turn.
         if self
@@ -76,6 +159,19 @@ impl Instance {
             .access_shared_handler(|shared| shared.callback_pending.swap(false, Ordering::AcqRel))
         {
             self.0.call_on_main_thread_callback();
+        }
+        let signals = self.signals();
+        if let Some(request) = signals.pending_flush()
+            && let Some(mut handle) = self.0.inactive_plugin_handle()
+        {
+            if let Some(params) = handle.get_extension::<PluginParams>() {
+                params.flush(
+                    &mut handle,
+                    &InputEvents::empty(),
+                    &mut OutputEvents::from_buffer(&mut ParamOutput(&signals)),
+                );
+            }
+            signals.complete_flush(request);
         }
     }
 
@@ -87,7 +183,7 @@ impl Instance {
         process: impl FnOnce(&mut StartedPluginAudioProcessor<Host>) -> Result<(), PluginInstanceError>
         + Send,
     ) -> Result<(), Error> {
-        let activated = self.0.activate(|_, ()| (), config);
+        let activated = self.0.activate(|_, _| (), config);
         self.dispatch_callback();
         let stopped = activated?;
         let joined = thread::scope(|scope| {

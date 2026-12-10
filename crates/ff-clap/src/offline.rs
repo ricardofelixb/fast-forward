@@ -2,6 +2,7 @@ use std::{fmt, sync::mpsc};
 
 use clack_extensions::{
     note_ports::NoteDialects,
+    params::PluginParams,
     tail::{PluginTail, TailLength},
 };
 use clack_host::events::EventFlags;
@@ -12,8 +13,8 @@ use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 
 use crate::{
-    ClapError,
-    host::{Host, audio_call},
+    ClapError, StateHandle,
+    host::{Host, ParamOutput, audio_call},
     owner::Message,
 };
 
@@ -74,8 +75,7 @@ pub struct BlockTime {
 
 /// An instrument's audio handle and reusable buffers.
 pub struct OfflineInstrument {
-    owner: mpsc::Sender<Message>,
-    token: u64,
+    state: StateHandle,
     processor: Option<PluginAudioProcessor<Host>>,
     dialect: NoteDialects,
     ports: AudioPorts,
@@ -94,16 +94,14 @@ impl fmt::Debug for OfflineInstrument {
 
 impl OfflineInstrument {
     pub(crate) fn new(
-        owner: mpsc::Sender<Message>,
-        token: u64,
+        state: StateHandle,
         processor: StoppedPluginAudioProcessor<Host>,
         dialect: NoteDialects,
         rate: u32,
         capacity: usize,
     ) -> Self {
         Self {
-            owner,
-            token,
+            state,
             processor: Some(PluginAudioProcessor::Stopped(processor)),
             dialect,
             ports: AudioPorts::with_capacity(2, 1),
@@ -124,11 +122,8 @@ impl OfflineInstrument {
     }
 
     /// Returns a control handle that addresses just this instance.
-    pub fn state_handle(&self) -> crate::StateHandle {
-        crate::StateHandle {
-            token: self.token,
-            owner: self.owner.clone(),
-        }
+    pub fn state_handle(&self) -> StateHandle {
+        self.state.clone()
     }
 
     /// Whether live note gates share one address per MIDI key.
@@ -229,11 +224,21 @@ impl OfflineInstrument {
             if reset {
                 processor.reset();
             }
+            let signals = &self.state.signals;
+            let mut output_events = ParamOutput(signals);
+            let mut events = OutputEvents::from_buffer(&mut output_events);
+            if let Some(request) = signals.pending_flush() {
+                let mut handle = processor.plugin_handle();
+                if let Some(params) = handle.get_extension::<PluginParams>() {
+                    params.flush_active(&mut handle, &InputEvents::empty(), &mut events);
+                }
+                signals.complete_flush(request);
+            }
             let status = processor.process(
                 &InputAudioBuffers::empty(),
                 &mut output,
                 &InputEvents::from_buffer(&self.events),
-                &mut OutputEvents::void(),
+                &mut events,
                 Some(start as u64),
                 Some(&transport),
             )?;
@@ -286,8 +291,9 @@ impl Drop for OfflineInstrument {
             };
             let (done, wait) = mpsc::sync_channel(0);
             if self
+                .state
                 .owner
-                .send(Message::Dispose(self.token, processor, done))
+                .send(Message::Dispose(self.state.token, processor, done))
                 .is_ok()
             {
                 let _done = wait.recv();

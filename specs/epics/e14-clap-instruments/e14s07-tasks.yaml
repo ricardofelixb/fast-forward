@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-engine --test plugin_state --test sess
 tasks:
   - id: 1
     description: Add bounded base64 state to the plugin source and implement CLAP stream save/load on the owner. Prove binary round trip, malformed data rejection and preservation if the library is missing.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [state-stream, format]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state && bash tools/check.sh deny"
   - id: 2
     description: Snapshot edited instances for save, render, measure and replacement. Test dirty generations, separate offline audio, fresh-session reopen, undo and atomic failure without touching the callback.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [session, dirty-state]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_state --test session --test realtime"
