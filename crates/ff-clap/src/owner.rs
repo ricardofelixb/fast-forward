@@ -2,7 +2,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
-    sync::{Mutex, PoisonError, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -11,21 +11,30 @@ use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
 
 use crate::{
-    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Instance, OfflineInstrument, host::Host,
+    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Instance, OfflineInstrument,
+    host::{Host, Signals},
 };
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner::Idle);
 
-type Prepared = (u64, StoppedPluginAudioProcessor<Host>, NoteDialects);
+type Prepared = (
+    u64,
+    StoppedPluginAudioProcessor<Host>,
+    NoteDialects,
+    Arc<Signals>,
+);
+type StateReply = mpsc::SyncSender<Result<Option<Arc<[u8]>>, ClapError>>;
 
 pub(crate) enum Message {
     List(mpsc::Sender<Vec<Descriptor>>),
     Prepare(
         String,
+        Option<Arc<[u8]>>,
         u32,
         bool,
         mpsc::SyncSender<Result<Prepared, ClapError>>,
     ),
+    Save(u64, StateReply),
     Dispose(u64, StoppedPluginAudioProcessor<Host>, mpsc::SyncSender<()>),
     Shutdown,
 }
@@ -54,7 +63,19 @@ pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
 /// # Errors
 /// Returns an error if the instrument cannot be resolved, initialized or started offline.
 pub fn prepare_instrument(id: &str, rate: u32) -> Result<OfflineInstrument, ClapError> {
-    let mut instrument = prepare(id, rate, true, 0)?;
+    prepare_instrument_with_state(id, None, rate)
+}
+
+/// Creates a fresh offline instrument, restoring saved state before activation.
+///
+/// # Errors
+/// Returns an error if the state is rejected or the instrument cannot start offline.
+pub fn prepare_instrument_with_state(
+    id: &str,
+    state: Option<Arc<[u8]>>,
+    rate: u32,
+) -> Result<OfflineInstrument, ClapError> {
+    let mut instrument = prepare(id, state, rate, true, 0)?;
     instrument.start()?;
     Ok(instrument)
 }
@@ -67,12 +88,14 @@ pub fn prepare_live_instrument(
     id: &str,
     rate: u32,
     events: usize,
+    state: Option<Arc<[u8]>>,
 ) -> Result<OfflineInstrument, ClapError> {
-    prepare(id, rate, false, events)
+    prepare(id, state, rate, false, events)
 }
 
 fn prepare(
     id: &str,
+    state: Option<Arc<[u8]>>,
     rate: u32,
     offline: bool,
     events: usize,
@@ -80,13 +103,21 @@ fn prepare(
     let owner = owner().map_err(ClapError::Owner)?;
     let (reply, result) = mpsc::sync_channel(0);
     owner
-        .send(Message::Prepare(id.to_owned(), rate, offline, reply))
+        .send(Message::Prepare(id.to_owned(), state, rate, offline, reply))
         .map_err(|_disconnected| ClapError::Owner(closed()))?;
-    let (token, processor, dialect) = result
+    let (token, processor, dialect, signals) = result
         .recv()
         .map_err(|_disconnected| ClapError::Owner(closed()))??;
     Ok(OfflineInstrument::new(
-        owner, token, processor, dialect, rate, events,
+        crate::StateHandle {
+            token,
+            owner,
+            signals,
+        },
+        processor,
+        dialect,
+        rate,
+        events,
     ))
 }
 
@@ -130,15 +161,15 @@ fn serve(receive: &mpsc::Receiver<Message>) {
             Message::List(reply) if !closing => {
                 let _sent = reply.send(catalog.instruments().cloned().collect());
             }
-            Message::Prepare(id, rate, offline, reply) if !closing => {
-                match activate(&catalog, &id, rate, offline) {
+            Message::Prepare(id, state, rate, offline, reply) if !closing => {
+                match activate(&catalog, &id, state.as_deref(), rate, offline) {
                     Ok((mut instance, processor, dialect)) => {
-                        match reply.send(Ok((token, processor, dialect))) {
+                        match reply.send(Ok((token, processor, dialect, instance.signals()))) {
                             Ok(()) => {
                                 active.insert(token, instance);
                                 token += 1;
                             }
-                            Err(mpsc::SendError(Ok((_, processor, _)))) => {
+                            Err(mpsc::SendError(Ok((_, processor, _, _)))) => {
                                 instance.0.deactivate(processor);
                             }
                             Err(mpsc::SendError(Err(_))) => {
@@ -150,6 +181,13 @@ fn serve(receive: &mpsc::Receiver<Message>) {
                         let _sent = reply.send(Err(err));
                     }
                 }
+            }
+            Message::Save(token, reply) => {
+                let snapshot = active
+                    .get_mut(&token)
+                    .ok_or(ClapError::StateSave("instance has retired"))
+                    .and_then(Instance::save_state);
+                let _sent = reply.send(snapshot);
             }
             Message::Dispose(token, processor, done) => {
                 if let Some(mut instance) = active.remove(&token) {
@@ -171,6 +209,7 @@ fn serve(receive: &mpsc::Receiver<Message>) {
 fn activate(
     catalog: &Catalog,
     id: &str,
+    state: Option<&[u8]>,
     rate: u32,
     offline: bool,
 ) -> Result<(Instance, StoppedPluginAudioProcessor<Host>, NoteDialects), ClapError> {
@@ -178,12 +217,16 @@ fn activate(
     let entry = catalog.instrument(id).ok_or_else(missing)?;
     let id = CString::new(id).map_err(|_nul| missing())?;
     let mut instance = entry.instantiate(&id)?;
+    if let Some(bytes) = state {
+        instance.restore_state(bytes)?;
+    }
     let dialect = instance.instrument_dialect()?;
     if offline {
         instance.offline_mode()?;
     }
+    instance.dispatch_callback();
     let processor = instance.0.activate(
-        |_, ()| (),
+        |_, _| (),
         PluginAudioConfiguration {
             sample_rate: f64::from(rate),
             min_frames_count: 1,

@@ -32,7 +32,7 @@ After your edit, note the `revision` from `fast-forward status --json`. Before e
 
 ## Save without discarding work
 
-`dirty: true` means there are unsaved edits. Run `fast-forward save` to write them to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
+`dirty: true` means the project or a live CLAP instrument has unsaved changes. A plugin tweak can set `dirty` without changing `revision`. Run `fast-forward save` to capture the live sound and write it to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
 
 Never run `fast-forward quit --force` or `fast-forward open other.ffp --discard` unless the user asks to discard their edits. Ctrl+C in the server also discards unsaved work.
 

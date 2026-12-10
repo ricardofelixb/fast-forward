@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ff_clap::{BlockTime, NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Cursor, Sounding, Track};
 
@@ -32,8 +34,13 @@ pub(crate) struct Hosted {
 }
 
 impl Hosted {
-    pub(super) fn new(track: &str, id: &str, rate: u32) -> Result<Self, CommandError> {
-        let processor = ff_clap::prepare_live_instrument(id, rate, EDGES)
+    pub(super) fn new(
+        track: &str,
+        id: &str,
+        rate: u32,
+        state: Option<Arc<[u8]>>,
+    ) -> Result<Self, CommandError> {
+        let processor = ff_clap::prepare_live_instrument(id, rate, EDGES, state)
             .map_err(|err| crate::instrument::hosted::unavailable(track, id, err))?;
         Ok(Self {
             keys: processor.uses_midi1().then_some([0; 128]),
@@ -45,6 +52,10 @@ impl Hosted {
             id: 0,
             failed: false,
         })
+    }
+
+    pub(super) fn state_handle(&self) -> ff_clap::StateHandle {
+        self.processor.state_handle()
     }
 
     pub(crate) fn sample(&self, frame: usize) -> Stereo {

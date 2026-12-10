@@ -168,7 +168,19 @@ pub struct EngineInput {
     recorder: Recorder,
     recording: bool,
     click: bool,
-    plugin_errors: Option<BTreeMap<String, CommandError>>,
+    plugins: Option<Plugins>,
+}
+
+#[derive(Debug, Default)]
+struct Plugins {
+    errors: BTreeMap<String, CommandError>,
+    states: BTreeMap<String, (ff_clap::StateHandle, u64)>,
+}
+
+pub(crate) struct PluginCapture {
+    pub(crate) track: Arc<Track>,
+    pub(crate) state: ff_clap::StateSnapshot,
+    instance: ff_clap::StateHandle,
 }
 
 impl LiveEngine {
@@ -207,12 +219,12 @@ impl LiveEngine {
         let dropped = Arc::default();
         let midi_clock = Arc::default();
         let mut state = State::new(project, rate, &snapshot.pool, 0);
-        let plugin_errors = plugins.then(|| {
-            let mut errors = BTreeMap::new();
+        let plugins = plugins.then(|| {
+            let mut plugins = Plugins::default();
             state
                 .mixer
-                .prepare_hosted(project, remember_error(&mut errors));
-            errors
+                .prepare_hosted(project, |track, id| plugins.prepare(track, id, rate, None));
+            plugins
         });
         (
             Self {
@@ -251,7 +263,7 @@ impl LiveEngine {
                 recorder,
                 recording: false,
                 click: false,
-                plugin_errors,
+                plugins,
             },
         )
     }
@@ -671,11 +683,29 @@ impl LiveEngine {
     }
 }
 
-fn remember_error(
-    errors: &mut BTreeMap<String, CommandError>,
-) -> impl FnMut(&Track, CommandError) + '_ {
-    |track, error| {
-        errors.insert(track.id().into(), error);
+impl Plugins {
+    fn prepare(
+        &mut self,
+        track: &Track,
+        id: &str,
+        rate: u32,
+        prepared: Option<PreparedHosted>,
+    ) -> Option<PreparedHosted> {
+        match prepared.map_or_else(
+            || PreparedHosted::new(track.id(), id, rate, track.clap_state().cloned()),
+            Ok,
+        ) {
+            Ok(prepared) => {
+                let handle = prepared.state_handle();
+                let generation = handle.generation();
+                self.states.insert(track.id().into(), (handle, generation));
+                Some(prepared)
+            }
+            Err(error) => {
+                self.errors.insert(track.id().into(), error);
+                None
+            }
+        }
     }
 }
 
@@ -926,10 +956,11 @@ impl EngineInput {
         &self,
         track: &str,
         id: &str,
+        state: Option<Arc<[u8]>>,
         assignments: &mut Assignments,
     ) -> Result<(), CommandError> {
         if self.hosts_plugins() {
-            let prepared = PreparedHosted::new(track, id, self.rate)?;
+            let prepared = PreparedHosted::new(track, id, self.rate, state)?;
             assignments.insert(track.to_owned(), (id.to_owned(), prepared));
         }
         Ok(())
@@ -996,11 +1027,18 @@ impl EngineInput {
                 .messages
                 .push_back(Message::Loop(project.loop_region().into()));
         }
-        if let Some(errors) = &mut self.plugin_errors {
-            errors.retain(|track, _| {
-                project.track(track).ok().and_then(Track::clap_id)
-                    == before.project.track(track).ok().and_then(Track::clap_id)
-            });
+        if let Some(plugins) = &mut self.plugins {
+            let retained = |id: &str| {
+                project
+                    .track(id)
+                    .ok()
+                    .zip(before.project.track(id).ok())
+                    .is_some_and(|(current, old)| {
+                        before.project.keeps_clap_source(old, project, current)
+                    })
+            };
+            plugins.errors.retain(|id, _| retained(id));
+            plugins.states.retain(|id, _| retained(id));
         }
         for mut change in live_changes(
             &before.project,
@@ -1008,16 +1046,13 @@ impl EngineInput {
             self.rate,
             (&before.pool, &snapshot.pool),
         ) {
-            if let Some(errors) = &mut self.plugin_errors {
+            if let Some(plugins) = &mut self.plugins {
                 change.prepare_hosted(project, |track, id| {
-                    if let Some((prepared_id, hosted)) = assignments.remove(track.id())
-                        && prepared_id == id
-                    {
-                        return Some(hosted);
-                    }
-                    PreparedHosted::new(track.id(), id, self.rate)
-                        .map_err(|error| remember_error(errors)(track, error))
-                        .ok()
+                    let prepared = assignments
+                        .remove(track.id())
+                        .filter(|(prepared_id, _)| prepared_id == id)
+                        .map(|(_, hosted)| hosted);
+                    plugins.prepare(track, id, self.rate, prepared)
                 });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
@@ -1044,11 +1079,11 @@ impl EngineInput {
             &snapshot.pool,
             midi_project,
         ));
-        if let Some(errors) = &mut self.plugin_errors {
-            errors.clear();
-            state
-                .mixer
-                .prepare_hosted(&snapshot.project, remember_error(errors));
+        if let Some(plugins) = &mut self.plugins {
+            *plugins = Plugins::default();
+            state.mixer.prepare_hosted(&snapshot.project, |track, id| {
+                plugins.prepare(track, id, self.rate, None)
+            });
         }
         self.prepared.messages.push_back(Message::Reset(
             state,
@@ -1137,21 +1172,109 @@ impl EngineInput {
 
     /// Load failure for this track's most recently prepared CLAP source.
     pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
-        self.plugin_errors.as_ref()?.get(track)
+        self.plugins.as_ref()?.errors.get(track)
     }
 
     pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
         // The error may belong to an older assignment while an edit waits to be sent.
         self.plugin_error(track.id()).is_some()
-            && self
-                .sent
-                .project
-                .note_track(track.id())
-                .is_ok_and(|sent| sent.clap_id() == track.clap_id())
+            && self.sent.project.note_track(track.id()).is_ok_and(|sent| {
+                sent.same_clap_assignment(track)
+                    || (sent.clap_id().is_none() && track.clap_id().is_none())
+            })
     }
 
     pub(crate) const fn hosts_plugins(&self) -> bool {
-        self.plugin_errors.is_some()
+        self.plugins.is_some()
+    }
+
+    pub(crate) fn plugins_dirty(&self, project: &Project) -> bool {
+        self.plugins.as_ref().is_some_and(|plugins| {
+            plugins.states.iter().any(|(id, (handle, saved))| {
+                handle.generation() != *saved
+                    && self
+                        .sent
+                        .project
+                        .track(id)
+                        .ok()
+                        .zip(project.track(id).ok())
+                        .is_some_and(|(sent, track)| track.same_clap_assignment(sent))
+            })
+        })
+    }
+
+    pub(crate) fn capture_plugins(
+        &mut self,
+        project: &Project,
+        mut select: impl FnMut(&Track) -> bool,
+    ) -> Result<Vec<PluginCapture>, CommandError> {
+        if !self.hosts_plugins() {
+            return Ok(Vec::new());
+        }
+        let selected: Vec<_> = project
+            .tracks()
+            .iter()
+            .filter(|track| track.clap_id().is_some() && select(track))
+            .collect();
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The latest assignment can be queued behind a processor retirement fence.
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !Arc::ptr_eq(&self.sent, &self.desired) || !self.prepared.messages.is_empty() {
+            self.reclaim();
+            if self.send.is_abandoned() || Instant::now() >= deadline {
+                return Err(CommandError::new(
+                    "clap_state",
+                    "CLAP assignment update timed out.",
+                    "Check the live audio output and retry.",
+                ));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        let plugins = self.plugins.as_ref().expect("hosting is enabled");
+        selected
+            .into_iter()
+            .filter_map(|track| {
+                if !self
+                    .sent
+                    .project
+                    .track(track.id())
+                    .is_ok_and(|sent| sent.same_clap_assignment(track))
+                {
+                    return None;
+                }
+                let (handle, _) = plugins.states.get(track.id())?;
+                Some(
+                    handle
+                        .snapshot()
+                        .map(|state| PluginCapture {
+                            track: Arc::clone(track),
+                            state,
+                            instance: handle.clone(),
+                        })
+                        .map_err(|error| {
+                            CommandError::new(
+                                "clap_state",
+                                format!("{}: {error}", track.id()),
+                                "Check the instrument and retry.",
+                            )
+                        }),
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn acknowledge_plugins(&mut self, captures: &[PluginCapture]) {
+        if let Some(plugins) = &mut self.plugins {
+            for capture in captures {
+                if let Some((instance, saved)) = plugins.states.get_mut(capture.track.id())
+                    && instance.same_instance(&capture.instance)
+                {
+                    *saved = capture.state.generation;
+                }
+            }
+        }
     }
 
     /// Reads the position most recently published by the audio thread.

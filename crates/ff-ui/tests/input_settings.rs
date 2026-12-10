@@ -295,7 +295,7 @@ fn stopped_settings_repaints_input_peaks_and_clears_them_on_loss() {
         "active input should schedule a repaint without transport or UI activity"
     );
     ui.get_by_label("Input peak: silent");
-    ui.get_by_label("Silent: disabled by --no-audio");
+    ui.get_by_label("Silent: simulated output");
 
     let (mut samples, errors) = backend.inventory().callbacks.take().unwrap();
     samples.f32(&[1.0, 0.5]);

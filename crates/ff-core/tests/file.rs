@@ -361,7 +361,7 @@ fn v2_round_trips_clap_assignments_without_installed_plugins() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let mut input = v2();
-    let assignment = json!({"clap_id":"not.installed", "state":{"reserved":true}});
+    let assignment = json!({"clap_id":"not.installed", "state":"AP+A"});
     input["tracks"][0]["patch"] = assignment.clone();
     fs::write(&path, input.to_string()).unwrap();
     let project = Project::load(&path).unwrap();

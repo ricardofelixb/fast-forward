@@ -111,7 +111,7 @@ fn lists_and_selects_exact_ids_and_prints_levels() {
         live::ff(root, "client", &["input", "status"]).env("XDG_RUNTIME_DIR", "../run")
     );
     let status = String::from_utf8(success(root, &["status"])).unwrap();
-    assert!(status.contains("Audio: silent (disabled by --no-audio)."));
+    assert!(status.contains("Audio: silent (simulated output)."));
     assert!(status.contains("Input: active, test:mic:b, 2 channels, 48000 Hz, f32."));
     let text = String::from_utf8(success(root, &["input", "off"])).unwrap();
     assert!(text.starts_with("Input: off.\n  Capture: generation "));

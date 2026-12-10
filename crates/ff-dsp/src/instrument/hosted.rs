@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ff_clap::{NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Note, Track};
 
@@ -8,6 +10,7 @@ use crate::effects::Stereo;
 pub(crate) struct Hosted {
     track: String,
     id: String,
+    state: Option<Arc<[u8]>>,
     edges: Vec<NoteEdge>,
     next: usize,
     start: usize,
@@ -20,6 +23,7 @@ impl Hosted {
         Self {
             track: track.id().into(),
             id: id.into(),
+            state: track.clap_state().cloned(),
             edges: Vec::new(),
             next: 0,
             start: 0,
@@ -53,8 +57,10 @@ impl Hosted {
     }
 
     pub(crate) fn prepare(&mut self, rate: u32) -> Result<(), CommandError> {
-        self.processor =
-            Some(ff_clap::prepare_instrument(&self.id, rate).map_err(|err| self.error(err))?);
+        self.processor = Some(
+            ff_clap::prepare_instrument_with_state(&self.id, self.state.clone(), rate)
+                .map_err(|err| self.error(err))?,
+        );
         Ok(())
     }
 
