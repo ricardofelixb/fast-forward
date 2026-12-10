@@ -1,4 +1,4 @@
-use ff_clap::{Param, ParamFlags, ParamLookup, StateHandle, find_param};
+use ff_clap::{ParamLookup, StateHandle, find_param};
 use ff_core::{AutomationParam, Command, CommandError, Project, Ticks, Track};
 use serde_json::{Value, json};
 
@@ -142,33 +142,20 @@ pub(crate) fn prepare_target(
         return Ok(None);
     };
     let lookup = |error| plugin_params::lookup_error(track, selector, error);
-    // A saved lane snapshots its selector as well as its range. Look there
-    // first, so it stays editable even when the plugin cannot be opened.
-    let cached: Vec<_> = track
-        .automation()
-        .iter()
-        .filter_map(|lane| {
-            let param = lane.param()?;
-            Some(Param {
-                id: lane.target().strip_prefix("param:")?.parse().ok()?,
-                name: param.name.clone(),
-                module: param.module.clone(),
-                min: param.min,
-                max: param.max,
-                default: param.default,
-                value: param.default,
-                text: None,
-                flags: ParamFlags::default(),
-            })
-        })
-        .collect();
-    match find_param(&cached, selector) {
-        Ok(param) => {
-            *target = format!("param:{}", param.id);
+    // Only IDs can select saved lanes without the full parameter catalog.
+    if !selector.is_empty() && selector.bytes().all(|byte| byte.is_ascii_digit()) {
+        let id = selector
+            .parse::<u32>()
+            .map_err(|_| lookup(ParamLookup::Unknown))?;
+        let canonical = format!("param:{id}");
+        if track
+            .automation()
+            .iter()
+            .any(|lane| lane.target() == canonical)
+        {
+            *target = canonical;
             return Ok(None);
         }
-        Err(ParamLookup::Unknown) => {}
-        Err(error) => return Err(lookup(error)),
     }
     let (plugin, params) = plugin_params::read(track, live().as_ref())?;
     let param = find_param(&params, selector).map_err(lookup)?;
