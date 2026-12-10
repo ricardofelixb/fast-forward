@@ -305,7 +305,7 @@ fn show_plugin(session: &SessionHandle, display: &mut Display) {
     } else if let Err(error) = session
         .execute(
             Command::PluginShow {
-                track: track.id().into(),
+                target: track.id().into(),
             }
             .into(),
         )

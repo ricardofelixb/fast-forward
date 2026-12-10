@@ -340,6 +340,23 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
             edit(dir, &["track", "add", "key", "--audio"]);
             edit(dir, &["track", "insert", "add", "t1", "compressor"]);
         }
+        "plugin info" => {
+            fs::create_dir(dir.join("system")).expect("fixture plugin directory can be created");
+            fs::write(dir.join("system/fixture-live.clap"), [])
+                .expect("fixture plugin marker can be created");
+            edit(
+                dir,
+                &[
+                    "track",
+                    "insert",
+                    "add",
+                    "t1",
+                    "clap",
+                    "--plugin",
+                    "ff.effect.latency",
+                ],
+            );
+        }
         _ => {}
     }
 }

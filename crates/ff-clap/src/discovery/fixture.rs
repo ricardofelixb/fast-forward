@@ -3,6 +3,7 @@
 mod echo;
 mod events;
 mod gate;
+mod gui;
 mod presets;
 pub use echo::fixture_edit_feedback;
 pub use events::{HostEvent, fixture_socket};
@@ -74,10 +75,12 @@ impl Entry for Fixture {
             let path = path.to_bytes();
             path.ends_with(b"/fixture-gui.clap") || path.ends_with(b"/fixture-live.clap")
         }) {
-            descriptors.push(
+            descriptors.extend([
                 PluginDescriptor::new("ff.fixture.gui", "Fixture GUI Synth")
                     .with_features([INSTRUMENT]),
-            );
+                PluginDescriptor::new("ff.effect.gui", "Fixture GUI Effect")
+                    .with_features([AUDIO_EFFECT]),
+            ]);
         }
         if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-params.clap")) {
             descriptors.extend([
@@ -124,7 +127,8 @@ impl PluginFactoryImpl for Factory {
             .iter()
             .find(|descriptor| descriptor.id() == Some(id))?;
         let midi = match id.to_bytes() {
-            b"ff.effect" | b"ff.effect.latency" | b"ff.effect.endless" | b"ff.effect.mono" => {
+            b"ff.effect" | b"ff.effect.latency" | b"ff.effect.endless" | b"ff.effect.mono"
+            | b"ff.effect.gui" => {
                 return Some(echo::instance(host, descriptor, id));
             }
             b"ff.fixture"

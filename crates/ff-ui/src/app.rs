@@ -1274,7 +1274,7 @@ impl App {
             patch_panel::Edit::OpenPlugin { track, generation } => {
                 let message = format!("Opened editor for {track}.");
                 self.execute_with_message(
-                    Command::PluginShow { track }.into(),
+                    Command::PluginShow { target: track }.into(),
                     Some(message),
                     Some(generation),
                 )

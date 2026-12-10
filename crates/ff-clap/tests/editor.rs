@@ -4,7 +4,8 @@
 use std::{env, fs, process, sync::mpsc::Receiver, time::Duration};
 
 use ff_clap::{
-    EditorError, fixture_instances, prepare_instrument, prepare_live_instrument,
+    EditorError, fixture_instances, prepare_instrument, prepare_live_effect,
+    prepare_live_instrument,
     test_editor::{Call, Input, recording_window, request},
 };
 
@@ -114,6 +115,31 @@ fn editor_belongs_to_the_live_generation() {
         handle.show_editor(),
         Err(EditorError::NoLiveInstance)
     ));
+}
+
+#[test]
+fn effect_editor_closes_on_retirement() {
+    if !in_fixture("effect_editor_closes_on_retirement") {
+        return;
+    }
+    let (_window, calls) = recording_window(None);
+    let effect = prepare_live_effect("ff.effect.gui", 48_000, None).unwrap();
+    let handle = effect.state_handle();
+    handle.show_editor().unwrap();
+    observed(
+        &calls,
+        &[
+            Call::Window,
+            Call::Create,
+            Call::SizeHints((320, 200), (320, 200), true),
+            Call::Resize(320, 200),
+            Call::Parent,
+            Call::Map,
+            Call::Show,
+        ],
+    );
+    drop(effect);
+    observed(&calls, &[Call::Hide, Call::Destroy, Call::Release]);
 }
 
 #[test]

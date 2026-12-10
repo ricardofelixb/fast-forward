@@ -120,6 +120,8 @@ pub enum ParamType {
     TrackId,
     /// A project-wide track insert identifier such as i1.
     InsertId,
+    /// A track or effect identifier, such as t1 or i1.
+    PluginTarget,
     /// A compressor's internal signal or the ID of an external detector track.
     TrackOrInternal {
         /// Accepted alternative to a track ID.
@@ -274,6 +276,14 @@ const INSERT: ParamSpec = param(
     None,
     Positional,
     "Insert ID",
+);
+const PLUGIN_TARGET: ParamSpec = param(
+    "target",
+    ParamType::PluginTarget,
+    true,
+    None,
+    Positional,
+    "Track ID for an instrument, or effect ID for a track insert or return effect",
 );
 const EQ_BAND: ParamSpec = param(
     "band",
@@ -630,8 +640,10 @@ commands! {
         preset: String => param("preset", Text, true, None, Positional, "Preset ref from plugin preset list, or a case-insensitive name");
         state: PreparedClapEdit
     } => "plugin preset load", Edit, "Load a CLAP instrument preset and save its state", "fast-forward plugin preset load t1 plugin#quiet --json";
-    PluginShow { track: String => TRACK }
-        => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
+    PluginInfo { target: String => PLUGIN_TARGET }
+        => "plugin info", Query, "Show a CLAP instrument or effect's metadata and latency", "fast-forward plugin info i1 --json";
+    PluginShow { target: String => PLUGIN_TARGET }
+        => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP plugin", "fast-forward plugin show i1";
     ClipAdd {
         track: String => TRACK,
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
@@ -1305,6 +1317,7 @@ impl Command {
             | Self::PluginParamSet { .. }
             | Self::PluginPresetList { .. }
             | Self::PluginPresetLoad { .. }
+            | Self::PluginInfo { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList
@@ -1550,6 +1563,12 @@ impl CommandSpec {
     /// # Errors
     /// Returns a parameter error when an argument does not match the spec.
     pub fn parse_args(&self, mut args: Map<String, Value>) -> Result<Command, CommandError> {
+        if self.name == "plugin show"
+            && !args.contains_key("target")
+            && let Some(track) = args.remove("track")
+        {
+            args.insert("target".into(), track);
+        }
         let mut values = Map::new();
         for param in self.params {
             let input = args
@@ -1592,6 +1611,11 @@ impl ParamSpec {
         self.scalar(input)
     }
 
+    fn plugin_target(&self, text: &str) -> Result<(), CommandError> {
+        crate::patch::check_name("plugin target ID", text)
+            .map_err(|error| self.invalid(error.message()))
+    }
+
     fn scalar(&self, input: Value) -> Result<Value, CommandError> {
         let text = match &input {
             Value::String(text) => text.as_str(),
@@ -1625,6 +1649,7 @@ impl ParamSpec {
         match self.ty {
             TrackId => self.id(input, 't'),
             ParamType::InsertId => self.id(input, 'i'),
+            ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
             ParamType::TrackOrInternal { values } if !values.contains(&text) => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),

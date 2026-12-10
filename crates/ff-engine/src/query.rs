@@ -2,6 +2,7 @@
 
 pub(crate) mod automation;
 pub(crate) mod plugin_params;
+pub(crate) mod plugin_target;
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -298,6 +299,7 @@ pub fn execute(
             },
         )?,
         Command::PatchShow { patch } => patch_show(project, patch)?,
+        Command::PluginInfo { target } => plugin_target::offline_info(project, target)?,
         Command::PluginPresetList {
             track,
             find,
