@@ -181,8 +181,7 @@ fn preset_buttons_load_clap_presets_in_list_order() {
     };
     keyboard.expect_frame(&page("1.00", 1.0));
 
-    keyboard.press(Button::PresetUp);
-    keyboard.expect_frame(&screen::message(&["Indexing presets…"]));
+    // Connecting can already start the index for the LEDs. Wait for it before stepping.
     let listed = execute(&session, "plugin preset list", &["t1"]);
     let names: Vec<_> = listed["presets"]
         .as_array()

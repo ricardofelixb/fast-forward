@@ -130,8 +130,12 @@ impl Bindings {
         if status.undo_depth == 0 {
             leds.set(Button::Undo, Level::Off);
         }
-        if !track.is_some_and(|track| {
-            track.clap_id().is_some() || view.project.track_sound(track).is_some()
+        if !track.is_some_and(|track| match track.clap_id() {
+            Some(plugin) => matches!(
+                ff_clap::preset_index(plugin, true),
+                Ok(ff_clap::PresetStatus::Complete(index)) if !index.presets.is_empty()
+            ),
+            None => view.project.track_sound(track).is_some(),
         }) {
             for button in PRESET_BUTTONS {
                 leds.set(button, Level::Off);
