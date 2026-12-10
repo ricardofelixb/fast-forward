@@ -14,8 +14,8 @@ use std::{
 };
 
 use ff_core::{
-    ClapSound, CommandError, Document, Insert, InsertEffect, KitPreview, Patch, Pitch, PreviewNote,
-    Project, Ticks, Track, TrackKind,
+    ClapSound, CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks,
+    Track, TrackKind,
 };
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
@@ -261,8 +261,8 @@ impl LiveEngine {
                 .prepare_hosted(project, |track, id| plugins.prepare(track, id, rate, None));
             state
                 .mixer
-                .prepare_live_effects(project, &mut |insert, activate| {
-                    plugins.prepare_effect(insert, activate);
+                .prepare_live_effects(project, &mut |id, sound, activate| {
+                    plugins.prepare_effect(id, sound, activate);
                 });
             plugins
         });
@@ -749,13 +749,14 @@ impl Plugins {
 
     fn prepare_effect(
         &mut self,
-        insert: &Insert,
+        id: &str,
+        sound: &ClapSound,
         activate: &mut dyn FnMut() -> Result<ff_clap::StateHandle, CommandError>,
     ) {
-        if let InsertEffect::Clap(sound) = insert.effect()
-            && !self.states.contains_key(insert.id())
-        {
-            self.register(insert.id(), sound, activate());
+        // Retained instances have already loaded the requested revision, or
+        // rolled back to the previous one if the load failed.
+        if !self.states.contains_key(id) {
+            self.register(id, sound, activate());
         }
     }
 
@@ -1275,8 +1276,8 @@ impl EngineInput {
                         .map(|(_, hosted)| hosted);
                     plugins.prepare(track, id, self.rate, prepared)
                 });
-                change.prepare_live_effects(project, self.rate, &mut |insert, activate| {
-                    plugins.prepare_effect(insert, activate);
+                change.prepare_live_effects(project, self.rate, &mut |id, sound, activate| {
+                    plugins.prepare_effect(id, sound, activate);
                 });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
@@ -1310,8 +1311,8 @@ impl EngineInput {
             });
             state
                 .mixer
-                .prepare_live_effects(&snapshot.project, &mut |insert, activate| {
-                    plugins.prepare_effect(insert, activate);
+                .prepare_live_effects(&snapshot.project, &mut |id, sound, activate| {
+                    plugins.prepare_effect(id, sound, activate);
                 });
         }
         self.prepared.messages.push_back(Message::Reset(
@@ -1415,15 +1416,15 @@ impl EngineInput {
             .collect()
     }
 
-    /// Control handle for the most recently prepared live instance of this insert.
-    pub fn effect_state_handle(&self, insert: &str) -> Option<&ff_clap::StateHandle> {
-        if !insert.starts_with('i') {
+    /// Control handle for the most recently prepared live instance of this effect.
+    pub fn effect_state_handle(&self, effect: &str) -> Option<&ff_clap::StateHandle> {
+        if !effect.starts_with('i') {
             return None;
         }
         self.plugins
             .as_ref()?
             .states
-            .get(insert)
+            .get(effect)
             .map(|state| &state.handle)
     }
 
@@ -1491,14 +1492,14 @@ impl EngineInput {
     pub(crate) fn capture_plugins(
         &mut self,
         project: &Project,
-        mut select: impl FnMut(&Track, &str, &ClapSound) -> bool,
+        mut select: impl FnMut(&str, &str, &ClapSound) -> bool,
     ) -> Result<Vec<PluginCapture>, CommandError> {
         if !self.hosts_plugins() {
             return Ok(Vec::new());
         }
         let selected: Vec<_> = project
             .clap_targets()
-            .filter(|&(track, id, sound)| select(track, id, sound))
+            .filter(|&(owner, id, sound)| select(owner, id, sound))
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());

@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p f
 tasks:
   - id: 1
     description: Prepare live CLAP return effects on the session thread and carry running slots across return layout changes by effect ID, assignment and revision, retiring replaced instances.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [live-engine, realtime]}
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test realtime"
   - id: 2
     description: Register CLAP return effects for save capture, dirty, detaching captures and undo loads, and report activation errors per effect ID.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [state, undo]}
     verify: "cargo nextest run --locked -p ff-engine --test live_effects --test live_returns"

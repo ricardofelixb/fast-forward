@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    CatalogKind, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
+    CatalogKind, ClapSound, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
     InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
@@ -79,7 +79,7 @@ pub struct Status {
     /// Sorted project-relative paths that could not be loaded for playback.
     #[serde(default)]
     pub missing_audio: Vec<String>,
-    /// CLAP activation failures keyed by an instrument's track ID or an effect's insert ID.
+    /// CLAP activation failures keyed by track ID (instruments) or effect ID (inserts and returns).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plugin_errors: BTreeMap<String, String>,
 }
@@ -648,10 +648,10 @@ impl Session {
                 }
                 let captures =
                     self.engine
-                        .capture_plugins(self.document.project(), |track, id, _| {
+                        .capture_plugins(self.document.project(), |owner, id, sound| {
                             commands
                                 .iter()
-                                .any(|(_, command)| captures_before(command, track, id))
+                                .any(|(_, command)| captures_before(command, owner, id, sound))
                         })?;
                 self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
@@ -776,8 +776,8 @@ impl Session {
         }
         let captures = self
             .engine
-            .capture_plugins(self.document.project(), |track, id, _| {
-                captures_before(&edit, track, id)
+            .capture_plugins(self.document.project(), |owner, id, sound| {
+                captures_before(&edit, owner, id, sound)
             })?;
         self.preserve_captures(&captures);
         let direct = captures.first().filter(|capture| {
@@ -1194,14 +1194,16 @@ fn prepare_live_param(
     }
 }
 
-fn captures_before(command: &Command, owner: &Track, id: &str) -> bool {
+fn captures_before(command: &Command, owner: &str, id: &str, sound: &ClapSound) -> bool {
     match command {
-        Command::TrackRemove { track } => track == owner.id(),
-        Command::InsertRemove { track, insert } => track == owner.id() && insert == id,
+        Command::TrackRemove { track } => track == owner,
+        Command::InsertRemove { track, insert } => track == owner && insert == id,
         Command::TrackPatch { track, .. }
         | Command::PluginParamSet { track, .. }
         | Command::PluginPresetLoad { track, .. } => track == id,
-        Command::TrackPlugin { track, plugin } => track == id && owner.clap_id() != Some(plugin),
+        Command::TrackPlugin { track, plugin } => track == id && sound.clap_id() != plugin,
+        Command::ReturnRemove { ret } => ret == owner,
+        Command::ReturnEffectRemove { ret, block } => ret == owner && block == id,
         _ => false,
     }
 }

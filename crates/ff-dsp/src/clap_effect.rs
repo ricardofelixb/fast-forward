@@ -1,13 +1,13 @@
 use std::mem;
 
 use ff_clap::{BLOCK_FRAMES, BlockTime, ClapError, OfflineEffect, StateHandle};
-use ff_core::{ClapSound, CommandError, Insert};
+use ff_core::{ClapSound, CommandError};
 
 use crate::effects::{QUIET, Stereo};
 
-/// Lets the host reuse an existing insert or register the result of activating it.
+/// Lets the host reuse an existing effect or register the result of activating it.
 pub type PrepareEffect<'a> =
-    dyn FnMut(&Insert, &mut dyn FnMut() -> Result<StateHandle, CommandError>) + 'a;
+    dyn FnMut(&str, &ClapSound, &mut dyn FnMut() -> Result<StateHandle, CommandError>) + 'a;
 
 /// Adapts the frame mixer to CLAP blocks without depending on its caller's chunk size.
 #[derive(Debug)]

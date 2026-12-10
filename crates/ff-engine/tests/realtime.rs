@@ -953,6 +953,54 @@ fn callback_neither_allocates_nor_frees_with_live_clap_insert_edits() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_with_live_clap_return_edits() {
+    if !plugin::in_fixture("callback_neither_allocates_nor_frees_with_live_clap_return_edits") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("realtime CLAP return"));
+    for (name, args) in [
+        ("master limiter", &["off"][..]),
+        ("patch new", &["gate"]),
+        ("cable add", &["gate", "note.vel", "out.in"]),
+        ("track add", &["keys", "--patch", "gate"]),
+        ("note add", &["t1", "C4", "0", "0.01", "--vel", "127"]),
+        ("return add", &[]),
+        ("send set", &["t1", "r1", "0"]),
+        (
+            "return effect add",
+            &["r1", "clap", "--plugin", "ff.effect"],
+        ),
+        ("return effect add", &["r1", "delay"]),
+        ("return effect bypass", &["r1", "delay1", "on"]),
+    ] {
+        edit(&mut doc, name, args);
+    }
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [[0.0; 2]; 512];
+    process(&mut live, out.as_flattened_mut());
+    assert!(input.effect_state_handle("i1").is_some());
+    assert!(
+        out[150][0] > out[100][0],
+        "the return adds the delayed dry signal"
+    );
+    input.transport(TransportCommand::Stop);
+    process(&mut live, out.as_flattened_mut());
+    assert!(!input.status().playing);
+    for (name, args) in [
+        ("return effect bypass", &["r1", "i1", "on"][..]),
+        ("return effect move", &["r1", "i1", "2"]),
+        ("return effect bypass", &["r1", "i1", "off"]),
+        ("return effect remove", &["r1", "i1"]),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        process(&mut live, out.as_flattened_mut());
+        input.reclaim();
+    }
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_when_audio_seeks_wraps_and_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.ffp");
