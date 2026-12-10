@@ -117,7 +117,7 @@ def check(directory):
 def record(fd, directory):
     previous = None
 
-    def capture(label, prompt, field, settle=False):
+    def capture(label, prompt, field, *, settle=False, target=None):
         nonlocal previous
         print(prompt, flush=True)
         end = deadline = time.monotonic() + 20
@@ -126,7 +126,10 @@ def record(fd, directory):
             if len(report) != 38 or report[0] != 0x01:
                 continue
             before, previous = previous, report
-            if field(report) == (0 if before is None else field(before)):
+            value = field(report)
+            if value == (0 if before is None else field(before)):
+                continue
+            if target is not None and value != target:
                 continue
             changes.append((label, report))
             if not settle:
@@ -162,8 +165,12 @@ def record(fd, directory):
                                ("fast", "quickly clockwise")):
             knobs += capture(f"{name} {action}", f"Turn {name} {prompt}, then let go",
                              lambda report: report[offset:offset + 2], settle=True)
-        touch += capture(f"{name} touch", f"Touch and hold {name} without turning it", touches)
-        touch += capture(f"{name} untouch", f"Let go of {name}", touches)
+
+        def touched(report):
+            return bool(touches(report) & (1 << (knob - 1)))
+
+        touch += capture(f"{name} touch", f"Touch and hold {name} without turning it", touched, target=True)
+        touch += capture(f"{name} untouch", f"Let go of {name}", touched, target=False)
     save(directory, "knobs", knobs)
     save(directory, "touch", touch)
 
