@@ -202,7 +202,17 @@ impl Project {
                 clip.notes.sort_unstable_by(Note::order);
             }
         }
-        self.normalize_returns()
+        self.normalize_returns()?;
+        for effect in self.returns.iter().flat_map(|ret| ret.effects()) {
+            if effect.clap().is_some() {
+                check_id_number(
+                    id_number(effect.id(), 'i'),
+                    self.next_id.insert,
+                    &mut inserts,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn validate_sounds(&self) -> Result<(), FileError> {

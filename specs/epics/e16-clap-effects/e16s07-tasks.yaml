@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Replace Vec<Block> with ReturnEffect (native with bypass, CLAP with ClapSound), keeping the byte-identical file shape, taking CLAP IDs from the insert counter, and adding bypass and move edits.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [model, file-format]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-dsp --test returns && cargo nextest run --locked -p ff-ui --test mixer_keys"

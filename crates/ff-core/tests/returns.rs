@@ -118,7 +118,10 @@ fn return_ids_and_initial_wet_effect_survive_history() {
     assert_eq!(ret.name(), "verb");
     assert_eq!(ret.effects().len(), 1);
     assert_eq!(ret.effects()[0].id(), "reverb1");
-    assert_eq!(ret.effects()[0].value("mix"), Some(json!(1.0)));
+    assert_eq!(
+        ret.effects()[0].block().unwrap().value("mix"),
+        Some(json!(1.0))
+    );
     assert_eq!(
         serde_json::to_value(&created).unwrap()["next_id"]["return"],
         2
@@ -184,7 +187,10 @@ fn return_controls_and_effect_edits_use_catalog_checks() {
     assert_eq!(error, "time must be between 0.01 and 2 s");
     edit(&mut doc, "return effect set", &["r1", "delay1.time", "0.5"]);
     assert_eq!(
-        doc.project().returns()[0].effects()[1].value("time"),
+        doc.project().returns()[0].effects()[1]
+            .block()
+            .unwrap()
+            .value("time"),
         Some(json!(0.5))
     );
     edit(&mut doc, "return effect remove", &["r1", "delay1"]);

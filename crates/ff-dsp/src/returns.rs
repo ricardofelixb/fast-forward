@@ -1,6 +1,6 @@
 use std::mem;
 
-use ff_core::Return;
+use ff_core::{Block, Return};
 
 use crate::{
     effects::{Effect, Stereo},
@@ -27,13 +27,18 @@ pub(crate) fn return_gains(ret: &Return) -> Stereo {
     }
 }
 
+pub(crate) fn active_blocks(ret: &Return) -> impl Iterator<Item = &Block> {
+    ret.effects()
+        .iter()
+        .filter(|effect| !effect.bypassed())
+        .filter_map(ff_core::ReturnEffect::block)
+}
+
 impl ReturnMixer {
     pub(crate) fn new(ret: &Return, rate: u32) -> Self {
         Self {
             input: [0.0; 2],
-            effects: ret
-                .effects()
-                .iter()
+            effects: active_blocks(ret)
                 .map(|block| Effect::new(block, rate))
                 .collect(),
             gain: Ramp::new(return_gains(ret).map(f64::from)),

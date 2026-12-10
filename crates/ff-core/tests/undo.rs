@@ -255,6 +255,10 @@ fn every_edit_round_trips_through_history() {
             "send remove" => {
                 doc.execute(edit("send set", &["t1", "r1", "-12"])).unwrap();
             }
+            "return effect move" => {
+                doc.execute(edit("return effect add", &["r1", "delay"]))
+                    .unwrap();
+            }
             "loop off" => {
                 doc.execute(edit("loop on", &[])).unwrap();
             }

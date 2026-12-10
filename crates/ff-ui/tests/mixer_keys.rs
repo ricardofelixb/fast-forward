@@ -217,7 +217,10 @@ fn adds_tracks_with_a_and_returns_with_shift_r() {
     assert_eq!(snapshot.tracks().len(), 3);
     assert_eq!(snapshot.returns().len(), 2);
     assert_eq!(snapshot.returns()[1].id(), "r2");
-    assert_eq!(snapshot.returns()[1].effects()[0].kind(), BlockKind::Reverb);
+    assert_eq!(
+        snapshot.returns()[1].effects()[0].block().unwrap().kind(),
+        BlockKind::Reverb
+    );
     assert!(!handle.status().recording);
 
     press(&mut ui, Key::R);
