@@ -1,7 +1,7 @@
 id: e15
 slug: clap-parameters
 title: Control a hosted CLAP instrument's parameters and presets
-scope: specs/epics/e15-clap-parameters/scope.yaml
+scope: specs/epics/archive/e15-clap-parameters/scope.yaml
 status: planned
 bcps: 68
 stories:
