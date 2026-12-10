@@ -6,8 +6,8 @@ mod patch;
 #[path = "../../ff-engine/tests/support/plugin.rs"]
 mod plugin;
 
-use egui::Key;
-use egui_kittest::kittest::Queryable;
+use egui::{Key, Modifiers};
+use egui_kittest::kittest::{NodeT, Queryable};
 use patch::{execute, frame, press, session};
 
 #[test]
@@ -48,6 +48,39 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     let effect = &project.returns()[0].effects()[1];
     assert_eq!(effect.id(), "i2");
     assert_eq!(effect.clap().unwrap().clap_id(), "ff.effect");
+    assert!(!ui.get_by_label("Move up").accesskit_node().is_disabled());
+    ui.get_by_label("Open editor").click();
+    ui.run();
+    // No audio device is open, so the error reports which target was resolved.
+    ui.get_by_label_contains("i2: ");
+    ui.get_by_label_contains("session with audio output");
+
+    ui.get_by_label("Bypass").click();
+    ui.run();
+    ui.get_by_label("2. Fixture Effect · bypassed");
+    ui.get_by_label("Enable").click();
+    ui.run();
+    ui.get_by_label("2. Fixture Effect");
+    ui.get_by_label("Bypass").click();
+    ui.run();
+    ui.get_by_label("Move up").click();
+    ui.run();
+    ui.get_by_label("1. Fixture Effect · bypassed");
+    ui.get_by_label("Move down").click();
+    ui.run();
+    ui.get_by_label("2. Fixture Effect · bypassed");
+    let before_remove = handle.snapshot();
+    ui.get_by_label("Remove").click();
+    ui.run();
+    assert_eq!(handle.snapshot().returns()[0].effects().len(), 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(
+        handle.snapshot().returns()[0].effects(),
+        before_remove.returns()[0].effects()
+    );
+    ui.get_by_label("2. Fixture Effect · bypassed").click();
+    ui.run();
 
     press(&mut ui, Key::Escape);
     press(&mut ui, Key::ArrowLeft);
@@ -68,4 +101,35 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     press(&mut ui, Key::X);
     ui.run();
     ui.get_by_label_contains("Track effects");
+}
+
+#[test]
+fn alt_e_opens_the_return_panel_and_keyboard_adds_a_delay() {
+    let handle = session();
+    execute(&handle, "return add", &["Room", "--effect", "reverb"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::X);
+    press(&mut ui, Key::ArrowRight);
+    assert!(ui.query_by_label("Return effects").is_none());
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    assert!(ui.get_by_label("1. Reverb").is_focused());
+    press(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("Add effect…").is_focused());
+    press(&mut ui, Key::Enter);
+    assert!(ui.get_by_label("Drive").is_focused());
+    press(&mut ui, Key::Escape);
+    assert!(ui.get_by_label("Add effect…").is_focused());
+    assert!(ui.query_by_label("Drive").is_none());
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::ArrowDown);
+    assert!(ui.get_by_label("Delay").is_focused());
+    press(&mut ui, Key::Enter);
+    ui.run();
+    ui.get_by_label("2. Delay");
+    assert!(!ui.get_by_label("Move up").accesskit_node().is_disabled());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot().returns()[0].effects().len(), 1);
 }
