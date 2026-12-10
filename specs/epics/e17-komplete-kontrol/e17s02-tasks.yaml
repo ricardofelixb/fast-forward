@@ -7,25 +7,25 @@ verify: "cargo nextest run --locked -p ff-kontrol --test discovery --test setup 
 tasks:
   - id: 1
     description: Add the model table and sysfs discovery with access checks to ff-kontrol, tested on a temporary sysfs tree.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, discovery]}
     verify: "cargo nextest run --locked -p ff-kontrol --test discovery"
   - id: 2
     description: Add Setup and install() running one pkexec command, idempotent and tested with a fake pkexec, including cancel and missing-pkexec errors.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [setup, udev]}
     verify: "cargo nextest run --locked -p ff-kontrol --test setup"
   - id: 3
     description: Register controller setup [--print] and controller status as host commands routed like launcher, with output, snapshots and the CLI test.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: normal, categories: [cli, setup]}
     verify: "cargo nextest run --locked -p ff-cli --test controller --test commands"
   - id: 4
     description: Add both commands to the App section of commands.md within the 200-line budget.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

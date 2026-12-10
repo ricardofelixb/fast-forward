@@ -1478,6 +1478,7 @@ dependencies = [
  "ff-dsp",
  "ff-engine",
  "ff-generate",
+ "ff-kontrol",
  "ff-ui",
  "hound",
  "insta-cmd",
@@ -1566,6 +1567,10 @@ dependencies = [
 [[package]]
 name = "ff-kontrol"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ff-shot-sandbox"

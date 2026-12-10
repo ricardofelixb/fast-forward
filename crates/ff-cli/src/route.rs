@@ -64,6 +64,12 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if matches!(command, Command::LauncherInstall | Command::LauncherRemove) {
         return run_launcher(command == Command::LauncherInstall, json);
     }
+    if let Command::ControllerSetup { print } = command {
+        return crate::controller::setup(print, json);
+    }
+    if command == Command::ControllerStatus {
+        return crate::controller::status(json);
+    }
     if let Command::ProjectNew { file } = command {
         let file = Path::new(&file);
         query::create_project(file)?;

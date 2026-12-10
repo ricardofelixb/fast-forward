@@ -38,8 +38,6 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Clips
 
-Arrange, resize, and repeat sections of the song without editing individual notes.
-
 @ clip add
 @ clip move
 @ clip copy
@@ -192,9 +190,11 @@ Choose an input and a track before recording. Turn on the click if you need a ti
 
 ## App
 
-Set up the launcher or audio output, or close the running app.
+Launcher and controller commands need no session. Check keyboard access with `controller status`; run `controller setup` once if denied, or add `--print` to copy the udev rule without installing it.
 
 @ launcher install
 @ launcher remove
+@ controller setup
+@ controller status
 @ audio buffer
 @ quit

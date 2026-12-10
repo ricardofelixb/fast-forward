@@ -924,6 +924,8 @@ impl Project {
             | Command::GenerateModels
             | Command::LauncherInstall
             | Command::LauncherRemove
+            | Command::ControllerSetup { .. }
+            | Command::ControllerStatus
             | Command::Batch => {
                 return Err(CommandError::new(
                     "not_an_edit",

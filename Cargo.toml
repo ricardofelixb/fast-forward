@@ -30,6 +30,7 @@ ff-dsp = { version = "0.1", path = "crates/ff-dsp" }
 ff-engine = { version = "0.1", path = "crates/ff-engine" }
 ff-generate = { version = "0.1", path = "crates/ff-generate" }
 ff-generate-assets = { version = "0.1", path = "crates/ff-generate-assets" }
+ff-kontrol = { version = "0.1", path = "crates/ff-kontrol" }
 ff-ui = { version = "0.1", path = "crates/ff-ui" }
 flate2 = "1.1"
 half = "2.7"

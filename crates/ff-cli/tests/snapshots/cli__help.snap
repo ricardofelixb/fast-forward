@@ -38,6 +38,7 @@ Commands:
   cable       cable commands
   click       click commands
   clip        clip commands
+  controller  controller commands
   generate    Generate a local audio part as a WAV or clip
   hum         hum commands
   input       input commands
