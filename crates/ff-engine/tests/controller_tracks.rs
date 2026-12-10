@@ -82,6 +82,13 @@ impl Keyboard {
         self.send();
     }
 
+    fn execute(&self, command: Command) {
+        self.session
+            .execute(command.into())
+            .result
+            .expect("execute a session command");
+    }
+
     fn expect_report(&self, expected: &[u8]) {
         let mut data = [0; 1024];
         let length = self.peer.recv(&mut data).expect("receive a HID report");
@@ -148,4 +155,56 @@ fn encoder_and_headless_pushes_select_note_tracks_in_track_order() {
     keyboard.press(&[Button::Track]);
     keyboard.expect_leds(&[]);
     keyboard.expect_page("Keys");
+}
+
+#[test]
+fn shifted_page_buttons_edit_the_selected_track_and_follow_other_callers() {
+    let mut keyboard = Keyboard::new();
+    let mute = (Button::PageLeft, Level::Bright);
+    let solo = (Button::PageRight, Level::Bright);
+    let shift = (Button::Shift, Level::Bright);
+    keyboard.press(&[Button::Down]);
+    keyboard.expect_page("Keys");
+    let track = "t3";
+    let original_depth = keyboard.session.status().undo_depth;
+    let session = keyboard.session.clone();
+    let flags = || {
+        let project = session.snapshot();
+        let selected = project.track(track).expect("the Keys track exists");
+        (selected.muted(), selected.soloed())
+    };
+
+    keyboard.press(&[Button::PageLeft, Button::PageRight]);
+    keyboard.press(&[Button::Shift, Button::PageLeft]);
+    keyboard.expect_leds(&[shift, mute]);
+    keyboard.expect_leds(&[mute]);
+    assert_eq!(flags(), (true, false));
+    assert_eq!(keyboard.session.status().undo_depth, original_depth + 1);
+    keyboard.press(&[Button::Shift, Button::PageLeft]);
+    keyboard.expect_leds(&[shift]);
+    keyboard.expect_leds(&[]);
+    assert_eq!(flags(), (false, false));
+    assert_eq!(keyboard.session.status().undo_depth, original_depth + 2);
+    keyboard.execute(Command::Undo);
+    keyboard.expect_leds(&[mute]);
+    assert_eq!(flags(), (true, false));
+
+    keyboard.press(&[Button::Shift, Button::PageRight]);
+    keyboard.expect_leds(&[shift, mute, solo]);
+    keyboard.expect_leds(&[mute, solo]);
+    assert_eq!(flags(), (true, true));
+    assert_eq!(keyboard.session.status().undo_depth, original_depth + 2);
+    keyboard.press(&[Button::Track]);
+    keyboard.expect_leds(&[mute, solo, (Button::Track, Level::Bright)]);
+    keyboard.expect_frame(&screen::message(&["    Bass", ">MS Keys", "    Lead"]));
+
+    keyboard.execute(Command::TrackMute {
+        track: track.into(),
+        on: Some(false),
+    });
+    keyboard.expect_leds(&[solo, (Button::Track, Level::Bright)]);
+    keyboard.expect_frame(&screen::message(&["    Bass", "> S Keys", "    Lead"]));
+    keyboard.press(&[Button::Up]);
+    keyboard.expect_leds(&[(Button::Track, Level::Bright)]);
+    keyboard.expect_frame(&screen::message(&[">   Bass", "  S Keys", "    Lead"]));
 }
