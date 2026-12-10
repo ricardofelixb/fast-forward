@@ -175,6 +175,34 @@ fn a_burst_displays_the_target_during_a_slow_set_and_undoes_as_one_gesture() {
 }
 
 #[test]
+fn keyboard_undo_waits_for_the_latest_target() {
+    if !plugin::in_fixture("keyboard_undo_waits_for_the_latest_target") {
+        return;
+    }
+    let session = start();
+    let before = session.status();
+    let mut keyboard = Keyboard::new(&session);
+    keyboard.expect_frame(&page("Fixture Synth", &[("Level", "1.00", 1.0)]));
+
+    FIXTURE_STALL_PROCESS.store(1, Release);
+    let deadline = Instant::now() + TIMEOUT;
+    while FIXTURE_STALL_PROCESS.load(Acquire) != 2 {
+        assert!(Instant::now() < deadline, "audio did not pause");
+        thread::sleep(Duration::from_millis(1));
+    }
+    keyboard.turn(0, 992);
+    keyboard.turn(0, 984);
+    keyboard.expect_frame(&screen::detail("Level", "0.98", Some(0.98)));
+    keyboard.press(Button::Undo);
+    FIXTURE_STALL_PROCESS.store(0, Release);
+
+    // One undo must run after both targets, not between them.
+    keyboard.expect_frame(&screen::detail("Level", "1.00", Some(1.0)));
+    assert_eq!(session.status().revision, before.revision + 3);
+    assert_eq!(session.status().undo_depth, before.undo_depth);
+}
+
+#[test]
 fn a_stepped_knob_uses_integer_steps_and_the_screen_reports_a_closed_session() {
     if !plugin::in_fixture(
         "a_stepped_knob_uses_integer_steps_and_the_screen_reports_a_closed_session",
