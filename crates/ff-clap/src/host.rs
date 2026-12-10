@@ -1,15 +1,12 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, ThreadId};
 
 use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance, owner::Message};
+use crate::{ClapError as Error, Instance};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
@@ -30,15 +27,13 @@ pub(crate) struct Host;
 pub(crate) struct Shared {
     main_owner: ThreadId,
     callback_pending: AtomicBool,
-    wake: Option<(u64, mpsc::Sender<Message>)>,
 }
 
 impl Shared {
-    pub(crate) fn new(wake: Option<(u64, mpsc::Sender<Message>)>) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             main_owner: thread::current().id(),
             callback_pending: AtomicBool::new(false),
-            wake,
         }
     }
 }
@@ -49,11 +44,7 @@ impl SharedHandler<'_> for Shared {
     fn request_process(&self) {}
 
     fn request_callback(&self) {
-        if !self.callback_pending.swap(true, Ordering::AcqRel)
-            && let Some((token, owner)) = &self.wake
-        {
-            let _sent = owner.send(Message::Callback(*token));
-        }
+        self.callback_pending.store(true, Ordering::Release);
     }
 }
 

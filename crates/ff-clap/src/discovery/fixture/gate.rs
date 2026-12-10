@@ -1,6 +1,6 @@
 use std::{
     cell::Cell,
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::atomic::{AtomicU32, Ordering},
 };
 
@@ -26,6 +26,13 @@ static DESTROYED: AtomicU32 = AtomicU32::new(0);
 
 #[doc(hidden)]
 pub static FIXTURE_CALLBACKS: AtomicU32 = AtomicU32::new(0);
+
+#[doc(hidden)]
+pub static FIXTURE_OFFSETS: AtomicU32 = AtomicU32::new(0);
+#[doc(hidden)]
+pub static FIXTURE_STOPS: AtomicU32 = AtomicU32::new(0);
+#[doc(hidden)]
+pub static FIXTURE_RESETS: AtomicU32 = AtomicU32::new(0);
 
 /// Counts successful constructions and main-thread destructions of the test synth.
 pub fn fixture_instances() -> (u32, u32) {
@@ -67,7 +74,8 @@ struct Processor<'a> {
     shared: &'a Shared<'a>,
     rate: f64,
     frame: u64,
-    active: BTreeMap<u32, f32>,
+    offline: bool,
+    active: Vec<(u32, f32)>,
     seen: BTreeSet<u32>,
     release: usize,
     echo: usize,
@@ -165,17 +173,15 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         shared.check(false)?;
-        if main.mode.get() != RenderMode::Offline
-            || config.min_frames_count != 1
-            || config.max_frames_count != 64
-        {
+        if config.min_frames_count != 1 || config.max_frames_count != 64 {
             return Err(FAILURE);
         }
         Ok(Self {
             shared,
             rate: config.sample_rate,
             frame: 0,
-            active: BTreeMap::new(),
+            offline: main.mode.get() == RenderMode::Offline,
+            active: Vec::with_capacity(128),
             seen: BTreeSet::new(),
             release: 0,
             echo: 0,
@@ -188,6 +194,21 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         self.shared.check(true)?;
         self.shared.0.request_callback();
         Ok(())
+    }
+
+    fn stop_processing(&mut self) {
+        if self.shared.check(true).is_ok() {
+            FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn reset(&mut self) {
+        if self.shared.check(true).is_ok() {
+            FIXTURE_RESETS.fetch_add(1, Ordering::Relaxed);
+        }
+        self.active.clear();
+        self.release = 0;
+        self.echo = 0;
     }
 
     #[expect(
@@ -206,9 +227,13 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.check(true)?;
         let position = time.transport.ok_or(FAILURE)?;
-        let beat = self.frame as f64 / self.rate * position.tempo / 60.0;
+        let beat = if self.offline {
+            self.frame as f64 / self.rate * position.tempo / 60.0
+        } else {
+            position.song_pos_seconds.to_float() * position.tempo / 60.0
+        };
         let bar = (beat / 4.0).floor();
-        if time.steady_time != Some(self.frame)
+        if (self.offline && time.steady_time != Some(self.frame))
             || !position
                 .flags
                 .contains(TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE)
@@ -239,18 +264,28 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                 .is_some_and(|edge| edge.header().time() as usize == offset)
             {
                 let edge = pending.next().ok_or(FAILURE)?;
+                if offset != 0 {
+                    FIXTURE_OFFSETS.fetch_add(1, Ordering::Relaxed);
+                }
                 if let Some(on) = edge.as_event::<NoteOnEvent>() {
                     let id = on.note_id().into_specific().ok_or(FAILURE)?;
-                    if !self.seen.insert(id) || on.key().into_specific() == Some(127) {
+                    if (self.offline && !self.seen.insert(id))
+                        || self.active.iter().any(|&(active, _)| active == id)
+                        || on.key().into_specific() == Some(127)
+                    {
                         return Err(FAILURE);
                     }
                     saw_on = true;
-                    self.active.insert(id, on.velocity() as f32);
+                    self.active.push((id, on.velocity() as f32));
                 } else if let Some(off) = edge.as_event::<NoteOffEvent>() {
                     let id = off.note_id().into_specific().ok_or(FAILURE)?;
-                    if saw_on || self.active.remove(&id).is_none() {
-                        return Err(FAILURE);
-                    }
+                    let index = self
+                        .active
+                        .iter()
+                        .position(|&(active, _)| active == id)
+                        .filter(|_| !saw_on)
+                        .ok_or(FAILURE)?;
+                    self.active.remove(index);
                     self.release = 3;
                     if off.key().into_specific() == Some(124) {
                         self.finite_tail = true;
@@ -267,7 +302,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                     return Err(FAILURE);
                 }
             }
-            let gate: f32 = self.active.values().sum();
+            let gate: f32 = self.active.iter().map(|&(_, velocity)| velocity).sum();
             let sample = if gate == 0.0 && (self.release != 0 || (1..=3).contains(&self.echo)) {
                 1.0 / 128.0
             } else {

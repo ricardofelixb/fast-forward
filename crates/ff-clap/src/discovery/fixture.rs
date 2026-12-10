@@ -1,7 +1,9 @@
 //! In-process factory used by tests without loading native libraries.
 
 mod gate;
-pub use gate::{FIXTURE_CALLBACKS, fixture_instances};
+pub use gate::{
+    FIXTURE_CALLBACKS, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, fixture_instances,
+};
 
 use std::{
     ffi::{CStr, CString},

@@ -152,7 +152,7 @@ impl AudioOutput {
             "no default stereo output could be opened"
         };
         let (engine, input) =
-            LiveEngine::new_with_audio(project, ff_dsp::SAMPLE_RATE, meters, path);
+            LiveEngine::new_with_plugins(project, ff_dsp::SAMPLE_RATE, meters, path, false);
         let clock = SilentClock::start(engine, options.buffer)?;
         Ok((
             Self(Output::Silent {
@@ -385,7 +385,8 @@ impl Drop for OutputCallback {
     fn drop(&mut self) {
         // The retired stream gives up the same engine, including transport and input state.
         // Steady-state audio never takes this lock and a starting callback never blocks on it.
-        if let Some(engine) = self.engine.take() {
+        if let Some(mut engine) = self.engine.take() {
+            engine.stop_hosted();
             *self.slot.lock().expect("engine slot holds no user code") = Some(engine);
         }
     }

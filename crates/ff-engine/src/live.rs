@@ -14,7 +14,7 @@ use std::{
 };
 
 use ff_core::{
-    CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, TrackKind,
+    CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, Track, TrackKind,
 };
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
@@ -137,6 +137,7 @@ pub struct LiveEngine {
     dropped: Arc<AtomicU64>,
     capture: Capture,
     click: Click,
+    plugin_overloads: u64,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -161,6 +162,8 @@ pub struct EngineInput {
     recorder: Recorder,
     recording: bool,
     click: bool,
+    plugins: bool,
+    plugin_errors: BTreeMap<String, CommandError>,
 }
 
 impl LiveEngine {
@@ -176,6 +179,16 @@ impl LiveEngine {
         meters: Arc<MeterBank>,
         path: Option<&Path>,
     ) -> (Self, EngineInput) {
+        Self::new_with_plugins(project, rate, meters, path, true)
+    }
+
+    pub(crate) fn new_with_plugins(
+        project: &Project,
+        rate: u32,
+        meters: Arc<MeterBank>,
+        path: Option<&Path>,
+        plugins: bool,
+    ) -> (Self, EngineInput) {
         let mut audio_cache = AudioCache::default();
         audio_cache.set_project_path(path);
         let snapshot = Arc::new(Snapshot {
@@ -188,13 +201,20 @@ impl LiveEngine {
         let (capture, recorder) = recorder::channel();
         let dropped = Arc::default();
         let midi_epoch = Arc::default();
+        let mut state = State::new(project, rate, &snapshot.pool);
+        let mut plugin_errors = BTreeMap::new();
+        if plugins {
+            state
+                .mixer
+                .prepare_hosted(project, remember_error(&mut plugin_errors));
+        }
         (
             Self {
                 receive,
                 retire,
                 playhead: Arc::clone(&playhead),
                 meters,
-                state: State::new(project, rate, &snapshot.pool),
+                state,
                 applied: 0,
                 midi: None,
                 midi_epoch: Arc::clone(&midi_epoch),
@@ -203,6 +223,7 @@ impl LiveEngine {
                 dropped: Arc::clone(&dropped),
                 capture,
                 click: Click::new(rate),
+                plugin_overloads: 0,
             },
             EngineInput {
                 send,
@@ -224,6 +245,8 @@ impl LiveEngine {
                 recorder,
                 recording: false,
                 click: false,
+                plugins,
+                plugin_errors,
             },
         )
     }
@@ -231,27 +254,48 @@ impl LiveEngine {
     /// Fills interleaved stereo audio without allocating, freeing, locking or doing IO.
     pub fn process(&mut self, out: &mut [f32]) {
         self.read_controls();
-        let (stereo, remainder) = out.as_chunks_mut::<2>();
+        let (mut stereo, remainder) = out.as_chunks_mut::<2>();
         let frames = stereo.len();
         self.wrap();
         self.read_hum(frames);
         self.read_midi(frames);
-        for frame in stereo {
-            let playing = self.state.transport.playing;
-            if playing {
-                self.schedule();
+        while !stereo.is_empty() {
+            let transport = &self.state.transport;
+            let len = transport.span(stereo.len());
+            let (span, rest) = stereo.split_at_mut(len);
+            stereo = rest;
+            let playing = transport.playing;
+            let clock = transport.clock;
+            self.plugin_overloads += self.state.mixer.refill_hosted(
+                len,
+                |frame| transport.block_time(frame),
+                |beat| clock.frame_at(beat),
+            );
+            for frame in span {
+                if playing {
+                    self.schedule();
+                }
+                *frame = self
+                    .state
+                    .mixer
+                    .next_live_frame(self.state.transport.project_frame(), playing);
+                self.click.mix(&self.state.transport, frame);
+                self.state.transport.advance();
             }
-            *frame = self
-                .state
-                .mixer
-                .next_live_frame(self.state.transport.project_frame(), playing);
-            self.click.mix(&self.state.transport, frame);
-            self.state.transport.advance();
             self.wrap();
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
         self.playhead.publish(&self.state.transport, self.applied);
+    }
+
+    /// Number of hosted samples silenced and reset after exceeding event capacity.
+    pub const fn plugin_overloads(&self) -> u64 {
+        self.plugin_overloads
+    }
+
+    pub(crate) fn stop_hosted(&mut self) {
+        self.state.mixer.stop_hosted();
     }
 
     fn read_controls(&mut self) {
@@ -348,6 +392,7 @@ impl LiveEngine {
             self.state.transport.project_frame(),
             &lane_fades,
         );
+        self.stop_hosted();
         mem::swap(&mut self.state, &mut *state);
         self.capture.discard_previews();
         self.click.silence();
@@ -591,6 +636,14 @@ impl LiveEngine {
             self.reposition();
             self.restart_audio();
         }
+    }
+}
+
+fn remember_error(
+    errors: &mut BTreeMap<String, CommandError>,
+) -> impl FnMut(&Track, CommandError) + '_ {
+    |track, error| {
+        errors.insert(track.id().into(), error);
     }
 }
 
@@ -879,12 +932,29 @@ impl EngineInput {
                 .messages
                 .push_back(Message::Loop(project.loop_region().into()));
         }
-        for change in live_changes(
+        self.plugin_errors.retain(|track, _| {
+            project
+                .track(track)
+                .ok()
+                .and_then(|track| track.clap_id())
+                .is_some_and(|id| {
+                    before
+                        .project
+                        .track(track)
+                        .ok()
+                        .and_then(|track| track.clap_id())
+                        == Some(id)
+                })
+        });
+        for mut change in live_changes(
             &before.project,
             project,
             self.rate,
             (&before.pool, &snapshot.pool),
         ) {
+            if self.plugins {
+                change.prepare_hosted(project, self.rate, remember_error(&mut self.plugin_errors));
+            }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
             self.prepared
@@ -903,8 +973,15 @@ impl EngineInput {
     }
 
     fn prepare_reset(&mut self, snapshot: Arc<Snapshot>) {
+        let mut state = Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool));
+        self.plugin_errors.clear();
+        if self.plugins {
+            state
+                .mixer
+                .prepare_hosted(&snapshot.project, remember_error(&mut self.plugin_errors));
+        }
         self.prepared.messages.push_back(Message::Reset(
-            Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool)),
+            state,
             open_lane_fades(&self.sent.project, &snapshot.project),
         ));
         self.prepared.messages.push_back(Message::UpdateFence);
@@ -986,6 +1063,11 @@ impl EngineInput {
         .into_keys()
         .map(str::to_owned)
         .collect()
+    }
+
+    /// Load failure for this track's most recently prepared CLAP source.
+    pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
+        self.plugin_errors.get(track)
     }
 
     /// Reads the position most recently published by the audio thread.

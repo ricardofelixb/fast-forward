@@ -11,6 +11,7 @@ use crate::{
 pub(crate) enum Instrument {
     Plain(Box<CompiledPatch>),
     Kit(Box<DrumKit>),
+    Hosted(Box<crate::mixer::hosted::Hosted>),
     Unavailable,
 }
 
@@ -72,7 +73,7 @@ impl Instrument {
 
     pub(crate) fn each_graph(&mut self, mut apply: impl FnMut(&mut CompiledPatch)) {
         match self {
-            Self::Unavailable => {}
+            Self::Unavailable | Self::Hosted(_) => {}
             Self::Plain(graph) => apply(graph),
             Self::Kit(kit) => {
                 for pad in &mut kit.pads {
@@ -93,6 +94,9 @@ impl Instrument {
     }
 
     pub(crate) fn release_live(&mut self, frame: usize, include_keyboard: bool) {
+        if let Self::Hosted(hosted) = self {
+            hosted.release();
+        }
         self.each_graph(|graph| {
             graph.release(frame);
             if include_keyboard {
@@ -103,7 +107,7 @@ impl Instrument {
 
     pub(crate) fn graph_count(&self) -> usize {
         match self {
-            Self::Unavailable => 0,
+            Self::Unavailable | Self::Hosted(_) => 0,
             Self::Plain(_) => 1,
             Self::Kit(kit) => kit.pads.len(),
         }
@@ -111,7 +115,7 @@ impl Instrument {
 
     pub(crate) fn route(&self, note: NoteOn) -> Option<(usize, NoteOn)> {
         match self {
-            Self::Unavailable => None,
+            Self::Unavailable | Self::Hosted(_) => None,
             Self::Plain(_) => Some((0, note)),
             Self::Kit(kit) => {
                 let pad = usize::from((*kit.receive.get(usize::from(note.receive_pitch()))?)?);
@@ -122,7 +126,7 @@ impl Instrument {
 
     pub(crate) fn release(&self, graph: usize) -> usize {
         match self {
-            Self::Unavailable => 0,
+            Self::Unavailable | Self::Hosted(_) => 0,
             Self::Plain(patch) => patch.release,
             Self::Kit(kit) => kit.pads[graph].graph.release,
         }
@@ -134,7 +138,9 @@ impl Instrument {
 
     fn graph_mut(&mut self, graph: usize) -> &mut CompiledPatch {
         match self {
-            Self::Unavailable => unreachable!("only native instruments allocate graphs"),
+            Self::Unavailable | Self::Hosted(_) => {
+                unreachable!("only native instruments allocate graphs")
+            }
             Self::Plain(patch) => patch,
             Self::Kit(kit) => &mut kit.pads[graph].graph,
         }
@@ -143,6 +149,7 @@ impl Instrument {
     pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
         match self {
             Self::Unavailable => [0.0; 2],
+            Self::Hosted(hosted) => hosted.sample(frame),
             Self::Plain(patch) => patch.sample(frame, time),
             Self::Kit(kit) => kit.pads.iter_mut().fold([0.0; 2], |[l, r], pad| {
                 let [a, b] = pad.graph.sample(frame, None);
@@ -153,7 +160,7 @@ impl Instrument {
 
     pub(crate) fn voices_free(&self, frame: usize) -> bool {
         match self {
-            Self::Unavailable => true,
+            Self::Unavailable | Self::Hosted(_) => true,
             Self::Plain(patch) => patch.voices_free(frame),
             Self::Kit(kit) => kit.pads.iter().all(|pad| pad.graph.voices_free(frame)),
         }
@@ -161,7 +168,7 @@ impl Instrument {
 
     pub(crate) fn pending(&self) -> bool {
         match self {
-            Self::Unavailable => false,
+            Self::Unavailable | Self::Hosted(_) => false,
             Self::Plain(patch) => patch.pending(),
             Self::Kit(kit) => kit.pads.iter().any(|pad| pad.graph.pending()),
         }

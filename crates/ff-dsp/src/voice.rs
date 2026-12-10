@@ -140,7 +140,7 @@ pub(crate) fn end_beat(sounding: Sounding<'_>) -> f64 {
     }
 }
 
-fn note_id(note: &Note) -> u64 {
+pub(crate) fn note_id(note: &Note) -> u64 {
     note.id()
         .strip_prefix('n')
         .and_then(|id| id.parse().ok())

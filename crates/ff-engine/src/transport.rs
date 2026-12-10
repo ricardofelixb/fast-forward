@@ -3,6 +3,7 @@ use std::sync::atomic::{
     Ordering::{Acquire, Relaxed, Release},
 };
 
+use ff_clap::BlockTime;
 use ff_core::{LoopRegion, Project, Ticks};
 use serde::{Deserialize, Serialize};
 
@@ -136,10 +137,40 @@ impl Transport {
     }
 
     pub(crate) fn beat(&self) -> f64 {
+        self.beat_at(self.frame)
+    }
+
+    fn beat_at(&self, frame: usize) -> f64 {
         self.clock.beat
-            + (self.frame - self.clock.origin) as f64
-                / self.clock.rate
-                / self.clock.seconds_per_beat
+            + (frame - self.clock.origin) as f64 / self.clock.rate / self.clock.seconds_per_beat
+    }
+
+    pub(crate) fn block_time(&self, frame: usize) -> BlockTime {
+        BlockTime {
+            frame,
+            beat: if self.playing {
+                self.beat_at(frame)
+            } else {
+                self.beat()
+            },
+            tempo: 60.0 / self.clock.seconds_per_beat,
+            playing: self.playing,
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the loop boundary is rounded to an integer frame"
+    )]
+    pub(crate) fn span(&self, remaining: usize) -> usize {
+        let len = remaining.min(ff_clap::BLOCK_FRAMES);
+        if self.playing && self.region.on {
+            // A loop shorter than one device sample still renders one frame per pass.
+            len.min(((self.loop_end - self.frame as f64) as usize).max(1))
+        } else {
+            len
+        }
     }
 
     pub(crate) fn heard_beat(&self, buffer: usize) -> f64 {

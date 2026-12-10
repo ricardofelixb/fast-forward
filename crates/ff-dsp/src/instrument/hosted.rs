@@ -87,10 +87,14 @@ impl Hosted {
     }
 
     fn error(&self, detail: impl std::fmt::Display) -> CommandError {
-        CommandError::new(
-            "clap_unavailable",
-            format!("{}: CLAP instrument {:?}: {detail}", self.track, self.id),
-            "Check that a compatible instrument with this descriptor ID is installed.",
-        )
+        unavailable(&self.track, &self.id, detail)
     }
+}
+
+pub(crate) fn unavailable(track: &str, id: &str, detail: impl std::fmt::Display) -> CommandError {
+    CommandError::new(
+        "clap_unavailable",
+        format!("{track}: CLAP instrument {id:?}: {detail}"),
+        "Check that a compatible instrument with this descriptor ID is installed.",
+    )
 }
