@@ -192,10 +192,11 @@ impl HostedState {
     }
 
     fn record_revision(&mut self, track: &Track) {
-        self.applied = track
-            .clap_revision()
-            .expect("hosted track has a CLAP revision")
-            .clone();
+        self.applied = Arc::clone(
+            track
+                .clap_revision()
+                .expect("hosted track has a CLAP revision"),
+        );
     }
 }
 
@@ -713,6 +714,7 @@ impl Plugins {
         rate: u32,
         prepared: Option<PreparedHosted>,
     ) -> Option<PreparedHosted> {
+        let revision = track.clap_revision()?;
         match prepared.map_or_else(
             || PreparedHosted::new(track.id(), id, rate, track.clap_state().cloned()),
             Ok,
@@ -724,10 +726,7 @@ impl Plugins {
                     HostedState {
                         saved: handle.generation(),
                         handle,
-                        applied: track
-                            .clap_revision()
-                            .expect("hosted track has a CLAP revision")
-                            .clone(),
+                        applied: Arc::clone(revision),
                     },
                 );
                 Some(prepared)

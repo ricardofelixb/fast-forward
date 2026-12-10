@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
-    sync::{Arc, Mutex, PoisonError, atomic::Ordering, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -290,10 +290,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 let loaded = active
                     .get_mut(&token)
                     .ok_or(ClapError::StateLoad("instance has retired"))
-                    .and_then(|active| {
-                        active.instance.restore_state(&bytes)?;
-                        Ok(active.instance.signals().generation.load(Ordering::Acquire))
-                    });
+                    .and_then(|active| active.instance.restore_live_state(&bytes));
                 let _sent = reply.send(loaded);
             }
             Some(Message::Params(token, reply)) => {
@@ -347,11 +344,15 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
         }
         dispatch_events(&registrations, &ready, &mut active);
         let timeout = poll_timeout(&registrations, had_message, !active.is_empty());
-        if let Err(err) = poll.poll(&mut ready, timeout) {
-            ready.clear();
-            if err.kind() != io::ErrorKind::Interrupted {
-                thread::sleep(IDLE);
-            }
+        poll_events(&mut poll, &mut ready, timeout);
+    }
+}
+
+fn poll_events(poll: &mut Poll, ready: &mut Events, timeout: Option<Duration>) {
+    if let Err(err) = poll.poll(ready, timeout) {
+        ready.clear();
+        if err.kind() != io::ErrorKind::Interrupted {
+            thread::sleep(IDLE);
         }
     }
 }

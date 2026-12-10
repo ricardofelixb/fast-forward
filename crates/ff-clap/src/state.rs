@@ -115,6 +115,11 @@ impl StateHandle {
 }
 
 impl Instance {
+    pub(crate) fn restore_live_state(&mut self, bytes: &[u8]) -> Result<u64, ClapError> {
+        self.restore_state(bytes)?;
+        Ok(self.signals().generation.load(Ordering::Acquire))
+    }
+
     pub(crate) fn restore_state(&mut self, mut bytes: &[u8]) -> Result<(), ClapError> {
         if bytes.len() > LIMIT {
             return Err(ClapError::StateLoad(TOO_LARGE));

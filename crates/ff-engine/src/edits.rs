@@ -80,6 +80,6 @@ fn prepare_media(
             prepare(EditPhase::Command(project, command))?;
             media::prepare_for_project(command, dir, project)
         }
-        commit => prepare(commit),
+        commit @ EditPhase::Commit { .. } => prepare(commit),
     }
 }
