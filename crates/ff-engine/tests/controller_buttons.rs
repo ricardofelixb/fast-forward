@@ -1,7 +1,11 @@
 //! Transport buttons on a silent session with a synthetic HID device.
 #![forbid(unsafe_code)]
 
+#[path = "support/controller.rs"]
+mod controller;
+
 use std::{
+    io::ErrorKind,
     os::unix::net::UnixDatagram,
     thread,
     time::{Duration, Instant},
@@ -9,7 +13,9 @@ use std::{
 
 use ff_core::{Command, Ticks};
 use ff_engine::{Controller, Session, SessionHandle, Status, audio::AudioOptions};
-use ff_kontrol::{Button, Controls, encode, models::Model, screen};
+use ff_kontrol::{Button, Controls, Level, encode, models::Model, screen};
+
+use controller::led_report;
 
 const MODEL: Model = Model::M32;
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -87,6 +93,24 @@ impl Keyboard {
         assert_eq!(self.receive(), packets[1]);
     }
 
+    fn expect_leds(&self, changes: &[(Button, Level)]) {
+        assert_eq!(self.receive(), led_report(MODEL, changes));
+    }
+
+    fn expect_no_reports(&self) {
+        self.peer
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .expect("observe more than two status polls");
+        let error = self
+            .peer
+            .recv(&mut [0])
+            .expect_err("reports repeat without a change");
+        assert_eq!(error.kind(), ErrorKind::WouldBlock);
+        self.peer
+            .set_read_timeout(Some(TIMEOUT))
+            .expect("restore the report timeout");
+    }
+
     fn wait_for(&self, predicate: impl Fn(&Status) -> bool) -> Status {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -100,14 +124,23 @@ impl Keyboard {
     }
 }
 
+fn page(title: &str) -> screen::Frame {
+    let mut frame = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
+    frame.text(0, 7, "No knobs", 1);
+    frame
+}
+
 #[test]
 fn play_starts_and_pauses_on_press() {
     let keyboard = Keyboard::new();
+    keyboard.expect_frame(&page(""));
     keyboard.send(&[Button::Play]);
-    keyboard.wait_for(|status| status.transport.playing);
+    keyboard.expect_leds(&[(Button::Play, Level::Bright)]);
+    assert!(keyboard.session.status().transport.playing);
     keyboard.send(&[]);
     keyboard.send(&[Button::Play]);
-    keyboard.wait_for(|status| !status.transport.playing);
+    keyboard.expect_leds(&[]);
+    assert!(!keyboard.session.status().transport.playing);
 }
 
 #[test]
@@ -139,27 +172,33 @@ fn shifted_play_restarts_and_two_stops_return_to_zero() {
 #[test]
 fn loop_is_undoable_and_metro_toggles_the_click() {
     let keyboard = Keyboard::new();
+    keyboard.expect_frame(&page(""));
+    let loop_on = [(Button::Loop, Level::Bright), (Button::Undo, Level::Dim)];
     keyboard.press(&[Button::Loop]);
-    assert_eq!(
-        keyboard.wait_for(|s| s.transport.loop_region.on).undo_depth,
-        1
-    );
+    keyboard.expect_leds(&loop_on);
+    let on = keyboard.session.status();
+    assert!(on.transport.loop_region.on);
+    assert_eq!(on.undo_depth, 1);
     keyboard.press(&[Button::Loop]);
-    assert_eq!(
-        keyboard
-            .wait_for(|s| !s.transport.loop_region.on)
-            .undo_depth,
-        2
-    );
+    keyboard.expect_leds(&[(Button::Undo, Level::Dim)]);
+    let off = keyboard.session.status();
+    assert!(!off.transport.loop_region.on);
+    assert_eq!(off.undo_depth, 2);
     keyboard.execute(Command::Undo);
+    keyboard.expect_leds(&loop_on);
     assert!(keyboard.session.status().transport.loop_region.on);
     keyboard.execute(Command::Undo);
+    keyboard.expect_leds(&[]);
     assert!(!keyboard.session.status().transport.loop_region.on);
 
     keyboard.press(&[Button::Metro]);
-    keyboard.wait_for(|s| s.click);
+    keyboard.expect_leds(&[(Button::Metro, Level::Bright)]);
+    assert!(keyboard.session.status().click);
     keyboard.press(&[Button::Metro]);
-    assert_eq!(keyboard.wait_for(|s| !s.click).undo_depth, 0);
+    keyboard.expect_leds(&[]);
+    let status = keyboard.session.status();
+    assert!(!status.click);
+    assert_eq!(status.undo_depth, 0);
 }
 
 #[test]
@@ -194,8 +233,7 @@ fn undo_and_shifted_undo_restore_a_volume_edit() {
 #[test]
 fn refused_buttons_show_a_message_then_restore_the_page() {
     let keyboard = Keyboard::new();
-    let mut page = screen::page("", 1, 1, &std::array::from_fn(|_| None));
-    page.text(0, 7, "No knobs", 1);
+    let page = page("");
     keyboard.expect_frame(&page);
     let before = keyboard.session.status();
     let started = Instant::now();
@@ -208,4 +246,49 @@ fn refused_buttons_show_a_message_then_restore_the_page() {
     keyboard.press(&[Button::Shift, Button::Undo]);
     keyboard.expect_frame(&screen::message(&["Nothing to redo"]));
     assert_eq!(keyboard.session.status(), before);
+}
+
+#[test]
+fn leds_follow_play_from_another_caller_and_do_not_repeat() {
+    let keyboard = Keyboard::new();
+    keyboard.expect_frame(&page(""));
+    keyboard.execute(Command::Play);
+    keyboard.expect_leds(&[(Button::Play, Level::Bright)]);
+    keyboard.expect_no_reports();
+    keyboard.execute(Command::Stop);
+    keyboard.expect_leds(&[]);
+}
+
+#[test]
+fn rec_lights_until_stop_and_unsupported_buttons_stay_off() {
+    let keyboard = Keyboard::new();
+    keyboard.expect_frame(&page(""));
+    let before = keyboard.session.status();
+    keyboard.press(&[Button::Scale, Button::Arp, Button::Ideas]);
+    keyboard.send(&[
+        Button::Shift,
+        Button::Scale,
+        Button::Arp,
+        Button::Ideas,
+        Button::Quantize,
+    ]);
+    keyboard.expect_leds(&[(Button::Shift, Level::Bright)]);
+    keyboard.send(&[]);
+    keyboard.expect_leds(&[]);
+    keyboard.expect_no_reports();
+    assert_eq!(keyboard.session.status(), before);
+
+    keyboard.execute(Command::parse_text("track add", &["Bass"]).unwrap());
+    keyboard.expect_leds(&[(Button::Undo, Level::Dim)]);
+    keyboard.expect_frame(&page("Bass"));
+    keyboard.press(&[Button::Rec]);
+    keyboard.expect_leds(&[
+        (Button::Undo, Level::Dim),
+        (Button::Rec, Level::Bright),
+        (Button::Play, Level::Bright),
+    ]);
+    assert!(keyboard.session.status().recording);
+    keyboard.press(&[Button::Stop]);
+    keyboard.expect_leds(&[(Button::Undo, Level::Dim)]);
+    assert!(!keyboard.session.status().recording);
 }
