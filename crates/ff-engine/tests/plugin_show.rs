@@ -1,0 +1,119 @@
+//! Route editor commands through an isolated session and a simulated audio clock.
+#![forbid(unsafe_code)]
+
+use std::{fs, time::Duration};
+
+use ff_clap::{
+    fixture_instances,
+    test_editor::{Call, recording_window},
+};
+use ff_core::Command;
+use ff_engine::{
+    Request, Session, SessionHandle,
+    input::{InputBackend, InputDevice, InputFailure, OpenedInput},
+};
+use serde_json::{Value, json};
+
+#[path = "support/plugin.rs"]
+mod plugin;
+
+struct NoInput;
+
+impl InputBackend for NoInput {
+    fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
+        Ok(Vec::new())
+    }
+    fn open(&mut self, _: &str) -> Result<OpenedInput, InputFailure> {
+        Err(InputFailure::NotFound)
+    }
+}
+
+fn command(name: &str, args: &[&str]) -> Command {
+    Command::parse_text(name, args).expect("registered command")
+}
+
+fn show(session: &SessionHandle, track: &str) -> ff_engine::Reply {
+    session.execute(command("plugin show", &[track]).into())
+}
+
+#[test]
+fn show_resolves_the_current_assignment_without_replacing_it() {
+    if !plugin::in_fixture("show_resolves_the_current_assignment_without_replacing_it") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    let mut song: Value = serde_json::from_str(include_str!("fixtures/plugin-track.ffp")).unwrap();
+    song["tracks"][0]["patch"]["clap_id"] = json!("ff.fixture.gui");
+    fs::write(&file, serde_json::to_vec(&song).unwrap()).unwrap();
+
+    let headless = Session::start_with_input(Some(file.clone()), true, NoInput).unwrap();
+    assert_eq!(
+        show(&headless, "t1").result.unwrap_err().code,
+        "clap_editor_no_live_instance"
+    );
+    assert_eq!(fixture_instances(), (0, 0));
+    let live = Session::start_with_input(Some(file.clone()), false, NoInput).unwrap();
+    assert_eq!(
+        show(&live, "t2").result.unwrap_err().code,
+        "clap_unavailable"
+    );
+    assert_eq!(
+        show(&live, "t1").result.unwrap_err().code,
+        "clap_editor_display"
+    );
+    let (_window, calls) = recording_window(None);
+    let observe = |calls_expected: &[Call]| {
+        for call in calls_expected {
+            assert_eq!(
+                &calls
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("editor call"),
+                call
+            );
+        }
+    };
+    let opened = [
+        Call::Window,
+        Call::Create,
+        Call::Resize(320, 200),
+        Call::Parent,
+        Call::Map,
+        Call::Show,
+    ];
+    let closed = [Call::Hide, Call::Destroy, Call::Release];
+    let revision = live.status().revision;
+    assert_eq!(
+        show(&live, "t1").result.unwrap(),
+        json!({"command":"plugin show","track":"t1"})
+    );
+    observe(&opened);
+    show(&live, "t1").result.unwrap();
+    observe(&[Call::Raise]);
+    assert_eq!(fixture_instances(), (1, 0));
+    assert_eq!(live.status().revision, revision);
+
+    live.execute(Request::Batch(vec![
+        (1, command("track patch", &["t1", "init"])),
+        (2, command("track plugin", &["t1", "ff.fixture.gui"])),
+    ]))
+    .result
+    .unwrap();
+    observe(&closed);
+    show(&live, "t1").result.unwrap();
+    observe(&opened);
+    assert_eq!(fixture_instances(), (2, 1));
+    live.execute(command("track remove", &["t1"]).into())
+        .result
+        .unwrap();
+    observe(&closed);
+    assert!(show(&live, "t1").result.is_err());
+
+    live.execute(command("open", &[file.to_str().unwrap(), "--discard"]).into())
+        .result
+        .unwrap();
+    show(&live, "t1").result.unwrap();
+    observe(&opened);
+    live.execute(command("quit", &[]).into()).result.unwrap();
+    observe(&closed);
+}
