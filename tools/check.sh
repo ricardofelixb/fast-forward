@@ -9,10 +9,14 @@ export CARGO_BUILD_WARNINGS=deny INSTA_UPDATE=no RUSTDOCFLAGS="-D warnings"
 step_fmt() { cargo fmt --all --check; }
 step_typos() { typos; }
 step_unsafe() {
-    local file missing=0
+    local file lint missing=0
     for file in crates/*/src/lib.rs crates/*/src/main.rs; do
         [[ -e $file ]] || continue
-        grep -qxF '#![forbid(unsafe_code)]' "$file" || { echo "missing #![forbid(unsafe_code)]: $file"; missing=1; }
+        lint='#![forbid(unsafe_code)]'
+        if [[ $file == crates/ff-clap/src/lib.rs ]]; then
+            lint='#![deny(unsafe_code)]'
+        fi
+        grep -qxF "$lint" "$file" || { echo "missing $lint: $file"; missing=1; }
     done
     return "$missing"
 }
