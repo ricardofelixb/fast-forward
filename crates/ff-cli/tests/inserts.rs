@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
+    fs,
     io::Write,
     path::Path,
     process::{Command, Output, Stdio},
@@ -74,6 +75,134 @@ fn error(output: &Output) -> Value {
     serde_json::from_slice::<Value>(&output.stderr).expect("ff writes an error")["error"].clone()
 }
 
+fn run_batch(root: &Path, commands: &[Value]) -> Output {
+    let mut child = support::ff(root, "client", &["batch", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("batch starts");
+    let mut input = child.stdin.take().expect("batch input is piped");
+    for command in commands {
+        writeln!(input, "{command}").expect("batch reads its input");
+    }
+    drop(input);
+    child.wait_with_output().expect("batch replies")
+}
+
+#[test]
+fn installed_clap_effects_work_on_disk_and_in_live_history() {
+    let root = support::dirs();
+    let root = root.path();
+    let system = root.join("system");
+    fs::create_dir(&system).unwrap();
+    fs::write(system.join("fixture.clap"), []).unwrap();
+    let with_plugins = |mut command: Command| {
+        command
+            .env("FF_TEST_CLAP_SYSTEM_ROOT", &system)
+            .env("CLAP_PATH", "");
+        command
+    };
+    let dir = root.join("server");
+    let mode = ["-p", "song.ffp"];
+    let disk = |args: &[&str]| with_plugins(ff(&dir, &mode, args)).output().unwrap();
+    let list = ["track", "insert", "list", "t1"];
+    run(&dir, &[], &["project", "new", "song.ffp"]);
+
+    for (args, code) in [
+        (
+            vec!["add", "t1", "clap", "--plugin", "ff.fixture"],
+            "clap_effect_not_found",
+        ),
+        (vec!["add", "t1", "clap"], "missing_plugin"),
+        (
+            vec!["add", "t1", "eq", "--plugin", "ff.effect"],
+            "unexpected_plugin",
+        ),
+        (
+            vec!["add", "t1", "compressor", "--plugin", "ff.effect"],
+            "unexpected_plugin",
+        ),
+    ] {
+        let failure = error(&disk(&[&["track", "insert"][..], &args].concat()));
+        assert_eq!(failure["code"], code);
+    }
+    let add = [
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ];
+    assert_eq!(
+        ok(&add, &disk(&add)),
+        json!({"track": "t1", "insert": "i1"})
+    );
+    let mut row = json!({"id": "i1", "kind": "clap", "bypassed": false, "plugin": "ff.effect", "state_bytes": 0});
+    assert_eq!(ok(&list, &disk(&list))["inserts"], json!([row]));
+
+    let path = dir.join("song.ffp");
+    let mut song: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    song["tracks"][0]["inserts"][0]["state"] = json!("AP+A");
+    fs::write(path, song.to_string()).unwrap();
+    row["state_bytes"] = json!(3);
+    assert_eq!(ok(&list, &disk(&list))["inserts"], json!([row]));
+    assert_eq!(
+        ok(&["state"], &disk(&["state"]))["tracks"][0]["inserts"],
+        song["tracks"][0]["inserts"]
+    );
+    let text = support::ff(root, "server", &[&mode[..], &list].concat())
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    assert!(String::from_utf8_lossy(&text.stdout).contains("ff.effect"));
+
+    let serve = support::ff(
+        root,
+        "server",
+        &["serve", "song.ffp", "--no-audio", "--no-midi"],
+    );
+    let mut server = support::Live::spawn(with_plugins(serve), &root.join("run"));
+    let client = |args: &[&str]| support::run(root, &[args, &["--json"]].concat());
+    let live = |args: &[&str]| ok(args, &client(args));
+    for args in [
+        ["track", "insert", "eq", "t1", "i1", "2", "--gain-db", "3"].as_slice(),
+        &["track", "insert", "compressor", "t1", "i1", "--ratio", "2"],
+    ] {
+        assert_eq!(error(&client(args))["code"], "wrong_insert_kind");
+    }
+    let eq = live(&["track", "insert", "add", "t1", "eq"]);
+    assert_eq!(eq["insert"], "i2");
+    let original = live(&list)["inserts"].clone();
+    let batch = run_batch(
+        root,
+        &[
+            json!({"cmd": "track insert add", "args": {"track": "t2", "kind": "clap", "plugin": "ff.effect"}}),
+            json!({"cmd": "track insert bypass", "args": {"track": "t1", "insert": "i1", "on": true}}),
+            json!({"cmd": "track insert move", "args": {"track": "t1", "insert": "i1", "position": 2}}),
+        ],
+    );
+    assert_eq!(ok(&["batch"], &batch)["applied"], 3);
+    let second_track = ["track", "insert", "list", "t2"];
+    assert_eq!(live(&second_track)["inserts"][0]["id"], "i3");
+    row["bypassed"] = json!(true);
+    let edited = json!([original[1], row]);
+    assert_eq!(live(&list)["inserts"], edited);
+    live(&["undo"]);
+    assert_eq!(live(&list)["inserts"], original);
+    assert_eq!(live(&second_track)["inserts"], json!([]));
+    live(&["redo"]);
+    assert_eq!(live(&list)["inserts"], edited);
+    live(&["track", "insert", "remove", "t1", "i1"]);
+    assert_eq!(live(&list)["inserts"], json!([original[1]]));
+    live(&["undo"]);
+    assert_eq!(live(&list)["inserts"], edited);
+    live(&["quit", "--force"]);
+    assert!(server.0.wait().unwrap().success());
+}
+
 #[test]
 fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
     let root = support::dirs();
@@ -82,20 +211,7 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
     let mut server = support::Live::start(root);
     let client = |args: &[&str]| support::run(root, &[args, &["--json"]].concat());
     let live = |args: &[&str]| ok(args, &client(args));
-    let batch = |commands: &[Value]| {
-        let mut child = support::ff(root, "client", &["batch", "--json"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut input = child.stdin.take().unwrap();
-        for command in commands {
-            writeln!(input, "{command}").unwrap();
-        }
-        drop(input);
-        child.wait_with_output().unwrap()
-    };
+    let batch = |commands: &[Value]| run_batch(root, commands);
     let list = |track| live(&["track", "insert", "list", track]);
     let eq = json!({"cmd": "track insert eq", "args": {"track": "t1", "insert": "i1", "band": 2,
         "frequency-hz": 950, "gain-db": -5, "q": 2}});
