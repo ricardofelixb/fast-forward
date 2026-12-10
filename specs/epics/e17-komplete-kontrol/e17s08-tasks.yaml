@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_tracks --test
 tasks:
   - id: 1
     description: Bind encoder turns and headless Up/Down pushes to arming the next or previous note track, and add the TRACK view.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, selection]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_tracks"

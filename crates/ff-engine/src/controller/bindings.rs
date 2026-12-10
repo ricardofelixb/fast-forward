@@ -3,7 +3,7 @@ use std::time::Instant;
 use ff_core::{Command, GestureId, Ticks};
 use ff_kontrol::{Button, Event, Leds, Level};
 
-use super::{Display, TapTempo, next_gesture};
+use super::{Display, TapTempo, next_gesture, note_tracks};
 use crate::{SessionHandle, Status};
 
 #[derive(Clone, Copy)]
@@ -17,6 +17,7 @@ enum Action {
     Undo,
     Redo,
     TapTempo,
+    ToggleTrackView,
 }
 
 // Button, whether SHIFT is held, action. Unlisted combinations do nothing.
@@ -31,6 +32,7 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::Undo, true, Action::Redo),
     (Button::Tempo, false, Action::TapTempo),
     (Button::Tempo, true, Action::TapTempo),
+    (Button::Track, false, Action::ToggleTrackView),
 ];
 
 #[derive(Default)]
@@ -42,7 +44,7 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
-    pub(super) fn leds(&self, status: &Status) -> Leds {
+    pub(super) fn leds(&self, status: &Status, track_view: bool) -> Leds {
         let mut leds = Leds::default();
         for &(button, _, _) in BUTTONS {
             leds.set(button, Level::Dim);
@@ -55,6 +57,7 @@ impl Bindings {
             (Button::Metro, status.click),
             (Button::Shift, self.shift),
             (Button::Tempo, self.tempo_held),
+            (Button::Track, track_view),
         ] {
             if on {
                 leds.set(button, Level::Bright);
@@ -73,9 +76,14 @@ impl Bindings {
         session: &SessionHandle,
         display: &mut Display,
     ) {
+        display.track_activity(now);
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
+            Event::Pressed(Button::Up) => move_track(session, -1),
+            Event::Pressed(Button::Down) => move_track(session, 1),
+            Event::Encoder { steps } => move_track(session, steps),
+            Event::Touched { on: true, .. } => display.hide_track_view(),
             Event::Pressed(button) => {
                 if let Some(action) = BUTTONS.iter().find_map(|&(key, shifted, action)| {
                     (key == button && shifted == self.shift).then_some(action)
@@ -128,6 +136,10 @@ impl Bindings {
                 self.tap(now, session, display);
                 return;
             }
+            Action::ToggleTrackView => {
+                display.toggle_track_view(now);
+                return;
+            }
         };
         if let Err(error) = session.execute(command.into()).result {
             let message = match error.code.as_str() {
@@ -152,6 +164,25 @@ impl Bindings {
             .is_ok()
         {
             display.show_message(&["Tempo", &format!("{bpm:.1} BPM")]);
+        }
+    }
+}
+
+fn move_track(session: &SessionHandle, steps: i32) {
+    for _ in 0..steps.unsigned_abs() {
+        let view = session.view();
+        let mut tracks = note_tracks(&view.project);
+        let next = match view.status.armed.as_deref() {
+            None => tracks.next(),
+            Some(id) if steps > 0 => tracks.skip_while(|track| track.id() != id).nth(1),
+            Some(id) => tracks.rev().skip_while(|track| track.id() != id).nth(1),
+        };
+        let Some(next) = next else { break };
+        let command = Command::TrackArm {
+            track: next.id().into(),
+        };
+        if session.execute(command.into()).result.is_err() {
+            break;
         }
     }
 }
