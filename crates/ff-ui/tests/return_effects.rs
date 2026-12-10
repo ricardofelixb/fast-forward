@@ -6,9 +6,12 @@ mod patch;
 #[path = "../../ff-engine/tests/support/plugin.rs"]
 mod plugin;
 
+use std::fs;
+
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 use patch::{execute, frame, press, session};
+use serde_json::json;
 
 #[test]
 fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
@@ -30,6 +33,7 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
 
     ui.get_by_label("Add effect…").click();
     ui.run();
+    let mut previous_top = f32::NEG_INFINITY;
     for label in [
         "Drive",
         "Delay",
@@ -38,7 +42,9 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
         "Plugins",
         "Fixture Effect",
     ] {
-        ui.get_by_label(label);
+        let top = ui.get_by_label(label).rect().top();
+        assert!(top > previous_top, "{label} is out of order");
+        previous_top = top;
     }
     assert!(ui.query_by_label_contains("Fixture Synth").is_none());
     ui.get_by_label("Fixture Effect").click();
@@ -79,9 +85,9 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
         handle.snapshot().returns()[0].effects(),
         before_remove.returns()[0].effects()
     );
-    ui.get_by_label("2. Fixture Effect · bypassed").click();
+    ui.get_by_label("2. Fixture Effect · bypassed");
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
-
     press(&mut ui, Key::Escape);
     press(&mut ui, Key::ArrowLeft);
     ui.run();
@@ -101,6 +107,32 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     press(&mut ui, Key::X);
     ui.run();
     ui.get_by_label_contains("Track effects");
+}
+
+#[test]
+fn missing_return_plugin_shows_its_descriptor_without_an_editor() {
+    let handle = session();
+    execute(&handle, "return add", &["Room"]);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut song: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    song["returns"][0]["effects"] = json!([
+        {"id":"i1", "bypassed":false, "kind":"clap", "clap_id":"ff.fixture.missing"}
+    ]);
+    song["next_id"]["insert"] = json!(2);
+    fs::write(&file, serde_json::to_vec(&song).unwrap()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::X);
+    press(&mut ui, Key::ArrowRight);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    ui.get_by_label("1. ff.fixture.missing");
+    ui.get_by_label("Plugin missing");
+    ui.get_by_label_contains("Install this CLAP plugin and restart Fast Forward");
+    assert!(ui.query_by_label("Open editor").is_none());
 }
 
 #[test]

@@ -506,72 +506,14 @@ impl App {
         let armed = status.armed.as_deref();
         let selected = self.selected_index(project, armed);
         let track = selected.map(|index| &project.tracks()[index]);
-        if self.patch_panel.visible {
-            let enabled = self.pane_input_enabled();
-            let width = (char_width * patch_panel::WIDTH_CHARS + 16.0).min(ui.available_width());
-            let peak = track.map_or(0.0, |track| {
-                let [left, right] = self.meter_frame.level(track.id());
-                left.max(right)
-            });
-            let response = Panel::right("patch")
-                .resizable(false)
-                .exact_size(width)
-                .show(ui, |ui| {
-                    if !enabled {
-                        ui.disable();
-                    }
-                    let frame = patch_panel::Frame {
-                        status,
-                        handle: &self.handle,
-                        plugins: &self.plugins,
-                        audio_clip: track
-                            .filter(|track| track.kind() == TrackKind::Audio)
-                            .and_then(|track| self.timeline.chosen_clip(track)),
-                        generation,
-                        peak,
-                        motion: self.motion.is_some(),
-                    };
-                    if let Some(ret) = self.inspected_return(project) {
-                        self.patch_panel.cancel_drag();
-                        self.effects_panel.hide(ui.ctx());
-                        let effect = self.return_effects.draw(ui, ret, &self.palette, &frame);
-                        return (effect, (false, None));
-                    }
-                    self.return_effects.hide(ui.ctx());
-                    let effect = self.effects_panel.draw(
-                        ui,
-                        project,
-                        track.map(AsRef::as_ref),
-                        &self.palette,
-                        &frame,
-                    );
-                    let patch = self.patch_panel.draw(
-                        ui,
-                        project,
-                        track.map(AsRef::as_ref),
-                        &self.palette,
-                        self.focus == Focus::Patch,
-                        &frame,
-                    );
-                    (effect, patch)
-                });
-            let (effect, (selected, edit)) = response.inner;
-            if let Some(edit) = effect {
-                self.apply_patch_edit(edit);
-                ui.ctx().request_repaint();
-            }
-            if selected || edit.is_some() {
-                self.focus = Focus::Patch;
-                ui.ctx().request_repaint();
-            }
-            if let Some(edit) = edit {
-                self.apply_patch_edit(edit);
-            }
-        } else {
-            self.patch_panel.cancel_drag();
-            self.effects_panel.hide(ui.ctx());
-            self.return_effects.hide(ui.ctx());
-        }
+        self.draw_inspector(
+            ui,
+            project,
+            status,
+            generation,
+            track.map(AsRef::as_ref),
+            char_width,
+        );
         if self.drawer.open {
             match self.drawer.content {
                 DrawerContent::Roll => {
@@ -609,6 +551,79 @@ impl App {
             }
         }
         self.arrangement(ui, project, status, generation, track_width, char_width);
+    }
+
+    fn draw_inspector(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        status: &Status,
+        generation: u64,
+        track: Option<&Track>,
+        char_width: f32,
+    ) {
+        if !self.patch_panel.visible {
+            self.patch_panel.cancel_drag();
+            self.effects_panel.hide(ui.ctx());
+            self.return_effects.hide(ui.ctx());
+            return;
+        }
+        let enabled = self.pane_input_enabled();
+        let width = (char_width * patch_panel::WIDTH_CHARS + 16.0).min(ui.available_width());
+        let peak = track.map_or(0.0, |track| {
+            let [left, right] = self.meter_frame.level(track.id());
+            left.max(right)
+        });
+        let response = Panel::right("patch")
+            .resizable(false)
+            .exact_size(width)
+            .show(ui, |ui| {
+                if !enabled {
+                    ui.disable();
+                }
+                let frame = patch_panel::Frame {
+                    status,
+                    handle: &self.handle,
+                    plugins: &self.plugins,
+                    audio_clip: track
+                        .filter(|track| track.kind() == TrackKind::Audio)
+                        .and_then(|track| self.timeline.chosen_clip(track)),
+                    generation,
+                    peak,
+                    motion: self.motion.is_some(),
+                };
+                if let Some(ret) = self.inspected_return(project) {
+                    self.patch_panel.cancel_drag();
+                    self.effects_panel.hide(ui.ctx());
+                    let effect = self.return_effects.draw(ui, ret, &self.palette, &frame);
+                    return (effect, (false, None));
+                }
+                self.return_effects.hide(ui.ctx());
+                let effect = self
+                    .effects_panel
+                    .draw(ui, project, track, &self.palette, &frame);
+                let patch = self.patch_panel.draw(
+                    ui,
+                    project,
+                    track,
+                    &self.palette,
+                    self.focus == Focus::Patch,
+                    &frame,
+                );
+                (effect, patch)
+            });
+        let (effect, (selected, edit)) = response.inner;
+        if let Some(edit) = effect {
+            self.apply_patch_edit(edit);
+            ui.ctx().request_repaint();
+        }
+        if selected || edit.is_some() {
+            self.focus = Focus::Patch;
+            ui.ctx().request_repaint();
+        }
+        if let Some(edit) = edit {
+            self.apply_patch_edit(edit);
+        }
     }
 
     fn draw_roll(&mut self, ui: &mut Ui, status: &Status, target: Option<piano_roll::Target<'_>>) {
@@ -1017,7 +1032,7 @@ impl App {
                     self.focus = Focus::Tracks;
                 }
             }
-            Some(Action::TrackEffects) => self.focus_effects(),
+            Some(Action::TrackEffects) => self.focus_effects(project),
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::ResizeDrawer(direction)) => {
@@ -1062,9 +1077,13 @@ impl App {
         true
     }
 
-    fn focus_effects(&mut self) {
+    fn focus_effects(&mut self, project: &Project) {
         self.patch_panel.visible = true;
-        self.effects_panel.focus();
+        if self.inspected_return(project).is_some() {
+            self.return_effects.focus();
+        } else {
+            self.effects_panel.focus();
+        }
     }
 
     fn open_help(&mut self) {

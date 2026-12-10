@@ -175,6 +175,7 @@ impl EffectsPanel {
             if self
                 .controls
                 .row(ui, insert.id(), i, i == index, kind, insert.bypassed())
+                .clicked()
             {
                 index = i;
                 self.select(insert.id());
@@ -259,32 +260,21 @@ impl EffectsPanel {
     ) -> Option<Command> {
         let track_id = || track.id().to_owned();
         let id = || insert.id().to_owned();
-        let moves = [
-            (index > 0, "↑", "Move insert earlier", index),
-            (
-                index + 1 < track.inserts().len(),
-                "↓",
-                "Move insert later",
-                index + 2,
-            ),
-        ];
-        let mut reorder = None;
-        for (enabled, arrow, label, position) in moves {
-            let response = ui
-                .add_enabled(enabled, egui::Button::new(arrow))
-                .accessible_name(label);
-            if self.controls.control(ui, &response) {
-                reorder = Some(Command::InsertMove {
-                    track: track_id(),
-                    insert: id(),
-                    position,
-                });
-            }
-        }
+        let reorder = self.controls.reorder(
+            ui,
+            index,
+            track.inserts().len(),
+            ["Move insert earlier", "Move insert later"],
+        );
         let on = !insert.bypassed();
         let bypass = self.button(ui, if on { "Bypass" } else { "Enable" });
         let remove = self.button(ui, "Remove insert");
         reorder
+            .map(|position| Command::InsertMove {
+                track: track_id(),
+                insert: id(),
+                position,
+            })
             .or_else(|| {
                 bypass.then(|| Command::InsertBypass {
                     track: track_id(),
@@ -485,14 +475,37 @@ impl ChainControls {
         selected: bool,
         kind: &str,
         bypassed: bool,
-    ) -> bool {
+    ) -> Response {
         let bypass = if bypassed { " · bypassed" } else { "" };
         let row = ui
             .push_id(id, |ui| {
                 ui.selectable_label(selected, format!("{}. {kind}{bypass}", index + 1))
             })
             .inner;
-        self.control(ui, &row)
+        self.control(ui, &row);
+        row
+    }
+
+    pub(super) fn reorder(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        len: usize,
+        labels: [&str; 2],
+    ) -> Option<usize> {
+        let mut next = None;
+        for (enabled, arrow, label, position) in [
+            (index > 0, "↑", labels[0], index),
+            (index + 1 < len, "↓", labels[1], index + 2),
+        ] {
+            let response = ui
+                .add_enabled(enabled, egui::Button::new(arrow))
+                .accessible_name(label);
+            if self.control(ui, &response) {
+                next = Some(position);
+            }
+        }
+        next
     }
 
     pub(super) fn pick<T>(

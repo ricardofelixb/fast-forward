@@ -255,7 +255,7 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::E],
         Modifiers::ALT,
-        ("Alt+E", "Focus track effects (Esc to leave)"),
+        ("Alt+E", "Focus track or return effects"),
         Action::TrackEffects,
     ),
     Binding(
