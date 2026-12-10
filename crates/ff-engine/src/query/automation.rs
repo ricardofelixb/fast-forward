@@ -57,7 +57,7 @@ fn targets(
                         "target": target, "name": param.name, "module": param.module,
                         "min": param.min, "max": param.max, "default": param.default,
                         "stepped": param.flags.stepped,
-                        "automated": project.resolve_automation_target(track, &target).is_some(),
+                        "automated": automated(&target),
                     })
                 }),
         );
@@ -142,7 +142,8 @@ pub(crate) fn prepare_target(
         return Ok(None);
     };
     let lookup = |error| plugin_params::lookup_error(track, selector, error);
-    // Only IDs can select saved lanes without the full parameter catalog.
+    // An explicit ID can refer to a saved lane without the catalog, even to
+    // clear a stale lane. Point edits still require it to resolve for this plugin.
     if !selector.is_empty() && selector.bytes().all(|byte| byte.is_ascii_digit()) {
         let id = selector
             .parse::<u32>()

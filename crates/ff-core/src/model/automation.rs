@@ -155,16 +155,21 @@ impl Project {
         new_param: Option<&AutomationParam>,
     ) -> Result<AutomationTarget, CommandError> {
         let owner = self.track(track)?;
-        self.resolve_automation_target(owner, target)
-            .or_else(|| {
-                new_param
-                    .filter(|param| {
-                        param.valid()
-                            && canonical_param(target)
-                            && owner.find_lane(target).is_none()
-                    })?
-                    .resolve(owner)
-            })
+        if let Some(resolved) = self.resolve_automation_target(owner, target) {
+            return Ok(resolved);
+        }
+        if canonical_param(target) && owner.find_lane(target).is_some() {
+            return Err(CommandError::new(
+                "stale_param_lane",
+                format!("The automation lane {target} on {track} belongs to a different plugin."),
+                format!(
+                    "Run fast-forward automation clear {track} {target} to clear the stale lane first."
+                ),
+            ));
+        }
+        new_param
+            .filter(|param| param.valid() && canonical_param(target))
+            .and_then(|param| param.resolve(owner))
             .ok_or_else(|| {
                 CommandError::new(
                     "unknown_target",
