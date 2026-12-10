@@ -341,7 +341,8 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::AudioTempo { file, .. }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
-    | Command::KitImport { file, .. } = command
+    | Command::KitImport { file, .. }
+    | Command::PluginPresetFolderSet { folder: file, .. } = command
     {
         Some(file)
     } else if let Command::AudioCompare { a, b, .. } = command {

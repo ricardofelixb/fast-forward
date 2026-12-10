@@ -210,6 +210,20 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "plugin param list" | "plugin param get" | "plugin param set" => plugin_params(&data),
         "plugin preset list" => plugin_presets(&data),
         "plugin preset load" => plugin_preset_loaded(&data),
+        "plugin preset folder list" => preset_folders(&data),
+        "plugin preset folder set" | "plugin preset folder remove" => {
+            let action = if command.ends_with("set") {
+                "Registered"
+            } else {
+                "Removed"
+            };
+            Ok(writeln!(
+                io::stdout().lock(),
+                "{action} preset folder {} for {}.",
+                data["folder"].as_str().context("missing preset folder")?,
+                data["plugin"].as_str().context("missing plugin")?
+            )?)
+        }
         "plugin show" => plugin_opened(&data),
         "plugin info" => plugin_info(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
@@ -487,6 +501,26 @@ fn plugin_params(data: &Value) -> Result<()> {
         writeln!(out)?;
     }
     Ok(())
+}
+
+fn preset_folders(data: &Value) -> Result<()> {
+    let folders = data["folders"]
+        .as_array()
+        .context("missing preset folders")?;
+    rows(
+        io::stdout().lock(),
+        folders.iter().map(|row| {
+            [
+                row["plugin"].as_str().unwrap_or_default().to_owned(),
+                row["folder"].as_str().unwrap_or_default().to_owned(),
+                if row["exists"] == true {
+                    String::new()
+                } else {
+                    "Missing".into()
+                },
+            ]
+        }),
+    )
 }
 
 fn plugin_presets(data: &Value) -> Result<()> {

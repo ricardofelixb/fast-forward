@@ -393,6 +393,22 @@ fn each_registry_example_runs_against_a_fixture() {
                 seed_audio_for_example(dir, spec.name);
             }
             "audio measure" | "audio tempo" => copy_tone(&dir.join("take.wav")),
+            "plugin preset folder set" | "plugin preset folder remove" => {
+                fs::create_dir(dir.join("presets")).unwrap();
+                if spec.name.ends_with("remove") {
+                    edit(
+                        dir,
+                        &[
+                            "plugin",
+                            "preset",
+                            "folder",
+                            "set",
+                            "ff.fixture.folder",
+                            "./presets",
+                        ],
+                    );
+                }
+            }
             "sample set" => {
                 edit(dir, &["patch", "new", "mypad"]);
                 edit(dir, &["block", "add", "mypad", "sampler"]);

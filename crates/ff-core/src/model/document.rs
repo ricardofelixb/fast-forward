@@ -1002,6 +1002,9 @@ impl Project {
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
             | Command::PluginPresetList { .. }
+            | Command::PluginPresetFolderSet { .. }
+            | Command::PluginPresetFolderRemove { .. }
+            | Command::PluginPresetFolderList
             | Command::PluginParamList { .. }
             | Command::PluginParamGet { .. }
             | Command::PluginInfo { .. }

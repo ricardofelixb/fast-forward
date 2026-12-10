@@ -52,7 +52,14 @@ fn preset_folder_preferences_work_without_a_session() {
     let folder = dir.join("presets");
     fs::create_dir(&folder).unwrap();
     let folder = folder.canonicalize().unwrap();
-    let run = |args: &[&str]| cli(dir).args(args).arg("--json").output().unwrap();
+    let run = |args: &[&str]| {
+        cli(dir)
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap()
+    };
     let set = [
         "plugin",
         "preset",
@@ -65,7 +72,7 @@ fn preset_folder_preferences_work_without_a_session() {
     let remove = ["plugin", "preset", "folder", "remove", "ff.fixture.folder"];
     let registration = json!({"plugin": "ff.fixture.folder", "folder": folder});
     assert_eq!(read(&run(&set)), registration);
-    let settings = dir.join("fast-forward/preset-folders.json");
+    let settings = dir.join("config/fast-forward/preset-folders.json");
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&settings).unwrap()).unwrap(),
         json!({"version": 1, "folders": {"ff.fixture.folder": folder}})
@@ -76,7 +83,7 @@ fn preset_folder_preferences_work_without_a_session() {
             "plugin": "ff.fixture.folder", "folder": folder, "exists": true
         }]})
     );
-    read(&run(&["new", "song.ffp"]));
+    read(&run(&["project", "new", "song.ffp"]));
     fs::remove_dir(&folder).unwrap();
     assert_eq!(
         read(&run(&[&["-p", "song.ffp"], &list[..]].concat()))["folders"][0]["exists"],

@@ -160,6 +160,13 @@ pub fn preset_index(id: &str, no_wait: bool) -> Result<PresetStatus, ClapError> 
     }
 }
 
+/// Drops the cached index so the next lookup starts a fresh scan.
+pub fn invalidate_preset_index(id: &str) {
+    JOBS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(id);
+}
+
 fn start_scan(id: &str, bundle: PathBuf) -> Result<Arc<Job>, ClapError> {
     let job = Arc::new(Job::new());
     WORKER

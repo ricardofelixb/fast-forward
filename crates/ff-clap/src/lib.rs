@@ -46,7 +46,9 @@ pub use params::{
     AUTOMATION_EVENTS, Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup,
     ParamValue, find_param,
 };
-pub use presets::{Preset, PresetIndex, PresetLocation, PresetStatus, preset_index};
+pub use presets::{
+    Preset, PresetIndex, PresetLocation, PresetStatus, invalidate_preset_index, preset_index,
+};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 

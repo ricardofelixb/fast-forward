@@ -226,6 +226,9 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
             | Command::PluginPresetList { .. }
+            | Command::PluginPresetFolderSet { .. }
+            | Command::PluginPresetFolderRemove { .. }
+            | Command::PluginPresetFolderList
             | Command::KitList
             | Command::KitShow { .. }
             | Command::KitExport { .. }
@@ -357,7 +360,7 @@ pub fn execute(
     })
 }
 
-/// Dispatches queries that do not need a project or session.
+/// Dispatches commands that do not need a project or session.
 #[must_use]
 pub fn standalone(command: &Command) -> Option<Result<Value>> {
     Some(match command {
@@ -371,6 +374,11 @@ pub fn standalone(command: &Command) -> Option<Result<Value>> {
             .validate()
             .map_err(Into::into)
             .and_then(|()| plugin_list(kind.as_deref())),
+        Command::PluginPresetFolderSet { plugin, folder } => {
+            crate::preset_folders::set(plugin, Path::new(folder))
+        }
+        Command::PluginPresetFolderRemove { plugin } => crate::preset_folders::remove(plugin),
+        Command::PluginPresetFolderList => return Some(Ok(crate::preset_folders::list())),
         _ => return None,
     })
 }

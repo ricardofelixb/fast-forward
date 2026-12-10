@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test pres
 tasks:
   - id: 1
     description: Store per-plugin preset folders in the user config with plugin preset folder set, remove and list, runnable live, standalone and with -p.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [presets, settings, cli]}
     verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands"
