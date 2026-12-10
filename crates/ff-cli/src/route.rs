@@ -156,6 +156,7 @@ fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
         code: code.into(),
         message: format!("{command} only works in a running app. {hint}"),
         hint: hint.into(),
+        details: None,
     })
 }
 

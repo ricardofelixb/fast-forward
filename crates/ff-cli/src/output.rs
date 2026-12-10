@@ -212,7 +212,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "plugin list" => plugins(&data),
-        "plugin param list" => plugin_params(data["params"].as_array().context("missing params")?),
+        "plugin param list" | "plugin param get" => plugin_params(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -422,7 +422,12 @@ fn plugins(data: &Value) -> Result<()> {
     Ok(())
 }
 
-fn plugin_params(params: &[Value]) -> Result<()> {
+fn plugin_params(data: &Value) -> Result<()> {
+    let params = if let Some(rows) = data["params"].as_array() {
+        rows.as_slice()
+    } else {
+        std::slice::from_ref(data.get("param").context("missing plugin parameters")?)
+    };
     let mut out = io::stdout().lock();
     for row in params {
         let id = row["id"].as_u64().context("missing parameter ID")?;

@@ -67,8 +67,8 @@ Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from
 
 @ plugin list
 @ plugin param list
+@ plugin param get
 @ plugin show
-`plugin show t1` opens or raises the live editor; omit `-p`. See [Sound and mix](sound-and-mix.md#installed-clap-instruments) for display errors.
 
 @ patch list
 @ patch show

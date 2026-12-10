@@ -255,6 +255,9 @@ pub fn execute(
     if let Some(reply) = standalone(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
+    if let Some(reply) = plugin_params::execute(project, command, |_| None) {
+        return Ok(reply?);
+    }
     Ok(match command {
         Command::Commands => command_catalog(),
         Command::Blocks => json!(block_catalog()),
@@ -303,11 +306,6 @@ pub fn execute(
             },
         )?,
         Command::PatchShow { patch } => patch_show(project, patch)?,
-        Command::PluginParamList {
-            track,
-            find,
-            automatable,
-        } => plugin_params::list(project.track(track)?, None, find.as_deref(), *automatable)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::Measure {

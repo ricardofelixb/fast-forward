@@ -594,6 +594,10 @@ commands! {
         find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across parameter name and module, ignoring case"),
         automatable: bool => param("automatable", OnOff, false, Some("off"), Argument::Switch, "Only show writable, automatable parameters"),
     } => "plugin param list", Query, "List visible parameters and values for a track's CLAP instrument", "fast-forward plugin param list t1 --find amp --json";
+    PluginParamGet {
+        track: String => TRACK,
+        param: String => param("param", Text, true, None, Positional, "Parameter ID, name or module/name"),
+    } => "plugin param get", Query, "Read one parameter and its value from a track's CLAP instrument", "fast-forward plugin param get t1 Amp/Level --json";
     PluginShow { track: String => TRACK }
         => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
     ClipAdd {
@@ -1213,6 +1217,7 @@ impl Command {
             | Self::PatchShow { .. }
             | Self::PluginList
             | Self::PluginParamList { .. }
+            | Self::PluginParamGet { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList
