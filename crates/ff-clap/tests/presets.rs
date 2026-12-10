@@ -105,6 +105,40 @@ fn headless_preset_load_saves_level_and_reports_plugin_errors() {
 }
 
 #[test]
+fn effect_presets_discover_and_load_feedback() {
+    if !fixture::in_fixture("effect_presets_discover_and_load_feedback", "fixture.clap") {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap()).join("presets");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("medium.ffpreset"), "Medium\nff.effect\n0.65").unwrap();
+    let PresetStatus::Complete(index) = preset_index("ff.effect", false).unwrap() else {
+        panic!("expected a completed effect index");
+    };
+    assert_eq!(
+        index
+            .presets
+            .iter()
+            .map(|preset| preset.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Long", "Short", "Medium"]
+    );
+    for (preset, feedback) in index.presets.iter().zip([0.85, 0.2, 0.65]) {
+        let state = edit_state(
+            "ff.effect",
+            None,
+            Edit::Preset {
+                location: preset.location.clone(),
+                load_key: preset.load_key.clone(),
+            },
+        )
+        .unwrap();
+        let params = describe_state("ff.effect", Some(&state.bytes)).unwrap();
+        assert_eq!(find_param(&params, "Feedback").unwrap().value, feedback);
+    }
+}
+
+#[test]
 fn plugin_without_a_factory_is_unsupported() {
     if !fixture::in_fixture(
         "plugin_without_a_factory_is_unsupported",
