@@ -1,0 +1,19 @@
+story_id: e15s10
+title: "Draw plugin parameter lanes in the timeline"
+spec: e15s10-timeline-lanes.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys --test automation_mouse --test automation_view && bash tools/shot.sh plugin-automation"
+tasks:
+  - id: 1
+    description: Add the per-track parameter catalog, the Shift+V search prompt, empty parameter lanes from cached ranges and range-based rounding, covered by ff-ui tests.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [timeline, automation, accessibility]}
+    verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys --test automation_mouse --test automation_view"
+  - id: 2
+    description: Add the plugin-automation shot scene with its saved song and inspect both theme pictures.
+    status: failing
+    risk: P3
+    allure: {severity: minor, categories: [screenshots]}
+    verify: "bash tools/shot.sh plugin-automation"

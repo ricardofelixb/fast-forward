@@ -1,0 +1,19 @@
+story_id: e15s12
+title: "Run the whole workflow on the fixture and qualify Diva"
+spec: e15s12-diva-control.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_control_song -E 'all()' && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Add the end-to-end fixture song test covering parameters, presets and a parameter sweep across disk, save, reopen and a live session.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [round-trip, qualification]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_control_song -E 'all()'"
+  - id: 2
+    description: Write the worked agent sequence and the manual Diva qualification steps into the Installed CLAP instruments section of sound-and-mix.md. Automated results do not close the manual gate.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [docs, skill, qualification]}
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -29,6 +29,10 @@ name = "host_events"
 required-features = ["test-synth"]
 
 [[test]]
+name = "params"
+required-features = ["test-synth"]
+
+[[test]]
 name = "editor"
 required-features = ["test-synth"]
 

@@ -117,7 +117,7 @@ fn edited_instrument_keeps_its_sound_after_save_and_reopen() {
     let saved = Project::load(&song).unwrap();
     assert_eq!(
         saved.tracks()[0].clap_state().unwrap().as_ref(),
-        &[0, 255, 128, 64]
+        [&[0, 255, 128, 64][..], &1.0_f64.to_le_bytes()].concat()
     );
     run(&["quit"]);
     live.join().unwrap();

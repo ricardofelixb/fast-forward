@@ -1,0 +1,19 @@
+story_id: e15s09
+title: "Play parameter lanes live and in offline render"
+spec: e15s09-lane-playback.md
+status: failing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params && cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test plugin_automation --test realtime && cargo nextest run --locked -p ff-cli --all-features --test automation_params"
+tasks:
+  - id: 1
+    description: Generate song-grid parameter events from lanes in ff-dsp and accept ParamEdge slices merged with notes in OfflineInstrument::process and process_live within a fixed event budget.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [automation, audio-thread]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params && cargo nextest run --locked -p ff-dsp"
+  - id: 2
+    description: Feed lanes to offline Hosted instruments and to live ones through Change::Params with retirement and reset rules; prove live/offline identity, measure differences and an allocation-free audio thread.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [live-engine, realtime, render]}
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_automation --test realtime && cargo nextest run --locked -p ff-cli --all-features --test automation_params"

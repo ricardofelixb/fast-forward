@@ -8,7 +8,7 @@ use std::{
 use clack_extensions::state::PluginState;
 
 use crate::{
-    ClapError, Instance,
+    ClapError, Instance, Param,
     host::{PROCESS, Signals},
     owner::{Mailbox, Message},
 };
@@ -49,6 +49,15 @@ impl StateHandle {
     /// Live audio already supplies blocks while stopped. This does not start a device.
     pub fn process_requested(&self) -> bool {
         self.signals.processing_requests.load(Ordering::Acquire) & PROCESS != 0
+    }
+
+    /// Reads the current parameters on the plugin's main thread.
+    ///
+    /// # Errors
+    /// Returns an error if the instance has retired or does not expose parameters.
+    pub fn params(&self) -> Result<Vec<Param>, ClapError> {
+        self.owner
+            .request(|reply| Message::Params(self.token, reply))
     }
 
     /// Captures the state on the plugin's main thread; unsupported state is absent.
@@ -93,7 +102,7 @@ impl Instance {
             .map_err(|_rejected| ClapError::StateLoad("plugin rejected the stream"))
     }
 
-    pub(crate) fn save_state(&mut self) -> Result<Option<Arc<[u8]>>, ClapError> {
+    pub(crate) fn save_state(&mut self) -> Result<Option<Vec<u8>>, ClapError> {
         let plugin = self.0.plugin_handle();
         let Some(state) = plugin.get_extension::<PluginState>() else {
             return Ok(None);
@@ -104,7 +113,7 @@ impl Instance {
             return Err(ClapError::StateSave(TOO_LARGE));
         }
         result.map_err(|_rejected| ClapError::StateSave("plugin rejected the stream"))?;
-        Ok(Some(writer.bytes.into()))
+        Ok(Some(writer.bytes))
     }
 }
 

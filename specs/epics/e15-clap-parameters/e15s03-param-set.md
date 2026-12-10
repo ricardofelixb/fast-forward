@@ -1,0 +1,24 @@
+# e15s03: Set a parameter as an undoable state revision
+
+## Requirements
+ADDED: **After:** `plugin param set <track> <param> <value> [--text]` is an Edit command. `<param>` uses `find_param`. `<value>` is a plain CLAP value unless `--text`, which passes it through the plugin's `text_to_value` (for example `--text "440 Hz"`). The reply is `{"track", "plugin", "param": {...after}, "previous": {"value", "text"}}`. Errors are those of e15s02 plus `param_range` (with min and max), `param_text` and `param_read_only`. It takes part in `batch`, undo, redo, dirty and save like any edit.
+
+MODIFIED: **Before:** `TrackSound::Clap { clap_id, assignment, state }` identifies a plugin's sound by `assignment` only, and `Project::capture_clap_state` / `Document::capture_clap_state` (`crates/ff-core/src/model.rs:64`, `crates/ff-core/src/model/document.rs:294`) write captured bytes into the current project and every undo/redo entry with the same assignment. **After:** `TrackSound::Clap` gains a serde-skipped `revision: Arc<()>`, created with the assignment and replaced by every parameter set (and by preset loads in e15s07). Capture writes only into entries with the same assignment *and* the same revision, so an undo past a set keeps the old bytes. `Track::same_clap_revision` joins `same_clap_assignment`. Unrelated edits copy the revision unchanged. Saved files are unchanged.
+
+The state blob stays the only record of the sound; the model stores no parameter values. The new bytes come from `ff_clap::edit_state` on the track's current state, computed in `crates/ff-engine/src/sound_library.rs` `prepare` (beside `prepare_plugin`, which already loads plugins there) and carried in a hidden prepared field of the command (`; state: ...` in `registry.rs`, as `AudioImport` does). Applying the command installs the bytes under a new revision. Because preparation reads the working project, two sets on one track in one batch both take effect. Offline render and measure restore state bytes, so they hear the set without further changes.
+
+Until e15s04, a live session that hosts the track's instance refuses the set with `plugin_param_live` rather than leave the playing instance out of step with the document. Sessions with `--no-audio`, without an audio device, and `-p` work.
+
+Rejected designs: a parameter override map in the model would be a second source of truth that drifts from editor changes, and setting only the instance would give no undo or offline render.
+
+Reason for Depth: `revision` is the smallest identity that separates "the same plugin with different state" in history without comparing large blobs; `assignment` alone cannot tell an undo target from the current sound.
+
+Impact: `crates/ff-core/src/model.rs` (`TrackSound`, `capture_clap_state`, `keeps_clap_source` at 54–61, `same_clap_assignment` at 330); `crates/ff-core/src/model/document.rs` (`capture_clap_state` at 294, `execute_numbered_batch_with`); callers of capture: Save (`crates/ff-engine/src/session.rs` 677–686), detaching edits and batches (598–604, 702–716), assignment undo (764–780); `crates/ff-engine/src/edits.rs` and `sound_library.rs` prepare; `crates/ff-cli/src/route.rs` 249–264 for `-p`; `registry.rs`; commands snapshot; skill. Tests depending on capture: `crates/ff-engine/tests/plugin_state.rs` (38, 137, 238, 293, 337, 352) and `session.rs:1532`. Test gap: no test commits two state byte versions under one assignment. About 400 authored lines.
+
+Accepted limits: Each set instantiates the plugin headlessly. A set in a session that hosts the live instance is refused until e15s04. Values written by later automation playback can end up in a later capture; lanes still override them on playback.
+
+## 17. Acceptance
+- ff-core unit tests: two revisions under one assignment; a capture into the current revision leaves the older revision's undo entry untouched; unrelated edits keep the revision; a saved and reopened file is byte-identical to before this change for existing songs.
+- `crates/ff-engine/tests/plugin_state.rs` still passes, with a new case: capture after a set does not overwrite the pre-set undo entry.
+- `crates/ff-cli/tests/plugin_params.rs`: `-p` set Level by name to 0.25 and by `--text 0.5`; `param get` reads it back; `render` and `measure --track t1` drop in level against the default; errors for range, text, read-only and unknown parameter; a two-set batch applies both. In a `--no-audio` session: set, `status` dirty, undo restores Level 1, redo restores 0.25, save and reopen keep 0.25. A session hosting the instance returns `plugin_param_live`.
+- `crates/ff-cli/tests/plugin_song.rs` passes unchanged. The commands snapshot is reviewed; `@ plugin param set` is in commands.md and sound-and-mix.md explains that sets are undoable and saved in the plugin state; skill tests pass.

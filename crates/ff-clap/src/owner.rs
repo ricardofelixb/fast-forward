@@ -20,23 +20,23 @@ use events::{IDLE, Registrations, WAKE};
 use restart::Active;
 pub(crate) use restart::{AudioRestart, Stopped};
 
-use crate::{BLOCK_FRAMES, Catalog, ClapError, Descriptor, OfflineInstrument, host::Signals};
+use crate::{
+    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Instance, OfflineInstrument, Param,
+    host::Signals,
+};
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner::Idle);
 
 type Prepared = (u64, Stopped, NoteDialects, Arc<Signals>, AudioRestart);
-type StateReply = mpsc::SyncSender<Result<Option<Arc<[u8]>>, ClapError>>;
+type Reply<T> = mpsc::SyncSender<Result<T, ClapError>>;
 
 pub(crate) enum Message {
     List(mpsc::Sender<Vec<Descriptor>>),
-    Prepare(
-        String,
-        Option<Arc<[u8]>>,
-        u32,
-        bool,
-        mpsc::SyncSender<Result<Prepared, ClapError>>,
-    ),
-    Save(u64, StateReply),
+    Prepare(String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
+    Save(u64, Reply<Option<Arc<[u8]>>>),
+    Params(u64, Reply<Vec<Param>>),
+    DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
+    EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
     Show(u64, mpsc::SyncSender<Result<(), editor::EditorError>>),
     Dispose(u64, Option<Stopped>, AudioRestart, mpsc::SyncSender<()>),
     Shutdown,
@@ -65,6 +65,18 @@ impl Mailbox {
         }
         Ok(())
     }
+
+    pub(crate) fn request<T>(
+        &self,
+        message: impl FnOnce(Reply<T>) -> Message,
+    ) -> Result<T, ClapError> {
+        let (reply, result) = mpsc::sync_channel(0);
+        self.send(message(reply))
+            .map_err(|_disconnected| ClapError::Owner(closed()))?;
+        result
+            .recv()
+            .map_err(|_disconnected| ClapError::Owner(closed()))?
+    }
 }
 
 /// Lists the installed instrument descriptors on the process's CLAP owner.
@@ -78,6 +90,28 @@ pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
         .send(Message::List(reply))
         .map_err(|_disconnected| closed())?;
     result.recv().map_err(|_disconnected| closed())
+}
+
+/// Reads parameters from a fresh, inactive instrument, optionally restoring saved state.
+///
+/// # Errors
+/// Returns an error if the descriptor cannot be opened, the state is rejected, or
+/// the plugin has no parameter extension.
+pub fn describe_state(id: &str, state: Option<&[u8]>) -> Result<Vec<Param>, ClapError> {
+    owner()
+        .map_err(ClapError::Owner)?
+        .request(|reply| Message::DescribeState(id.to_owned(), state.map(<[u8]>::to_vec), reply))
+}
+
+/// Applies an edit to a fresh, inactive instrument and saves its state.
+///
+/// # Errors
+/// Returns an error if the plugin cannot be opened or restored, the edit is
+/// invalid, or the plugin cannot save state.
+pub fn edit_state(id: &str, state: Option<&[u8]>, edit: Edit) -> Result<Edited, ClapError> {
+    owner()
+        .map_err(ClapError::Owner)?
+        .request(|reply| Message::EditState(id.to_owned(), state.map(<[u8]>::to_vec), edit, reply))
 }
 
 /// Creates a new headless instrument for this render from a trusted installed descriptor.
@@ -123,13 +157,8 @@ fn prepare(
     events: usize,
 ) -> Result<OfflineInstrument, ClapError> {
     let owner = owner().map_err(ClapError::Owner)?;
-    let (reply, result) = mpsc::sync_channel(0);
-    owner
-        .send(Message::Prepare(id.to_owned(), state, rate, offline, reply))
-        .map_err(|_disconnected| ClapError::Owner(closed()))?;
-    let (token, processor, dialect, signals, restart) = result
-        .recv()
-        .map_err(|_disconnected| ClapError::Owner(closed()))??;
+    let (token, processor, dialect, signals, restart) =
+        owner.request(|reply| Message::Prepare(id.to_owned(), state, rate, offline, reply))?;
     Ok(OfflineInstrument::new(
         crate::StateHandle {
             token,
@@ -188,34 +217,33 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     .checked_add(1)
                     .expect("instance generations cannot wrap");
                 let scope = Scope::new(token, &registrations);
-                match activate(&catalog, &id, state.as_deref(), rate, offline, scope) {
-                    Ok((instance, processor, dialect, restart)) => {
-                        let signals = instance.instance.signals();
-                        match reply.send(Ok((token, processor, dialect, signals, restart))) {
-                            Ok(()) => {
-                                active.insert(token, instance);
-                            }
-                            Err(mpsc::SendError(Ok((_, processor, _, _, restart)))) => {
-                                instance.retire(Some(processor), restart);
-                                registrations.borrow_mut().remove(token);
-                            }
-                            Err(mpsc::SendError(Err(_))) => {
-                                unreachable!("sent a successful activation")
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        registrations.borrow_mut().remove(token);
-                        let _sent = reply.send(Err(err));
-                    }
-                }
+                let result = activate(&catalog, &id, state.as_deref(), rate, offline, scope);
+                finish_prepare(result, &reply, token, &registrations, &mut active);
             }
             Some(Message::Save(token, reply)) => {
                 let snapshot = active
                     .get_mut(&token)
                     .ok_or(ClapError::StateSave("instance has retired"))
-                    .and_then(|active| active.instance.save_state());
+                    .and_then(|active| active.instance.save_state())
+                    .map(|bytes| bytes.map(Arc::from));
                 let _sent = reply.send(snapshot);
+            }
+            Some(Message::Params(token, reply)) => {
+                let retired = || ClapError::Owner(io::Error::other("instance has retired"));
+                let params = active
+                    .get_mut(&token)
+                    .ok_or_else(retired)
+                    .and_then(|active| active.instance.params());
+                let _sent = reply.send(params);
+            }
+            Some(Message::DescribeState(id, state, reply)) if !closing => {
+                let _sent = reply.send(
+                    load_inactive(&catalog, &id, state.as_deref())
+                        .and_then(|mut instance| instance.params()),
+                );
+            }
+            Some(Message::EditState(id, state, edit, reply)) if !closing => {
+                let _sent = reply.send(edit_inactive(&catalog, &id, state.as_deref(), edit));
             }
             Some(Message::Show(token, reply)) => {
                 let result = active
@@ -238,7 +266,13 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     instance.close_editor();
                 }
             }
-            Some(Message::List(_) | Message::Prepare(..)) | None => {}
+            Some(
+                Message::List(_)
+                | Message::Prepare(..)
+                | Message::DescribeState(..)
+                | Message::EditState(..),
+            )
+            | None => {}
         }
         if closing && active.is_empty() {
             break;
@@ -259,6 +293,34 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 thread::sleep(IDLE);
             }
         }
+    }
+}
+
+fn finish_prepare(
+    result: Result<(Active, Stopped, NoteDialects, AudioRestart), ClapError>,
+    reply: &Reply<Prepared>,
+    token: u64,
+    registrations: &RefCell<Registrations>,
+    active: &mut BTreeMap<u64, Active>,
+) {
+    let (instance, processor, dialect, restart) = match result {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            registrations.borrow_mut().remove(token);
+            let _sent = reply.send(Err(err));
+            return;
+        }
+    };
+    let signals = instance.instance.signals();
+    match reply.send(Ok((token, processor, dialect, signals, restart))) {
+        Ok(()) => {
+            active.insert(token, instance);
+        }
+        Err(mpsc::SendError(Ok((_, processor, _, _, restart)))) => {
+            instance.retire(Some(processor), restart);
+            registrations.borrow_mut().remove(token);
+        }
+        Err(mpsc::SendError(Err(_))) => unreachable!("sent a successful activation"),
     }
 }
 
@@ -288,6 +350,43 @@ fn dispatch_events(
     }
 }
 
+fn load_instrument(
+    catalog: &Catalog,
+    id: &str,
+    state: Option<&[u8]>,
+    scope: Option<Scope>,
+) -> Result<Instance, ClapError> {
+    let missing = || ClapError::MissingDescriptor(id.to_owned());
+    let entry = catalog.instrument(id).ok_or_else(missing)?;
+    let id = CString::new(id).map_err(|_nul| missing())?;
+    let mut instance = entry.instantiate_with_events(&id, scope)?;
+    if let Some(bytes) = state {
+        instance.restore_state(bytes)?;
+    }
+    Ok(instance)
+}
+
+fn load_inactive(catalog: &Catalog, id: &str, state: Option<&[u8]>) -> Result<Instance, ClapError> {
+    let mut instance = load_instrument(catalog, id, state, None)?;
+    instance.dispatch_callback();
+    Ok(instance)
+}
+
+fn edit_inactive(
+    catalog: &Catalog,
+    id: &str,
+    state: Option<&[u8]>,
+    edit: Edit,
+) -> Result<Edited, ClapError> {
+    let mut instance = load_inactive(catalog, id, state)?;
+    let Edit::Param { id, value } = edit;
+    let param = instance.edit_param(id, value)?;
+    let bytes = instance
+        .save_state()?
+        .ok_or(ClapError::StateSave("plugin has no state extension"))?;
+    Ok(Edited { bytes, param })
+}
+
 fn activate(
     catalog: &Catalog,
     id: &str,
@@ -296,13 +395,7 @@ fn activate(
     offline: bool,
     scope: Scope,
 ) -> Result<(Active, Stopped, NoteDialects, AudioRestart), ClapError> {
-    let missing = || ClapError::MissingDescriptor(id.to_owned());
-    let entry = catalog.instrument(id).ok_or_else(missing)?;
-    let id = CString::new(id).map_err(|_nul| missing())?;
-    let mut instance = entry.instantiate_with_events(&id, Some(scope))?;
-    if let Some(bytes) = state {
-        instance.restore_state(bytes)?;
-    }
+    let mut instance = load_instrument(catalog, id, state, Some(scope))?;
     let dialect = instance.instrument_dialect()?;
     if offline {
         instance.offline_mode()?;

@@ -1,0 +1,24 @@
+# e15s08: Store and edit plugin parameter automation lanes
+
+## Requirements
+MODIFIED: **Before:** `Project::resolve_automation_target` (`crates/ff-core/src/model/automation.rs` 78–99) knows `volume` and `<block>.cutoff`; a `Lane` serialises `target`, `enabled` and `points`; `automation targets` lists only those. **After:**
+
+- A plugin parameter target is `param:<id>`, with the stable CLAP parameter ID. `automation set` (and `move`, `enable`, `remove`, `clear`, `list`) accept `param:<id>`, `param:<name>` or `param:<module/name>`. Preparation (`crates/ff-engine/src/sound_library.rs`) rewrites names to the ID with `find_param`, so the stored target is always `param:<id>`. A target made only of digits is always an ID.
+- `Lane` gains an optional, serialised `param` descriptor: `{plugin, name, module, min, max, default, stepped}`. Preparation fills it when the lane is created, from the live instance if hosted or else from `describe_state`. Later edits to an existing lane for the same plugin need no plugin load. Lanes without a descriptor serialise exactly as before, so existing songs save byte-identically.
+- Resolution never loads a plugin. A `param:` lane resolves when the track's `clap_id` equals the descriptor's `plugin`. The resulting `AutomationTarget` has unit `""`, Linear scale, base = descriptor default, and a new `stepped` field (false for volume and cutoff). Values are plain CLAP values; stepped targets round points to integers. A lane on a track whose plugin was replaced, or that became native, is kept, stays silent and is listed as unresolved, like a cutoff lane whose filter is missing.
+- Only automatable, writable, visible parameters qualify. Otherwise `param_not_automatable`; unknown or not-unique names use the e15s02 errors.
+- `validate_automation` (385–425) rejects a `param:` lane without a descriptor and checks its points against the descriptor range, whether or not the lane resolves.
+- `Project::automation_targets` (ff-core) also yields the track's resolved `param:` lanes from their descriptors, so callers such as the timeline's target cycling see them without a plugin. `automation targets <track>` on a CLAP track adds one row per qualifying parameter (`target`, `name`, `module`, `min`, `max`, `default`, `stepped`, `automated`), answered by the e15s02 parameter source. `automation list` and its text output (`crates/ff-cli/src/output.rs` 424–486) show `module/name` for parameter lanes.
+- Skill: commands.md and sound-and-mix.md describe `param:` targets, plain values and the unresolved case.
+
+Reason for Depth: storing the descriptor with the lane keeps ff-core free of plugin loading while still giving validation and the UI a range and a name. A song's lanes stay readable when the plugin is missing.
+
+Impact: `crates/ff-core/src/model/automation.rs` (`AutomationTarget`, `resolve_automation_target`, `automation_targets`, `Lane`, `validate_automation`); `crates/ff-core/src/model/document.rs` set/move (420, 449), which need a resolved target; `crates/ff-core/src/model/file.rs:162`; `crates/ff-engine/src/query.rs` 137–160 and 274; `crates/ff-cli/src/output.rs`; ff-dsp lane selection must ignore `param:` lanes until e15s09. Tests: `crates/ff-core/tests/automation_targets.rs` 28–153, `crates/ff-core/tests/file.rs` 386–491, `crates/ff-cli/tests/automation.rs`, `automation_targets.rs`, `automation_sweep.rs:59–67`, snapshot `automation__list_at.snap`. Test gap: no lane type stores per-lane metadata, and no test reloads a lane whose target is not computed from the patch. About 400 authored lines.
+
+Accepted limits: The descriptor is a snapshot; if a plugin update changes a parameter's range, existing lanes keep the stored range until they are cleared. Lanes are not yet heard (e15s09). Parameter text values (for example Hz) are not accepted for lane points; points use plain values.
+
+## 17. Acceptance
+- `crates/ff-core/tests/automation_targets.rs`: a `param:1` lane with a descriptor resolves on a track with the same plugin, is unresolved after `track plugin` changes the plugin or after `track patch` makes it native, and stepped points round.
+- `crates/ff-core/tests/file.rs`: a lane with a descriptor round-trips; a missing descriptor or an out-of-range point fails to load with a clear error; an existing song without parameter lanes saves byte-identically.
+- New `crates/ff-cli/tests/automation_params.rs`: `-p` `automation set t1 param:Level 0 0` and `param:Amp/Level 32 1` store `param:1` with the fixture descriptor; `automation targets t1 --json` lists Level but not Gain (not automatable); `param:Gain` returns `param_not_automatable`; `move`, `enable` and `clear` work; `automation list` text shows `Amp/Level`.
+- `crates/ff-cli/tests/automation.rs` and `automation_targets.rs` pass with reviewed snapshots; skill tests pass.

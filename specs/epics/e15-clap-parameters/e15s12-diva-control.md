@@ -1,0 +1,23 @@
+# e15s12: Run the whole workflow on the fixture and qualify Diva
+
+## Requirements
+ADDED: **After:** one end-to-end test runs the agent workflow from this epic on the free fixture. The agent skill tells an agent how to drive any CLAP instrument this way, and how a musician qualifies Diva by hand.
+
+- New `crates/ff-cli/tests/plugin_control_song.rs`, as one song: `project new` → note track → `track plugin` fixture → notes over 8 bars → `plugin param list --find level` → `plugin param set` by name → `plugin preset list --find` → `plugin preset load` by name → `automation set` a `param:` sweep by name from 0 to 1 → `render` and `measure` on disk → save → open in a simulated-output session → undo the preset load and redo it → `render` and `measure` in the session. Assert values and audio, not just exit codes: the set and the preset change `plugin param get`, the sweep makes beats 28–32 louder than beats 0–4, and disk and session renders of the same state agree.
+- `crates/ff-cli/skill/references/sound-and-mix.md`, section Installed CLAP instruments: one worked sequence (list → find a knob → set by name → list and load a preset → automate a knob → render and measure), with the rules an agent needs: plain values versus `--text`, `module/name` when a name is not unique, `param:<id>` lanes, the state blob as the saved sound, and that lanes win over sets during playback. Extend the existing manual Diva check paragraph with the steps below. Keep commands.md consistent with the earlier stories.
+
+Impact: tests only, plus the skill. Depends on every earlier story. Test gap: no test strings parameter, preset and automation commands together across save and reopen. About 220 authored lines.
+
+Accepted limits: CI uses only the fixture; no vendor binary, licence or preset library. Diva's parameter IDs, names and ranges are read at check time, not hard-coded. Diva renders need not be bit-identical between runs.
+
+## 17. Acceptance
+`cargo nextest run --locked -p ff-cli --all-features --test plugin_control_song -E 'all()'` passes, and skill tests pass. Normal builds still do not list the fixture.
+
+### Final musician check (required for Diva acceptance; do not run in CI or implementation jobs)
+1. On the native Wayland desktop with XWayland available, use a new scratch folder and an unused session. Run `fast-forward plugin list --json` and record Diva's ID and version. Run `fast-forward project new diva-control.ffp`, add a note track if `track list --json` shows none, then `fast-forward -p diva-control.ffp track plugin t1 ID` and a sustained chord with `note add t1 C3 0 32 --vel 90`, `note add t1 G3 0 32 --vel 90` and `note add t1 C4 0 32 --vel 90` (substitute the track's ID for `t1`).
+2. List knobs: `fast-forward -p diva-control.ffp plugin param list t1 --json` and `--find cutoff`. Record the main filter cutoff's ID, `module/name`, range, value and text, and the count of `--automatable` parameters.
+3. Set cutoff by name: `plugin param set t1 <name or module/name> <low value>`, then `plugin param get` the same name. The value and text changed. Run `fast-forward -p diva-control.ffp measure --track t1 --json`: `centroid_hz` is lower than before the set.
+4. Load a preset by name: `plugin preset list t1 --find bass --json` lists presets with categories such as `1 BASS`. Load one with `plugin preset load t1 "<name>"` (use its `ref` if the name is not unique). `plugin param get` on the cutoff shows the preset's value. Open the song with `fast-forward open diva-control.ffp`, open the editor from the inspector and confirm Diva shows the loaded preset's sound. Undo in the session restores the previous sound, and redo brings the preset back. Load another preset from the instrument picker's Presets category and undo it.
+5. Write a cutoff sweep: `fast-forward automation set t1 param:<cutoff name> 0 <low value>` and `fast-forward automation set t1 param:<cutoff name> 32 <high value>`. In the timeline, press Shift+V, search `cutoff`, and see the lane. Play: the filter opens over eight bars, live and while the editor is open.
+6. Confirm the export: `fast-forward render sweep.wav`, then `fast-forward measure --track t1 --from 0 --to 4 --json` and `--from 28 --to 32 --json`. The second `centroid_hz` is clearly higher, and the WAV audibly sweeps. Save, quit, then `fast-forward -p diva-control.ffp render reopened.wav` and the same two measurements from disk agree with the session's.
+7. Record Diva's version, the cutoff's ID and name, the preset's name, both pairs of measurements and any failure in the verification evidence. A fixture pass is not a Diva pass; if a step fails or has not been run, leave Diva acceptance pending and name the step.

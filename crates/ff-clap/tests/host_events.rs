@@ -2,10 +2,8 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    env, fs,
     io::Write,
     os::{fd::AsRawFd, unix::net::UnixStream},
-    process,
     sync::{atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
@@ -16,28 +14,10 @@ use ff_clap::{
     fixture_socket, prepare_live_instrument,
 };
 
-const LIMIT: Duration = Duration::from_secs(2);
+#[path = "support/fixture.rs"]
+mod fixture;
 
-fn in_fixture(test: &str) -> bool {
-    const ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
-    if env::var_os(ROOT).is_some() {
-        return true;
-    }
-    let plugins = tempfile::tempdir().expect("temporary catalog");
-    fs::write(plugins.path().join("fixture-events.clap"), b"").expect("fixture entry");
-    let child = process::Command::new(env::current_exe().expect("test executable"))
-        .args(["--exact", test])
-        .env(ROOT, plugins.path())
-        .output()
-        .expect("isolated owner process");
-    assert!(
-        child.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&child.stdout),
-        String::from_utf8_lossy(&child.stderr)
-    );
-    false
-}
+const LIMIT: Duration = Duration::from_secs(2);
 
 fn next(events: &mpsc::Receiver<HostEvent>, deadline: Instant) -> HostEvent {
     events
@@ -47,7 +27,10 @@ fn next(events: &mpsc::Receiver<HostEvent>, deadline: Instant) -> HostEvent {
 
 #[test]
 fn socket_and_timers_run_without_audio_or_frames() {
-    if !in_fixture("socket_and_timers_run_without_audio_or_frames") {
+    if !fixture::in_fixture(
+        "socket_and_timers_run_without_audio_or_frames",
+        "fixture-events.clap",
+    ) {
         return;
     }
     let (socket, mut peer) = UnixStream::pair().unwrap();
@@ -74,6 +57,7 @@ fn socket_and_timers_run_without_audio_or_frames() {
     assert_eq!(reads, [12, 34]);
     drop(peer);
     assert!(matches!(next(&events, deadline), HostEvent::Error));
+    let expected = [&[0, 255, 128, 34][..], &1.0_f64.to_le_bytes()].concat();
     assert_eq!(
         instrument
             .state_handle()
@@ -81,7 +65,7 @@ fn socket_and_timers_run_without_audio_or_frames() {
             .unwrap()
             .bytes
             .as_deref(),
-        Some([0, 255, 128, 34].as_slice())
+        Some(expected.as_slice())
     );
     assert!(
         events.recv_timeout(Duration::from_millis(70)).is_err(),
@@ -91,7 +75,10 @@ fn socket_and_timers_run_without_audio_or_frames() {
 
 #[test]
 fn audio_requests_restart_safely_and_retired_socket_can_be_reregistered() {
-    if !in_fixture("audio_requests_restart_safely_and_retired_socket_can_be_reregistered") {
+    if !fixture::in_fixture(
+        "audio_requests_restart_safely_and_retired_socket_can_be_reregistered",
+        "fixture-events.clap",
+    ) {
         return;
     }
     let (socket, mut peer) = UnixStream::pair().unwrap();

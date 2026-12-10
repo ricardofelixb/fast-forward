@@ -1,0 +1,19 @@
+story_id: e15s11
+title: "Browse and load presets in the instrument picker"
+spec: e15s11-picker-presets.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-ui --test patch_picker && bash tools/shot.sh picker-presets picker-plugins && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Add the Presets category to the picker for CLAP tracks with non-blocking polling, caching, filtering and preset loading, covered in patch_picker tests, and mention it in sound-and-mix.md.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [picker, presets, accessibility]}
+    verify: "cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: 2
+    description: Add the picker-presets shot scene, let tools/shot.sh install the fixture for every scene that needs it, and inspect both theme pictures.
+    status: failing
+    risk: P3
+    allure: {severity: minor, categories: [screenshots]}
+    verify: "bash tools/shot.sh picker-presets picker-plugins"
