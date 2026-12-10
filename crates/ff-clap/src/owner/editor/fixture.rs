@@ -15,6 +15,8 @@ pub enum Call {
     Window,
     /// Create the plugin GUI.
     Create,
+    /// Advertise the preferred size, minimum size, and whether resizing is allowed.
+    SizeHints((u32, u32), (u32, u32), bool),
     /// Resize the parent.
     Resize(u32, u32),
     /// Negotiate the plugin's size.

@@ -76,6 +76,7 @@ fn show_resolves_the_current_assignment_without_replacing_it() {
     let opened = [
         Call::Window,
         Call::Create,
+        Call::SizeHints((320, 200), (320, 200), true),
         Call::Resize(320, 200),
         Call::Parent,
         Call::Map,

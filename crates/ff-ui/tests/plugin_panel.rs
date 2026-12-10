@@ -58,6 +58,7 @@ fn editor_opens_once_per_action_on_the_selected_live_track() {
         [
             Call::Window,
             Call::Create,
+            Call::SizeHints((320, 200), (320, 200), true),
             Call::Resize(320, 200),
             Call::Parent,
             Call::Map,
