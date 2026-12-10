@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     ffi::CStr,
     fmt::{self, Write as _},
     io::{Read, Write},
@@ -15,8 +16,10 @@ use clack_extensions::{
         ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams,
         PluginMainThreadParams, PluginParams,
     },
+    render::{PluginRender, PluginRenderImpl, RenderMode},
     state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
+    thread_check::HostThreadCheck,
 };
 use clack_plugin::{
     entry::prelude::{HostInfo, PluginInstance},
@@ -62,7 +65,7 @@ pub(super) fn instance<'a>(
                 mono,
             })
         },
-        |_, controls| Ok(Main(controls)),
+        |_, controls| Ok(Main(controls, Cell::new(RenderMode::Realtime))),
     )
 }
 
@@ -73,9 +76,11 @@ struct Controls {
     endless: bool,
     mono: bool,
 }
-struct Main<'a>(&'a Controls);
+struct Main<'a>(&'a Controls, Cell<RenderMode>);
 struct Processor<'a> {
     controls: &'a Controls,
+    host: HostSharedHandle<'a>,
+    offline: bool,
     delay: Vec<[f32; 2]>,
     latency: [[f32; 2]; LATENCY],
     frame: usize,
@@ -104,6 +109,7 @@ impl Plugin for Echo {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginParams>()
+            .register::<PluginRender>()
             .register::<PluginState>()
             .register::<PluginTail>();
         if controls.is_some_and(|controls| controls.latency) {
@@ -113,6 +119,17 @@ impl Plugin for Echo {
 }
 impl PluginShared<'_> for Controls {}
 impl<'a> PluginMainThread<'a, Controls> for Main<'a> {}
+
+impl PluginRenderImpl for Main<'_> {
+    fn has_hard_realtime_requirement(&self) -> bool {
+        false
+    }
+
+    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
+        self.1.set(mode);
+        Ok(())
+    }
+}
 
 impl PluginAudioPortsImpl for Main<'_> {
     fn count(&self, _: bool) -> u32 {
@@ -230,7 +247,7 @@ impl PluginMainThreadParams for Main<'_> {
 }
 impl PluginAudioProcessorParams for Processor<'_> {
     fn flush(&mut self, input: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
-        Main(self.controls).flush(input, output);
+        Main(self.controls, Cell::new(RenderMode::Realtime)).flush(input, output);
     }
 }
 impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
@@ -240,13 +257,15 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
         reason = "the fixture uses whole sample frames at positive rates"
     )]
     fn activate(
-        _: HostAudioProcessorHandle<'a>,
-        _: &Main<'a>,
+        host: HostAudioProcessorHandle<'a>,
+        main: &Main<'a>,
         controls: &'a Controls,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         Ok(Self {
             controls,
+            host: host.shared(),
+            offline: main.1.get() == RenderMode::Offline,
             delay: vec![[0.0; 2]; ((config.sample_rate / 10.0) as usize).max(1)],
             latency: [[0.0; 2]; LATENCY],
             frame: 0,
@@ -264,6 +283,12 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
         mut audio: Audio<'_>,
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
+        let check = self.host.get_extension::<HostThreadCheck>().ok_or(FAILURE)?;
+        if check.is_main_thread(&self.host) != Some(self.offline)
+            || check.is_audio_thread(&self.host) != Some(true)
+        {
+            return Err(FAILURE);
+        }
         time.transport.ok_or(FAILURE)?;
         let edit = EDIT.swap(u64::MAX, Ordering::AcqRel);
         if edit != u64::MAX {

@@ -260,7 +260,7 @@ impl PluginMainThreadParams for Main<'_> {
 
 impl PluginAudioProcessorParams for Processor<'_> {
     fn flush(&mut self, _: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
-        if self.shared.check(true).is_ok() {
+        if self.check_audio().is_ok() {
             self.shared.edit.flush(output);
         }
     }
