@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-ui --test patch_picker && bash tools/s
 tasks:
   - id: 1
     description: Add the Presets category to the picker for CLAP tracks with non-blocking polling, caching, filtering and preset loading, covered in patch_picker tests, and mention it in sound-and-mix.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [picker, presets, accessibility]}
     verify: "cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
   - id: 2
     description: Add the picker-presets shot scene, let tools/shot.sh install the fixture for every scene that needs it, and inspect both theme pictures.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [screenshots]}
     verify: "bash tools/shot.sh picker-presets picker-plugins"

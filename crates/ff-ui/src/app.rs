@@ -356,6 +356,9 @@ impl App {
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
+        if let Some(picker) = &mut self.patch_picker {
+            picker.poll_presets(&ctx, &project, &self.handle);
+        }
         self.input(&ctx, &project, &status, generation, body_height);
         // A focused roll already consumed note-copy shortcuts. Let widgets
         // handle the remaining copy and cut shortcuts, including in overlays.
@@ -1281,6 +1284,9 @@ impl App {
                 if self.execute(command.into()).is_some() {
                     self.patch_picker = None;
                 }
+            }
+            patch_picker::Decision::LoadPreset(command) => {
+                self.execute_with_message(command.into(), Some("Loaded preset.".into()), None);
             }
             patch_picker::Decision::Audition(command) => {
                 self.execute(command.into());

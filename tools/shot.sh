@@ -28,7 +28,7 @@ if (( ${#scenes[@]} == 0 )); then
 fi
 clap_fixture_scene() {
     case $1 in
-        picker-plugins|track-effects-clap|track-effects-plugin|automation-clap) return 0 ;;
+        picker-plugins|picker-presets|track-effects-clap|track-effects-plugin|automation-clap) return 0 ;;
         *) return 1 ;;
     esac
 }

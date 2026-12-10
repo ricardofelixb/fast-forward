@@ -1,6 +1,13 @@
 //! The instrument picker reads and edits the live session.
 #![forbid(unsafe_code)]
 
+use std::{
+    env,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+
 #[path = "fixtures/home.rs"]
 mod home;
 #[path = "fixtures/patch.rs"]
@@ -9,7 +16,10 @@ mod patch;
 mod plugin;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
-use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{By, NodeT, Queryable},
+};
 use ff_core::{CatalogEntry, CatalogKind};
 use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
@@ -74,6 +84,85 @@ fn installed_plugin_can_be_searched_chosen_and_undone() {
     assert_eq!(handle.status().undo_depth, undo_depth + 1);
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot(), before);
+}
+
+#[test]
+fn presets_index_filter_and_load_without_closing_the_picker() {
+    if !plugin::in_fixture("presets_index_filter_and_load_without_closing_the_picker") {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
+    let presets = root.join("presets");
+    std::fs::create_dir(&presets).unwrap();
+    std::fs::write(presets.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
+
+    let handle = session();
+    execute(&handle, "track add", &["Other"]);
+    execute(&handle, "track arm", &["t1"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    assert!(ui.query_by_label("Presets").is_none());
+    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
+    ui.run(); // Settle the modal after the category list changes size.
+    ui.get_by_label("Plugins").click();
+    ui.run();
+    ui.get(row("> * Fixture Synth plugin Fast Forward"));
+    ui.get_by_label("Presets");
+    press(&mut ui, Key::ArrowRight);
+    assert!(
+        ui.get_by_label("Indexing presets…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    finish_indexing(&mut ui);
+    ui.get_by_label_contains("Loud");
+    press(&mut ui, Key::Slash);
+    ui.event(Event::Text("quiet DYNAMICS pack".into()));
+    ui.step();
+    let quiet = row("> Quiet Dynamics Fixture Pack");
+    ui.get(quiet.clone());
+    assert!(ui.query_by_label_contains("Loud").is_none());
+    press(&mut ui, Key::Enter);
+    assert!(ui.query_by_label_contains("Space hear").is_none());
+    execute(&handle, "track arm", &["t2"]);
+    let before = handle.status();
+    press(&mut ui, Key::Space);
+    assert!(ui.query_by_label_contains("Playing ").is_none());
+    assert_eq!(handle.status().revision, before.revision);
+    press(&mut ui, Key::Enter);
+    ui.get(quiet);
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+    assert_eq!(handle.snapshot().tracks()[1].patch(), Some("init"));
+    let level = ff_core::Command::parse_text("plugin param get", &["t1", "Level"]).unwrap();
+    assert_eq!(
+        handle.execute(level.into()).result.unwrap()["param"]["value"],
+        0.25
+    );
+
+    press(&mut ui, Key::Escape);
+    ui.get_by_label_contains("Broken").click();
+    ui.run();
+    ui.get_by_label("invalid fixture preset level");
+    ui.get_by_label_contains("Instrument  t1");
+    assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+
+    execute(&handle, "track plugin", &["t1", "ff.fixture.midi"]);
+    ui.step();
+    assert!(ui.query_by_label_contains("Loud").is_none());
+    finish_indexing(&mut ui);
+    assert!(ui.query_by_label("Presets").is_none());
+    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label_contains("Loud"); // The original plugin's rows are already cached.
+}
+
+fn finish_indexing(ui: &mut Harness<'_>) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ui.query_by_label("Indexing presets…").is_some() {
+        assert!(Instant::now() < deadline, "preset index never completed");
+        thread::sleep(Duration::from_millis(5));
+        ui.step();
+    }
 }
 
 fn note_name(pitch: ff_core::Pitch) -> String {
