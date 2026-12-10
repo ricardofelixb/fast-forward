@@ -10,7 +10,8 @@ use std::{
 
 use ff_clap::{
     BlockTime, ClapError, Edit, FIXTURE_DEACTIVATIONS, HostEvent, LiveEdit, NoteEdge, Param,
-    ParamFlags, ParamLookup, ParamValue, describe_state, edit_state, find_param, fixture_instances,
+    ParamEdge, ParamFlags, ParamLookup, ParamValue, describe_state, edit_state, find_param,
+    fixture_instances,
     fixture_socket, prepare_instrument_with_state, prepare_live_instrument,
 };
 
@@ -314,6 +315,41 @@ fn owner_flushes_the_pending_edit_while_restarting() {
         assert_eq!((previous.value, param.value), (1.0, 0.25));
         assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     });
+}
+
+#[test]
+fn automation_merges_at_sample_offsets_and_defers_the_overflow() {
+    if !in_fixture("automation_merges_at_sample_offsets_and_defers_the_overflow") {
+        return;
+    }
+    let mut instrument = prepare_instrument_with_state(SYNTH, None, 48_000).unwrap();
+    let note = NoteEdge {
+        frame: 2,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    let edge = |frame, value| ParamEdge { frame, id: 1, value };
+    let mut edits = vec![edge(2, 0.5), edge(4, 0.25)];
+    edits.extend([edge(5, 0.125); 126]);
+    edits.extend([edge(6, 0.75); 129]);
+    edits.push(edge(7, 1.0));
+    let mut pending = edits.as_slice();
+    // The fixture rejects a parameter event after a note at the same offset.
+    instrument.process(0, 8, &[note], &mut pending, 120.0).unwrap();
+    let full = 0.25;
+    assert_eq!(instrument.sample(1)[0], 0.0);
+    assert_eq!(instrument.sample(2)[0], full * 0.5);
+    assert_eq!(instrument.sample(3)[0], full * 0.5);
+    assert_eq!(instrument.sample(4)[0], full * 0.25);
+    assert_eq!(instrument.sample(7)[0], full * 0.125);
+    assert_eq!(pending.len(), 130);
+    instrument.process(8, 8, &[], &mut pending, 120.0).unwrap();
+    assert_eq!(instrument.sample(0)[0], full * 0.75);
+    assert_eq!(pending.len(), 2);
+    instrument.process(16, 8, &[], &mut pending, 120.0).unwrap();
+    assert_eq!(instrument.sample(0)[0], full);
+    assert!(pending.is_empty());
 }
 
 #[test]
