@@ -85,6 +85,17 @@ impl Mailbox {
 /// # Errors
 /// Returns an error if the owner cannot start or has stopped.
 pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
+    let mut plugins = installed_plugins()?;
+    plugins.retain(Descriptor::is_instrument);
+    Ok(plugins)
+}
+
+/// Lists installed instruments and effects by ID on the process's CLAP owner.
+/// The first call scans trusted search roots and keeps their catalog until shutdown.
+///
+/// # Errors
+/// Returns an error if the owner cannot start or has stopped.
+pub fn installed_plugins() -> io::Result<Vec<Descriptor>> {
     let (reply, result) = mpsc::channel();
     owner()?
         .send(Message::List(reply))
@@ -209,7 +220,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
         let had_message = message.is_some();
         match message {
             Some(Message::List(reply)) if !closing => {
-                let _sent = reply.send(catalog.instruments().cloned().collect());
+                let _sent = reply.send(catalog.plugins().cloned().collect());
             }
             Some(Message::Prepare(id, state, rate, offline, reply)) if !closing => {
                 let token = generation;
