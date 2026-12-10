@@ -11,7 +11,7 @@ use std::{
 
 use ff_clap::{
     BlockTime, FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_LIVE_FRAMES, HostEvent, NoteEdge,
-    fixture_socket, prepare_live_instrument,
+    fixture_socket, prepare_instrument, prepare_live_instrument,
 };
 
 #[path = "support/fixture.rs"]
@@ -108,6 +108,32 @@ fn socket_and_timers_run_without_audio_or_frames() {
         events.recv_timeout(Duration::from_millis(70)).is_err(),
         "self-unregistered sources cannot fire again"
     );
+}
+
+#[test]
+fn offline_restart_keeps_the_first_block() {
+    if !fixture::in_fixture(
+        "offline_restart_keeps_the_first_block",
+        "fixture-events.clap",
+    ) {
+        return;
+    }
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    let _events = fixture_socket(socket, false);
+    // This fixture requests a callback and a restart the first time it starts.
+    let mut instrument = prepare_instrument("ff.fixture.events", 48_000).unwrap();
+    let note = NoteEdge {
+        frame: 0,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    instrument.process(0, 1, &[note], 120.0).unwrap();
+    assert_eq!(instrument.sample(0), [1.0; 2]);
+    assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert!(FIXTURE_CALLBACKS.load(Ordering::Relaxed) > 0);
+    drop(instrument);
+    assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 2);
 }
 
 #[test]

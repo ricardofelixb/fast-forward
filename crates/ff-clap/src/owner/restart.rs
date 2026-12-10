@@ -4,9 +4,12 @@ use std::{io, sync::atomic::Ordering, time::Instant};
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::{Layout, Reply, editor::Editor};
+use super::{Layout, Rendered, Reply, editor::Editor, retired};
 use crate::{
-    ClapError, Edit, Instance, LiveEdit, Param, host::Host, params::ParamChange,
+    ClapError, Edit, Instance, LiveEdit, Param,
+    host::Host,
+    offline::{BlockResult, Processing, RESTART_WAIT, RenderBlock, RetiringAudio, restart_timeout},
+    params::ParamChange,
     state::CONTROL_WAIT,
 };
 
@@ -47,6 +50,7 @@ impl PendingEdit {
 pub(super) struct Active {
     pub(super) instance: Instance,
     pub(super) offline: bool,
+    pub(super) offline_audio: Option<Processing>,
     pub(super) editor: Option<Editor>,
     config: PluginAudioConfiguration,
     layout: Layout,
@@ -70,6 +74,7 @@ impl Active {
             Self {
                 instance,
                 offline,
+                offline_audio: None,
                 editor: None,
                 config,
                 layout,
@@ -163,6 +168,57 @@ impl Active {
         }
     }
 
+    pub(super) fn render_offline(
+        active: Option<&mut Self>,
+        mut block: RenderBlock,
+        reply: &Reply<Rendered>,
+    ) {
+        let result = active
+            .ok_or_else(retired)
+            .and_then(|active| active.process_offline(&mut block));
+        let _sent = reply.send(Ok((block.buffers, result)));
+    }
+
+    fn process_offline(&mut self, block: &mut RenderBlock) -> Result<BlockResult, ClapError> {
+        let mut audio = self.offline_audio.take().ok_or(ClapError::RenderSettings)?;
+        let result = (|| {
+            let signals = self.instance.signals();
+            // Observe requests before the next block. Service restart on this same
+            // thread instead of waiting for another owner to reactivate the plugin.
+            self.service();
+            let deadline = Instant::now() + RESTART_WAIT;
+            let mut restarted = false;
+            while !audio.ready_to_process(&signals)? {
+                if Instant::now() >= deadline {
+                    return Err(restart_timeout());
+                }
+                self.service();
+                restarted = true;
+            }
+            let (status, tail) = audio.block(
+                &signals,
+                &mut block.buffers,
+                block.time,
+                block.span.clone(),
+                block.reset,
+            )?;
+            Ok((status, tail, restarted))
+        })();
+        self.offline_audio = Some(audio);
+        result
+    }
+
+    pub(super) fn stop_offline(active: Option<&mut Self>, reply: &Reply<()>) {
+        let result = active.ok_or_else(retired).and_then(|active| {
+            active
+                .offline_audio
+                .as_mut()
+                .ok_or(ClapError::RenderSettings)
+                .map(Processing::stop)
+        });
+        let _sent = reply.send(result);
+    }
+
     fn service_edit(&mut self, restarting: bool) {
         let Some(edit) = &self.edit else { return };
         let signals = self.instance.signals();
@@ -223,7 +279,10 @@ impl Active {
         Ok(self.instance.0.activate(|_, _| (), self.config)?)
     }
 
-    pub(super) fn retire(mut self, stopped: Option<Stopped>, mut audio: AudioRestart) {
+    pub(super) fn retire(mut self, live: Option<RetiringAudio>) {
+        let (stopped, mut audio) = live
+            .or_else(|| self.offline_audio.take().map(Processing::retire))
+            .expect("an activated instance has an audio restart exchange");
         self.close_editor();
         self.instance.dispatch_callback();
         // Once audio hands over its end, the processor can be in either

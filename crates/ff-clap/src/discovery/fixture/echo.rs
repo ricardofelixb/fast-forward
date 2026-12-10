@@ -283,7 +283,10 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
         mut audio: Audio<'_>,
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
-        let check = self.host.get_extension::<HostThreadCheck>().ok_or(FAILURE)?;
+        let check = self
+            .host
+            .get_extension::<HostThreadCheck>()
+            .ok_or(FAILURE)?;
         if check.is_main_thread(&self.host) != Some(self.offline)
             || check.is_audio_thread(&self.host) != Some(true)
         {

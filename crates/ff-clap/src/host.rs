@@ -33,7 +33,8 @@ use crate::{
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
-// A render worker is the symbolic audio owner only while calling the plugin.
+// The calling thread is the symbolic audio owner only during an audio-role call.
+// For an offline instance that thread is also its CLAP main thread.
 pub(crate) fn audio_call<T>(call: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
