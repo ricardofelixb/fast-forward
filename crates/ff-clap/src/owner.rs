@@ -12,6 +12,7 @@ use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::PluginAudioConfiguration;
 use mio::{Events, Poll, Waker};
 
+pub(crate) mod editor;
 mod events;
 mod restart;
 pub(crate) use events::Scope;
@@ -36,6 +37,7 @@ pub(crate) enum Message {
         mpsc::SyncSender<Result<Prepared, ClapError>>,
     ),
     Save(u64, StateReply),
+    Show(u64, mpsc::SyncSender<Result<(), editor::EditorError>>),
     Dispose(u64, Option<Stopped>, AudioRestart, mpsc::SyncSender<()>),
     Shutdown,
 }
@@ -215,6 +217,14 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     .and_then(|active| active.instance.save_state());
                 let _sent = reply.send(snapshot);
             }
+            Some(Message::Show(token, reply)) => {
+                let result = active
+                    .get_mut(&token)
+                    .filter(|_| !closing)
+                    .ok_or(editor::EditorError::NoLiveInstance)
+                    .and_then(Active::show_editor);
+                let _sent = reply.send(result);
+            }
             Some(Message::Dispose(token, processor, restart, done)) => {
                 if let Some(instance) = active.remove(&token) {
                     instance.retire(processor, restart);
@@ -222,7 +232,12 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 }
                 let _done = done.send(());
             }
-            Some(Message::Shutdown) => closing = true,
+            Some(Message::Shutdown) => {
+                closing = true;
+                for instance in active.values_mut() {
+                    instance.close_editor();
+                }
+            }
             Some(Message::List(_) | Message::Prepare(..)) | None => {}
         }
         if closing && active.is_empty() {
@@ -301,7 +316,7 @@ fn activate(
     };
     let processor = instance.0.activate(|_, _| (), config)?;
     instance.dispatch_callback();
-    let (active, restart) = Active::new(instance, config, dialect);
+    let (active, restart) = Active::new(instance, config, dialect, offline);
     Ok((active, processor, dialect, restart))
 }
 

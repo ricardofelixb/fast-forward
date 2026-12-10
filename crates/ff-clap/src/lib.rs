@@ -1,4 +1,4 @@
-//! Headless hosting for trusted, in-process Linux CLAP instruments.
+//! Hosting for trusted, in-process Linux CLAP instruments.
 //!
 //! Open entries and use their instances on the host's designated main thread.
 //! Entry and instance handles cannot be sent to another thread.
@@ -29,6 +29,10 @@ pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
 pub use offline::{BLOCK_FRAMES, BlockTime, NoteEdge, OfflineInstrument};
+pub use owner::editor::EditorError;
+#[cfg(feature = "test-synth")]
+#[doc(hidden)]
+pub use owner::editor::fixture as test_editor;
 pub use owner::{
     installed_instruments, prepare_instrument, prepare_instrument_with_state,
     prepare_live_instrument, shutdown,

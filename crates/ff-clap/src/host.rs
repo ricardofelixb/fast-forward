@@ -7,6 +7,7 @@ use std::sync::{
 use std::thread::{self, ThreadId};
 
 use clack_extensions::{
+    gui::HostGui,
     params::{
         HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
         ParamRescanFlags, PluginParams,
@@ -22,7 +23,10 @@ use clack_host::events::{
 };
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance, owner::Scope};
+use crate::{
+    ClapError as Error, Instance,
+    owner::{Scope, editor::GuiRequests},
+};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
@@ -48,6 +52,7 @@ pub(crate) struct Shared {
     main_owner: ThreadId,
     main_requests: AtomicU8,
     owner_events: bool,
+    pub(crate) gui: GuiRequests,
     pub(crate) signals: Arc<Signals>,
 }
 
@@ -57,6 +62,7 @@ impl Shared {
             main_owner: thread::current().id(),
             main_requests: AtomicU8::new(0),
             owner_events,
+            gui: GuiRequests::default(),
             signals: Arc::default(),
         }
     }
@@ -162,7 +168,10 @@ impl HostHandlers for Host {
             .register::<HostState>()
             .register::<HostParams>();
         if shared.owner_events {
-            builder.register::<HostTimer>().register::<HostPosixFd>();
+            builder
+                .register::<HostTimer>()
+                .register::<HostPosixFd>()
+                .register::<HostGui>();
         }
     }
 }

@@ -25,6 +25,7 @@ use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
 
 mod edit;
+mod gui;
 pub use edit::{FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
 
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
@@ -64,6 +65,7 @@ pub(super) fn instance<'a>(
         |host| {
             let shared = Shared {
                 host,
+                gui: descriptor.id() == Some(c"ff.fixture.gui"),
                 edit: edit::Gain::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
@@ -90,6 +92,7 @@ pub(super) fn instance<'a>(
 struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
+    gui: bool,
     edit: edit::Gain,
     request_restart: AtomicBool,
 }
@@ -201,7 +204,10 @@ impl Plugin for Gate {
     type Shared<'a> = Shared<'a>;
     type MainThread<'a> = Main<'a>;
     type AudioProcessor<'a> = Processor<'a>;
-    fn declare_extensions(builder: &mut PluginExtensions<'_, Self>, _: Option<&Shared<'_>>) {
+    fn declare_extensions(builder: &mut PluginExtensions<'_, Self>, shared: Option<&Shared<'_>>) {
+        if shared.is_some_and(|shared| shared.gui) {
+            builder.register::<clack_extensions::gui::PluginGui>();
+        }
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
@@ -243,6 +249,7 @@ impl PluginStateImpl for Main<'_> {
     fn save(&self, output: &mut OutputStream<'_>) -> Result<(), PluginError> {
         self.shared.check(false)?;
         self.before_save()?;
+        self.send_gui_request()?;
         let gain = self.shared.edit.value();
         output
             .write_all(&[0, 255, 128, gain])

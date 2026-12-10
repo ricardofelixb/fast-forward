@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test edit
 tasks:
   - id: 1
     description: Embed the editor in a real host-owned x11rb top-level, keeping the connection and XID alive across set_parent. Test resize, repeated show, partial failure, close and teardown using a recording backend.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [editor, unsafe-boundary]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && bash tools/check.sh unsafe deny shear"

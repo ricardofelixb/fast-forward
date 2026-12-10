@@ -50,8 +50,8 @@ fn editor_belongs_to_the_live_generation() {
     let synth = prepare_live_instrument("ff.fixture.gui", 48_000, 0, None).unwrap();
     let handle = synth.state_handle();
     let opened = [
-        Call::Create,
         Call::Window,
+        Call::Create,
         Call::Resize(320, 200),
         Call::Parent,
         Call::Map,
@@ -110,12 +110,15 @@ fn partial_failures_unwind_and_allow_reopen() {
     let synth = prepare_live_instrument("ff.fixture.gui", 48_000, 0, None).unwrap();
     let state = synth.state_handle();
     for (failure, expected) in [
-        (Call::Create, &[Call::Create][..]),
+        (
+            Call::Create,
+            &[Call::Window, Call::Create, Call::Release][..],
+        ),
         (
             Call::Parent,
             &[
-                Call::Create,
                 Call::Window,
+                Call::Create,
                 Call::Resize(320, 200),
                 Call::Parent,
                 Call::Destroy,
@@ -125,8 +128,8 @@ fn partial_failures_unwind_and_allow_reopen() {
         (
             Call::Show,
             &[
-                Call::Create,
                 Call::Window,
+                Call::Create,
                 Call::Resize(320, 200),
                 Call::Parent,
                 Call::Map,
@@ -147,8 +150,8 @@ fn partial_failures_unwind_and_allow_reopen() {
     observed(
         &calls,
         &[
-            Call::Create,
             Call::Window,
+            Call::Create,
             Call::Resize(320, 200),
             Call::Parent,
             Call::Map,
