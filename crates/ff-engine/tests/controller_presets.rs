@@ -217,6 +217,29 @@ fn preset_buttons_load_clap_presets_in_list_order() {
     keyboard.expect_frame(&screen::message(&["No presets"]));
 }
 
+#[test]
+fn preset_leds_turn_off_for_a_clap_track_without_presets() {
+    use ff_kontrol::Level::Dim;
+
+    if !plugin::in_fixture("preset_leds_turn_off_for_a_clap_track_without_presets") {
+        return;
+    }
+    let session = Session::start_with_input(None, false, no_input::NoInput)
+        .expect("start a session with simulated audio output");
+    execute(&session, "track add", &["Synth"]);
+    execute(&session, "track plugin", &["t1", "ff.fixture"]);
+    let keyboard = Keyboard::new(&session);
+    let undo = [(Button::Undo, Dim)];
+    keyboard.expect_reports(&[controller::led_report(MODEL, true, &undo)]);
+
+    execute(&session, "track plugin", &["t1", "ff.fixture.gui"]);
+    assert_eq!(
+        execute(&session, "plugin preset list", &["t1"])["presets"],
+        serde_json::json!([])
+    );
+    keyboard.expect_reports(&[controller::led_report(MODEL, false, &undo)]);
+}
+
 struct PausedAudio;
 
 impl PausedAudio {
