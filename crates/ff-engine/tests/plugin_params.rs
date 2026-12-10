@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_clap::{FIXTURE_FAIL_LOAD, FIXTURE_LIVE_LOADS, fixture_edit_gain, fixture_instances};
+use ff_clap::{
+    FIXTURE_FAIL_LOAD, FIXTURE_LIVE_FRAMES, FIXTURE_LIVE_LOADS, FIXTURE_STALL_PROCESS,
+    fixture_edit_gain, fixture_instances,
+};
 use ff_core::Command;
 use ff_engine::{Request, RequestError, Session, SessionHandle};
 use serde_json::Value;
@@ -145,6 +148,55 @@ fn live_set_changes_a_held_note_without_loading_state() {
     execute(&session, &["undo"]).unwrap();
     assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
     assert_eq!(value(&session, "Level"), 1.0);
+}
+
+#[test]
+fn stalled_audio_falls_back_and_a_failed_fallback_cannot_apply_later() {
+    if !plugin::in_fixture("stalled_audio_falls_back_and_a_failed_fallback_cannot_apply_later") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    FIXTURE_STALL_PROCESS.store(1, Release);
+    wait_for(
+        || FIXTURE_STALL_PROCESS.load(Acquire) == 2,
+        "audio did not pause",
+    );
+    let frames = FIXTURE_LIVE_FRAMES.load(Acquire);
+
+    let start = Instant::now();
+    execute(
+        &session,
+        &["plugin param set", "t1", "Level", "0.25", "--text"],
+    )
+    .unwrap();
+    assert!(start.elapsed() >= Duration::from_millis(250));
+    assert_eq!(
+        FIXTURE_LIVE_FRAMES.load(Acquire),
+        frames,
+        "audio is still stalled"
+    );
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(fixture_instances(), (2, 1));
+    assert_eq!(value(&session, "Level"), 0.25);
+    execute(&session, &["undo"]).unwrap();
+
+    // Reject the next headless instance's load before it can produce fallback bytes.
+    let revision = session.status().revision;
+    FIXTURE_FAIL_LOAD.store(3, Release);
+    let error = execute(&session, &["plugin param set", "t1", "Level", "0.5"]).unwrap_err();
+    assert_eq!(error.code, "clap_unavailable");
+    assert_eq!(session.status().revision, revision);
+    FIXTURE_STALL_PROCESS.store(0, Release);
+    wait_for(
+        || FIXTURE_LIVE_FRAMES.load(Acquire) >= frames + 2048,
+        "audio did not resume",
+    );
+    assert_eq!(
+        value(&session, "Level"),
+        1.0,
+        "neither stale value may apply after undo"
+    );
 }
 
 #[test]

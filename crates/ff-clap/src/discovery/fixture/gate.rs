@@ -3,6 +3,8 @@ use std::{
     collections::BTreeSet,
     io::{Read, Write},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
 use super::events;
@@ -30,6 +32,19 @@ mod edit;
 mod gui;
 pub use edit::{FIXTURE_FAIL_LOAD, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
 
+fn stall_process() {
+    if FIXTURE_STALL_PROCESS.load(Ordering::Relaxed) == 1
+        && FIXTURE_STALL_PROCESS
+            .compare_exchange(1, 2, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while FIXTURE_STALL_PROCESS.load(Ordering::Acquire) == 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
 static CREATED: AtomicU32 = AtomicU32::new(0);
 static DESTROYED: AtomicU32 = AtomicU32::new(0);
@@ -47,6 +62,9 @@ pub static FIXTURE_LIVE_LOADS: AtomicU32 = AtomicU32::new(0);
 pub static FIXTURE_DEACTIVATIONS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_STOPS: AtomicU32 = AtomicU32::new(0);
+/// Set to 1 to pause the next live block. The fixture sets it to 2 when
+/// paused. Set it to 0 to resume, or let the pause expire after two seconds.
+pub static FIXTURE_STALL_PROCESS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_RESETS: AtomicU32 = AtomicU32::new(0);
 
@@ -412,6 +430,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.check(true)?;
+        if !self.offline {
+            stall_process();
+        }
         if self.shared.edit.has_edit() {
             self.shared.host.request_callback();
         }
