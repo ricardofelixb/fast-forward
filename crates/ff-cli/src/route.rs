@@ -91,8 +91,8 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         )?;
         let controller =
             (!no_midi).then(|| Controller::start(session.clone(), ControllerOptions::default()));
-        if controller.is_some() {
-            output::controller::startup_hint(&session.status().controller)?;
+        if let Some(controller) = &controller {
+            output::controller::startup_hint(controller.initial_status())?;
         }
         output::listening(&socket)?;
         return server.run(&session);

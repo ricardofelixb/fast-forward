@@ -58,20 +58,16 @@ pub(super) fn open(node: &Path) -> Result<File, ControllerState> {
         .read(true)
         .write(true)
         .open(node)
-        .map_err(classify)?;
+        .map_err(|error| classify(error.kind()))?;
     file.try_lock().map_err(|error| match error {
         TryLockError::WouldBlock => ControllerState::Busy,
-        TryLockError::Error(error) => classify(error),
+        TryLockError::Error(error) => classify(error.kind()),
     })?;
     Ok(file)
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "map_err passes the owned I/O error"
-)]
-fn classify(error: io::Error) -> ControllerState {
-    if error.kind() == ErrorKind::PermissionDenied {
+fn classify(kind: ErrorKind) -> ControllerState {
+    if kind == ErrorKind::PermissionDenied {
         ControllerState::NoAccess
     } else {
         ControllerState::Absent

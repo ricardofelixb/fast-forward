@@ -433,7 +433,7 @@ impl Session {
             controller: self
                 .controller
                 .read()
-                .expect("controller slot only replaces data")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone(),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
@@ -1353,19 +1353,22 @@ impl SessionHandle {
             return status;
         }
         let mut status = self.view().status;
-        status.controller = self
-            .controller
-            .read()
-            .expect("controller slot only replaces data")
-            .clone();
+        status.controller = self.controller_status();
         status
+    }
+
+    pub(crate) fn controller_status(&self) -> ControllerStatus {
+        self.controller
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn set_controller(&self, status: ControllerStatus) {
         *self
             .controller
             .write()
-            .expect("controller slot only replaces data") = status;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = status;
     }
 
     /// Whether a quit command has been accepted by the session.

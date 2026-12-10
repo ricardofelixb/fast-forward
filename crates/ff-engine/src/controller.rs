@@ -91,7 +91,10 @@ impl Default for ControllerOptions {
 
 /// Owns the controller thread. Dropping it restores MIDI mode and joins the thread.
 #[derive(Debug)]
-pub struct Controller(Option<(Waker, JoinHandle<()>)>);
+pub struct Controller {
+    worker: Option<(Waker, JoinHandle<()>)>,
+    initial_status: ControllerStatus,
+}
 
 impl Controller {
     /// Discover and drive the first supported keyboard. Waits for the initial status.
@@ -137,28 +140,38 @@ impl Controller {
         })
     }
 
+    /// Result of the first discovery attempt, even if the keyboard state has since changed.
+    pub fn initial_status(&self) -> &ControllerStatus {
+        &self.initial_status
+    }
+
     fn spawn(
         session: SessionHandle,
         discover: impl FnMut(&Registry, &SessionHandle) -> Option<Connected> + Send + 'static,
     ) -> Self {
-        session.set_controller(ControllerStatus::new(ControllerState::Absent, None));
+        let absent = ControllerStatus::new(ControllerState::Absent, None);
+        session.set_controller(absent.clone());
+        let (started, ready) = mpsc::sync_channel(0);
         let worker = (|| {
             let poll = Poll::new()?;
             let waker = Waker::new(poll.registry(), STOP)?;
-            let (started, ready) = mpsc::sync_channel(0);
             let thread = thread::Builder::new()
                 .name("ff-controller".into())
                 .spawn(move || run(poll, &session, discover, started))?;
-            let _ready = ready.recv();
             Ok::<_, io::Error>((waker, thread))
-        })();
-        Self(worker.ok())
+        })()
+        .ok();
+        let initial_status = ready.recv().unwrap_or(absent);
+        Self {
+            worker,
+            initial_status,
+        }
     }
 }
 
 impl Drop for Controller {
     fn drop(&mut self) {
-        if let Some((waker, thread)) = self.0.take() {
+        if let Some((waker, thread)) = self.worker.take() {
             drop(waker.wake());
             drop(thread.join());
         }
@@ -181,11 +194,12 @@ fn run(
     mut poll: Poll,
     session: &SessionHandle,
     mut discover: impl FnMut(&Registry, &SessionHandle) -> Option<Connected>,
-    started: SyncSender<()>,
+    started: SyncSender<ControllerStatus>,
 ) {
     let mut active = discover(poll.registry(), session);
     let mut next_discovery = Instant::now() + DISCOVERY;
-    let _started = started.send(());
+    drop(started.send(session.controller_status()));
+    drop(started);
 
     let mut events = Events::with_capacity(2);
     loop {
@@ -205,19 +219,7 @@ fn run(
             break;
         }
         if let Some(device) = &mut active {
-            let disconnected = events.iter().any(|event| {
-                event.token() == DEVICE
-                    && (event.is_error()
-                        || event.is_read_closed()
-                        || (event.is_readable() && device.read(poll.registry()).is_err()))
-            });
-            let display_failed = !disconnected
-                && Instant::now() >= device.display.deadline()
-                && device
-                    .display
-                    .update(session, device.model, &mut *device.io)
-                    .is_err();
-            if disconnected || display_failed {
+            if device.step(poll.registry(), session, &events).is_err() {
                 drop(
                     poll.registry()
                         .deregister(&mut SourceFd(&device.io.as_raw_fd())),
@@ -267,6 +269,26 @@ impl Connected {
         })
     }
 
+    fn step(
+        &mut self,
+        registry: &Registry,
+        session: &SessionHandle,
+        events: &Events,
+    ) -> io::Result<()> {
+        for event in events.iter().filter(|event| event.token() == DEVICE) {
+            if event.is_error() || event.is_read_closed() {
+                return Err(ErrorKind::NotConnected.into());
+            }
+            if event.is_readable() {
+                self.read(registry)?;
+            }
+        }
+        if Instant::now() >= self.display.deadline() {
+            self.display.update(session, self.model, &mut *self.io)?;
+        }
+        Ok(())
+    }
+
     fn read(&mut self, registry: &Registry) -> io::Result<()> {
         let mut input = [0; 64];
         match self.io.read_report(&mut input) {
@@ -279,10 +301,7 @@ impl Connected {
                 }
             }
             Err(error)
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) =>
-            {
-                ()
-            }
+                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
             Err(error) => return Err(error),
         }
         // Mio uses edge-triggered readiness. Rearm after one report so a second

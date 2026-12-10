@@ -147,13 +147,14 @@ fn discovers_a_hotplug_and_does_not_take_a_second_lock() {
     let root = tempfile::tempdir().unwrap();
     let options = fake_roots(root.path());
     let session = silent_session();
-    let _controller = Controller::start(session.clone(), options.clone());
+    let controller = Controller::start(session.clone(), options.clone());
     assert_eq!(session.status().controller.state, ControllerState::Absent);
 
     let node = fake_sysfs(&options);
     // A FIFO is pollable, can be opened read/write, and supports the same advisory lock.
     assert!(Process::new("mkfifo").arg(node).status().unwrap().success());
     wait_for(&session, ControllerState::Connected);
+    assert_eq!(controller.initial_status().state, ControllerState::Absent);
 
     let second = silent_session();
     let _other = Controller::start(second.clone(), options);
@@ -178,8 +179,9 @@ fn reports_setup_hint_for_a_node_without_access() {
     fs::set_permissions(&node, fs::Permissions::from_mode(0o000)).unwrap();
 
     let session = silent_session();
-    let _controller = Controller::start(session.clone(), options);
+    let worker = Controller::start(session.clone(), options);
     let controller = session.status().controller;
+    assert_eq!(worker.initial_status(), &controller);
     assert_eq!(controller.state, ControllerState::NoAccess);
     assert_eq!(controller.model.as_deref(), Some("M32"));
     assert_eq!(controller.verified, Some(true));
