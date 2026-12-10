@@ -28,7 +28,12 @@ pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
 pub use offline::{BLOCK_FRAMES, BlockTime, NoteEdge, OfflineInstrument};
-pub use owner::{installed_instruments, prepare_instrument, prepare_live_instrument, shutdown};
+pub use owner::{
+    installed_instruments, prepare_instrument, prepare_instrument_with_state,
+    prepare_live_instrument, shutdown,
+};
+pub use state::StateHandle;
+mod state;
 
 /// A loaded CLAP entry owned by the host's main thread.
 pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
@@ -172,6 +177,12 @@ pub enum ClapError {
     /// The plugin refused to switch offline before activation.
     #[error("CLAP instrument rejected offline rendering")]
     OfflineMode(#[source] clack_extensions::render::PluginRenderError),
+    /// The plugin could not restore the saved bytes.
+    #[error("could not restore CLAP state: {0}")]
+    StateLoad(&'static str),
+    /// The plugin could not produce a complete state stream.
+    #[error("could not save CLAP state: {0}")]
+    StateSave(&'static str),
     /// The main-thread owner is unavailable.
     #[error("CLAP owner: {0}")]
     Owner(#[source] std::io::Error),

@@ -929,7 +929,7 @@ impl EngineInput {
         assignments: &mut Assignments,
     ) -> Result<(), CommandError> {
         if self.hosts_plugins() {
-            let prepared = PreparedHosted::new(track, id, self.rate)?;
+            let prepared = PreparedHosted::new(track, id, self.rate, None)?;
             assignments.insert(track.to_owned(), (id.to_owned(), prepared));
         }
         Ok(())
@@ -1015,7 +1015,7 @@ impl EngineInput {
                     {
                         return Some(hosted);
                     }
-                    PreparedHosted::new(track.id(), id, self.rate)
+                    PreparedHosted::new(track.id(), id, self.rate, track.clap_state().cloned())
                         .map_err(|error| remember_error(errors)(track, error))
                         .ok()
                 });

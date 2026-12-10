@@ -123,6 +123,14 @@ impl OfflineInstrument {
         Ok(())
     }
 
+    /// Returns a control handle that addresses just this instance.
+    pub fn state_handle(&self) -> crate::StateHandle {
+        crate::StateHandle {
+            token: self.token,
+            owner: self.owner.clone(),
+        }
+    }
+
     /// Whether live note gates share one address per MIDI key.
     pub fn uses_midi1(&self) -> bool {
         self.dialect == NoteDialects::MIDI

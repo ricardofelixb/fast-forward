@@ -1,6 +1,7 @@
 use std::{
     cell::Cell,
     collections::BTreeSet,
+    io::{Read, Write},
     sync::atomic::{AtomicU32, Ordering},
 };
 
@@ -13,12 +14,14 @@ use clack_extensions::{
         NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
     },
     render::{PluginRender, PluginRenderImpl, RenderMode},
+    state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
     thread_check::HostThreadCheck,
 };
 use clack_plugin::entry::prelude::{HostInfo, PluginInstance};
 use clack_plugin::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, TransportFlags};
 use clack_plugin::prelude::*;
+use clack_plugin::stream::{InputStream, OutputStream};
 
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
 static CREATED: AtomicU32 = AtomicU32::new(0);
@@ -55,7 +58,7 @@ pub(super) fn instance<'a>(
         host,
         descriptor,
         |host| {
-            let shared = Shared(host);
+            let shared = Shared(host, AtomicU32::new(128));
             shared.check(false)?;
             CREATED.fetch_add(1, Ordering::Relaxed);
             Ok(shared)
@@ -71,7 +74,7 @@ pub(super) fn instance<'a>(
 }
 
 struct Gate;
-struct Shared<'a>(HostSharedHandle<'a>);
+struct Shared<'a>(HostSharedHandle<'a>, AtomicU32);
 struct Main<'a> {
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
@@ -179,6 +182,7 @@ impl Plugin for Gate {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
+            .register::<PluginState>()
             .register::<PluginTail>();
     }
 }
@@ -190,6 +194,28 @@ impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
         }
     }
 }
+impl PluginStateImpl for Main<'_> {
+    fn save(&self, output: &mut OutputStream<'_>) -> Result<(), PluginError> {
+        self.shared.check(false)?;
+        let gain = u8::try_from(self.shared.1.load(Ordering::Relaxed)).map_err(|_| FAILURE)?;
+        output.write_all(&[0, 255, 128, gain]).map_err(|_| FAILURE)
+    }
+
+    fn load(&self, input: &mut InputStream<'_>) -> Result<(), PluginError> {
+        self.shared.check(false)?;
+        let mut state = [0; 4];
+        input.read_exact(&mut state).map_err(|_| FAILURE)?;
+        let [0, 255, 128, gain @ 0..=128] = state else {
+            return Err(FAILURE);
+        };
+        if input.read(&mut [0]).map_err(|_| FAILURE)? != 0 {
+            return Err(FAILURE);
+        }
+        self.shared.1.store(u32::from(gain), Ordering::Relaxed);
+        Ok(())
+    }
+}
+
 impl PluginRenderImpl for Main<'_> {
     fn has_hard_realtime_requirement(&self) -> bool {
         false
@@ -306,6 +332,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         let mut channels = channels.iter_mut();
         let left = channels.next().ok_or(FAILURE)?;
         let right = channels.next().ok_or(FAILURE)?;
+        let gain =
+            f32::from(u8::try_from(self.shared.1.load(Ordering::Relaxed)).map_err(|_| FAILURE)?)
+                / 128.0;
         let mut pending = events.input.iter().peekable();
         for (offset, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let mut saw_on = false;
@@ -357,8 +386,8 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             };
             self.release = self.release.saturating_sub(1);
             self.echo = self.echo.saturating_sub(1);
-            *left = sample;
-            *right = sample;
+            *left = sample * gain;
+            *right = sample * gain;
         }
         self.frame = steady + left.len() as u64;
         if !self.offline {

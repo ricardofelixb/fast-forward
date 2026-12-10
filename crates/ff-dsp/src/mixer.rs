@@ -318,8 +318,13 @@ impl PreparedHosted {
     ///
     /// # Errors
     /// Returns an error if the descriptor cannot be loaded or activated at this rate.
-    pub fn new(track: &str, id: &str, rate: u32) -> Result<Self, CommandError> {
-        Ok(Self(Box::new(hosted::Hosted::new(track, id, rate)?)))
+    pub fn new(
+        track: &str,
+        id: &str,
+        rate: u32,
+        state: Option<Arc<[u8]>>,
+    ) -> Result<Self, CommandError> {
+        Ok(Self(Box::new(hosted::Hosted::new(track, id, rate, state)?)))
     }
 }
 
@@ -428,7 +433,7 @@ impl Mixer {
     ) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
             prepare_hosted(&mut slot.instrument, track, &mut |track, id| {
-                PreparedHosted::new(track.id(), id, self.rate)
+                PreparedHosted::new(track.id(), id, self.rate, track.clap_state().cloned())
                     .map_err(|error| failed(track, error))
                     .ok()
             });
