@@ -7,15 +7,51 @@ use std::{
 };
 
 use clack_extensions::preset_discovery::prelude::*;
-use clack_plugin::prelude::PluginError;
+use clack_plugin::prelude::{HostMainThreadHandle, PluginError};
 
 use super::SYSTEM_ROOT;
 
-const BUILT_IN: [(&CStr, &CStr, f64); 2] = [(c"Quiet", c"quiet", 0.25), (c"Loud", c"loud", 1.0)];
+type Program = (&'static CStr, &'static CStr, f64);
 
-pub(super) fn load_level(location: Location<'_>, key: Option<&CStr>) -> Result<f64, &'static CStr> {
+pub(super) const SYNTH: &[Program] = &[(c"Quiet", c"quiet", 0.25), (c"Loud", c"loud", 1.0)];
+pub(super) const ECHO: &[Program] = &[(c"Short", c"short", 0.2), (c"Long", c"long", 0.85)];
+
+pub(super) fn load(
+    host: &HostMainThreadHandle<'_>,
+    location: Location<'_>,
+    key: Option<&CStr>,
+    programs: &[Program],
+    max: f64,
+    apply: impl FnOnce(f64),
+) -> Result<(), PluginError> {
+    let extension = host.get_extension::<HostPresetLoad>();
+    match load_value(location, key, programs, max) {
+        Ok(value) => {
+            apply(value);
+            if location == Location::Plugin
+                && let Some(extension) = extension
+            {
+                extension.loaded(host, location, key);
+            }
+            Ok(())
+        }
+        Err(message) => {
+            if let Some(extension) = extension {
+                extension.on_error(host, location, key, 0, Some(message));
+            }
+            Err(PluginError::Message("fixture rejected the preset"))
+        }
+    }
+}
+
+fn load_value(
+    location: Location<'_>,
+    key: Option<&CStr>,
+    programs: &[Program],
+    max: f64,
+) -> Result<f64, &'static CStr> {
     match location {
-        Location::Plugin => BUILT_IN
+        Location::Plugin => programs
             .iter()
             .find(|(_, known, _)| Some(*known) == key)
             .map(|(_, _, level)| *level)
@@ -27,7 +63,7 @@ pub(super) fn load_level(location: Location<'_>, key: Option<&CStr>) -> Result<f
                 .lines()
                 .nth(2)
                 .and_then(|line| line.parse().ok())
-                .filter(|level| (0.0..=1.0).contains(level))
+                .filter(|level| (0.0..=max).contains(level))
                 .ok_or(c"invalid fixture preset level")
         }
     }
@@ -109,13 +145,18 @@ impl ProviderImpl<'_> for FixturePresets {
     ) -> Result<(), PluginError> {
         match location {
             Location::Plugin => {
-                for (name, key, _) in BUILT_IN {
-                    receiver
-                        .begin_preset(Some(name), Some(key))?
-                        .add_plugin_id(UniversalPluginId::clap(c"ff.fixture"))
-                        .add_feature(c"Dynamics");
-                    if key == c"quiet" {
-                        receiver.set_soundpack_id(PACK);
+                for (id, feature, programs) in [
+                    (c"ff.fixture", c"Dynamics", SYNTH),
+                    (c"ff.effect", c"Delay", ECHO),
+                ] {
+                    for &(name, key, _) in programs {
+                        receiver
+                            .begin_preset(Some(name), Some(key))?
+                            .add_plugin_id(UniversalPluginId::clap(id))
+                            .add_feature(feature);
+                        if key == c"quiet" {
+                            receiver.set_soundpack_id(PACK);
+                        }
                     }
                 }
             }
