@@ -33,7 +33,7 @@ fn load(dir: &Path, song: &Value) -> Project {
 }
 
 fn execute(project: &Project, name: &str, args: &[&str]) -> anyhow::Result<Value> {
-    let cmd = Command::parse_text(name, args).expect("valid test command");
+    let cmd = Command::parse_text(name, args)?;
     query::execute(project, None, 0, &cmd)
 }
 
@@ -99,15 +99,16 @@ fn automatic_tail_retains_echoes_and_track_measure_agrees_with_wav() {
     add_insert(&mut song, "ff.effect")["state"] = json!("AAAAAAAA4D8AAAAAAADwPw==");
     let project = load(dir, &song);
     let wet = wav(dir, &project, &[]);
-    let delay = RATE as usize / 10 + BLOCK;
+    let echo_period = RATE as usize / 10;
+    let delay = echo_period + BLOCK;
     assert_eq!(
         first_sound(&wet.frames),
         Some(first_sound(&dry.frames).unwrap() + delay)
     );
-    for (offset, &sample) in dry.frames.iter().take(192).enumerate() {
+    for (offset, &sample) in dry.frames[..echo_period].iter().enumerate() {
         assert_eq!(wet.frames[delay + offset], sample, "first echo at {offset}");
         assert_eq!(
-            wet.frames[delay + RATE as usize / 10 + offset],
+            wet.frames[delay + echo_period + offset],
             sample.map(|x| x * 0.5),
             "second echo at {offset}"
         );
@@ -119,7 +120,7 @@ fn automatic_tail_retains_echoes_and_track_measure_agrees_with_wav() {
     );
     assert!(wet.frames.len() > last + RATE as usize / 10);
     // The fixture declares a finite tail of 128 echo periods.
-    assert!(wet.frames.len() >= 128 * (RATE as usize / 10));
+    assert!(wet.frames.len() >= 128 * echo_period);
     assert!(wet.frames.len() <= dry.frames.len() + 30 * RATE as usize);
 
     let samples = wet.frames.as_flattened();
@@ -146,13 +147,11 @@ fn endless_effect_stops_after_the_host_and_render_quiet_windows() {
     let wet = wav(dir, &load(dir, &song), &[]);
     let last = last_audible(&wet);
     assert!(last > RATE as usize);
-    let quiet = wet.frames.len() - last - 1;
-    let expected = 2 * RATE as usize + RATE as usize / 10;
-    // The host checks its quiet count in whole blocks and sees output a block before the mixer does.
-    assert!(
-        (expected - BLOCK..=expected).contains(&quiet),
-        "quiet frames: {quiet}"
-    );
+    // Count two seconds from the last audible sample in plugin time, then round up
+    // to the end of that block. Its last frame is the first of the render's quiet window.
+    let plugin_quiet = last + 1 - BLOCK + 2 * RATE as usize;
+    let block_end = plugin_quiet.div_ceil(BLOCK) * BLOCK;
+    assert_eq!(wet.frames.len(), block_end - 1 + RATE as usize / 10);
 }
 
 #[test]

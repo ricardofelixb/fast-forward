@@ -126,6 +126,12 @@ impl InsertChain {
         Ok(())
     }
 
+    pub(crate) fn pending(&self) -> bool {
+        self.0.iter().any(|slot| {
+            !slot.bypassed && matches!(&slot.processor, Processor::Clap(clap) if clap.pending())
+        })
+    }
+
     pub(crate) fn unprepared(&self) -> Option<CommandError> {
         self.0.iter().find_map(|slot| match &slot.processor {
             Processor::Clap(clap) => clap.unprepared(),

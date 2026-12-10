@@ -42,7 +42,9 @@ Run this check outside CI on a native Wayland desktop with XWayland and the inst
 
 Run `fast-forward plugin list --kind effect --json` to find an installed effect's descriptor ID. Add it at the end of a note or audio track's insert chain with `fast-forward track insert add t1 clap --plugin ID`. Replace `ID` with the descriptor ID, not the library filename. Add `-p song.ffp` to edit a project on disk.
 
-Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. CLAP inserts are saved but pass audio through unchanged in this version.
+Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect.
+
+`render` and `measure` restore saved CLAP inserts on the tracks they process. Live playback leaves these inserts inactive. A missing or incompatible effect returns `clap_unavailable` with the track, insert, and plugin IDs. Each active effect delays the track and its sends by 64 samples plus the plugin's own latency; bypass passes audio through without that delay. Automatic tails wait for effects to stop ringing, up to 30 seconds. Use `--tail` to set a fixed duration after the rendered range.
 
 ## Edit a sound
 

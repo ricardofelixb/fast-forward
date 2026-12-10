@@ -1,7 +1,7 @@
 use ff_clap::{BLOCK_FRAMES, BlockTime, OfflineEffect};
 use ff_core::{ClapSound, CommandError};
 
-use crate::effects::Stereo;
+use crate::effects::{QUIET, Stereo};
 
 /// Adapts the frame mixer to CLAP blocks without depending on its caller's chunk size.
 #[derive(Debug)]
@@ -11,6 +11,8 @@ pub(crate) struct ClapSlot {
     effect: Option<OfflineEffect>,
     input: [Stereo; BLOCK_FRAMES],
     output: [Stereo; BLOCK_FRAMES],
+    audible_end: usize,
+    ringing: bool,
     offset: usize,
     block_time: Option<BlockTime>,
 }
@@ -23,6 +25,8 @@ impl ClapSlot {
             effect: None,
             input: [[0.0; 2]; BLOCK_FRAMES],
             output: [[0.0; 2]; BLOCK_FRAMES],
+            audible_end: 0,
+            ringing: false,
             offset: 0,
             block_time: None,
         }
@@ -61,13 +65,24 @@ impl ClapSlot {
             let time = self
                 .block_time
                 .expect("the first input frame set block time");
-            if let Err(error) = effect.process(&self.input, &[], time) {
-                return Err(self.error(error));
-            }
+            self.ringing = match effect.process(&self.input, &[], time) {
+                Ok(ringing) => ringing,
+                Err(error) => return Err(self.error(error)),
+            };
             self.output = std::array::from_fn(|offset| effect.sample(offset));
+            self.audible_end = self
+                .output
+                .iter()
+                .rposition(|frame| frame.iter().any(|sample| sample.abs() >= QUIET))
+                .map_or(0, |last| last + 1);
             self.offset = 0;
         }
         Ok(output)
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        // The plugin can stop ringing before the mixer has played its last block.
+        self.ringing || self.offset < self.audible_end
     }
 
     fn error(&self, detail: impl std::fmt::Display) -> CommandError {

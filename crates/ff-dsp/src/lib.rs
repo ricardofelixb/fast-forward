@@ -227,6 +227,10 @@ impl Mixer {
     }
 
     /// Mixes one frame at the playhead. While stopped, audio clips are silent.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "live inserts do not activate CLAP effects"
+    )]
     pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
         self.mix_frame(project_frame, playing)
             .expect("live inserts do not activate CLAP effects yet")
@@ -521,7 +525,9 @@ impl TrackMixer {
     fn pending(&self) -> bool {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0)
-            && (self.instrument.pending() || self.hosted.as_deref().is_some_and(Hosted::pending))
+            && (self.instrument.pending()
+                || self.hosted.as_deref().is_some_and(Hosted::pending)
+                || self.inserts.pending())
     }
 }
 
