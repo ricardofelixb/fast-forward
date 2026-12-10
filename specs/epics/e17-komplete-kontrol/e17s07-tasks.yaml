@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_buttons --tes
 tasks:
   - id: 1
     description: Add the binding table and bind PLAY, SHIFT+PLAY, REC, STOP, LOOP, METRO, UNDO and SHIFT+UNDO with screen messages for refused actions.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [controller, transport]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_buttons --test transport"
