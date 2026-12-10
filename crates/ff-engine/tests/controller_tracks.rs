@@ -4,11 +4,15 @@
 #[path = "support/controller.rs"]
 mod controller;
 
-use std::{os::unix::net::UnixDatagram, time::Duration};
+use std::{
+    fs,
+    os::unix::net::UnixDatagram,
+    time::{Duration, Instant},
+};
 
 use ff_core::Command;
 use ff_engine::{Controller, Session, SessionHandle, audio::AudioOptions};
-use ff_kontrol::{Button, Controls, Level, encode, host_mode, models::Model, screen};
+use ff_kontrol::{Button, Controls, Level, encode, host_mode, midi_mode, models::Model, screen};
 
 use controller::led_report;
 
@@ -207,4 +211,62 @@ fn shifted_page_buttons_edit_the_selected_track_and_follow_other_callers() {
     keyboard.press(&[Button::Up]);
     keyboard.expect_leds(&[(Button::Track, Level::Bright)]);
     keyboard.expect_frame(&screen::message(&[">   Bass", "  S Keys", "    Lead"]));
+}
+
+#[test]
+fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
+    let mut keyboard = Keyboard::new();
+    let start = Instant::now();
+    keyboard.press(&[Button::Plugin]);
+    keyboard.expect_frame(&screen::message(&["No plugin editor"]));
+    keyboard.expect_page("Bass");
+    assert!(start.elapsed() >= Duration::from_secs(1));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clap.ffp");
+    fs::write(&path, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
+    keyboard.execute(Command::parse_text("open", &[path.to_str().unwrap(), "--discard"]).unwrap());
+    // Opening replaces the project and clears the undo history.
+    keyboard.expect_report(&led_report(MODEL, &[]));
+    keyboard.expect_page("Gate");
+    let error = keyboard
+        .session
+        .execute(Command::PluginShow { track: "t1".into() }.into())
+        .result
+        .unwrap_err();
+    assert_eq!(error.code, "clap_editor_no_live_instance");
+    keyboard.press(&[Button::Plugin]);
+    keyboard.expect_frame(&screen::message(&[&error.message]));
+    keyboard.expect_page("Gate");
+
+    let shift = (Button::Shift, Level::Bright);
+    let plugin = (Button::Plugin, Level::Bright);
+    let track = (Button::Track, Level::Bright);
+    let mute = (Button::PageLeft, Level::Bright);
+    let expect_leds = |keyboard: &Keyboard, changes: &[_]| {
+        keyboard.expect_report(&led_report(MODEL, changes));
+    };
+    keyboard.press(&[Button::Shift, Button::Plugin]);
+    keyboard.expect_report(&midi_mode());
+    expect_leds(&keyboard, &[shift, plugin]);
+    expect_leds(&keyboard, &[plugin]);
+    keyboard.expect_frame(&screen::message(&["Knobs send MIDI"]));
+
+    keyboard.press(&[Button::Track]);
+    expect_leds(&keyboard, &[plugin, track]);
+    keyboard.expect_frame(&screen::message(&[">   Gate", " M  Missing"]));
+    let revision = keyboard.session.status().revision;
+    keyboard.controls.set_knob(0, 16);
+    keyboard.controls.set_touched(0, true);
+    keyboard.send();
+    keyboard.turn_encoder(1);
+    expect_leds(&keyboard, &[plugin, track, mute]);
+    keyboard.expect_frame(&screen::message(&["    Gate", ">M  Missing"]));
+    assert_eq!(keyboard.session.status().revision, revision);
+
+    keyboard.press(&[Button::Shift, Button::Plugin]);
+    keyboard.expect_report(&host_mode());
+    expect_leds(&keyboard, &[shift, mute]);
+    expect_leds(&keyboard, &[mute]);
+    keyboard.expect_page("Missing");
 }
