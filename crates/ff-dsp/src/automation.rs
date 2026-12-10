@@ -85,6 +85,56 @@ impl Cutoff {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lane(stepped: bool, points: &[(f64, f64)]) -> Lane {
+        serde_json::from_value(serde_json::json!({
+            "target": "param:1", "enabled": true,
+            "param": {"plugin": "ff.fixture", "name": "Level", "module": "Amp",
+                      "min": 0.0, "max": 1.0, "default": 1.0, "stepped": stepped},
+            "points": points.iter().map(|&(beat, value)| serde_json::json!({
+                "beat": beat, "value": value,
+            })).collect::<Vec<_>>(),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn parameter_edges_follow_the_song_grid_and_rounded_breakpoints() {
+        let lane = lane(false, &[(0.0, 0.0), (0.75, 1.0), (2.0, 0.0)]);
+        let mut last = Some(0.0);
+        let mut span = 19..220;
+        let mut emitted = Vec::new();
+        while let Some(edge) = next_param_edge(&lane, 1, span.clone(), 101.0, last) {
+            emitted.push(edge.frame);
+            if edge.frame == 76 {
+                assert_eq!(edge.value.to_bits(), 1.0_f64.to_bits());
+            }
+            span.start = edge.frame + 1;
+            last = Some(edge.value);
+        }
+        assert_eq!(emitted, [64, 76, 128, 192, 202]);
+        let after_seek = next_param_edge(&lane, 1, 203..204, 101.0, None).unwrap();
+        assert_eq!(after_seek.frame, 203);
+        assert_eq!(after_seek.value.to_bits(), 0.0_f64.to_bits());
+        assert!(next_param_edge(&lane, 1, 203..320, 101.0, last).is_none());
+    }
+
+    #[test]
+    fn parameter_edges_round_and_clamp_before_checking_for_changes() {
+        let lane = lane(true, &[(0.0, -1.0), (2.0, 2.0)]);
+        let first = next_param_edge(&lane, 1, 0..256, 128.0, None).unwrap();
+        assert_eq!(first.frame, 0);
+        assert_eq!(first.value.to_bits(), 0.0_f64.to_bits());
+        let next = next_param_edge(&lane, 1, 1..320, 128.0, Some(first.value)).unwrap();
+        assert_eq!(next.frame, 128);
+        assert_eq!(next.value.to_bits(), 1.0_f64.to_bits());
+        assert!(next_param_edge(&lane, 1, 129..320, 128.0, Some(next.value)).is_none());
+    }
+}
+
 impl CutoffFade {
     fn value(&self, target: f64) -> f64 {
         if self.left == 0 {
