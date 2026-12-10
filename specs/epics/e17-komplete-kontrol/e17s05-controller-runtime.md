@@ -22,6 +22,8 @@ Impact: new `crates/ff-engine/src/controller*.rs`; `crates/ff-engine/src/session
 Accepted limits: If Fast Forward is killed or crashes, the knobs stay in HID mode until the keyboard is replugged or Fast Forward starts again. Only the first supported keyboard found is driven. Discovery polls once a second instead of listening to udev. `MidiConnect` uses the product name as a port-name fragment; a second keyboard of the same model would make it fail, which is ignored.
 
 ## 17. Acceptance
+Hardware acceptance, including verification with a captured `idle.hex`, is deferred to e17s14. The runtime test uses a synthetic idle report for this story.
+
 - New `crates/ff-engine/tests/controller_runtime.rs`, on a `--no-audio`-style session with a `UnixDatagram` pair: the first writes are `host_mode()`, an LED report and the screen reports of the page view titled with the armed track; `idle.hex` changes nothing in the session; arming another track redraws the title; closing the peer sets `controller.state` to `absent`; dropping the controller writes `midi_mode()`, LEDs off and a blank frame.
 - Discovery through `ControllerOptions` on a temporary sysfs tree: a node with mode 000 gives `no_access` with the hint (skipped as root), a missing tree gives `absent`, and a second controller on the same node gives `busy`.
 - `crates/ff-engine/tests/session.rs` and `crates/ff-cli/tests/live_session.rs` pass with `controller.state` `disabled` for test and `--no-midi` sessions; snapshots reviewed.
