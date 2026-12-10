@@ -7,7 +7,11 @@ use std::{
 
 use clack_extensions::state::PluginState;
 
-use crate::{ClapError, Instance, host::Signals, owner::Message};
+use crate::{
+    ClapError, Instance,
+    host::{PROCESS, Signals},
+    owner::{Mailbox, Message},
+};
 
 // Same decoded limit as the project format.
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -17,7 +21,7 @@ const TOO_LARGE: &str = "state exceeds 16 MiB";
 #[derive(Clone, Debug)]
 pub struct StateHandle {
     pub(crate) token: u64,
-    pub(crate) owner: mpsc::Sender<Message>,
+    pub(crate) owner: Mailbox,
     pub(crate) signals: Arc<Signals>,
 }
 
@@ -39,6 +43,12 @@ impl StateHandle {
     /// Current notification generation of this instance.
     pub fn generation(&self) -> u64 {
         self.signals.generation.load(Ordering::Acquire)
+    }
+
+    /// Whether the owner has forwarded a request for a processing block.
+    /// Live audio already supplies blocks while stopped. This does not start a device.
+    pub fn process_requested(&self) -> bool {
+        self.signals.processing_requests.load(Ordering::Acquire) & PROCESS != 0
     }
 
     /// Captures the state on the plugin's main thread; unsupported state is absent.

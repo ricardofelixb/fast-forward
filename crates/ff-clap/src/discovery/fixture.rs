@@ -1,6 +1,8 @@
 //! In-process factory used by tests without loading native libraries.
 
+mod events;
 mod gate;
+pub use events::{HostEvent, fixture_socket};
 pub use gate::{
     FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
     FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, fixture_edit_gain,
@@ -18,7 +20,8 @@ use clack_plugin::entry::prelude::*;
 pub(super) const SYSTEM_ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
 
 pub(super) fn load(path: &Path) -> Option<crate::Entry> {
-    if path.file_name()? != "fixture.clap" && path.file_name()? != "fixture-live.clap" {
+    let file = path.file_name()?;
+    if file != "fixture.clap" && file != "fixture-live.clap" && file != "fixture-events.clap" {
         return None;
     }
     let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
@@ -43,6 +46,12 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
             ]);
         }
+        if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-events.clap")) {
+            descriptors.push(
+                PluginDescriptor::new("ff.fixture.events", "Fixture Events Synth")
+                    .with_features([INSTRUMENT]),
+            );
+        }
         Ok(Self(PluginFactoryWrapper::new(Factory(descriptors))))
     }
 
@@ -64,7 +73,7 @@ impl PluginFactoryImpl for Factory {
 
     fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
         let midi = match id.to_bytes() {
-            b"ff.fixture" => false,
+            b"ff.fixture" | b"ff.fixture.events" => false,
             b"ff.fixture.midi" => true,
             _ => return None,
         };

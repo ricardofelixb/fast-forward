@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU8, AtomicU64, Ordering},
 };
 use std::thread::{self, ThreadId};
 
@@ -11,8 +11,10 @@ use clack_extensions::{
         HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
         ParamRescanFlags, PluginParams,
     },
+    posix_fd::HostPosixFd,
     state::{HostState, HostStateImpl},
     thread_check::{HostThreadCheck, HostThreadCheckImpl},
+    timer::HostTimer,
 };
 use clack_host::events::{
     event_types::ParamValueEvent,
@@ -20,7 +22,7 @@ use clack_host::events::{
 };
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance};
+use crate::{ClapError as Error, Instance, owner::Scope};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
@@ -38,29 +40,39 @@ pub(crate) fn audio_call<T>(call: impl FnOnce() -> T) -> T {
 
 pub(crate) struct Host;
 
+const CALLBACK: u8 = 1;
+pub(crate) const RESTART: u8 = 2;
+pub(crate) const PROCESS: u8 = 4;
+
 pub(crate) struct Shared {
     main_owner: ThreadId,
-    callback_pending: AtomicBool,
+    main_requests: AtomicU8,
+    owner_events: bool,
     pub(crate) signals: Arc<Signals>,
 }
 
 impl Shared {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(owner_events: bool) -> Self {
         Self {
             main_owner: thread::current().id(),
-            callback_pending: AtomicBool::new(false),
+            main_requests: AtomicU8::new(0),
+            owner_events,
             signals: Arc::default(),
         }
     }
 }
 
 impl SharedHandler<'_> for Shared {
-    // Offline rendering owns the block clock; restart is not supported.
-    fn request_restart(&self) {}
-    fn request_process(&self) {}
+    fn request_restart(&self) {
+        self.main_requests.fetch_or(RESTART, Ordering::Release);
+    }
+
+    fn request_process(&self) {
+        self.main_requests.fetch_or(PROCESS, Ordering::Release);
+    }
 
     fn request_callback(&self) {
-        self.callback_pending.store(true, Ordering::Release);
+        self.main_requests.fetch_or(CALLBACK, Ordering::Release);
     }
 }
 
@@ -76,6 +88,7 @@ impl HostThreadCheckImpl for Shared {
 
 #[derive(Debug, Default)]
 pub(crate) struct Signals {
+    pub(crate) processing_requests: AtomicU8,
     pub(crate) generation: AtomicU64,
     pub(crate) requested: AtomicU64,
     pub(crate) flushed: AtomicU64,
@@ -115,18 +128,23 @@ impl HostParamsImplShared for Shared {
     }
 }
 
-impl<'a> MainThreadHandler<'a> for &'a Signals {}
+pub(crate) struct Main<'a> {
+    pub(crate) signals: &'a Signals,
+    pub(crate) events: Option<Scope>,
+}
 
-impl HostStateImpl for &'_ Signals {
+impl<'a> MainThreadHandler<'a> for Main<'a> {}
+
+impl HostStateImpl for Main<'_> {
     fn mark_dirty(&self) {
-        self.dirty();
+        self.signals.dirty();
     }
 }
 
-impl HostParamsImplMainThread for &'_ Signals {
+impl HostParamsImplMainThread for Main<'_> {
     fn rescan(&self, flags: ParamRescanFlags) {
         if flags.intersects(ParamRescanFlags::VALUES | ParamRescanFlags::ALL) {
-            self.dirty();
+            self.signals.dirty();
         }
     }
 
@@ -135,14 +153,17 @@ impl HostParamsImplMainThread for &'_ Signals {
 
 impl HostHandlers for Host {
     type Shared<'a> = Shared;
-    type MainThread<'a> = &'a Signals;
+    type MainThread<'a> = Main<'a>;
     type AudioProcessor<'a> = ();
 
-    fn declare_extensions(builder: &mut HostExtensions<'_, Self>, _: &Shared) {
+    fn declare_extensions(builder: &mut HostExtensions<'_, Self>, shared: &Shared) {
         builder
             .register::<HostThreadCheck>()
             .register::<HostState>()
             .register::<HostParams>();
+        if shared.owner_events {
+            builder.register::<HostTimer>().register::<HostPosixFd>();
+        }
     }
 }
 
@@ -154,10 +175,18 @@ impl Instance {
 
     pub(crate) fn dispatch_callback(&mut self) {
         // A new request made during the callback stays pending for the next turn.
-        if self
-            .0
-            .access_shared_handler(|shared| shared.callback_pending.swap(false, Ordering::AcqRel))
-        {
+        let requests = self.0.access_shared_handler(|shared| {
+            let requests = shared.main_requests.swap(0, Ordering::AcqRel);
+            let processing = requests & (RESTART | PROCESS);
+            if shared.owner_events && processing != 0 {
+                shared
+                    .signals
+                    .processing_requests
+                    .fetch_or(processing, Ordering::Release);
+            }
+            requests
+        });
+        if requests & CALLBACK != 0 {
             self.0.call_on_main_thread_callback();
         }
         let signals = self.signals();

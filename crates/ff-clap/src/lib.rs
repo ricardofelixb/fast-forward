@@ -22,8 +22,8 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 #[cfg(feature = "test-synth")]
 pub use discovery::fixture::{
     FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
-    FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, fixture_edit_gain,
-    fixture_instances,
+    FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, HostEvent,
+    fixture_edit_gain, fixture_instances, fixture_socket,
 };
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
@@ -107,6 +107,14 @@ impl Entry {
     /// # Errors
     /// Returns an error if the factory or descriptor is missing or creation fails.
     pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
+        self.instantiate_with_events(id, None)
+    }
+
+    fn instantiate_with_events(
+        &self,
+        id: &CStr,
+        events: Option<owner::Scope>,
+    ) -> Result<Instance, ClapError> {
         const VERSION: &CStr =
             match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
                 Ok(version) => version,
@@ -130,9 +138,13 @@ impl Entry {
             CString::default(),
             VERSION.into(),
         );
+        let owner_events = events.is_some();
         let mut instance = Instance(PluginInstance::<Host>::new(
-            |()| host::Shared::new(),
-            |shared| &*shared.signals,
+            |()| host::Shared::new(owner_events),
+            |shared| host::Main {
+                signals: &shared.signals,
+                events,
+            },
             &self.0,
             id,
             &info,

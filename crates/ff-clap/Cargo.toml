@@ -9,9 +9,11 @@ publish.workspace = true
 test-synth = ["dep:clack-plugin", "clack-host/clack-plugin", "clack-extensions/clack-plugin"]
 
 [dependencies]
-clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "note-ports", "params", "render", "state", "tail", "thread-check"] }
+clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "note-ports", "params", "posix-fd", "render", "state", "tail", "thread-check", "timer"] }
 clack-host.workspace = true
 clack-plugin = { workspace = true, optional = true }
+mio = { workspace = true, features = ["os-poll", "os-ext"] }
+rtrb.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
@@ -19,6 +21,10 @@ tempfile.workspace = true
 
 [[test]]
 name = "headless_note"
+required-features = ["test-synth"]
+
+[[test]]
+name = "host_events"
 required-features = ["test-synth"]
 
 [lints]

@@ -1,19 +1,19 @@
 story_id: e14s08
 title: "Service plugin timers and file descriptors without audio"
 spec: e14s08-main-loop.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host_events && cargo nextest run --locked -p ff-engine --test realtime && bash tools/check.sh deny shear"
 tasks:
   - id: 1
     description: Expose CLAP timer and POSIX fd registration and dispatch on the owner thread. Use fixture timers and sockets to test readiness, interest changes and self-unregistration with transport stopped.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [host-events]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host_events && bash tools/check.sh deny shear"
   - id: 2
     description: Fence stale events by generation, service deferred host requests and wake shutdown without an audio-thread wait, allocation or syscall. Verify instance/descriptor reuse and bounded teardown.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [threading, realtime]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host_events && cargo nextest run --locked -p ff-engine --test realtime"

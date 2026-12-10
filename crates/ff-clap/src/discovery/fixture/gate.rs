@@ -2,9 +2,10 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     io::{Read, Write},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
+use super::events;
 use clack_extensions::{
     audio_ports::{
         AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
@@ -64,16 +65,23 @@ pub(super) fn instance<'a>(
             let shared = Shared {
                 host,
                 edit: edit::Gain::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
+                request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
             shared.check(false)?;
             Ok(shared)
         },
         move |host, shared| {
+            let events = if descriptor.id() == Some(c"ff.fixture.events") {
+                Some(events::Probe::register(host)?)
+            } else {
+                None
+            };
             Ok(Main {
                 host,
                 shared,
                 midi,
                 mode: Cell::new(RenderMode::Realtime),
+                events,
             })
         },
     )
@@ -83,12 +91,14 @@ struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
     edit: edit::Gain,
+    request_restart: AtomicBool,
 }
 struct Main<'a> {
     host: HostMainThreadHandle<'a>,
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
     midi: bool,
+    events: Option<events::Probe>,
 }
 struct Processor<'a> {
     shared: &'a Shared<'a>,
@@ -101,6 +111,7 @@ struct Processor<'a> {
     echo: usize,
     echo_status: ProcessStatus,
     finite_tail: bool,
+    processing: bool,
 }
 
 #[expect(
@@ -197,7 +208,9 @@ impl Plugin for Gate {
             .register::<PluginRender>()
             .register::<clack_extensions::params::PluginParams>()
             .register::<PluginState>()
-            .register::<PluginTail>();
+            .register::<PluginTail>()
+            .register::<clack_extensions::timer::PluginTimer>()
+            .register::<clack_extensions::posix_fd::PluginPosixFd>();
     }
 }
 impl<'a> PluginShared<'a> for Shared<'a> {}
@@ -206,6 +219,23 @@ impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
         if self.shared.check(false).is_ok() {
             FIXTURE_CALLBACKS.fetch_add(1, Ordering::Relaxed);
             self.apply_edit();
+        }
+    }
+}
+impl clack_extensions::timer::PluginTimerImpl for Main<'_> {
+    fn on_timer(&self, id: clack_extensions::timer::TimerId) {
+        if let Some(events) = &self.events {
+            events.on_timer(self.host, id);
+        }
+    }
+}
+impl clack_extensions::posix_fd::PluginPosixFdImpl for Main<'_> {
+    fn on_fd(&self, fd: std::os::fd::RawFd, flags: clack_extensions::posix_fd::FdFlags) {
+        if let Some(events) = &self.events {
+            events.on_fd(self.host, fd, flags, |gain| {
+                self.shared.edit.set(gain);
+                self.shared.host.request_callback();
+            });
         }
     }
 }
@@ -305,23 +335,30 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             echo: 0,
             echo_status: ProcessStatus::Tail,
             finite_tail: false,
+            processing: false,
         })
     }
 
     fn start_processing(&mut self) -> Result<(), PluginError> {
         self.shared.check(true)?;
+        self.processing = true;
         self.shared.host.request_callback();
+        if self.shared.request_restart.swap(false, Ordering::Relaxed) {
+            self.shared.host.request_process();
+            self.shared.host.request_restart();
+        }
         Ok(())
     }
 
     fn deactivate(self, _: &Main<'a>) {
-        if self.shared.check(false).is_ok() {
+        if self.shared.check(false).is_ok() && !self.processing {
             FIXTURE_DEACTIVATIONS.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn stop_processing(&mut self) {
         if self.shared.check(true).is_ok() {
+            self.processing = false;
             FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
         }
     }
