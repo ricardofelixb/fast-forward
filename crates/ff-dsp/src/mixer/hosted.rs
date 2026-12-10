@@ -88,17 +88,25 @@ impl Hosted {
     }
 
     pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>) {
-        self.release(|gate| {
+        self.release(pitch.is_some(), |gate| {
             gate.origin == Origin::Keyboard && pitch.is_none_or(|key| key == gate.off.key)
         });
     }
 
     pub(crate) fn release_live(&mut self, keyboard: bool) {
-        self.release(|gate| keyboard || gate.origin != Origin::Keyboard);
+        self.release(false, |gate| keyboard || gate.origin != Origin::Keyboard);
     }
 
-    fn release(&mut self, matches: impl Fn(&Gate) -> bool) {
-        self.pending.retain(|(gate, _)| !matches(gate));
+    fn release(&mut self, keep_attack: bool, matches: impl Fn(&Gate) -> bool) {
+        self.pending.retain_mut(|(gate, _)| {
+            if !matches(gate) {
+                return true;
+            }
+            // A tap can arrive entirely before the next callback. Keep its
+            // attack for a key release, but not for a transport or route change.
+            gate.off.frame = 0;
+            keep_attack
+        });
         for gate in self.active.iter_mut().filter(|gate| matches(gate)) {
             gate.end = None;
             gate.off.frame = 0;
@@ -242,7 +250,9 @@ impl Hosted {
             );
             false
         });
-        for (gate, velocity) in self.pending.drain(..) {
+        for (mut gate, velocity) in self.pending.drain(..) {
+            // Release a tap after its onset, even for a one-frame callback.
+            gate.off.frame = gate.off.frame.max(frame.saturating_add(1));
             emit(
                 &mut self.edges,
                 &mut self.keys,
