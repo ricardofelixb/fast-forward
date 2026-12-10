@@ -670,7 +670,8 @@ impl Mixer {
                     live.position(self.frame, &frame_at);
                 }
             }
-            for removed in layout.slots.iter_mut().flatten() {
+            // Kept tracks have moved; only removed tracks are still in self.tracks.
+            for removed in self.tracks.iter_mut().flatten() {
                 stop_hosted(&mut removed.instrument);
             }
             mem::swap(&mut self.tracks, &mut layout.slots);
