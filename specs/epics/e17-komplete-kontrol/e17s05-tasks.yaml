@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_runtime --tes
 tasks:
   - id: 1
     description: Add the Device seam, the controller thread with mio poll, discovery, locking, host mode, restore on drop, MIDI connect and the page-view screen, tested over a UnixDatagram pair.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [hardware, runtime]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_runtime && bash tools/check.sh deny shear"

@@ -3,6 +3,7 @@
 
 pub mod audio;
 mod click;
+pub mod controller;
 mod edits;
 mod folders;
 pub mod input;
@@ -17,6 +18,7 @@ mod session;
 pub mod sound_library;
 mod transport;
 
+pub use controller::{Controller, ControllerOptions, ControllerState, ControllerStatus};
 pub use edits::{execute_batch, execute_edit};
 pub use folders::music_folder;
 pub use session::{

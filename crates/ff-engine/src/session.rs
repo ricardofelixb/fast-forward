@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
+    controller::ControllerStatus,
     edits::{execute_batch_with, execute_edit_with},
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{
@@ -61,6 +62,9 @@ pub struct Status {
     pub click: bool,
     /// MIDI inputs, or null when disabled.
     pub midi: Option<MidiStatus>,
+    /// State of the supported hardware controller, separate from MIDI input.
+    #[serde(default)]
+    pub controller: ControllerStatus,
     /// Output device, if open.
     pub audio: Option<AudioStatus>,
     /// Why no device is open, when running silently.
@@ -91,6 +95,7 @@ pub struct Session {
     hum: HumInput,
     engine: EngineInput,
     midi: Option<Ports>,
+    controller: Arc<RwLock<ControllerStatus>>,
     capture_error: Option<RequestError>,
 }
 
@@ -121,6 +126,7 @@ enum Message {
 pub struct SessionHandle {
     send: mpsc::Sender<Message>,
     snapshot: Arc<RwLock<Snapshot>>,
+    controller: Arc<RwLock<ControllerStatus>>,
     meters: Option<Arc<MeterBank>>,
 }
 
@@ -242,7 +248,9 @@ impl Session {
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
         let input_backend =
             (!audio.no_audio).then(|| -> Box<dyn InputBackend> { Box::new(backend) });
+        let controller = Arc::new(RwLock::new(ControllerStatus::default()));
         let mut session = Self {
+            controller: Arc::clone(&controller),
             document: Document::new(project),
             load_generation: 0,
             project_path,
@@ -323,6 +331,7 @@ impl Session {
         Ok(SessionHandle {
             send,
             snapshot,
+            controller,
             meters,
         })
     }
@@ -421,6 +430,11 @@ impl Session {
                 ports: midi.list(),
                 dropped: self.engine.dropped_midi(),
             }),
+            controller: self
+                .controller
+                .read()
+                .expect("controller slot only replaces data")
+                .clone(),
             audio: self.output.status(),
             audio_reason: self.output.reason().map(str::to_owned),
             input: self.input_status(),
@@ -1338,7 +1352,20 @@ impl SessionHandle {
         {
             return status;
         }
-        self.view().status
+        let mut status = self.view().status;
+        status.controller = self
+            .controller
+            .read()
+            .expect("controller slot only replaces data")
+            .clone();
+        status
+    }
+
+    pub(crate) fn set_controller(&self, status: ControllerStatus) {
+        *self
+            .controller
+            .write()
+            .expect("controller slot only replaces data") = status;
     }
 
     /// Whether a quit command has been accepted by the session.
