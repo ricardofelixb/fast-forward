@@ -9,6 +9,9 @@ mod hum;
 mod plugin;
 
 use std::{
+    env,
+    os::unix::net::UnixStream,
+    path::PathBuf,
     sync::{Arc, atomic::Ordering},
     thread,
     time::{Duration, Instant},
@@ -90,6 +93,50 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
     assert_eq!(ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed), 1);
     assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
+fn hosted_restart_does_not_deliver_old_note_offs_to_the_new_processor() {
+    if !plugin::in_fixture("hosted_restart_does_not_deliver_old_note_offs_to_the_new_processor") {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
+    std::fs::write(root.join("fixture-events.clap"), b"").unwrap();
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    let _events = ff_clap::fixture_socket(socket, true);
+    let mut doc = Document::new(Project::new("CLAP restart"));
+    edit(&mut doc, "master limiter", &["off"]);
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture.events"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi = input.midi_router();
+    let mut out = [0.0; 128];
+    midi.handle(&[0x90, 60, 100]);
+    process(&mut live, &mut out);
+    assert!(out[96] > 0.0, "the original processor sounded the note");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "owner received the audio-side request"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    let processed = ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed);
+    while ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed) == processed {
+        assert!(Instant::now() < deadline, "restarted processor resumed");
+        process(&mut live, &mut out);
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    midi.handle(&[0x80, 60, 0]);
+    process(&mut live, &mut out);
+    midi.handle(&[0x90, 62, 100]);
+    process(&mut live, &mut out);
+    assert!(
+        out[96] > 0.0,
+        "a stale release must not fail the restarted track"
+    );
 }
 
 #[test]
