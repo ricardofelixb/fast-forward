@@ -3169,6 +3169,64 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward plugin param set t1 Amp/Level 0.25 --json",
+      "group": "plugin",
+      "kind": "edit",
+      "name": "plugin param set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Parameter ID, name or module/name",
+          "max": null,
+          "min": null,
+          "name": "param",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Plain value in the plugin's units, or plugin text with --text",
+          "max": null,
+          "min": null,
+          "name": "value",
+          "required": true,
+          "type": "clap_value",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Let the plugin convert the value from text",
+          "max": null,
+          "min": null,
+          "name": "text",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set a CLAP parameter and save it in the instrument state",
+      "undoable": true
+    },
+    {
       "example": "fast-forward plugin show t1",
       "group": "plugin",
       "kind": "session",

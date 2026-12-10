@@ -208,6 +208,9 @@ pub enum ClapError {
     /// No parameter has this ID.
     #[error("unknown CLAP parameter ID {0}")]
     UnknownParam(u32),
+    /// A selector did not resolve to one parameter.
+    #[error(transparent)]
+    ParamLookup(#[from] ParamLookup),
     /// The requested value is outside the parameter's range.
     #[error("CLAP parameter value must be between {min} and {max}")]
     ParamRange {

@@ -69,6 +69,8 @@ pub enum Outcome {
         /// The stored sample reference.
         sample: String,
     },
+    /// The CLAP host's reply after changing a parameter.
+    PluginParamSet(serde_json::Value),
     /// A note was created.
     Note {
         /// The new note's ID.
@@ -109,6 +111,8 @@ pub struct CommandError {
     code: &'static str,
     message: String,
     hint: Cow<'static, str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<serde_json::Value>,
 }
 
 impl CommandError {
@@ -122,7 +126,20 @@ impl CommandError {
             code,
             message: message.into(),
             hint: hint.into(),
+            details: None,
         }
+    }
+
+    /// Attaches machine-readable details to the error.
+    #[must_use]
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    /// Returns the machine-readable details, if any.
+    pub fn details(&self) -> Option<&serde_json::Value> {
+        self.details.as_ref()
     }
 
     /// Reports a failed import using the existing patch file error code.
@@ -744,6 +761,26 @@ impl Project {
                     state: None,
                 };
                 changed
+            }
+            Command::PluginParamSet { track, state, .. } => {
+                let index = self.track_index(&track)?;
+                let track = Arc::make_mut(&mut self.tracks[index]);
+                let (
+                    Some(prepared),
+                    TrackSound::Clap {
+                        state, revision, ..
+                    },
+                ) = (state, &mut track.patch)
+                else {
+                    return Err(CommandError::new(
+                        "param_unprepared",
+                        "The CLAP parameter edit has no prepared state for this track.",
+                        "Prepare the edit with the CLAP host before applying it.",
+                    ));
+                };
+                *state = Some(prepared.bytes);
+                *revision = Arc::new(());
+                Outcome::PluginParamSet(prepared.reply)
             }
             Command::PatchNew { name, from } => {
                 self.add_patch(name, from.as_deref())?;
@@ -1536,24 +1573,26 @@ mod tests {
             audio: false,
         })
         .unwrap();
-        let assign = || Command::TrackPlugin {
+        doc.execute(Command::TrackPlugin {
             track: "t1".into(),
             plugin: "ff.fixture".into(),
-        };
-        doc.execute(assign()).unwrap();
-        let before = doc.project().tracks()[0].clone();
+        })
+        .unwrap();
+        let before = Arc::clone(&doc.project().tracks()[0]);
         doc.capture_clap_state(&before, &Arc::from([1]));
 
-        let mut staged = doc.stage_edit();
-        let TrackSound::Clap { revision, state, .. } =
-            &mut Arc::make_mut(&mut staged.tracks[0]).patch
-        else {
-            panic!("assigned a CLAP instrument");
-        };
-        *revision = Arc::new(());
-        *state = Some(Arc::from([2]));
-        doc.commit_edit(staged);
-        let after = doc.project().tracks()[0].clone();
+        doc.execute(Command::PluginParamSet {
+            track: "t1".into(),
+            param: "Level".into(),
+            value: "0.25".into(),
+            text: false,
+            state: Some(crate::PreparedClapEdit {
+                bytes: Arc::from([2]),
+                reply: serde_json::Value::Null,
+            }),
+        })
+        .unwrap();
+        let after = Arc::clone(&doc.project().tracks()[0]);
         assert!(after.same_clap_assignment(&before));
         assert!(!after.same_clap_revision(&before));
 

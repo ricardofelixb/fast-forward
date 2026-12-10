@@ -67,11 +67,12 @@ fn disk(dir: &Path, args: &[&str]) -> Output {
         .expect("run the CLI on disk")
 }
 
-fn json_error(output: Output, code: &str) -> Value {
+fn json_error(output: &Output, code: &str) -> Value {
     assert!(!output.status.success());
-    let error: Value = serde_json::from_slice(&output.stderr).expect("CLI returns a JSON error");
+    let mut error: Value =
+        serde_json::from_slice(&output.stderr).expect("CLI returns a JSON error");
     assert_eq!(error["error"]["code"], code, "{error}");
-    error["error"].clone()
+    error["error"].take()
 }
 
 #[test]
@@ -167,12 +168,16 @@ fn live_get_reads_unsaved_editor_changes() {
 
     fixture_edit_gain(1, 64, true);
     let deadline = Instant::now() + Duration::from_secs(2);
-    while run(&["status"])["dirty"] != true {
+    let edited = loop {
+        let edited = run(&get);
+        // The plugin can mark the session dirty when it requests a flush, before
+        // the audio thread applies the value.
+        if edited["param"]["value"] == 64.0 && run(&["status"])["dirty"] == true {
+            break edited;
+        }
         assert!(Instant::now() < deadline, "fixture did not report its edit");
         thread::sleep(Duration::from_millis(10));
-    }
-    let edited = run(&get);
-    assert_eq!(edited["param"]["value"], 64.0);
+    };
     assert_eq!(edited["param"]["text"], "64");
     assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), original);
     assert_eq!(
@@ -180,7 +185,7 @@ fn live_get_reads_unsaved_editor_changes() {
         128.0
     );
     json_error(
-        cli(dir)
+        &cli(dir)
             .args(["plugin", "param", "set", "t1", "Gain", "32", "--json"])
             .output()
             .unwrap(),
@@ -252,7 +257,7 @@ fn disk_set_rejects_invalid_edits_without_saving() {
         (&["missing", "0.5"], "unknown_param"),
     ] {
         let args = [&["set", "t1", "--json"][..], args].concat();
-        let error = json_error(disk(dir, &args), code);
+        let error = json_error(&disk(dir, &args), code);
         if code == "param_range" {
             assert_eq!(error["details"], json!({"min": 0.0, "max": 1.0}));
         }
@@ -266,7 +271,7 @@ fn disk_set_rejects_invalid_edits_without_saving() {
     );
     let before = fs::read(&song).unwrap();
     json_error(
-        disk(dir, &["set", "t1", "Level", "0.5", "--json"]),
+        &disk(dir, &["set", "t1", "Level", "0.5", "--json"]),
         "param_read_only",
     );
     assert_eq!(fs::read(&song).unwrap(), before);

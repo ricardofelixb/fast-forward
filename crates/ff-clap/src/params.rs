@@ -81,6 +81,13 @@ pub enum Edit {
         /// Value to set.
         value: ParamValue,
     },
+    /// Look up a parameter and set it on the same instance.
+    ParamBySelector {
+        /// Decimal ID, name or qualified module/name.
+        selector: String,
+        /// Value to set.
+        value: ParamValue,
+    },
 }
 
 /// A parameter edit's input value.
@@ -99,6 +106,8 @@ pub struct Edited {
     pub bytes: Vec<u8>,
     /// The edited parameter, as reported by the plugin.
     pub param: Param,
+    /// The parameter before the edit on this instance.
+    pub previous: Param,
 }
 
 /// A parameter selector did not identify one parameter.
@@ -167,6 +176,10 @@ fn unique<'a>(mut matches: impl Iterator<Item = &'a Param>) -> Result<&'a Param,
 
 impl Instance {
     pub(crate) fn params(&mut self) -> Result<Vec<Param>, ClapError> {
+        self.read_params(true)
+    }
+
+    fn read_params(&mut self, include_text: bool) -> Result<Vec<Param>, ClapError> {
         let plugin = self.0.plugin_handle();
         let params = plugin
             .get_extension::<PluginParams>()
@@ -175,19 +188,33 @@ impl Instance {
         Ok((0..params.count(&plugin))
             .filter_map(|index| {
                 let info = params.get_info(&plugin, index, &mut buffer)?;
-                read_param(plugin, params, &info)
+                read_param(plugin, params, &info, include_text)
             })
             .collect())
     }
 
-    pub(crate) fn edit_param(&mut self, id: u32, value: ParamValue) -> Result<Param, ClapError> {
+    pub(crate) fn edit_param(&mut self, edit: Edit) -> Result<(Param, Param), ClapError> {
+        let (id, value) = match edit {
+            Edit::Param { id, value } => (id, value),
+            Edit::ParamBySelector { selector, value } => {
+                // Lookup does not need display text. Format only the selected writable parameter.
+                let params = self.read_params(false)?;
+                if params.is_empty() {
+                    return Err(ClapError::NoParams);
+                }
+                (find_param(&params, &selector)?.id, value)
+            }
+        };
         let plugin = self.0.plugin_handle();
         let params = plugin
             .get_extension::<PluginParams>()
             .ok_or(ClapError::NoParams)?;
         let id = ClapId::from_raw(id).ok_or(ClapError::UnknownParam(id))?;
-        let value = with_param_info(plugin, params, id, |info| {
-            edit_value(plugin, params, info, value)
+        let (value, previous) = with_param_info(plugin, params, id, |info| {
+            let value = edit_value(plugin, params, info, value)?;
+            let previous = read_param(plugin, params, info, true)
+                .ok_or_else(|| ClapError::UnknownParam(id.get()))?;
+            Ok((value, previous))
         })?;
         let mut inactive = self
             .0
@@ -201,9 +228,10 @@ impl Instance {
         );
         self.dispatch_callback();
         let plugin = self.0.plugin_handle();
-        with_param_info(plugin, params, id, |info| {
-            read_param(plugin, params, info).ok_or_else(|| ClapError::UnknownParam(id.get()))
-        })
+        let after = with_param_info(plugin, params, id, |info| {
+            read_param(plugin, params, info, true).ok_or_else(|| ClapError::UnknownParam(id.get()))
+        })?;
+        Ok((after, previous))
     }
 }
 
@@ -262,9 +290,18 @@ fn read_param(
     plugin: PluginMainThreadHandle<'_>,
     params: PluginParams,
     info: &ParamInfo<'_>,
+    include_text: bool,
 ) -> Option<Param> {
     let value = params.get_value(&plugin, info.id)?;
-    let mut text = [0; 1024];
+    let text = if include_text {
+        let mut buffer = [0; 1024];
+        params
+            .value_to_text(&plugin, info.id, value, &mut buffer)
+            .ok()
+            .map(|text| String::from_utf8_lossy(text).into_owned())
+    } else {
+        None
+    };
     Some(Param {
         id: info.id.get(),
         name: String::from_utf8_lossy(info.name).into_owned(),
@@ -273,10 +310,7 @@ fn read_param(
         max: info.max_value,
         default: info.default_value,
         value,
-        text: params
-            .value_to_text(&plugin, info.id, value, &mut text)
-            .ok()
-            .map(|text| String::from_utf8_lossy(text).into_owned()),
+        text,
         flags: ParamFlags::from_clap(info.flags),
     })
 }

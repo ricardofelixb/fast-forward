@@ -1,6 +1,6 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
-use std::num::NonZeroU16;
+use std::{num::NonZeroU16, sync::Arc};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -172,6 +172,8 @@ pub enum ParamType {
     Text,
     /// A number or a named block setting.
     BlockValue,
+    /// A plain number or text interpreted by a CLAP instrument.
+    ClapValue,
     /// One of the given strings.
     OneOf {
         /// Accepted strings.
@@ -179,6 +181,15 @@ pub enum ParamType {
     },
     /// A file path.
     FilePath,
+}
+
+/// A state edit prepared by the CLAP host before it enters document history.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PreparedClapEdit {
+    /// The full instrument state after the edit.
+    pub bytes: Arc<[u8]>,
+    /// The host's parameter reply, which is not stored in the project.
+    pub reply: Value,
 }
 
 macro_rules! commands {
@@ -191,7 +202,7 @@ macro_rules! commands {
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
                 $($(#[$attr])* #[doc = concat!("The `", stringify!($field), "` parameter.")] $field: $ty,)+
-                $($(#[doc = concat!("The `", stringify!($prepared), "` value, set by media preparation.")]
+                $($(#[doc = concat!("The `", stringify!($prepared), "` value, set by edit preparation.")]
                   #[serde(skip)] $prepared: Option<$prepared_ty>,)+)?
             })?),*
         }
@@ -600,6 +611,13 @@ commands! {
         track: String => TRACK,
         param: String => param("param", Text, true, None, Positional, "Parameter ID, name or module/name"),
     } => "plugin param get", Query, "Read one parameter and its value from a track's CLAP instrument", "fast-forward plugin param get t1 Amp/Level --json";
+    PluginParamSet {
+        track: String => TRACK,
+        param: String => param("param", Text, true, None, Positional, "Parameter ID, name or module/name"),
+        value: String => param("value", ParamType::ClapValue, true, None, Positional, "Plain value in the plugin's units, or plugin text with --text"),
+        text: bool => param("text", OnOff, false, Some("off"), Argument::Switch, "Let the plugin convert the value from text");
+        state: PreparedClapEdit
+    } => "plugin param set", Edit, "Set a CLAP parameter and save it in the instrument state", "fast-forward plugin param set t1 Amp/Level 0.25 --json";
     PluginShow { track: String => TRACK }
         => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
     ClipAdd {
@@ -1220,6 +1238,7 @@ impl Command {
             | Self::PluginList { .. }
             | Self::PluginParamList { .. }
             | Self::PluginParamGet { .. }
+            | Self::PluginParamSet { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList
@@ -1520,6 +1539,7 @@ impl ParamSpec {
                         | ParamType::Seed
                         | ParamType::InputChannel { .. }
                         | ParamType::OneOf { .. }
+                        | ParamType::ClapValue
                 ) =>
             {
                 return self.scalar(Value::String(input.to_string()));
@@ -1599,7 +1619,8 @@ impl ParamSpec {
             | ParamType::TrackOrInternal { .. }
             | Text
             | ParamType::FilePath
-            | ParamType::BlockValue => Ok(input),
+            | ParamType::BlockValue
+            | ParamType::ClapValue => Ok(input),
         }
     }
 

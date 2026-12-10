@@ -83,7 +83,10 @@ impl RequestError {
 
 impl From<CommandError> for RequestError {
     fn from(error: CommandError) -> Self {
-        Self::new(error.code(), error.message(), error.hint())
+        Self {
+            details: error.details().cloned(),
+            ..Self::new(error.code(), error.message(), error.hint())
+        }
     }
 }
 
