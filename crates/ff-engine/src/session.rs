@@ -18,9 +18,9 @@ use serde_json::{Value, json};
 use crate::{
     Reply, Request, RequestError,
     audio::{AudioOptions, AudioOutput, AudioStatus},
-    execute_batch, execute_edit,
+    edits::{execute_batch_with, execute_edit_with},
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
-    live::{EngineInput, TransportCommand, TransportStatus},
+    live::{Assignments, EngineInput, TransportCommand, TransportStatus},
     media,
     midi::{MidiRouter, MidiStatus, Ports},
     query,
@@ -339,7 +339,11 @@ impl Session {
         let opening = matches!(&request, Request::Command(Command::Open { .. }));
         let transport = changes_live_status(&request);
         let input_change = changes_input_status(&request);
-        let reply = self.execute_reply(request, generation);
+        let mut assignments = Assignments::new();
+        let reply = self.execute_reply(request, generation, &mut assignments);
+        if reply.result.is_err() {
+            assignments.clear();
+        }
         let edited = revision != reply.revision;
         let path_changed = path != self.project_path;
         let opened = opening && reply.result.is_ok();
@@ -348,7 +352,7 @@ impl Session {
                 .project_changed(&mut self.engine, self.document.project(), opened);
             self.input.project_changed(self.document.project(), opened);
         }
-        self.sync_engine(opened, edited, path_changed);
+        self.sync_engine(opened, edited, path_changed, assignments);
         if edited
             || saved != self.saved_revision
             || path_changed
@@ -362,14 +366,21 @@ impl Session {
         reply
     }
 
-    fn sync_engine(&mut self, opened: bool, edited: bool, path_changed: bool) {
+    fn sync_engine(
+        &mut self,
+        opened: bool,
+        edited: bool,
+        path_changed: bool,
+        assignments: Assignments,
+    ) {
         if path_changed {
             self.engine.set_project_path(self.project_path.as_deref());
         }
         if opened {
             self.engine.reset(self.document.project());
         } else if edited || path_changed {
-            self.engine.update(self.document.project());
+            self.engine
+                .update_prepared(self.document.project(), assignments);
         }
     }
 
@@ -428,7 +439,12 @@ impl Session {
         self.document.revision() != self.saved_revision
     }
 
-    fn execute_reply(&mut self, request: Request, generation: Option<u64>) -> Reply {
+    fn execute_reply(
+        &mut self,
+        request: Request,
+        generation: Option<u64>,
+        assignments: &mut Assignments,
+    ) -> Reply {
         if generation.is_some_and(|expected| expected != self.load_generation) {
             return Reply {
                 result: Err(project_changed()),
@@ -442,7 +458,7 @@ impl Session {
             _ => None,
         };
         let limiter_edit = matches!(request, Request::Command(Command::MasterLimiter { .. }));
-        let result = self.execute(request);
+        let result = self.execute(request, assignments);
         // Capture toggle results before another client can edit the project.
         let soloed = solo_track
             .filter(|_| result.is_ok())
@@ -458,7 +474,11 @@ impl Session {
         }
     }
 
-    fn execute(&mut self, request: Request) -> Result<Value, RequestError> {
+    fn execute(
+        &mut self,
+        request: Request,
+        assignments: &mut Assignments,
+    ) -> Result<Value, RequestError> {
         // Audio controls do not consume MIDI recording errors or prepare project edits.
         let request = match request {
             Request::Command(Command::AudioBuffer { frames }) => {
@@ -529,22 +549,25 @@ impl Session {
                     self.finish_recording()?;
                 }
                 let folder = self.project_path.as_deref().and_then(Path::parent);
-                let playing_live = self.live_output && self.engine.status().playing;
-                Ok(json!(execute_batch(
+                Ok(json!(execute_batch_with(
                     &mut self.document,
                     commands,
                     folder,
-                    playing_live
+                    |track, id| self.engine.prepare_assignment(track, id, assignments),
                 )?))
             }
             Request::Command(command) => {
                 self.guard_recording_edit(&command)?;
-                self.execute_command(command)
+                self.execute_command(command, assignments)
             }
         }
     }
 
-    fn execute_command(&mut self, command: Command) -> Result<Value, RequestError> {
+    fn execute_command(
+        &mut self,
+        command: Command,
+        assignments: &mut Assignments,
+    ) -> Result<Value, RequestError> {
         match command {
             Command::MidiList => Ok(self.midi.as_mut().map_or_else(
                 || json!([]),
@@ -595,7 +618,9 @@ impl Session {
             Command::Play => self.transport("play", TransportCommand::Play),
             Command::Stop => self.transport("stop", TransportCommand::Stop),
             Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),
-            Command::Undo | Command::Redo => self.history(matches!(command, Command::Redo)),
+            Command::Undo | Command::Redo => {
+                self.history(matches!(command, Command::Redo), assignments)
+            }
             Command::Save { file } => {
                 let file = self.path(file)?;
                 let copied = media::save_with_audio(
@@ -624,12 +649,11 @@ impl Session {
                     self.finish_recording()?;
                 }
                 let folder = self.project_path.as_deref().and_then(Path::parent);
-                let playing_live = self.live_output && self.engine.status().playing;
-                Ok(json!(execute_edit(
+                Ok(json!(execute_edit_with(
                     &mut self.document,
                     edit,
                     folder,
-                    playing_live
+                    |track, id| self.engine.prepare_assignment(track, id, assignments),
                 )?))
             }
             other => Err(RequestError::new(
@@ -640,24 +664,35 @@ impl Session {
         }
     }
 
-    fn history(&mut self, redo: bool) -> Result<Value, RequestError> {
-        if self.live_output
-            && self.engine.status().playing
-            && let Some(target) = self.document.history_target(redo)
-            && let Some(track) = target.tracks().iter().find(|track| {
-                track.clap_id().is_some_and(|id| {
-                    self.document
-                        .project()
-                        .track(track.id())
-                        .ok()
-                        .and_then(ff_core::Track::clap_id)
-                        != Some(id)
-                })
-            })
-        {
-            return Err(crate::sound_library::live_plugin_swap(track.id()).into());
-        }
+    fn history(
+        &mut self,
+        redo: bool,
+        assignments: &mut Assignments,
+    ) -> Result<Value, RequestError> {
         self.finish_recording()?;
+        if self.engine.hosts_plugins()
+            && let Some(target) = self.document.history_target(redo)
+        {
+            let playing = self.engine.status().playing;
+            let project = self.document.project();
+            for track in target.tracks() {
+                let current = project.note_track(track.id()).ok();
+                let Some(id) = track
+                    .clap_id()
+                    .filter(|id| current.and_then(ff_core::Track::clap_id) != Some(*id))
+                else {
+                    continue;
+                };
+                // Like open, history can restore a silent, unavailable track.
+                // Refuse only if it would displace a working assignment during playback.
+                if let Err(error) = self.engine.prepare_assignment(track.id(), id, assignments)
+                    && playing
+                    && current.is_some_and(|track| !self.engine.assignment_failed(track))
+                {
+                    return Err(error.into());
+                }
+            }
+        }
         Ok(json!(if redo {
             self.document.redo()?
         } else {
@@ -1131,9 +1166,14 @@ fn session_closed() -> RequestError {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/plugin.rs"]
+mod plugin_fixture;
+
+#[cfg(test)]
 mod tests {
     use std::{
         path::PathBuf,
+        sync::atomic::Ordering,
         sync::{Arc, mpsc},
         thread,
         time::{Duration, Instant},
@@ -1262,9 +1302,34 @@ mod tests {
         assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
     }
 
+    fn clap_session(path: Option<PathBuf>) -> SessionHandle {
+        Session::start_with_audio(
+            path,
+            AudioOptions::default(),
+            true,
+            || ff_core::Project::new("CLAP assignment"),
+            cpal_input(),
+            true,
+            |project, options, meters, path| {
+                let (engine, input) =
+                    LiveEngine::new_with_audio(project, ff_dsp::SAMPLE_RATE, meters, path);
+                Ok((
+                    AudioOutput::silent(engine, options.buffer, "test clock")?,
+                    input,
+                ))
+            },
+        )
+        .expect("start a device-free CLAP session")
+    }
+
     #[test]
-    fn live_clap_swap_refuses_without_changing_the_document() {
-        let session = metered_session(None);
+    fn failed_live_clap_preparation_keeps_assignment_and_batch_atomic() {
+        if !super::plugin_fixture::in_fixture(
+            "session::tests::failed_live_clap_preparation_keeps_assignment_and_batch_atomic",
+        ) {
+            return;
+        }
+        let session = clap_session(None);
         let run = |name, args: &[&str]| {
             session
                 .execute(Command::parse_text(name, args).unwrap().into())
@@ -1272,19 +1337,70 @@ mod tests {
                 .unwrap()
         };
         run("track add", &["Keys"]);
+        run("note add", &["t1", "60", "0", "8"]);
         run("play", &[]);
+        run("track plugin", &["t1", "ff.fixture"]);
+        run("seek", &["0"]);
+        assert_eq!(
+            ff_clap::fixture_instances(),
+            (1, 0),
+            "reuse the prepared assignment"
+        );
         let before = run("state", &[]);
-        let assignment = || Command::parse_text("track plugin", &["t1", "ff.fixture"]).unwrap();
+        let revision = session.status().revision;
+        let assignment =
+            || Command::parse_text("track plugin", &["t1", "ff.fixture.broken"]).unwrap();
         let rename = Command::parse_text("track rename", &["t1", "Changed"]).unwrap();
         for request in [
             Request::Command(assignment()),
             Request::Batch(vec![(1, rename), (2, assignment())]),
         ] {
             let error = session.execute(request).result.unwrap_err();
-            assert_eq!(error.code, "clap_live_swap");
+            assert_eq!(error.code, "clap_unavailable");
             assert_eq!(run("state", &[]), before);
+            assert_eq!(session.status().revision, revision);
         }
+        assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
+        assert_eq!(ff_clap::fixture_instances(), (1, 0));
         assert!(session.status().transport.playing);
+    }
+
+    #[test]
+    fn history_restores_a_missing_plugin_without_displacing_live_audio() {
+        if !super::plugin_fixture::in_fixture(
+            "session::tests::history_restores_a_missing_plugin_without_displacing_live_audio",
+        ) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        std::fs::write(&path, include_str!("../tests/fixtures/plugin-track.ffp")).unwrap();
+        let session = clap_session(Some(path));
+        let run = |name, args: &[&str]| {
+            session
+                .execute(Command::parse_text(name, args).unwrap().into())
+                .result
+        };
+        run("track patch", &["t2", "factory:init"]).unwrap();
+        run("undo", &[]).expect("stopped undo restores the unavailable assignment");
+        run("play", &[]).unwrap();
+        run("track remove", &["t2"]).unwrap();
+        run("undo", &[]).expect("undo restores the removed track during playback");
+        let project = session.snapshot();
+        let track = project.track("t2").unwrap();
+        assert_eq!(track.clap_id(), Some("ff.fixture.missing"));
+        assert_eq!(track.notes()[0].id(), "n3");
+
+        run("track mute", &["t2", "off"]).unwrap();
+        run("track plugin", &["t2", "ff.fixture"]).unwrap();
+        run("seek", &["0"]).unwrap();
+        let before = session.status();
+        assert_eq!(run("undo", &[]).unwrap_err().code, "clap_unavailable");
+        assert_eq!(session.status().revision, before.revision);
+        assert_eq!(
+            session.snapshot().track("t2").unwrap().clap_id(),
+            Some("ff.fixture")
+        );
     }
 
     #[test]

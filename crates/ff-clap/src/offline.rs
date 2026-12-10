@@ -123,6 +123,11 @@ impl OfflineInstrument {
         Ok(())
     }
 
+    /// Whether live note gates share one address per MIDI key.
+    pub fn uses_midi1(&self) -> bool {
+        self.dialect == NoteDialects::MIDI
+    }
+
     /// Stops a live processor in the symbolic audio role before returning it to the owner.
     pub fn stop(&mut self) {
         if let Some(processor) = &mut self.processor

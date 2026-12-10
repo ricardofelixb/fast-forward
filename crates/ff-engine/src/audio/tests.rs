@@ -71,6 +71,15 @@ fn reopen_preserves_playback_on_refusal_and_hands_it_over_on_success() {
     let after = tick();
     assert!(after.playing);
     assert!(after.position > before.position);
+    callback
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .state
+        .error(cpal::ErrorKind::StreamInvalidated);
+    // A terminal error quiesces the old callback even if the host calls it again.
+    assert_eq!(tick().position.to_bits(), after.position.to_bits());
 
     thread::scope(|threads| {
         threads.spawn(|| {

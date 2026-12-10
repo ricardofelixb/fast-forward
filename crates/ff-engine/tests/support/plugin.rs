@@ -7,7 +7,7 @@ pub(crate) fn in_fixture(test: &str) -> bool {
         return true;
     }
     let plugins = tempfile::tempdir().expect("temporary plugin directory");
-    fs::write(plugins.path().join("fixture.clap"), b"").expect("mock discovery entry");
+    fs::write(plugins.path().join("fixture-live.clap"), b"").expect("mock discovery entry");
     let output = process::Command::new(env::current_exe().expect("test executable"))
         .args(["--exact", test])
         .env(ROOT, plugins.path())

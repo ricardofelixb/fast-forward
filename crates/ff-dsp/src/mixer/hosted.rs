@@ -2,7 +2,10 @@ use ff_clap::{BlockTime, NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Cursor, Sounding, Track};
 
 use super::frame_index;
-use crate::{effects::Stereo, voice::note_id};
+use crate::{
+    effects::Stereo,
+    voice::{Origin, note_id},
+};
 
 const GATES: usize = 128;
 const EDGES: usize = 256;
@@ -10,8 +13,7 @@ const EDGES: usize = 256;
 #[derive(Debug)]
 struct Gate {
     off: NoteEdge,
-    note: u64,
-    pass: u32,
+    origin: Origin,
     end: Option<f64>,
 }
 
@@ -21,22 +23,23 @@ struct Gate {
 pub(crate) struct Hosted {
     processor: OfflineInstrument,
     active: Vec<Gate>,
+    pending: Vec<(Gate, u8)>,
     edges: Vec<NoteEdge>,
+    keys: Option<[u8; 128]>,
     start: usize,
     id: usize,
     failed: bool,
 }
 
 impl Hosted {
-    pub(super) fn new(track: &Track, rate: u32) -> Result<Self, CommandError> {
-        let id = track
-            .clap_id()
-            .expect("only CLAP tracks prepare a hosted source");
+    pub(super) fn new(track: &str, id: &str, rate: u32) -> Result<Self, CommandError> {
         let processor = ff_clap::prepare_live_instrument(id, rate, EDGES)
-            .map_err(|err| crate::instrument::hosted::unavailable(track.id(), id, err))?;
+            .map_err(|err| crate::instrument::hosted::unavailable(track, id, err))?;
         Ok(Self {
+            keys: processor.uses_midi1().then_some([0; 128]),
             processor,
             active: Vec::with_capacity(GATES),
+            pending: Vec::with_capacity(GATES),
             edges: Vec::with_capacity(EDGES),
             start: 0,
             id: 0,
@@ -56,13 +59,63 @@ impl Hosted {
         self.processor.stop();
     }
 
-    pub(crate) fn release(&mut self) {
-        self.retime(|_| None, |_| 0.0);
+    pub(crate) fn trigger(
+        &mut self,
+        key: u8,
+        velocity: u8,
+        origin: Origin,
+        end: Option<(usize, f64)>,
+    ) {
+        if self.pending.len() < GATES {
+            let gate = self.gate(key, origin, end);
+            self.pending.push((gate, velocity));
+        }
+    }
+
+    fn gate(&mut self, key: u8, origin: Origin, end: Option<(usize, f64)>) -> Gate {
+        let id = self.id;
+        self.id = (id + 1) & 0x7fff_ffff;
+        Gate {
+            off: NoteEdge {
+                frame: end.map_or(usize::MAX, |(frame, _)| frame),
+                id,
+                key,
+                velocity: None,
+            },
+            origin,
+            end: end.map(|(_, beat)| beat),
+        }
+    }
+
+    pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>) {
+        self.release(pitch.is_some(), |gate| {
+            gate.origin == Origin::Keyboard && pitch.is_none_or(|key| key == gate.off.key)
+        });
+    }
+
+    pub(crate) fn release_live(&mut self, keyboard: bool) {
+        self.release(false, |gate| keyboard || gate.origin != Origin::Keyboard);
+    }
+
+    fn release(&mut self, keep_attack: bool, matches: impl Fn(&Gate) -> bool) {
+        self.pending.retain_mut(|(gate, _)| {
+            if !matches(gate) {
+                return true;
+            }
+            // A tap can arrive entirely before the next callback. Keep its
+            // attack for a key release, but not for a transport or route change.
+            gate.off.frame = 0;
+            keep_attack
+        });
+        for gate in self.active.iter_mut().filter(|gate| matches(gate)) {
+            gate.end = None;
+            gate.off.frame = 0;
+        }
     }
 
     fn retime(&mut self, update: impl Fn(&Gate) -> Option<f64>, at: impl Fn(f64) -> f64) {
-        for gate in &mut self.active {
-            gate.end = gate.end.and_then(|_| update(gate));
+        for gate in self.active.iter_mut().filter(|gate| gate.end.is_some()) {
+            gate.end = update(gate);
             gate.off.frame = gate.end.map_or(0, |end| frame_index(at(end)));
         }
     }
@@ -74,13 +127,31 @@ impl Hosted {
     pub(super) fn edit(&mut self, track: &Track, frame: usize, at: impl Fn(f64) -> f64) {
         self.retime(
             |gate| {
-                let note = track.sounding_note_number(gate.note, gate.pass)?;
+                let Origin::Scheduled { id, pass } = gate.origin else {
+                    return gate.end;
+                };
+                let note = track.sounding_note_number(id, pass)?;
                 (note.note.pitch().midi() == gate.off.key
                     && frame_index(at(note.start.beats())) <= frame)
                     .then(|| note.end.beats())
             },
             &at,
         );
+    }
+
+    pub(super) fn adopt<'a>(&mut self, sounding: impl Fn(u64) -> Option<Sounding<'a>>) {
+        for gate in &mut self.active {
+            if let Origin::Preview(serial) = gate.origin
+                && gate.end.is_some()
+                && let Some(note) = sounding(serial)
+                && note.note.pitch().midi() == gate.off.key
+            {
+                gate.origin = Origin::Scheduled {
+                    id: note_id(note.note),
+                    pass: note.pass,
+                };
+            }
+        }
     }
 
     pub(super) fn refill(
@@ -90,6 +161,7 @@ impl Hosted {
         range: std::ops::Range<usize>,
         time_at: &impl Fn(usize) -> BlockTime,
         at: &impl Fn(f64) -> f64,
+        schedule: bool,
     ) -> u64 {
         self.start = range.start;
         let mut start = range.start;
@@ -98,7 +170,7 @@ impl Hosted {
             let time = time_at(start);
             self.edges.clear();
             let mut end = start;
-            while end < range.end && self.collect(track, next, end, time.playing, at) {
+            while end < range.end && self.collect(track, next, end, time.playing && schedule, at) {
                 end += 1;
             }
             let reset = end == start;
@@ -106,6 +178,10 @@ impl Hosted {
                 // An indivisible sample exceeded capacity. Clear every held
                 // gate together and resume at the first unconsumed sample.
                 self.active.clear();
+                self.pending.clear();
+                if let Some(keys) = &mut self.keys {
+                    keys.fill(0);
+                }
                 *next = track.seek(|beat| frame_index(at(beat.beats())) <= start);
                 overloads += 1;
                 end += 1;
@@ -138,10 +214,15 @@ impl Hosted {
             .filter(|gate| gate.off.frame <= frame)
             .count();
         let remaining = EDGES - self.edges.len();
-        if offs > remaining {
+        let room = remaining
+            .saturating_sub(offs)
+            .min(GATES - self.active.len() + offs);
+        let Some(mut room) = room
+            .checked_sub(self.pending.len())
+            .filter(|_| offs <= remaining)
+        else {
             return false;
-        }
-        let mut room = (remaining - offs).min(GATES - self.active.len() + offs);
+        };
         let due = |cursor| {
             track
                 .sounding(cursor)
@@ -162,9 +243,27 @@ impl Hosted {
             if gate.off.frame > frame {
                 return true;
             }
-            self.edges.push(NoteEdge { frame, ..gate.off });
+            emit(
+                &mut self.edges,
+                &mut self.keys,
+                NoteEdge { frame, ..gate.off },
+            );
             false
         });
+        for (mut gate, velocity) in self.pending.drain(..) {
+            // Release a tap after its onset, even for a one-frame callback.
+            gate.off.frame = gate.off.frame.max(frame.saturating_add(1));
+            emit(
+                &mut self.edges,
+                &mut self.keys,
+                NoteEdge {
+                    frame,
+                    velocity: Some(velocity),
+                    ..gate.off
+                },
+            );
+            self.active.push(gate);
+        }
         // An edit can move a sounding note to this exact frame. Keep its gate
         // rather than starting it again if the new schedule still holds it.
         while let Some(note) = due(*next) {
@@ -177,24 +276,24 @@ impl Hosted {
             if self.held(id, note.pass, frame) {
                 continue;
             }
-            let edge = NoteEdge {
-                frame,
-                id: self.id,
-                key: note.note.pitch().midi(),
-                velocity: Some(note.note.vel()),
-            };
-            self.id = (self.id + 1) & 0x7fff_ffff;
-            self.edges.push(edge);
-            self.active.push(Gate {
-                off: NoteEdge {
-                    frame: end_frame,
-                    velocity: None,
-                    ..edge
+            let gate = self.gate(
+                note.note.pitch().midi(),
+                Origin::Scheduled {
+                    id,
+                    pass: note.pass,
                 },
-                note: id,
-                pass: note.pass,
-                end: Some(note.end.beats()),
-            });
+                Some((end_frame, note.end.beats())),
+            );
+            emit(
+                &mut self.edges,
+                &mut self.keys,
+                NoteEdge {
+                    frame,
+                    velocity: Some(note.note.vel()),
+                    ..gate.off
+                },
+            );
+            self.active.push(gate);
         }
         true
     }
@@ -202,6 +301,23 @@ impl Hosted {
     fn held(&self, id: u64, pass: u32, frame: usize) -> bool {
         self.active
             .iter()
-            .any(|gate| gate.off.frame > frame && gate.note == id && gate.pass == pass)
+            .any(|gate| gate.off.frame > frame && gate.origin == Origin::Scheduled { id, pass })
     }
+}
+
+// MIDI1 cannot address individual gates. Keep the first attack until the
+// last owner of the key releases it, without cutting another owner's note.
+fn emit(edges: &mut Vec<NoteEdge>, keys: &mut Option<[u8; 128]>, edge: NoteEdge) {
+    if let Some(keys) = keys {
+        let count = &mut keys[usize::from(edge.key)];
+        if edge.velocity.is_some() {
+            *count += 1;
+        } else {
+            *count -= 1;
+        }
+        if *count != u8::from(edge.velocity.is_some()) {
+            return;
+        }
+    }
+    edges.push(edge);
 }

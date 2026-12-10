@@ -17,7 +17,8 @@ use ff_core::{
     CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, Track, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, LiveChange, MeterBank, Mixer, Retired, live_changes, open_lane_fades,
+    AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
+    open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -25,7 +26,7 @@ pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
     media::{self, AudioCache, Peaks},
-    midi::{MidiNote, MidiRouter, Source},
+    midi::{MidiClock, MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
 };
@@ -66,11 +67,14 @@ struct Snapshot {
     pool: AudioPool,
 }
 
+// These handles belong to one staged document transition, not a global cache.
+pub(crate) type Assignments = BTreeMap<String, (String, PreparedHosted)>;
+
 #[derive(Debug)]
 enum Pending {
     Control(Message),
-    Update(Arc<Snapshot>, Option<(String, Commit)>),
-    Reset(Arc<Snapshot>),
+    Update(Arc<Snapshot>, Option<(String, Commit)>, Assignments),
+    Reset(Arc<Snapshot>, u64),
 }
 
 #[derive(Debug, Default)]
@@ -84,14 +88,16 @@ struct State {
     transport: Transport,
     mixer: Mixer,
     armed: Option<Arc<str>>,
+    midi_project: u64,
 }
 
 impl State {
-    fn new(project: &Project, rate: u32, pool: &AudioPool) -> Self {
+    fn new(project: &Project, rate: u32, pool: &AudioPool, midi_project: u64) -> Self {
         Self {
             transport: Transport::new(project, rate),
             mixer: Mixer::live_with(project, rate, pool),
             armed: first_track(project),
+            midi_project,
         }
     }
 }
@@ -131,7 +137,7 @@ pub struct LiveEngine {
     state: State,
     applied: u64,
     midi: Option<Box<Source>>,
-    midi_epoch: Arc<AtomicU64>,
+    midi_clock: Arc<MidiClock>,
     hum: Option<Box<HumOutput>>,
     held: [usize; 128],
     dropped: Arc<AtomicU64>,
@@ -157,7 +163,7 @@ pub struct EngineInput {
     audio_cache: AudioCache,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
-    midi_epoch: Arc<AtomicU64>,
+    midi_clock: Arc<MidiClock>,
     hum: Option<Arc<Fence>>,
     recorder: Recorder,
     recording: bool,
@@ -199,8 +205,8 @@ impl LiveEngine {
         let playhead = Arc::new(Playhead::default());
         let (capture, recorder) = recorder::channel();
         let dropped = Arc::default();
-        let midi_epoch = Arc::default();
-        let mut state = State::new(project, rate, &snapshot.pool);
+        let midi_clock = Arc::default();
+        let mut state = State::new(project, rate, &snapshot.pool, 0);
         let plugin_errors = plugins.then(|| {
             let mut errors = BTreeMap::new();
             state
@@ -217,7 +223,7 @@ impl LiveEngine {
                 state,
                 applied: 0,
                 midi: None,
-                midi_epoch: Arc::clone(&midi_epoch),
+                midi_clock: Arc::clone(&midi_clock),
                 hum: None,
                 held: [0; 128],
                 dropped: Arc::clone(&dropped),
@@ -240,7 +246,7 @@ impl LiveEngine {
                 audio_cache,
                 armed: first_track(project),
                 dropped,
-                midi_epoch,
+                midi_clock,
                 hum: None,
                 recorder,
                 recording: false,
@@ -259,20 +265,27 @@ impl LiveEngine {
         self.read_hum(frames);
         self.read_midi(frames);
         while !stereo.is_empty() {
+            let playing = self.state.transport.playing;
+            if playing {
+                self.schedule();
+            }
             let transport = &self.state.transport;
-            let len = transport.span(stereo.len());
+            let clock = transport.clock;
+            let mut len = transport.span(stereo.len());
+            if playing {
+                // Put each preview into the hosted batch before processing its onset.
+                len = self.capture.preview_span(clock, transport.frame, len);
+            }
             let (span, rest) = stereo.split_at_mut(len);
             stereo = rest;
-            let playing = transport.playing;
-            let clock = transport.clock;
             self.plugin_overloads += self.state.mixer.refill_hosted(
                 len,
                 |frame| transport.block_time(frame),
                 |beat| clock.frame_at(beat),
             );
-            for frame in span {
-                if playing {
-                    self.schedule();
+            for (offset, frame) in span.iter_mut().enumerate() {
+                if playing && offset != 0 {
+                    self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
                 }
                 *frame = self
                     .state
@@ -433,7 +446,27 @@ impl LiveEngine {
     }
 
     fn apply_edit(&mut self, change: LiveChange, commit: Option<Commit>) {
-        let clock = self.state.transport.clock;
+        let transport = &self.state.transport;
+        let clock = transport.clock;
+        let mut replaced_armed = false;
+        self.state.mixer.replaced_live_tracks(&change, |track| {
+            let armed = self.state.armed.as_deref() == Some(track);
+            self.capture.replace_track(
+                track_number(track),
+                armed,
+                clock,
+                transport.frame,
+                transport.beat(),
+            );
+            replaced_armed |= armed;
+        });
+        if replaced_armed {
+            self.invalidate_hum(self.state.transport.beat());
+            self.clear_keys();
+            // Input queued for the old assignment cannot start a key on its replacement.
+            self.midi_clock
+                .advance_route(2, Some(self.state.midi_project));
+        }
         if let Some(commit) = commit {
             // Adopt the voice into the new schedule before its onset can be played again.
             self.state.mixer.adopt_previews(
@@ -494,7 +527,7 @@ impl LiveEngine {
         let beat = self.state.transport.heard_beat(buffer);
         let capture = &mut self.capture;
         let mut link = &mut self.midi;
-        let epoch = self.midi_epoch.load(Relaxed);
+        let epoch = self.midi_clock.for_project(self.state.midi_project);
         let mixer = &mut self.state.mixer;
         let armed = self.state.armed.as_deref();
         while let Some(source) = link {
@@ -519,7 +552,7 @@ impl LiveEngine {
 
     fn handoff(&mut self) {
         let owns_keys = self.hum.as_ref().is_some_and(|hum| !hum.fence.closed());
-        let epoch = self.midi_epoch.load(Relaxed);
+        let epoch = self.midi_clock.stamp();
         if owns_keys == epoch.is_multiple_of(2) {
             if owns_keys {
                 if let Some(track) = self.state.armed.as_deref() {
@@ -528,7 +561,7 @@ impl LiveEngine {
                 self.capture.close_keys(self.state.transport.beat());
                 self.clear_keys();
             }
-            self.midi_epoch.store(epoch.wrapping_add(1), Relaxed);
+            self.midi_clock.advance_route(1, None);
         }
     }
 
@@ -846,6 +879,7 @@ impl EngineInput {
                         first_id,
                     },
                 )),
+                Assignments::new(),
             );
             edited = true;
         }
@@ -869,7 +903,8 @@ impl EngineInput {
         self.audition_waiting = None;
         self.finish_recording();
         let snapshot = self.snapshot(project);
-        self.pending.push_back(Pending::Reset(snapshot));
+        self.pending
+            .push_back(Pending::Reset(snapshot, self.midi_clock.open_project()));
         self.armed = first_track(project);
         self.reclaim();
     }
@@ -880,10 +915,32 @@ impl EngineInput {
 
     /// Queues changes since the previous project snapshot.
     pub fn update(&mut self, project: &Project) {
-        self.update_with_commit(project, None);
+        self.update_prepared(project, Assignments::new());
     }
 
-    fn update_with_commit(&mut self, project: &Project, committed: Option<(&str, Commit)>) {
+    pub(crate) fn update_prepared(&mut self, project: &Project, assignments: Assignments) {
+        self.update_with_commit(project, None, assignments);
+    }
+
+    pub(crate) fn prepare_assignment(
+        &self,
+        track: &str,
+        id: &str,
+        assignments: &mut Assignments,
+    ) -> Result<(), CommandError> {
+        if self.hosts_plugins() {
+            let prepared = PreparedHosted::new(track, id, self.rate)?;
+            assignments.insert(track.to_owned(), (id.to_owned(), prepared));
+        }
+        Ok(())
+    }
+
+    fn update_with_commit(
+        &mut self,
+        project: &Project,
+        committed: Option<(&str, Commit)>,
+        assignments: Assignments,
+    ) {
         if self
             .armed()
             .is_some_and(|id| project.note_track(id).is_err())
@@ -894,7 +951,9 @@ impl EngineInput {
         // Supersede unheard edits, but not across controls, take commits or
         // schedule changes (including delete/undo, which must release holds).
         if committed.is_none()
-            && let Some(Pending::Update(tail, None)) = self.pending.back_mut()
+            && assignments.is_empty()
+            && let Some(Pending::Update(tail, None, previous)) = self.pending.back_mut()
+            && previous.is_empty()
             && same_timeline(&tail.project, project)
         {
             *tail = snapshot;
@@ -902,6 +961,7 @@ impl EngineInput {
             self.pending.push_back(Pending::Update(
                 snapshot,
                 committed.map(|(track, commit)| (track.to_owned(), commit)),
+                assignments,
             ));
         }
         if self.armed.is_none() {
@@ -918,7 +978,12 @@ impl EngineInput {
         Arc::clone(&self.desired)
     }
 
-    fn prepare_update(&mut self, snapshot: Arc<Snapshot>, mut committed: Option<(String, Commit)>) {
+    fn prepare_update(
+        &mut self,
+        snapshot: Arc<Snapshot>,
+        mut committed: Option<(String, Commit)>,
+        mut assignments: Assignments,
+    ) {
         let before = &self.sent;
         let project = &snapshot.project;
         if project.tempo().to_bits() != before.project.tempo().to_bits() {
@@ -944,7 +1009,16 @@ impl EngineInput {
             (&before.pool, &snapshot.pool),
         ) {
             if let Some(errors) = &mut self.plugin_errors {
-                change.prepare_hosted(project, self.rate, remember_error(errors));
+                change.prepare_hosted(project, |track, id| {
+                    if let Some((prepared_id, hosted)) = assignments.remove(track.id())
+                        && prepared_id == id
+                    {
+                        return Some(hosted);
+                    }
+                    PreparedHosted::new(track.id(), id, self.rate)
+                        .map_err(|error| remember_error(errors)(track, error))
+                        .ok()
+                });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
@@ -963,8 +1037,13 @@ impl EngineInput {
         self.sent = snapshot;
     }
 
-    fn prepare_reset(&mut self, snapshot: Arc<Snapshot>) {
-        let mut state = Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool));
+    fn prepare_reset(&mut self, snapshot: Arc<Snapshot>, midi_project: u64) {
+        let mut state = Box::new(State::new(
+            &snapshot.project,
+            self.rate,
+            &snapshot.pool,
+            midi_project,
+        ));
         if let Some(errors) = &mut self.plugin_errors {
             errors.clear();
             state
@@ -1034,7 +1113,7 @@ impl EngineInput {
     /// Adds an independent MIDI source. Dropping the router releases its keys.
     pub fn midi_router(&mut self) -> MidiRouter {
         let (router, source) =
-            MidiRouter::live(Arc::clone(&self.dropped), Arc::clone(&self.midi_epoch));
+            MidiRouter::live(Arc::clone(&self.dropped), Arc::clone(&self.midi_clock));
         self.push(Message::Midi(Box::new(source)));
         router
     }
@@ -1059,6 +1138,16 @@ impl EngineInput {
     /// Load failure for this track's most recently prepared CLAP source.
     pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
         self.plugin_errors.as_ref()?.get(track)
+    }
+
+    pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
+        // The error may belong to an older assignment while an edit waits to be sent.
+        self.plugin_error(track.id()).is_some()
+            && self
+                .sent
+                .project
+                .note_track(track.id())
+                .is_ok_and(|sent| sent.clap_id() == track.clap_id())
     }
 
     pub(crate) const fn hosts_plugins(&self) -> bool {
@@ -1113,8 +1202,12 @@ impl EngineInput {
             }
             match self.pending.pop_front()? {
                 Pending::Control(message) => return Some(message),
-                Pending::Update(snapshot, committed) => self.prepare_update(snapshot, committed),
-                Pending::Reset(snapshot) => self.prepare_reset(snapshot),
+                Pending::Update(snapshot, committed, assignments) => {
+                    self.prepare_update(snapshot, committed, assignments);
+                }
+                Pending::Reset(snapshot, midi_project) => {
+                    self.prepare_reset(snapshot, midi_project);
+                }
             }
         }
     }

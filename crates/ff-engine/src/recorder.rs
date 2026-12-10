@@ -185,6 +185,22 @@ impl Capture {
         self.next = 0;
     }
 
+    pub(crate) fn replace_track(
+        &mut self,
+        track: u64,
+        armed: bool,
+        clock: Clock,
+        frame: usize,
+        beat: f64,
+    ) {
+        if armed {
+            self.close_keys(beat);
+            self.pass.clear();
+        }
+        self.previews.retain(|preview| preview.track != track);
+        self.position(clock, frame);
+    }
+
     pub(crate) fn acknowledge(&mut self, serials: &Range<u64>, clock: Clock, frame: usize) {
         self.previews.retain(|note| !serials.contains(&note.serial));
         self.position(clock, frame);
@@ -194,6 +210,17 @@ impl Capture {
         self.next = self
             .previews
             .partition_point(|preview| clock.frame_at(preview.note.start.beats()) < frame as f64);
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clock positions are rounded whole frames"
+    )]
+    pub(crate) fn preview_span(&self, clock: Clock, frame: usize, len: usize) -> usize {
+        self.previews.get(self.next).map_or(len, |preview| {
+            len.min((clock.frame_at(preview.note.start.beats()) - frame as f64).max(1.0) as usize)
+        })
     }
 
     pub(crate) fn due(&mut self, clock: Clock, frame: usize) -> Option<Preview> {

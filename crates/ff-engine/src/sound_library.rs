@@ -164,14 +164,10 @@ pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandEr
     })
 }
 
-pub(crate) fn prepare(
-    project: &mut Project,
-    command: &mut Command,
-    playing_live: bool,
-) -> Result<(), CommandError> {
+pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<(), CommandError> {
     let reference = match command {
         Command::TrackPlugin { track, plugin } => {
-            return prepare_plugin(project, track, plugin, playing_live);
+            return prepare_plugin(project, track, plugin);
         }
         Command::TrackPatch { patch, .. }
         | Command::TrackAdd {
@@ -191,17 +187,9 @@ pub(crate) fn prepare(
     Ok(())
 }
 
-fn prepare_plugin(
-    project: &Project,
-    track: &str,
-    plugin: &str,
-    playing_live: bool,
-) -> Result<(), CommandError> {
+fn prepare_plugin(project: &Project, track: &str, plugin: &str) -> Result<(), CommandError> {
     if project.note_track(track)?.clap_id() == Some(plugin) {
         return Ok(());
-    }
-    if playing_live {
-        return Err(live_plugin_swap(track));
     }
     let instruments = ff_clap::installed_instruments().map_err(|error| {
         CommandError::new(
@@ -218,14 +206,6 @@ fn prepare_plugin(
         ));
     }
     Ok(())
-}
-
-pub(crate) fn live_plugin_swap(track: &str) -> CommandError {
-    CommandError::new(
-        "clap_live_swap",
-        format!("{track}: cannot assign a CLAP instrument during live playback."),
-        "Stop playback before assigning a CLAP instrument; use render or measure to hear it.",
-    )
 }
 
 fn folder() -> io::Result<PathBuf> {

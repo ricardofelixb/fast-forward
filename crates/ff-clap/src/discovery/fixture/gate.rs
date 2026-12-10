@@ -17,7 +17,7 @@ use clack_extensions::{
     thread_check::HostThreadCheck,
 };
 use clack_plugin::entry::prelude::{HostInfo, PluginInstance};
-use clack_plugin::events::event_types::{NoteOffEvent, NoteOnEvent, TransportFlags};
+use clack_plugin::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, TransportFlags};
 use clack_plugin::prelude::*;
 
 const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
@@ -49,6 +49,7 @@ pub fn fixture_instances() -> (u32, u32) {
 pub(super) fn instance<'a>(
     host: HostInfo<'a>,
     descriptor: &'a PluginDescriptor,
+    midi: bool,
 ) -> PluginInstance<'a> {
     PluginInstance::new::<Gate>(
         host,
@@ -59,9 +60,10 @@ pub(super) fn instance<'a>(
             CREATED.fetch_add(1, Ordering::Relaxed);
             Ok(shared)
         },
-        |_, shared| {
+        move |_, shared| {
             Ok(Main {
                 shared,
+                midi,
                 mode: Cell::new(RenderMode::Realtime),
             })
         },
@@ -73,6 +75,7 @@ struct Shared<'a>(HostSharedHandle<'a>);
 struct Main<'a> {
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
+    midi: bool,
 }
 struct Processor<'a> {
     shared: &'a Shared<'a>,
@@ -85,6 +88,35 @@ struct Processor<'a> {
     echo: usize,
     echo_status: ProcessStatus,
     finite_tail: bool,
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "fixture velocity is rendered to f32"
+)]
+fn note(edge: &UnknownEvent) -> Result<(u32, u16, Option<f32>), PluginError> {
+    if let Some(on) = edge.as_event::<NoteOnEvent>() {
+        Ok((
+            on.note_id().into_specific().ok_or(FAILURE)?,
+            on.key().into_specific().ok_or(FAILURE)?,
+            Some(on.velocity() as f32),
+        ))
+    } else if let Some(off) = edge.as_event::<NoteOffEvent>() {
+        Ok((
+            off.note_id().into_specific().ok_or(FAILURE)?,
+            off.key().into_specific().ok_or(FAILURE)?,
+            None,
+        ))
+    } else if let Some(midi) = edge.as_event::<MidiEvent>() {
+        let [status, key, velocity] = midi.data();
+        Ok((
+            u32::from(key),
+            u16::from(key),
+            (status == 0x90).then(|| f32::from(velocity) / 127.0),
+        ))
+    } else {
+        Err(FAILURE)
+    }
 }
 
 impl Processor<'_> {
@@ -192,7 +224,11 @@ impl PluginNotePortsImpl for Main<'_> {
             id: ClapId::new(0),
             name: b"Keys",
             preferred_dialect: None,
-            supported_dialects: NoteDialects::CLAP,
+            supported_dialects: if self.midi {
+                NoteDialects::MIDI
+            } else {
+                NoteDialects::CLAP
+            },
         });
     }
 }
@@ -253,10 +289,6 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         self.echo = 0;
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "fixture velocity is rendered to f32"
-    )]
     fn process(
         &mut self,
         time: Process<'_>,
@@ -285,18 +317,17 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                 if offset != 0 {
                     FIXTURE_OFFSETS.fetch_add(1, Ordering::Relaxed);
                 }
-                if let Some(on) = edge.as_event::<NoteOnEvent>() {
-                    let id = on.note_id().into_specific().ok_or(FAILURE)?;
+                let (id, key, velocity) = note(edge)?;
+                if let Some(velocity) = velocity {
                     if (self.offline && !self.seen.insert(id))
                         || self.active.iter().any(|&(active, _)| active == id)
-                        || on.key().into_specific() == Some(127)
+                        || key == 127
                     {
                         return Err(FAILURE);
                     }
                     saw_on = true;
-                    self.active.push((id, on.velocity() as f32));
-                } else if let Some(off) = edge.as_event::<NoteOffEvent>() {
-                    let id = off.note_id().into_specific().ok_or(FAILURE)?;
+                    self.active.push((id, velocity));
+                } else {
                     let index = self
                         .active
                         .iter()
@@ -305,19 +336,17 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                         .ok_or(FAILURE)?;
                     self.active.remove(index);
                     self.release = 3;
-                    if off.key().into_specific() == Some(124) {
+                    if key == 124 {
                         self.finite_tail = true;
                     }
-                    if matches!(off.key().into_specific(), Some(125 | 126)) {
+                    if matches!(key, 125 | 126) {
                         self.echo = 6003;
-                        self.echo_status = if off.key().into_specific() == Some(125) {
+                        self.echo_status = if key == 125 {
                             ProcessStatus::Continue
                         } else {
                             ProcessStatus::Tail
                         };
                     }
-                } else {
-                    return Err(FAILURE);
                 }
             }
             let gate: f32 = self.active.iter().map(|&(_, velocity)| velocity).sum();

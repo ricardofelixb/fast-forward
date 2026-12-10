@@ -17,7 +17,7 @@ use clack_plugin::entry::prelude::*;
 pub(super) const SYSTEM_ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
 
 pub(super) fn load(path: &Path) -> Option<crate::Entry> {
-    if path.file_name()? != "fixture.clap" {
+    if path.file_name()? != "fixture.clap" && path.file_name()? != "fixture-live.clap" {
         return None;
     }
     let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
@@ -27,13 +27,22 @@ pub(super) fn load(path: &Path) -> Option<crate::Entry> {
 struct Fixture(PluginFactoryWrapper<Factory>);
 
 impl Entry for Fixture {
-    fn new(_: Option<&CStr>) -> Result<Self, EntryLoadError> {
-        Ok(Self(PluginFactoryWrapper::new(Factory([
+    fn new(path: Option<&CStr>) -> Result<Self, EntryLoadError> {
+        let mut descriptors = vec![
             PluginDescriptor::new("ff.fixture", "Fixture Synth")
                 .with_vendor("Fast Forward")
                 .with_features([INSTRUMENT]),
             PluginDescriptor::new("ff.effect", "Fixture Effect").with_features([AUDIO_EFFECT]),
-        ]))))
+        ];
+        if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-live.clap")) {
+            descriptors.extend([
+                PluginDescriptor::new("ff.fixture.midi", "Fixture MIDI1 Synth")
+                    .with_features([INSTRUMENT]),
+                PluginDescriptor::new("ff.fixture.broken", "Fixture Broken Synth")
+                    .with_features([INSTRUMENT]),
+            ]);
+        }
+        Ok(Self(PluginFactoryWrapper::new(Factory(descriptors))))
     }
 
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {
@@ -41,11 +50,11 @@ impl Entry for Fixture {
     }
 }
 
-struct Factory([PluginDescriptor; 2]);
+struct Factory(Vec<PluginDescriptor>);
 
 impl PluginFactoryImpl for Factory {
     fn plugin_count(&self) -> u32 {
-        2
+        u32::try_from(self.0.len()).expect("fixture descriptors fit in u32")
     }
 
     fn plugin_descriptor(&self, index: u32) -> Option<&PluginDescriptor> {
@@ -53,6 +62,15 @@ impl PluginFactoryImpl for Factory {
     }
 
     fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
-        (self.0[0].id() == Some(id)).then(|| gate::instance(host, &self.0[0]))
+        let midi = match id.to_bytes() {
+            b"ff.fixture" => false,
+            b"ff.fixture.midi" => true,
+            _ => return None,
+        };
+        let descriptor = self
+            .0
+            .iter()
+            .find(|descriptor| descriptor.id() == Some(id))?;
+        Some(gate::instance(host, descriptor, midi))
     }
 }

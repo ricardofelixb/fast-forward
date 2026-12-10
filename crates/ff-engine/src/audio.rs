@@ -153,14 +153,14 @@ impl AudioOutput {
         };
         let (engine, input) =
             LiveEngine::new_with_plugins(project, ff_dsp::SAMPLE_RATE, meters, path, false);
-        let clock = SilentClock::start(engine, options.buffer)?;
-        Ok((
-            Self(Output::Silent {
-                _clock: clock,
-                reason,
-            }),
-            input,
-        ))
+        Ok((Self::silent(engine, options.buffer, reason)?, input))
+    }
+
+    pub(crate) fn silent(engine: LiveEngine, buffer: u32, reason: &'static str) -> Result<Self> {
+        Ok(Self(Output::Silent {
+            _clock: SilentClock::start(engine, buffer)?,
+            reason,
+        }))
     }
 
     /// Reads device metadata without running code in the audio callback.
@@ -228,9 +228,7 @@ fn open_host(
         let stream = device.build_output_stream(
             config,
             move |out, _| callback.process(out),
-            move |_| {
-                state.errors.fetch_add(1, Ordering::Relaxed);
-            },
+            move |error| state.error(error.kind()),
             None,
         )?;
         stream.play()?;
@@ -300,12 +298,25 @@ struct RunningStream {
 #[derive(Default)]
 struct CallbackState {
     active: AtomicBool,
+    failed: AtomicBool,
     ready: AtomicBool,
     frames: AtomicU32,
     errors: AtomicU64,
 }
 
 impl CallbackState {
+    fn error(&self, kind: cpal::ErrorKind) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
+        if matches!(
+            kind,
+            cpal::ErrorKind::DeviceNotAvailable
+                | cpal::ErrorKind::StreamInvalidated
+                | cpal::ErrorKind::HostUnavailable
+        ) {
+            self.failed.store(true, Ordering::Release);
+        }
+    }
+
     fn buffer(&self) -> Option<u32> {
         let frames = self.frames.load(Ordering::Relaxed);
         (frames > 0).then_some(frames)
@@ -344,6 +355,14 @@ impl RunningStream {
     }
 }
 
+impl Drop for RunningStream {
+    fn drop(&mut self) {
+        // Stop handing work to the callback before the backend joins it. Its
+        // Drop returns the stopped engine; neither the error nor audio callback disposes it.
+        self.state.active.store(false, Ordering::Release);
+    }
+}
+
 fn wait_for_callback(ready: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(1);
     while !ready() && Instant::now() < deadline {
@@ -359,8 +378,18 @@ struct OutputCallback {
 
 impl OutputCallback {
     fn process(&mut self, out: &mut [f32]) {
+        if self.state.failed.load(Ordering::Acquire) {
+            out.fill(0.0);
+            return;
+        }
+        if !self.state.active.load(Ordering::Acquire) {
+            out.fill(0.0);
+            if out.len() >= 2 {
+                self.state.ready.store(true, Ordering::Relaxed);
+            }
+            return;
+        }
         if self.engine.is_none()
-            && self.state.active.load(Ordering::Acquire)
             && let Ok(mut slot) = self.slot.try_lock()
         {
             self.engine = slot.take();
@@ -374,9 +403,6 @@ impl OutputCallback {
             }
         } else {
             out.fill(0.0);
-            if out.len() >= 2 {
-                self.state.ready.store(true, Ordering::Relaxed);
-            }
         }
     }
 }

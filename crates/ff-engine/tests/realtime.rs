@@ -79,6 +79,110 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
 }
 
 #[test]
+fn hosted_fade_survives_a_full_retirement_ring() {
+    if !plugin::in_fixture("hosted_fade_survives_a_full_retirement_ring") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP fade"));
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi: Vec<_> = (0..128).map(|_| input.midi_router()).collect();
+    midi[0].handle(&[0x90, 126, 60]); // Fixture has a tail after this key's release.
+    let mut out = [[0.0; 2]; 600];
+    process(&mut live, out[..64].as_flattened_mut());
+    assert!(out[48][0] > 0.4);
+    edit(&mut doc, "track patch", &["t1", "factory:init"]);
+    input.update(doc.project());
+    drop(midi); // Fill the remaining return slots at the same boundary as the swap.
+    let frames = ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed);
+    process(&mut live, out[..1].as_flattened_mut());
+    assert_eq!(
+        ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed),
+        frames + 1
+    );
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(
+        ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed),
+        frames + 480
+    );
+    assert!(out[47][0] > 0.0, "mix the old processor's release");
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    process(&mut live, out.as_flattened_mut());
+    input.reclaim(); // Return queue had no room for the stopped processor.
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    process(&mut live, out.as_flattened_mut());
+    input.reclaim();
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::fixture_instances(), (1, 1));
+
+    doc.undo().unwrap();
+    edit(&mut doc, "tempo set", &["187.5"]);
+    edit(&mut doc, "loop set", &["0", "0.016666667"]);
+    edit(&mut doc, "loop on", &[]);
+    input.reset(doc.project());
+    let mut midi = input.midi_router();
+    assert!(input.record());
+    process(&mut live, out[..96].as_flattened_mut());
+    midi.handle(&[0x90, 60, 90]);
+    process(&mut live, out[..32].as_flattened_mut());
+    midi.handle(&[0x80, 60, 0]);
+    process(&mut live, out[..32].as_flattened_mut());
+    process(&mut live, out[..176].as_flattened_mut()); // Wrap and start the preview.
+    assert!(input.commit_recording(&mut doc).unwrap());
+    process(&mut live, out[..128].as_flattened_mut()); // Adopt its gate.
+    assert!(out[32][0] > 0.6);
+    input.reclaim();
+    drop(live);
+    drop(input);
+    assert_eq!(ff_clap::fixture_instances(), (2, 2));
+
+    // A rebuilt stream prepares a new processor at its own rate after shutdown.
+    let (mut live, mut input) = engine::new(doc.project(), 44_100);
+    input.transport(TransportCommand::Play);
+    process(&mut live, out.as_flattened_mut());
+    assert!(out.iter().any(|frame| frame[0] > 0.6));
+    drop(live);
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 3);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 3);
+    assert_eq!(ff_clap::fixture_instances(), (3, 3));
+}
+
+#[test]
+fn midi_waits_for_its_project_when_a_reset_is_queued() {
+    if !plugin::in_fixture("midi_waits_for_its_project_when_a_reset_is_queued") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP reset"));
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 127, 60]); // The fixture rejects this key if a stale event reaches it.
+    input.reset(doc.project());
+    input.reset(doc.project()); // The second reset waits for the first one's return fence.
+    midi.handle(&[0x90, 60, 60]);
+    let mut out = [[0.0; 2]; 128];
+    process(&mut live, out.as_flattened_mut());
+    assert!(
+        out.as_flattened()
+            .iter()
+            .all(|sample| sample.to_bits() == 0)
+    );
+    assert_eq!(
+        ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed),
+        0,
+        "no stale key reached the intermediate processor"
+    );
+    input.reclaim();
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(out[48][0].to_bits(), (60.0_f32 / 127.0).to_bits());
+}
+
+#[test]
 fn track_layout_stops_only_the_removed_hosted_processor() {
     if !plugin::in_fixture("track_layout_stops_only_the_removed_hosted_processor") {
         return;
