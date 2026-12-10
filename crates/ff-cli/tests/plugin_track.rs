@@ -47,7 +47,7 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
         "../../ff-engine/tests/fixtures/plugin-track.ffp"
     ))
     .unwrap();
-    saved["tracks"][0]["patch"] = json!({"clap_id":"missing", "state":[1,2,3]});
+    saved["tracks"][0]["patch"] = json!({"clap_id":"missing", "state":"AQID"});
     fs::write(&song, saved.to_string()).unwrap();
     let disk = |args: &[&str]| {
         cli(dir)
@@ -81,7 +81,7 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
     assert!(json_ok(disk(&["measure", "--track", "t1"]))["peak_dbfs"].is_number());
 
     let mut saved: Value = serde_json::from_slice(&fs::read(&song).unwrap()).unwrap();
-    saved["tracks"][0]["patch"]["state"] = json!([4, 5]);
+    saved["tracks"][0]["patch"]["state"] = json!("BAU=");
     fs::write(&song, saved.to_string()).unwrap();
     let before = fs::read(&song).unwrap();
     json_ok(disk(&["track", "plugin", "t1", "ff.fixture"]));
