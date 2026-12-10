@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core --test patches && cargo nextest r
 tasks:
   - id: 1
     description: Move the factory-copy name and batch into ff-core as factory_copy and use it from the patch panel, keeping its confirmation.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [patches, refactor]}
     verify: "cargo nextest run --locked -p ff-core --test patches && cargo nextest run --locked -p ff-ui --test patch_panel --test patch_nudge"

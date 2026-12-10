@@ -17,7 +17,8 @@ pub use blocks::{
 pub use catalog::LIBRARY_PREFIX;
 pub use catalog::{
     CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, CatalogPayload, KitHit,
-    KitPreview, PreviewNote, PreviewPolicy, check_sound_name, factory_patches, init_patch,
+    KitPreview, PreviewNote, PreviewPolicy, check_sound_name, factory_copy, factory_patches,
+    init_patch,
 };
 pub use model::{
     AudioClip, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
