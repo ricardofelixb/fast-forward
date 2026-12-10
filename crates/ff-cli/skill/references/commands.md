@@ -15,7 +15,7 @@ Create a song, open it in a live session, or save your work. Use `fast-forward b
 
 ## Reading the project
 
-Check whether a song is open and read its state before choosing what to edit. When a CLAP instrument or effect fails to load live, `status --json` includes `plugin_errors` keyed by track or insert ID.
+Check whether a song is open and read its state before choosing what to edit. When a CLAP instrument or effect fails to load live, `status --json` includes `plugin_errors` keyed by track ID for instruments or effect ID for inserts and return effects.
 
 @ status
 @ state

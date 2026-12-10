@@ -181,6 +181,13 @@ impl Return {
         self.effects.iter().find(|effect| effect.id() == id)?.clap()
     }
 
+    pub(super) fn clap_target_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
+        match self.effects.iter_mut().find(|effect| effect.id() == id)? {
+            ReturnEffect::Clap { sound, .. } => Some(sound),
+            ReturnEffect::Native { .. } => None,
+        }
+    }
+
     pub(super) fn add_effect(
         &mut self,
         kind: &str,

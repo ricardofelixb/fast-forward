@@ -1416,15 +1416,15 @@ impl EngineInput {
             .collect()
     }
 
-    /// Control handle for the most recently prepared live instance of this insert.
-    pub fn effect_state_handle(&self, insert: &str) -> Option<&ff_clap::StateHandle> {
-        if !insert.starts_with('i') {
+    /// Control handle for the most recently prepared live instance of this effect.
+    pub fn effect_state_handle(&self, effect: &str) -> Option<&ff_clap::StateHandle> {
+        if !effect.starts_with('i') {
             return None;
         }
         self.plugins
             .as_ref()?
             .states
-            .get(insert)
+            .get(effect)
             .map(|state| &state.handle)
     }
 
@@ -1492,14 +1492,14 @@ impl EngineInput {
     pub(crate) fn capture_plugins(
         &mut self,
         project: &Project,
-        mut select: impl FnMut(&Track, &str, &ClapSound) -> bool,
+        mut select: impl FnMut(&str, &str, &ClapSound) -> bool,
     ) -> Result<Vec<PluginCapture>, CommandError> {
         if !self.hosts_plugins() {
             return Ok(Vec::new());
         }
         let selected: Vec<_> = project
             .clap_targets()
-            .filter(|&(track, id, sound)| select(track, id, sound))
+            .filter(|&(owner, id, sound)| select(owner, id, sound))
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());

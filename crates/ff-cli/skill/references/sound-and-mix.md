@@ -48,7 +48,7 @@ Run `fast-forward plugin list --kind effect --json` to find an installed effect'
 
 Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect.
 
-With live audio enabled, CLAP inserts keep ringing after `stop`, seeks and loop wraps. Bypass passes audio through while the effect's tail continues unheard. A missing or incompatible effect passes audio through live. Check `status --json` for its message under `plugin_errors`, keyed by insert ID.
+With live audio enabled, CLAP inserts and return effects keep ringing after `stop`, seeks and loop wraps. Bypass passes audio through while the effect's tail continues unheard. A missing or incompatible effect passes audio through live. Check `status --json` for its message under `plugin_errors`, keyed by effect ID.
 
 `render` and `measure` restore saved CLAP inserts on the tracks they process. If an effect fails to load, they return `clap_unavailable` with the track, insert, and plugin IDs. Each active effect delays the track and its sends by 64 samples plus the plugin's own latency. Offline automatic tails wait for effects to stop ringing, up to 30 seconds. Use `--tail` to set a fixed duration after the rendered range.
 
@@ -63,7 +63,7 @@ fast-forward return effect bypass r1 reverb1 on
 fast-forward return effect move r1 i1 1
 ```
 
-Replace `r1` and `i1` with the IDs returned by the add commands. CLAP effects use the same ID sequence as track inserts and don't accept `--id`. Move positions count from 1. Use `mixer --json` to see the signal order, bypass flags, and the CLAP effect's `plugin` and `state_bytes`. Bypassed effects pass audio through unchanged. `return effect set` only edits built-in effects. CLAP return effects pass audio through in live playback, but `render` and `measure --return r1` restore their saved state and process them in chain order. A missing or incompatible effect on a fed return fails the render or measurement with `clap_unavailable` and names the return, effect and plugin IDs. Each active CLAP effect delays the wet signal by 64 samples plus its own latency; the dry tracks are not delayed to match. Automatic tails wait for return effects too, within the same 30-second limit.
+Replace `r1` and `i1` with the IDs returned by the add commands. CLAP effects use the same ID sequence as track inserts and don't accept `--id`. Move positions count from 1. Use `mixer --json` to see the signal order, bypass flags, and the CLAP effect's `plugin` and `state_bytes`. Bypassed effects pass audio through unchanged. `return effect set` only edits built-in effects. Moving or bypassing a live CLAP return effect keeps its instance and tail. `save` captures its current state; undoing `return effect remove` or `return remove` restores the state captured before removal. `render` and `measure --return r1` process CLAP effects in chain order. A missing or incompatible effect on a fed return fails the render or measurement with `clap_unavailable` and names the return, effect and plugin IDs. Each active CLAP effect delays the wet signal by 64 samples plus its own latency; the dry tracks are not delayed to match. Automatic tails wait for return effects too, within the same 30-second limit.
 
 ## Edit a sound
 

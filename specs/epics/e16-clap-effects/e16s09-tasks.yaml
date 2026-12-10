@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test realtime"
   - id: 2
     description: Register CLAP return effects for save capture, dirty, detaching captures and undo loads, and report activation errors per effect ID.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [state, undo]}
     verify: "cargo nextest run --locked -p ff-engine --test live_effects --test live_returns"

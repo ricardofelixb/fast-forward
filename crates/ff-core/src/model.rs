@@ -60,20 +60,26 @@ impl Project {
                 && old.patch == next.patch)
     }
 
-    /// Visits instruments and CLAP inserts in track and insert order.
-    pub fn clap_targets(&self) -> impl Iterator<Item = (&Track, &str, &ClapSound)> {
-        self.tracks.iter().flat_map(|track| {
+    /// Visits CLAP instruments, inserts and return effects in mixer order.
+    /// Each entry has an owning track or return ID, a target ID and its sound.
+    pub fn clap_targets(&self) -> impl Iterator<Item = (&str, &str, &ClapSound)> {
+        let tracks = self.tracks.iter().flat_map(|track| {
             track
                 .clap_sound()
-                .map(|sound| (track.as_ref(), track.id(), sound))
+                .map(|sound| (track.id(), track.id(), sound))
                 .into_iter()
                 .chain(track.inserts.iter().filter_map(|insert| {
                     let InsertEffect::Clap(sound) = insert.effect() else {
                         return None;
                     };
-                    Some((track.as_ref(), insert.id(), sound))
+                    Some((track.id(), insert.id(), sound))
                 }))
-        })
+        });
+        tracks.chain(self.returns.iter().flat_map(|ret| {
+            ret.effects()
+                .iter()
+                .filter_map(|effect| effect.clap().map(|sound| (ret.id(), effect.id(), sound)))
+        }))
     }
 
     /// Finds a CLAP sound by track ID (instrument) or effect ID (insert or return).
@@ -93,12 +99,9 @@ impl Project {
 
     /// Records captured plugin bytes only in a matching assignment and revision.
     pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
-        if let Some(track) = self.tracks.iter_mut().find(|track| {
-            track
-                .clap_target(id)
-                .is_some_and(|sound| sound.same_revision(source) && sound.state() != Some(bytes))
-        }) && let Some(sound) = Arc::make_mut(track).clap_target_mut(id)
-        {
+        if let Some(sound) = self.clap_target_mut(id, |sound| {
+            sound.same_revision(source) && sound.state() != Some(bytes)
+        }) {
             sound.state = Some(Arc::clone(bytes));
         }
     }
@@ -106,16 +109,30 @@ impl Project {
     /// Starts a state revision for a prepared edit, retaining the assignment.
     /// Returns false if no CLAP target has this ID.
     pub fn revise_clap_target(&mut self, id: &str, bytes: Arc<[u8]>) -> bool {
-        let Some(sound) = self
-            .tracks
-            .iter_mut()
-            .find(|track| track.clap_target(id).is_some())
-            .and_then(|track| Arc::make_mut(track).clap_target_mut(id))
-        else {
+        let Some(sound) = self.clap_target_mut(id, |_| true) else {
             return false;
         };
         sound.revise(bytes);
         true
+    }
+
+    fn clap_target_mut(
+        &mut self,
+        id: &str,
+        matches: impl Fn(&ClapSound) -> bool,
+    ) -> Option<&mut ClapSound> {
+        if let Some(track) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.clap_target(id).is_some_and(&matches))
+        {
+            return Arc::make_mut(track).clap_target_mut(id);
+        }
+        let ret = self
+            .returns
+            .iter_mut()
+            .find(|ret| ret.clap_target(id).is_some_and(&matches))?;
+        Arc::make_mut(ret).clap_target_mut(id)
     }
 
     /// Starts a song with no tracks at 120 BPM.
