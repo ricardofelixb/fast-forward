@@ -162,8 +162,7 @@ pub struct EngineInput {
     recorder: Recorder,
     recording: bool,
     click: bool,
-    plugins: bool,
-    plugin_errors: BTreeMap<String, CommandError>,
+    plugin_errors: Option<BTreeMap<String, CommandError>>,
 }
 
 impl LiveEngine {
@@ -202,12 +201,13 @@ impl LiveEngine {
         let dropped = Arc::default();
         let midi_epoch = Arc::default();
         let mut state = State::new(project, rate, &snapshot.pool);
-        let mut plugin_errors = BTreeMap::new();
-        if plugins {
+        let plugin_errors = plugins.then(|| {
+            let mut errors = BTreeMap::new();
             state
                 .mixer
-                .prepare_hosted(project, remember_error(&mut plugin_errors));
-        }
+                .prepare_hosted(project, remember_error(&mut errors));
+            errors
+        });
         (
             Self {
                 receive,
@@ -245,7 +245,6 @@ impl LiveEngine {
                 recorder,
                 recording: false,
                 click: false,
-                plugins,
                 plugin_errors,
             },
         )
@@ -932,28 +931,20 @@ impl EngineInput {
                 .messages
                 .push_back(Message::Loop(project.loop_region().into()));
         }
-        self.plugin_errors.retain(|track, _| {
-            project
-                .track(track)
-                .ok()
-                .and_then(|track| track.clap_id())
-                .is_some_and(|id| {
-                    before
-                        .project
-                        .track(track)
-                        .ok()
-                        .and_then(|track| track.clap_id())
-                        == Some(id)
-                })
-        });
+        if let Some(errors) = &mut self.plugin_errors {
+            errors.retain(|track, _| {
+                project.track(track).ok().and_then(Track::clap_id)
+                    == before.project.track(track).ok().and_then(Track::clap_id)
+            });
+        }
         for mut change in live_changes(
             &before.project,
             project,
             self.rate,
             (&before.pool, &snapshot.pool),
         ) {
-            if self.plugins {
-                change.prepare_hosted(project, self.rate, remember_error(&mut self.plugin_errors));
+            if let Some(errors) = &mut self.plugin_errors {
+                change.prepare_hosted(project, self.rate, remember_error(errors));
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
@@ -974,11 +965,11 @@ impl EngineInput {
 
     fn prepare_reset(&mut self, snapshot: Arc<Snapshot>) {
         let mut state = Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool));
-        self.plugin_errors.clear();
-        if self.plugins {
+        if let Some(errors) = &mut self.plugin_errors {
+            errors.clear();
             state
                 .mixer
-                .prepare_hosted(&snapshot.project, remember_error(&mut self.plugin_errors));
+                .prepare_hosted(&snapshot.project, remember_error(errors));
         }
         self.prepared.messages.push_back(Message::Reset(
             state,
@@ -1067,7 +1058,11 @@ impl EngineInput {
 
     /// Load failure for this track's most recently prepared CLAP source.
     pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
-        self.plugin_errors.get(track)
+        self.plugin_errors.as_ref()?.get(track)
+    }
+
+    pub(crate) const fn hosts_plugins(&self) -> bool {
+        self.plugin_errors.is_some()
     }
 
     /// Reads the position most recently published by the audio thread.
