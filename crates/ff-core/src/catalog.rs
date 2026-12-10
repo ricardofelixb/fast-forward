@@ -3,7 +3,7 @@ use std::{borrow::Cow, sync::LazyLock};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CommandError, Kit, Patch, Pitch, Project, Ticks,
+    Command, CommandError, Kit, Patch, Pitch, Project, Ticks,
     model::factory_kits,
     patch::{check_name, choices, invalid},
 };
@@ -362,6 +362,18 @@ pub fn check_sound_name(name: &str) -> Result<(), CommandError> {
     check_name("sound name", name)
 }
 
+/// Plans a writable copy of the selected note track's factory patch.
+/// Returns the copy name and the commands to create and assign it, without editing the project.
+pub fn factory_copy(project: &Project, track: &str) -> Option<(String, Vec<Command>)> {
+    let sound = project.track_sound(project.note_track(track).ok()?)?;
+    let (name, create) = project.factory_patch_new(sound.id)?;
+    let assign = Command::TrackPatch {
+        track: track.into(),
+        patch: name.clone(),
+    };
+    Some((name, vec![create, assign]))
+}
+
 fn parse_reference(reference: &str) -> Option<(bool, &str)> {
     let qualified = reference.strip_prefix(FACTORY_PREFIX);
     let name = qualified.unwrap_or(reference);
@@ -440,6 +452,22 @@ impl Project {
         filter: CatalogFilter<'filter>,
     ) -> impl Iterator<Item = CatalogEntry<'a>> + use<'a, 'filter> {
         filter.apply(self.catalog())
+    }
+
+    /// Plans a writable copy of a factory patch, without assigning it to a track or pad.
+    pub fn factory_patch_new(&self, id: CatalogId<'_>) -> Option<(String, Command)> {
+        if id.origin != CatalogOrigin::Factory {
+            return None;
+        }
+        self.catalog_entry(id)?.patch()?;
+        let name = (1..=self.catalog().count() + 1)
+            .map(|n| format!("{}-{n}", id.name))
+            .find(|name| self.find_sound(name).is_none())?;
+        let create = Command::PatchNew {
+            name: name.clone(),
+            from: Some(id.reference().into_owned()),
+        };
+        Some((name, create))
     }
 
     /// Looks up a sound by its exact origin and name.

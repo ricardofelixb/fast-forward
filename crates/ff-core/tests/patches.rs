@@ -1,5 +1,5 @@
 //! Patch edits, history and persistence through the public command interface.
-use ff_core::{Command, Document, Project};
+use ff_core::{Command, Document, Project, factory_copy};
 use serde_json::json;
 
 fn edit(doc: &mut Document, line: &str) {
@@ -17,6 +17,26 @@ fn edit(doc: &mut Document, line: &str) {
     assert_eq!(*doc.project(), before);
     doc.redo().expect("redo");
     assert_eq!(*doc.project(), after);
+}
+
+#[test]
+fn factory_copy_uses_the_first_free_name_and_assigns_the_copy() {
+    let mut doc = Document::new(Project::new("song"));
+    edit(&mut doc, "track add Lead --patch factory:init");
+    let (name, _) = factory_copy(doc.project(), "t1").unwrap();
+    assert_eq!(name, "init-1");
+    edit(&mut doc, "patch new init-1");
+
+    let (name, commands) = factory_copy(doc.project(), "t1").unwrap();
+    assert_eq!(name, "init-2");
+    assert_eq!(commands.len(), 2);
+    doc.execute_batch(commands).unwrap();
+    assert_eq!(doc.project().track("t1").unwrap().patch(), Some("init-2"));
+    assert_eq!(
+        doc.project().patch("init-2").unwrap().blocks(),
+        doc.project().patch("factory:init").unwrap().blocks(),
+    );
+    assert!(factory_copy(doc.project(), "t1").is_none());
 }
 
 #[test]

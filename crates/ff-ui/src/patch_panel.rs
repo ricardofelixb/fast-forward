@@ -5,6 +5,7 @@ use egui::{
 use ff_core::{
     Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogId, CatalogKind,
     CatalogOrigin, CatalogPayload, Clip, Command, Pad, Patch, Project, Track, TrackKind,
+    factory_copy,
 };
 use ff_engine::{Request, SessionHandle};
 use serde_json::Value;
@@ -142,32 +143,22 @@ impl FactoryEdit {
     }
 
     pub(crate) fn confirm(self, project: &Project) -> Option<Edit> {
-        let (source, assign) = if let Some(slot) = &self.pad {
+        let (source, (copy, commands)) = if let Some(slot) = &self.pad {
             let pad = slot.pad(project).ok()??;
             let (_, id) = project.resolve_pad(CatalogOrigin::Project, pad).ok()?;
-            (id, slot.set(self.copy.clone(), None, None))
+            let (copy, create) = project.factory_patch_new(id)?;
+            let assign = slot.set(copy.clone(), None, None);
+            (id, (copy, vec![create, assign]))
         } else {
             let track = project.track(&self.track).ok()?;
-            let id = project.track_sound(track)?.id;
             (
-                id,
-                Command::TrackPatch {
-                    track: self.track,
-                    patch: self.copy.clone(),
-                },
+                project.track_sound(track)?.id,
+                factory_copy(project, &self.track)?,
             )
         };
-        if source.origin != CatalogOrigin::Factory || project.sound_reference(source) != self.source
-        {
+        if copy != self.copy || project.sound_reference(source) != self.source {
             return None;
         }
-        let commands = [
-            Command::PatchNew {
-                name: self.copy.clone(),
-                from: Some(source.reference().into_owned()),
-            },
-            assign,
-        ];
         let commands = commands
             .into_iter()
             .chain(block_sets(&self.copy, self.changes));
@@ -407,9 +398,11 @@ impl PatchPanel {
             return Some(kit::copy_before_edit(track, kit));
         }
         if target.id.origin == CatalogOrigin::Factory {
-            let copy = (1..=project.catalog().count() + 1)
-                .map(|n| format!("{}-{n}", target.patch.name()))
-                .find(|name| !project.catalog().any(|entry| entry.id.name == name))?;
+            let copy = if target.pad.is_some() {
+                project.factory_patch_new(target.id)?.0
+            } else {
+                factory_copy(project, track.id())?.0
+            };
             self.pending = Some(FactoryEdit {
                 source: project.sound_reference(target.id).into_owned(),
                 copy,

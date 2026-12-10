@@ -106,9 +106,7 @@ fn the_tempo_button_lights_shows_the_bpm_and_undoes_the_run_at_once() {
     };
     let bright = led(Level::Bright);
     let dim = led(Level::Dim);
-    let mut page = screen::page("", 1, 1, &std::array::from_fn(|_| None));
-    page.text(0, 7, "No knobs", 1);
-    let idle = screen::reports(model, &page);
+    let idle = screen::reports(model, &controller::patch_page("", None, 1));
     assert_eq!(receive(), host_mode());
     assert_eq!(receive(), dim);
     for packet in &idle {

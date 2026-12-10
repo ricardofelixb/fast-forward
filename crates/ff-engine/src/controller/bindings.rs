@@ -1,10 +1,10 @@
 use std::time::Instant;
 
 use ff_core::{Command, GestureId, Ticks, Track};
-use ff_kontrol::{Button, Event, Leds, Level};
+use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
-use super::{Display, TapTempo, next_gesture, note_tracks, selected_track};
-use crate::{SessionHandle, Status};
+use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
+use crate::{SessionHandle, Status, session::Snapshot};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -18,6 +18,8 @@ enum Action {
     Redo,
     TapTempo,
     ToggleTrackView,
+    PreviousPage,
+    NextPage,
     ToggleMute,
     ToggleSolo,
     ShowPlugin,
@@ -37,6 +39,8 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::Tempo, false, Action::TapTempo),
     (Button::Tempo, true, Action::TapTempo),
     (Button::Track, false, Action::ToggleTrackView),
+    (Button::PageLeft, false, Action::PreviousPage),
+    (Button::PageRight, false, Action::NextPage),
     (Button::PageLeft, true, Action::ToggleMute),
     (Button::PageRight, true, Action::ToggleSolo),
     (Button::Plugin, false, Action::ShowPlugin),
@@ -50,9 +54,24 @@ pub(super) struct Bindings {
     tempo: TapTempo,
     tempo_gesture: Option<GestureId>,
     knobs_midi: bool,
+    knobs: KnobControls,
 }
 
 impl Bindings {
+    pub(super) fn reset_connection(&mut self) {
+        // Page selection belongs to the live session, not the USB connection.
+        let mut knobs = std::mem::take(&mut self.knobs);
+        knobs.reset_input();
+        *self = Self {
+            knobs,
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn knob_frame(&mut self, view: &Snapshot, now: Instant) -> Frame {
+        self.knobs.frame(view, now)
+    }
+
     pub(super) fn knobs_midi(&self) -> bool {
         self.knobs_midi
     }
@@ -99,10 +118,20 @@ impl Bindings {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Up) => move_track(session, -1),
-            Event::Pressed(Button::Down) => move_track(session, 1),
-            Event::Encoder { steps } => move_track(session, steps),
-            Event::Touched { on: true, .. } => display.hide_track_view(),
+            Event::Pressed(Button::Up) => self.move_track(session, -1),
+            Event::Pressed(Button::Down) => self.move_track(session, 1),
+            Event::Encoder { steps } => self.move_track(session, steps),
+            Event::Touched { knob, on } => {
+                if on {
+                    display.clear_overlays();
+                }
+                self.knobs
+                    .touch(&session.view(), usize::from(knob), on, now);
+            }
+            Event::Turned { knob, steps } => {
+                display.clear_overlays();
+                self.knobs.turn(session, usize::from(knob), steps, now);
+            }
             Event::Pressed(button) => {
                 if let Some(action) = BUTTONS.iter().find_map(|&(key, shifted, action)| {
                     (key == button && shifted == self.shift).then_some(action)
@@ -111,8 +140,13 @@ impl Bindings {
                 }
             }
             Event::Released(Button::Tempo) => self.tempo_held = false,
-            _ => (),
+            Event::Released(_) => (),
         }
+    }
+
+    fn move_track(&mut self, session: &SessionHandle, steps: i32) {
+        move_track(session, steps);
+        self.knobs.sync(&session.view());
     }
 
     fn execute(
@@ -159,6 +193,18 @@ impl Bindings {
                 display.toggle_track_view(now);
                 return;
             }
+            Action::PreviousPage | Action::NextPage => {
+                if !self.knobs_midi {
+                    let steps = if matches!(action, Action::PreviousPage) {
+                        -1
+                    } else {
+                        1
+                    };
+                    self.knobs.page_by(&session.view(), steps);
+                    display.clear_overlays();
+                }
+                return;
+            }
             Action::ToggleMute | Action::ToggleSolo => {
                 let view = session.view();
                 let Some(track) = selected_track(&view) else {
@@ -182,6 +228,7 @@ impl Bindings {
             }
             Action::ToggleKnobMode => {
                 self.knobs_midi = !self.knobs_midi;
+                self.knobs.reset_input();
                 display.clear_overlays();
                 return;
             }

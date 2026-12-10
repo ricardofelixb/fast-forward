@@ -18,7 +18,9 @@ mod session;
 pub mod sound_library;
 mod transport;
 
-pub use controller::{Controller, ControllerOptions, ControllerState, ControllerStatus};
+pub use controller::{
+    Controller, ControllerOptions, ControllerState, ControllerStatus, Knob, KnobMap,
+};
 pub use edits::{execute_batch, execute_edit};
 pub use folders::music_folder;
 pub use session::{
