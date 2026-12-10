@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test pres
 tasks:
   - id: 1
     description: Enable preset-discovery, add the fixture's preset factory and the ff-clap-presets index thread that crawls declared locations and caches presets per plugin.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [presets, threading]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && bash tools/check.sh unsafe deny shear"

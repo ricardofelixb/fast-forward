@@ -11,11 +11,12 @@ mod instrument;
 mod offline;
 mod owner;
 mod params;
+mod presets;
 
 use std::ffi::{CStr, CString};
 use std::fmt;
 use std::marker::PhantomData;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use clack_host::entry::{PluginEntry, PluginEntryError};
@@ -44,11 +45,12 @@ pub use owner::{
 pub use params::{
     Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param,
 };
+pub use presets::{Preset, PresetIndex, PresetStatus, preset_index};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 
 /// A loaded CLAP entry owned by the host's main thread.
-pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
+pub struct Entry(PluginEntry, PathBuf, PhantomData<Rc<()>>);
 
 impl fmt::Debug for Entry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -73,7 +75,7 @@ impl Entry {
         // library trusted to supply a valid CLAP entry and obey its ABI. Clack
         // owns the library and keeps it loaded for the lifetime of its instances.
         let entry = unsafe { PluginEntry::load(path) }?;
-        Ok(Self(entry, PhantomData))
+        Ok(Self(entry, path.to_owned(), PhantomData))
     }
 
     /// Loads an in-process Clack fixture on the calling main thread.
@@ -82,7 +84,12 @@ impl Entry {
     /// Returns an error if the fixture entry fails to initialize.
     #[cfg(feature = "test-synth")]
     pub fn from_clack<E: clack_plugin::entry::Entry>(path: &CStr) -> Result<Self, ClapError> {
-        Ok(Self(PluginEntry::load_from_clack::<E>(path)?, PhantomData))
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        Ok(Self(
+            PluginEntry::load_from_clack::<E>(path)?,
+            PathBuf::from(OsStr::from_bytes(path.to_bytes())),
+            PhantomData,
+        ))
     }
 
     fn descriptors(&self) -> Vec<Descriptor> {
@@ -126,11 +133,6 @@ impl Entry {
         id: &CStr,
         events: Option<owner::Scope>,
     ) -> Result<Instance, ClapError> {
-        const VERSION: &CStr =
-            match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
-                Ok(version) => version,
-                Err(_) => unreachable!(),
-            };
         let factory = self
             .0
             .get_plugin_factory()
@@ -143,12 +145,7 @@ impl Entry {
                 id.to_string_lossy().into_owned(),
             ));
         }
-        let info = HostInfo::new_from_cstring(
-            c"Fast Forward".into(),
-            c"Fast Forward".into(),
-            CString::default(),
-            VERSION.into(),
-        );
+        let info = host_info();
         let owner_events = events.is_some();
         let mut instance = Instance(PluginInstance::<Host>::new(
             |()| host::Shared::new(owner_events),
@@ -163,6 +160,20 @@ impl Entry {
         instance.dispatch_callback();
         Ok(instance)
     }
+}
+
+fn host_info() -> HostInfo {
+    const VERSION: &CStr =
+        match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
+            Ok(version) => version,
+            Err(_) => unreachable!(),
+        };
+    HostInfo::new_from_cstring(
+        c"Fast Forward".into(),
+        c"Fast Forward".into(),
+        CString::default(),
+        VERSION.into(),
+    )
 }
 
 /// An initialized CLAP instance owned by the host's main thread.
@@ -236,6 +247,9 @@ pub enum ClapError {
     /// The main-thread owner is unavailable.
     #[error("CLAP owner: {0}")]
     Owner(#[source] std::io::Error),
+    /// The preset worker could not start or reopen the selected entry.
+    #[error("CLAP preset index: {0}")]
+    PresetIndex(#[source] std::io::Error),
     /// The audio owner could not be started.
     #[error("could not spawn CLAP audio thread: {0}")]
     AudioThread(#[from] std::io::Error),

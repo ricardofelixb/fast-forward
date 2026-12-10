@@ -1,13 +1,14 @@
 use std::{
     cell::Cell,
     collections::BTreeSet,
+    ffi::CStr,
     io::{Read, Write},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
-use super::events;
+use super::{events, presets};
 use clack_extensions::{
     audio_ports::{
         AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
@@ -16,6 +17,7 @@ use clack_extensions::{
     note_ports::{
         NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
     },
+    preset_discovery::{PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location},
     render::{PluginRender, PluginRenderImpl, RenderMode},
     state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
@@ -221,6 +223,19 @@ impl Shared<'_> {
         }
     }
 }
+impl PluginPresetLoadImpl for Main<'_> {
+    fn load_from_location(
+        &self,
+        location: Location<'_>,
+        key: Option<&CStr>,
+    ) -> Result<(), PluginError> {
+        self.shared
+            .edit
+            .set_level(presets::load_level(location, key)?);
+        Ok(())
+    }
+}
+
 impl Drop for Shared<'_> {
     fn drop(&mut self) {
         if self.check(false).is_ok() {
@@ -244,6 +259,7 @@ impl Plugin for Gate {
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
             .register::<PluginState>()
+            .register::<PluginPresetLoad>()
             .register::<PluginTail>()
             .register::<clack_extensions::timer::PluginTimer>()
             .register::<clack_extensions::posix_fd::PluginPosixFd>();

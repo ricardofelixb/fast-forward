@@ -73,22 +73,54 @@ impl Catalog {
         // CLI tests must not load native code from the machine's installation.
         #[cfg(feature = "test-synth")]
         if let Some(system) = env::var_os(fixture::SYSTEM_ROOT) {
-            return Self::from_entries(roots.chain([PathBuf::from(system)]), fixture::load);
+            return Self::from_entries(roots.chain([PathBuf::from(system)]));
         }
-        Self::from_entries(roots.chain([PathBuf::from("/usr/lib/clap")]), |path| {
-            Entry::load_trusted(path).ok()
-        })
+        Self::from_entries(roots.chain([PathBuf::from("/usr/lib/clap")]))
     }
 
-    fn from_entries(
-        roots: impl IntoIterator<Item = PathBuf>,
-        mut load: impl FnMut(&Path) -> Option<Entry>,
-    ) -> Self {
+    fn from_entries(roots: impl IntoIterator<Item = PathBuf>) -> Self {
         Self::discover(roots, |path| {
-            let entry = load(path)?;
+            let entry = load_installed(path)?;
             let descriptors = entry.descriptors();
             Some((entry, descriptors))
         })
+    }
+}
+
+// Reopen only paths that came from the installed catalog.
+pub(super) fn load_installed(path: &Path) -> Option<Entry> {
+    #[cfg(feature = "test-synth")]
+    if env::var_os(fixture::SYSTEM_ROOT).is_some() {
+        return fixture::load(path);
+    }
+    Entry::load_trusted(path).ok()
+}
+
+// Visit files in lexical traversal order, following symlinks without revisiting directories.
+pub(super) fn walk_files(
+    root: PathBuf,
+    visited_dirs: &mut BTreeSet<PathBuf>,
+    mut visit: impl FnMut(&Path, PathBuf),
+) {
+    let mut pending = vec![root];
+    while let Some(path) = pending.pop() {
+        let Ok(canonical) = path.canonicalize() else {
+            continue;
+        };
+        let Ok(metadata) = canonical.metadata() else {
+            continue;
+        };
+        if metadata.is_dir() {
+            if visited_dirs.insert(canonical)
+                && let Ok(children) = path.read_dir()
+            {
+                let mut paths: Vec<_> = children.flatten().map(|entry| entry.path()).collect();
+                paths.sort_unstable();
+                pending.extend(paths.into_iter().rev());
+            }
+        } else if metadata.is_file() {
+            visit(&path, canonical);
+        }
     }
 }
 
@@ -105,30 +137,13 @@ impl<E> Catalog<E> {
             let Ok(root) = std::path::absolute(root) else {
                 continue;
             };
-            let mut pending = vec![root];
-            while let Some(path) = pending.pop() {
+            walk_files(root, &mut visited_dirs, |path, canonical| {
                 let is_bundle = path
                     .file_name()
                     .is_some_and(|name| name.as_encoded_bytes().ends_with(b".clap"));
-                let Ok(canonical) = path.canonicalize() else {
-                    continue;
-                };
-                let Ok(metadata) = canonical.metadata() else {
-                    continue;
-                };
-                if metadata.is_dir() {
-                    if visited_dirs.insert(canonical)
-                        && let Ok(children) = path.read_dir()
-                    {
-                        let mut paths: Vec<_> =
-                            children.flatten().map(|entry| entry.path()).collect();
-                        paths.sort_unstable();
-                        pending.extend(paths.into_iter().rev());
-                    }
-                } else if is_bundle
-                    && metadata.is_file()
+                if is_bundle
                     && visited_libraries.insert(canonical)
-                    && let Some((entry, descriptors)) = load(&path)
+                    && let Some((entry, descriptors)) = load(path)
                 {
                     let entry = Rc::new(entry);
                     for descriptor in descriptors {
@@ -137,7 +152,7 @@ impl<E> Catalog<E> {
                             .or_insert_with(|| (descriptor, Rc::clone(&entry)));
                     }
                 }
-            }
+            });
         }
         Self(by_id)
     }

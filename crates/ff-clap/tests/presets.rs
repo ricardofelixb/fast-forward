@@ -72,7 +72,10 @@ fn indexes_presets_once_per_plugin() {
 
 #[test]
 fn plugin_without_a_factory_is_unsupported() {
-    if !fixture::in_fixture("plugin_without_a_factory_is_unsupported", "fixture-params.clap") {
+    if !fixture::in_fixture(
+        "plugin_without_a_factory_is_unsupported",
+        "fixture-params.clap",
+    ) {
         return;
     }
     assert!(matches!(
