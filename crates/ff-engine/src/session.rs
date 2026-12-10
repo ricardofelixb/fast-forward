@@ -626,10 +626,9 @@ impl Session {
                 let captures =
                     self.engine
                         .capture_plugins(self.document.project(), |track, id, _| {
-                            id == track.id()
-                                && commands
-                                    .iter()
-                                    .any(|(_, command)| captures_before(command, track))
+                            commands
+                                .iter()
+                                .any(|(_, command)| captures_before(command, track, id))
                         })?;
                 self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
@@ -750,7 +749,7 @@ impl Session {
         let captures = self
             .engine
             .capture_plugins(self.document.project(), |track, id, _| {
-                id == track.id() && captures_before(&edit, track)
+                captures_before(&edit, track, id)
             })?;
         self.preserve_captures(&captures);
         let direct = captures.first().filter(|capture| {
@@ -1165,14 +1164,12 @@ fn prepare_live_param(
     }
 }
 
-fn captures_before(command: &Command, source: &Track) -> bool {
+fn captures_before(command: &Command, owner: &Track, id: &str) -> bool {
     match command {
-        Command::TrackRemove { track }
-        | Command::TrackPatch { track, .. }
-        | Command::PluginParamSet { track, .. } => track == source.id(),
-        Command::TrackPlugin { track, plugin } => {
-            track == source.id() && source.clap_id() != Some(plugin)
-        }
+        Command::TrackRemove { track } => track == owner.id(),
+        Command::InsertRemove { track, insert } => track == owner.id() && insert == id,
+        Command::TrackPatch { track, .. } | Command::PluginParamSet { track, .. } => track == id,
+        Command::TrackPlugin { track, plugin } => track == id && owner.clap_id() != Some(plugin),
         _ => false,
     }
 }
