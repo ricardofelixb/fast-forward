@@ -1,4 +1,7 @@
-//! Metadata-only Clack factory used by CLI tests without loading native libraries.
+//! In-process factory used by tests without loading native libraries.
+
+mod gate;
+pub use gate::fixture_instances;
 
 use std::{
     ffi::{CStr, CString},
@@ -46,7 +49,7 @@ impl PluginFactoryImpl for Factory {
         self.0.get(index as usize)
     }
 
-    fn create_plugin<'a>(&'a self, _: HostInfo<'a>, _: &CStr) -> Option<PluginInstance<'a>> {
-        None
+    fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
+        (self.0[0].id() == Some(id)).then(|| gate::instance(host, &self.0[0]))
     }
 }

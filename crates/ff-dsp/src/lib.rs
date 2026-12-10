@@ -166,14 +166,7 @@ impl Mixer {
             || tracks.iter().flatten().any(|track| track.hosted.is_some())
         {
             // A detector-only source must not extend the scoped render or feed a strip.
-            let mut detectors = vec![false; tracks.len()];
-            for index in tracks
-                .iter()
-                .flatten()
-                .flat_map(|track| track.inserts.detectors())
-            {
-                detectors[index] = true;
-            }
+            let detectors = detector_sources(&tracks);
             for ((slot, track), needed) in tracks.iter_mut().zip(project.tracks()).zip(detectors) {
                 if needed && slot.is_none() {
                     let mut mixer = TrackMixer::compile(
@@ -510,6 +503,18 @@ impl TrackMixer {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0) && self.instrument.pending()
     }
+}
+
+fn detector_sources(tracks: &[Option<Box<TrackMixer>>]) -> Vec<bool> {
+    let mut needed = vec![false; tracks.len()];
+    for index in tracks
+        .iter()
+        .flatten()
+        .flat_map(|track| track.inserts.detectors())
+    {
+        needed[index] = true;
+    }
+    needed
 }
 
 // Keep just routed tracks and their detector sources in the per-frame passes.

@@ -10,7 +10,7 @@ use clack_host::plugin::features::INSTRUMENT;
 use crate::Entry;
 
 #[cfg(feature = "test-synth")]
-mod fixture;
+pub(crate) mod fixture;
 
 /// Metadata advertised by a CLAP plugin factory.
 #[derive(Clone, Debug, PartialEq, Eq)]

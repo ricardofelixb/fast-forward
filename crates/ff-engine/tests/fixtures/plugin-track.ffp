@@ -10,7 +10,7 @@
      "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [],
      "clips": [{"id": "c1", "start": 0, "length": 0.00625, "loops": 2, "audio": null, "notes": [
        {"id": "n1", "pitch": 60, "start": 0.003125, "length": 0.0010416666666666667, "vel": 32},
-       {"id": "n2", "pitch": 60, "start": 0.004166666666666667, "length": 0.0010416666666666667, "vel": 64}
+       {"id": "n2", "pitch": 60, "start": 0.004166666666666667, "length": 0.0020833333333333333, "vel": 64}
      ]}]},
     {"id": "t2", "name": "Missing", "kind": "notes", "patch": {"clap_id": "ff.fixture.missing"},
      "volume_db": -6, "muted": true, "pan": 1, "soloed": false, "sends": [], "automation": [],

@@ -38,8 +38,10 @@ enum Owner {
 /// Returns an error if the owner cannot start or has stopped.
 pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
     let (reply, result) = mpsc::channel();
-    owner()?.send(Message::List(reply)).map_err(|_| closed())?;
-    result.recv().map_err(|_| closed())
+    owner()?
+        .send(Message::List(reply))
+        .map_err(|_disconnected| closed())?;
+    result.recv().map_err(|_disconnected| closed())
 }
 
 /// Creates a new headless instrument for this render from a trusted installed descriptor.
@@ -51,8 +53,10 @@ pub fn prepare_instrument(id: &str, rate: u32) -> Result<OfflineInstrument, Clap
     let (reply, result) = mpsc::sync_channel(0);
     owner
         .send(Message::Prepare(id.to_owned(), rate, reply))
-        .map_err(|_| ClapError::Owner(closed()))?;
-    let (token, processor, dialect) = result.recv().map_err(|_| ClapError::Owner(closed()))??;
+        .map_err(|_disconnected| ClapError::Owner(closed()))?;
+    let (token, processor, dialect) = result
+        .recv()
+        .map_err(|_disconnected| ClapError::Owner(closed()))??;
     OfflineInstrument::new(owner, token, processor, dialect, rate)
 }
 
@@ -89,7 +93,7 @@ fn serve(receive: &mpsc::Receiver<Message>) {
                             token += 1;
                         }
                         Err(mpsc::SendError(Ok((_, processor, _)))) => {
-                            instance.0.deactivate(processor)
+                            instance.0.deactivate(processor);
                         }
                         Err(mpsc::SendError(Err(_))) => {
                             unreachable!("sent a successful activation")
@@ -132,7 +136,7 @@ fn activate(
 ) -> Result<(Instance, StoppedPluginAudioProcessor<Host>, NoteDialects), ClapError> {
     let missing = || ClapError::MissingDescriptor(id.to_owned());
     let entry = catalog.instrument(id).ok_or_else(missing)?;
-    let id = CString::new(id).map_err(|_| missing())?;
+    let id = CString::new(id).map_err(|_nul| missing())?;
     let mut instance = entry.instantiate(&id)?;
     let dialect = instance.instrument_dialect()?;
     instance.offline_mode()?;
@@ -141,7 +145,8 @@ fn activate(
         PluginAudioConfiguration {
             sample_rate: f64::from(rate),
             min_frames_count: 1,
-            max_frames_count: u32::try_from(BLOCK_FRAMES).expect("a CLAP block fits in u32"),
+            max_frames_count: u32::try_from(BLOCK_FRAMES)
+                .map_err(|_overflow| ClapError::RenderSettings)?,
         },
     )?;
     instance.dispatch_callback();

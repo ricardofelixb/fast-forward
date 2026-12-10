@@ -6,6 +6,7 @@ use clack_host::events::event_types::{
     MidiEvent, NoteOffEvent, NoteOnEvent, TransportEvent, TransportFlags,
 };
 use clack_host::prelude::*;
+use clack_host::utils::{BeatTime, SecondsTime};
 
 use crate::{
     ClapError,
@@ -22,11 +23,37 @@ pub struct NoteEdge {
     /// Absolute mix frame.
     pub frame: usize,
     /// Identity shared by the matching on and off events.
-    pub id: u32,
+    pub id: usize,
     /// MIDI key.
     pub key: u8,
     /// Note-on velocity, or `None` for a note-off.
     pub velocity: Option<u8>,
+}
+
+impl NoteEdge {
+    pub(crate) fn push(
+        self,
+        events: &mut EventBuffer,
+        dialect: NoteDialects,
+        offset: u32,
+    ) -> Result<(), ClapError> {
+        if self.key > 127 || self.velocity.is_some_and(|vel| !(1..=127).contains(&vel)) {
+            return Err(ClapError::RenderSettings);
+        }
+        if dialect == NoteDialects::CLAP {
+            let id = i32::try_from(self.id).map_err(|_overflow| ClapError::RenderSettings)?;
+            let address = Pckn::from_raw(0, 0, i16::from(self.key), id);
+            if let Some(vel) = self.velocity {
+                events.push(&NoteOnEvent::new(offset, address, f64::from(vel) / 127.0));
+            } else {
+                events.push(&NoteOffEvent::new(offset, address, 0.0));
+            }
+        } else {
+            let (status, velocity) = self.velocity.map_or((0x80, 0), |vel| (0x90, vel));
+            events.push(&MidiEvent::new(offset, 0, [status, self.key, velocity]));
+        }
+        Ok(())
+    }
 }
 
 /// An instrument's audio handle and reusable buffers, independent of any live instance.
@@ -55,24 +82,19 @@ impl OfflineInstrument {
         dialect: NoteDialects,
         rate: u32,
     ) -> Result<Self, ClapError> {
-        let mut instrument = Self {
+        let mut processor = PluginAudioProcessor::Stopped(processor);
+        let started = audio_call(|| processor.start_processing().map(|_| ()));
+        let instrument = Self {
             owner,
             token,
-            processor: Some(PluginAudioProcessor::Stopped(processor)),
+            processor: Some(processor),
             dialect,
             ports: AudioPorts::with_capacity(2, 1),
             events: EventBuffer::new(),
             samples: [[0.0; BLOCK_FRAMES]; 2],
             rate,
         };
-        audio_call(|| {
-            instrument
-                .processor
-                .as_mut()
-                .expect("the processor starts owned")
-                .start_processing()
-                .map(|_| ())
-        })?;
+        started?;
         Ok(instrument)
     }
 
@@ -96,21 +118,9 @@ impl OfflineInstrument {
                 .frame
                 .checked_sub(start)
                 .filter(|&offset| offset < len)
+                .and_then(|offset| u32::try_from(offset).ok())
                 .ok_or(ClapError::RenderSettings)?;
-            let offset = u32::try_from(offset).expect("offset is inside one block");
-            if self.dialect == NoteDialects::CLAP {
-                let address = Pckn::new(0u16, 0u16, u16::from(edge.key), edge.id);
-                if let Some(vel) = edge.velocity {
-                    self.events
-                        .push(&NoteOnEvent::new(offset, address, f64::from(vel) / 127.0));
-                } else {
-                    self.events.push(&NoteOffEvent::new(offset, address, 0.0));
-                }
-            } else {
-                let (status, velocity) = edge.velocity.map_or((0x80, 0), |vel| (0x90, vel));
-                self.events
-                    .push(&MidiEvent::new(offset, 0, [status, edge.key, velocity]));
-            }
+            edge.push(&mut self.events, self.dialect, offset)?;
         }
         for channel in &mut self.samples {
             channel[..len].fill(0.0);
@@ -122,10 +132,7 @@ impl OfflineInstrument {
             ),
         }]);
         let transport = transport(start, self.rate, tempo);
-        let processor = self
-            .processor
-            .as_mut()
-            .expect("the processor is owned until drop");
+        let processor = self.processor.as_mut().ok_or(ClapError::RenderSettings)?;
         audio_call(|| {
             processor.as_started_mut()?.process(
                 &InputAudioBuffers::empty(),
@@ -188,11 +195,11 @@ fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
         song_pos_seconds: seconds.into(),
         tempo,
         tempo_inc: 0.0,
-        loop_start_beats: Default::default(),
-        loop_end_beats: Default::default(),
-        loop_start_seconds: Default::default(),
-        loop_end_seconds: Default::default(),
-        bar_start: Default::default(),
+        loop_start_beats: BeatTime::default(),
+        loop_end_beats: BeatTime::default(),
+        loop_start_seconds: SecondsTime::default(),
+        loop_end_seconds: SecondsTime::default(),
+        bar_start: BeatTime::default(),
         bar_number: 0,
         time_signature_numerator: 0,
         time_signature_denominator: 0,

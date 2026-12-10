@@ -19,6 +19,8 @@ use std::rc::Rc;
 use clack_host::entry::{PluginEntry, PluginEntryError};
 use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
+#[cfg(feature = "test-synth")]
+pub use discovery::fixture::fixture_instances;
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
@@ -166,7 +168,7 @@ pub enum ClapError {
     RealtimeOnly,
     /// The plugin refused to switch offline before activation.
     #[error("CLAP instrument rejected offline rendering")]
-    OfflineMode,
+    OfflineMode(#[source] clack_extensions::render::PluginRenderError),
     /// The main-thread owner is unavailable.
     #[error("CLAP owner: {0}")]
     Owner(#[source] std::io::Error),

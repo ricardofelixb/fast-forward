@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use ff_clap::{NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Note, Track};
 
@@ -12,7 +10,7 @@ pub(crate) struct Hosted {
     id: String,
     edges: Vec<NoteEdge>,
     next: usize,
-    span: Range<usize>,
+    start: usize,
     processor: Option<OfflineInstrument>,
 }
 
@@ -23,17 +21,16 @@ impl Hosted {
             id: id.into(),
             edges: Vec::new(),
             next: 0,
-            span: 0..0,
+            start: 0,
             processor: None,
         }
     }
 
     pub(crate) fn gate(&mut self, order: usize, note: &Note, start: usize, end: usize) {
         if start < end {
-            let id = u32::try_from(order).expect("the note schedule fits a CLAP note ID");
             let on = NoteEdge {
                 frame: start,
-                id,
+                id: order,
                 key: note.pitch().midi(),
                 velocity: Some(note.vel()),
             };
@@ -65,9 +62,6 @@ impl Hosted {
         end: usize,
         tempo: f64,
     ) -> Result<(), CommandError> {
-        if self.span.contains(&start) {
-            return Ok(());
-        }
         let next = self.next + self.edges[self.next..].partition_point(|edge| edge.frame < end);
         let Some(processor) = &mut self.processor else {
             return Err(self.error("offline instrument was not prepared"));
@@ -75,15 +69,15 @@ impl Hosted {
         processor
             .process(start, end - start, &self.edges[self.next..next], tempo)
             .map_err(|err| self.error(err))?;
-        self.span = start..end;
+        self.start = start;
         self.next = next;
         Ok(())
     }
 
     pub(crate) fn sample(&self, frame: usize) -> Stereo {
-        self.processor.as_ref().map_or([0.0; 2], |processor| {
-            processor.sample(frame - self.span.start)
-        })
+        self.processor
+            .as_ref()
+            .map_or([0.0; 2], |processor| processor.sample(frame - self.start))
     }
 
     fn error(&self, detail: impl std::fmt::Display) -> CommandError {
