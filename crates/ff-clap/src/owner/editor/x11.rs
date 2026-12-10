@@ -2,6 +2,7 @@ use clack_extensions::gui::{GuiError, GuiSize, PluginGui, Window as ClapWindow};
 use clack_host::prelude::PluginMainThreadHandle;
 use x11rb::{
     connection::Connection,
+    properties::{WmSizeHints, WmSizeHintsSpecification},
     protocol::{
         Event as XEvent,
         xproto::{
@@ -86,6 +87,13 @@ impl Window for X11 {
         unsafe { gui.set_parent(&plugin, ClapWindow::from_x11_handle(self.id.into())) }
     }
 
+    fn size_hints(&self, size: GuiSize, minimum: GuiSize, resizable: bool) -> WindowResult<()> {
+        normal_hints(size, minimum, resizable)
+            .set_normal_hints(&self.connection, self.id)?
+            .check()?;
+        Ok(())
+    }
+
     fn resize(&self, size: GuiSize) -> WindowResult<()> {
         self.connection
             .configure_window(
@@ -140,6 +148,45 @@ impl Window for X11 {
             _ => None,
         })
     }
+}
+
+fn normal_hints(size: GuiSize, minimum: GuiSize, resizable: bool) -> WmSizeHints {
+    let dimensions = |size: GuiSize| {
+        (
+            i32::try_from(size.width).expect("validated X11 width fits i32"),
+            i32::try_from(size.height).expect("validated X11 height fits i32"),
+        )
+    };
+    let (width, height) = dimensions(size);
+    WmSizeHints {
+        size: Some((WmSizeHintsSpecification::ProgramSpecified, width, height)),
+        min_size: Some(dimensions(if resizable { minimum } else { size })),
+        max_size: (!resizable).then_some((width, height)),
+        ..WmSizeHints::default()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fixed_size_hints_track_a_plugin_requested_resize() {
+    let initial = GuiSize {
+        width: 320,
+        height: 200,
+    };
+    let resized = GuiSize {
+        width: 480,
+        height: 300,
+    };
+    let fixed = normal_hints(resized, initial, false);
+    assert!(matches!(
+        fixed.size,
+        Some((WmSizeHintsSpecification::ProgramSpecified, 480, 300))
+    ));
+    assert_eq!(fixed.min_size, Some((480, 300)));
+    assert_eq!(fixed.max_size, fixed.min_size);
+    let resizable = normal_hints(resized, initial, true);
+    assert_eq!(resizable.min_size, Some((320, 200)));
+    assert_eq!(resizable.max_size, None);
 }
 
 impl Drop for X11 {

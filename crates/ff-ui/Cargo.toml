@@ -21,6 +21,7 @@ toml.workspace = true
 [dev-dependencies]
 allocation-counter.workspace = true
 egui_kittest.workspace = true
+ff-clap = { workspace = true, features = ["test-synth"] }
 tempfile.workspace = true
 
 [lints]

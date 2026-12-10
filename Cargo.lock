@@ -1580,6 +1580,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "ff-clap",
  "ff-core",
  "ff-dsp",
  "ff-engine",

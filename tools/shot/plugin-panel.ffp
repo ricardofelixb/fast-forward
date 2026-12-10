@@ -1,12 +1,12 @@
 {
   "format": "fast-forward",
   "format_version": 2,
-  "name": "CLAP inspector",
+  "name": "Missing instrument",
   "tempo": 120,
   "loop": {"on": false, "start": 0, "end": 16},
   "master": {"volume_db": 0, "limiter": true},
   "tracks": [
-    {"id": "t1", "name": "Synth", "kind": "notes", "patch": {"clap_id": "ff.fixture"},
+    {"id": "t1", "name": "Synth", "kind": "notes", "patch": {"clap_id": "example.missing-synth", "state": "AQID"},
      "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [],
      "clips": [{"id": "c1", "start": 0, "length": 4, "loops": 1, "audio": null, "notes": [
        {"id": "n1", "pitch": 60, "start": 0, "length": 1, "vel": 100},

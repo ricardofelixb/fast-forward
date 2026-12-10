@@ -52,6 +52,7 @@ fn editor_belongs_to_the_live_generation() {
     let opened = [
         Call::Window,
         Call::Create,
+        Call::SizeHints((320, 200), (320, 200), true),
         Call::Resize(320, 200),
         Call::Parent,
         Call::Map,
@@ -63,12 +64,25 @@ fn editor_belongs_to_the_live_generation() {
     handle.show_editor().unwrap();
     observed(&calls, &[Call::Raise]);
     window.send(Input::Resize(341, 225)).unwrap();
-    observed(&calls, &[Call::SetSize(340, 225), Call::Resize(340, 225)]);
+    observed(
+        &calls,
+        &[
+            Call::SetSize(340, 225),
+            Call::SizeHints((340, 225), (320, 200), true),
+            Call::Resize(340, 225),
+        ],
+    );
 
     for (input, expected) in [
         (Input::Hide, &[Call::Hide, Call::Unmap][..]),
         (Input::Show, &[Call::Map, Call::Show]),
-        (Input::Resize(359, 226), &[Call::Resize(359, 226)]),
+        (
+            Input::Resize(359, 226),
+            &[
+                Call::SizeHints((359, 226), (320, 200), true),
+                Call::Resize(359, 226),
+            ],
+        ),
         (Input::Closed(true), &[Call::Destroy, Call::Release]),
     ] {
         request(input);
@@ -119,6 +133,7 @@ fn partial_failures_unwind_and_allow_reopen() {
             &[
                 Call::Window,
                 Call::Create,
+                Call::SizeHints((320, 200), (320, 200), true),
                 Call::Resize(320, 200),
                 Call::Parent,
                 Call::Destroy,
@@ -130,6 +145,7 @@ fn partial_failures_unwind_and_allow_reopen() {
             &[
                 Call::Window,
                 Call::Create,
+                Call::SizeHints((320, 200), (320, 200), true),
                 Call::Resize(320, 200),
                 Call::Parent,
                 Call::Map,
@@ -152,6 +168,7 @@ fn partial_failures_unwind_and_allow_reopen() {
         &[
             Call::Window,
             Call::Create,
+            Call::SizeHints((320, 200), (320, 200), true),
             Call::Resize(320, 200),
             Call::Parent,
             Call::Map,

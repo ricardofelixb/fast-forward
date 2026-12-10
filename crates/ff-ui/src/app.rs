@@ -1257,6 +1257,15 @@ impl App {
     fn apply_patch_edit(&mut self, edit: patch_panel::Edit) -> bool {
         match edit {
             patch_panel::Edit::Set(command) => self.execute(command.into()).is_some(),
+            patch_panel::Edit::OpenPlugin { track, generation } => {
+                let message = format!("Opened editor for {track}.");
+                self.execute_with_message(
+                    Command::PluginShow { track }.into(),
+                    Some(message),
+                    Some(generation),
+                )
+                .is_some()
+            }
             patch_panel::Edit::Parameters(request, generation) => self
                 .execute_with_message(request, None, Some(generation))
                 .is_some(),
@@ -1854,6 +1863,8 @@ impl App {
                 if generation.is_some() && name == "note copy" && error.code == "project_changed" {
                     self.message = "Nothing to paste.".into();
                     self.error = false;
+                } else if name == "plugin show" {
+                    self.fail(format!("{} {}", error.message, error.hint));
                 } else {
                     self.fail(error.message);
                 }

@@ -76,6 +76,7 @@ fn show_resolves_the_current_assignment_without_replacing_it() {
     let opened = [
         Call::Window,
         Call::Create,
+        Call::SizeHints((320, 200), (320, 200), true),
         Call::Resize(320, 200),
         Call::Parent,
         Call::Map,
@@ -103,6 +104,25 @@ fn show_resolves_the_current_assignment_without_replacing_it() {
     show(&live, "t1").result.unwrap();
     observe(&opened);
     assert_eq!(fixture_instances(), (2, 1));
+
+    // Two separate edits queue instrument changes on opposite sides of a fence.
+    live.execute(command("track patch", &["t1", "init"]).into())
+        .result
+        .unwrap();
+    live.execute(command("track plugin", &["t1", "ff.fixture.gui"]).into())
+        .result
+        .unwrap();
+    show(&live, "t1").result.unwrap();
+    // The old window closes when its processor retires; the new one can open first.
+    let transitions: Vec<_> = (0..closed.len() + opened.len())
+        .map(|_| calls.recv_timeout(Duration::from_secs(2)).unwrap())
+        .collect();
+    assert!(
+        transitions == [&closed[..], &opened[..]].concat()
+            || transitions == [&opened[..], &closed[..]].concat(),
+        "{transitions:?}"
+    );
+
     live.execute(command("track remove", &["t1"]).into())
         .result
         .unwrap();

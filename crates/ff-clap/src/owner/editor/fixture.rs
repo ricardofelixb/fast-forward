@@ -15,6 +15,8 @@ pub enum Call {
     Window,
     /// Create the plugin GUI.
     Create,
+    /// Advertise the preferred size, minimum size, and whether resizing is allowed.
+    SizeHints((u32, u32), (u32, u32), bool),
     /// Resize the parent.
     Resize(u32, u32),
     /// Negotiate the plugin's size.
@@ -111,6 +113,15 @@ impl Window for RecordingWindow {
         call(Call::Parent)
             .then_some(())
             .ok_or(GuiError::SetParentError)
+    }
+
+    fn size_hints(&self, size: GuiSize, minimum: GuiSize, resizable: bool) -> WindowResult<()> {
+        call(Call::SizeHints(
+            (size.width, size.height),
+            (minimum.width, minimum.height),
+            resizable,
+        ));
+        Ok(())
     }
 
     fn resize(&self, size: GuiSize) -> WindowResult<()> {
