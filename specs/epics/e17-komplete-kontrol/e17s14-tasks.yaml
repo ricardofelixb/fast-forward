@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo nextest
 tasks:
   - id: 1
     description: Write references/controllers.md, register it in REFERENCES and link it from SKILL.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -19,6 +19,10 @@ const OUTLINE_PROSE_LIMIT: usize = 120;
 const REFERENCES: &[(&str, &str)] = &[
     ("commands", COMMANDS_OUTLINE),
     (
+        "controllers",
+        include_str!("../skill/references/controllers.md"),
+    ),
+    (
         "generation",
         include_str!("../skill/references/generation.md"),
     ),
