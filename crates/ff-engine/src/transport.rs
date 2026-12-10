@@ -140,6 +140,14 @@ impl Transport {
         self.beat_at(self.frame)
     }
 
+    pub(crate) fn count_in_clock(&self) -> Clock {
+        Clock {
+            origin: 0,
+            beat: 0.0,
+            ..self.clock
+        }
+    }
+
     fn beat_at(&self, frame: usize) -> f64 {
         self.clock.beat
             + (frame - self.clock.origin) as f64 / self.clock.rate / self.clock.seconds_per_beat

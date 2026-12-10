@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --
 tasks:
   - id: 1
     description: Add a one-bar count-in in the audio thread when recording starts from stop, holding the position, clicking four beats, excluding count-in notes from the take, cancelled by stop or record, allocation-free.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [audio, recording]}
     verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --test realtime --test midi_record"

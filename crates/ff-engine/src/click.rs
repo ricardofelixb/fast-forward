@@ -1,11 +1,10 @@
-use crate::transport::Transport;
+use crate::transport::{Clock, Transport};
 
 const LEVEL: f64 = 0.251_188_643_150_958; // -12 dBFS
 
 #[derive(Debug)]
 pub(crate) struct Click {
-    pub(crate) on: bool,
-    rate: f64,
+    rate: u32,
     duration: u32,
     age: u32,
     step: f64,
@@ -17,8 +16,7 @@ impl Click {
     pub(crate) fn new(rate: u32) -> Self {
         let duration = rate.div_ceil(50);
         Self {
-            on: false,
-            rate: f64::from(rate),
+            rate,
             duration,
             age: duration,
             step: 0.0,
@@ -41,21 +39,22 @@ impl Click {
         self.next_frame = transport.clock.frame_at(self.beat);
     }
 
+    pub(crate) fn count_in(&self, clock: Clock) -> CountIn {
+        CountIn::new(self.rate, clock)
+    }
+
     #[expect(clippy::cast_possible_truncation, reason = "live samples use f32")]
-    pub(crate) fn mix(&mut self, transport: &Transport, frame: &mut [f32; 2]) {
-        if !self.on || !transport.playing {
-            return;
-        }
-        if transport.frame as f64 >= self.next_frame {
+    pub(crate) fn mix(&mut self, clock: Clock, at: usize, frame: &mut [f32; 2]) {
+        if at as f64 >= self.next_frame {
             let hz = if self.beat.rem_euclid(4.0) < 1.0 {
                 1500.0
             } else {
                 1000.0
             };
-            self.step = std::f64::consts::TAU * hz / self.rate;
+            self.step = std::f64::consts::TAU * hz / f64::from(self.rate);
             self.age = 0;
             self.beat += 1.0;
-            self.next_frame = transport.clock.frame_at(self.beat);
+            self.next_frame = clock.frame_at(self.beat);
         }
         if self.age < self.duration {
             let sample = ((f64::from(self.age) * self.step).sin() * LEVEL) as f32;
@@ -64,5 +63,43 @@ impl Click {
                 *channel += sample;
             }
         }
+    }
+}
+
+/// A four-beat clock independent of the held playhead.
+#[derive(Debug)]
+pub(crate) struct CountIn {
+    click: Click,
+    clock: Clock,
+    elapsed: usize,
+    end: usize,
+}
+
+impl CountIn {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a four-beat bar is a positive whole frame count"
+    )]
+    fn new(rate: u32, clock: Clock) -> Self {
+        Self {
+            click: Click::new(rate),
+            clock,
+            elapsed: 0,
+            end: (clock.frame_at(4.0) as usize).max(1),
+        }
+    }
+
+    pub(crate) fn span(&self, len: usize) -> usize {
+        len.min(self.end - self.elapsed)
+    }
+
+    pub(crate) fn mix(&mut self, frame: &mut [f32; 2]) {
+        self.click.mix(self.clock, self.elapsed, frame);
+        self.elapsed += 1;
+    }
+
+    pub(crate) fn finished(&self) -> bool {
+        self.elapsed == self.end
     }
 }
