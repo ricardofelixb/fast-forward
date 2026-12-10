@@ -3,7 +3,7 @@
 
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
     thread,
     time::{Duration, Instant},
@@ -112,78 +112,109 @@ fn preset_folder_preferences_work_without_a_session() {
     );
 }
 
-#[test]
-fn folder_presets_work_on_disk_and_refresh_in_a_live_session() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+const REGISTER: [&str; 6] = [
+    "plugin",
+    "preset",
+    "folder",
+    "set",
+    "ff.fixture.folder",
+    "./presets",
+];
+const LIST: [&str; 4] = ["plugin", "preset", "list", "t1"];
+
+/// Writes a `ff.fixture.folder` song, its fixture library and a preset folder.
+fn folder_song(dir: &Path) -> PathBuf {
     let system = dir.join("system");
-    fs::create_dir(&system).unwrap();
-    fs::write(system.join("fixture-folder.clap"), []).unwrap();
+    fs::create_dir(&system).expect("the temporary fixture is writable");
+    fs::write(system.join("fixture-folder.clap"), []).expect("the temporary fixture is writable");
     let presets = dir.join("presets");
-    fs::create_dir(&presets).unwrap();
-    let warm = presets.join("Warm.ffpreset");
-    fs::write(&warm, "Warm\nff.fixture.folder\n0.5").unwrap();
+    fs::create_dir(&presets).expect("the temporary fixture is writable");
+    fs::write(
+        presets.join("Warm.ffpreset"),
+        "Warm\nff.fixture.folder\n0.5",
+    )
+    .expect("the temporary fixture is writable");
     fs::write(
         presets.join("Wide.ffpreset"),
         "Wide\nff.effect.folder\n0.85",
     )
-    .unwrap();
-    fs::write(presets.join("Readme.txt"), "Not a preset").unwrap();
+    .expect("the temporary fixture is writable");
+    fs::write(presets.join("Readme.txt"), "Not a preset")
+        .expect("the temporary fixture is writable");
     fs::write(
         dir.join("song.ffp"),
         include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
     )
-    .unwrap();
-    let command = || {
-        let mut command = cli(dir);
-        command
-            .env("XDG_CONFIG_HOME", dir.join("config"))
-            .env("FF_TEST_CLAP_SYSTEM_ROOT", &system);
-        command
-    };
+    .expect("the temporary fixture is writable");
+    let mut track = folder_cli(dir);
+    read(
+        &track
+            .args([
+                "-p",
+                "song.ffp",
+                "track",
+                "plugin",
+                "t1",
+                "ff.fixture.folder",
+                "--json",
+            ])
+            .output()
+            .expect("the CLI starts"),
+    );
+    presets
+}
+
+fn folder_cli(dir: &Path) -> Command {
+    let mut command = cli(dir);
+    command
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"));
+    command
+}
+
+fn error_message(output: &Output, code: &str) -> String {
+    assert!(!output.status.success());
+    let result: Value = serde_json::from_slice(&output.stderr).expect("CLI errors are JSON");
+    assert_eq!(result["error"]["code"], code, "{result}");
+    result["error"]["message"]
+        .as_str()
+        .expect("errors have a message")
+        .to_owned()
+}
+
+#[test]
+fn folder_presets_list_and_load_on_disk() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let presets = folder_song(dir);
     let disk = |args: &[&str]| {
-        command()
+        let mut command = folder_cli(dir);
+        command
             .args(["-p", "song.ffp"])
             .args(args)
             .arg("--json")
             .output()
             .unwrap()
     };
-    let list = ["plugin", "preset", "list", "t1"];
-    let load = ["plugin", "preset", "load", "t1", "warm"];
-    read(&disk(&["track", "plugin", "t1", "ff.fixture.folder"]));
-    assert_eq!(read(&disk(&list))["supported"], false);
-    let error = |output: Output, code| {
-        assert!(!output.status.success());
-        let result: Value = serde_json::from_slice(&output.stderr).unwrap();
-        assert_eq!(result["error"]["code"], code, "{result}");
-        result["error"]["message"].as_str().unwrap().to_owned()
-    };
-    error(disk(&load), "presets_unsupported");
-    let register = [
-        "plugin",
-        "preset",
-        "folder",
-        "set",
-        "ff.fixture.folder",
-        "./presets",
-    ];
-    read(&disk(&register));
-    let selected = read(&disk(&[&list[..], &["--find", "warm"]].concat()));
+    assert_eq!(read(&disk(&LIST))["supported"], false);
+    error_message(
+        &disk(&["plugin", "preset", "load", "t1", "warm"]),
+        "presets_unsupported",
+    );
+    read(&disk(&REGISTER));
+    let selected = read(&disk(&[&LIST[..], &["--find", "warm"]].concat()));
     assert_eq!(selected["supported"], true);
     assert_eq!(selected["folder"], json!(presets));
     assert_eq!(
         selected["presets"],
         json!([{
-            "name": "Warm", "ref": warm, "category": "", "collection": "presets", "location": "file",
-            "features": [], "factory": false, "user": false, "source": "folder"
+            "name": "Warm", "ref": presets.join("Warm.ffpreset"), "category": "", "collection": "presets",
+            "location": "file", "features": [], "factory": false, "user": false, "source": "folder"
         }])
     );
+    let readme = disk(&["plugin", "preset", "load", "t1", "Readme"]);
     assert_eq!(
-        error(
-            disk(&["plugin", "preset", "load", "t1", "Readme"]),
-            "preset_load_failed"
-        ),
+        error_message(&readme, "preset_load_failed"),
         "invalid fixture preset level"
     );
     read(&disk(&[
@@ -195,14 +226,9 @@ fn folder_presets_work_on_disk_and_refresh_in_a_live_session() {
         "--plugin",
         "ff.effect.folder",
     ]));
-    read(&disk(&[
-        "plugin",
-        "preset",
-        "folder",
-        "set",
-        "ff.effect.folder",
-        "./presets",
-    ]));
+    read(&disk(
+        &[&REGISTER[..4], &["ff.effect.folder", "./presets"]].concat(),
+    ));
     let measure = ["measure", "--track", "t1"];
     let tail = || {
         let energy = |output: Output| {
@@ -214,14 +240,23 @@ fn folder_presets_work_on_disk_and_refresh_in_a_live_session() {
     let before = tail();
     read(&disk(&["plugin", "preset", "load", "i1", "wide"]));
     assert!(tail() > before);
+}
 
-    let mut serve = command();
+#[test]
+fn folder_presets_load_and_refresh_in_a_live_session() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    folder_song(dir);
+    let mut serve = folder_cli(dir);
     serve.args(["serve", "song.ffp", "--no-audio", "--no-midi"]);
     let mut live = live_server::Live::spawn(serve, dir);
-    let run = |args: &[&str]| read(&command().args(args).arg("--json").output().unwrap());
-    assert_eq!(run(&list)["presets"].as_array().unwrap().len(), 3);
+    let run = |args: &[&str]| read(&folder_cli(dir).args(args).arg("--json").output().unwrap());
+    let measure = ["measure", "--track", "t1"];
+    assert_eq!(run(&LIST)["supported"], false);
+    run(&REGISTER);
+    assert_eq!(run(&LIST)["presets"].as_array().unwrap().len(), 3);
     let before = run(&measure);
-    run(&load);
+    run(&["plugin", "preset", "load", "t1", "warm"]);
     assert!(run(&measure)["peak_dbfs"].as_f64().unwrap() < before["peak_dbfs"].as_f64().unwrap());
     run(&["undo"]);
     assert_eq!(run(&measure), before);
@@ -234,17 +269,17 @@ fn folder_presets_work_on_disk_and_refresh_in_a_live_session() {
     )
     .unwrap();
     let depth = run(&["status"])["undo_depth"].clone();
-    run(&[&register[..5], &["./other"]].concat());
-    let poll = run(&[&list[..], &["--no-wait"]].concat());
+    run(&[&REGISTER[..5], &["./other"]].concat());
+    let poll = run(&[&LIST[..], &["--no-wait"]].concat());
     assert_eq!(poll["complete"], false);
     assert_eq!(poll["folder"], json!(fresh));
-    assert_eq!(run(&list)["presets"][0]["name"], "Fresh");
+    assert_eq!(run(&LIST)["presets"][0]["name"], "Fresh");
     fs::write(fresh.join("New.ffpreset"), "New\nff.fixture.folder\n0.75").unwrap();
-    assert_eq!(run(&list)["presets"].as_array().unwrap().len(), 1);
-    run(&[&register[..5], &["./other"]].concat());
-    assert_eq!(run(&list)["presets"].as_array().unwrap().len(), 2);
+    assert_eq!(run(&LIST)["presets"].as_array().unwrap().len(), 1);
+    run(&[&REGISTER[..5], &["./other"]].concat());
+    assert_eq!(run(&LIST)["presets"].as_array().unwrap().len(), 2);
     run(&["plugin", "preset", "folder", "remove", "ff.fixture.folder"]);
-    assert_eq!(run(&list)["supported"], false);
+    assert_eq!(run(&LIST)["supported"], false);
     assert_eq!(run(&["status"])["undo_depth"], depth);
     run(&["quit", "--force"]);
     assert!(live.0.wait().unwrap().success());

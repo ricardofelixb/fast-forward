@@ -210,20 +210,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "plugin param list" | "plugin param get" | "plugin param set" => plugin_params(&data),
         "plugin preset list" => plugin_presets(&data),
         "plugin preset load" => plugin_preset_loaded(&data),
-        "plugin preset folder list" => preset_folders(&data),
-        "plugin preset folder set" | "plugin preset folder remove" => {
-            let action = if command.ends_with("set") {
-                "Registered"
-            } else {
-                "Removed"
-            };
-            Ok(writeln!(
-                io::stdout().lock(),
-                "{action} preset folder {} for {}.",
-                data["folder"].as_str().context("missing preset folder")?,
-                data["plugin"].as_str().context("missing plugin")?
-            )?)
-        }
+        folder if folder.starts_with("plugin preset folder") => preset_folders(folder, &data),
         "plugin show" => plugin_opened(&data),
         "plugin info" => plugin_info(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
@@ -503,7 +490,25 @@ fn plugin_params(data: &Value) -> Result<()> {
     Ok(())
 }
 
-fn preset_folders(data: &Value) -> Result<()> {
+fn preset_folder_changed(command: &str, data: &Value) -> Result<()> {
+    let action = if command.ends_with("set") {
+        "Registered"
+    } else {
+        "Removed"
+    };
+    let folder = data["folder"].as_str().context("missing preset folder")?;
+    let plugin = data["plugin"].as_str().context("missing plugin")?;
+    writeln!(
+        io::stdout().lock(),
+        "{action} preset folder {folder} for {plugin}."
+    )?;
+    Ok(())
+}
+
+fn preset_folders(command: &str, data: &Value) -> Result<()> {
+    if command != "plugin preset folder list" {
+        return preset_folder_changed(command, data);
+    }
     let folders = data["folders"]
         .as_array()
         .context("missing preset folders")?;
@@ -526,7 +531,10 @@ fn preset_folders(data: &Value) -> Result<()> {
 fn plugin_presets(data: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     if data["supported"] == false {
-        return Ok(writeln!(out, "Plugin does not support preset discovery.")?);
+        return Ok(writeln!(
+            out,
+            "Plugin has no preset discovery or registered preset folder."
+        )?);
     }
     if data["complete"] == false {
         return Ok(writeln!(out, "Preset index is not ready.")?);

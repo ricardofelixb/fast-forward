@@ -295,6 +295,16 @@ fn copy_tone(destination: &Path) {
     .expect("copy the fixture recording");
 }
 
+fn seed_preset_folder(dir: &Path, command: &str) {
+    fs::create_dir(dir.join("presets")).expect("the example folder is new");
+    if command.ends_with("remove") {
+        let set: Vec<_> = "plugin preset folder set ff.fixture.folder ./presets"
+            .split(' ')
+            .collect();
+        edit(dir, &set);
+    }
+}
+
 fn seed_audio_for_example(dir: &Path, command: &str) {
     if command == "audio compare" {
         for file in ["before.wav", "after.wav"] {
@@ -394,20 +404,7 @@ fn each_registry_example_runs_against_a_fixture() {
             }
             "audio measure" | "audio tempo" => copy_tone(&dir.join("take.wav")),
             "plugin preset folder set" | "plugin preset folder remove" => {
-                fs::create_dir(dir.join("presets")).unwrap();
-                if spec.name.ends_with("remove") {
-                    edit(
-                        dir,
-                        &[
-                            "plugin",
-                            "preset",
-                            "folder",
-                            "set",
-                            "ff.fixture.folder",
-                            "./presets",
-                        ],
-                    );
-                }
+                seed_preset_folder(dir, spec.name);
             }
             "sample set" => {
                 edit(dir, &["patch", "new", "mypad"]);
