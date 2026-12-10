@@ -110,6 +110,7 @@ fast-forward plugin param list <track> [--find TEXT] [--automatable]   List visi
 fast-forward plugin param get <track> <param>   Read one parameter and its value from a track's CLAP instrument
 fast-forward plugin param set <track> <param> <value> [--text]   Set a CLAP parameter and save it in the instrument state
 fast-forward plugin preset list <track> [--find TEXT] [--no-wait]   List presets for a track's CLAP instrument
+fast-forward plugin preset load <track> <preset>   Load a CLAP instrument preset and save its state
 fast-forward plugin show <track>   Open or raise the embedded X11 editor of a live CLAP instrument
 fast-forward project new <file>   Create a project
 fast-forward return add [name] [--effect KIND]   Add a shared effect return

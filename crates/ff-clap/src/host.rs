@@ -9,6 +9,7 @@ use std::thread::{self, ThreadId};
 
 use clack_extensions::{
     gui::HostGui,
+    log::{HostLog, HostLogImpl, LogSeverity},
     params::{
         HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
         ParamRescanFlags, PluginParams,
@@ -81,6 +82,12 @@ impl SharedHandler<'_> for Shared {
 
     fn request_callback(&self) {
         self.main_requests.fetch_or(CALLBACK, Ordering::Release);
+    }
+}
+
+impl HostLogImpl for Shared {
+    fn log(&self, _: LogSeverity, _: &str) {
+        // Do not let plugin diagnostics prepend text to the CLI's structured replies.
     }
 }
 
@@ -193,6 +200,7 @@ impl HostHandlers for Host {
     fn declare_extensions(builder: &mut HostExtensions<'_, Self>, shared: &Shared) {
         builder
             .register::<HostThreadCheck>()
+            .register::<HostLog>()
             .register::<HostState>()
             .register::<HostParams>()
             .register::<HostPresetLoad>();

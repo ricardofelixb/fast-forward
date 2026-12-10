@@ -92,8 +92,7 @@ pub(super) fn instance<'a>(
             let shared = Shared {
                 host,
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
-                has_params: descriptor.id() != Some(c"ff.fixture.no-params"),
-                has_presets: descriptor.id() == Some(c"ff.fixture"),
+                id: descriptor.id(),
                 read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 edit: edit::Controls::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
@@ -123,8 +122,7 @@ struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
     gui: bool,
-    has_params: bool,
-    has_presets: bool,
+    id: Option<&'a CStr>,
     read_only: bool,
     edit: edit::Controls,
     request_restart: AtomicBool,
@@ -269,10 +267,10 @@ impl Plugin for Gate {
         if shared.is_some_and(|shared| shared.gui) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
-        if shared.is_some_and(|shared| shared.has_params) {
+        if shared.is_some_and(|shared| shared.id != Some(c"ff.fixture.no-params")) {
             builder.register::<clack_extensions::params::PluginParams>();
         }
-        if shared.is_some_and(|shared| shared.has_presets) {
+        if shared.is_some_and(|shared| shared.id == Some(c"ff.fixture")) {
             builder.register::<PluginPresetLoad>();
         }
         builder

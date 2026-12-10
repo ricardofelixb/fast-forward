@@ -22,7 +22,7 @@ pub(super) fn load_level(location: Location<'_>, key: Option<&CStr>) -> Result<f
             .ok_or(c"unknown built-in fixture preset"),
         Location::File { path } => {
             let content = fs::read_to_string(OsStr::from_bytes(path.to_bytes()))
-                .map_err(|_| c"could not read fixture preset")?;
+                .map_err(|_error| c"could not read fixture preset")?;
             content
                 .lines()
                 .nth(2)

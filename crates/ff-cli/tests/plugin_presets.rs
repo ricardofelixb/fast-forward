@@ -107,12 +107,14 @@ fn disk_loads_presets_by_ref_and_name_and_saves_their_sound() {
     let system = dir.join("system");
     fs::create_dir(&system).unwrap();
     fs::write(system.join("fixture-live.clap"), []).unwrap();
-    let first = system.join("one#file.ffpreset");
-    let second = system.join("two.ffpreset");
+    let presets = system.join("presets");
+    fs::create_dir(&presets).unwrap();
+    let first = presets.join("one#file.ffpreset");
+    let second = presets.join("two.ffpreset");
     fs::write(&first, "Soft\nff.fixture\n0.5").unwrap();
     fs::write(&second, "Soft\nff.fixture\n0.75").unwrap();
-    fs::write(system.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
-    fs::write(system.join("gui.ffpreset"), "GUI\nff.fixture.gui\n0.5").unwrap();
+    fs::write(presets.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
+    fs::write(presets.join("gui.ffpreset"), "GUI\nff.fixture.gui\n0.5").unwrap();
     fs::write(
         dir.join("song.ffp"),
         include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
@@ -174,6 +176,7 @@ fn disk_loads_presets_by_ref_and_name_and_saves_their_sound() {
 
     read(&run(&["track", "plugin", "t1", "ff.fixture.gui"]));
     error(load("GUI"), "presets_unsupported");
+    error(load("missing"), "presets_unsupported");
     read(&run(&["track", "plugin", "t1", "ff.fixture"]));
     fs::rename(
         system.join("fixture-live.clap"),

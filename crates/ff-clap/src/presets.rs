@@ -56,6 +56,13 @@ impl PresetLocation {
 }
 
 impl Instance {
+    pub(crate) fn preset_loader(&mut self) -> Result<PluginPresetLoad, ClapError> {
+        self.0
+            .plugin_handle()
+            .get_extension::<PluginPresetLoad>()
+            .ok_or(ClapError::NoPresetLoad)
+    }
+
     pub(crate) fn load_preset(
         &mut self,
         location: &PresetLocation,
@@ -69,10 +76,8 @@ impl Instance {
             PresetLocation::Plugin => None,
         };
         self.0.access_handler(|host| host.preset.error.set(None));
+        let load = self.preset_loader()?;
         let plugin = self.0.plugin_handle();
-        let load = plugin
-            .get_extension::<PluginPresetLoad>()
-            .ok_or(ClapError::NoPresetLoad)?;
         let location = path
             .as_deref()
             .map_or(Location::Plugin, |path| Location::File { path });

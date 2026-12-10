@@ -40,7 +40,7 @@ pub use owner::editor::EditorError;
 pub use owner::editor::fixture as test_editor;
 pub use owner::{
     describe_state, edit_state, installed_instruments, installed_plugins, prepare_instrument,
-    prepare_instrument_with_state, prepare_live_instrument, shutdown,
+    prepare_instrument_with_state, prepare_live_instrument, require_preset_load, shutdown,
 };
 pub use params::{
     Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param,

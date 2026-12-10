@@ -145,6 +145,21 @@ pub(super) fn preset_bundle(id: &str) -> Result<Option<PathBuf>, ClapError> {
     })
 }
 
+/// Checks whether a fresh, inactive instance exposes preset loading.
+///
+/// # Errors
+/// Returns an error if the plugin cannot be opened or lacks `clap.preset-load`.
+pub fn require_preset_load(id: &str) -> Result<(), ClapError> {
+    let id = id.to_owned();
+    owner().map_err(ClapError::Owner)?.request(|reply| {
+        Message::Catalog(Box::new(move |catalog| {
+            let result = load_inactive(catalog, &id, None)
+                .and_then(|mut instance| instance.preset_loader().map(|_| ()));
+            let _sent = reply.send(result);
+        }))
+    })
+}
+
 /// Reads parameters from a fresh, inactive instrument or effect, optionally restoring saved state.
 ///
 /// # Errors

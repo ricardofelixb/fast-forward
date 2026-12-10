@@ -1188,7 +1188,9 @@ fn captures_before(command: &Command, owner: &Track, id: &str) -> bool {
     match command {
         Command::TrackRemove { track } => track == owner.id(),
         Command::InsertRemove { track, insert } => track == owner.id() && insert == id,
-        Command::TrackPatch { track, .. } | Command::PluginParamSet { track, .. } => track == id,
+        Command::TrackPatch { track, .. }
+        | Command::PluginParamSet { track, .. }
+        | Command::PluginPresetLoad { track, .. } => track == id,
         Command::TrackPlugin { track, plugin } => track == id && owner.clap_id() != Some(plugin),
         _ => false,
     }

@@ -126,11 +126,12 @@ fn live_preset_load_undo_restores_editor_gain_and_save_keeps_sound() {
     let before = render_peak(&session, &dir.path().join("before.wav"));
     assert!(before > 0.0);
 
+    let (created, retired) = fixture_instances();
     let reply = execute(&session, &["plugin preset load", "t1", "quiet"]).unwrap();
     assert_eq!(reply["preset"]["ref"], "plugin#quiet");
     assert_eq!(value(&session, "Level"), 0.25);
     assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
-    assert_eq!(fixture_instances(), (2, 1));
+    assert_eq!(fixture_instances(), (created + 1, retired + 1));
     let quiet = render_peak(&session, &dir.path().join("quiet.wav"));
     assert!((quiet - before * 0.25).abs() < 1e-6);
 
