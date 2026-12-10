@@ -1,0 +1,247 @@
+//! Read and edit parameters through the installed CLAP owner's public API.
+#![forbid(unsafe_code)]
+
+use std::sync::atomic::Ordering;
+
+use ff_clap::{
+    ClapError, Edit, FIXTURE_DEACTIVATIONS, NoteEdge, Param, ParamFlags, ParamLookup, ParamValue,
+    describe_state, edit_state, find_param, fixture_instances, prepare_instrument_with_state,
+    prepare_live_instrument,
+};
+
+#[path = "support/fixture.rs"]
+mod fixture;
+
+const SYNTH: &str = "ff.fixture";
+const READ_ONLY: &str = "ff.fixture.read-only";
+const NO_PARAMS: &str = "ff.fixture.no-params";
+const LEGACY: &[u8] = &[0, 255, 128, 64];
+
+fn in_fixture(test: &str) -> bool {
+    fixture::in_fixture(test, "fixture-params.clap")
+}
+
+fn gain() -> Param {
+    Param {
+        id: 0,
+        name: "Gain".into(),
+        module: String::new(),
+        min: 0.0,
+        max: 128.0,
+        default: 128.0,
+        value: 128.0,
+        text: Some("128".into()),
+        flags: ParamFlags {
+            stepped: true,
+            ..ParamFlags::default()
+        },
+    }
+}
+
+fn level() -> Param {
+    Param {
+        id: 1,
+        name: "Level".into(),
+        module: "Amp".into(),
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        value: 1.0,
+        text: Some("1.00".into()),
+        flags: ParamFlags {
+            automatable: true,
+            ..ParamFlags::default()
+        },
+    }
+}
+
+#[test]
+fn describes_both_parameters_and_restores_legacy_state() {
+    if !in_fixture("describes_both_parameters_and_restores_legacy_state") {
+        return;
+    }
+    assert_eq!(describe_state(SYNTH, None).unwrap(), [gain(), level()]);
+    let old_gain = Param {
+        value: 64.0,
+        text: Some("64".into()),
+        ..gain()
+    };
+    assert_eq!(
+        describe_state(SYNTH, Some(LEGACY)).unwrap(),
+        [old_gain, level()]
+    );
+    assert!(matches!(
+        describe_state(SYNTH, Some(&LEGACY[..3])),
+        Err(ClapError::StateLoad(_))
+    ));
+    assert_eq!(fixture_instances(), (3, 3));
+    assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn edits_plain_and_text_values_and_rounds_gain() {
+    if !in_fixture("edits_plain_and_text_values_and_rounds_gain") {
+        return;
+    }
+    for value in [ParamValue::Plain(0.25), ParamValue::Text("0.25".into())] {
+        let edited = edit_state(SYNTH, None, Edit::Param { id: 1, value }).unwrap();
+        let quiet_level = Param {
+            value: 0.25,
+            text: Some("0.25".into()),
+            ..level()
+        };
+        assert_eq!(edited.param, quiet_level);
+        assert_eq!(
+            describe_state(SYNTH, Some(&edited.bytes)).unwrap(),
+            [gain(), quiet_level]
+        );
+    }
+    let edited = edit_state(
+        SYNTH,
+        Some(LEGACY),
+        Edit::Param {
+            id: 0,
+            value: ParamValue::Plain(3.6),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        edited.param,
+        Param {
+            value: 4.0,
+            text: Some("4".into()),
+            ..gain()
+        }
+    );
+    assert_eq!(
+        describe_state(SYNTH, Some(&edited.bytes)).unwrap(),
+        [edited.param, level()]
+    );
+    assert_eq!(fixture_instances(), (6, 6));
+    assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn rejects_invalid_edits_and_reports_a_missing_extension() {
+    if !in_fixture("rejects_invalid_edits_and_reports_a_missing_extension") {
+        return;
+    }
+    let set = |plugin, id, value| edit_state(plugin, None, Edit::Param { id, value });
+    for value in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
+        let Err(ClapError::ParamRange { min, max }) = set(SYNTH, 1, ParamValue::Plain(value))
+        else {
+            panic!("expected a range error for {value}");
+        };
+        assert_eq!((min, max), (0.0, 1.0));
+    }
+    assert!(matches!(
+        set(SYNTH, 0, ParamValue::Plain(128.1)),
+        Err(ClapError::ParamRange { .. })
+    ));
+    assert!(matches!(
+        set(SYNTH, 99, ParamValue::Plain(0.0)),
+        Err(ClapError::UnknownParam(99))
+    ));
+    assert!(matches!(
+        set(SYNTH, 1, ParamValue::Text("loud".into())),
+        Err(ClapError::ParamText)
+    ));
+    assert!(matches!(
+        set(READ_ONLY, 1, ParamValue::Plain(0.25)),
+        Err(ClapError::ReadOnly(1))
+    ));
+    let params = describe_state(READ_ONLY, None).unwrap();
+    assert!(params[1].flags.read_only);
+    assert_eq!(params[1].text, None);
+    assert!(matches!(
+        describe_state(NO_PARAMS, None),
+        Err(ClapError::NoParams)
+    ));
+    assert!(matches!(
+        set(NO_PARAMS, 1, ParamValue::Plain(0.25)),
+        Err(ClapError::NoParams)
+    ));
+}
+
+#[test]
+fn reads_restored_values_and_renders_at_the_edited_level() {
+    if !in_fixture("reads_restored_values_and_renders_at_the_edited_level") {
+        return;
+    }
+    let edited = edit_state(
+        SYNTH,
+        Some(LEGACY),
+        Edit::Param {
+            id: 1,
+            value: ParamValue::Plain(0.25),
+        },
+    )
+    .unwrap();
+    let expected = describe_state(SYNTH, Some(&edited.bytes)).unwrap();
+    let live =
+        prepare_live_instrument(SYNTH, 48_000, 0, Some(edited.bytes.as_slice().into())).unwrap();
+    assert_eq!(live.state_handle().params().unwrap(), expected);
+    let peak = |bytes, expected: &[Param]| {
+        let mut instrument = prepare_instrument_with_state(SYNTH, Some(bytes), 48_000)
+            .expect("fixture starts processing offline");
+        assert_eq!(
+            instrument
+                .state_handle()
+                .params()
+                .expect("read active params"),
+            expected
+        );
+        instrument
+            .process(
+                0,
+                8,
+                &[NoteEdge {
+                    frame: 2,
+                    id: 0,
+                    key: 60,
+                    velocity: Some(127),
+                }],
+                120.0,
+            )
+            .expect("render test note");
+        (0..8)
+            .flat_map(|frame| instrument.sample(frame))
+            .map(f32::abs)
+            .fold(0.0, f32::max)
+    };
+    let full = peak(LEGACY.into(), &describe_state(SYNTH, Some(LEGACY)).unwrap());
+    let quiet = peak(edited.bytes.into(), &expected);
+    assert!(full > 0.0);
+    assert!((quiet - full * 0.25).abs() < f32::EPSILON);
+}
+
+#[test]
+fn finds_ids_and_names_and_reports_ambiguous_paths() {
+    let params = [
+        gain(),
+        level(),
+        Param {
+            id: 2,
+            module: "Filter".into(),
+            ..level()
+        },
+    ];
+    for (key, index) in [
+        ("01", 1),
+        ("gAiN", 0),
+        ("AMP/level", 1),
+        ("filter/LEVEL", 2),
+    ] {
+        assert_eq!(find_param(&params, key).unwrap(), &params[index]);
+    }
+    assert!(matches!(
+        find_param(&params, "Level"),
+        Err(ParamLookup::NotUnique(paths)) if paths == ["Amp/Level", "Filter/Level"]
+    ));
+    for key in ["99", "4294967296", "lev", "", "Amp/Gain"] {
+        assert!(matches!(
+            find_param(&params, key),
+            Err(ParamLookup::Unknown)
+        ));
+    }
+}
