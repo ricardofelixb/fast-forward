@@ -198,6 +198,21 @@ impl HostedState {
                 .expect("hosted track has a CLAP revision"),
         );
     }
+
+    fn rollback_bytes(&self, old: &Track) -> Result<Arc<[u8]>, ff_clap::ClapError> {
+        if self.holds(old)
+            && let Some(bytes) = old.clap_state()
+        {
+            return Ok(Arc::clone(bytes));
+        }
+        // Direct engine updates may start from factory state without a capture.
+        self.handle
+            .snapshot()?
+            .bytes
+            .ok_or(ff_clap::ClapError::StateLoad(
+                "no previous state to restore",
+            ))
+    }
 }
 
 pub(crate) struct PluginCapture {
@@ -759,23 +774,33 @@ impl Plugins {
             }
             // A rejected load can have touched the plugin, and earlier tracks in
             // the batch may already have loaded. Restore all attempted revisions.
-            let dirty_baseline = (state.handle.generation() != state.saved).then_some(state.saved);
-            loaded.push((old, dirty_baseline));
-            match load_state(track.id(), &state.handle, bytes) {
+            let result = state
+                .rollback_bytes(old)
+                .map_err(|error| state_load_error(track.id(), &error))
+                .and_then(|previous| {
+                    let dirty_baseline =
+                        (state.handle.generation() != state.saved).then_some(state.saved);
+                    loaded.push((
+                        track.id(),
+                        Arc::clone(&state.applied),
+                        previous,
+                        dirty_baseline,
+                    ));
+                    load_state(track.id(), &state.handle, bytes)
+                });
+            match result {
                 Ok(generation) => {
                     state.record_revision(track);
                     state.saved = generation;
                 }
                 Err(error) => {
-                    for (old, dirty_baseline) in loaded.into_iter().rev() {
+                    for (id, revision, previous, dirty_baseline) in loaded.into_iter().rev() {
                         let state = self
                             .states
-                            .get_mut(old.id())
+                            .get_mut(id)
                             .expect("loaded instance is still hosted");
-                        if let Some(bytes) = old.clap_state()
-                            && let Ok(generation) = state.handle.load(Arc::clone(bytes))
-                        {
-                            state.record_revision(old);
+                        if let Ok(generation) = state.handle.load(previous) {
+                            state.applied = revision;
                             state.saved = dirty_baseline.unwrap_or(generation);
                         }
                     }
@@ -792,13 +817,17 @@ fn load_state(
     handle: &ff_clap::StateHandle,
     bytes: &Arc<[u8]>,
 ) -> Result<u64, CommandError> {
-    handle.load(Arc::clone(bytes)).map_err(|error| {
-        CommandError::new(
-            "clap_state_load",
-            format!("{id}: {error}"),
-            "Check the instrument and retry.",
-        )
-    })
+    handle
+        .load(Arc::clone(bytes))
+        .map_err(|error| state_load_error(id, &error))
+}
+
+fn state_load_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
+    CommandError::new(
+        "clap_state_load",
+        format!("{id}: {error}"),
+        "Check the instrument and retry.",
+    )
 }
 
 // Physical MIDI retains its existing monitor-on-recorder-backpressure behavior.
