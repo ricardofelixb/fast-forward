@@ -3529,7 +3529,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Track effect kind from fast-forward blocks",
+          "help": "Built-in track effect kind from fast-forward blocks, or clap",
           "max": null,
           "min": null,
           "name": "kind",
@@ -3540,7 +3540,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Block ID; defaults to the first free numbered ID",
+          "help": "Built-in block ID; defaults to the first free numbered ID",
           "max": null,
           "min": null,
           "name": "id",
@@ -3548,9 +3548,111 @@ exit_code: 0
           "type": "text",
           "unit": null,
           "values": null
+        },
+        {
+          "default": null,
+          "help": "CLAP effect descriptor ID (required for clap only)",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
         }
       ],
       "summary": "Append an effect to a return",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward return effect bypass r1 reverb1 on",
+      "group": "return",
+      "kind": "edit",
+      "name": "return effect bypass",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Return effect ID",
+          "max": null,
+          "min": null,
+          "name": "effect",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Whether the effect is bypassed",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": true,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set whether a return effect is bypassed",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward return effect move r1 delay1 1",
+      "group": "return",
+      "kind": "edit",
+      "name": "return effect move",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Return ID",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": true,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Return effect ID",
+          "max": null,
+          "min": null,
+          "name": "effect",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Final position in the chain, counting from 1",
+          "max": 9223372036854775807,
+          "min": 1,
+          "name": "position",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Move an effect in a return's chain",
       "undoable": true
     },
     {
@@ -3573,7 +3675,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Block ID",
+          "help": "Return effect ID",
           "max": null,
           "min": null,
           "name": "block",
@@ -3627,7 +3729,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Set a return effect parameter",
+      "summary": "Set a built-in return effect parameter",
       "undoable": true
     },
     {

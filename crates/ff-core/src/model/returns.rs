@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{FileError, Project, document::next_id};
+use super::{ClapSound, FileError, Project, document::next_id};
 use crate::{
     Block, CommandError,
     patch::{parse_kind, split_endpoint},
@@ -21,7 +21,129 @@ pub struct Return {
     pub(super) volume_db: f64,
     pub(super) pan: f64,
     pub(super) muted: bool,
-    effects: Vec<Block>,
+    effects: Vec<ReturnEffect>,
+}
+
+/// A built-in or CLAP effect in a return's signal chain.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "EffectFile<Block, String, ClapSound>")]
+pub enum ReturnEffect {
+    /// A built-in track effect.
+    Native {
+        /// The effect and its parameters.
+        block: Block,
+        /// Whether the effect passes audio through unchanged.
+        bypassed: bool,
+    },
+    /// A CLAP effect assignment.
+    Clap {
+        /// The project-wide insert ID.
+        id: String,
+        /// Whether the effect is bypassed.
+        bypassed: bool,
+        /// The plugin descriptor and saved state.
+        sound: ClapSound,
+    },
+}
+
+// Flatten native blocks to preserve the existing on-disk layout and field order.
+// Share the representation between owned deserialization and borrowed serialization.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum EffectFile<B, I, S> {
+    Native {
+        #[serde(flatten)]
+        block: B,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bypassed: bool,
+    },
+    Clap {
+        id: I,
+        kind: ClapTag,
+        #[serde(default)]
+        bypassed: bool,
+        #[serde(flatten)]
+        sound: S,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ClapTag {
+    Clap,
+}
+
+impl From<EffectFile<Block, String, ClapSound>> for ReturnEffect {
+    fn from(effect: EffectFile<Block, String, ClapSound>) -> Self {
+        match effect {
+            EffectFile::Native { block, bypassed } => Self::Native { block, bypassed },
+            EffectFile::Clap {
+                id,
+                bypassed,
+                sound,
+                ..
+            } => Self::Clap {
+                id,
+                bypassed,
+                sound,
+            },
+        }
+    }
+}
+
+impl Serialize for ReturnEffect {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let effect: EffectFile<&Block, &str, &ClapSound> = match self {
+            Self::Native { block, bypassed } => EffectFile::Native {
+                block,
+                bypassed: *bypassed,
+            },
+            Self::Clap {
+                id,
+                bypassed,
+                sound,
+            } => EffectFile::Clap {
+                id,
+                kind: ClapTag::Clap,
+                bypassed: *bypassed,
+                sound,
+            },
+        };
+        effect.serialize(serializer)
+    }
+}
+
+impl ReturnEffect {
+    /// Returns the effect ID.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Native { block, .. } => block.id(),
+            Self::Clap { id, .. } => id,
+        }
+    }
+
+    /// Returns whether the effect is bypassed.
+    pub fn bypassed(&self) -> bool {
+        match self {
+            Self::Native { bypassed, .. } | Self::Clap { bypassed, .. } => *bypassed,
+        }
+    }
+
+    /// Returns the built-in block, if this is a native effect.
+    pub fn block(&self) -> Option<&Block> {
+        match self {
+            Self::Native { block, .. } => Some(block),
+            Self::Clap { .. } => None,
+        }
+    }
+
+    /// Returns the assigned plugin, if this is a CLAP effect.
+    pub fn clap(&self) -> Option<&ClapSound> {
+        match self {
+            Self::Native { .. } => None,
+            Self::Clap { sound, .. } => Some(sound),
+        }
+    }
 }
 
 impl Return {
@@ -51,7 +173,7 @@ impl Return {
     }
 
     /// Returns the effects in signal processing order.
-    pub fn effects(&self) -> &[Block] {
+    pub fn effects(&self) -> &[ReturnEffect] {
         &self.effects
     }
 
@@ -60,7 +182,35 @@ impl Return {
         kind: &str,
         id: Option<String>,
     ) -> Result<(), CommandError> {
-        self.effects.push(new_effect(kind, id, &self.effects)?);
+        let block = new_effect(kind, id, &self.effects)?;
+        self.effects.push(ReturnEffect::Native {
+            block,
+            bypassed: false,
+        });
+        Ok(())
+    }
+
+    pub(super) fn bypass_effect(&mut self, id: &str, on: bool) -> Result<(), CommandError> {
+        let index = self.effect_index(id)?;
+        match &mut self.effects[index] {
+            ReturnEffect::Native { bypassed, .. } | ReturnEffect::Clap { bypassed, .. } => {
+                *bypassed = on;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn move_effect(&mut self, id: &str, position: usize) -> Result<(), CommandError> {
+        let from = self.effect_index(id)?;
+        if !(1..=self.effects.len()).contains(&position) {
+            return Err(CommandError::new(
+                "invalid_position",
+                format!("effect position must be from 1 to {}.", self.effects.len()),
+                "Pass the final position in this return's chain, counting from 1.",
+            ));
+        }
+        let effect = self.effects.remove(from);
+        self.effects.insert(position - 1, effect);
         Ok(())
     }
 
@@ -72,7 +222,14 @@ impl Return {
     pub(super) fn set_effect(&mut self, path: &str, input: &Value) -> Result<(), CommandError> {
         let (id, parameter) = split_endpoint(path)?;
         let index = self.effect_index(id)?;
-        self.effects[index].set_param(parameter, input)
+        let ReturnEffect::Native { block, .. } = &mut self.effects[index] else {
+            return Err(CommandError::new(
+                "not_native_effect",
+                format!("effect {id} is a CLAP effect."),
+                "Use fast-forward plugin param set to edit CLAP effect parameters.",
+            ));
+        };
+        block.set_param(parameter, input)
     }
 
     fn effect_index(&self, id: &str) -> Result<usize, CommandError> {
@@ -97,15 +254,22 @@ impl Return {
             return Err(invalid("pan must be from -1 to 1".into()));
         }
         let mut ids = BTreeSet::new();
-        for block in &mut self.effects {
-            let id = block.id();
-            if block.kind().spec().scope != "track" {
-                return Err(invalid(format!("effect {id} must be a track effect")));
+        for effect in &mut self.effects {
+            match effect {
+                ReturnEffect::Native { block, .. } => {
+                    if block.kind().spec().scope != "track" {
+                        return Err(invalid(format!(
+                            "effect {} must be a track effect",
+                            block.id()
+                        )));
+                    }
+                    Block::check_id(block.id())
+                        .and_then(|()| block.normalize_params())
+                        .map_err(|error| invalid(format!("effect {}: {error}", block.id())))?;
+                }
+                ReturnEffect::Clap { id, sound, .. } => sound.validate_id(id)?,
             }
-            Block::check_id(id)
-                .and_then(|()| block.normalize_params())
-                .map_err(|error| invalid(format!("effect {}: {error}", block.id())))?;
-            let id = block.id();
+            let id = effect.id();
             if !ids.insert(id) {
                 return Err(invalid(format!("duplicate effect {id}")));
             }
@@ -134,7 +298,11 @@ impl Send {
     }
 }
 
-fn new_effect(kind: &str, id: Option<String>, existing: &[Block]) -> Result<Block, CommandError> {
+fn new_effect(
+    kind: &str,
+    id: Option<String>,
+    existing: &[ReturnEffect],
+) -> Result<Block, CommandError> {
     let kind = parse_kind(kind)?;
     if kind.spec().scope != "track" {
         return Err(CommandError::new(
@@ -143,10 +311,37 @@ fn new_effect(kind: &str, id: Option<String>, existing: &[Block]) -> Result<Bloc
             "Use fast-forward blocks to check effect kinds.",
         ));
     }
-    Block::new(kind, id, existing)
+    Block::new(kind, id, existing.iter().map(ReturnEffect::id))
 }
 
 impl Project {
+    pub(super) fn add_clap_return_effect(
+        &mut self,
+        ret: &str,
+        plugin: String,
+    ) -> Result<String, CommandError> {
+        let index = self.return_index(ret)?;
+        // Built-in effects may already use a custom i-prefixed ID on this return.
+        let id = loop {
+            let id = next_id(&mut self.next_id.insert, 'i')?;
+            if !self.returns[index]
+                .effects
+                .iter()
+                .any(|effect| effect.id() == id)
+            {
+                break id;
+            }
+        };
+        Arc::make_mut(&mut self.returns[index])
+            .effects
+            .push(ReturnEffect::Clap {
+                id: id.clone(),
+                bypassed: false,
+                sound: ClapSound::new(plugin),
+            });
+        Ok(id)
+    }
+
     pub(super) fn add_return(
         &mut self,
         name: Option<String>,
@@ -156,7 +351,10 @@ impl Project {
         if let Some(kind) = effect {
             let mut block = new_effect(kind, None, &[])?;
             block.set_param("mix", &Value::from(1.0))?;
-            effects.push(block);
+            effects.push(ReturnEffect::Native {
+                block,
+                bypassed: false,
+            });
         }
         let id = next_id(&mut self.next_id.ret, 'r')?;
         self.returns.push(Arc::new(Return {

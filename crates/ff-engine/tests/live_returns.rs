@@ -110,7 +110,15 @@ fn send_and_return_gain_edits_fade_over_ten_ms() {
 fn editing_reverb_size_changes_a_ringing_tail_without_resetting_it() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C2", "0", "0.125"]);
-    edit(&mut doc, "return add", &["room", "--effect", "reverb"]);
+    edit(&mut doc, "return add", &["room"]);
+    edit(&mut doc, "return effect add", &["r1", "delay"]);
+    edit(&mut doc, "return effect bypass", &["r1", "delay1", "on"]);
+    edit(
+        &mut doc,
+        "return effect add",
+        &["r1", "clap", "--plugin", "ff.effect"],
+    );
+    edit(&mut doc, "return effect add", &["r1", "reverb"]);
     edit(&mut doc, "return effect set", &["r1", "reverb1.mix", "1"]);
     edit(&mut doc, "send set", &["t1", "r1", "0"]);
     let (mut engine, mut input) = play(&doc);

@@ -23,8 +23,8 @@ pub use model::{
     AudioClip, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
     CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EditPhase, EqBand,
     EqBandKind, EqShape, FileError, GestureId, Insert, InsertEffect, InsertKind, Kit, Lane,
-    LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return, Send, Sounding, Track,
-    TrackKind,
+    LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return, ReturnEffect, Send, Sounding,
+    Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

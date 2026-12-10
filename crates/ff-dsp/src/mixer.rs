@@ -7,7 +7,7 @@ use std::{mem, sync::Arc};
 use ff_clap::BlockTime;
 use ff_core::{
     Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
-    Pad, Patch, Project, Sounding, Track, TrackKind,
+    Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
 };
 
 use crate::{
@@ -22,7 +22,7 @@ use crate::{
     master::master_gains,
     meter::Peak,
     ramp::Ramp,
-    returns::{ReturnMixer, return_gains},
+    returns::{ReturnMixer, active_blocks, return_gains},
     strip::{Sends, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
     voice::{NoteOn, Origin, end_beat},
 };
@@ -1380,6 +1380,15 @@ fn same_blocks(before: &[Block], after: &[Block]) -> bool {
             .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind())
 }
 
+fn same_return_effects(before: &[ReturnEffect], after: &[ReturnEffect]) -> bool {
+    before.len() == after.len()
+        && before.iter().zip(after).all(|(a, b)| {
+            a.id() == b.id()
+                && a.bypassed() == b.bypassed()
+                && a.block().map(Block::kind) == b.block().map(Block::kind)
+        })
+}
+
 fn return_changes(
     before: &Project,
     after: &Project,
@@ -1396,7 +1405,7 @@ fn return_changes(
         .iter()
         .zip(&previous)
         .map(|(ret, &old)| {
-            old.filter(|&i| same_blocks(before.returns()[i].effects(), ret.effects()))
+            old.filter(|&i| same_return_effects(before.returns()[i].effects(), ret.effects()))
         })
         .collect();
     let changed = layout_changed(&keep, before.returns().len());
@@ -1424,7 +1433,7 @@ fn return_changes(
         if gain.map(f32::to_bits) != return_gains(old).map(f32::to_bits) {
             send(Change::ReturnGain(index, gain));
         }
-        for (block, (a, b)) in old.effects().iter().zip(ret.effects()).enumerate() {
+        for (block, (a, b)) in active_blocks(old).zip(active_blocks(ret)).enumerate() {
             if a != b {
                 send(Change::ReturnBlock(index, block, Effect::settings(b, rate)));
             }

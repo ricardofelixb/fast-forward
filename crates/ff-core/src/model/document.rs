@@ -46,6 +46,14 @@ pub enum Outcome {
         #[serde(rename = "return")]
         ret: String,
     },
+    /// A CLAP return effect was created.
+    ReturnEffect {
+        /// The owner return's ID.
+        #[serde(rename = "return")]
+        ret: String,
+        /// The new effect's ID.
+        effect: String,
+    },
     /// A clip was created.
     Clip {
         /// The new clip's ID.
@@ -758,8 +766,30 @@ impl Project {
                 ret.muted = on.unwrap_or(!ret.muted);
                 changed
             }
-            Command::ReturnEffectAdd { ret, kind, id } => {
-                self.return_mut(&ret)?.add_effect(&kind, id)?;
+            Command::ReturnEffectAdd {
+                ret,
+                kind,
+                id,
+                plugin,
+            } => {
+                if let Some(plugin) = plugin {
+                    let effect = self.add_clap_return_effect(&ret, plugin)?;
+                    Outcome::ReturnEffect { ret, effect }
+                } else {
+                    self.return_mut(&ret)?.add_effect(&kind, id)?;
+                    changed
+                }
+            }
+            Command::ReturnEffectBypass { ret, effect, on } => {
+                self.return_mut(&ret)?.bypass_effect(&effect, on)?;
+                changed
+            }
+            Command::ReturnEffectMove {
+                ret,
+                effect,
+                position,
+            } => {
+                self.return_mut(&ret)?.move_effect(&effect, position)?;
                 changed
             }
             Command::ReturnEffectRemove { ret, block } => {

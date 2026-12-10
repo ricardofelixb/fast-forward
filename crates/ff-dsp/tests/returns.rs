@@ -115,6 +115,26 @@ fn a_long_quiet_gap_does_not_end_the_render_before_a_return_echo() {
 }
 
 #[test]
+fn bypassed_delay_and_clap_pass_the_dry_return_signal_through() {
+    let mut doc = song();
+    edit(&mut doc, "return add", &["echo"]);
+    edit(&mut doc, "send set", &["t1", "r1", "0"]);
+    let dry = render(doc.project(), None);
+    assert!(dry.iter().any(|sample| sample.abs() > 0.01));
+    edit(&mut doc, "return effect add", &["r1", "delay"]);
+    edit(&mut doc, "return effect set", &["r1", "delay1.mix", "1"]);
+    assert_ne!(render(doc.project(), None), dry);
+    edit(&mut doc, "return effect bypass", &["r1", "delay1", "on"]);
+    assert_eq!(render(doc.project(), None), dry);
+    edit(
+        &mut doc,
+        "return effect add",
+        &["r1", "clap", "--plugin", "ff.effect"],
+    );
+    assert_eq!(render(doc.project(), None), dry);
+}
+
+#[test]
 fn a_minus_six_db_send_delivers_about_half_the_signal() {
     let mut doc = song();
     let dry = render(doc.project(), Some(0.0));

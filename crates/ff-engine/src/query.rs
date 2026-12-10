@@ -6,9 +6,9 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
 use ff_core::{
-    CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
-    InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks, Track,
-    TrackKind, block_catalog, registry,
+    CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, ClapSound, Command, CommandError,
+    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks,
+    Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate, compare_windows,
@@ -103,7 +103,25 @@ fn mixer(project: &Project) -> Value {
             })
         })
         .collect();
-    json!({"master": project.master(), "tracks": tracks, "returns": project.returns()})
+    let returns: Vec<_> = project
+        .returns()
+        .iter()
+        .map(|ret| {
+            let effects: Vec<_> = ret
+                .effects()
+                .iter()
+                .map(|effect| match effect.clap() {
+                    Some(sound) => clap_effect_row(effect.id(), effect.bypassed(), sound),
+                    None => json!(effect),
+                })
+                .collect();
+            json!({
+                "id": ret.id(), "name": ret.name(), "volume_db": ret.volume_db(),
+                "pan": ret.pan(), "muted": ret.muted(), "effects": effects,
+            })
+        })
+        .collect();
+    json!({"master": project.master(), "tracks": tracks, "returns": returns})
 }
 
 fn state(project: &Project, revision: u64) -> Result<Value> {
@@ -137,14 +155,22 @@ fn track_list(project: &Project) -> Value {
 }
 
 fn insert_list(track: &Track) -> Value {
-    let inserts: Vec<_> = track.inserts().iter().map(|insert| match insert.effect() {
-        InsertEffect::Clap(sound) => json!({
-            "id": insert.id(), "kind": "clap", "bypassed": insert.bypassed(),
-            "plugin": sound.clap_id(), "state_bytes": sound.state().map_or(0, |bytes| bytes.len()),
-        }),
-        InsertEffect::Eq { .. } | InsertEffect::Compressor { .. } => json!(insert),
-    }).collect();
+    let inserts: Vec<_> = track
+        .inserts()
+        .iter()
+        .map(|insert| match insert.effect() {
+            InsertEffect::Clap(sound) => clap_effect_row(insert.id(), insert.bypassed(), sound),
+            InsertEffect::Eq { .. } | InsertEffect::Compressor { .. } => json!(insert),
+        })
+        .collect();
     json!({"track": track.id(), "inserts": inserts})
+}
+
+fn clap_effect_row(id: &str, bypassed: bool, sound: &ClapSound) -> Value {
+    json!({
+        "id": id, "kind": "clap", "bypassed": bypassed,
+        "plugin": sound.clap_id(), "state_bytes": sound.state().map_or(0, |bytes| bytes.len()),
+    })
 }
 
 fn automation_targets(project: &Project, track: &Track) -> Value {

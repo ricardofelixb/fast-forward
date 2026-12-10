@@ -27,7 +27,7 @@ pub use inserts::{
 };
 pub(crate) use kits::factory_kits;
 pub use kits::{Kit, Pad};
-pub use returns::{Return, Send};
+pub use returns::{Return, ReturnEffect, Send};
 pub use walk::{Cursor, Sounding};
 
 /// A song and its tracks in creation order.

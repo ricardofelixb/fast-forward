@@ -64,20 +64,19 @@ impl Block {
             .filter(|s| !s.is_empty())
     }
 
-    pub(crate) fn new(
+    pub(crate) fn new<'a>(
         kind: BlockKind,
         id: Option<String>,
-        blocks: &[Self],
+        mut ids: impl ExactSizeIterator<Item = &'a str> + Clone,
     ) -> Result<Self, CommandError> {
-        let taken = |id: &str| blocks.iter().any(|block| block.id == id);
         let id = id.unwrap_or_else(|| {
-            (1..=blocks.len() + 1)
+            (1..=ids.len() + 1)
                 .map(|n| format!("{}{n}", kind.spec().name))
-                .find(|id| !taken(id))
+                .find(|id| !ids.clone().any(|existing| existing == id))
                 .expect("one more numbered ID than existing blocks leaves a free ID")
         });
         Self::check_id(&id)?;
-        if taken(&id) {
+        if ids.any(|existing| existing == id) {
             return Err(CommandError::new(
                 "duplicate_block",
                 format!("block {id:?} already exists"),
@@ -209,7 +208,7 @@ impl Patch {
         if self.blocks.len() >= MAX_BLOCKS {
             return Err(invalid("a patch can have at most 32 blocks"));
         }
-        let block = Block::new(kind, id, &self.blocks).map_err(|error| {
+        let block = Block::new(kind, id, self.blocks.iter().map(Block::id)).map_err(|error| {
             if error.code() == "duplicate_block" {
                 invalid(error.to_string())
             } else {
