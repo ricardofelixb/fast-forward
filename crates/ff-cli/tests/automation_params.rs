@@ -82,6 +82,41 @@ fn saved_parameter_lane_does_not_hide_ambiguous_names() {
 }
 
 #[test]
+fn replacing_a_plugin_reserves_stale_lane_ids_until_cleared() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-live.clap");
+    ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
+    ok(dir, &["track", "plugin", "t1", "ff.fixture.midi"]);
+
+    for selector in ["param:1", "param:Amp/Level"] {
+        let reply = error(
+            dir,
+            &["automation", "set", "t1", selector, "4", "0.5", "--json"],
+        );
+        assert_eq!(reply["code"], "stale_param_lane", "{reply}");
+        assert!(
+            reply["hint"]
+                .as_str()
+                .unwrap()
+                .contains("automation clear t1 param:1")
+        );
+    }
+    let reply: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
+    assert_eq!(reply["targets"][1]["target"], "param:1");
+    assert_eq!(reply["targets"][1]["automated"], true);
+
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
+    ok(dir, &["automation", "set", "t1", "param:Level", "4", "0.5"]);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("song.ffp")).unwrap()).unwrap();
+    assert_eq!(
+        saved["tracks"][0]["automation"][0]["param"]["plugin"],
+        "ff.fixture.midi"
+    );
+}
+
+#[test]
 fn disk_parameter_lanes_use_saved_ids_and_metadata() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
