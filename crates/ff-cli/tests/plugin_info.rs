@@ -88,10 +88,9 @@ fn session_reads_live_plugins_and_can_query_without_audio() {
     for audio in [true, false] {
         let session = Session::start_with_input(None, !audio, NoInput).unwrap();
         let run = |name, args: &[&str]| {
-            let args: Vec<_> = args.iter().map(ToString::to_string).collect();
             session
                 .execute(
-                    Command::parse_text(name, &args)
+                    Command::parse_text(name, args)
                         .expect("valid fixture command")
                         .into(),
                 )
@@ -108,9 +107,6 @@ fn session_reads_live_plugins_and_can_query_without_audio() {
         assert_eq!(run("plugin info", &["i1"]), expected_effect("i1"));
         let before = ff_clap::fixture_instances();
         assert_eq!(run("plugin info", &["t1"])["buffer_frames"], 0);
-        assert_eq!(
-            ff_clap::fixture_instances().0 - before.0,
-            usize::from(!audio)
-        );
+        assert_eq!(ff_clap::fixture_instances().0 - before.0, u32::from(!audio));
     }
 }
