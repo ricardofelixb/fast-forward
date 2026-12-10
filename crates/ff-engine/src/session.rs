@@ -564,6 +564,19 @@ impl Session {
                 return Ok(json!(self.hum.disable(&mut self.engine)));
             }
             Request::Command(Command::HumStatus) => return Ok(json!(self.hum.status())),
+            Request::Command(Command::PluginParamList {
+                track,
+                find,
+                automatable,
+            }) => {
+                let track = self.document.project().track(&track)?;
+                return query::plugin_params::list(
+                    track,
+                    self.engine.plugin_state_handle(track),
+                    find.as_deref(),
+                    automatable,
+                );
+            }
             request => request,
         };
         if let Some(error) = self.capture_error.take() {

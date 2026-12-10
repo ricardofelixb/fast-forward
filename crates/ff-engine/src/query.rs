@@ -1,5 +1,7 @@
 //! Commands that can run on an immutable project snapshot.
 
+pub(crate) mod plugin_params;
+
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
@@ -301,6 +303,11 @@ pub fn execute(
             },
         )?,
         Command::PatchShow { patch } => patch_show(project, patch)?,
+        Command::PluginParamList {
+            track,
+            find,
+            automatable,
+        } => plugin_params::list(project.track(track)?, None, find.as_deref(), *automatable)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::Measure {

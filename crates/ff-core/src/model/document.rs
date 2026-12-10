@@ -841,6 +841,7 @@ impl Project {
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PluginList
+            | Command::PluginParamList { .. }
             | Command::PluginShow { .. }
             | Command::KitList
             | Command::KitShow { .. }

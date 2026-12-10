@@ -212,6 +212,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "plugin list" => plugins(&data),
+        "plugin param list" => plugin_params(data["params"].as_array().context("missing params")?),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -417,6 +418,31 @@ fn plugins(data: &Value) -> Result<()> {
         let name = row["name"].as_str().context("missing plugin name")?;
         let vendor = row["vendor"].as_str().context("missing plugin vendor")?;
         writeln!(out, "{id}  {name}  {vendor}")?;
+    }
+    Ok(())
+}
+
+fn plugin_params(params: &[Value]) -> Result<()> {
+    let mut out = io::stdout().lock();
+    for row in params {
+        let id = row["id"].as_u64().context("missing parameter ID")?;
+        let name = row["name"].as_str().context("missing parameter name")?;
+        let module = row["module"].as_str().context("missing parameter module")?;
+        let value = row["value"].as_f64().context("missing parameter value")?;
+        write!(out, "{id}  ")?;
+        if !module.is_empty() {
+            write!(out, "{module}/")?;
+        }
+        write!(out, "{name}  {value}")?;
+        if let Some(text) = row["text"].as_str() {
+            write!(out, " ({text})")?;
+        }
+        let flags = row["flags"].as_array().context("missing parameter flags")?;
+        if !flags.is_empty() {
+            let flags: Vec<_> = flags.iter().filter_map(Value::as_str).collect();
+            write!(out, "  {}", flags.join(", "))?;
+        }
+        writeln!(out)?;
     }
     Ok(())
 }

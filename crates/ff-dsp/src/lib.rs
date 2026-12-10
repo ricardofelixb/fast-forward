@@ -35,6 +35,7 @@ use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
 use inserts::InsertChain;
+pub use instrument::hosted::unavailable as clap_unavailable;
 use instrument::{Instrument, hosted::Hosted};
 pub use master::Master;
 pub use measure::{Measurement, measure};
