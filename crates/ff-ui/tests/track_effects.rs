@@ -3,9 +3,14 @@
 
 #[path = "fixtures/patch.rs"]
 mod patch;
+#[path = "../../ff-engine/tests/support/plugin.rs"]
+mod plugin;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use ff_core::InsertEffect;
 use patch::{execute, frame, press, session};
 
@@ -54,6 +59,52 @@ fn shared_chain_follows_track_selection_and_cli_order() {
     ui.run();
     assert_eq!(handle.snapshot().tracks()[1].inserts(), []);
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
+}
+
+#[test]
+fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
+    if !plugin::in_fixture("keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it") {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+
+    for _ in 0..4 {
+        press(&mut ui, Key::Tab);
+    }
+    let add = "Add plugin…";
+    assert!(ui.get_by_label(add).is_focused());
+    press(&mut ui, Key::Enter);
+    assert!(ui.get_by_label("Fixture Effect").is_focused());
+    assert!(ui.query_by_label_contains("Fixture Synth").is_none());
+    press(&mut ui, Key::Escape);
+    assert!(ui.query_by_label("Fixture Effect").is_none());
+    assert!(ui.get_by_label(add).is_focused());
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::ArrowDown);
+    assert!(ui.get_by_label("Fixture Endless Effect").is_focused());
+    press(&mut ui, Key::ArrowUp);
+    press(&mut ui, Key::Enter);
+    ui.run();
+    let project = handle.snapshot();
+    let insert = &project.tracks()[0].inserts()[1];
+    assert_eq!(insert.id(), "i2");
+    let InsertEffect::Clap(sound) = insert.effect() else {
+        panic!("expected a CLAP insert");
+    };
+    assert_eq!(sound.clap_id(), "ff.effect");
+    assert_eq!(
+        ui.get_by_label_contains("2. ").accesskit_node().is_selected(),
+        Some(true)
+    );
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
 }
 
 #[test]
