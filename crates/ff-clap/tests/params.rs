@@ -368,6 +368,44 @@ fn automation_merges_at_sample_offsets_and_defers_the_overflow() {
 }
 
 #[test]
+fn a_queued_edit_wins_its_sample_until_the_next_automation_edge() {
+    if !in_fixture("a_queued_edit_wins_its_sample_until_the_next_automation_edge") {
+        return;
+    }
+    let mut live = prepare_live_instrument(SYNTH, 48_000, 1, None).unwrap();
+    assert!(live.state_handle().queue_param(1, 0.5).unwrap());
+    let time = BlockTime {
+        frame: 0,
+        beat: 0.0,
+        tempo: 120.0,
+        playing: true,
+    };
+    let note = NoteEdge {
+        frame: 0,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    let lanes = [
+        ParamEdge {
+            frame: 0,
+            id: 1,
+            value: 0.25,
+        },
+        ParamEdge {
+            frame: 4,
+            id: 1,
+            value: 0.75,
+        },
+    ];
+    live.process_live(time, 0, 8, &[note], &mut lanes.as_slice(), false)
+        .unwrap();
+    assert_eq!(live.sample(0), [0.5; 2]);
+    assert_eq!(live.sample(3), [0.5; 2]);
+    assert_eq!(live.sample(4), [0.75; 2]);
+}
+
+#[test]
 fn finds_ids_and_names_and_reports_ambiguous_paths() {
     let params = [
         gain(),
