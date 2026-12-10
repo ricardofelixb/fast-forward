@@ -152,6 +152,32 @@ fn hosted_fade_survives_a_full_retirement_ring() {
 }
 
 #[test]
+fn midi_waits_for_its_project_when_a_reset_is_queued() {
+    if !plugin::in_fixture("midi_waits_for_its_project_when_a_reset_is_queued") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP reset"));
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 127, 60]); // The fixture rejects this key if a stale event reaches it.
+    input.reset(doc.project());
+    input.reset(doc.project()); // The second reset waits for the first one's return fence.
+    midi.handle(&[0x90, 60, 60]);
+    let mut out = [[0.0; 2]; 128];
+    process(&mut live, out.as_flattened_mut());
+    assert!(
+        out.as_flattened()
+            .iter()
+            .all(|sample| sample.to_bits() == 0)
+    );
+    input.reclaim();
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(out[48][0].to_bits(), (60.0_f32 / 127.0).to_bits());
+}
+
+#[test]
 fn track_layout_stops_only_the_removed_hosted_processor() {
     if !plugin::in_fixture("track_layout_stops_only_the_removed_hosted_processor") {
         return;
