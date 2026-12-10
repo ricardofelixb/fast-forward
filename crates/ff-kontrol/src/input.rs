@@ -211,10 +211,8 @@ pub fn parse(model: Model, report: &[u8]) -> Result<Controls, ReportError> {
     let mut flags = [0; 8];
     flags[..FLAGS_END - 1].copy_from_slice(&report[1..FLAGS_END]);
     let flags = u64::from_le_bytes(flags);
-    let knobs = std::array::from_fn(|knob| {
-        let offset = FLAGS_END + 2 * knob;
-        u16::from_le_bytes([report[offset], report[offset + 1]])
-    });
+    let (knob_fields, _) = report[FLAGS_END..KNOBS_END].as_chunks::<2>();
+    let knobs = std::array::from_fn(|knob| u16::from_le_bytes(knob_fields[knob]));
     Ok(Controls {
         buttons: flags & BUTTON_MASK,
         knobs,
@@ -230,11 +228,9 @@ pub fn encode(model: Model, controls: &Controls) -> Vec<u8> {
     report[0] = INPUT_ID;
     let flags = controls.buttons | (u64::from(controls.touched) << TOUCH_BIT);
     report[1..FLAGS_END].copy_from_slice(&flags.to_le_bytes()[..FLAGS_END - 1]);
-    for (field, position) in report[FLAGS_END..KNOBS_END]
-        .chunks_exact_mut(2)
-        .zip(controls.knobs)
-    {
-        field.copy_from_slice(&position.to_le_bytes());
+    let (knob_fields, _) = report[FLAGS_END..KNOBS_END].as_chunks_mut::<2>();
+    for (field, position) in knob_fields.iter_mut().zip(controls.knobs) {
+        *field = position.to_le_bytes();
     }
     report[layout.encoder_offset] = controls.encoder;
     report
