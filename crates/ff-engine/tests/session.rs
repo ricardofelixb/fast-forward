@@ -5,7 +5,9 @@ use std::{path::Path, sync::mpsc};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
-use ff_engine::{Request, Session, SessionHandle, audio::AudioOptions, execute_batch};
+use ff_engine::{
+    ControllerStatus, Request, Session, SessionHandle, Status, audio::AudioOptions, execute_batch,
+};
 use serde_json::{Value, json};
 
 fn silent_session() -> SessionHandle {
@@ -31,6 +33,23 @@ fn patch_usage(row: &Value) -> Value {
         "id": row["id"], "name": row["name"], "factory": row["factory"],
         "reference": row["reference"], "tracks": row["tracks"], "kits": row["kits"],
     })
+}
+
+#[test]
+fn test_sessions_and_older_status_replies_have_no_controller() {
+    let session = silent_session();
+    assert_eq!(session.status().controller, ControllerStatus::default());
+
+    let mut reply = session.execute(Command::Status.into()).result.unwrap();
+    assert!(
+        reply
+            .as_object_mut()
+            .unwrap()
+            .remove("controller")
+            .is_some()
+    );
+    let older: Status = serde_json::from_value(reply).unwrap();
+    assert_eq!(older.controller, ControllerStatus::default());
 }
 
 #[test]

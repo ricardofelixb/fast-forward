@@ -55,6 +55,12 @@ fn untitled_and_explicit_new_projects_share_clean_starter_tracks() {
     }
     assert_eq!(tracks[0]["patch"], "init");
     let before = status();
+    assert_eq!(
+        before["controller"],
+        serde_json::json!({"state": "disabled", "model": null, "verified": null, "hint": null})
+    );
+    let text = String::from_utf8(ok(run(root, &["status"]))).unwrap();
+    assert!(text.lines().any(|line| line == "Controller: disabled."));
     assert_eq!(before["project_path"], Value::Null);
     assert_eq!(before["armed"], "t1");
     assert_eq!(before["recording"], false);
