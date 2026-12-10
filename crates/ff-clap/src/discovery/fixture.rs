@@ -60,7 +60,10 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
             );
         }
-        if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-gui.clap")) {
+        if path.is_some_and(|path| {
+            let path = path.to_bytes();
+            path.ends_with(b"/fixture-gui.clap") || path.ends_with(b"/fixture-live.clap")
+        }) {
             descriptors.push(
                 PluginDescriptor::new("ff.fixture.gui", "Fixture GUI Synth")
                     .with_features([INSTRUMENT]),

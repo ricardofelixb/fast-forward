@@ -57,6 +57,7 @@ impl CommandSpec {
                 | "seek"
                 | "track arm"
                 | "patch audition"
+                | "plugin show"
                 | "kit audition"
                 | "record"
                 | "click on"
@@ -588,6 +589,8 @@ commands! {
     PatchShow { patch: String => text("patch", "Patch name, factory:<name>, or library:<name>") }
         => "patch show", Query, "Show blocks, settings and cables", "fast-forward patch show init";
     PluginList => "plugin list", Query, "List installed CLAP instruments by descriptor ID", "fast-forward plugin list --json";
+    PluginShow { track: String => TRACK }
+        => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
     ClipAdd {
         track: String => TRACK,
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
@@ -1204,6 +1207,7 @@ impl Command {
             | Self::PatchList { .. }
             | Self::PatchShow { .. }
             | Self::PluginList
+            | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList
             | Self::KitShow { .. }

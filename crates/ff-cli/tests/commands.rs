@@ -157,7 +157,7 @@ fn plugin_show_requires_a_running_session_even_with_a_project_argument() {
         let args = [prefix, &["plugin", "show", "t1", "--json"]].concat();
         let output = fast_forward(temp.path(), &args).output().unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let data: Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(data["error"]["code"], "plugin_live_only");
         let hint = data["error"]["hint"].as_str().unwrap();
