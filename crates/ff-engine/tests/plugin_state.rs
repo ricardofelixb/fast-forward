@@ -408,12 +408,12 @@ fn offline_restore_uses_binary_state_and_rejects_unreadable_state() {
     let mut baseline_samples = [0.0; 512];
     let mut edited_samples = [0.0; 512];
     render(&default)
-        .prepare_instruments()
+        .prepare_plugins()
         .unwrap()
         .try_read(&mut baseline_samples)
         .unwrap();
     render(&edited)
-        .prepare_instruments()
+        .prepare_plugins()
         .unwrap()
         .try_read(&mut edited_samples)
         .unwrap();
@@ -427,7 +427,7 @@ fn offline_restore_uses_binary_state_and_rejects_unreadable_state() {
     song["tracks"][0]["patch"]["state"] = json!("AP+BQA==");
     let rejected = load(&song);
     assert!(
-        matches!(render(&rejected).prepare_instruments(), Err(err) if err.to_string().contains("restore"))
+        matches!(render(&rejected).prepare_plugins(), Err(err) if err.to_string().contains("restore"))
     );
     let session = open(&file);
     let play = execute(&session, Command::Play).unwrap();

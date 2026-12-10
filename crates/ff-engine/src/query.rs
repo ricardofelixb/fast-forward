@@ -518,7 +518,7 @@ fn measure(
         scope,
         from,
         to,
-        measurement: render.prepare_instruments()?.try_measure()?,
+        measurement: render.prepare_plugins()?.try_measure()?,
     })
 }
 

@@ -61,9 +61,7 @@ fn actual_callback_sizes_match_offline_without_source_delay() {
     edit(&mut doc, "track add", &["native"]);
     edit(&mut doc, "note add", &["t3", "E4", "0", "0.02"]);
     let project = doc.project();
-    let mut render = Render::new(project, Some(0.1))
-        .prepare_instruments()
-        .unwrap();
+    let mut render = Render::new(project, Some(0.1)).prepare_plugins().unwrap();
     let mut expected = [0.0; 4096];
     assert_eq!(render.try_read(&mut expected).unwrap(), 2048);
     drop(render);
@@ -109,7 +107,7 @@ fn loop_and_tempo_seek_boundaries_follow_the_project_clock() {
             .contains("t2: CLAP instrument \"ff.fixture.missing\"")
     );
     let mut reference = Render::new(doc.project(), Some(0.1))
-        .prepare_instruments()
+        .prepare_plugins()
         .unwrap();
     let mut cycle = [0.0; 512];
     assert_eq!(reference.try_read(&mut cycle).unwrap(), 256);
@@ -129,7 +127,7 @@ fn loop_and_tempo_seek_boundaries_follow_the_project_clock() {
     // FF seeks to onsets at or after the new playhead, without chasing old gates.
     edit(&mut doc, "note remove", &["n1"]);
     let mut reference = Render::range(doc.project(), seek, None, Some(0.0), 48_000)
-        .prepare_instruments()
+        .prepare_plugins()
         .unwrap();
     let mut expected = [0.0; 192];
     assert_eq!(reference.try_read(&mut expected).unwrap(), 96);

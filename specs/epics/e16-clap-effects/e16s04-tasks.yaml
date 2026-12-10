@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p f
 tasks:
   - id: 1
     description: Add ClapSlot with the frame-driven 64-frame block buffer and Processor::Clap with bypass. Rename prepare_instruments to prepare_plugins, prepare CLAP inserts offline, and report clap_unavailable per insert.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [dsp, clap-host]}
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render --test plugin_render"

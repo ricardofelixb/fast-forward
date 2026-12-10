@@ -60,7 +60,7 @@ pub(crate) fn render(
         render.max_frames() <= max_frames,
         "the render is too long for a WAV file."
     );
-    let mut render = render.prepare_instruments()?;
+    let mut render = render.prepare_plugins()?;
     let (frames, peak, clipped_samples) =
         write_atomic(path, true, |file| write_samples(file, &mut render, spec))?;
     Ok(WavReport {
