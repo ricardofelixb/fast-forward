@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-ui --test patch_picker && bash tools/s
 tasks:
   - id: 1
     description: Add the Presets category to the picker for CLAP tracks with non-blocking polling, caching, filtering and preset loading, covered in patch_picker tests, and mention it in sound-and-mix.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [picker, presets, accessibility]}
     verify: "cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

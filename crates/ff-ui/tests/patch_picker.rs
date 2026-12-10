@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    env, fs,
+    env,
     path::PathBuf,
     thread,
     time::{Duration, Instant},
@@ -16,7 +16,10 @@ mod patch;
 mod plugin;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
-use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{By, NodeT, Queryable},
+};
 use ff_core::{CatalogEntry, CatalogKind};
 use ff_engine::{Session, audio::AudioOptions};
 use patch::{execute, frame, press, session};
@@ -90,8 +93,8 @@ fn presets_index_filter_and_load_without_closing_the_picker() {
     }
     let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
     let presets = root.join("presets");
-    fs::create_dir(&presets).unwrap();
-    fs::write(presets.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
+    std::fs::create_dir(&presets).unwrap();
+    std::fs::write(presets.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
 
     let handle = session();
     execute(&handle, "track add", &["Other"]);
@@ -100,22 +103,21 @@ fn presets_index_filter_and_load_without_closing_the_picker() {
     press(&mut ui, Key::B);
     assert!(ui.query_by_label("Presets").is_none());
     execute(&handle, "track plugin", &["t1", "ff.fixture"]);
-    ui.step();
+    ui.run(); // Settle the modal after the category list changes size.
     ui.get_by_label("Plugins").click();
     ui.run();
-    assert!(ui.get_by_label("Plugins").rect().left() < ui.get_by_label("Presets").rect().left());
+    ui.get(row("> * Fixture Synth plugin Fast Forward"));
+    ui.get_by_label("Presets");
     press(&mut ui, Key::ArrowRight);
-    ui.get_by_label("Indexing presets…");
-
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while ui.query_by_label("Indexing presets…").is_some() {
-        assert!(Instant::now() < deadline, "preset index never completed");
-        thread::sleep(Duration::from_millis(5));
-        ui.step();
-    }
+    assert!(
+        ui.get_by_label("Indexing presets…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    finish_indexing(&mut ui);
     ui.get_by_label_contains("Loud");
     press(&mut ui, Key::Slash);
-    ui.event(Event::Text("quiet".into()));
+    ui.event(Event::Text("quiet DYNAMICS pack".into()));
     ui.step();
     let quiet = row("> Quiet Dynamics Fixture Pack");
     ui.get(quiet.clone());
@@ -143,6 +145,24 @@ fn presets_index_filter_and_load_without_closing_the_picker() {
     ui.get_by_label("invalid fixture preset level");
     ui.get_by_label_contains("Instrument  t1");
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
+
+    execute(&handle, "track plugin", &["t1", "ff.fixture.midi"]);
+    ui.step();
+    assert!(ui.query_by_label_contains("Loud").is_none());
+    finish_indexing(&mut ui);
+    assert!(ui.query_by_label("Presets").is_none());
+    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
+    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label_contains("Loud"); // The original plugin's rows are already cached.
+}
+
+fn finish_indexing(ui: &mut Harness<'_>) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ui.query_by_label("Indexing presets…").is_some() {
+        assert!(Instant::now() < deadline, "preset index never completed");
+        thread::sleep(Duration::from_millis(5));
+        ui.step();
+    }
 }
 
 fn note_name(pitch: ff_core::Pitch) -> String {

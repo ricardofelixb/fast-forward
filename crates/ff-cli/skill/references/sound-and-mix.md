@@ -13,7 +13,7 @@ Use the [mixing guide](mixing.md) to balance the whole song and set final loudne
 
 ### Installed CLAP instruments
 
-In the window, select a note track and press `B` to open the Instrument picker. Choose **Plugins** to see installed CLAP instruments by name and vendor. Search by name, then click an instrument or select it and press `Enter`. Plugins cannot be previewed in the picker.
+In the window, select a note track and press `B` to open the Instrument picker. Choose **Plugins** to see installed CLAP instruments by name and vendor. Search by name, then click an instrument or select it and press `Enter`. For the assigned CLAP instrument, choose **Presets** to browse its presets if available. Search by name, category, collection or feature. Click a preset or press `Enter` to load it and keep the picker open. Plugins and presets cannot be previewed in the picker.
 
 Run `fast-forward plugin list --json` to see installed instruments and effects by descriptor `id`, with `name`, `vendor` and `kinds`. Add `--kind instrument` to find instruments for note tracks, or `--kind effect` to list only effects. Effect listing reports declared features, not whether Fast Forward can use the plugin. Use the ID, not the `.clap` filename. The running session scans its own roots on first lookup; restart it to pick up changes. Without a session, the CLI scans directly. Fast Forward searches the colon-separated roots in `CLAP_PATH` in order, then `~/.clap`, then `/usr/lib/clap`. Use only trusted roots: discovery loads native code. The command does not install or download plugins.
 

@@ -800,6 +800,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .chain([
             patch_picker::ASSIGN,
             patch_picker::ASSIGN_PLUGIN,
+            patch_picker::LOAD_PRESET,
             patch_picker::AUDITION,
         ])
 }

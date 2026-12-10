@@ -1,4 +1,6 @@
-use std::{borrow::Cow, rc::Rc};
+mod presets;
+
+use std::{borrow::Cow, rc::Rc, time::Duration};
 
 use egui::{
     Button, Context, Frame, Id, Key, Label, Modal, Modifiers, PointerButton, ScrollArea, Stroke,
@@ -11,7 +13,8 @@ use ff_core::{
     CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Pitch,
     PreviewPolicy, Project, Track, TrackKind,
 };
-use ff_engine::sound_library::Library;
+use ff_engine::{SessionHandle, sound_library::Library};
+use presets::{Preset, Presets};
 
 use crate::{
     Palette,
@@ -23,6 +26,7 @@ use crate::{
 
 pub(crate) const ASSIGN: &str = "track patch";
 pub(crate) const ASSIGN_PLUGIN: &str = "track plugin";
+pub(crate) const LOAD_PRESET: &str = "plugin preset load";
 pub(crate) const AUDITION: &str = "patch audition";
 const WIDTH_CHARS: f32 = 48.0;
 const PADDING: i8 = 4;
@@ -38,6 +42,7 @@ enum Category {
     Project,
     Library,
     Plugins,
+    Presets,
 }
 
 impl Category {
@@ -48,6 +53,7 @@ impl Category {
             Self::Project => "Project",
             Self::Library => "Library",
             Self::Plugins => "Plugins",
+            Self::Presets => "Presets",
         }
     }
 
@@ -68,7 +74,7 @@ impl Category {
             origin: match self {
                 Self::Project => Some(CatalogOrigin::Project),
                 Self::Library => Some(CatalogOrigin::Library),
-                Self::All | Self::Named(_) | Self::Plugins => None,
+                Self::All | Self::Named(_) | Self::Plugins | Self::Presets => None,
             },
         }
         .apply(project.catalog().chain(library.entries()))
@@ -81,7 +87,7 @@ struct Sounds {
     plugins: Rc<[Plugin]>,
 }
 
-fn categories(project: &Project, sounds: &Sounds) -> Vec<Category> {
+fn categories(project: &Project, sounds: &Sounds, presets: &Presets) -> Vec<Category> {
     let mut categories = vec![Category::All];
     for name in Category::All
         .entries(project, &sounds.library, "")
@@ -99,6 +105,9 @@ fn categories(project: &Project, sounds: &Sounds) -> Vec<Category> {
     if !sounds.plugins.is_empty() {
         categories.push(Category::Plugins);
     }
+    if !matches!(presets, Presets::Hidden) {
+        categories.push(Category::Presets);
+    }
     categories
 }
 
@@ -106,6 +115,7 @@ fn categories(project: &Project, sounds: &Sounds) -> Vec<Category> {
 enum RowId<T> {
     Sound(CatalogOrigin, T),
     Plugin(T),
+    Preset(T),
 }
 
 impl<T> RowId<T> {
@@ -113,6 +123,7 @@ impl<T> RowId<T> {
         match self {
             Self::Sound(origin, name) => RowId::Sound(origin, f(name)),
             Self::Plugin(id) => RowId::Plugin(f(id)),
+            Self::Preset(reference) => RowId::Preset(f(reference)),
         }
     }
 }
@@ -121,6 +132,7 @@ impl<T> RowId<T> {
 enum Entry<'a> {
     Sound(CatalogEntry<'a>),
     Plugin(&'a Plugin),
+    Preset(&'a Preset),
 }
 
 impl<'a> Entry<'a> {
@@ -128,6 +140,7 @@ impl<'a> Entry<'a> {
         match self {
             Self::Sound(entry) => RowId::Sound(entry.id.origin, entry.id.name),
             Self::Plugin(plugin) => RowId::Plugin(&plugin.id),
+            Self::Preset(preset) => RowId::Preset(&preset.reference),
         }
     }
 
@@ -135,6 +148,7 @@ impl<'a> Entry<'a> {
         match self {
             Self::Sound(entry) => entry.id.name,
             Self::Plugin(plugin) => &plugin.name,
+            Self::Preset(preset) => &preset.name,
         }
     }
 }
@@ -163,11 +177,13 @@ pub(crate) struct PatchPicker {
     reveal: bool,
     selected: Option<RowId<String>>,
     sounds: Rc<Sounds>,
+    presets: presets::Catalog,
     removal: Option<(Command, u64, String)>,
 }
 
 pub(crate) enum Decision {
     Choose(Command),
+    LoadPreset(Command),
     Audition(Command),
     Remove(Command, u64),
     Refused(String),
@@ -192,6 +208,7 @@ impl PatchPicker {
                 library: Library::read(),
                 plugins,
             }),
+            presets: presets::Catalog::default(),
             removal: None,
         }
     }
@@ -218,6 +235,7 @@ impl PatchPicker {
         self.selected.as_ref().map(|id| match id {
             RowId::Sound(origin, name) => RowId::Sound(*origin, name.as_str()),
             RowId::Plugin(id) => RowId::Plugin(id.as_str()),
+            RowId::Preset(reference) => RowId::Preset(reference.as_str()),
         })
     }
 
@@ -236,7 +254,23 @@ impl PatchPicker {
         Some(RowId::Sound(id.origin, id.name))
     }
 
-    fn entries<'a>(&self, project: &'a Project, sounds: &'a Sounds) -> Vec<Entry<'a>> {
+    fn entries<'a>(
+        &self,
+        project: &'a Project,
+        sounds: &'a Sounds,
+        presets: &'a Presets,
+    ) -> Vec<Entry<'a>> {
+        if self.category == Category::Presets {
+            let Presets::Ready(rows) = presets else {
+                return Vec::new();
+            };
+            let query = self.query.to_lowercase();
+            return rows
+                .iter()
+                .filter(|preset| preset.matches(&query))
+                .map(Entry::Preset)
+                .collect();
+        }
         if self.mode.browses() {
             let mut entries = if self.category == Category::Plugins {
                 Vec::new()
@@ -299,6 +333,27 @@ impl PatchPicker {
         }
     }
 
+    pub(crate) fn poll_presets(
+        &mut self,
+        ctx: &Context,
+        project: &Project,
+        handle: &SessionHandle,
+    ) {
+        if self.category != Category::Presets || ctx.current_pass_index() != 0 {
+            return;
+        }
+        if let Ok(track) = self.track(project) {
+            self.presets.poll(track, handle);
+            if matches!(self.presets.get(track), Presets::Hidden) {
+                self.category = if self.sounds.plugins.is_empty() {
+                    Category::All
+                } else {
+                    Category::Plugins
+                };
+            }
+        }
+    }
+
     pub(crate) fn input(
         &mut self,
         ctx: &Context,
@@ -319,12 +374,13 @@ impl PatchPicker {
             return None;
         }
         let sounds = Rc::clone(&self.sounds);
-        let mut entries = self.entries(project, &sounds);
+        let presets = self.presets.get(track);
+        let mut entries = self.entries(project, &sounds, &presets);
         self.sync(&entries);
         while let Some(key) = keys::picker_pressed(ctx) {
             let decision = match key {
                 PickerAction::Category(delta) if self.mode.browses() => {
-                    let categories = categories(project, &sounds);
+                    let categories = categories(project, &sounds, &presets);
                     let index = categories
                         .iter()
                         .position(|category| category == &self.category)
@@ -332,7 +388,14 @@ impl PatchPicker {
                     let category = &categories[index
                         .saturating_add_signed(isize::from(delta))
                         .min(categories.len() - 1)];
-                    self.change_category(category.clone(), (project, &sounds), track, &mut entries)
+                    self.change_category(
+                        category.clone(),
+                        project,
+                        &sounds,
+                        track,
+                        &presets,
+                        &mut entries,
+                    )
                 }
                 PickerAction::Choose => self.choice(track, project),
                 PickerAction::Hear => self.audition(track, project, &entries),
@@ -360,7 +423,7 @@ impl PatchPicker {
                 }
                 PickerAction::ClearOrClose if !self.query.is_empty() => {
                     self.clear_query();
-                    entries = self.entries(project, &sounds);
+                    entries = self.entries(project, &sounds, &presets);
                     self.sync(&entries);
                     None
                 }
@@ -397,8 +460,10 @@ impl PatchPicker {
     fn change_category<'a>(
         &mut self,
         category: Category,
-        (project, sounds): (&'a Project, &'a Sounds),
+        project: &'a Project,
+        sounds: &'a Sounds,
         track: &Track,
+        presets: &'a Presets,
         entries: &mut Vec<Entry<'a>>,
     ) -> Option<Decision> {
         if category == self.category {
@@ -406,7 +471,7 @@ impl PatchPicker {
         }
         let previous = entries.get(self.row).map(|entry| entry.id());
         self.category = category;
-        *entries = self.entries(project, sounds);
+        *entries = self.entries(project, sounds, presets);
         self.sync(entries);
         if self.selected() == previous {
             None
@@ -464,6 +529,13 @@ impl PatchPicker {
                 track: self.track.clone(),
                 plugin: id.into(),
             },
+            RowId::Preset(reference) => {
+                return Some(Decision::LoadPreset(Command::PluginPresetLoad {
+                    track: self.track.clone(),
+                    preset: reference.into(),
+                    state: None,
+                }));
+            }
             RowId::Sound(origin, name) => {
                 let patch = CatalogId { origin, name }.reference().into_owned();
                 match &self.mode {
@@ -482,7 +554,7 @@ impl PatchPicker {
         self.row = 0;
     }
 
-    fn draw_search(&mut self, ui: &mut Ui, clipboard: &Prompt) -> bool {
+    fn draw_search(&mut self, ui: &mut Ui, clipboard: &Prompt, category: &Category) -> bool {
         let id = ui.scope_id().with("search");
         let (escape, results) = if self.search_focused {
             ui.memory_mut(|memory| memory.request_focus(id));
@@ -500,7 +572,11 @@ impl PatchPicker {
             TextEdit::singleline(&mut self.query)
                 .id(id)
                 .desired_width(ui.available_width())
-                .hint_text("Search sounds")
+                .hint_text(if *category == Category::Presets {
+                    "Search presets"
+                } else {
+                    "Search sounds"
+                })
                 .return_key(None),
         );
         if edit.changed() {
@@ -549,7 +625,7 @@ impl PatchPicker {
             SEARCH_HINT
         } else if !self.mode.browses() {
             "Up/Down select  Enter choose  Space hear\nDel delete  Esc close"
-        } else if self.category == Category::Plugins
+        } else if matches!(self.category, Category::Plugins | Category::Presets)
             || matches!(self.selected(), Some(RowId::Plugin(_)))
         {
             PLUGIN_HINT
@@ -573,6 +649,7 @@ impl PatchPicker {
         };
         let assigned = Self::assigned(&self.mode, track, project);
         let sounds = Rc::clone(&self.sounds);
+        let presets = self.presets.get(track);
         let frame = Frame::new()
             .fill(palette.background)
             .stroke(Stroke::new(BORDER, palette.muted))
@@ -605,15 +682,15 @@ impl PatchPicker {
                 let category = if simple {
                     self.category.clone()
                 } else {
-                    self.draw_categories(ui, categories(project, &sounds))
+                    self.draw_categories(ui, categories(project, &sounds, &presets))
                 };
-                if !simple && self.draw_search(ui, clipboard) {
+                if !simple && self.draw_search(ui, clipboard, &category) {
                     return Some(Decision::Close);
                 }
-                let mut entries = self.entries(project, &sounds);
+                let mut entries = self.entries(project, &sounds, &presets);
                 self.sync(&entries);
                 let preview =
-                    self.change_category(category, (project, &sounds), track, &mut entries);
+                    self.change_category(category, project, &sounds, track, &presets, &mut entries);
                 let hint = WidgetText::from(self.hint()).into_galley(
                     ui,
                     Some(TextWrapMode::Wrap),
@@ -624,28 +701,35 @@ impl PatchPicker {
                     + frame_space
                     + hint.size().y
                     + ui.spacing().item_spacing.y;
-                let clicked = if entries.is_empty() {
-                    ui.label(if self.query.is_empty() {
-                        if matches!(self.mode, Mode::Kit) {
-                            "No kits available. Create a kit first."
+                let clicked =
+                    if self.category == Category::Presets && matches!(presets, Presets::Pending) {
+                        ui.add_enabled(false, Button::new("Indexing presets…"));
+                        ctx.request_repaint_after(Duration::from_millis(16));
+                        None
+                    } else if entries.is_empty() {
+                        ui.label(if self.category == Category::Presets {
+                            "No matching presets"
+                        } else if self.query.is_empty() {
+                            if matches!(self.mode, Mode::Kit) {
+                                "No kits available. Create a kit first."
+                            } else {
+                                "No patches in this category."
+                            }
                         } else {
-                            "No patches in this category."
-                        }
+                            "No matching sounds"
+                        });
+                        None
                     } else {
-                        "No matching sounds"
-                    });
-                    None
-                } else {
-                    draw_rows(
-                        ui,
-                        &entries,
-                        (self.row, !simple || std::mem::take(&mut self.reveal)),
-                        assigned,
-                        char_width,
-                        body_height - chrome,
-                        simple,
-                    )
-                };
+                        draw_rows(
+                            ui,
+                            &entries,
+                            (self.row, !simple || std::mem::take(&mut self.reveal)),
+                            assigned,
+                            char_width,
+                            body_height - chrome,
+                            simple,
+                        )
+                    };
                 ui.label(hint);
                 if let Some(index) = clicked {
                     self.select(&entries, index);
@@ -696,6 +780,9 @@ fn draw_rows(
         .map(|entry| match entry {
             Entry::Sound(sound) => 22 + sound.category.map_or(1, str::len),
             Entry::Plugin(plugin) => 14 + plugin.vendor.chars().count().min(16),
+            Entry::Preset(preset) => {
+                8 + (preset.category.chars().count() + preset.collection.chars().count()).min(20)
+            }
         })
         .max()
         .unwrap_or(0);
@@ -730,6 +817,10 @@ fn draw_rows(
                         "{cursor} {current} {short_name:name_width$}  plugin  {}",
                         plugin.vendor
                     ),
+                    Entry::Preset(preset) => format!(
+                        "{cursor} {current} {short_name:name_width$}  {}  {}",
+                        preset.category, preset.collection
+                    ),
                     Entry::Sound(sound) => {
                         let origin = sound.id.origin.as_str();
                         if simple {
@@ -755,6 +846,12 @@ fn draw_rows(
                         if !plugin.vendor.is_empty() {
                             ui.label(&plugin.vendor);
                         }
+                    });
+                } else if let Entry::Preset(preset) = entry {
+                    response = response.on_hover_ui(|ui| {
+                        ui.label(&preset.name);
+                        ui.label(&preset.category);
+                        ui.label(&preset.collection);
                     });
                 } else if matches!(short_name, Cow::Owned(_)) {
                     response = response.on_hover_text(name);
