@@ -246,6 +246,85 @@ fn sends_are_unique_and_return_removal_undoes_as_one_step() {
     assert_eq!(doc.project(), &before);
 }
 
+#[test]
+fn effect_chain_preserves_legacy_bytes_and_round_trips_clap_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mix.ffp");
+    let mut doc = Document::new(Project::new("mix"));
+    edit(&mut doc, "track add", &["lead"]);
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(&mut doc, "return add", &["verb", "--effect", "reverb"]);
+    doc.project().save(&path).unwrap();
+    let legacy = fs::read_to_string(&path).unwrap();
+    assert!(legacy.contains(concat!(
+        "        {\n",
+        "          \"id\": \"reverb1\",\n",
+        "          \"kind\": \"reverb\",\n",
+        "          \"params\": {\n",
+        "            \"mix\": 1.0\n",
+        "          }\n",
+        "        }",
+    )));
+    Project::load(&path).unwrap().save(&path).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+
+    assert_eq!(
+        edit(
+            &mut doc,
+            "return effect add",
+            &["r1", "clap", "--plugin", "ff.effect"]
+        ),
+        json!({"return": "r1", "effect": "i2"})
+    );
+    let original = doc.project().clone();
+    edit(&mut doc, "return effect bypass", &["r1", "reverb1", "on"]);
+    let bypassed = doc.project().clone();
+    fails(
+        &mut doc,
+        "return effect move",
+        &["r1", "i2", "3"],
+        "invalid_position",
+    );
+    edit(&mut doc, "return effect move", &["r1", "i2", "1"]);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &bypassed);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &original);
+    doc.redo().unwrap();
+    doc.redo().unwrap();
+    doc.project().save(&path).unwrap();
+
+    let mut data = project_data_from_disk(&path);
+    assert_eq!(
+        data["returns"][0]["effects"],
+        json!([
+            {"id": "i2", "kind": "clap", "bypassed": false, "clap_id": "ff.effect"},
+            {"id": "reverb1", "kind": "reverb", "bypassed": true, "params": {"mix": 1.0}}
+        ])
+    );
+    data["returns"][0]["effects"][0]["state"] = json!("AP+A");
+    write_project(&path, &data);
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    assert_eq!(project_data_from_disk(&path), data);
+    assert_eq!(Project::load(&path).unwrap(), project);
+
+    for (pointer, invalid) in [
+        ("/returns/0/effects/0/id", json!("i1")),
+        ("/returns/0/effects/0/clap_id", json!("")),
+        ("/returns/0/effects/1/id", json!("i2")),
+        (
+            "/returns/0/effects/0/state",
+            json!("AAAA".repeat(16 * 1024 * 1024 / 3 + 1)),
+        ),
+    ] {
+        let mut broken = data.clone();
+        *broken.pointer_mut(pointer).unwrap() = invalid;
+        write_project(&path, &broken);
+        assert!(Project::load(&path).is_err(), "accepted {pointer}");
+    }
+}
+
 fn project_data_from_disk(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).expect("read test project")).expect("read project JSON")
 }
