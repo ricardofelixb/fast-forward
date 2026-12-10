@@ -296,7 +296,11 @@ impl Connected {
         let view = session.view();
         let leds = bindings.leds(&status, selected_track(&view), false);
         let display = io.write_report(&report(model, &leds)).and_then(|()| {
-            Display::start(bindings.knob_frame(&view, Instant::now()), model, &mut *io)
+            Display::start(
+                bindings.knob_frame(session, &view, Instant::now()),
+                model,
+                &mut *io,
+            )
         });
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
@@ -331,7 +335,9 @@ impl Connected {
             let view = session.view();
             self.update_leds(bindings, &status, &view, now)?;
             if refresh {
-                let knob_page = (!bindings.knobs_midi()).then(|| bindings.knob_frame(&view, now));
+                let knob_page =
+                    (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));
+                bindings.show_knob_error(&mut self.display);
                 self.display
                     .update(&view, now, knob_page, self.model, &mut *self.io)?;
             }

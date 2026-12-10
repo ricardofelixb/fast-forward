@@ -2,6 +2,7 @@ use ff_core::{BlockKind, BlockParam, BlockParamType, Patch};
 use ff_kontrol::screen::KnobLabel;
 use serde_json::Value;
 
+mod clap;
 mod controls;
 
 pub(super) use controls::KnobControls;

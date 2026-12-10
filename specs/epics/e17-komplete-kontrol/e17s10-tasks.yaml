@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_clap --test c
 tasks:
   - id: 1
     description: Build CLAP knob pages from plugin param list --automatable, refreshed on selection and revision changes, with labels and step sizes.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [controller, clap]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_clap"

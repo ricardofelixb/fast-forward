@@ -185,8 +185,25 @@ impl PluginMainThreadParams for Main<'_> {
         if self.shared.check(false).is_err() {
             return;
         }
+        // The GUI variant exposes stepped automation and declares it after Level,
+        // so clients can verify they use ID order rather than declaration order.
+        let index = if self.shared.gui && index < 2 {
+            1 - index
+        } else {
+            index
+        };
         let (id, name, module, max, flags): (_, &[u8], &[u8], _, _) = match index {
-            0 => (GAIN, b"Gain", b"", 128.0, ParamInfoFlags::IS_STEPPED),
+            0 => (
+                GAIN,
+                b"Gain",
+                b"",
+                128.0,
+                if self.shared.gui {
+                    ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_AUTOMATABLE
+                } else {
+                    ParamInfoFlags::IS_STEPPED
+                },
+            ),
             1 => (
                 LEVEL,
                 b"Level",

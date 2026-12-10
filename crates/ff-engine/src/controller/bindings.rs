@@ -68,8 +68,19 @@ impl Bindings {
         };
     }
 
-    pub(super) fn knob_frame(&mut self, view: &Snapshot, now: Instant) -> Frame {
-        self.knobs.frame(view, now)
+    pub(super) fn knob_frame(
+        &mut self,
+        session: &SessionHandle,
+        view: &Snapshot,
+        now: Instant,
+    ) -> Frame {
+        self.knobs.frame(session, view, now)
+    }
+
+    pub(super) fn show_knob_error(&mut self, display: &mut Display) {
+        if let Some(error) = self.knobs.take_error() {
+            display.show_message(&[&error]);
+        }
     }
 
     pub(super) fn knobs_midi(&self) -> bool {
@@ -118,15 +129,14 @@ impl Bindings {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Up) => self.move_track(session, -1),
-            Event::Pressed(Button::Down) => self.move_track(session, 1),
-            Event::Encoder { steps } => self.move_track(session, steps),
+            Event::Pressed(Button::Up) => move_track(session, -1),
+            Event::Pressed(Button::Down) => move_track(session, 1),
+            Event::Encoder { steps } => move_track(session, steps),
             Event::Touched { knob, on } => {
                 if on {
                     display.clear_overlays();
                 }
-                self.knobs
-                    .touch(&session.view(), usize::from(knob), on, now);
+                self.knobs.touch(session, usize::from(knob), on, now);
             }
             Event::Turned { knob, steps } => {
                 display.clear_overlays();
@@ -142,11 +152,6 @@ impl Bindings {
             Event::Released(Button::Tempo) => self.tempo_held = false,
             Event::Released(_) => (),
         }
-    }
-
-    fn move_track(&mut self, session: &SessionHandle, steps: i32) {
-        move_track(session, steps);
-        self.knobs.sync(&session.view());
     }
 
     fn execute(
@@ -200,7 +205,7 @@ impl Bindings {
                     } else {
                         1
                     };
-                    self.knobs.page_by(&session.view(), steps);
+                    self.knobs.page_by(session, steps);
                     display.clear_overlays();
                 }
                 return;

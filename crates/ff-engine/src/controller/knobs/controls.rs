@@ -6,7 +6,7 @@ use std::{
 use ff_core::{CatalogPayload, Command, GestureId, Patch, Project, factory_copy};
 use ff_kontrol::screen::{self, Frame};
 
-use super::{Knob, KnobMap, SLOTS};
+use super::{Knob, KnobMap, SLOTS, clap::ClapPage};
 use crate::{
     Request, SessionHandle,
     controller::{next_gesture, selected_track},
@@ -24,6 +24,8 @@ pub(in crate::controller) struct KnobControls {
     touched: [bool; SLOTS],
     gesture: Option<Gesture>,
     detail: Option<Detail>,
+    clap: Option<ClapPage>,
+    error: Option<String>,
 }
 
 struct Gesture {
@@ -39,17 +41,42 @@ struct Detail {
 }
 
 impl KnobControls {
-    pub(in crate::controller) fn sync(&mut self, view: &Snapshot) {
+    fn sync(&mut self, session: &SessionHandle, view: &Snapshot) {
         if self.generation != view.load_generation {
             self.generation = view.load_generation;
             self.pages.clear();
+            self.clap = None;
+            self.error = None;
             self.clear_focus();
         }
-        let track = selected_track(view).map(ff_core::Track::id);
-        if self.track.as_deref() != track {
-            self.track = track.map(str::to_owned);
+        let track = selected_track(view);
+        let id = track.map(ff_core::Track::id);
+        if self.track.as_deref() != id {
+            self.track = id.map(str::to_owned);
+            self.clap = None;
+            self.error = None;
             self.clear_focus();
         }
+        if let Some(track) = track
+            && let Some(sound) = track.clap_sound()
+        {
+            if self
+                .clap
+                .as_ref()
+                .is_none_or(|page| !page.sound.same_revision(sound))
+            {
+                let (page, error) = ClapPage::load(session, track.id(), sound);
+                self.clap = Some(page);
+                self.error = error;
+            }
+        } else if self.clap.take().is_some() {
+            self.error = None;
+            self.clear_focus();
+        }
+    }
+
+    pub(in crate::controller) fn take_error(&mut self) -> Option<String> {
+        self.error.take()
     }
 
     pub(in crate::controller) fn reset_input(&mut self) {
@@ -62,23 +89,25 @@ impl KnobControls {
         self.detail = None;
     }
 
-    fn page_index(&self, map: &KnobMap) -> usize {
+    fn page_index(&self, pages: usize) -> usize {
         self.track
             .as_ref()
             .and_then(|track| self.pages.get(track))
             .copied()
             .unwrap_or_default()
-            .min(map.pages() - 1)
+            .min(pages - 1)
     }
 
-    pub(in crate::controller) fn page_by(&mut self, view: &Snapshot, steps: isize) {
-        self.sync(view);
-        let (Some(track), Some(patch)) = (&self.track, selected_patch(view)) else {
-            return;
-        };
-        let map = KnobMap::new(patch);
-        let page = self.page_index(&map);
-        let next = page.saturating_add_signed(steps).min(map.pages() - 1);
+    pub(in crate::controller) fn page_by(&mut self, session: &SessionHandle, steps: isize) {
+        let view = session.view();
+        self.sync(session, &view);
+        let Some(track) = &self.track else { return };
+        let pages = self.clap.as_ref().map_or_else(
+            || selected_patch(&view).map_or(1, |patch| KnobMap::new(patch).pages()),
+            ClapPage::pages,
+        );
+        let page = self.page_index(pages);
+        let next = page.saturating_add_signed(steps).min(pages - 1);
         if next != page {
             self.pages.insert(track.clone(), next);
             self.clear_focus();
@@ -87,12 +116,13 @@ impl KnobControls {
 
     pub(in crate::controller) fn touch(
         &mut self,
-        view: &Snapshot,
+        session: &SessionHandle,
         slot: usize,
         on: bool,
         now: Instant,
     ) {
-        self.sync(view);
+        let view = session.view();
+        self.sync(session, &view);
         self.touched[slot] = on;
         if self.gesture.as_ref().is_some_and(|gesture| {
             if on {
@@ -104,9 +134,9 @@ impl KnobControls {
             self.gesture = None;
         }
         if on {
-            self.detail = selected_patch(view).and_then(|patch| {
+            self.detail = selected_patch(&view).and_then(|patch| {
                 let map = KnobMap::new(patch);
-                let knob = map.page(self.page_index(&map)).get(slot)?;
+                let knob = map.page(self.page_index(map.pages())).get(slot)?;
                 Some(Detail {
                     slot,
                     parameter: knob.parameter().into(),
@@ -128,7 +158,7 @@ impl KnobControls {
         now: Instant,
     ) {
         let view = session.view();
-        self.sync(&view);
+        self.sync(session, &view);
         if self.gesture.as_ref().is_some_and(|gesture| {
             gesture.slot != slot || now.duration_since(gesture.last_turn) >= GESTURE_IDLE
         }) {
@@ -138,7 +168,7 @@ impl KnobControls {
             return;
         };
         let map = KnobMap::new(patch);
-        let Some(knob) = map.page(self.page_index(&map)).get(slot) else {
+        let Some(knob) = map.page(self.page_index(map.pages())).get(slot) else {
             return;
         };
         self.detail = Some(Detail {
@@ -159,8 +189,22 @@ impl KnobControls {
         }
     }
 
-    pub(in crate::controller) fn frame(&mut self, view: &Snapshot, now: Instant) -> Frame {
-        self.sync(view);
+    pub(in crate::controller) fn frame(
+        &mut self,
+        session: &SessionHandle,
+        view: &Snapshot,
+        now: Instant,
+    ) -> Frame {
+        self.sync(session, view);
+        if let Some(clap) = &self.clap {
+            if clap.empty {
+                return screen::message(&["No parameters"]);
+            }
+            let page = self.page_index(clap.pages());
+            let knobs = clap.page(page);
+            let labels = std::array::from_fn(|i| knobs.get(i).map(super::clap::Param::label));
+            return screen::page(&clap.title, page + 1, clap.pages(), &labels);
+        }
         let track = selected_track(view);
         let title = track.map_or("", ff_core::Track::name);
         let message = match track
@@ -170,7 +214,7 @@ impl KnobControls {
             Some(CatalogPayload::Patch(patch)) => {
                 // Read a fresh snapshot each time: revisions from any client can change the map or values.
                 let map = KnobMap::new(patch);
-                let page = self.page_index(&map);
+                let page = self.page_index(map.pages());
                 let knobs = map.page(page);
                 if let Some(detail) = &self.detail
                     && detail.until.is_none_or(|until| now < until)
