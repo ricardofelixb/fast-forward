@@ -21,12 +21,10 @@ use crate::{
 pub(crate) struct EffectsPanel {
     open: bool,
     focus_header: bool,
-    engaged: bool,
-    controls: Vec<Id>,
+    controls: ChainControls,
     stamp: Option<(u64, u64, String)>,
     selected: Option<String>,
     band: usize,
-    dropdown: Dropdown,
     graph_drag: Option<Drag>,
     number_drag: Option<(Id, f64)>,
 }
@@ -35,7 +33,7 @@ impl EffectsPanel {
     pub(crate) fn focus(&mut self) {
         self.open = true;
         self.focus_header = true;
-        self.engaged = true;
+        self.controls.engaged = true;
     }
 
     pub(crate) fn select(&mut self, id: &str) {
@@ -45,35 +43,18 @@ impl EffectsPanel {
     }
 
     pub(crate) fn hide(&mut self, ctx: &Context) {
-        self.controls.clear();
-        self.engaged = false;
-        self.dropdown.dismiss(ctx);
+        self.controls.hide(ctx);
         self.cancel_gesture();
     }
 
     pub(crate) fn keyboard(&mut self, ctx: &Context) -> bool {
-        let focused = ctx
-            .memory(egui::Memory::focused)
-            .filter(|id| self.controls.contains(id));
-        // Native Tab traversal can focus a widget while the app cycles panes.
-        // Only take keyboard ownership after Alt+E or a direct interaction.
-        let active = (self.engaged && focused.is_some())
-            || self.dropdown.is_open(ctx)
-            || self.graph_drag.is_some()
-            || self.number_drag.is_some();
-        if !active {
-            self.engaged = false;
-        } else if ctx.input(|input| input.key_pressed(Key::Escape))
-            && !self.dropdown.dismiss(ctx)
-            && !self.cancel_gesture()
-        {
-            self.engaged = false;
-            // Leave Escape available so a number editor discards unsubmitted text.
-            if let Some(id) = focused {
-                ctx.memory_mut(|memory| memory.surrender_focus(id));
-            }
-        }
-        active
+        let graph = &mut self.graph_drag;
+        let number = &mut self.number_drag;
+        self.controls
+            .keyboard(ctx, graph.is_some() || number.is_some(), || {
+                *graph = None;
+                *number = None;
+            })
     }
 
     fn cancel_gesture(&mut self) -> bool {
@@ -101,7 +82,7 @@ impl EffectsPanel {
         {
             self.selected = None;
             self.band = 0;
-            self.dropdown.dismiss(ui.ctx());
+            self.controls.dropdown.dismiss(ui.ctx());
         }
         if self
             .stamp
@@ -116,7 +97,7 @@ impl EffectsPanel {
         if !ui.is_enabled() {
             self.cancel_gesture();
         }
-        self.controls.clear();
+        self.controls.ids.clear();
         let max_height = ui.available_height() * 0.66;
         let edit = egui::Frame::new()
             .fill(palette.lighter_background)
@@ -128,14 +109,14 @@ impl EffectsPanel {
                     RichText::new(format!("{arrow} Track effects · {}", track.inserts().len()))
                         .strong(),
                 );
-                self.control(ui, &header);
+                self.controls.control(ui, &header);
                 if std::mem::take(&mut self.focus_header) {
                     header.request_focus();
                 }
                 if header.clicked() {
                     self.open = !self.open;
                     self.cancel_gesture();
-                    self.dropdown.dismiss(ui.ctx());
+                    self.controls.dropdown.dismiss(ui.ctx());
                 }
                 if !self.open || ui.available_width() < 90.0 {
                     return None;
@@ -158,29 +139,6 @@ impl EffectsPanel {
         }
         ui.separator();
         edit
-    }
-
-    fn control(&mut self, ui: &Ui, response: &Response) -> bool {
-        self.controls.push(response.id);
-        self.engaged |= response.clicked() || response.drag_started();
-        show_focus(ui, response);
-        if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
-            response.scroll_to_me(None);
-        }
-        response.clicked()
-    }
-
-    fn pick<T>(
-        &mut self,
-        ui: &mut Ui,
-        label: &'static str,
-        shown: &str,
-        choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
-    ) -> Option<T> {
-        self.controls.push(Dropdown::trigger_id(ui, label));
-        let value = self.dropdown.show(ui, label, shown, choices);
-        self.engaged |= self.dropdown.is_open(ui.ctx()) || value.is_some();
-        value
     }
 
     fn chain(
@@ -214,20 +172,14 @@ impl EffectsPanel {
                     Plugin::name_for(plugins, id).unwrap_or(id)
                 }
             };
-            let bypass = if insert.bypassed() {
-                " · bypassed"
-            } else {
-                ""
-            };
-            let row = ui
-                .push_id(insert.id(), |ui| {
-                    ui.selectable_label(i == index, format!("{}. {kind}{bypass}", i + 1))
-                })
-                .inner;
-            if self.control(ui, &row) {
+            if self
+                .controls
+                .row(ui, insert.id(), i, i == index, kind, insert.bypassed())
+                .clicked()
+            {
                 index = i;
                 self.select(insert.id());
-                self.dropdown.dismiss(ui.ctx());
+                self.controls.dropdown.dismiss(ui.ctx());
             }
         }
         let menu_width = ui.available_width();
@@ -235,10 +187,12 @@ impl EffectsPanel {
             .horizontal_wrapped(|ui| {
                 let eq = self.button(ui, "Add EQ");
                 let compressor = self.button(ui, "Add compressor");
-                let plugin = self.pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
-                    ui.set_width(menu_width);
-                    plugin_choices(ui, plugins, opening)
-                });
+                let plugin =
+                    self.controls
+                        .pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
+                            ui.set_width(menu_width);
+                            plugin_choices(ui, plugins, opening)
+                        });
                 let (kind, plugin) = if let Some(plugin) = plugin {
                     (InsertKind::Clap, Some(plugin.to_owned()))
                 } else if eq {
@@ -294,8 +248,7 @@ impl EffectsPanel {
     }
 
     fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
-        let response = ui.button(label);
-        self.control(ui, &response)
+        self.controls.button(ui, label)
     }
 
     fn actions(
@@ -307,32 +260,21 @@ impl EffectsPanel {
     ) -> Option<Command> {
         let track_id = || track.id().to_owned();
         let id = || insert.id().to_owned();
-        let moves = [
-            (index > 0, "↑", "Move insert earlier", index),
-            (
-                index + 1 < track.inserts().len(),
-                "↓",
-                "Move insert later",
-                index + 2,
-            ),
-        ];
-        let mut reorder = None;
-        for (enabled, arrow, label, position) in moves {
-            let response = ui
-                .add_enabled(enabled, egui::Button::new(arrow))
-                .accessible_name(label);
-            if self.control(ui, &response) {
-                reorder = Some(Command::InsertMove {
-                    track: track_id(),
-                    insert: id(),
-                    position,
-                });
-            }
-        }
+        let reorder = self.controls.reorder(
+            ui,
+            index,
+            track.inserts().len(),
+            ["Move insert earlier", "Move insert later"],
+        );
         let on = !insert.bypassed();
         let bypass = self.button(ui, if on { "Bypass" } else { "Enable" });
         let remove = self.button(ui, "Remove insert");
         reorder
+            .map(|position| Command::InsertMove {
+                track: track_id(),
+                insert: id(),
+                position,
+            })
             .or_else(|| {
                 bypass.then(|| Command::InsertBypass {
                     track: track_id(),
@@ -377,22 +319,24 @@ impl EffectsPanel {
                 .map_or_else(|_| id.clone(), detector_label),
         };
         ui.label("Detector");
-        let detector = self.pick(ui, "Detector source", &label, |ui, opening| {
-            let internal = *source == DetectorSource::Internal;
-            let mut next = choice(ui, internal, "Internal", opening && internal)
-                .then_some(DetectorSource::Internal);
-            for other in project
-                .tracks()
-                .iter()
-                .filter(|other| other.id() != track.id())
-            {
-                let selected = matches!(source, DetectorSource::Track(id) if id == other.id());
-                if choice(ui, selected, detector_label(other), opening && selected) {
-                    next = Some(DetectorSource::Track(other.id().to_owned()));
+        let detector = self
+            .controls
+            .pick(ui, "Detector source", &label, |ui, opening| {
+                let internal = *source == DetectorSource::Internal;
+                let mut next = choice(ui, internal, "Internal", opening && internal)
+                    .then_some(DetectorSource::Internal);
+                for other in project
+                    .tracks()
+                    .iter()
+                    .filter(|other| other.id() != track.id())
+                {
+                    let selected = matches!(source, DetectorSource::Track(id) if id == other.id());
+                    if choice(ui, selected, detector_label(other), opening && selected) {
+                        next = Some(DetectorSource::Track(other.id().to_owned()));
+                    }
                 }
-            }
-            next.filter(|next| next != source)
-        });
+                next.filter(|next| next != source)
+            });
         ([threshold_db, ratio, attack_ms, release_ms, makeup_db]
             .iter()
             .any(Option::is_some)
@@ -440,7 +384,7 @@ impl EffectsPanel {
                         .update_while_editing(false),
                 )
                 .labelled_by(label.id);
-            self.control(ui, &response);
+            self.controls.control(ui, &response);
             let primary = PointerButton::Primary;
             if response.dragged_by(primary) {
                 if response.drag_started_by(primary) || pending.is_some() {
@@ -460,7 +404,129 @@ impl EffectsPanel {
     }
 }
 
-fn plugin_choices<'a>(ui: &mut Ui, plugins: &'a [Plugin], opening: bool) -> Option<&'a str> {
+#[derive(Debug, Default)]
+pub(super) struct ChainControls {
+    pub(super) engaged: bool,
+    pub(super) ids: Vec<Id>,
+    pub(super) dropdown: Dropdown,
+}
+
+impl ChainControls {
+    pub(super) fn hide(&mut self, ctx: &Context) {
+        self.ids.clear();
+        self.engaged = false;
+        self.dropdown.dismiss(ctx);
+    }
+
+    pub(super) fn keyboard(
+        &mut self,
+        ctx: &Context,
+        gesture_active: bool,
+        cancel_gesture: impl FnOnce(),
+    ) -> bool {
+        let escape = ctx.input(|input| input.key_pressed(Key::Escape));
+        // Egui may have already cleared widget focus on Escape.
+        let focused = ctx.memory(|memory| {
+            self.ids
+                .iter()
+                .copied()
+                .find(|&id| memory.has_focus(id) || (escape && memory.had_focus_last_frame(id)))
+        });
+        // Native Tab traversal can focus a widget while the app cycles panes.
+        // Only take keyboard ownership after Alt+E or a direct interaction.
+        let active =
+            (self.engaged && focused.is_some()) || self.dropdown.is_open(ctx) || gesture_active;
+        if !active {
+            self.engaged = false;
+        } else if escape && !self.dropdown.dismiss(ctx) {
+            if gesture_active {
+                cancel_gesture();
+            } else {
+                self.engaged = false;
+                // Leave Escape available so a number editor discards unsubmitted text.
+                if let Some(id) = focused {
+                    ctx.memory_mut(|memory| memory.surrender_focus(id));
+                }
+            }
+        }
+        active
+    }
+
+    pub(super) fn control(&mut self, ui: &Ui, response: &Response) -> bool {
+        self.ids.push(response.id);
+        self.engaged |= response.clicked() || response.drag_started();
+        show_focus(ui, response);
+        if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
+            response.scroll_to_me(None);
+        }
+        response.clicked()
+    }
+
+    pub(super) fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
+        let response = ui.button(label);
+        self.control(ui, &response)
+    }
+
+    pub(super) fn row(
+        &mut self,
+        ui: &mut Ui,
+        id: &str,
+        index: usize,
+        selected: bool,
+        kind: &str,
+        bypassed: bool,
+    ) -> Response {
+        let bypass = if bypassed { " · bypassed" } else { "" };
+        let row = ui
+            .push_id(id, |ui| {
+                ui.selectable_label(selected, format!("{}. {kind}{bypass}", index + 1))
+            })
+            .inner;
+        self.control(ui, &row);
+        row
+    }
+
+    pub(super) fn reorder(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        len: usize,
+        labels: [&str; 2],
+    ) -> Option<usize> {
+        let mut next = None;
+        for (enabled, arrow, label, position) in [
+            (index > 0, "↑", labels[0], index),
+            (index + 1 < len, "↓", labels[1], index + 2),
+        ] {
+            let response = ui
+                .add_enabled(enabled, egui::Button::new(arrow))
+                .accessible_name(label);
+            if self.control(ui, &response) {
+                next = Some(position);
+            }
+        }
+        next
+    }
+
+    pub(super) fn pick<T>(
+        &mut self,
+        ui: &mut Ui,
+        label: &'static str,
+        shown: &str,
+        choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
+    ) -> Option<T> {
+        self.ids.push(Dropdown::trigger_id(ui, label));
+        let value = self.dropdown.show(ui, label, shown, choices);
+        self.engaged |= self.dropdown.is_open(ui.ctx()) || value.is_some();
+        value
+    }
+}
+
+pub(super) fn plugin_choices<'a>(
+    ui: &mut Ui,
+    plugins: &'a [Plugin],
+    opening: bool,
+) -> Option<&'a str> {
     if plugins.is_empty() {
         ui.weak("No CLAP effects found");
     }

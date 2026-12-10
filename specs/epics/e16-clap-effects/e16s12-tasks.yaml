@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-ui --test return_effects --test mixer_
 tasks:
   - id: 1
     description: Add ReturnEffectsPanel, shown in the right panel while the mixer selects a return, with rows, the Add effect… dropdown of built-in and CLAP effects, and add commands.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui]}
     verify: "cargo nextest run --locked -p ff-ui --test return_effects --test track_effects"
   - id: 2
     description: Add bypass, move, remove and Open editor actions, Alt+E focus and help text, and the return-effects shot scene.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, keyboard]}
     verify: "cargo nextest run --locked -p ff-ui --test return_effects --test mixer_keys --test mixer_mouse && bash tools/shot.sh return-effects && bash tools/shot.sh master"

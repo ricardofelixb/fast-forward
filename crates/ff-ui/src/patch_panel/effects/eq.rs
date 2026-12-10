@@ -29,10 +29,10 @@ impl EffectsPanel {
         ui.horizontal_wrapped(|ui| {
             for i in 0..bands.len() {
                 let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
-                if self.control(ui, &response) && self.band != i {
+                if self.controls.control(ui, &response) && self.band != i {
                     self.band = i;
                     self.cancel_gesture();
-                    self.dropdown.dismiss(ui.ctx());
+                    self.controls.dropdown.dismiss(ui.ctx());
                 }
             }
         });
@@ -44,16 +44,18 @@ impl EffectsPanel {
             EqBandKind::HighShelf => (2, None),
         };
         ui.push_id(self.band, |ui| {
-            let shape = self.pick(ui, "Band shape", SHAPES[index].1, |ui, opening| {
-                SHAPES
-                    .into_iter()
-                    .enumerate()
-                    .find_map(|(i, (shape, label))| {
-                        let selected = i == index;
-                        (choice(ui, selected, label, opening && selected) && !selected)
-                            .then_some(shape)
-                    })
-            });
+            let shape = self
+                .controls
+                .pick(ui, "Band shape", SHAPES[index].1, |ui, opening| {
+                    SHAPES
+                        .into_iter()
+                        .enumerate()
+                        .find_map(|(i, (shape, label))| {
+                            let selected = i == index;
+                            (choice(ui, selected, label, opening && selected) && !selected)
+                                .then_some(shape)
+                        })
+                });
             let mut frequency_hz = self.number(
                 ui,
                 spec,
@@ -124,7 +126,7 @@ impl EffectsPanel {
                 .interact(hit, graph.id.with(i), Sense::click_and_drag())
                 .accessible_name(format!("Band {} point", i + 1))
                 .on_hover_cursor(CursorIcon::Grab);
-            if self.control(ui, &response) {
+            if self.controls.control(ui, &response) {
                 self.band = i;
             }
             if let Some((delta, done)) = Drag::update(&mut self.graph_drag, &response, plot) {
