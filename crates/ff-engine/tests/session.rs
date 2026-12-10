@@ -236,6 +236,7 @@ fn automation_batch_does_not_copy_the_growing_lane_for_each_edit() {
             target: "volume".into(),
             beat: Ticks::try_from(f64::from(beat)).unwrap(),
             value: -12.0,
+            param: None,
         })
         .enumerate()
         .map(|(index, cmd)| (index + 1, cmd))

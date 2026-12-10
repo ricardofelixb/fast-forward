@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwn
 use serde_json::{Map, Value};
 
 use crate::{
-    CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT, EqShape, InsertKind,
+    AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT, EqShape, InsertKind,
     Pitch, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
@@ -928,7 +928,8 @@ commands! {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
-        value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit"),
+        value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit");
+        param: AutomationParam
     } => "automation set", Edit, "Set a breakpoint at a song beat", "fast-forward automation set t1 volume 32 -60";
     AutomationRemove {
         track: String => TRACK,

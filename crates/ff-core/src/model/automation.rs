@@ -31,6 +31,8 @@ pub struct AutomationTarget {
     pub scale: AutomationScale,
     /// Effective control value without automation.
     pub base: f64,
+    /// Breakpoints use integer values.
+    pub stepped: bool,
 }
 
 impl AutomationTarget {
@@ -39,12 +41,14 @@ impl AutomationTarget {
     }
 
     fn range_description(self) -> String {
-        format!("takes {} to {} {}", self.min, self.max, self.unit)
+        let unit = if self.unit.is_empty() { "" } else { " " };
+        format!("takes {} to {}{unit}{}", self.min, self.max, self.unit)
     }
 
-    pub(super) fn check_value(self, target: &str, value: f64) -> Result<(), CommandError> {
-        if self.contains(value) {
-            Ok(())
+    pub(super) fn point_value(self, target: &str, value: f64) -> Result<f64, CommandError> {
+        let stored = if self.stepped { value.round() } else { value };
+        if self.contains(value) && self.contains(stored) {
+            Ok(stored)
         } else {
             Err(CommandError::new(
                 "invalid_value",
@@ -70,6 +74,7 @@ fn filter_cutoff_target(base: Option<f64>) -> Option<AutomationTarget> {
         max,
         scale: AutomationScale::Exponential,
         base: base.unwrap_or(default),
+        stepped: false,
     })
 }
 
@@ -87,7 +92,12 @@ impl Project {
                 max: *VOLUME.end(),
                 scale: AutomationScale::Linear,
                 base: track.volume_db(),
+                stepped: false,
             });
+        }
+        if target.starts_with("param:") {
+            let param = track.automation().iter().find(|lane| lane.target() == target)?.param()?;
+            return param.resolve(track);
         }
         let id = target.strip_suffix(".cutoff")?;
         let block = self
@@ -98,7 +108,7 @@ impl Project {
         filter_cutoff_target(Some(block.value("cutoff")?.as_f64()?))
     }
 
-    /// Lists the track's available automation controls, in mixer then patch block order.
+    /// Lists mixer controls, patch controls in block order, and resolved parameter lanes.
     pub fn automation_targets<'a>(
         &'a self,
         track: &'a Track,
@@ -116,6 +126,9 @@ impl Project {
                 self.resolve_automation_target(track, &target)
                     .map(|control| (target, control))
             })
+            .chain(track.automation().iter().filter_map(|lane| {
+                Some((lane.target.clone(), lane.param()?.resolve(track)?))
+            }))
     }
 
     fn automation_patch(&self, track: &Track) -> Option<&Patch> {
@@ -132,8 +145,15 @@ impl Project {
         &self,
         track: &str,
         target: &str,
+        new_param: Option<&AutomationParam>,
     ) -> Result<AutomationTarget, CommandError> {
-        self.resolve_automation_target(self.track(track)?, target)
+        let owner = self.track(track)?;
+        self.resolve_automation_target(owner, target)
+            .or_else(|| {
+                new_param
+                    .filter(|param| param.valid() && canonical_param(target) && owner.find_lane(target).is_none())?
+                    .resolve(owner)
+            })
             .ok_or_else(|| {
                 CommandError::new(
                     "unknown_target",
@@ -146,12 +166,63 @@ impl Project {
     }
 }
 
+fn canonical_param(target: &str) -> bool {
+    target.strip_prefix("param:").is_some_and(|key| {
+        key.parse::<u32>().is_ok_and(|id| key == id.to_string())
+    })
+}
+
+/// A snapshot of a CLAP parameter's metadata when its lane was created.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutomationParam {
+    /// CLAP instrument descriptor ID.
+    pub plugin: String,
+    /// Parameter display name.
+    pub name: String,
+    /// Slash-separated module path, empty at the root.
+    pub module: String,
+    /// Inclusive lower bound in plain units.
+    pub min: f64,
+    /// Inclusive upper bound in plain units.
+    pub max: f64,
+    /// Default plain value, not the plugin's current value.
+    pub default: f64,
+    /// Whether breakpoints use integer values.
+    pub stepped: bool,
+}
+
+impl AutomationParam {
+    fn valid(&self) -> bool {
+        !self.plugin.trim().is_empty()
+            && self.min.is_finite()
+            && self.max.is_finite()
+            && self.control().contains(self.default)
+    }
+
+    fn resolve(&self, track: &Track) -> Option<AutomationTarget> {
+        (track.clap_id() == Some(self.plugin.as_str())).then(|| self.control())
+    }
+
+    fn control(&self) -> AutomationTarget {
+        AutomationTarget {
+            unit: "",
+            min: self.min,
+            max: self.max,
+            scale: AutomationScale::Linear,
+            base: self.default,
+            stepped: self.stepped,
+        }
+    }
+}
+
 /// The value of a track control over song time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lane {
     target: String,
     enabled: bool,
     points: Vec<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    param: Option<AutomationParam>,
 }
 
 /// A breakpoint at a song beat.
@@ -189,6 +260,11 @@ impl Lane {
     /// Returns the name of the automated control.
     pub fn target(&self) -> &str {
         &self.target
+    }
+
+    /// Returns stored CLAP metadata, even if the lane no longer resolves.
+    pub fn param(&self) -> Option<&AutomationParam> {
+        self.param.as_ref()
     }
 
     /// Returns whether this lane is enabled.
@@ -241,7 +317,13 @@ impl Point {
 }
 
 impl Track {
-    pub(super) fn set_point(&mut self, target: String, beat: Ticks, value: f64) -> &Lane {
+    pub(super) fn set_point(
+        &mut self,
+        target: String,
+        beat: Ticks,
+        value: f64,
+        param: Option<AutomationParam>,
+    ) -> &Lane {
         let point = Point { beat, value };
         if let Some(index) = self.find_lane(&target) {
             let lane = &mut self.automation[index];
@@ -256,6 +338,7 @@ impl Track {
                 target,
                 enabled: true,
                 points: vec![point],
+                param,
             });
             &self.automation[index]
         }
@@ -305,9 +388,7 @@ impl Track {
         value: Option<f64>,
         resolved: AutomationTarget,
     ) -> Result<&Lane, CommandError> {
-        if let Some(value) = value {
-            resolved.check_value(target, value)?;
-        }
+        let value = value.map(|value| resolved.point_value(target, value)).transpose()?;
         let index = self
             .find_lane(target)
             .ok_or_else(|| no_point_at(&self.id, target, beat))?;
@@ -319,9 +400,7 @@ impl Track {
         let value = if let Some(value) = value {
             value
         } else {
-            let value = points[source].value;
-            resolved.check_value(target, value)?;
-            value
+            resolved.point_value(target, points[source].value)?
         };
         if let Some(to) = to.filter(|&to| to != beat) {
             let Err(destination) = points.binary_search_by_key(&to, Point::beat) else {
@@ -392,13 +471,25 @@ impl Project {
                     lane.target
                 ))
             };
-            let control = self
-                .resolve_automation_target(track, lane.target())
-                .or_else(|| {
+            let control = if lane.target.starts_with("param:") {
+                if !canonical_param(&lane.target) {
+                    return Err(invalid("must use a decimal parameter ID"));
+                }
+                let param = lane.param().ok_or_else(|| invalid("has no parameter descriptor"))?;
+                if !param.valid() {
+                    return Err(invalid("has an invalid parameter descriptor"));
+                }
+                Some(param.control())
+            } else {
+                if lane.param().is_some() {
+                    return Err(invalid("has an unexpected parameter descriptor"));
+                }
+                self.resolve_automation_target(track, lane.target()).or_else(|| {
                     // A missing filter does not change the units of a saved cutoff lane.
                     Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
                     filter_cutoff_target(None)
-                });
+                })
+            };
             if !targets.insert(&lane.target) {
                 return Err(invalid("has duplicate lanes"));
             }

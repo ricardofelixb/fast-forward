@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core --test automation_targets --test 
 tasks:
   - id: 1
     description: Add the serialised param descriptor to Lane, resolve param:<id> targets from it without loading plugins, add AutomationTarget.stepped and validate descriptor lanes on load.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [automation, file-format]}
     verify: "cargo nextest run --locked -p ff-core --test automation_targets --test file"

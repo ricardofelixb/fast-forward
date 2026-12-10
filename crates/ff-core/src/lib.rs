@@ -20,7 +20,7 @@ pub use catalog::{
     KitPreview, PreviewNote, PreviewPolicy, check_sound_name, factory_patches, init_patch,
 };
 pub use model::{
-    AudioClip, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
+    AudioClip, AutomationParam, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
     CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EditPhase, EqBand,
     EqBandKind, EqShape, FileError, GestureId, Insert, InsertEffect, InsertKind, Kit, Lane,
     LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return, ReturnEffect, Send, Sounding,
