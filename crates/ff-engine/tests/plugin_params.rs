@@ -104,6 +104,45 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
 }
 
 #[test]
+fn live_set_changes_a_held_note_without_loading_state() {
+    if !plugin::in_fixture("live_set_changes_a_held_note_without_loading_state") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["play"]).unwrap();
+    let mut midi = session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 127]);
+    let peak = || session.meters().strips[0].left;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while peak() == 0.0 {
+        assert!(Instant::now() < deadline, "held note never sounded");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let before = peak();
+
+    let reply = execute(
+        &session,
+        &["plugin param set", "t1", "Level", "0.25", "--text"],
+    )
+    .unwrap();
+    assert_eq!(reply["param"]["value"], 0.25);
+    assert_eq!(reply["previous"]["value"], 1.0);
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 0);
+    assert_eq!(fixture_instances(), (1, 0));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while (peak() - before * 0.25).abs() > 1e-6 {
+        assert!(Instant::now() < deadline, "held note did not get quieter");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Acquire), 0);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(value(&session, "Level"), 1.0);
+}
+
+#[test]
 fn batch_loads_only_the_final_revision() {
     if !plugin::in_fixture("batch_loads_only_the_final_revision") {
         return;
