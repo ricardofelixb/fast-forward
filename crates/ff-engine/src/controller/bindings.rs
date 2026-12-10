@@ -150,6 +150,8 @@ impl Bindings {
         self.knobs.clap_busy()
             && match event {
                 Event::Encoder { .. } | Event::Pressed(Button::Up | Button::Down) => true,
+                // A detent must use the knob page reloaded from the preset, not the cached one.
+                Event::Turned { .. } => !self.knobs_midi && self.knobs.preset_pending(),
                 Event::Pressed(button) => !matches!(
                     self.action(button),
                     None | Some(

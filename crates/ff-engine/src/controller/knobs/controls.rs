@@ -52,6 +52,10 @@ impl KnobControls {
         self.worker.as_ref().is_some_and(ClapWorker::busy)
     }
 
+    pub(in crate::controller) fn preset_pending(&self) -> bool {
+        self.worker.as_ref().is_some_and(ClapWorker::preset_pending)
+    }
+
     pub(in crate::controller) fn poll_clap(&mut self) {
         let Some((edit, reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll) else {
             return;

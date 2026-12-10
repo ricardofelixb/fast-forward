@@ -90,6 +90,12 @@ impl ClapWorker {
         !self.queued.is_empty()
     }
 
+    pub(super) fn preset_pending(&self) -> bool {
+        self.queued
+            .iter()
+            .any(|edit| matches!(edit.change, Change::Preset(_)))
+    }
+
     pub(super) fn target(&self, track: &str, sound: &ClapSound, param: u32) -> Option<f64> {
         self.queued
             .iter()
