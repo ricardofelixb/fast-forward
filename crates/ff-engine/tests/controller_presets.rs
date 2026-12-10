@@ -10,9 +10,11 @@ mod plugin;
 
 use std::{
     os::unix::net::UnixDatagram,
+    sync::atomic::Ordering::{Acquire, Release},
     time::{Duration, Instant},
 };
 
+use ff_clap::FIXTURE_STALL_PROCESS;
 use ff_core::Command;
 use ff_engine::{Controller, Session, SessionHandle, audio::AudioOptions};
 use ff_kontrol::{Button, Controls, encode, models::Model, screen};
@@ -215,12 +217,29 @@ fn preset_buttons_load_clap_presets_in_list_order() {
     keyboard.expect_frame(&screen::message(&["No presets"]));
 }
 
+struct PausedAudio;
+
+impl PausedAudio {
+    fn pause() -> Self {
+        FIXTURE_STALL_PROCESS.store(1, Release);
+        let paused = Self;
+        let deadline = Instant::now() + TIMEOUT;
+        while FIXTURE_STALL_PROCESS.load(Acquire) != 2 {
+            assert!(Instant::now() < deadline, "audio did not pause");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        paused
+    }
+}
+
+impl Drop for PausedAudio {
+    fn drop(&mut self) {
+        FIXTURE_STALL_PROCESS.store(0, Release);
+    }
+}
+
 #[test]
 fn presses_during_a_clap_edit_move_the_queued_preset() {
-    use std::sync::atomic::Ordering::{Acquire, Release};
-
-    use ff_clap::FIXTURE_STALL_PROCESS;
-
     if !plugin::in_fixture("presses_during_a_clap_edit_move_the_queued_preset") {
         return;
     }
@@ -233,12 +252,7 @@ fn presses_during_a_clap_edit_move_the_queued_preset() {
     let keyboard = Keyboard::new(&session);
     let before = session.status().undo_depth;
 
-    FIXTURE_STALL_PROCESS.store(1, Release);
-    let deadline = Instant::now() + TIMEOUT;
-    while FIXTURE_STALL_PROCESS.load(Acquire) != 2 {
-        assert!(Instant::now() < deadline, "audio did not pause");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    let paused = PausedAudio::pause();
     keyboard.turn(8);
     keyboard.expect_frame(&screen::detail("Level", "0.51", Some(0.51)));
     // Loud is queued behind the slow set, replaced by Quiet, then by Loud again.
@@ -246,7 +260,7 @@ fn presses_during_a_clap_edit_move_the_queued_preset() {
         keyboard.press(Button::PresetUp);
     }
     std::thread::sleep(Duration::from_millis(50));
-    FIXTURE_STALL_PROCESS.store(0, Release);
+    drop(paused);
     keyboard.expect_frame(&screen::message(&["Loud", "Dynamics"]));
     assert_eq!(session.status().undo_depth, before + 2);
     let level =
@@ -257,4 +271,40 @@ fn presses_during_a_clap_edit_move_the_queued_preset() {
     keyboard.expect_frame(&screen::message(&["Quiet", "Dynamics"]));
     assert_eq!(session.status().undo_depth, before + 3);
     assert_eq!(level(), 0.25);
+}
+
+#[test]
+fn turning_after_a_pending_preset_uses_its_new_value() {
+    if !plugin::in_fixture("turning_after_a_pending_preset_uses_its_new_value") {
+        return;
+    }
+    let session = Session::start_with_input(None, false, no_input::NoInput)
+        .expect("start a session with simulated audio output");
+    execute(&session, "track add", &["Synth"]);
+    execute(&session, "track plugin", &["t1", "ff.fixture"]);
+    execute(&session, "plugin param set", &["t1", "Level", "0.5"]);
+    execute(&session, "plugin preset list", &["t1"]);
+    let keyboard = Keyboard::new(&session);
+    let before = session.status().undo_depth;
+
+    // Keep Loud pending while the next detent arrives.
+    let paused = PausedAudio::pause();
+    keyboard.turn(8);
+    keyboard.expect_frame(&screen::detail("Level", "0.51", Some(0.51)));
+    keyboard.press(Button::PresetUp);
+    keyboard.turn(0);
+    std::thread::sleep(Duration::from_millis(100));
+    drop(paused);
+
+    keyboard.expect_frame(&screen::message(&["Loud", "Dynamics"]));
+    let deadline = Instant::now() + TIMEOUT;
+    while session.status().undo_depth < before + 3 {
+        assert!(Instant::now() < deadline, "the last turn did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let level =
+        || execute(&session, "plugin param get", &["t1", "Level"])["param"]["value"].clone();
+    assert_eq!(level(), 0.99);
+    execute(&session, "undo", &[]);
+    assert_eq!(level(), 1.0);
 }
