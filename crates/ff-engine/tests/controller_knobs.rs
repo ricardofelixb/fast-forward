@@ -236,6 +236,30 @@ impl Keyboard {
 }
 
 #[test]
+fn midi_mode_ignores_hid_turns_on_a_factory_patch() {
+    let mut keyboard = Keyboard::new();
+    let before = keyboard.session.status();
+    keyboard.controls.set_button(Button::Shift, true);
+    keyboard.press(Button::Plugin);
+    keyboard.controls.set_button(Button::Shift, false);
+    keyboard.send();
+    keyboard.expect_frame(&screen::message(&["Knobs send MIDI"]));
+
+    keyboard.touch(0, true);
+    keyboard.turn(0, 992); // A negative Cutoff detent would edit factory:init in host mode.
+    keyboard.touch(0, false);
+    keyboard.press(Button::Track);
+    keyboard.expect_frame(&screen::message(&[">   Bass", "    Lead", "    Kit"]));
+
+    let after = keyboard.session.status();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.undo_depth, before.undo_depth);
+    let project = keyboard.session.snapshot();
+    assert_eq!(project.track("t1").unwrap().patch(), Some("factory:init"));
+    assert_eq!(project.patches().len(), 0);
+}
+
+#[test]
 fn the_first_gesture_copies_the_factory_patch_and_undo_removes_the_copy() {
     let mut keyboard = Keyboard::new();
     let before = keyboard.session.status();
