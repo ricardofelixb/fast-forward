@@ -162,16 +162,11 @@ impl Editor {
         // Only now may the backend release its parent window and connection.
     }
 
-    fn advertise_size(
-        &mut self,
-        plugin: &PluginMainThreadHandle<'_>,
-        size: GuiSize,
-    ) -> WindowResult<()> {
+    fn advertise_size(&mut self, size: GuiSize, resizable: bool) -> WindowResult<()> {
         // Keep the initial minimum when enlarging, so a resizable GUI can shrink again.
         self.minimum.width = self.minimum.width.min(size.width);
         self.minimum.height = self.minimum.height.min(size.height);
-        self.window
-            .size_hints(size, self.minimum, self.gui.can_resize(plugin))
+        self.window.size_hints(size, self.minimum, resizable)
     }
 
     fn resize_from_wm(
@@ -191,16 +186,15 @@ impl Editor {
                 size.height = self.size.height;
             }
         }
-        let achieved = self
-            .gui
-            .can_resize(&plugin)
+        let resizable = self.gui.can_resize(&plugin);
+        let achieved = resizable
             .then(|| self.gui.adjust_size(&plugin, size))
             .flatten()
             .filter(|size| valid_size(*size))
             .filter(|size| *size == self.size || self.gui.set_size(&plugin, *size).is_ok())
             .unwrap_or(self.size);
         if achieved != self.size {
-            self.advertise_size(&plugin, achieved)?;
+            self.advertise_size(achieved, resizable)?;
         }
         if achieved != actual {
             self.window.resize(achieved)?;
@@ -223,7 +217,7 @@ impl Editor {
         }
         if let Some(size) = pending.resize {
             if let Err(err) = self
-                .advertise_size(&plugin, size)
+                .advertise_size(size, self.gui.can_resize(&plugin))
                 .and_then(|()| self.window.resize(size))
             {
                 let _reverted = self.gui.set_size(&plugin, self.size);
@@ -292,7 +286,7 @@ impl Active {
                 .filter(|size| valid_size(*size))
                 .ok_or(EditorError::Size)?;
             editor.minimum = editor.size;
-            editor.advertise_size(&plugin, editor.size)?;
+            editor.advertise_size(editor.size, gui.can_resize(&plugin))?;
             editor.window.resize(editor.size)?;
             editor.window.parent(gui, plugin)?;
             editor.visibility(plugin, true)
