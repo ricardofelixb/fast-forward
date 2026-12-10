@@ -88,7 +88,11 @@ fn plugin_button_opens_the_built_in_patch_panel() {
 fn quantize_snaps_only_selected_notes_to_the_current_grid_in_one_undo_step() {
     let handle = roll::session();
     for (pitch, start) in [("C4", "0.19"), ("D4", "0.58"), ("E4", "0.79")] {
-        roll::execute(&handle, "note add", &["t1", pitch, start, "0.25"]);
+        roll::execute(
+            &handle,
+            "note add",
+            &["t1", pitch, start, "0.25", "--vel", "127"],
+        );
     }
     let (mut ui, sender) = window(&handle);
     roll::focus_roll(&mut ui);
