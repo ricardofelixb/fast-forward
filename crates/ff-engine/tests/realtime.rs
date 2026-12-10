@@ -970,7 +970,8 @@ fn callback_neither_allocates_nor_frees_with_live_clap_return_edits() {
             "return effect add",
             &["r1", "clap", "--plugin", "ff.effect"],
         ),
-        ("return effect add", &["r1", "eq"]),
+        ("return effect add", &["r1", "delay"]),
+        ("return effect bypass", &["r1", "delay1", "on"]),
     ] {
         edit(&mut doc, name, args);
     }
@@ -978,9 +979,10 @@ fn callback_neither_allocates_nor_frees_with_live_clap_return_edits() {
     input.transport(TransportCommand::Play);
     let mut out = [[0.0; 2]; 512];
     process(&mut live, out.as_flattened_mut());
+    assert!(input.effect_state_handle("i1").is_some());
     assert!(
-        (out[100][0] - 1.0).abs() < 0.01,
-        "the return's CLAP dry signal is delayed"
+        out[150][0] > out[100][0],
+        "the return adds the delayed dry signal"
     );
     input.transport(TransportCommand::Stop);
     process(&mut live, out.as_flattened_mut());
