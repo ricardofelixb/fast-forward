@@ -7,7 +7,11 @@ const FLAGS_END: usize = 6;
 const KNOBS_END: usize = 22;
 const TOUCH_BIT: u32 = 25;
 const BUTTON_MASK: u64 = ((1 << TOUCH_BIT) - 1) | Button::Press.mask();
+// M32 shares its dial byte with other bits. A-series uses values 0–15 at byte 28.
 const DIAL_MASK: u8 = 0x0f;
+const DIAL_RANGE: i32 = 16;
+const KNOB_RANGE: i32 = 1000;
+const COUNTS_PER_DETENT: i32 = 8;
 
 /// A button on the keyboard or a push of the 4-D encoder.
 // Discriminants are the HID flag bits in PROTOCOL.md, not ordinal indices.
@@ -69,6 +73,35 @@ pub enum Button {
 }
 
 impl Button {
+    const ALL: [Self; 26] = [
+        Self::Shift,
+        Self::Scale,
+        Self::Arp,
+        Self::Undo,
+        Self::Quantize,
+        Self::Ideas,
+        Self::Loop,
+        Self::Metro,
+        Self::Tempo,
+        Self::Play,
+        Self::Rec,
+        Self::Stop,
+        Self::PresetUp,
+        Self::PresetDown,
+        Self::PageLeft,
+        Self::PageRight,
+        Self::Browser,
+        Self::Plugin,
+        Self::Track,
+        Self::OctaveDown,
+        Self::OctaveUp,
+        Self::Up,
+        Self::Left,
+        Self::Right,
+        Self::Down,
+        Self::Press,
+    ];
+
     const fn mask(self) -> u64 {
         1 << (self as u8)
     }
@@ -205,4 +238,109 @@ pub fn encode(model: Model, controls: &Controls) -> Vec<u8> {
     }
     report[layout.encoder_offset] = controls.encoder;
     report
+}
+
+/// A control change since the previous valid report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Event {
+    /// A button was pushed.
+    Pressed(Button),
+    /// A button was let go.
+    Released(Button),
+    /// One of the eight knobs turned by whole detents.
+    Turned {
+        /// Zero-based knob index.
+        knob: u8,
+        /// Signed detents, positive clockwise.
+        steps: i32,
+    },
+    /// A knob touch began or ended.
+    Touched {
+        /// Zero-based knob index.
+        knob: u8,
+        /// Whether the knob is now touched.
+        on: bool,
+    },
+    /// The 4-D dial turned.
+    Encoder {
+        /// Signed dial steps, positive clockwise.
+        steps: i32,
+    },
+}
+
+/// Turns a stream of absolute reports into relative control changes.
+#[derive(Debug)]
+pub struct Decoder {
+    model: Model,
+    previous: Option<Controls>,
+    remainders: [i32; 8],
+}
+
+impl Decoder {
+    /// Start without a baseline. The first valid report establishes it silently.
+    pub const fn new(model: Model) -> Self {
+        Self {
+            model,
+            previous: None,
+            remainders: [0; 8],
+        }
+    }
+
+    /// Append control changes to `out`. Invalid reports leave the baseline alone.
+    pub fn feed(&mut self, report: &[u8], out: &mut Vec<Event>) {
+        let Ok(current) = parse(self.model, report) else {
+            return;
+        };
+        let Some(previous) = self.previous.replace(current) else {
+            return;
+        };
+
+        button_edges(&previous, &current, out);
+        self.knob_changes(&previous, &current, out);
+        let steps = wrapped_delta(previous.encoder, current.encoder, DIAL_RANGE);
+        if steps != 0 {
+            out.push(Event::Encoder { steps });
+        }
+    }
+
+    fn knob_changes(&mut self, previous: &Controls, current: &Controls, out: &mut Vec<Event>) {
+        let touch_changes = previous.touched ^ current.touched;
+        for knob in 0_u8..8 {
+            let i = usize::from(knob);
+            let delta = wrapped_delta(previous.knobs[i], current.knobs[i], KNOB_RANGE);
+            let counts = self.remainders[i] + delta;
+            let steps = counts / COUNTS_PER_DETENT;
+            self.remainders[i] = counts % COUNTS_PER_DETENT;
+            if steps != 0 {
+                out.push(Event::Turned { knob, steps });
+            }
+            // A release in the same sample should end the gesture after its last turn.
+            let mask = 1 << knob;
+            if touch_changes & mask != 0 {
+                out.push(Event::Touched {
+                    knob,
+                    on: current.touched & mask != 0,
+                });
+            }
+        }
+    }
+}
+
+fn button_edges(previous: &Controls, current: &Controls, out: &mut Vec<Event>) {
+    let changed = previous.buttons ^ current.buttons;
+    for button in Button::ALL {
+        let mask = button.mask();
+        if changed & mask != 0 {
+            out.push(if current.buttons & mask != 0 {
+                Event::Pressed(button)
+            } else {
+                Event::Released(button)
+            });
+        }
+    }
+}
+
+fn wrapped_delta(previous: impl Into<i32>, current: impl Into<i32>, range: i32) -> i32 {
+    let half = range / 2;
+    (current.into() - previous.into() + half).rem_euclid(range) - half
 }

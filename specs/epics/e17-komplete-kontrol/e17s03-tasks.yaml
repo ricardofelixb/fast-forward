@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-kontrol --test input --test leds --tes
 tasks:
   - id: 1
     description: Add Button, Controls, parse, encode, Event and Decoder with wrap-aware knob steps, remainders and per-model encoder fields, tested on the M32 fixtures and synthesized A49 reports.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, input]}
     verify: "cargo nextest run --locked -p ff-kontrol --test input"

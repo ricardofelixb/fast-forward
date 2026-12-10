@@ -7,4 +7,4 @@ pub mod input;
 pub mod models;
 pub mod setup;
 
-pub use input::{Button, Controls, ReportError, encode, parse};
+pub use input::{Button, Controls, Decoder, Event, ReportError, encode, parse};
