@@ -21,7 +21,8 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
 #[cfg(feature = "test-synth")]
 pub use discovery::fixture::{
-    FIXTURE_CALLBACKS, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, fixture_instances,
+    FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS,
+    FIXTURE_STOPS, fixture_instances,
 };
 pub use discovery::{Catalog, Descriptor};
 use host::Host;

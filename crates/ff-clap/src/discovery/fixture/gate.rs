@@ -30,6 +30,10 @@ pub static FIXTURE_CALLBACKS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_OFFSETS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
+pub static FIXTURE_LIVE_FRAMES: AtomicU32 = AtomicU32::new(0);
+#[doc(hidden)]
+pub static FIXTURE_DEACTIVATIONS: AtomicU32 = AtomicU32::new(0);
+#[doc(hidden)]
 pub static FIXTURE_STOPS: AtomicU32 = AtomicU32::new(0);
 #[doc(hidden)]
 pub static FIXTURE_RESETS: AtomicU32 = AtomicU32::new(0);
@@ -81,6 +85,38 @@ struct Processor<'a> {
     echo: usize,
     echo_status: ProcessStatus,
     finite_tail: bool,
+}
+
+impl Processor<'_> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "fixture frame positions are small"
+    )]
+    fn check_transport(&self, time: Process<'_>) -> Result<u64, PluginError> {
+        let position = time.transport.ok_or(FAILURE)?;
+        let beat = if self.offline {
+            self.frame as f64 / self.rate * position.tempo / 60.0
+        } else {
+            position.song_pos_seconds.to_float() * position.tempo / 60.0
+        };
+        let bar = (beat / 4.0).floor();
+        let steady = time.steady_time.ok_or(FAILURE)?;
+        if ((self.offline || self.frame != 0) && steady != self.frame)
+            || !position
+                .flags
+                .contains(TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE)
+            || (position.song_pos_beats.to_float() - beat).abs() > 1e-9
+            || (bar > 0.0
+                && (!position.flags.contains(TransportFlags::HAS_TIME_SIGNATURE)
+                    || position.time_signature_numerator != 4
+                    || position.time_signature_denominator != 4
+                    || (f64::from(position.bar_number) - bar).abs() > f64::EPSILON
+                    || (position.bar_start.to_float() - bar * 4.0).abs() > 1e-9))
+        {
+            return Err(FAILURE);
+        }
+        Ok(steady)
+    }
 }
 
 impl Shared<'_> {
@@ -196,6 +232,12 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         Ok(())
     }
 
+    fn deactivate(self, _: &Main<'a>) {
+        if self.shared.check(false).is_ok() {
+            FIXTURE_DEACTIVATIONS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     fn stop_processing(&mut self) {
         if self.shared.check(true).is_ok() {
             FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
@@ -212,10 +254,6 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     }
 
     #[expect(
-        clippy::cast_precision_loss,
-        reason = "fixture frame positions are small"
-    )]
-    #[expect(
         clippy::cast_possible_truncation,
         reason = "fixture velocity is rendered to f32"
     )]
@@ -226,27 +264,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.check(true)?;
-        let position = time.transport.ok_or(FAILURE)?;
-        let beat = if self.offline {
-            self.frame as f64 / self.rate * position.tempo / 60.0
-        } else {
-            position.song_pos_seconds.to_float() * position.tempo / 60.0
-        };
-        let bar = (beat / 4.0).floor();
-        if (self.offline && time.steady_time != Some(self.frame))
-            || !position
-                .flags
-                .contains(TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE)
-            || (position.song_pos_beats.to_float() - beat).abs() > 1e-9
-            || (bar > 0.0
-                && (!position.flags.contains(TransportFlags::HAS_TIME_SIGNATURE)
-                    || position.time_signature_numerator != 4
-                    || position.time_signature_denominator != 4
-                    || (f64::from(position.bar_number) - bar).abs() > f64::EPSILON
-                    || (position.bar_start.to_float() - bar * 4.0).abs() > 1e-9))
-        {
-            return Err(FAILURE);
-        }
+        let steady = self.check_transport(time)?;
         let mut port = audio.output_port(0).ok_or(FAILURE)?;
         let mut channels = port
             .channels()
@@ -313,7 +331,13 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             *left = sample;
             *right = sample;
         }
-        self.frame += left.len() as u64;
+        self.frame = steady + left.len() as u64;
+        if !self.offline {
+            FIXTURE_LIVE_FRAMES.fetch_add(
+                u32::try_from(left.len()).map_err(|_overflow| FAILURE)?,
+                Ordering::Relaxed,
+            );
+        }
         if pending.next().is_some() {
             return Err(FAILURE);
         }

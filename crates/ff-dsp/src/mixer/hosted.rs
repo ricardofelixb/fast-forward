@@ -150,7 +150,7 @@ impl Hosted {
         let end = |note: Sounding<'_>| frame_index(at(note.end.beats()));
         let mut checked = *next;
         while let Some(note) = due(checked) {
-            if end(note) > frame {
+            if end(note) > frame && !self.held(note_id(note.note), note.pass, frame) {
                 let Some(left) = room.checked_sub(1) else {
                     return false;
                 };
@@ -174,11 +174,7 @@ impl Hosted {
                 continue;
             }
             let id = note_id(note.note);
-            if self
-                .active
-                .iter()
-                .any(|gate| gate.note == id && gate.pass == note.pass)
-            {
+            if self.held(id, note.pass, frame) {
                 continue;
             }
             let edge = NoteEdge {
@@ -201,5 +197,11 @@ impl Hosted {
             });
         }
         true
+    }
+
+    fn held(&self, id: u64, pass: u32, frame: usize) -> bool {
+        self.active
+            .iter()
+            .any(|gate| gate.off.frame > frame && gate.note == id && gate.pass == pass)
     }
 }

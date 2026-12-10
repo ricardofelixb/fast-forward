@@ -1,10 +1,12 @@
 //! Saved instruments through the same WAV and measurement queries used by clients.
 #![forbid(unsafe_code)]
 
+#[path = "support/plugin.rs"]
+mod plugin;
+
 use std::{
-    env, fs,
+    fs,
     path::Path,
-    process,
     sync::{atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
@@ -13,6 +15,7 @@ use std::{
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{Measurement, Render};
 use ff_engine::{media, query};
+use plugin::in_fixture;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -61,28 +64,6 @@ fn missing_instrument_names_the_track_and_does_not_replace_the_wav() {
     assert!(format!("{error:#}").contains("t2: CLAP instrument \"ff.fixture.missing\""));
     assert_eq!(fs::read(&destination).unwrap(), b"keep me");
     assert!(execute(&project, "measure", &[]).is_err());
-}
-
-// Set the system root in a child so each scenario has its own installed catalog and counts.
-fn in_fixture(test: &str) -> bool {
-    const ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
-    if env::var_os(ROOT).is_some() {
-        return true;
-    }
-    let plugins = tempdir().expect("temporary plugin directory");
-    fs::write(plugins.path().join("fixture.clap"), b"").expect("mock discovery entry");
-    let output = process::Command::new(env::current_exe().expect("test executable"))
-        .args(["--exact", test])
-        .env(ROOT, plugins.path())
-        .output()
-        .expect("run isolated fixture test");
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    false
 }
 
 fn name(path: &Path) -> &str {
