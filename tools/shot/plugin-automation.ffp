@@ -1,0 +1,31 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "Plugin automation",
+  "tempo": 120,
+  "loop": {"on": false, "start": 0, "end": 16},
+  "master": {"volume_db": 0, "limiter": true},
+  "tracks": [
+    {"id": "t1", "name": "Lead", "kind": "notes", "patch": {"clap_id": "ff.fixture"},
+     "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [],
+     "automation": [
+       {"target": "param:1", "enabled": true,
+        "points": [{"beat": 0, "value": 0.25}, {"beat": 8, "value": 0.6}, {"beat": 16, "value": 0.4}, {"beat": 24, "value": 0.8}, {"beat": 32, "value": 0.1}],
+        "param": {"plugin": "ff.fixture", "name": "Level", "module": "Amp", "min": 0, "max": 1, "default": 1, "stepped": false}}
+     ],
+     "clips": [{"id": "c1", "start": 0, "length": 8, "loops": 4, "audio": null, "notes": [
+       {"id": "n1", "pitch": 60, "start": 0, "length": 1, "vel": 100},
+       {"id": "n2", "pitch": 64, "start": 2, "length": 1, "vel": 100},
+       {"id": "n3", "pitch": 67, "start": 4, "length": 2, "vel": 100},
+       {"id": "n4", "pitch": 64, "start": 6, "length": 1, "vel": 100}
+     ]}]},
+    {"id": "t2", "name": "Bass", "kind": "notes", "patch": "factory:init",
+     "volume_db": -12, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [],
+     "clips": [{"id": "c2", "start": 0, "length": 8, "loops": 4, "audio": null, "notes": [
+       {"id": "n5", "pitch": 36, "start": 0, "length": 3, "vel": 100},
+       {"id": "n6", "pitch": 43, "start": 4, "length": 3, "vel": 100}
+     ]}]}
+  ],
+  "returns": [],
+  "next_id": {"track": 3, "note": 7, "clip": 3, "return": 1}
+}

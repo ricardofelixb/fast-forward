@@ -16,6 +16,8 @@ use egui::Rect;
 use ff_core::{Clip, Project, Ticks, Track};
 use view::{Rows, View, clip_at};
 
+use crate::param_catalog::ParamCatalog;
+
 pub(crate) const MIN_LANES: usize = 3;
 
 pub(crate) fn preferred_row_height(text_row: f32) -> f32 {
@@ -34,6 +36,7 @@ pub(crate) struct Timeline {
     automation_cursor: Option<Ticks>,
     breakpoint_drag: Option<automation::BreakpointDrag>,
     shown_targets: BTreeMap<String, String>,
+    pub(crate) params: ParamCatalog,
 }
 
 #[derive(Debug)]
@@ -61,6 +64,7 @@ impl Default for Timeline {
             automation_cursor: None,
             breakpoint_drag: None,
             shown_targets: BTreeMap::new(),
+            params: ParamCatalog::default(),
         }
     }
 }
@@ -85,7 +89,17 @@ impl Timeline {
     fn shown_target(&self, track: &Track) -> &str {
         self.shown_targets
             .get(track.id())
+            .filter(|name| {
+                !name.starts_with("param:")
+                    || track.automation().iter().any(|lane| lane.target() == *name)
+                    || self.params.target(track, name).is_some()
+            })
             .map_or("volume", String::as_str)
+    }
+
+    pub(crate) fn show_target(&mut self, track: &str, target: String) {
+        self.breakpoint_drag = None;
+        self.shown_targets.insert(track.to_owned(), target);
     }
 
     fn next_target(&mut self, project: &Project, track: &Track) {
@@ -104,7 +118,7 @@ impl Timeline {
             .find(|name| name == shown)
             .and_then(|_| targets.next());
         if let Some(name) = next {
-            self.shown_targets.insert(track.id().to_owned(), name);
+            self.show_target(track.id(), name);
         } else {
             self.shown_targets.remove(track.id());
         }

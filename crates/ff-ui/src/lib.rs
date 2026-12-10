@@ -9,6 +9,7 @@ mod keys;
 pub mod live_meters;
 mod mixer_view;
 mod motion;
+mod param_catalog;
 mod patch_panel;
 mod patch_picker;
 pub mod piano_roll;
