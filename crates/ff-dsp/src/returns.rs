@@ -123,7 +123,7 @@ impl ReturnMixer {
         self.gain.value.iter().any(|&gain| gain != 0.0)
             && self.effects.iter().any(|stage| match stage {
                 Stage::Native(effect) => effect.pending(),
-                Stage::Clap { .. } => false,
+                Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
             })
     }
 }

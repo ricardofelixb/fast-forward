@@ -178,27 +178,32 @@ fn clap_return_delays_the_send_in_chain_order_and_bypass_passes_it_through() {
         assert_eq!(bypassed, dry.map(|sample| 2.0 * sample));
     }
 
-    let echo = song["returns"][0]["effects"][0].clone();
+    // The reverb clips a hot send but not its half-level second echo, so the
+    // stages don't commute. Compare the second echo with a reverb-only reference.
+    song["tracks"][0]["volume_db"] = json!(6);
+    let mut echo = song["returns"][0]["effects"][0].clone();
+    echo["bypassed"] = json!(false);
     let reverb = json!({"id":"reverb1", "kind":"reverb", "params":{"mix":1.0}});
     song["returns"][0]["effects"] = json!([reverb]);
     let room = wav(dir, &load(dir, &song), &tail);
     song["returns"][0]["effects"] = json!([reverb, echo]);
-    song["returns"][0]["effects"][1]["bypassed"] = json!(false);
     let chain = wav(dir, &load(dir, &song), &tail);
-    assert!(
-        chain.frames[..delay] == dry.frames[..delay],
-        "no reverb leaks before the echo"
-    );
-    assert!(
-        room.frames[..period] != dry.frames[..period],
-        "reverb is audible"
-    );
-    for offset in 0..period {
-        let expected = [0, 1].map(|ch| room.frames[offset][ch] - dry.frames[offset][ch]);
-        for (actual, expected) in chain.frames[delay + offset].into_iter().zip(expected) {
-            assert!((actual - expected).abs() < 1e-7, "frame {offset}");
+    song["returns"][0]["effects"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let reversed = wav(dir, &load(dir, &song), &tail);
+    let reflections = period / 8..period / 2; // After the dry pulse, before the third echo.
+    let mut differs = false;
+    for offset in reflections {
+        let i = delay + period + offset;
+        for ch in 0..2 {
+            let expected = room.frames[period + offset][ch] + 0.5 * room.frames[offset][ch];
+            assert!((chain.frames[i][ch] - expected).abs() < 1e-7, "frame {i}");
+            differs |= (reversed.frames[i][ch] - expected).abs() > 1e-5;
         }
     }
+    assert!(differs, "reverb after the echo sounds different");
 }
 
 #[test]
