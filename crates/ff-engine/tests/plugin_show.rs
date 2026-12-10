@@ -104,6 +104,19 @@ fn show_resolves_the_current_assignment_without_replacing_it() {
     show(&live, "t1").result.unwrap();
     observe(&opened);
     assert_eq!(fixture_instances(), (2, 1));
+
+    // Two separate edits queue instrument changes on opposite sides of a fence.
+    live.execute(command("track patch", &["t1", "init"]).into())
+        .result
+        .unwrap();
+    live.execute(command("track plugin", &["t1", "ff.fixture.gui"]).into())
+        .result
+        .unwrap();
+    show(&live, "t1").result.unwrap();
+    observe(&closed);
+    observe(&opened);
+    assert_eq!(fixture_instances(), (3, 2));
+
     live.execute(command("track remove", &["t1"]).into())
         .result
         .unwrap();
