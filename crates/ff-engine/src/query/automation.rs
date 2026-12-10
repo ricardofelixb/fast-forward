@@ -153,7 +153,7 @@ pub(crate) fn prepare_target(
     if !selector.is_empty() && selector.bytes().all(|byte| byte.is_ascii_digit()) {
         let id = selector
             .parse::<u32>()
-            .map_err(|_| lookup(ParamLookup::Unknown))?;
+            .map_err(|_overflow| lookup(ParamLookup::Unknown))?;
         let canonical = format!("param:{id}");
         if track
             .automation()

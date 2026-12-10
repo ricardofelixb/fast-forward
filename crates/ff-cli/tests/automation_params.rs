@@ -29,23 +29,19 @@ fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
 }
 
 fn setup(dir: &Path, fixture: &str) {
-    fs::create_dir(dir.join("system")).unwrap();
-    fs::write(dir.join("system").join(fixture), []).unwrap();
+    fs::create_dir(dir.join("system")).expect("create plugin root in tempdir");
+    fs::write(dir.join("system").join(fixture), []).expect("write test plugin marker");
     fs::write(
         dir.join("song.ffp"),
         include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
     )
-    .unwrap();
+    .expect("write test project in tempdir");
 }
 
 fn error(dir: &Path, args: &[&str]) -> Value {
     let output = run(dir, args);
-    assert!(
-        !output.status.success(),
-        "{:?} unexpectedly succeeded",
-        args
-    );
-    serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].clone()
+    assert!(!output.status.success(), "{args:?} unexpectedly succeeded");
+    serde_json::from_slice::<Value>(&output.stderr).expect("--json error reply")["error"].clone()
 }
 
 #[test]
