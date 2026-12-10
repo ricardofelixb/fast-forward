@@ -1,0 +1,151 @@
+//! Track controls on a silent session with a synthetic Komplete Kontrol keyboard.
+#![forbid(unsafe_code)]
+
+#[path = "support/controller.rs"]
+mod controller;
+
+use std::{os::unix::net::UnixDatagram, time::Duration};
+
+use ff_core::Command;
+use ff_engine::{Controller, Session, SessionHandle, audio::AudioOptions};
+use ff_kontrol::{Button, Controls, Level, encode, host_mode, models::Model, screen};
+
+use controller::led_report;
+
+const MODEL: Model = Model::M32;
+const TIMEOUT: Duration = Duration::from_secs(3);
+
+struct Keyboard {
+    _controller: Controller,
+    session: SessionHandle,
+    peer: UnixDatagram,
+    controls: Controls,
+}
+
+impl Keyboard {
+    fn new() -> Self {
+        let session = Session::start_with_options(
+            None,
+            AudioOptions {
+                no_audio: true,
+                ..AudioOptions::default()
+            },
+            true,
+        )
+        .expect("start the silent clock");
+        for args in [&["Bass"][..], &["Drums", "--audio"], &["Keys"], &["Lead"]] {
+            session
+                .execute(
+                    Command::parse_text("track add", args)
+                        .expect("track add")
+                        .into(),
+                )
+                .result
+                .expect("add a track");
+        }
+        let (device, peer) = UnixDatagram::pair().expect("connect a fake keyboard");
+        peer.set_read_timeout(Some(TIMEOUT))
+            .expect("set a report timeout");
+        let controller = Controller::start_with_device(session.clone(), MODEL, device);
+        let keyboard = Self {
+            _controller: controller,
+            session,
+            peer,
+            controls: Controls::default(),
+        };
+        keyboard.send(); // Establish the decoder baseline.
+        keyboard.expect_report(&host_mode());
+        keyboard.expect_leds(&[]);
+        keyboard.expect_page("Bass");
+        keyboard
+    }
+
+    fn send(&self) {
+        self.peer
+            .send(&encode(MODEL, &self.controls))
+            .expect("send a control report");
+    }
+
+    fn press(&mut self, buttons: &[Button]) {
+        for &button in buttons {
+            self.controls.set_button(button, true);
+        }
+        self.send();
+        for &button in buttons {
+            self.controls.set_button(button, false);
+        }
+        self.send();
+    }
+
+    fn turn_encoder(&mut self, position: u8) {
+        self.controls.set_encoder(position);
+        self.send();
+    }
+
+    fn expect_report(&self, expected: &[u8]) {
+        let mut data = [0; 1024];
+        let length = self.peer.recv(&mut data).expect("receive a HID report");
+        assert_eq!(&data[..length], expected);
+    }
+
+    fn expect_leds(&self, changes: &[(Button, Level)]) {
+        let mut levels = vec![(Button::Undo, Level::Dim)];
+        levels.extend_from_slice(changes);
+        self.expect_report(&led_report(MODEL, &levels));
+    }
+
+    fn expect_frame(&self, frame: &screen::Frame) {
+        for packet in screen::reports(MODEL, frame) {
+            self.expect_report(&packet);
+        }
+    }
+
+    fn expect_page(&self, title: &str) {
+        let mut page = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
+        page.text(0, 7, "No knobs", 1);
+        self.expect_frame(&page);
+    }
+
+    fn expect_armed(&self, id: &str) {
+        assert_eq!(self.session.status().armed.as_deref(), Some(id));
+    }
+}
+
+#[test]
+fn encoder_and_headless_pushes_select_note_tracks_in_track_order() {
+    let mut keyboard = Keyboard::new();
+    let undo_depth = keyboard.session.status().undo_depth;
+    keyboard.turn_encoder(2);
+    keyboard.expect_page("Lead");
+    keyboard.expect_armed("t4");
+    keyboard.turn_encoder(4); // Already at the end.
+    keyboard.press(&[Button::Left, Button::Right, Button::Press]);
+    keyboard.press(&[Button::Up]);
+    keyboard.expect_page("Keys");
+    keyboard.expect_armed("t3");
+    keyboard.press(&[Button::Down]);
+    keyboard.expect_page("Lead");
+    keyboard.expect_armed("t4");
+    keyboard.turn_encoder(0); // Four detents back, stopping at Bass.
+    keyboard.expect_page("Bass");
+    keyboard.expect_armed("t1");
+    assert_eq!(keyboard.session.status().undo_depth, undo_depth);
+
+    keyboard.press(&[Button::Track]);
+    keyboard.expect_leds(&[(Button::Track, Level::Bright)]);
+    keyboard.expect_frame(&screen::message(&[">   Bass", "    Keys", "    Lead"]));
+    keyboard.turn_encoder(1);
+    keyboard.expect_frame(&screen::message(&["    Bass", ">   Keys", "    Lead"]));
+    keyboard.expect_armed("t3");
+    keyboard.controls.set_touched(0, true);
+    keyboard.send();
+    keyboard.expect_leds(&[]);
+    keyboard.expect_page("Keys");
+
+    keyboard.press(&[Button::Track]);
+    keyboard.expect_leds(&[(Button::Track, Level::Bright)]);
+    keyboard.expect_frame(&screen::message(&["    Bass", ">   Keys", "    Lead"]));
+    keyboard.press(&[Button::Track]);
+    keyboard.expect_leds(&[]);
+    keyboard.expect_page("Keys");
+}
