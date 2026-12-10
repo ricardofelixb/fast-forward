@@ -2,7 +2,7 @@ use ff_clap::{ParamLookup, StateHandle, find_param};
 use ff_core::{AutomationParam, Command, CommandError, Project, Ticks, Track};
 use serde_json::{Value, json};
 
-use super::plugin_params;
+use super::{plugin_params, plugin_target::Target};
 use crate::RequestError;
 
 pub(super) fn execute<'a>(
@@ -40,8 +40,9 @@ fn targets(project: &Project, track: &Track, live: Option<&StateHandle>) -> Valu
             row
         })
         .collect();
-    if let Some(plugin) = track.clap_id() {
-        if let Ok(mut params) = plugin_params::parameters(track, live) {
+    if let Some(sound) = track.clap_sound() {
+        let plugin = sound.clap_id();
+        if let Ok(mut params) = plugin_params::parameters(&Target::Track(track), sound, live) {
             params.sort_unstable_by_key(|param| param.id);
             targets.extend(
                 params
@@ -147,7 +148,7 @@ pub(crate) fn prepare_target(
     let Some(selector) = target.strip_prefix("param:") else {
         return Ok(None);
     };
-    let lookup = |error| plugin_params::lookup_error(track, selector, error);
+    let lookup = |error| plugin_params::lookup_error(track.id(), selector, error);
     // An explicit ID can refer to a saved lane without the catalog, even to
     // clear a stale lane. Point edits still require it to resolve for this plugin.
     if !selector.is_empty() && selector.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -164,7 +165,10 @@ pub(crate) fn prepare_target(
             return Ok(None);
         }
     }
-    let (plugin, params) = plugin_params::read(track, live().as_ref())?;
+    let source = Target::Track(track);
+    let sound = source.require_sound()?;
+    let plugin = sound.clap_id();
+    let params = plugin_params::read(&source, sound, live().as_ref())?;
     let param = find_param(&params, selector).map_err(lookup)?;
     if !plugin_params::eligible(param) {
         return Err(CommandError::new(

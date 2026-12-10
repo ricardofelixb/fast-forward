@@ -1,7 +1,7 @@
 use std::{fmt, sync::Arc};
 
 use clack_extensions::tail::TailLength;
-use clack_host::{events::event_types::ParamValueEvent, prelude::*};
+use clack_host::prelude::*;
 use rtrb::Consumer;
 
 use crate::{
@@ -107,21 +107,14 @@ impl OfflineEffect {
             return Ok(false);
         }
         self.audio.buffers.events.clear();
-        for _ in 0..PARAM_QUEUE {
-            let Ok((id, value)) = self.params.pop() else {
-                break;
-            };
-            self.audio
-                .buffers
-                .events
-                .push(&ParamValueEvent::new(0, id, Pckn::match_all(), value));
-        }
         for event in automation {
             self.audio.buffers.events.push(&event?);
         }
 
         self.audio.buffers.input.write_stereo(input);
-        let (status, tail, restarted) = self.audio.block(time, 0..len, false)?;
+        let (status, tail, restarted) =
+            self.audio
+                .block_with_params(time, 0..len, false, &mut self.params, 0)?;
         if restarted {
             self.ring = Ring::default();
         }

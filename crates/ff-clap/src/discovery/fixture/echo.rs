@@ -29,7 +29,7 @@ use clack_plugin::{
     utils::Cookie,
 };
 
-use super::{FIXTURE_FAIL_LOAD, gui::fixture_gui};
+use super::{FIXTURE_FAIL_LOAD, FIXTURE_STOPS, gui::fixture_gui};
 use crate::test_editor::{Call, call};
 
 const FAILURE: PluginError = PluginError::Message("echo fixture rejected the host call");
@@ -289,6 +289,12 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
             frame: 0,
             fed: false,
         })
+    }
+
+    fn stop_processing(&mut self) {
+        if !self.offline {
+            FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     #[expect(

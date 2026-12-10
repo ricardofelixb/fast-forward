@@ -9,14 +9,14 @@ use std::{
 
 use ff_clap::{ClapError, Edit, Param, ParamLookup, ParamValue, Preset, PresetStatus, StateHandle};
 use ff_core::{
-    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, InsertKind,
-    LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
+    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, ClapSound, Command, CommandError,
+    InsertKind, LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
 };
 use serde_json::json;
 
 use crate::{
     music_folder,
-    query::{automation, plugin_params},
+    query::{automation, plugin_params, plugin_target::Target},
 };
 
 /// One standalone patch or kit with its own bundled patches.
@@ -216,17 +216,17 @@ pub(crate) fn prepare(
             return prepare_effect(plugin);
         }
         Command::PluginParamSet {
-            track,
+            target,
             param,
             value,
             text,
             state,
         } => {
-            let track = project.track(track)?;
-            let plugin = plugin_params::instrument(track)?;
+            let target = Target::resolve(project, target)?;
+            let sound = target.require_sound()?;
             *state = Some(prepare_param_state(
-                track,
-                plugin,
+                &target,
+                sound,
                 param,
                 param_edit(param, value, *text)?,
             )?);
@@ -412,16 +412,17 @@ pub(crate) fn param_edit(selector: &str, input: &str, text: bool) -> Result<Edit
 }
 
 pub(crate) fn prepare_param_state(
-    track: &Track,
-    plugin: &str,
+    target: &Target<'_>,
+    sound: &ClapSound,
     selector: &str,
     edit: Edit,
 ) -> Result<PreparedClapEdit, CommandError> {
-    let edited = ff_clap::edit_state(plugin, track.clap_state().map(AsRef::as_ref), edit)
-        .map_err(|error| param_edit_error(track, plugin, selector, error))?;
+    let plugin = sound.clap_id();
+    let edited = ff_clap::edit_state(plugin, sound.state().map(AsRef::as_ref), edit)
+        .map_err(|error| param_edit_error(target, plugin, selector, error))?;
     let (param, previous) = edited.params.expect("a parameter edit returns readback");
     Ok(param_result(
-        track,
+        target,
         plugin,
         edited.bytes.into(),
         &param,
@@ -430,7 +431,7 @@ pub(crate) fn prepare_param_state(
 }
 
 pub(crate) fn param_result(
-    track: &Track,
+    target: &Target<'_>,
     plugin: &str,
     bytes: Arc<[u8]>,
     param: &Param,
@@ -438,25 +439,29 @@ pub(crate) fn param_result(
 ) -> PreparedClapEdit {
     PreparedClapEdit {
         bytes,
-        reply: json!({
-            "track": track.id(), "plugin": plugin, "param": plugin_params::row(param),
-            "previous": {"value": previous.value, "text": previous.text},
-        }),
+        reply: target.param_reply(
+            plugin,
+            json!({
+                "param": plugin_params::row(param),
+                "previous": {"value": previous.value, "text": previous.text},
+            }),
+        ),
     }
 }
 
 pub(crate) fn param_edit_error(
-    track: &Track,
+    target: &Target<'_>,
     plugin: &str,
     selector: &str,
     error: ClapError,
 ) -> CommandError {
-    let message = || format!("{}: {error}.", track.id());
+    let id = target.id();
+    let message = || format!("{id}: {error}.");
     match error {
-        ClapError::NoParams => plugin_params::no_params(track, plugin),
-        ClapError::ParamLookup(error) => plugin_params::lookup_error(track, selector, error),
+        ClapError::NoParams => plugin_params::no_params(target, plugin),
+        ClapError::ParamLookup(error) => plugin_params::lookup_error(id, selector, error),
         ClapError::UnknownParam(_) => {
-            plugin_params::lookup_error(track, selector, ParamLookup::Unknown)
+            plugin_params::lookup_error(id, selector, ParamLookup::Unknown)
         }
         ClapError::ParamRange { min, max } => CommandError::new(
             "param_range",
@@ -474,7 +479,7 @@ pub(crate) fn param_edit_error(
             message(),
             "Use plugin param list to find writable parameters.",
         ),
-        _ => ff_dsp::clap_unavailable(track.id(), plugin, error),
+        _ => target.unavailable(plugin, error),
     }
 }
 

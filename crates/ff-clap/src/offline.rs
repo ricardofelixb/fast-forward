@@ -378,30 +378,10 @@ impl OfflineInstrument {
         // Validate first. A one-off edit wins over automation at offset zero,
         // but still goes before notes so it affects their attack.
         let queued_at = due.partition_point(|edge| edge.frame <= start);
-        let signals = &self.audio.state.signals;
-        let mut drained = signals.params_drained.load(Ordering::Relaxed);
-        let mut inserted = 0;
-        for _ in 0..PARAM_QUEUE {
-            let Ok((id, value)) = self.params.pop() else {
-                break;
-            };
-            drained += 1;
-            if drained > signals.params_superseded.load(Ordering::Acquire) {
-                self.audio.buffers.events.insert(
-                    &ParamValueEvent::new(0, id, Pckn::match_all(), value),
-                    queued_at + inserted,
-                );
-                inserted += 1;
-            }
-        }
         self.audio.buffers.output.clear(span.clone());
-        let result = self.audio.block(time, span.clone(), reset);
-        let signals = &self.audio.state.signals;
-        if result.is_err() && inserted != 0 {
-            signals.params_failed.store(drained, Ordering::Relaxed);
-        }
-        signals.params_drained.store(drained, Ordering::Release);
-        let (status, tail, restarted) = result?;
+        let (status, tail, restarted) =
+            self.audio
+                .block_with_params(time, span.clone(), reset, &mut self.params, queued_at)?;
         *params = remaining;
         if restarted {
             self.tail_start = None;
@@ -530,7 +510,38 @@ pub(crate) struct RenderBlock {
 }
 
 impl AudioProcessor {
-    pub(crate) fn block(
+    pub(crate) fn block_with_params(
+        &mut self,
+        time: BlockTime,
+        span: Range<usize>,
+        reset: bool,
+        params: &mut Consumer<ParamChange>,
+        queued_at: usize,
+    ) -> Result<BlockResult, ClapError> {
+        let signals = &self.state.signals;
+        let mut drained = signals.params_drained.load(Ordering::Relaxed);
+        let mut inserted = 0;
+        for _ in 0..PARAM_QUEUE {
+            let Ok((id, value)) = params.pop() else { break };
+            drained += 1;
+            if drained > signals.params_superseded.load(Ordering::Acquire) {
+                self.buffers.events.insert(
+                    &ParamValueEvent::new(0, id, Pckn::match_all(), value),
+                    queued_at + inserted,
+                );
+                inserted += 1;
+            }
+        }
+        let result = self.block(time, span, reset);
+        let signals = &self.state.signals;
+        if result.is_err() && inserted != 0 {
+            signals.params_failed.store(drained, Ordering::Relaxed);
+        }
+        signals.params_drained.store(drained, Ordering::Release);
+        result
+    }
+
+    fn block(
         &mut self,
         time: BlockTime,
         span: Range<usize>,

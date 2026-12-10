@@ -78,7 +78,7 @@ impl ParamCatalog {
         if self.listing(track).is_none() {
             let reply = handle.execute(
                 Command::PluginParamList {
-                    track: track.id().to_owned(),
+                    target: track.id().to_owned(),
                     find: None,
                     automatable: true,
                 }

@@ -105,12 +105,10 @@ impl Active {
     }
 
     pub(super) fn supersede_params(&self) {
-        if matches!(self.layout, Layout::Instrument(_)) {
-            self.instance
-                .signals()
-                .params_superseded
-                .store(self.params_sent, Ordering::Release);
-        }
+        self.instance
+            .signals()
+            .params_superseded
+            .store(self.params_sent, Ordering::Release);
     }
 
     pub(super) fn request_edit(active: Option<&mut Self>, edit: Edit, reply: Reply<LiveEdit>) {
@@ -124,9 +122,9 @@ impl Active {
     }
 
     fn edit_param(&mut self, edit: Edit, reply: Reply<LiveEdit>) {
-        if !matches!(self.layout, Layout::Instrument(_)) || self.edit.is_some() {
+        if self.edit.is_some() {
             let _sent = reply.send(Err(ClapError::Owner(io::Error::other(
-                "instrument cannot accept a parameter edit",
+                "plugin cannot accept another parameter edit",
             ))));
             return;
         }

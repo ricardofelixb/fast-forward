@@ -125,7 +125,7 @@ fn prepared_clap_edit(name: &str) -> Command {
     });
     match name {
         "plugin param set" => Command::PluginParamSet {
-            track,
+            target: track,
             param: "Level".into(),
             value: "0.25".into(),
             text: false,

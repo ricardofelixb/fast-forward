@@ -237,7 +237,7 @@ impl Return {
             return Err(CommandError::new(
                 "not_native_effect",
                 format!("effect {id} is a CLAP effect."),
-                "Use fast-forward plugin param set to edit CLAP effect parameters.",
+                "Use fast-forward plugin param set <id> to edit CLAP effect parameters.",
             ));
         };
         block.set_param(parameter, input)

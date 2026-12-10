@@ -656,10 +656,10 @@ impl Session {
             request => request,
         };
         if let Request::Command(command) = &request
-            && let Some(reply) = query::parameter_query(self.document.project(), command, |track| {
-                self.engine
-                    .plugin_state_handle(track.id(), track.clap_sound()?)
-            })
+            && let Some(reply) =
+                query::parameter_query(self.document.project(), command, |id, sound| {
+                    self.engine.plugin_state_handle(id, sound)
+                })
         {
             return reply;
         }
@@ -864,7 +864,7 @@ impl Session {
 
     fn plugin_info(&mut self, id: &str) -> Result<Value, RequestError> {
         let target = query::plugin_target::Target::resolve(self.document.project(), id)?;
-        target.info(id, self.engine.rate(), |sound| {
+        target.info(self.engine.rate(), |sound| {
             self.engine.plugin_latency(id, sound)
         })
     }
@@ -919,7 +919,7 @@ impl Session {
             })?;
         Ok(match target {
             Target::Track(_) => json!({"command":"plugin show", "track":id}),
-            Target::Effect(_) => json!({"command":"plugin show", "target":id}),
+            Target::Effect { .. } => json!({"command":"plugin show", "target":id}),
         })
     }
 
@@ -1229,7 +1229,7 @@ fn prepare_live_param(
     capture: &PluginCapture,
 ) -> Result<Option<u64>, CommandError> {
     let Command::PluginParamSet {
-        track,
+        target,
         param,
         value,
         text,
@@ -1238,20 +1238,19 @@ fn prepare_live_param(
     else {
         unreachable!("only a single parameter set is applied to the live instance");
     };
-    let track = project.track(track)?;
-    let plugin = track
-        .clap_id()
-        .expect("the session captured this CLAP assignment");
+    let target = query::plugin_target::Target::resolve(project, target)?;
+    let sound = target.require_sound()?;
+    let plugin = sound.clap_id();
     let edit = sound_library::param_edit(param, value, *text)?;
     let result = capture
         .instance
         .edit_param(edit)
-        .map_err(|error| sound_library::param_edit_error(track, plugin, param, error))?;
+        .map_err(|error| sound_library::param_edit_error(&target, plugin, param, error))?;
     match result {
         ff_clap::LiveEdit::Applied { param, previous } => {
             let (bytes, generation) = engine.capture_edited_param(capture)?;
             *state = Some(sound_library::param_result(
-                track, plugin, bytes, &param, &previous,
+                &target, plugin, bytes, &param, &previous,
             ));
             Ok(Some(generation))
         }
@@ -1260,7 +1259,7 @@ fn prepare_live_param(
                 id,
                 value: ff_clap::ParamValue::Plain(value),
             };
-            match sound_library::prepare_param_state(track, plugin, param, edit) {
+            match sound_library::prepare_param_state(&target, sound, param, edit) {
                 Ok(prepared) => {
                     *state = Some(prepared);
                     Ok(None)
@@ -1279,9 +1278,9 @@ fn captures_before(command: &Command, owner: &str, id: &str, sound: &ClapSound) 
     match command {
         Command::TrackRemove { track } => track == owner,
         Command::InsertRemove { track, insert } => track == owner && insert == id,
-        Command::TrackPatch { track, .. }
-        | Command::PluginParamSet { track, .. }
-        | Command::PluginPresetLoad { track, .. } => track == id,
+        Command::TrackPatch { track: target, .. }
+        | Command::PluginPresetLoad { track: target, .. }
+        | Command::PluginParamSet { target, .. } => target == id,
         Command::TrackPlugin { track, plugin } => track == id && sound.clap_id() != plugin,
         Command::ReturnRemove { ret } => ret == owner,
         Command::ReturnEffectRemove { ret, block } => ret == owner && block == id,

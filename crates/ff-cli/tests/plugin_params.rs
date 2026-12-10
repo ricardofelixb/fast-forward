@@ -89,8 +89,7 @@ fn disk_lists_parameters_with_values_flags_and_filters() {
         "id": 1, "name": "Level", "module": "Amp", "min": 0.0, "max": 1.0,
         "default": 1.0, "value": 1.0, "text": "1.00", "flags": ["automatable"]
     });
-    let reply =
-        |params: Vec<Value>| json!({"track": "t1", "plugin": "ff.fixture", "params": params});
+    let reply = |params: Vec<Value>| json!({"target": "t1", "track": "t1", "plugin": "ff.fixture", "params": params});
     assert_eq!(
         json_ok(disk(dir, &["list", "t1", "--json"])),
         reply(vec![gain, level.clone()])
@@ -121,7 +120,7 @@ fn disk_gets_one_parameter_or_a_structured_error() {
             .unwrap(),
     );
     let expected = json!({
-        "track": "t1", "plugin": "ff.fixture", "param": {
+        "target": "t1", "track": "t1", "plugin": "ff.fixture", "param": {
             "id": 1, "name": "Level", "module": "Amp", "min": 0.0, "max": 1.0,
             "default": 1.0, "value": 1.0, "text": "1.00", "flags": ["automatable"]
         }
@@ -246,6 +245,97 @@ fn disk_set_changes_render_and_measure_and_reports_the_previous_value() {
 }
 
 #[test]
+fn disk_reads_and_edits_parameters_on_inserts_and_returns() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    disk_song(dir);
+    let run = |args: &[&str]| json_ok(disk_cli(dir).args(args).arg("--json").output().unwrap());
+    run(&[
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    run(&["track", "insert", "add", "t1", "eq"]);
+    run(&["return", "add"]);
+    run(&[
+        "return",
+        "effect",
+        "add",
+        "r1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    run(&["return", "effect", "add", "r1", "delay"]);
+    for (id, owner, owner_id, absent) in [
+        ("i1", "track", "t1", "return"),
+        ("i3", "return", "r1", "track"),
+    ] {
+        let reply = json_ok(disk(dir, &["list", id, "--json"]));
+        assert_eq!(reply["target"], id);
+        assert_eq!(reply[owner], owner_id);
+        assert!(reply.get(absent).is_none());
+        assert_eq!(reply["plugin"], "ff.effect");
+        assert_eq!(reply["params"][0]["name"], "Feedback");
+        assert_eq!(reply["params"][1]["name"], "Mix");
+        let get = json_ok(disk(dir, &["get", id, "feedback", "--json"]));
+        assert_eq!(get["target"], id);
+        assert_eq!(get[owner], owner_id);
+        assert_eq!(get["param"]["value"], 0.5);
+    }
+    let measure = || run(&["measure", "--track", "t1"]);
+    // The fixture reports a fixed maximum tail to the host. Compare the last
+    // audible sample, not the padded duration reported by measure.
+    let audible_end = |file| {
+        run(&["render", file, "--bits", "32f", "--tail", "4"]);
+        hound::WavReader::open(dir.join(file))
+            .unwrap()
+            .samples::<f32>()
+            .enumerate()
+            .filter_map(|(index, sample)| (sample.unwrap().abs() > 0.001).then_some(index))
+            .last()
+            .unwrap()
+    };
+    let before = measure();
+    let before_end = audible_end("before.wav");
+    let set = json_ok(disk(dir, &["set", "i1", "feedback", "0.8", "--json"]));
+    assert_eq!(set["target"], "i1");
+    assert_eq!(set["track"], "t1");
+    assert_eq!(set["param"]["value"], 0.8);
+    assert_eq!(set["previous"]["value"], 0.5);
+    let after = measure();
+    assert!(after["rms_dbfs"].as_f64().unwrap() > before["rms_dbfs"].as_f64().unwrap());
+    assert!(audible_end("after.wav") > before_end);
+    let set_return = json_ok(disk(dir, &["set", "i3", "mix", "0.25", "--json"]));
+    assert_eq!(set_return["target"], "i3");
+    assert_eq!(set_return["return"], "r1");
+    assert!(set_return.get("track").is_none());
+    assert_eq!(set_return["param"]["value"], 0.25);
+    let error = json_error(
+        &disk(dir, &["set", "i1", "feedback", "1", "--json"]),
+        "param_range",
+    );
+    assert_eq!(error["details"], json!({"min": 0.0, "max": 0.9}));
+    for (id, code) in [
+        ("i2", "not_clap_effect"),
+        ("delay1", "not_clap_effect"),
+        ("i999", "unknown_plugin_target"),
+    ] {
+        json_error(&disk(dir, &["list", id, "--json"]), code);
+        json_error(&disk(dir, &["set", id, "feedback", "0.8", "--json"]), code);
+    }
+    fs::remove_file(dir.join("system/fixture.clap")).unwrap();
+    json_error(
+        &disk(dir, &["get", "i1", "feedback", "--json"]),
+        "clap_unavailable",
+    );
+}
+
+#[test]
 fn disk_set_rejects_invalid_edits_without_saving() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -334,6 +424,24 @@ fn no_audio_set_is_undoable_and_persists_after_reopen() {
     assert_eq!(run(&["status"])["dirty"], false);
     run(&["open", "song.ffp", "--no-audio", "--no-midi"]);
     assert_eq!(level(), 0.25);
+
+    // Disk commands have no shared history. Verify the effect undo in this session.
+    run(&[
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    let measure = || run(&["measure", "--track", "t1"]);
+    let before = measure();
+    run(&["plugin", "param", "set", "i1", "feedback", "0.8"]);
+    assert!(measure()["rms_dbfs"].as_f64().unwrap() > before["rms_dbfs"].as_f64().unwrap());
+    run(&["undo"]);
+    assert_eq!(measure(), before);
+    run(&["save"]);
     run(&["quit"]);
     live.join().unwrap();
 }

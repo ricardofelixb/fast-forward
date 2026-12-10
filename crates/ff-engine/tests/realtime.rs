@@ -158,6 +158,41 @@ fn a_full_parameter_queue_and_automation_budget_do_not_allocate() {
 }
 
 #[test]
+fn a_live_effect_parameter_edit_does_not_allocate_in_the_callback() {
+    if !plugin::in_fixture("a_live_effect_parameter_edit_does_not_allocate_in_the_callback") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP effect edit"));
+    edit(&mut doc, "track add", &["lead"]);
+    edit(
+        &mut doc,
+        "track insert add",
+        &["t1", "clap", "--plugin", "ff.effect"],
+    );
+    let (mut live, input) = engine::new(doc.project(), 48_000);
+    let state = input.effect_state_handle("i1").unwrap().clone();
+    let edit = thread::spawn(move || {
+        state.edit_param(ff_clap::Edit::Param {
+            id: 2,
+            value: ff_clap::ParamValue::Plain(0.25),
+        })
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !edit.is_finished() {
+        process(&mut live, &mut [0.0; 128]);
+        assert!(
+            Instant::now() < deadline,
+            "edit never reached the audio callback"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    let ff_clap::LiveEdit::Applied { param, .. } = edit.join().unwrap().unwrap() else {
+        panic!("the callback must apply the edit without a state load");
+    };
+    assert_eq!(param.value.to_bits(), 0.25_f64.to_bits());
+}
+
+#[test]
 fn replacing_and_seeking_hosted_parameter_lanes_does_not_allocate() {
     if !plugin::in_fixture("replacing_and_seeking_hosted_parameter_lanes_does_not_allocate") {
         return;

@@ -879,20 +879,33 @@ impl Project {
                     TrackSound::Clap(ClapSound::new(plugin));
                 changed
             }
-            Command::PluginParamSet { track, state, .. }
-            | Command::PluginPresetLoad { track, state, .. } => {
-                self.track_index(&track)?;
+            Command::PluginParamSet { target, state, .. }
+            | Command::PluginPresetLoad {
+                track: target,
+                state,
+                ..
+            } => {
+                let preset = command == "plugin preset load";
+                if preset {
+                    self.track_index(&target)?;
+                }
                 let Some(prepared) = state.filter(|prepared| {
-                    self.revise_clap_target(&track, Arc::clone(&prepared.bytes))
+                    self.revise_clap_target(&target, Arc::clone(&prepared.bytes))
                 }) else {
-                    let (code, kind) = if command == "plugin param set" {
-                        ("param_unprepared", "parameter edit")
+                    let (code, message) = if preset {
+                        (
+                            "preset_unprepared",
+                            "The CLAP preset load has no prepared state for this track.",
+                        )
                     } else {
-                        ("preset_unprepared", "preset load")
+                        (
+                            "param_unprepared",
+                            "The CLAP parameter edit has no prepared state for this target.",
+                        )
                     };
                     return Err(CommandError::new(
                         code,
-                        format!("The CLAP {kind} has no prepared state for this track."),
+                        message,
                         "Prepare the edit with the CLAP host before applying it.",
                     ));
                 };
@@ -1704,7 +1717,7 @@ mod tests {
         doc.capture_clap_state(&before, &Arc::from([1]));
 
         doc.execute(Command::PluginParamSet {
-            track: "t1".into(),
+            target: "t1".into(),
             param: "Level".into(),
             value: "0.25".into(),
             text: false,
