@@ -18,6 +18,7 @@ fn wayland_app_id_matches_the_launcher_entry() {
 fn options() -> UiOptions {
     UiOptions {
         parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+        controller: None,
     }
 }
 

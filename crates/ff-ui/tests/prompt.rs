@@ -114,8 +114,15 @@ fn window_with_picks(handle: ff_engine::SessionHandle, picks: Picks) -> Harness<
         .with_size(egui::vec2(1280.0, 720.0))
         .build_ui(move |ui| {
             app.get_or_insert_with(|| {
-                App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
-                    .with_file_picker(picks.clone())
+                App::new(
+                    ui.ctx(),
+                    handle.clone(),
+                    UiOptions {
+                        parse_line: parse,
+                        controller: None,
+                    },
+                )
+                .with_file_picker(picks.clone())
             })
             .show(ui);
         })
@@ -532,7 +539,14 @@ fn prompt_executes_one_undoable_edit_and_keeps_errors() {
     let mut app = None;
     let mut harness = Harness::new_ui(|ui| {
         app.get_or_insert_with(|| {
-            App::new(ui.ctx(), handle.clone(), UiOptions { parse_line: parse })
+            App::new(
+                ui.ctx(),
+                handle.clone(),
+                UiOptions {
+                    parse_line: parse,
+                    controller: None,
+                },
+            )
         })
         .show(ui);
     });

@@ -45,15 +45,16 @@ fn browser_targets_the_armed_track_and_encoder_pushes_choose_the_same_sound_as_k
     roll::execute(&handle, "track add", &["Lead"]);
     roll::execute(&handle, "track arm", &["t2"]);
     let before = handle.snapshot();
-    let (mut ui, sender) = window(&handle);
+    let mut keyboard = roll::frame(&handle);
     for key in [Key::B, Key::ArrowDown, Key::Enter] {
-        ui.key_press(key);
-        ui.step();
+        keyboard.key_press(key);
+        keyboard.step();
     }
     let keyboard_choice = handle.snapshot();
     assert_ne!(keyboard_choice, before);
     roll::execute(&handle, "undo", &[]);
 
+    let (mut ui, sender) = window(&handle);
     request(
         &mut ui,
         &sender,
@@ -61,6 +62,7 @@ fn browser_targets_the_armed_track_and_encoder_pushes_choose_the_same_sound_as_k
             track: handle.status().armed,
         },
     );
+    ui.run();
     ui.get_by_label_contains("Instrument  t2");
     request(&mut ui, &sender, UiRequest::Key(UiKey::Down));
     request(&mut ui, &sender, UiRequest::Key(UiKey::Enter));

@@ -42,6 +42,7 @@ fn mixer_with_tracks(
             move |ui, app: &mut Option<App>| {
                 let options = UiOptions {
                     parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                    controller: None,
                 };
                 app.get_or_insert_with(|| App::new(ui.ctx(), live.clone(), options))
                     .show(ui);

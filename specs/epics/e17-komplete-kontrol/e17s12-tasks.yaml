@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test controller_window"
   - id: 2
     description: Attach the link in the window, drain requests each frame, open the picker or patch panel, inject keys through raw_input_hook, and wire it from route.rs.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, window]}
     verify: "cargo nextest run --locked -p ff-ui --test controller --test patch_picker --test piano_roll_keyboard"

@@ -10,7 +10,7 @@ use ff_engine::{
     execute_batch, execute_edit, ipc, query,
 };
 #[cfg(feature = "ui")]
-use ff_engine::{Session, SessionHandle};
+use ff_engine::{Session, SessionHandle, UiLink};
 use serde_json::{Value, json};
 
 use crate::output;
@@ -212,11 +212,12 @@ fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Resul
         audio,
         no_midi,
         |session| (!no_midi).then(|| Controller::start(session, ControllerOptions::default())),
-        |session| {
+        |session, controller| {
             ff_ui::run(
                 session,
                 ff_ui::UiOptions {
                     parse_line: crate::cli::parse_line,
+                    controller,
                 },
             )
         },
@@ -229,12 +230,13 @@ fn run_window(
     audio: AudioOptions,
     no_midi: bool,
     start_controller: impl FnOnce(SessionHandle) -> Option<Controller>,
-    show_window: impl FnOnce(SessionHandle) -> Result<()>,
+    show_window: impl FnOnce(SessionHandle, Option<UiLink>) -> Result<()>,
 ) -> Result<()> {
     let server = ipc::Server::bind(&ipc::socket_path()?)?;
     let mut signals = shutdown_signals::ShutdownSignals::register()?;
     let session = Session::open_with_options(file.map(PathBuf::from), audio, no_midi)?;
-    let _controller = start_controller(session.clone());
+    let controller = start_controller(session.clone());
+    let ui_link = controller.as_ref().map(Controller::link);
     let handle = session.clone();
     let quit = session.clone();
     signals.watch(
@@ -244,7 +246,7 @@ fn run_window(
             let ipc = std::thread::Builder::new()
                 .name("ff-ipc".into())
                 .spawn(move || server.run(&handle))?;
-            let window = show_window(session);
+            let window = show_window(session, ui_link);
             shutdown.stop();
             let result = ipc
                 .join()

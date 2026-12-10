@@ -34,6 +34,7 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
                     handle.clone(),
                     UiOptions {
                         parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                        controller: None,
                     },
                 )
             })
