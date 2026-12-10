@@ -1,11 +1,17 @@
 //! Device-free regression tests for live CLAP playback.
 #![forbid(unsafe_code)]
 
-use std::{env, fs, process, sync::Arc};
+use std::{
+    env, fs, process,
+    sync::{Arc, atomic::Ordering},
+};
 
 use ff_core::{Command, Document, Project};
 use ff_dsp::Render;
-use ff_engine::live::{LiveEngine, TransportCommand};
+use ff_engine::{
+    Session,
+    live::{LiveEngine, TransportCommand},
+};
 
 fn in_fixture(test: &str) -> bool {
     const ROOT: &str = "FF_TEST_CLAP_SYSTEM_ROOT";
@@ -65,6 +71,8 @@ fn actual_callback_sizes_match_offline_without_source_delay() {
     const LOOKAHEAD: usize = 48 * 2;
     for size in [1, 31, 64, 257, 2048] {
         let (mut live, mut input) = LiveEngine::new(project, 48_000, Arc::default());
+        let before = ff_clap::fixture_instances();
+        let offsets = ff_clap::FIXTURE_OFFSETS.load(Ordering::Relaxed);
         input.transport(TransportCommand::Play);
         let mut actual = [0.0; 4096 + LOOKAHEAD];
         for chunk in actual.chunks_mut(size * 2) {
@@ -78,5 +86,47 @@ fn actual_callback_sizes_match_offline_without_source_delay() {
             None,
             "callback {size}"
         );
+        assert_eq!(
+            ff_clap::FIXTURE_OFFSETS.load(Ordering::Relaxed) > offsets,
+            size != 1
+        );
+        drop(live);
+        assert_eq!(ff_clap::fixture_instances().1, before.1 + 2);
     }
+}
+
+#[test]
+fn history_refuses_to_restore_a_plugin_during_playback() {
+    if !in_fixture("history_refuses_to_restore_a_plugin_during_playback") {
+        return;
+    }
+    use ff_engine::input::{InputBackend, InputDevice, InputFailure, OpenedInput};
+    struct NoInput;
+    impl InputBackend for NoInput {
+        fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
+            Ok(Vec::new())
+        }
+        fn open(&mut self, _: &str) -> Result<OpenedInput, InputFailure> {
+            Err(InputFailure::NotFound)
+        }
+    }
+    let session = Session::start_with_input(None, false, NoInput).unwrap();
+    let run = |name, args: &[&str]| {
+        session
+            .execute(Command::parse_text(name, args).unwrap().into())
+            .result
+    };
+    run("track add", &["Keys"]).unwrap();
+    run("track plugin", &["t1", "ff.fixture"]).unwrap();
+    run("undo", &[]).unwrap();
+    run("play", &[]).unwrap();
+    let before = session.status();
+    assert_eq!(run("redo", &[]).unwrap_err().code, "clap_live_swap");
+    assert_eq!(session.status().revision, before.revision);
+    assert_eq!(session.status().redo_depth, before.redo_depth);
+    run("stop", &[]).unwrap();
+    run("redo", &[]).unwrap();
+    run("track patch", &["t1", "factory:init"]).unwrap();
+    run("play", &[]).unwrap();
+    assert_eq!(run("undo", &[]).unwrap_err().code, "clap_live_swap");
 }
