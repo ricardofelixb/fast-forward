@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-kontrol --test discovery"
   - id: 2
     description: Add Setup and install() running one pkexec command, idempotent and tested with a fake pkexec, including cancel and missing-pkexec errors.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [setup, udev]}
     verify: "cargo nextest run --locked -p ff-kontrol --test setup"
