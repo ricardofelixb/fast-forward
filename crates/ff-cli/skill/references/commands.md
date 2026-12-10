@@ -105,8 +105,6 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ track solo
 @ track insert list
 @ track insert add
-For `clap`, pass `--plugin ID` with an effect ID from `fast-forward plugin list --kind effect`. Omit `--plugin` for `eq` and `compressor`.
-
 @ track insert move
 @ track insert bypass
 @ track insert eq
@@ -117,6 +115,8 @@ For `clap`, pass `--plugin ID` with an effect ID from `fast-forward plugin list 
 @ return pan
 @ return mute
 @ return effect add
+@ return effect bypass
+@ return effect move
 @ return effect set
 @ return effect remove
 @ send set

@@ -180,6 +180,14 @@ pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<()
             project.track(track)?;
             return prepare_effect(plugin);
         }
+        Command::ReturnEffectAdd {
+            ret,
+            plugin: Some(plugin),
+            ..
+        } => {
+            project.return_bus(ret)?;
+            return prepare_effect(plugin);
+        }
         Command::PluginParamSet {
             track,
             param,

@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Return, Send, TrackKind};
+use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, TrackKind};
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
     audio::AudioStatus,
@@ -580,7 +580,11 @@ fn edited(outcome: &Value) -> Result<()> {
     } else if let Some(track) = outcome["track"].as_str() {
         writeln!(out, "Added track {track}.")?;
     } else if let Some(ret) = outcome["return"].as_str() {
-        writeln!(out, "Added return {ret}.")?;
+        if let Some(effect) = outcome["effect"].as_str() {
+            writeln!(out, "Added effect {effect} to {ret}.")?;
+        } else {
+            writeln!(out, "Added return {ret}.")?;
+        }
     } else if let Some(note) = outcome["note"].as_str() {
         writeln!(out, "Added note {note}.")?;
     } else if let Some(notes) = outcome["notes"].as_array() {
@@ -967,10 +971,25 @@ fn mixer(data: Value) -> Result<()> {
         sends: Vec<Send>,
     }
     #[derive(Deserialize)]
+    struct EffectLabel {
+        id: String,
+        #[serde(default)]
+        bypassed: bool,
+    }
+    #[derive(Deserialize)]
+    struct ReturnStrip {
+        id: String,
+        name: String,
+        volume_db: f64,
+        pan: f64,
+        muted: bool,
+        effects: Vec<EffectLabel>,
+    }
+    #[derive(Deserialize)]
     struct Mixer {
         master: Master,
         tracks: Vec<TrackStrip>,
-        returns: Vec<Return>,
+        returns: Vec<ReturnStrip>,
     }
     let Mixer {
         master,
@@ -1012,19 +1031,25 @@ fn mixer(data: Value) -> Result<()> {
             sends,
         ]
     });
-    let returns = returns.iter().map(|ret| {
+    let returns = returns.into_iter().map(|ret| {
         let effects = ret
-            .effects()
-            .iter()
-            .map(ff_core::Block::id)
+            .effects
+            .into_iter()
+            .map(|effect| {
+                if effect.bypassed {
+                    format!("{} (bypassed)", effect.id)
+                } else {
+                    effect.id
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ");
         [
-            ret.id().into(),
-            ret.name().into(),
-            format!("{:.1} dB", ret.volume_db()),
-            pan_label(ret.pan()),
-            if ret.muted() { "M" } else { "" }.into(),
+            ret.id,
+            ret.name,
+            format!("{:.1} dB", ret.volume_db),
+            pan_label(ret.pan),
+            if ret.muted { "M" } else { "" }.into(),
             effects,
         ]
     });

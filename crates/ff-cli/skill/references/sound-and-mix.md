@@ -48,6 +48,19 @@ With live audio enabled, CLAP inserts keep ringing after `stop`, seeks and loop 
 
 `render` and `measure` restore saved CLAP inserts on the tracks they process. If an effect fails to load, they return `clap_unavailable` with the track, insert, and plugin IDs. Each active effect delays the track and its sends by 64 samples plus the plugin's own latency. Offline automatic tails wait for effects to stop ringing, up to 30 seconds. Use `--tail` to set a fixed duration after the rendered range.
 
+### Return chains
+
+Start with a built-in effect, then append a CLAP effect by descriptor ID:
+
+```sh
+fast-forward return add Space --effect reverb
+fast-forward return effect add r1 clap --plugin ID
+fast-forward return effect bypass r1 reverb1 on
+fast-forward return effect move r1 i1 1
+```
+
+Replace `r1` and `i1` with the IDs returned by the add commands. CLAP effects use the same ID sequence as track inserts and don't accept `--id`. Move positions count from 1. Use `mixer --json` to see the signal order, bypass flags, and the CLAP effect's `plugin` and `state_bytes`. Bypassed built-in effects pass audio through unchanged. CLAP effects on returns pass audio through for now, both live and in renders. `return effect set` only edits built-in effects.
+
 ## Edit a sound
 
 Factory patches are read-only: "is a factory patch. Copy it first". A project patch is shared by every track that uses it. Check `fast-forward patch list` for those tracks before editing; copy the patch if only one track should change.

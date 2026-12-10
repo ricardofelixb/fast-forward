@@ -1,7 +1,7 @@
 story_id: e16s07
 title: "Add, bypass and move effects in a return's chain, including CLAP effects"
 spec: e16s07-return-chain.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-dsp --test returns && cargo nextest run --locked -p ff-engine --test live_returns && cargo nextest run --locked -p ff-ui --test mixer_keys && cargo nextest run --locked -p ff-cli --all-features --test returns --test mixer --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-dsp --test returns && cargo nextest run --locked -p ff-ui --test mixer_keys"
   - id: 2
     description: Add return effect add clap --plugin, return effect bypass and move, the not_native_effect and clap_effect_id errors and the mixer reply rows, and update the snapshots and the skill.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: normal, categories: [cli]}
     verify: "cargo nextest run --locked -p ff-engine --test live_returns && cargo nextest run --locked -p ff-cli --all-features --test returns --test mixer --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -392,6 +392,9 @@ fn each_registry_example_runs_against_a_fixture() {
             "send remove" => {
                 edit(dir, &["send", "set", "t1", "r1", "-12"]);
             }
+            "return effect move" => {
+                edit(dir, &["return", "effect", "add", "r1", "delay"]);
+            }
             "clip move" => {
                 edit(dir, &["track", "add", "bass"]);
                 edit(dir, &["clip", "add", "t1", "8", "4"]);

@@ -16,6 +16,10 @@ fn ok(command: &mut Command) -> String {
     String::from_utf8(output.stdout).expect("ff writes UTF-8")
 }
 
+#[expect(
+    dead_code,
+    reason = "the return test spawns the shared fixture with plugin discovery overrides"
+)]
 #[path = "support/live.rs"]
 mod support;
 
@@ -90,6 +94,34 @@ fn mixer_lists_ordered_strips_with_sends_and_effects() {
     );
 }
 
+fn effect_error(mut command: Command, code: &str) -> Value {
+    let output = command.arg("--json").output().expect("ff starts");
+    assert!(!output.status.success(), "{code} unexpectedly succeeded");
+    let reply: Value = serde_json::from_slice(&output.stderr).expect("ff writes a JSON error");
+    assert_eq!(reply["error"]["code"], code);
+    reply["error"].clone()
+}
+
+fn assert_invalid_clap_adds(ff: &dyn Fn(&[&str]) -> Command) {
+    for (args, code) in [
+        (
+            &["clap", "--plugin", "ff.fixture"][..],
+            "clap_effect_not_found",
+        ),
+        (
+            &["clap", "--plugin", "ff.effect", "--id", "custom"],
+            "clap_effect_id",
+        ),
+        (&["clap"], "missing_plugin"),
+        (&["delay", "--plugin", "ff.effect"], "unexpected_plugin"),
+    ] {
+        effect_error(
+            ff(&[&["return", "effect", "add", "r1"], args].concat()),
+            code,
+        );
+    }
+}
+
 #[test]
 fn clap_return_chains_work_on_disk_and_in_live_history() {
     let root = support::dirs();
@@ -118,37 +150,7 @@ fn clap_return_chains_work_on_disk_and_in_live_history() {
     let effects = |command: Command| query(command)["returns"][0]["effects"].clone();
     let edit_chain = |ff: &dyn Fn(&[&str]) -> Command| {
         ok(&mut ff(&["return", "add", "verb", "--effect", "reverb"]));
-        for (args, code) in [
-            (
-                &["add", "r1", "clap", "--plugin", "ff.fixture"][..],
-                "clap_effect_not_found",
-            ),
-            (
-                &[
-                    "add",
-                    "r1",
-                    "clap",
-                    "--plugin",
-                    "ff.effect",
-                    "--id",
-                    "custom",
-                ],
-                "clap_effect_id",
-            ),
-            (&["add", "r1", "clap"], "missing_plugin"),
-            (
-                &["add", "r1", "delay", "--plugin", "ff.effect"],
-                "unexpected_plugin",
-            ),
-        ] {
-            let output = ff(&[&["return", "effect"], args].concat())
-                .arg("--json")
-                .output()
-                .unwrap();
-            assert!(!output.status.success(), "{code} unexpectedly succeeded");
-            let reply: Value = serde_json::from_slice(&output.stderr).unwrap();
-            assert_eq!(reply["error"]["code"], code);
-        }
+        assert_invalid_clap_adds(ff);
         assert_eq!(
             query(ff(&[
                 "return",
@@ -166,18 +168,11 @@ fn clap_return_chains_work_on_disk_and_in_live_history() {
             original[1],
             json!({"id": "i1", "kind": "clap", "bypassed": false, "plugin": "ff.effect", "state_bytes": 0})
         );
-        let output = ff(&["return", "effect", "set", "r1", "i1.mix", "1", "--json"])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        let reply: Value = serde_json::from_slice(&output.stderr).unwrap();
-        assert_eq!(reply["error"]["code"], "not_native_effect");
-        assert!(
-            reply["error"]["hint"]
-                .as_str()
-                .unwrap()
-                .contains("plugin param set")
+        let error = effect_error(
+            ff(&["return", "effect", "set", "r1", "i1.mix", "1"]),
+            "not_native_effect",
         );
+        assert!(error["hint"].as_str().unwrap().contains("plugin param set"));
         ok(&mut ff(&[
             "return", "effect", "bypass", "r1", "reverb1", "on",
         ]));

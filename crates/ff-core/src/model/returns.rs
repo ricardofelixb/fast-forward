@@ -25,7 +25,7 @@ pub struct Return {
 }
 
 /// A built-in or CLAP effect in a return's signal chain.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(from = "EffectFile<Block, String, ClapSound>")]
 pub enum ReturnEffect {
     /// A built-in track effect.

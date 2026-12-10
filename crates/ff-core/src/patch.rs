@@ -67,17 +67,16 @@ impl Block {
     pub(crate) fn new<'a>(
         kind: BlockKind,
         id: Option<String>,
-        ids: impl ExactSizeIterator<Item = &'a str> + Clone,
+        mut ids: impl ExactSizeIterator<Item = &'a str> + Clone,
     ) -> Result<Self, CommandError> {
-        let taken = |id: &str| ids.clone().any(|existing| existing == id);
         let id = id.unwrap_or_else(|| {
             (1..=ids.len() + 1)
                 .map(|n| format!("{}{n}", kind.spec().name))
-                .find(|id| !taken(id))
+                .find(|id| !ids.clone().any(|existing| existing == id))
                 .expect("one more numbered ID than existing blocks leaves a free ID")
         });
         Self::check_id(&id)?;
-        if taken(&id) {
+        if ids.any(|existing| existing == id) {
             return Err(CommandError::new(
                 "duplicate_block",
                 format!("block {id:?} already exists"),

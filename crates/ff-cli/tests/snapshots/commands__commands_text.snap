@@ -116,9 +116,11 @@ fast-forward return remove <return>   Remove a return and its sends
 fast-forward return volume <return> <db>   Set return volume
 fast-forward return pan <return> <pan>   Set return pan
 fast-forward return mute <return> [on|off]   Set or toggle return mute
-fast-forward return effect add <return> <kind> [--id ID]   Append an effect to a return
+fast-forward return effect add <return> <kind> [--id ID] [--plugin ID]   Append an effect to a return
+fast-forward return effect bypass <return> <effect> <on|off>   Set whether a return effect is bypassed
+fast-forward return effect move <return> <effect> <position>   Move an effect in a return's chain
 fast-forward return effect remove <return> <block>   Remove an effect from a return
-fast-forward return effect set <return> <parameter> <value>   Set a return effect parameter
+fast-forward return effect set <return> <parameter> <value>   Set a built-in return effect parameter
 fast-forward sample set <patch> <block> <file>   Assign an audio file to a sampler block
 fast-forward send set <track> <return> <db>   Add a post-fader send or change its gain
 fast-forward send remove <track> <return>   Remove a track's send to a return
