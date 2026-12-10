@@ -26,7 +26,7 @@ use crate::{
     BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Entry, Instance, LiveEdit,
     OfflineInstrument, Param, StateHandle,
     host::Signals,
-    offline::AudioProcessor,
+    offline::{AudioProcessor, BlockResult, Buffers, Processing, RenderBlock, RetiringAudio},
     params::{PARAM_QUEUE, ParamChange},
 };
 
@@ -49,7 +49,8 @@ pub(crate) enum Ports {
     Effect([Vec<usize>; 2], u32, Consumer<ParamChange>),
 }
 
-type Prepared = (u64, Stopped, Ports, Arc<Signals>, AudioRestart);
+type Prepared = (u64, Option<Processing>, Ports, Arc<Signals>);
+type Rendered = (Buffers, Result<BlockResult, ClapError>);
 type Activated = (Active, Stopped, Layout, AudioRestart);
 type Reply<T> = mpsc::SyncSender<Result<T, ClapError>>;
 type CatalogQuery = Box<dyn FnOnce(&Catalog) + Send>;
@@ -57,6 +58,8 @@ type CatalogQuery = Box<dyn FnOnce(&Catalog) + Send>;
 pub(crate) enum Message {
     Catalog(CatalogQuery),
     Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
+    Render(u64, RenderBlock, Reply<Rendered>),
+    StopOffline(u64, Reply<()>),
     QueueParam(u64, ParamChange, Reply<bool>),
     EditLiveParam(u64, Edit, Reply<LiveEdit>),
     Save(u64, Reply<Option<Arc<[u8]>>>),
@@ -65,7 +68,7 @@ pub(crate) enum Message {
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
     EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
     Show(u64, mpsc::SyncSender<Result<(), editor::EditorError>>),
-    Dispose(u64, Option<Stopped>, AudioRestart, mpsc::SyncSender<()>),
+    Dispose(u64, Option<RetiringAudio>, mpsc::SyncSender<()>),
     Shutdown,
 }
 
@@ -82,8 +85,8 @@ pub(crate) struct Mailbox {
 }
 
 impl Mailbox {
-    pub(crate) fn send(&self, message: Message) -> Result<(), mpsc::SendError<Message>> {
-        self.send.send(message)?;
+    pub(crate) fn send(&self, message: Message) -> io::Result<()> {
+        self.send.send(message).map_err(|_disconnected| closed())?;
         // This mailbox is control-only. Audio-role requests use atomics instead.
         while let Err(err) = self.wake.wake() {
             if err.kind() != io::ErrorKind::Interrupted {
@@ -98,8 +101,7 @@ impl Mailbox {
         message: impl FnOnce(Reply<T>) -> Message,
     ) -> Result<T, ClapError> {
         let (reply, result) = mpsc::sync_channel(0);
-        self.send(message(reply))
-            .map_err(|_disconnected| ClapError::Owner(closed()))?;
+        self.send(message(reply)).map_err(ClapError::Owner)?;
         result
             .recv()
             .map_err(|_disconnected| ClapError::Owner(closed()))?
@@ -124,11 +126,9 @@ pub fn installed_instruments() -> io::Result<Vec<Descriptor>> {
 /// Returns an error if the owner cannot start or has stopped.
 pub fn installed_plugins() -> io::Result<Vec<Descriptor>> {
     let (reply, result) = mpsc::channel();
-    owner()?
-        .send(Message::Catalog(Box::new(move |catalog| {
-            let _sent = reply.send(catalog.plugins().cloned().collect());
-        })))
-        .map_err(|_disconnected| closed())?;
+    owner()?.send(Message::Catalog(Box::new(move |catalog| {
+        let _sent = reply.send(catalog.plugins().cloned().collect());
+    })))?;
     result.recv().map_err(|_disconnected| closed())
 }
 
@@ -242,21 +242,23 @@ pub(crate) fn prepare(
     events: usize,
 ) -> Result<(AudioProcessor, Ports), ClapError> {
     let owner = owner().map_err(ClapError::Owner)?;
-    let (token, processor, ports, signals, restart) = owner
+    let (token, live, ports, signals) = owner
         .request(|reply| Message::Prepare(role, id.to_owned(), state, rate, offline, reply))?;
-    let mut audio = AudioProcessor::new(
+    let (input, output): (&[usize], &[usize]) = match &ports {
+        Ports::Instrument(..) => (&[], &[2]),
+        Ports::Effect([input, output], ..) => (input, output),
+    };
+    let audio = AudioProcessor::new(
         StateHandle {
             token,
             owner,
             signals,
         },
-        processor,
-        restart,
+        live,
         events,
+        input,
+        output,
     );
-    if offline {
-        audio.start()?;
-    }
     Ok((audio, ports))
 }
 
@@ -305,6 +307,12 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 let result = activate(&catalog, role, &id, state.as_deref(), rate, offline, scope);
                 finish_prepare(result, &reply, token, &registrations, &mut active);
             }
+            Some(Message::Render(token, block, reply)) => {
+                Active::render_offline(active.get_mut(&token), block, &reply);
+            }
+            Some(Message::StopOffline(token, reply)) => {
+                Active::stop_offline(active.get_mut(&token), &reply);
+            }
             Some(Message::QueueParam(token, change, reply)) => {
                 let queued = active
                     .get_mut(&token)
@@ -326,12 +334,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                 let _sent = reply.send(load_live_state(active.get_mut(&token), &bytes));
             }
             Some(Message::Params(token, reply)) => {
-                let retired = || ClapError::Owner(io::Error::other("instance has retired"));
-                let params = active
-                    .get_mut(&token)
-                    .ok_or_else(retired)
-                    .and_then(|active| active.instance.params());
-                let _sent = reply.send(params);
+                let _sent = reply.send(instance(&mut active, token).and_then(Instance::params));
             }
             Some(Message::DescribeState(id, state, reply)) if !closing => {
                 let _sent = reply.send(
@@ -350,9 +353,9 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     .and_then(Active::show_editor);
                 let _sent = reply.send(result);
             }
-            Some(Message::Dispose(token, processor, restart, done)) => {
+            Some(Message::Dispose(token, audio, done)) => {
                 if let Some(instance) = active.remove(&token) {
-                    instance.retire(processor, restart);
+                    instance.retire(audio);
                     registrations.borrow_mut().remove(token);
                 }
                 let _done = done.send(());
@@ -441,12 +444,25 @@ fn finish_prepare(
         }
     };
     let signals = instance.instance.signals();
-    match reply.send(Ok((token, processor, ports, signals, restart))) {
+    let mut audio = Processing::new(processor, restart);
+    let live = if instance.offline {
+        if let Err(error) = audio.start() {
+            instance.retire(Some(audio.retire()));
+            registrations.borrow_mut().remove(token);
+            let _sent = reply.send(Err(error));
+            return;
+        }
+        instance.offline_audio = Some(audio);
+        None
+    } else {
+        Some(audio)
+    };
+    match reply.send(Ok((token, live, ports, signals))) {
         Ok(()) => {
             active.insert(token, instance);
         }
-        Err(mpsc::SendError(Ok((_, processor, _, _, restart)))) => {
-            instance.retire(Some(processor), restart);
+        Err(mpsc::SendError(Ok((_, live, _, _)))) => {
+            instance.retire(live.map(Processing::retire));
             registrations.borrow_mut().remove(token);
         }
         Err(mpsc::SendError(Err(_))) => unreachable!("sent a successful activation"),
@@ -554,6 +570,17 @@ fn activate(
     instance.dispatch_callback();
     let (active, restart) = Active::new(instance, config, layout.clone(), offline);
     Ok((active, processor, layout, restart))
+}
+
+fn instance(active: &mut BTreeMap<u64, Active>, token: u64) -> Result<&mut Instance, ClapError> {
+    active
+        .get_mut(&token)
+        .map(|active| &mut active.instance)
+        .ok_or_else(retired)
+}
+
+fn retired() -> ClapError {
+    ClapError::Owner(io::Error::other("instance has retired"))
 }
 
 fn closed() -> io::Error {

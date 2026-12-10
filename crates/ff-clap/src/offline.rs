@@ -1,5 +1,6 @@
 use std::{
-    fmt, io,
+    fmt, io, mem,
+    ops::Range,
     sync::{atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
@@ -20,7 +21,7 @@ use rtrb::Consumer;
 
 use crate::{
     ClapError, StateHandle,
-    host::{Host, PROCESS, ParamOutput, RESTART, audio_call},
+    host::{Host, PROCESS, ParamOutput, RESTART, Signals, audio_call},
     owner::{AudioRestart, Message, Stopped},
     params::{PARAM_QUEUE, ParamChange},
 };
@@ -84,8 +85,6 @@ pub struct BlockTime {
 pub struct OfflineInstrument {
     audio: AudioProcessor,
     dialect: NoteDialects,
-    ports: AudioPorts,
-    samples: [[f32; BLOCK_FRAMES]; 2],
     rate: u32,
     tail_start: Option<usize>,
     live_capacity: usize,
@@ -100,23 +99,22 @@ impl fmt::Debug for OfflineInstrument {
 
 pub(crate) struct AudioProcessor {
     pub(crate) state: StateHandle,
-    pub(crate) events: EventBuffer,
-    processor: Option<PluginAudioProcessor<Host>>,
-    restart: Option<AudioRestart>,
+    pub(crate) buffers: Buffers,
+    live: Option<Processing>,
 }
 
-impl AudioProcessor {
-    pub(crate) fn new(
-        state: StateHandle,
-        processor: Stopped,
-        restart: AudioRestart,
-        capacity: usize,
-    ) -> Self {
+pub(crate) struct Processing {
+    processor: Option<PluginAudioProcessor<Host>>,
+    restart: AudioRestart,
+}
+
+pub(crate) type RetiringAudio = (Option<Stopped>, AudioRestart);
+
+impl Processing {
+    pub(crate) fn new(processor: Stopped, restart: AudioRestart) -> Self {
         Self {
-            state,
-            events: EventBuffer::with_capacity(capacity),
             processor: Some(PluginAudioProcessor::Stopped(processor)),
-            restart: Some(restart),
+            restart,
         }
     }
 
@@ -146,50 +144,89 @@ impl AudioProcessor {
         })
     }
 
-    pub(crate) fn ready_to_process(&mut self) -> Result<bool, ClapError> {
+    pub(crate) fn retire(mut self) -> RetiringAudio {
+        (self.take_stopped(), self.restart)
+    }
+
+    pub(crate) fn ready_to_process(&mut self, signals: &Signals) -> Result<bool, ClapError> {
         if self.processor.is_none() {
-            let restart = self
-                .restart
-                .as_mut()
-                .expect("audio owns its restart exchange");
-            let Some(result) = restart.resume() else {
+            let Some(result) = self.restart.resume() else {
                 return Ok(false);
             };
             self.processor = Some(PluginAudioProcessor::Stopped(result?));
         }
-        if self
-            .state
-            .signals
+        if signals
             .processing_requests
             .fetch_and(!RESTART, Ordering::AcqRel)
             & RESTART
             != 0
         {
             let processor = self.take_stopped().expect("audio has the processor");
-            self.restart
-                .as_mut()
-                .expect("audio owns its restart exchange")
-                .quiesced(processor);
+            self.restart.quiesced(processor);
             return Ok(false);
         }
         self.start()?;
         Ok(true)
     }
+}
 
-    pub(crate) fn wait_for_restart(&mut self) -> Result<(), ClapError> {
-        // Render workers must not advance the clock or lose a block while waiting.
-        let deadline = Instant::now() + Duration::from_millis(250);
+impl AudioProcessor {
+    pub(crate) fn new(
+        state: StateHandle,
+        live: Option<Processing>,
+        capacity: usize,
+        input: &[usize],
+        output: &[usize],
+    ) -> Self {
+        Self {
+            state,
+            buffers: Buffers {
+                events: EventBuffer::with_capacity(capacity),
+                input: Buses::new(input),
+                output: Buses::new(output),
+            },
+            live,
+        }
+    }
+
+    pub(crate) fn stop(&mut self) {
+        if let Some(live) = &mut self.live {
+            live.stop();
+        } else {
+            let _stopped = self
+                .state
+                .owner
+                .request(|reply| Message::StopOffline(self.state.token, reply));
+        }
+    }
+
+    pub(crate) fn ready_to_process(&mut self) -> Result<bool, ClapError> {
+        // The owner services offline restarts synchronously when processing a block.
+        match &mut self.live {
+            Some(live) => live.ready_to_process(&self.state.signals),
+            None => Ok(true),
+        }
+    }
+
+    fn wait_for_restart(&mut self) -> Result<(), ClapError> {
+        let deadline = Instant::now() + RESTART_WAIT;
         while !self.ready_to_process()? {
             if Instant::now() >= deadline {
-                return Err(ClapError::Owner(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "CLAP restart timed out",
-                )));
+                return Err(restart_timeout());
             }
             thread::sleep(Duration::from_millis(1));
         }
         Ok(())
     }
+}
+
+pub(crate) const RESTART_WAIT: Duration = Duration::from_millis(250);
+
+pub(crate) fn restart_timeout() -> ClapError {
+    ClapError::Owner(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "CLAP restart timed out",
+    ))
 }
 
 impl OfflineInstrument {
@@ -203,8 +240,6 @@ impl OfflineInstrument {
         Self {
             audio,
             dialect,
-            ports: AudioPorts::with_capacity(2, 1),
-            samples: [[0.0; BLOCK_FRAMES]; 2],
             rate,
             tail_start: None,
             live_capacity: capacity,
@@ -276,9 +311,7 @@ impl OfflineInstrument {
         }
         if !self.audio.ready_to_process()? {
             self.tail_start = None;
-            for channel in &mut self.samples {
-                channel[offset..offset + len].fill(0.0);
-            }
+            self.audio.buffers.output.clear(offset..offset + len);
             return Ok(false);
         }
         self.block(time, offset, len, edges, reset).map(|_| true)
@@ -297,7 +330,7 @@ impl OfflineInstrument {
         }
         let start = time.frame;
         let span = offset..offset + len;
-        self.audio.events.clear();
+        self.audio.buffers.events.clear();
         for edge in edges {
             let offset = edge
                 .frame
@@ -305,7 +338,7 @@ impl OfflineInstrument {
                 .filter(|&offset| offset < len)
                 .and_then(|offset| u32::try_from(offset).ok())
                 .ok_or(ClapError::RenderSettings)?;
-            edge.push(&mut self.audio.events, self.dialect, offset)?;
+            edge.push(&mut self.audio.buffers.events, self.dialect, offset)?;
         }
         // Validate the note list before taking edits out of the queue.
         let signals = &self.audio.state.signals;
@@ -317,37 +350,26 @@ impl OfflineInstrument {
             };
             drained += 1;
             if drained > signals.params_superseded.load(Ordering::Acquire) {
-                self.audio.events.insert(
+                self.audio.buffers.events.insert(
                     &ParamValueEvent::new(0, id, Pckn::match_all(), value),
                     inserted,
                 );
                 inserted += 1;
             }
         }
-        for channel in &mut self.samples {
-            channel[span.clone()].fill(0.0);
-        }
-        let mut output = self.ports.with_output_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_output_only(
-                self.samples
-                    .iter_mut()
-                    .map(|channel| &mut channel[span.clone()]),
-            ),
-        }]);
-        let result = self
-            .audio
-            .block(time, &InputAudioBuffers::empty(), &mut output, reset);
+        self.audio.buffers.output.clear(span.clone());
+        let result = self.audio.block(time, span.clone(), reset);
         let signals = &self.audio.state.signals;
         if result.is_err() && inserted != 0 {
             signals.params_failed.store(drained, Ordering::Relaxed);
         }
         signals.params_drained.store(drained, Ordering::Release);
-        let (status, tail) = result?;
+        let (status, tail, restarted) = result?;
+        if restarted {
+            self.tail_start = None;
+        }
         if reset {
-            for channel in &mut self.samples {
-                channel[span.clone()].fill(0.0);
-            }
+            self.audio.buffers.output.clear(span);
         }
         if status != ProcessStatus::Tail {
             self.tail_start = None;
@@ -370,16 +392,129 @@ impl OfflineInstrument {
     /// # Panics
     /// Panics if `offset` is at least [`BLOCK_FRAMES`].
     pub fn sample(&self, offset: usize) -> [f32; 2] {
-        [self.samples[0][offset], self.samples[1][offset]]
+        self.audio.buffers.output.sample(offset)
     }
+}
+
+#[derive(Default)]
+pub(crate) struct Buffers {
+    pub(crate) events: EventBuffer,
+    pub(crate) input: Buses,
+    pub(crate) output: Buses,
+}
+
+// Keep the CLAP port indices and channel counts. Unconnected inputs read silence
+// and unconnected outputs write to scratch buffers.
+pub(crate) struct Buses {
+    ports: AudioPorts,
+    samples: Vec<Vec<[f32; BLOCK_FRAMES]>>,
+}
+
+impl Default for Buses {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl Buses {
+    fn new(channels: &[usize]) -> Self {
+        Self {
+            ports: AudioPorts::with_capacity(channels.iter().sum(), channels.len()),
+            samples: channels
+                .iter()
+                .map(|&count| vec![[0.0; BLOCK_FRAMES]; count])
+                .collect(),
+        }
+    }
+
+    pub(crate) fn clear(&mut self, span: Range<usize>) {
+        for channel in self.samples.iter_mut().flatten() {
+            channel[span.clone()].fill(0.0);
+        }
+    }
+
+    pub(crate) fn write_stereo(&mut self, input: &[[f32; 2]]) {
+        for (offset, &[left, right]) in input.iter().enumerate() {
+            self.samples[0][0][offset] = left;
+            self.samples[0][1][offset] = right;
+        }
+    }
+
+    pub(crate) fn sample(&self, offset: usize) -> [f32; 2] {
+        [self.samples[0][0][offset], self.samples[0][1][offset]]
+    }
+
+    fn inputs(&mut self, span: Range<usize>) -> InputAudioBuffers<'_> {
+        if self.samples.is_empty() {
+            return InputAudioBuffers::empty();
+        }
+        self.ports
+            .with_input_buffers(self.samples.iter_mut().map(|port| {
+                AudioPortBuffer {
+                    latency: 0,
+                    channels: AudioPortBufferType::f32_input_only(
+                        port.iter_mut()
+                            .map(|data| InputChannel::variable(&mut data[span.clone()])),
+                    ),
+                }
+            }))
+    }
+
+    fn outputs(&mut self, span: Range<usize>) -> OutputAudioBuffers<'_> {
+        self.ports
+            .with_output_buffers(self.samples.iter_mut().map(|port| AudioPortBuffer {
+                latency: 0,
+                channels: AudioPortBufferType::f32_output_only(
+                    port.iter_mut().map(|data| &mut data[span.clone()]),
+                ),
+            }))
+    }
+}
+
+pub(crate) type BlockResult = (ProcessStatus, Option<TailLength>, bool);
+
+pub(crate) struct RenderBlock {
+    pub(crate) buffers: Buffers,
+    pub(crate) time: BlockTime,
+    pub(crate) span: Range<usize>,
+    pub(crate) reset: bool,
 }
 
 impl AudioProcessor {
     pub(crate) fn block(
         &mut self,
         time: BlockTime,
-        input: &InputAudioBuffers<'_>,
-        output: &mut OutputAudioBuffers<'_>,
+        span: Range<usize>,
+        reset: bool,
+    ) -> Result<BlockResult, ClapError> {
+        if let Some(live) = &mut self.live {
+            let (status, tail) =
+                live.block(&self.state.signals, &mut self.buffers, time, span, reset)?;
+            return Ok((status, tail, false));
+        }
+        // Move the reusable storage, not any borrowed CLAP buffers, across threads.
+        let block = RenderBlock {
+            buffers: mem::take(&mut self.buffers),
+            time,
+            span,
+            reset,
+        };
+        let (buffers, result) = self
+            .state
+            .owner
+            .request(|reply| Message::Render(self.state.token, block, reply))?;
+        self.buffers = buffers;
+        result
+    }
+}
+
+impl Processing {
+    pub(crate) fn block(
+        &mut self,
+        signals: &Signals,
+        buffers: &mut Buffers,
+        time: BlockTime,
+        span: Range<usize>,
         reset: bool,
     ) -> Result<(ProcessStatus, Option<TailLength>), ClapError> {
         let transport = transport(time);
@@ -389,7 +524,6 @@ impl AudioProcessor {
             if reset {
                 processor.reset();
             }
-            let signals = &self.state.signals;
             signals
                 .processing_requests
                 .fetch_and(!PROCESS, Ordering::AcqRel);
@@ -403,9 +537,9 @@ impl AudioProcessor {
                 signals.complete_flush(request);
             }
             let status = processor.process(
-                input,
-                output,
-                &InputEvents::from_buffer(&self.events),
+                &buffers.input.inputs(span.clone()),
+                &mut buffers.output.outputs(span),
+                &InputEvents::from_buffer(&buffers.events),
                 &mut events,
                 Some(time.frame as u64),
                 Some(&transport),
@@ -425,16 +559,12 @@ impl AudioProcessor {
 
 impl Drop for AudioProcessor {
     fn drop(&mut self) {
-        let processor = self.take_stopped();
-        let restart = self
-            .restart
-            .take()
-            .expect("audio owns its restart exchange");
+        let audio = self.live.take().map(Processing::retire);
         let (done, wait) = mpsc::sync_channel(0);
         if self
             .state
             .owner
-            .send(Message::Dispose(self.state.token, processor, restart, done))
+            .send(Message::Dispose(self.state.token, audio, done))
             .is_ok()
         {
             let _done = wait.recv();

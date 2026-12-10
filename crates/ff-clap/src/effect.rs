@@ -17,13 +17,10 @@ const QUIET: f32 = 0.000_031_622_777; // -90 dBFS
 /// A stereo effect's audio handle and reusable buffers.
 pub struct OfflineEffect {
     audio: AudioProcessor,
-    input: Buses,
-    output: Buses,
     params: Consumer<ParamChange>,
     ring: Ring,
     latency: u32,
     rate: u32,
-    offline: bool,
 }
 
 impl fmt::Debug for OfflineEffect {
@@ -62,7 +59,7 @@ fn prepare_stereo(
     state: Option<Arc<[u8]>>,
     offline: bool,
 ) -> Result<OfflineEffect, ClapError> {
-    let (audio, Ports::Effect([input, output], latency, params)) = prepare(
+    let (audio, Ports::Effect(_, latency, params)) = prepare(
         Role::Effect,
         id,
         state,
@@ -75,13 +72,10 @@ fn prepare_stereo(
     };
     Ok(OfflineEffect {
         audio,
-        input: Buses::new(input),
-        output: Buses::new(output),
         params,
         ring: Ring::default(),
         latency,
         rate,
-        offline,
     })
 }
 
@@ -108,43 +102,32 @@ impl OfflineEffect {
         let automation = params.iter().map(|edge| param_event(edge, time.frame, len));
         // Reject a bad block before taking any pending control edits off the queue.
         automation.clone().try_for_each(|event| event.map(|_| ()))?;
-        for port in &mut self.output.samples {
-            for channel in port {
-                channel[..len].fill(0.0);
-            }
-        }
+        self.audio.buffers.output.clear(0..len);
         if !self.audio.ready_to_process()? {
             self.ring = Ring::default();
-            if !self.offline {
-                return Ok(false);
-            }
-            self.audio.wait_for_restart()?;
+            return Ok(false);
         }
-        self.audio.events.clear();
+        self.audio.buffers.events.clear();
         for _ in 0..PARAM_QUEUE {
             let Ok((id, value)) = self.params.pop() else {
                 break;
             };
             self.audio
+                .buffers
                 .events
                 .push(&ParamValueEvent::new(0, id, Pckn::match_all(), value));
         }
         for event in automation {
-            self.audio.events.push(&event?);
+            self.audio.buffers.events.push(&event?);
         }
 
-        for (offset, &[left, right]) in input.iter().enumerate() {
-            self.input.samples[0][0][offset] = left;
-            self.input.samples[0][1][offset] = right;
+        self.audio.buffers.input.write_stereo(input);
+        let (status, tail, restarted) = self.audio.block(time, 0..len, false)?;
+        if restarted {
+            self.ring = Ring::default();
         }
-        let (status, tail) = self.audio.block(
-            time,
-            &self.input.inputs(len),
-            &mut self.output.outputs(len),
-            false,
-        )?;
-        let main = &self.output.samples[0];
-        let output = (0..len).map(|offset| [main[0][offset], main[1][offset]]);
+        let bus = &self.audio.buffers.output;
+        let output = (0..len).map(|offset| bus.sample(offset));
         Ok(self.ring.update(status, tail, input, output, self.rate))
     }
 
@@ -153,10 +136,7 @@ impl OfflineEffect {
     /// # Panics
     /// Panics if `offset` is at least [`BLOCK_FRAMES`].
     pub fn sample(&self, offset: usize) -> [f32; 2] {
-        [
-            self.output.samples[0][0][offset],
-            self.output.samples[0][1][offset],
-        ]
+        self.audio.buffers.output.sample(offset)
     }
 
     /// Latency in sample frames, as reported at activation.
@@ -184,48 +164,6 @@ fn param_event(edge: &ParamEdge, start: usize, len: usize) -> Result<ParamValueE
         Pckn::match_all(),
         edge.value,
     ))
-}
-
-// Keep the CLAP port indices and channel counts. Unconnected inputs read silence
-// and unconnected outputs write to scratch buffers.
-struct Buses {
-    ports: AudioPorts,
-    samples: Vec<Vec<[f32; BLOCK_FRAMES]>>,
-}
-
-impl Buses {
-    fn new(channels: Vec<usize>) -> Self {
-        Self {
-            ports: AudioPorts::with_capacity(channels.iter().sum(), channels.len()),
-            samples: channels
-                .into_iter()
-                .map(|count| vec![[0.0; BLOCK_FRAMES]; count])
-                .collect(),
-        }
-    }
-
-    fn inputs(&mut self, len: usize) -> InputAudioBuffers<'_> {
-        self.ports
-            .with_input_buffers(self.samples.iter_mut().map(|port| {
-                AudioPortBuffer {
-                    latency: 0,
-                    channels: AudioPortBufferType::f32_input_only(
-                        port.iter_mut()
-                            .map(|data| InputChannel::variable(&mut data[..len])),
-                    ),
-                }
-            }))
-    }
-
-    fn outputs(&mut self, len: usize) -> OutputAudioBuffers<'_> {
-        self.ports
-            .with_output_buffers(self.samples.iter_mut().map(|port| AudioPortBuffer {
-                latency: 0,
-                channels: AudioPortBufferType::f32_output_only(
-                    port.iter_mut().map(|data| &mut data[..len]),
-                ),
-            }))
-    }
 }
 
 #[derive(Default)]

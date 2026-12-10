@@ -91,6 +91,7 @@ pub(super) fn instance<'a>(
         |host| {
             let shared = Shared {
                 host,
+                main_thread: thread::current().id(),
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
                 id: descriptor.id(),
                 read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
@@ -121,6 +122,7 @@ pub(super) fn instance<'a>(
 struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
+    main_thread: thread::ThreadId,
     gui: bool,
     id: Option<&'a CStr>,
     read_only: bool,
@@ -179,6 +181,18 @@ fn note(edge: &UnknownEvent) -> Result<(u32, u16, Option<f32>), PluginError> {
 }
 
 impl Processor<'_> {
+    fn check_audio(&self) -> Result<(), PluginError> {
+        self.shared
+            .check_roles((!self.offline).then_some(false), true)
+    }
+
+    fn check_process(&self) -> Result<(), PluginError> {
+        if self.offline && thread::current().id() != self.shared.main_thread {
+            return Err(FAILURE);
+        }
+        self.shared.check_roles(Some(self.offline), true)
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "fixture frame positions are small"
@@ -212,11 +226,15 @@ impl Processor<'_> {
 
 impl Shared<'_> {
     fn check(&self, audio: bool) -> Result<(), PluginError> {
+        self.check_roles(Some(!audio), audio)
+    }
+
+    fn check_roles(&self, main: Option<bool>, audio: bool) -> Result<(), PluginError> {
         let check = self
             .host
             .get_extension::<HostThreadCheck>()
             .ok_or(FAILURE)?;
-        if check.is_main_thread(&self.host) == Some(!audio)
+        if main.is_none_or(|main| check.is_main_thread(&self.host) == Some(main))
             && check.is_audio_thread(&self.host) == Some(audio)
         {
             Ok(())
@@ -424,7 +442,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     }
 
     fn start_processing(&mut self) -> Result<(), PluginError> {
-        self.shared.check(true)?;
+        self.check_audio()?;
         self.processing = true;
         self.shared.host.request_callback();
         if self.shared.request_restart.swap(false, Ordering::Relaxed) {
@@ -442,14 +460,14 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     }
 
     fn stop_processing(&mut self) {
-        if self.shared.check(true).is_ok() {
+        if self.check_audio().is_ok() {
             self.processing = false;
             FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn reset(&mut self) {
-        if self.shared.check(true).is_ok() {
+        if self.check_audio().is_ok() {
             FIXTURE_RESETS.fetch_add(1, Ordering::Relaxed);
         }
         self.active.clear();
@@ -463,7 +481,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         mut audio: Audio<'_>,
         events: Events<'_>,
     ) -> Result<ProcessStatus, PluginError> {
-        self.shared.check(true)?;
+        self.check_process()?;
         if !self.offline {
             stall_process();
         }
