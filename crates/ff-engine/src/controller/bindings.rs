@@ -6,6 +6,18 @@ use ff_kontrol::{Button, Event, Leds, Level};
 use super::{Display, TapTempo, next_gesture};
 use crate::SessionHandle;
 
+#[derive(Clone, Copy)]
+enum Action {
+    TogglePlay,
+    TapTempo,
+}
+
+const BUTTONS: &[(Button, bool, Action)] = &[
+    (Button::Play, false, Action::TogglePlay),
+    (Button::Tempo, false, Action::TapTempo),
+    (Button::Tempo, true, Action::TapTempo),
+];
+
 pub(super) struct Bindings {
     shift: bool,
     leds: Leds,
@@ -42,10 +54,25 @@ impl Bindings {
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
             Event::Released(Button::Shift) => self.shift = false,
-            Event::Pressed(Button::Tempo) => {
-                self.leds.set(Button::Tempo, Level::Bright);
-                self.tap(now, session, display);
-                return true;
+            Event::Pressed(button) => {
+                match BUTTONS.iter().find_map(|&(key, shifted, action)| {
+                    (key == button && shifted == self.shift).then_some(action)
+                }) {
+                    Some(Action::TogglePlay) => {
+                        let command = if session.status().transport.playing {
+                            Command::Stop
+                        } else {
+                            Command::Play
+                        };
+                        drop(session.execute(command.into()));
+                    }
+                    Some(Action::TapTempo) => {
+                        self.leds.set(Button::Tempo, Level::Bright);
+                        self.tap(now, session, display);
+                        return true;
+                    }
+                    None => (),
+                }
             }
             Event::Released(Button::Tempo) => {
                 self.leds.set(Button::Tempo, Level::Dim);
