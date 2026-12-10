@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use super::events;
 use clack_extensions::{
     audio_ports::{
         AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
@@ -69,11 +70,17 @@ pub(super) fn instance<'a>(
             Ok(shared)
         },
         move |host, shared| {
+            let events = if descriptor.id() == Some(c"ff.fixture.events") {
+                Some(events::Probe::register(&host)?)
+            } else {
+                None
+            };
             Ok(Main {
                 host,
                 shared,
                 midi,
                 mode: Cell::new(RenderMode::Realtime),
+                events,
             })
         },
     )
@@ -89,6 +96,7 @@ struct Main<'a> {
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
     midi: bool,
+    events: Option<events::Probe>,
 }
 struct Processor<'a> {
     shared: &'a Shared<'a>,
@@ -197,7 +205,9 @@ impl Plugin for Gate {
             .register::<PluginRender>()
             .register::<clack_extensions::params::PluginParams>()
             .register::<PluginState>()
-            .register::<PluginTail>();
+            .register::<PluginTail>()
+            .register::<clack_extensions::timer::PluginTimer>()
+            .register::<clack_extensions::posix_fd::PluginPosixFd>();
     }
 }
 impl<'a> PluginShared<'a> for Shared<'a> {}
@@ -206,6 +216,23 @@ impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
         if self.shared.check(false).is_ok() {
             FIXTURE_CALLBACKS.fetch_add(1, Ordering::Relaxed);
             self.apply_edit();
+        }
+    }
+}
+impl clack_extensions::timer::PluginTimerImpl for Main<'_> {
+    fn on_timer(&self, id: clack_extensions::timer::TimerId) {
+        if let Some(events) = &self.events {
+            events.on_timer(&self.host, id);
+        }
+    }
+}
+impl clack_extensions::posix_fd::PluginPosixFdImpl for Main<'_> {
+    fn on_fd(&self, fd: std::os::fd::RawFd, flags: clack_extensions::posix_fd::FdFlags) {
+        if let Some(events) = &self.events {
+            events.on_fd(&self.host, fd, flags, |gain| {
+                self.shared.edit.set(gain);
+                self.shared.host.request_callback();
+            });
         }
     }
 }
