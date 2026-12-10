@@ -8,7 +8,7 @@ use ff_kontrol::{
     screen::{self, Frame},
 };
 
-use super::{Device, note_tracks, selected_track};
+use super::{Device, note_tracks};
 use crate::session::Snapshot;
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -24,12 +24,7 @@ pub(super) struct Display {
 }
 
 impl Display {
-    pub(super) fn start(
-        view: &Snapshot,
-        model: Model,
-        device: &mut dyn Device,
-    ) -> io::Result<Self> {
-        let frame = page(view);
+    pub(super) fn start(frame: Frame, model: Model, device: &mut dyn Device) -> io::Result<Self> {
         write(device, model, &frame)?;
         Ok(Self {
             frame,
@@ -58,12 +53,8 @@ impl Display {
         }
     }
 
-    pub(super) fn hide_track_view(&mut self) {
-        self.tracks_until = None;
-    }
-
     pub(super) fn clear_overlays(&mut self) {
-        self.hide_track_view();
+        self.tracks_until = None;
         self.message = None;
     }
 
@@ -79,7 +70,7 @@ impl Display {
         &mut self,
         view: &Snapshot,
         now: Instant,
-        knobs_midi: bool,
+        knob_page: Option<Frame>,
         model: Model,
         device: &mut dyn Device,
     ) -> io::Result<()> {
@@ -89,10 +80,8 @@ impl Display {
                 self.message = None;
                 if self.track_view_active(now) {
                     track_view(view)
-                } else if knobs_midi {
-                    screen::message(&["Knobs send MIDI"])
                 } else {
-                    page(view)
+                    knob_page.unwrap_or_else(|| screen::message(&["Knobs send MIDI"]))
                 }
             }
         };
@@ -104,13 +93,6 @@ impl Display {
         self.next = Instant::now() + REFRESH;
         Ok(())
     }
-}
-
-fn page(view: &Snapshot) -> Frame {
-    let title = selected_track(view).map_or("", ff_core::Track::name);
-    let mut frame = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
-    frame.text(0, 7, "No knobs", 1);
-    frame
 }
 
 fn track_view(view: &Snapshot) -> Frame {

@@ -2,6 +2,10 @@ use ff_core::{BlockKind, BlockParam, BlockParamType, Patch};
 use ff_kontrol::screen::KnobLabel;
 use serde_json::Value;
 
+mod controls;
+
+pub(super) use controls::KnobControls;
+
 const SLOTS: usize = 8;
 const CURATED: [(BlockKind, &str); SLOTS] = [
     (BlockKind::Filter, "cutoff"),
@@ -196,7 +200,9 @@ fn short_name(kind: BlockKind, param: &str, number: usize) -> String {
         (BlockKind::Chorus, "mix") => "ChoMix".into(),
         _ => {
             let mut name = param.to_owned();
-            name[..1].make_ascii_uppercase();
+            if let Some(initial) = name.get_mut(..1) {
+                initial.make_ascii_uppercase();
+            }
             name
         }
     };

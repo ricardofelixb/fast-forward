@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test controller_knobs"
   - id: 3
     description: Bind knob turns to BlockSet in one gesture per turn with the factory copy in the first edit, page buttons, the page and detail views, and refresh on revision change.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [controller, undo]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_knobs"

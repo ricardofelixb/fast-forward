@@ -127,7 +127,7 @@ pub struct Controller {
 impl Controller {
     /// Discover and drive the first supported keyboard. Waits for the initial status.
     pub fn start(session: SessionHandle, options: ControllerOptions) -> Self {
-        Self::spawn(session, move |registry, session| {
+        Self::spawn(session, move |registry, session, bindings| {
             let Some(found) = discovery::find(&options.sys_root, &options.dev_root)
                 .into_iter()
                 .next()
@@ -136,7 +136,7 @@ impl Controller {
                 return None;
             };
             let connected = device::open(&found.node).and_then(|file| {
-                Connected::start(registry, session, found.model, Box::new(file))
+                Connected::start(registry, session, bindings, found.model, Box::new(file))
                     .map_err(|_error| ControllerState::Absent)
             });
             if connected.is_ok() {
@@ -160,9 +160,9 @@ impl Controller {
         device: impl Device + 'static,
     ) -> Self {
         let mut device: Option<Box<dyn Device>> = Some(Box::new(device));
-        Self::spawn(session, move |registry, session| {
+        Self::spawn(session, move |registry, session, bindings| {
             let device = device.take()?;
-            let connected = Connected::start(registry, session, model, device)
+            let connected = Connected::start(registry, session, bindings, model, device)
                 .map_err(|_error| ControllerState::Absent);
             publish(session, model, connected)
         })
@@ -175,7 +175,9 @@ impl Controller {
 
     fn spawn(
         session: SessionHandle,
-        discover: impl FnMut(&Registry, &SessionHandle) -> Option<Connected> + Send + 'static,
+        discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>
+        + Send
+        + 'static,
     ) -> Self {
         let absent = ControllerStatus::new(ControllerState::Absent, None);
         session.set_controller(absent.clone());
@@ -221,10 +223,11 @@ fn publish(
 fn run(
     mut poll: Poll,
     session: &SessionHandle,
-    mut discover: impl FnMut(&Registry, &SessionHandle) -> Option<Connected>,
+    mut discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>,
     started: SyncSender<ControllerStatus>,
 ) {
-    let mut active = discover(poll.registry(), session);
+    let mut bindings = Bindings::default();
+    let mut active = discover(poll.registry(), session, &mut bindings);
     let mut next_discovery = Instant::now() + DISCOVERY;
     drop(started.send(session.controller_status()));
     drop(started);
@@ -247,17 +250,21 @@ fn run(
             break;
         }
         if let Some(device) = &mut active {
-            if device.step(poll.registry(), session, &events).is_err() {
+            if device
+                .step(poll.registry(), session, &mut bindings, &events)
+                .is_err()
+            {
                 drop(
                     poll.registry()
                         .deregister(&mut SourceFd(&device.io.as_raw_fd())),
                 );
                 active = None;
+                bindings.reset_connection();
                 session.set_controller(ControllerStatus::new(ControllerState::Absent, None));
                 next_discovery = Instant::now() + DISCOVERY;
             }
         } else if Instant::now() >= next_discovery {
-            active = discover(poll.registry(), session);
+            active = discover(poll.registry(), session, &mut bindings);
             next_discovery = Instant::now() + DISCOVERY;
         }
     }
@@ -271,7 +278,6 @@ struct Connected {
     io: Box<dyn Device>,
     model: Model,
     decoder: Decoder,
-    bindings: Bindings,
     leds: Leds,
     display: Display,
 }
@@ -280,24 +286,23 @@ impl Connected {
     fn start(
         registry: &Registry,
         session: &SessionHandle,
+        bindings: &mut Bindings,
         model: Model,
         mut io: Box<dyn Device>,
     ) -> io::Result<Self> {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
-        let bindings = Bindings::default();
         let status = session.status();
         let view = session.view();
         let leds = bindings.leds(&status, selected_track(&view), false);
-        let display = io
-            .write_report(&report(model, &leds))
-            .and_then(|()| Display::start(&view, model, &mut *io));
+        let display = io.write_report(&report(model, &leds)).and_then(|()| {
+            Display::start(bindings.knob_frame(&view, Instant::now()), model, &mut *io)
+        });
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
             model,
             decoder: Decoder::new(model),
-            bindings,
             leds,
             display,
         })
@@ -307,6 +312,7 @@ impl Connected {
         &mut self,
         registry: &Registry,
         session: &SessionHandle,
+        bindings: &mut Bindings,
         events: &Events,
     ) -> io::Result<()> {
         let mut buttons_changed = false;
@@ -315,7 +321,7 @@ impl Connected {
                 return Err(ErrorKind::NotConnected.into());
             }
             if event.is_readable() {
-                buttons_changed |= self.read(registry, session)?;
+                buttons_changed |= self.read(registry, session, bindings)?;
             }
         }
         let now = Instant::now();
@@ -323,22 +329,24 @@ impl Connected {
         if buttons_changed || refresh {
             let status = session.status();
             let view = session.view();
-            self.update_leds(&status, &view, now)?;
+            self.update_leds(bindings, &status, &view, now)?;
             if refresh {
-                self.display.update(
-                    &view,
-                    now,
-                    self.bindings.knobs_midi(),
-                    self.model,
-                    &mut *self.io,
-                )?;
+                let knob_page = (!bindings.knobs_midi()).then(|| bindings.knob_frame(&view, now));
+                self.display
+                    .update(&view, now, knob_page, self.model, &mut *self.io)?;
             }
         }
         Ok(())
     }
 
-    fn update_leds(&mut self, status: &Status, view: &Snapshot, now: Instant) -> io::Result<()> {
-        let leds = self.bindings.leds(
+    fn update_leds(
+        &mut self,
+        bindings: &Bindings,
+        status: &Status,
+        view: &Snapshot,
+        now: Instant,
+    ) -> io::Result<()> {
+        let leds = bindings.leds(
             status,
             selected_track(view),
             self.display.showing_tracks(now),
@@ -350,7 +358,12 @@ impl Connected {
         Ok(())
     }
 
-    fn read(&mut self, registry: &Registry, session: &SessionHandle) -> io::Result<bool> {
+    fn read(
+        &mut self,
+        registry: &Registry,
+        session: &SessionHandle,
+        bindings: &mut Bindings,
+    ) -> io::Result<bool> {
         let mut input = [0; 64];
         let mut buttons_changed = false;
         match self.io.read_report(&mut input) {
@@ -359,12 +372,12 @@ impl Connected {
                 let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
-                let was_midi = self.bindings.knobs_midi();
+                let was_midi = bindings.knobs_midi();
                 for event in events {
                     buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
-                    self.bindings.handle(event, now, session, &mut self.display);
+                    bindings.handle(event, now, session, &mut self.display);
                 }
-                let midi = self.bindings.knobs_midi();
+                let midi = bindings.knobs_midi();
                 if midi != was_midi {
                     self.io
                         .write_report(&if midi { midi_mode() } else { host_mode() })?;

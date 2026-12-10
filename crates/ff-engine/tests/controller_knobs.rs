@@ -12,7 +12,7 @@ use std::{
 };
 
 use ff_core::{Command, Document, Project, factory_patches, init_patch};
-use ff_engine::{Controller, KnobMap, Session, SessionHandle, audio::AudioOptions};
+use ff_engine::{Controller, Knob, KnobMap, Session, SessionHandle, audio::AudioOptions};
 use ff_kontrol::{Button, Controls, Level, encode, host_mode, models::Model, screen};
 use serde_json::json;
 
@@ -36,10 +36,7 @@ fn first_page_uses_curated_slots_and_fills_the_missing_lfo_slot() {
     ];
     let init = KnobMap::new(doc.project().patch("factory:init").unwrap());
     assert_eq!(
-        init.page(0)
-            .iter()
-            .map(|knob| knob.parameter())
-            .collect::<Vec<_>>(),
+        init.page(0).iter().map(Knob::parameter).collect::<Vec<_>>(),
         curated
     );
     assert_eq!(init.page(1)[0].parameter(), "osc1.octave");
@@ -50,10 +47,7 @@ fn first_page_uses_curated_slots_and_fills_the_missing_lfo_slot() {
     let mut curated = curated;
     curated[6] = "lfo1.rate";
     assert_eq!(
-        map.page(0)
-            .iter()
-            .map(|knob| knob.parameter())
-            .collect::<Vec<_>>(),
+        map.page(0).iter().map(Knob::parameter).collect::<Vec<_>>(),
         curated
     );
     assert_eq!(map.page(1)[0].parameter(), "osc1.wave");
@@ -77,10 +71,13 @@ fn factory_pages_expose_each_eligible_parameter_once_with_short_unique_labels() 
             }
         }
         let expected = patch.blocks().iter().flat_map(|block| {
-            block.kind().spec().params.iter().filter_map(|param| {
-                matches!(param.ty, Float { .. } | Integer { .. } | Choice { .. })
-                    .then(|| format!("{}.{}", block.id(), param.name))
-            })
+            block
+                .kind()
+                .spec()
+                .params
+                .iter()
+                .filter(|param| matches!(param.ty, Float { .. } | Integer { .. } | Choice { .. }))
+                .map(|param| format!("{}.{}", block.id(), param.name))
         });
         assert_eq!(addresses, expected.collect());
     }
@@ -216,12 +213,17 @@ impl Keyboard {
         loop {
             let packet = self.receive();
             if packet[0] == packets[0][0] {
-                assert_eq!(packet, packets[0]);
-                break;
+                let bottom = self.receive();
+                if packet == packets[0] && bottom == packets[1] {
+                    return;
+                }
             }
-            assert!(Instant::now() < deadline, "missing the screen frame");
+            assert!(
+                Instant::now() < deadline,
+                "missing screen frame:\n{}",
+                frame.to_ascii()
+            );
         }
-        assert_eq!(self.receive(), packets[1]);
     }
 
     fn wait_for_edit(&self, revision: u64) {
@@ -237,9 +239,12 @@ impl Keyboard {
 fn the_first_gesture_copies_the_factory_patch_and_undo_removes_the_copy() {
     let mut keyboard = Keyboard::new();
     let before = keyboard.session.status();
-    keyboard.turn(0, 992); // One negative detent, wrapping from position 0.
+    keyboard.turn(0, 8); // Cutoff starts at its maximum and shouldn't copy the patch yet.
+    keyboard.expect_frame(&screen::detail("Cutoff", "20.0k", Some(1.0)));
+    assert_eq!(keyboard.session.status().undo_depth, before.undo_depth);
+    keyboard.turn(0, 0); // One negative detent.
     keyboard.wait_for_edit(before.revision + 1);
-    keyboard.turn(0, 976); // Two more detents in the same gesture.
+    keyboard.turn(0, 984); // Two more detents in the same gesture, wrapping from 0.
     keyboard.wait_for_edit(before.revision + 2);
     let project = keyboard.session.snapshot();
     assert_eq!(project.track("t1").unwrap().patch(), Some("init-1"));
@@ -253,7 +258,7 @@ fn the_first_gesture_copies_the_factory_patch_and_undo_removes_the_copy() {
     keyboard.execute(Command::Undo);
     let project = keyboard.session.snapshot();
     assert_eq!(project.track("t1").unwrap().patch(), Some("factory:init"));
-    assert!(project.patches().is_empty());
+    assert_eq!(project.patches().len(), 0);
 }
 
 #[test]
@@ -284,6 +289,31 @@ fn releasing_or_pausing_a_knob_starts_a_new_undo_step() {
         keyboard.session.snapshot().track("t1").unwrap().patch(),
         Some("factory:init")
     );
+}
+
+#[test]
+fn using_another_page_track_or_knob_separates_undo_steps() {
+    let mut keyboard = Keyboard::new();
+    let before = keyboard.session.status();
+    keyboard.turn(1, 8);
+    keyboard.wait_for_edit(before.revision + 1);
+
+    keyboard.press(Button::PageRight);
+    keyboard.press(Button::PageLeft);
+    keyboard.turn(1, 16);
+    keyboard.wait_for_edit(before.revision + 2);
+    assert_eq!(keyboard.session.status().undo_depth, before.undo_depth + 2);
+
+    keyboard.press(Button::Down);
+    keyboard.press(Button::Up);
+    keyboard.turn(1, 24);
+    keyboard.wait_for_edit(before.revision + 3);
+    assert_eq!(keyboard.session.status().undo_depth, before.undo_depth + 3);
+
+    keyboard.touch(0, true);
+    keyboard.turn(1, 32);
+    keyboard.wait_for_edit(before.revision + 4);
+    assert_eq!(keyboard.session.status().undo_depth, before.undo_depth + 4);
 }
 
 #[test]

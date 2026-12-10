@@ -105,7 +105,7 @@ pub struct Session {
 #[derive(Clone, Debug)]
 pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
-    load_generation: u64,
+    pub(crate) load_generation: u64,
     pub(crate) status: Status,
     waveforms: Arc<BTreeMap<String, Arc<media::Peaks>>>,
     quitting: bool,
