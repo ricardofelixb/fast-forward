@@ -97,6 +97,8 @@ Use the IDs returned by edits and list commands in place of the example insert `
 | Fade, sweep, build | Run `fast-forward automation targets t3 --json` first. With `factory:sub-bass` only `volume` is exposed; `factory:bass` also exposes `filter1.cutoff`. Set points at song beats, e.g. `fast-forward automation set t3 volume 0 0` and `fast-forward automation set t3 volume 32 -60` for a fade. For a sweep, set different cutoff values at the two beats. | Check the points with `fast-forward automation list --json`. Measure early and late ranges for the expected change in level or centroid. |
 | Out for a while | Use `fast-forward track mute t3 on`, then `fast-forward track mute t3 off` to bring it back. If it should drop out for specific bars on each play, set a low volume across that beat range with automation and restore the level after it. | Check `muted` in `fast-forward mixer --json`, or the points in `fast-forward automation list --json`, then listen across the change. Track measurements still hear muted tracks. |
 
+For CLAP lanes, read `automation targets <track> --json` for IDs and ranges, then set points with a `param:` target such as `param:1` or `param:Amp/Level`. Use plain values in the parameter's range, not plugin-formatted text such as `200 Hz`. The lane keeps its saved range until cleared. Changing the instrument leaves the lane `unresolved` in `automation list`; you can still list, disable, or clear it. CLAP automation points are stored but do not yet affect playback or renders.
+
 ## Check a mix against a reference
 
 Pick a full-groove section from each track, where the bass, drums and main parts are all playing. Skip sparse intros and breakdowns. For example:

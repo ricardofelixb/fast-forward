@@ -43,7 +43,7 @@ fast-forward automation remove <track> <target> <beat>   Remove a breakpoint
 fast-forward automation clear <track> <target> [--from B] [--to B]   Clear a lane or a range of breakpoints
 fast-forward automation move <track> <target> <beat> [--to B] [--value V]   Change a breakpoint's beat, value or both
 fast-forward automation enable <track> <target> [on|off]   Set or toggle a lane without losing its breakpoints
-fast-forward automation list [track] [--at B]   List track automation lanes
+fast-forward automation list [track] [--target CONTROL] [--at B]   List track automation lanes
 fast-forward automation targets <track>   List the controls a track can automate
 fast-forward block add <patch> <kind> [--id ID]   Add a block to a patch
 fast-forward block remove <patch> <block>   Remove a block and its cables

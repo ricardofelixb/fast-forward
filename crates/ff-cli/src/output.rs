@@ -448,14 +448,9 @@ fn plugin_params(data: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     for row in params {
         let id = row["id"].as_u64().context("missing parameter ID")?;
-        let name = row["name"].as_str().context("missing parameter name")?;
-        let module = row["module"].as_str().context("missing parameter module")?;
+        let name = parameter_name(row).context("missing parameter name")?;
         let value = row["value"].as_f64().context("missing parameter value")?;
-        write!(out, "{id}  ")?;
-        if !module.is_empty() {
-            write!(out, "{module}/")?;
-        }
-        write!(out, "{name}  {value}")?;
+        write!(out, "{id}  {name}  {value}")?;
         if let Some(text) = row["text"].as_str() {
             write!(out, " ({text})")?;
         }
@@ -496,6 +491,16 @@ fn plugin_preset_loaded(data: &Value) -> Result<()> {
     Ok(())
 }
 
+fn parameter_name(row: &Value) -> Option<String> {
+    let name = row["name"].as_str()?;
+    let module = row["module"].as_str()?;
+    Some(if module.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{module}/{name}")
+    })
+}
+
 fn automation_targets(data: &Value) -> Result<()> {
     let track = data["track"].as_str().context("missing automation track")?;
     let targets = data["targets"]
@@ -506,20 +511,35 @@ fn automation_targets(data: &Value) -> Result<()> {
         let target = row["target"]
             .as_str()
             .context("missing automation target")?;
-        let unit = row["unit"].as_str().context("missing target unit")?;
-        let scale = row["scale"].as_str().context("missing target scale")?;
         let min = row["min"].as_f64().context("missing target minimum")?;
         let max = row["max"].as_f64().context("missing target maximum")?;
-        let base = row["base"].as_f64().context("missing target base value")?;
         let automated = if row["automated"] == true {
             "  automated"
         } else {
             ""
         };
-        writeln!(
-            out,
-            "{track}  {target}  {min} to {max} {unit} ({scale})  base {base} {unit}{automated}"
-        )?;
+        if let Some(name) = parameter_name(row) {
+            let default = row["default"]
+                .as_f64()
+                .context("missing parameter default")?;
+            let stepped = if row["stepped"] == true {
+                "  stepped"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "{track}  {target}  {name}  {min} to {max}  default {default}{stepped}{automated}"
+            )?;
+        } else {
+            let unit = row["unit"].as_str().context("missing target unit")?;
+            let scale = row["scale"].as_str().context("missing target scale")?;
+            let base = row["base"].as_f64().context("missing target base value")?;
+            writeln!(
+                out,
+                "{track}  {target}  {min} to {max} {unit} ({scale})  base {base} {unit}{automated}"
+            )?;
+        }
     }
     Ok(())
 }
@@ -539,19 +559,30 @@ fn automation_list(data: &Value) -> Result<()> {
             let unit = lane["unit"]
                 .as_str()
                 .map_or_else(String::new, |unit| format!(" {unit}"));
+            let param = parameter_name(lane);
+            let display_value = |value: f64| {
+                if param.is_some() {
+                    value.to_string()
+                } else {
+                    format!("{value:.1}{unit}")
+                }
+            };
             let value = lane["value"]
                 .as_f64()
-                .map_or_else(String::new, |value| format!(" = {value:.1}{unit}"));
+                .map_or_else(String::new, |value| format!(" = {}", display_value(value)));
             let status = match lane["status"].as_str() {
                 Some("off") => " off",
                 Some("unresolved") => " unresolved",
                 _ => "",
             };
-            writeln!(out, "{id}  {name}  {target}{status}{value}")?;
+            let label = param
+                .as_ref()
+                .map_or_else(String::new, |name| format!(" ({name})"));
+            writeln!(out, "{id}  {name}  {target}{label}{status}{value}")?;
             for point in lane["points"].as_array().context("missing lane points")? {
                 let beat = point["beat"].as_f64().context("missing point beat")?;
                 let value = point["value"].as_f64().context("missing point value")?;
-                writeln!(out, "  {beat:.3}  {value:.1}{unit}")?;
+                writeln!(out, "  {beat:.3}  {}", display_value(value))?;
             }
         }
     }

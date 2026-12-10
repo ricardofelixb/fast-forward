@@ -96,7 +96,11 @@ impl Project {
             });
         }
         if target.starts_with("param:") {
-            let param = track.automation().iter().find(|lane| lane.target() == target)?.param()?;
+            let param = track
+                .automation()
+                .iter()
+                .find(|lane| lane.target() == target)?
+                .param()?;
             return param.resolve(track);
         }
         let id = target.strip_suffix(".cutoff")?;
@@ -126,9 +130,12 @@ impl Project {
                 self.resolve_automation_target(track, &target)
                     .map(|control| (target, control))
             })
-            .chain(track.automation().iter().filter_map(|lane| {
-                Some((lane.target.clone(), lane.param()?.resolve(track)?))
-            }))
+            .chain(
+                track
+                    .automation()
+                    .iter()
+                    .filter_map(|lane| Some((lane.target.clone(), lane.param()?.resolve(track)?))),
+            )
     }
 
     fn automation_patch(&self, track: &Track) -> Option<&Patch> {
@@ -151,7 +158,11 @@ impl Project {
         self.resolve_automation_target(owner, target)
             .or_else(|| {
                 new_param
-                    .filter(|param| param.valid() && canonical_param(target) && owner.find_lane(target).is_none())?
+                    .filter(|param| {
+                        param.valid()
+                            && canonical_param(target)
+                            && owner.find_lane(target).is_none()
+                    })?
                     .resolve(owner)
             })
             .ok_or_else(|| {
@@ -167,9 +178,9 @@ impl Project {
 }
 
 fn canonical_param(target: &str) -> bool {
-    target.strip_prefix("param:").is_some_and(|key| {
-        key.parse::<u32>().is_ok_and(|id| key == id.to_string())
-    })
+    target
+        .strip_prefix("param:")
+        .is_some_and(|key| key.parse::<u32>().is_ok_and(|id| key == id.to_string()))
 }
 
 /// A snapshot of a CLAP parameter's metadata when its lane was created.
@@ -388,7 +399,9 @@ impl Track {
         value: Option<f64>,
         resolved: AutomationTarget,
     ) -> Result<&Lane, CommandError> {
-        let value = value.map(|value| resolved.point_value(target, value)).transpose()?;
+        let value = value
+            .map(|value| resolved.point_value(target, value))
+            .transpose()?;
         let index = self
             .find_lane(target)
             .ok_or_else(|| no_point_at(&self.id, target, beat))?;
@@ -475,7 +488,9 @@ impl Project {
                 if !canonical_param(&lane.target) {
                     return Err(invalid("must use a decimal parameter ID"));
                 }
-                let param = lane.param().ok_or_else(|| invalid("has no parameter descriptor"))?;
+                let param = lane
+                    .param()
+                    .ok_or_else(|| invalid("has no parameter descriptor"))?;
                 if !param.valid() {
                     return Err(invalid("has an invalid parameter descriptor"));
                 }
@@ -484,11 +499,12 @@ impl Project {
                 if lane.param().is_some() {
                     return Err(invalid("has an unexpected parameter descriptor"));
                 }
-                self.resolve_automation_target(track, lane.target()).or_else(|| {
-                    // A missing filter does not change the units of a saved cutoff lane.
-                    Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
-                    filter_cutoff_target(None)
-                })
+                self.resolve_automation_target(track, lane.target())
+                    .or_else(|| {
+                        // A missing filter does not change the units of a saved cutoff lane.
+                        Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
+                        filter_cutoff_target(None)
+                    })
             };
             if !targets.insert(&lane.target) {
                 return Err(invalid("has duplicate lanes"));

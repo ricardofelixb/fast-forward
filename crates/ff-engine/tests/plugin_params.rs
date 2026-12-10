@@ -76,6 +76,34 @@ fn editor_gain(session: &SessionHandle, gain: u8) {
 }
 
 #[test]
+fn live_automation_discovers_and_creates_lanes_without_opening_another_instance() {
+    if !plugin::in_fixture(
+        "live_automation_discovers_and_creates_lanes_without_opening_another_instance",
+    ) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    assert_eq!(fixture_instances(), (1, 0));
+    let targets = execute(&session, &["automation targets", "t1"]).unwrap();
+    assert_eq!(targets["targets"][1]["name"], "Level");
+    assert_eq!(targets["targets"][1]["automated"], false);
+    let set = execute(
+        &session,
+        &["automation set", "t1", "param:Level", "0", "0.25"],
+    )
+    .unwrap();
+    assert_eq!(set["lane"]["target"], "param:1");
+    assert_eq!(set["lane"]["param"]["plugin"], "ff.fixture");
+    assert_eq!(
+        value(&session, "Level"),
+        1.0,
+        "storage does not send automation events yet"
+    );
+    assert_eq!(fixture_instances(), (1, 0));
+}
+
+#[test]
 fn live_set_preserves_the_editor_gain_in_both_revisions() {
     if !plugin::in_fixture("live_set_preserves_the_editor_gain_in_both_revisions") {
         return;

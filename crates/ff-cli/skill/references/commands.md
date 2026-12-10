@@ -128,7 +128,7 @@ Set whole-mix loudness with limiter input gain, keeping the master fader at 0 dB
 
 ## Automation
 
-Use automation when a mix or sound setting should change over the course of the song.
+Use automation when a mix or sound setting should change over the course of the song. For CLAP instruments, `automation targets` lists visible, writable, automatable parameters. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. A digits-only selector is always an ID, and the song stores the ID. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
 
 @ automation targets
 @ automation list

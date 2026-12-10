@@ -49,7 +49,7 @@ fn disk_queries_show_the_lane_base_points_and_interpolated_value() {
     assert_eq!(result, json!({"track": "t1", "lane": lane}));
     let mut expected = json!({"tracks": [{"id": "t1", "name": "lead", "lanes": [{
         "target": "volume", "enabled": true, "status": "active", "unit": "dB",
-        "min": -60.0, "max": 6.0, "scale": "linear", "base": -12.0, "points": points
+        "min": -60.0, "max": 6.0, "scale": "linear", "base": -12.0, "stepped": false, "points": points
     }]}]});
     assert_eq!(run_json(dir, &["automation", "list", "t1"]), expected);
     expected["tracks"]

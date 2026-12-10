@@ -42,7 +42,7 @@ fn list(
         .iter()
         .filter(|param| {
             !param.flags.hidden
-                && (!automatable || (param.flags.automatable && !param.flags.read_only))
+                && (!automatable || eligible(param))
                 && find.as_ref().is_none_or(|find| {
                     let name = param.name.to_lowercase();
                     let module = param.module.to_lowercase();
@@ -103,21 +103,36 @@ pub(crate) fn no_params(track: &Track, plugin: &str) -> CommandError {
     )
 }
 
-fn read<'a>(
+pub(crate) fn eligible(param: &Param) -> bool {
+    param.flags.automatable && !param.flags.read_only && !param.flags.hidden
+}
+
+pub(crate) fn read<'a>(
     track: &'a Track,
     live: Option<&StateHandle>,
 ) -> Result<(&'a str, Vec<Param>), CommandError> {
+    let plugin = instrument(track)?;
+    let params = parameters(track, live)?;
+    if params.is_empty() {
+        return Err(no_params(track, plugin));
+    }
+    Ok((plugin, params))
+}
+
+pub(super) fn parameters(
+    track: &Track,
+    live: Option<&StateHandle>,
+) -> Result<Vec<Param>, CommandError> {
     let plugin = instrument(track)?;
     let params = live.map_or_else(
         || describe_state(plugin, track.clap_state().map(AsRef::as_ref)),
         StateHandle::params,
     );
-    let params = match params {
-        Ok(params) if !params.is_empty() => params,
-        Ok(_) | Err(ClapError::NoParams) => return Err(no_params(track, plugin)),
-        Err(error) => return Err(ff_dsp::clap_unavailable(track.id(), plugin, error)),
-    };
-    Ok((plugin, params))
+    match params {
+        Ok(params) => Ok(params),
+        Err(ClapError::NoParams) => Ok(Vec::new()),
+        Err(error) => Err(ff_dsp::clap_unavailable(track.id(), plugin, error)),
+    }
 }
 
 pub(crate) fn row(param: &Param) -> Value {

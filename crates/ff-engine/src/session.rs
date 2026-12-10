@@ -609,11 +609,10 @@ impl Session {
             request => request,
         };
         if let Request::Command(command) = &request
-            && let Some(reply) =
-                query::plugin_params::execute(self.document.project(), command, |track| {
-                    self.engine
-                        .plugin_state_handle(track.id(), track.clap_sound()?)
-                })
+            && let Some(reply) = query::parameter_query(self.document.project(), command, |track| {
+                self.engine
+                    .plugin_state_handle(track.id(), track.clap_sound()?)
+            })
         {
             return reply;
         }
@@ -1132,7 +1131,16 @@ fn prepare_live_sound(
             return engine.prepare_revisions(before, after, assignments);
         }
     };
-    sound_library::prepare(project, command)?;
+    sound_library::prepare(project, command, |track| {
+        if let Some((plugin, hosted)) = assignments.get(track.id())
+            && track.clap_id() == Some(plugin)
+        {
+            return Some(hosted.state_handle());
+        }
+        engine
+            .plugin_state_handle(track.id(), track.clap_sound()?)
+            .cloned()
+    })?;
     if let Command::TrackPlugin { track, plugin } = command
         && project.note_track(track)?.clap_id() != Some(plugin)
     {

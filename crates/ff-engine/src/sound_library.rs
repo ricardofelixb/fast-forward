@@ -7,14 +7,17 @@ use std::{
     sync::Arc,
 };
 
-use ff_clap::{ClapError, Edit, Param, ParamLookup, ParamValue, Preset, PresetStatus};
+use ff_clap::{ClapError, Edit, Param, ParamLookup, ParamValue, Preset, PresetStatus, StateHandle};
 use ff_core::{
     CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, InsertKind,
     LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
 };
 use serde_json::json;
 
-use crate::{music_folder, query::plugin_params};
+use crate::{
+    music_folder,
+    query::{automation, plugin_params},
+};
 
 /// One standalone patch or kit with its own bundled patches.
 #[derive(Debug)]
@@ -167,8 +170,32 @@ pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandEr
     })
 }
 
-pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<(), CommandError> {
+pub(crate) fn prepare(
+    project: &mut Project,
+    command: &mut Command,
+    live: impl FnOnce(&Track) -> Option<StateHandle>,
+) -> Result<(), CommandError> {
     let reference = match command {
+        Command::AutomationSet {
+            track,
+            target,
+            param,
+            ..
+        } if target.starts_with("param:") => {
+            let track = project.track(track)?;
+            *param = automation::prepare_target(track, target, || live(track))?;
+            return Ok(());
+        }
+        Command::AutomationMove { track, target, .. }
+        | Command::AutomationEnable { track, target, .. }
+        | Command::AutomationRemove { track, target, .. }
+        | Command::AutomationClear { track, target, .. }
+            if target.starts_with("param:") =>
+        {
+            let track = project.track(track)?;
+            automation::prepare_target(track, target, || live(track))?;
+            return Ok(());
+        }
         Command::TrackPlugin { track, plugin } => {
             return prepare_plugin(project, track, plugin);
         }
