@@ -74,3 +74,31 @@ fn session_lists_its_own_catalog_and_keeps_it_for_later_queries() {
     assert!(client().args(["quit"]).output().unwrap().status.success());
     assert!(live.0.wait().unwrap().success());
 }
+
+#[test]
+fn play_reports_audible_offline_only_instruments_in_text_and_json() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("song.ffp"),
+        include_str!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let mut serve = cli(dir, "server-home", "");
+    serve.args(["serve", "song.ffp", "--no-audio", "--no-midi"]);
+    let mut live = server::Live::spawn(serve, dir);
+    let client = || cli(dir, "client-home", "");
+    let warning = "t1: live playback unavailable for CLAP \"ff.fixture\"; use render or measure.";
+    let output = client().arg("play").output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim(),
+        format!("warning: {warning}")
+    );
+    let output = client().args(["play", "--json"]).output().unwrap();
+    assert!(output.status.success());
+    let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(data["warnings"], json!([warning]));
+    assert!(client().args(["quit"]).output().unwrap().status.success());
+    assert!(live.0.wait().unwrap().success());
+}

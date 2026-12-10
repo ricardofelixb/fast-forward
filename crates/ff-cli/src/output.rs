@@ -138,7 +138,7 @@ pub(crate) fn listening(socket: &Path) -> Result<()> {
 }
 
 pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
-    if matches!(command, "patch list" | "patch show")
+    if (matches!(command, "patch list" | "patch show") || (command == "play" && !json))
         && let Some(Value::Array(warnings)) =
             data.as_object_mut().and_then(|row| row.remove("warnings"))
     {
