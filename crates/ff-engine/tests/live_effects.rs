@@ -10,11 +10,12 @@ mod plugin;
 
 use std::{
     path::Path,
+    sync::{Arc, atomic::Ordering::Release},
     thread,
     time::{Duration, Instant},
 };
 
-use ff_core::{Command, Document, InsertEffect, Project};
+use ff_core::{Command, Document, EditPhase, InsertEffect, Project};
 use ff_dsp::Render;
 use ff_engine::{Request, Session, SessionHandle, live::TransportCommand};
 
@@ -173,6 +174,83 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     assert_eq!(restored.tracks()[0].inserts().len(), 2);
     assert_eq!(feedback(&restored, 0), Some(0.8_f64.to_le_bytes()));
     assert_eq!(feedback(&restored, 1), Some(0.5_f64.to_le_bytes()));
+}
+
+// No insert parameter CLI yet: stage the fixture bytes at the document's edit hook.
+fn revise_feedback(doc: &mut Document, tempo: f64, feedback: f64) {
+    doc.execute_with(Command::TempoSet { bpm: tempo }, |phase| {
+        if let EditPhase::Command(project, _) = phase {
+            let bytes = [feedback.to_le_bytes(), 0.5_f64.to_le_bytes()].concat();
+            assert!(project.revise_clap_target("i1", Arc::from(bytes)));
+        }
+        Ok(())
+    })
+    .expect("stage fixture revision");
+}
+
+fn live_feedback(handle: &ff_clap::StateHandle) -> [u8; 8] {
+    let bytes = handle
+        .snapshot()
+        .expect("live CLAP state")
+        .bytes
+        .expect("echo state");
+    bytes[..8].try_into().expect("fixture feedback")
+}
+
+#[test]
+fn undo_and_redo_load_insert_revisions_into_the_same_instance() {
+    if !plugin::in_fixture("undo_and_redo_load_insert_revisions_into_the_same_instance") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    revise_feedback(&mut doc, 121.0, 0.5);
+    revise_feedback(&mut doc, 122.0, 0.8);
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
+
+    doc.undo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.5_f64.to_le_bytes());
+
+    doc.redo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
+}
+
+#[test]
+fn a_rejected_insert_undo_load_is_reported_and_preserves_the_live_sound() {
+    if !plugin::in_fixture("a_rejected_insert_undo_load_is_reported_and_preserves_the_live_sound") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    revise_feedback(&mut doc, 121.0, 0.5);
+    revise_feedback(&mut doc, 122.0, 0.8);
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    input.transport(TransportCommand::Play);
+    ff_clap::fixture_edit_feedback(0.7);
+    live.process(&mut [0.0; 512 * 2]);
+    assert_eq!(live_feedback(&handle), 0.7_f64.to_le_bytes());
+
+    ff_clap::FIXTURE_FAIL_LOAD.store(1, Release);
+    doc.undo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    let error = input.plugin_error("i1").unwrap();
+    assert_eq!(error.code(), "clap_state_load");
+    assert!(error.message().starts_with("i1:"));
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.7_f64.to_le_bytes());
 }
 
 #[test]
