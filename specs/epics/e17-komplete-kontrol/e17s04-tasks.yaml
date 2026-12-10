@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-kontrol --test screen"
 tasks:
   - id: 1
     description: Add Frame, to_ascii and an original 3×5 font for ASCII 32–126 with scale 2.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [screen, font]}
     verify: "cargo nextest run --locked -p ff-kontrol --test screen"
