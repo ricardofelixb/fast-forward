@@ -1,0 +1,136 @@
+//! Headless hosting for trusted, in-process Linux CLAP instruments.
+//!
+//! Open entries and use their instances on the host's designated main thread.
+//! Entry and instance handles cannot be sent to another thread.
+#![deny(unsafe_code)]
+
+mod host;
+mod instrument;
+
+use std::ffi::{CStr, CString};
+use std::fmt;
+use std::marker::PhantomData;
+use std::path::Path;
+use std::rc::Rc;
+
+use clack_host::entry::{PluginEntry, PluginEntryError};
+use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
+
+use host::Host;
+pub use instrument::Note;
+
+/// A loaded CLAP entry owned by the host's main thread.
+pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
+
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry").finish_non_exhaustive()
+    }
+}
+
+impl Entry {
+    /// Loads a trusted native CLAP library on the calling main thread.
+    ///
+    /// Only pass paths selected from a trusted source. Loading executes native
+    /// code in this process; an invalid or misbehaving plugin can crash or hang it.
+    ///
+    /// # Errors
+    /// Returns an error if Clack fails to load or initialize the entry.
+    #[expect(
+        unsafe_code,
+        reason = "native CLAP library loading requires Clack's unsafe API"
+    )]
+    pub fn load_trusted(path: &Path) -> Result<Self, ClapError> {
+        // SAFETY: This is the trusted-library boundary. The caller selects a
+        // library trusted to supply a valid CLAP entry and obey its ABI. Clack
+        // owns the library and keeps it loaded for the lifetime of its instances.
+        let entry = unsafe { PluginEntry::load(path) }?;
+        Ok(Self(entry, PhantomData))
+    }
+
+    /// Loads an in-process Clack fixture on the calling main thread.
+    ///
+    /// # Errors
+    /// Returns an error if the fixture entry fails to initialize.
+    #[cfg(feature = "test-synth")]
+    pub fn from_clack<E: clack_plugin::entry::Entry>(path: &CStr) -> Result<Self, ClapError> {
+        Ok(Self(PluginEntry::load_from_clack::<E>(path)?, PhantomData))
+    }
+
+    /// Selects a descriptor by CLAP ID and creates and initializes an instance.
+    ///
+    /// # Errors
+    /// Returns an error if the factory or descriptor is missing or creation fails.
+    pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
+        const VERSION: &CStr =
+            match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
+                Ok(version) => version,
+                Err(_) => unreachable!(),
+            };
+        let factory = self
+            .0
+            .get_plugin_factory()
+            .ok_or(PluginInstanceError::MissingPluginFactory)?;
+        if !factory
+            .plugin_descriptors()
+            .any(|descriptor| descriptor.id() == Some(id))
+        {
+            return Err(ClapError::MissingDescriptor(
+                id.to_string_lossy().into_owned(),
+            ));
+        }
+        let info = HostInfo::new_from_cstring(
+            c"Fast Forward".into(),
+            c"Fast Forward".into(),
+            CString::default(),
+            VERSION.into(),
+        );
+        let mut instance = Instance(PluginInstance::new(
+            |()| host::Shared::new(),
+            |_| (),
+            &self.0,
+            id,
+            &info,
+        )?);
+        instance.dispatch_callback();
+        Ok(instance)
+    }
+}
+
+/// An initialized CLAP instance owned by the host's main thread.
+pub struct Instance(PluginInstance<Host>);
+
+impl fmt::Debug for Instance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Instance").finish_non_exhaustive()
+    }
+}
+
+/// A loading, lifecycle, or rendering failure.
+#[derive(Debug, thiserror::Error)]
+pub enum ClapError {
+    /// The CLAP entry could not be loaded or initialized.
+    #[error("could not load CLAP entry: {0}")]
+    Entry(#[from] PluginEntryError),
+    /// The factory does not advertise the requested ID.
+    #[error("no CLAP descriptor with ID {0}")]
+    MissingDescriptor(String),
+    /// The plugin instance failed a lifecycle or processing call.
+    #[error("CLAP instance: {0}")]
+    Instance(#[from] PluginInstanceError),
+    /// The plugin does not have the supported audio layout.
+    #[error("CLAP instrument requires no audio inputs and one main stereo output")]
+    AudioLayout,
+    /// The plugin does not have a supported note input.
+    #[error("CLAP instrument requires one CLAP or MIDI 1 note input")]
+    NoteLayout,
+    /// The render rate, frame count, note, or timing is invalid.
+    #[error("invalid CLAP note render settings")]
+    RenderSettings,
+    /// The audio owner could not be started.
+    #[error("could not spawn CLAP audio thread: {0}")]
+    AudioThread(#[from] std::io::Error),
+    /// The audio owner panicked while running the block.
+    #[error("CLAP audio thread panicked")]
+    AudioThreadPanicked,
+}

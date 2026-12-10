@@ -1,0 +1,13 @@
+# e14s06: Play the armed instrument and replace it during playback
+
+## Requirements
+MODIFIED: **Before:** keyboard input, preview ownership, patch swap/fade and retirement target native graphs. **After:** MIDI/keyboard note-on, velocity and off sound the armed plugin while stopped or playing. Recording commits the existing editable notes. Keep input placement at FF's existing buffer boundary; scheduled playback retains sample offsets. Distinguish scheduled, held and preview ownership; use note IDs for CLAP, and deterministic overlapping-key handling for MIDI1. A note-off or captured-note adoption must not kill an unrelated voice or double the recorded attack. Split a plugin span for due previews or include them once at their offset before processing that span.
+
+Prepare swaps on the control side. At the callback boundary swap only fully prepared objects, releasing the old notes and respecting the existing local fade. Keep the old audio handle alive through its final sample and stop_processing. Return it through the existing bounded retirement mechanism before main-thread teardown. If the return queue is full, defer the swap; never drop on the callback. Key live handles by stable track ID and assignment generation, not position. Reorder, mute and strip edits must not recreate an untouched instance. Handle delete, undo, project open, stream shutdown and rate change with the same ownership order; quiesce a failed stream before retiring its processor. Close held keys on disconnect, stop and arm changes. Failed preparation of a user-initiated assignment leaves the sounding assignment in place, with an error.
+
+Impact: `ff-engine/src/live.rs` dispatches MIDI, capture, previews and edit messages; `ff-dsp/src/mixer.rs` handles layout, `Change::Patch`, fading and `retired_patch`. `ff-engine/tests/{live_notes,live_edits,midi_record,realtime}.rs` cover native swaps/capture but not delayed retirement or an outstanding CLAP main-thread handle. Budget about 340 authored lines.
+
+Accepted limits: no MPE, MIDI output, host parameter recording or plugin support for the catalog audition command.
+
+## 17. Acceptance
+In `plugin_keys.rs` play and release a key with transport stopped, record it, commit and replay it once. Swap native → plugin → another instance → native while sounding; keep a second track sounding, exercise undo, arm, disconnect, seek, reorder and deletion. Verify held-key release, no stale events after generation change, and shutdown/stop/deactivate/destroy order on the correct owners. Saturate retirement with no consumer temporarily and verify no leak, premature destruction, callback allocation or free. Extend `realtime.rs` with these traffic cases, including first use.

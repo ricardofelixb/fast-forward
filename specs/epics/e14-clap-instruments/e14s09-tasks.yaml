@@ -1,0 +1,19 @@
+story_id: e14s09
+title: "Open the editor on the live instance through XWayland"
+spec: e14s09-x11-editor.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-cli --test commands -p ff-engine --test plugin_show && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe deny shear"
+tasks:
+  - id: 1
+    description: Embed the editor in a real host-owned x11rb top-level, keeping the connection and XID alive across set_parent. Test resize, repeated show, partial failure, close and teardown using a recording backend.
+    status: failing
+    risk: P0
+    allure: {severity: critical, categories: [editor, unsafe-boundary]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && bash tools/check.sh unsafe deny shear"
+  - id: 2
+    description: Route plugin show to the stable live instance and report unsupported/no-display/no-session conditions. Update command help, snapshots and both skill references.
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [session-routing]}
+    verify: "cargo nextest run --locked -p ff-cli --test commands -p ff-engine --test plugin_show && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
