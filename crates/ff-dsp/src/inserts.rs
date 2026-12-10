@@ -106,8 +106,10 @@ impl InsertChain {
         prepare: &mut PrepareEffect<'_>,
     ) {
         for (slot, insert) in self.0.iter_mut().zip(track.inserts()) {
-            if let Processor::Clap(clap) = &mut slot.processor {
-                prepare(insert, &mut || clap.prepare_live(rate));
+            if let (Processor::Clap(clap), InsertEffect::Clap(sound)) =
+                (&mut slot.processor, insert.effect())
+            {
+                prepare(insert.id(), sound, &mut || clap.prepare_live(rate));
             }
         }
     }

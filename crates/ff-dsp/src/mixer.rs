@@ -355,7 +355,7 @@ impl LiveChange {
         }
     }
 
-    /// Activates only the insert instances this edit cannot take from the running mixer.
+    /// Activates only the effect instances this edit cannot take from the running mixer.
     pub fn prepare_live_effects(
         &mut self,
         after: &Project,
@@ -377,6 +377,13 @@ impl LiveChange {
                         slot.inserts.prepare_live(track, rate, prepare);
                     } else if let Some(edit) = edit {
                         edit.prepare_live(track, rate, prepare);
+                    }
+                }
+            }
+            Change::Returns(layout) => {
+                for (slot, ret) in layout.slots.iter_mut().zip(after.returns()) {
+                    if let Some(slot) = slot {
+                        slot.prepare_live(ret, rate, prepare);
                     }
                 }
             }
@@ -470,10 +477,13 @@ impl Mixer {
         }
     }
 
-    /// Activates the project's original live CLAP inserts before playback starts.
+    /// Activates the project's original live CLAP effects before playback starts.
     pub fn prepare_live_effects(&mut self, project: &Project, prepare: &mut PrepareEffect<'_>) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
             slot.inserts.prepare_live(track, self.rate, prepare);
+        }
+        for (slot, ret) in self.returns.iter_mut().flatten().zip(project.returns()) {
+            slot.prepare_live(ret, self.rate, prepare);
         }
     }
 
@@ -827,7 +837,10 @@ impl Mixer {
             if let Some(previous) = previous {
                 let old = &mut self.returns[previous];
                 match (slot.as_mut(), old.as_mut()) {
-                    (Some(next), Some(old)) => mem::swap(&mut next.peak, &mut old.peak),
+                    (Some(next), Some(old)) => {
+                        next.carry_clap(old);
+                        mem::swap(&mut next.peak, &mut old.peak);
+                    }
                     _ => *slot = old.take(),
                 }
             }
@@ -1385,7 +1398,10 @@ fn same_return_effects(before: &[ReturnEffect], after: &[ReturnEffect]) -> bool 
         && before.iter().zip(after).all(|(a, b)| {
             a.id() == b.id()
                 && a.bypassed() == b.bypassed()
-                && a.block().map(Block::kind) == b.block().map(Block::kind)
+                && match (a.clap(), b.clap()) {
+                    (Some(a), Some(b)) => a.same_assignment(b),
+                    _ => a.block().map(Block::kind) == b.block().map(Block::kind),
+                }
         })
 }
 
@@ -1415,7 +1431,16 @@ fn return_changes(
                 .returns()
                 .iter()
                 .zip(&keep)
-                .map(|(ret, old)| old.is_none().then(|| ReturnMixer::new(ret, rate)))
+                .zip(&previous)
+                .map(|((ret, keep), old)| {
+                    keep.is_none().then(|| {
+                        ReturnMixer::for_layout(
+                            ret,
+                            old.map(|i| before.returns()[i].as_ref()),
+                            rate,
+                        )
+                    })
+                })
                 .collect(),
             previous,
             sends: after

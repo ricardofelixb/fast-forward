@@ -4,7 +4,7 @@ use ff_clap::BlockTime;
 use ff_core::{Block, CommandError, Return, ReturnEffect};
 
 use crate::{
-    clap_effect::ClapSlot,
+    clap_effect::{ClapSlot, PrepareEffect},
     effects::{Effect, Stereo},
     master::volume_gain,
     meter::Peak,
@@ -23,7 +23,11 @@ pub(crate) struct ReturnMixer {
 #[derive(Debug)]
 enum Stage {
     Native(Effect),
-    Clap { slot: ClapSlot, bypassed: bool },
+    Clap {
+        slot: ClapSlot,
+        bypassed: bool,
+        previous: Option<usize>,
+    },
 }
 
 pub(crate) fn return_gains(ret: &Return) -> Stereo {
@@ -42,27 +46,38 @@ pub(crate) fn active_blocks(ret: &Return) -> impl Iterator<Item = &Block> {
         .filter_map(ReturnEffect::block)
 }
 
+// Bypassed native blocks have no stage; bypassed CLAP effects keep running.
+fn compiled_effects(ret: &Return) -> impl Iterator<Item = &ReturnEffect> {
+    ret.effects()
+        .iter()
+        .filter(|effect| !effect.bypassed() || effect.clap().is_some())
+}
+
 impl ReturnMixer {
     pub(crate) fn new(ret: &Return, rate: u32) -> Self {
+        Self::for_layout(ret, None, rate)
+    }
+
+    pub(crate) fn for_layout(ret: &Return, old: Option<&Return>, rate: u32) -> Self {
         Self {
             input: [0.0; 2],
-            effects: ret
-                .effects()
-                .iter()
-                .filter_map(|effect| match effect {
-                    ReturnEffect::Native {
-                        block,
-                        bypassed: false,
-                    } => Some(Stage::Native(Effect::new(block, rate))),
-                    ReturnEffect::Native { .. } => None,
+            effects: compiled_effects(ret)
+                .map(|effect| match effect {
+                    ReturnEffect::Native { block, .. } => Stage::Native(Effect::new(block, rate)),
                     ReturnEffect::Clap {
                         id,
                         sound,
                         bypassed,
-                    } => Some(Stage::Clap {
+                    } => Stage::Clap {
                         slot: ClapSlot::new(format!("{} effect {id}", ret.id()), sound),
                         bypassed: *bypassed,
-                    }),
+                        previous: old.and_then(|old| {
+                            compiled_effects(old).position(|effect| {
+                                effect.id() == id
+                                    && effect.clap().is_some_and(|old| sound.same_assignment(old))
+                            })
+                        }),
+                    },
                 })
                 .collect(),
             gain: Ramp::new(return_gains(ret).map(f64::from)),
@@ -89,6 +104,35 @@ impl ReturnMixer {
         }
     }
 
+    pub(crate) fn prepare_live(
+        &mut self,
+        ret: &Return,
+        rate: u32,
+        prepare: &mut PrepareEffect<'_>,
+    ) {
+        for (stage, effect) in self.effects.iter_mut().zip(compiled_effects(ret)) {
+            if let (Stage::Clap { slot, .. }, ReturnEffect::Clap { id, sound, .. }) =
+                (stage, effect)
+            {
+                prepare(id, sound, &mut || slot.prepare_live(rate));
+            }
+        }
+    }
+
+    pub(crate) fn carry_clap(&mut self, old: &mut Self) {
+        for stage in &mut self.effects {
+            if let Stage::Clap {
+                slot,
+                previous: Some(index),
+                ..
+            } = stage
+                && let Stage::Clap { slot: previous, .. } = &mut old.effects[*index]
+            {
+                slot.carry_state(previous);
+            }
+        }
+    }
+
     pub(crate) fn prepare_offline(&mut self, rate: u32) -> Result<(), CommandError> {
         for stage in &mut self.effects {
             if let Stage::Clap { slot, .. } = stage {
@@ -110,8 +154,12 @@ impl ReturnMixer {
                 Stage::Clap {
                     slot,
                     bypassed: false,
+                    ..
                 } => slot.process(frame, time)?,
-                Stage::Clap { .. } => frame,
+                Stage::Clap { slot, .. } => {
+                    slot.advance_bypassed(time);
+                    frame
+                }
             };
         }
         self.gain.step();
@@ -123,7 +171,7 @@ impl ReturnMixer {
         self.gain.value.iter().any(|&gain| gain != 0.0)
             && self.effects.iter().any(|stage| match stage {
                 Stage::Native(effect) => effect.pending(),
-                Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
+                Stage::Clap { slot, bypassed, .. } => !bypassed && slot.pending(),
             })
     }
 }

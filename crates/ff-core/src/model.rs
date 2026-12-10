@@ -76,9 +76,12 @@ impl Project {
         })
     }
 
-    /// Finds a CLAP sound by track ID (instrument) or insert ID (effect).
+    /// Finds a CLAP sound by track ID (instrument) or effect ID (insert or return).
     pub fn clap_target(&self, id: &str) -> Option<&ClapSound> {
-        self.tracks.iter().find_map(|track| track.clap_target(id))
+        self.tracks
+            .iter()
+            .find_map(|track| track.clap_target(id))
+            .or_else(|| self.returns.iter().find_map(|ret| ret.clap_target(id)))
     }
 
     /// Records captured instrument bytes without changing the assignment or revision.

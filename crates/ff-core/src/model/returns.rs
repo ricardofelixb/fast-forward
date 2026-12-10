@@ -177,6 +177,10 @@ impl Return {
         &self.effects
     }
 
+    pub(super) fn clap_target(&self, id: &str) -> Option<&ClapSound> {
+        self.effects.iter().find(|effect| effect.id() == id)?.clap()
+    }
+
     pub(super) fn add_effect(
         &mut self,
         kind: &str,
