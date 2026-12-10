@@ -219,7 +219,7 @@ pub enum TrackKind {
     Audio,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum TrackSound {
     Native(String),
@@ -227,7 +227,7 @@ enum TrackSound {
 }
 
 /// A saved CLAP instrument or effect, with its document-local identity.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClapSound {
     clap_id: String,
     #[serde(skip)]

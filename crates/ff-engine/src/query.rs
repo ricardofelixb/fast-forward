@@ -7,8 +7,8 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 use anyhow::{Context, Result, bail};
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, Command, CommandError, FileError,
-    Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks, Track, TrackKind,
-    block_catalog, registry,
+    InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks, Track,
+    TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate, compare_windows,
@@ -134,6 +134,17 @@ fn track_list(project: &Project) -> Value {
         })
         .collect();
     json!({"tracks": tracks})
+}
+
+fn insert_list(track: &Track) -> Value {
+    let inserts: Vec<_> = track.inserts().iter().map(|insert| match insert.effect() {
+        InsertEffect::Clap(sound) => json!({
+            "id": insert.id(), "kind": "clap", "bypassed": insert.bypassed(),
+            "plugin": sound.clap_id(), "state_bytes": sound.state().map_or(0, |bytes| bytes.len()),
+        }),
+        InsertEffect::Eq { .. } | InsertEffect::Compressor { .. } => json!(insert),
+    }).collect();
+    json!({"track": track.id(), "inserts": inserts})
 }
 
 fn automation_targets(project: &Project, track: &Track) -> Value {
@@ -278,9 +289,7 @@ pub fn execute(
         }
         Command::AutomationTargets { track } => automation_targets(project, project.track(track)?),
         Command::TrackList => track_list(project),
-        Command::InsertList { track } => {
-            json!({"track": track, "inserts": project.track(track)?.inserts()})
-        }
+        Command::InsertList { track } => insert_list(project.track(track)?),
         Command::ClipList { track } => {
             let folder = path.and_then(Path::parent);
             let missing = media::missing_audio(project, |file| {

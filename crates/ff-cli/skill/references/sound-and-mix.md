@@ -38,6 +38,12 @@ Run this check outside CI on a native Wayland desktop with XWayland and the inst
 5. Save, quit and reopen the song in a fresh session. Check the patch and knob in the editor, then play the phrase. Save if needed and quit. Run `fast-forward -p diva-check.ffp render reopened.wav` and `fast-forward -p diva-check.ffp measure --track t1 --json` without opening the editor. Check the phrase, edited timbre, beat range and non-silent levels in both exports. Diva's WAV hashes may differ.
 6. Record the compositor, XWayland and Diva versions or build, the editor sizing and two-window results, the patch and knob value, and both measurements and listening observations. Don't record proprietary state bytes. Leave Diva acceptance pending if this check has not run or a step fails.
 
+## CLAP effects
+
+Run `fast-forward plugin list --kind effect --json` to find an installed effect's descriptor ID. Add it at the end of a note or audio track's insert chain with `fast-forward track insert add t1 clap --plugin ID`. Replace `ID` with the descriptor ID, not the library filename. Add `-p song.ffp` to edit a project on disk.
+
+Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. CLAP inserts are saved but pass audio through unchanged in this version.
+
 ## Edit a sound
 
 Factory patches are read-only: "is a factory patch. Copy it first". A project patch is shared by every track that uses it. Check `fast-forward patch list` for those tracks before editing; copy the patch if only one track should change.

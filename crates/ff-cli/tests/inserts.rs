@@ -44,7 +44,7 @@ fn legacy_project_adds_and_reopens_ordered_inserts_on_both_track_kinds() {
     let file = dir.join("song.ffp");
     let disk = |args: &[&str]| run(dir, &["-p", "song.ffp"], args);
     run(dir, &[], &["project", "new", "song.ffp"]);
-    let legacy = std::fs::read_to_string(&file).unwrap();
+    let legacy = fs::read_to_string(&file).unwrap();
     assert!(!legacy.contains("\"inserts\""));
     assert!(!legacy.contains("\"insert\""));
     let list = |track| disk(&["track", "insert", "list", track]);
@@ -90,6 +90,24 @@ fn run_batch(root: &Path, commands: &[Value]) -> Output {
     child.wait_with_output().expect("batch replies")
 }
 
+fn assert_clap_add_errors(disk: impl Fn(&[&str]) -> Output) {
+    for (args, code) in [
+        (
+            &["clap", "--plugin", "ff.fixture"][..],
+            "clap_effect_not_found",
+        ),
+        (&["clap"][..], "missing_plugin"),
+        (&["eq", "--plugin", "ff.effect"][..], "unexpected_plugin"),
+        (
+            &["compressor", "--plugin", "ff.effect"][..],
+            "unexpected_plugin",
+        ),
+    ] {
+        let args = [&["track", "insert", "add", "t1"][..], args].concat();
+        assert_eq!(error(&disk(&args))["code"], code, "{args:?}");
+    }
+}
+
 #[test]
 fn installed_clap_effects_work_on_disk_and_in_live_history() {
     let root = support::dirs();
@@ -109,24 +127,7 @@ fn installed_clap_effects_work_on_disk_and_in_live_history() {
     let list = ["track", "insert", "list", "t1"];
     run(&dir, &[], &["project", "new", "song.ffp"]);
 
-    for (args, code) in [
-        (
-            vec!["add", "t1", "clap", "--plugin", "ff.fixture"],
-            "clap_effect_not_found",
-        ),
-        (vec!["add", "t1", "clap"], "missing_plugin"),
-        (
-            vec!["add", "t1", "eq", "--plugin", "ff.effect"],
-            "unexpected_plugin",
-        ),
-        (
-            vec!["add", "t1", "compressor", "--plugin", "ff.effect"],
-            "unexpected_plugin",
-        ),
-    ] {
-        let failure = error(&disk(&[&["track", "insert"][..], &args].concat()));
-        assert_eq!(failure["code"], code);
-    }
+    assert_clap_add_errors(disk);
     let add = [
         "track",
         "insert",
@@ -286,7 +287,7 @@ fn invalid_saved_inserts_are_rejected_on_open() {
     run(dir, &mode, &["track", "insert", "add", "t1", "eq"]);
     run(dir, &mode, &["track", "insert", "add", "t2", "compressor"]);
     let path = dir.join("song.ffp");
-    let original: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let original: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     for (field, invalid, message) in [
         (
             "/tracks/1/inserts/0/id",
@@ -313,7 +314,7 @@ fn invalid_saved_inserts_are_rejected_on_open() {
     ] {
         let mut invalid_file = original.clone();
         *invalid_file.pointer_mut(field).unwrap() = invalid;
-        std::fs::write(&path, serde_json::to_vec(&invalid_file).unwrap()).unwrap();
+        fs::write(&path, serde_json::to_vec(&invalid_file).unwrap()).unwrap();
         let output = ff(dir, &mode, &["track", "insert", "list", "t2"])
             .output()
             .unwrap();

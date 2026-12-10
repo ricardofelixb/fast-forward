@@ -100,8 +100,6 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 
 ## Mixer, inserts, returns and sends
 
-Balance the tracks, process a track on its own, or send several tracks to a shared effect.
-
 @ mixer
 @ track volume
 @ track pan
@@ -109,6 +107,8 @@ Balance the tracks, process a track on its own, or send several tracks to a shar
 @ track solo
 @ track insert list
 @ track insert add
+For `clap`, pass `--plugin ID` with an effect ID from `fast-forward plugin list --kind effect`. Omit `--plugin` for `eq` and `compressor`.
+
 @ track insert move
 @ track insert bypass
 @ track insert eq

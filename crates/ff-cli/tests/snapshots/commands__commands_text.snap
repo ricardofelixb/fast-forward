@@ -125,7 +125,7 @@ fast-forward tempo set <bpm>   Set the tempo
 fast-forward track add [name] [--patch PATCH] [--audio]   Add a track
 fast-forward track patch <track> <patch>   Assign a patch or kit to a note track
 fast-forward track plugin <track> <plugin>   Assign an installed CLAP instrument to a note track
-fast-forward track insert add <track> <kind>   Append an insert to a track
+fast-forward track insert add <track> <kind> [--plugin ID]   Append an insert to a track
 fast-forward track insert list <track>   List a track's inserts in signal order
 fast-forward track insert move <track> <insert> <position>   Move an insert in a track's chain
 fast-forward track insert remove <track> <insert>   Remove an insert from a track
