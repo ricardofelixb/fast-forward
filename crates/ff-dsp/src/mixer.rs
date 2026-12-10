@@ -17,7 +17,7 @@ use crate::{
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
-    inserts::{InsertChain, InsertEdit, same_clap_revision},
+    inserts::{InsertChain, InsertEdit, same_clap_assignment},
     instrument::Instrument,
     master::master_gains,
     meter::Peak,
@@ -1261,7 +1261,7 @@ fn inserts_changed(track: &Arc<Track>, old: &Arc<Track>) -> bool {
                 .zip(old.inserts())
                 .any(|(insert, old)| {
                     matches!(insert.effect(), ff_core::InsertEffect::Clap(_))
-                        && !same_clap_revision(insert, old)
+                        && !same_clap_assignment(insert, old)
                 }))
 }
 

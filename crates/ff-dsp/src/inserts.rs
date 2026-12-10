@@ -59,9 +59,9 @@ impl InsertEdit {
     }
 }
 
-pub(crate) fn same_clap_revision(a: &Insert, b: &Insert) -> bool {
+pub(crate) fn same_clap_assignment(a: &Insert, b: &Insert) -> bool {
     match (a.effect(), b.effect()) {
-        (InsertEffect::Clap(a), InsertEffect::Clap(b)) => a.same_revision(b),
+        (InsertEffect::Clap(a), InsertEffect::Clap(b)) => a.same_assignment(b),
         _ => false,
     }
 }

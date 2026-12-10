@@ -94,10 +94,8 @@ impl Project {
             track
                 .clap_target(id)
                 .is_some_and(|sound| sound.same_revision(source) && sound.state() != Some(bytes))
-        }) {
-            let sound = Arc::make_mut(track)
-                .clap_target_mut(id)
-                .expect("matching target exists");
+        }) && let Some(sound) = Arc::make_mut(track).clap_target_mut(id)
+        {
             sound.state = Some(Arc::clone(bytes));
         }
     }
@@ -105,16 +103,14 @@ impl Project {
     /// Starts a state revision for a prepared edit, retaining the assignment.
     /// Returns false if no CLAP target has this ID.
     pub fn revise_clap_target(&mut self, id: &str, bytes: Arc<[u8]>) -> bool {
-        let Some(track) = self
+        let Some(sound) = self
             .tracks
             .iter_mut()
             .find(|track| track.clap_target(id).is_some())
+            .and_then(|track| Arc::make_mut(track).clap_target_mut(id))
         else {
             return false;
         };
-        let sound = Arc::make_mut(track)
-            .clap_target_mut(id)
-            .expect("matching target exists");
         sound.revise(bytes);
         true
     }

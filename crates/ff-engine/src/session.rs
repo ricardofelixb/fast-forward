@@ -831,11 +831,10 @@ impl Session {
         {
             let captures =
                 self.engine
-                    .capture_plugins(self.document.project(), |track, id, _| {
-                        id == track.id()
-                            && !target
-                                .track(track.id())
-                                .is_ok_and(|next| track.same_clap_revision(next))
+                    .capture_plugins(self.document.project(), |_, id, sound| {
+                        !target
+                            .clap_target(id)
+                            .is_some_and(|next| sound.same_revision(next))
                     })?;
             self.preserve_captures(&captures);
             let target = self

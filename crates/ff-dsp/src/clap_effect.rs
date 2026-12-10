@@ -73,7 +73,7 @@ impl ClapSlot {
     }
 
     pub(crate) fn carry_state(&mut self, old: &mut Self) {
-        if self.running.is_none() && self.sound.same_revision(&old.sound) {
+        if self.running.is_none() && self.sound.same_assignment(&old.sound) {
             mem::swap(self, old);
         }
     }

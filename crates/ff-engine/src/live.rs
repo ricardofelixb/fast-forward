@@ -194,13 +194,14 @@ impl HostedState {
         self.applied = Arc::clone(sound.revision());
     }
 
-    fn rollback_bytes(&self, old: &Track) -> Result<Arc<[u8]>, ff_clap::ClapError> {
-        if old.clap_sound().is_some_and(|sound| self.holds(sound))
-            && let Some(bytes) = old.clap_state()
+    fn rollback_bytes(&self, old: &ClapSound) -> Result<Arc<[u8]>, ff_clap::ClapError> {
+        if self.holds(old)
+            && self.handle.generation() == self.saved
+            && let Some(bytes) = old.state()
         {
             return Ok(Arc::clone(bytes));
         }
-        // Direct engine updates may start from factory state without a capture.
+        // A live edit or an uncaptured factory state may not match stored bytes.
         self.handle
             .snapshot()?
             .bytes
@@ -740,7 +741,7 @@ impl Plugins {
                 Some(prepared)
             }
             Err(error) => {
-                self.errors.insert(track.id().into(), error);
+                self.register(track.id(), sound, Err(error));
                 None
             }
         }
@@ -788,35 +789,29 @@ impl Plugins {
         after: &'a Project,
     ) -> Result<(), (&'a str, CommandError)> {
         let mut loaded = Vec::new();
-        for track in after.tracks() {
-            let Some((state, sound)) = self.states.get_mut(track.id()).zip(track.clap_sound())
-            else {
+        for (_, id, sound) in after.clap_targets() {
+            let Some(state) = self.states.get_mut(id) else {
                 continue;
             };
             if state.holds(sound) {
                 continue;
             }
-            let (Ok(old), Some(bytes)) = (before.track(track.id()), track.clap_state()) else {
+            let (Some(old), Some(bytes)) = (before.clap_target(id), sound.state()) else {
                 continue;
             };
-            if !old.same_clap_assignment(track) {
+            if !old.same_assignment(sound) {
                 continue;
             }
-            // A rejected load can have touched the plugin, and earlier tracks in
+            // A rejected load can have touched the plugin, and earlier targets in
             // the batch may already have loaded. Restore all attempted revisions.
             let result = state
                 .rollback_bytes(old)
-                .map_err(|error| state_load_error(track.id(), &error))
+                .map_err(|error| state_load_error(id, &error))
                 .and_then(|previous| {
                     let dirty_baseline =
                         (state.handle.generation() != state.saved).then_some(state.saved);
-                    loaded.push((
-                        track.id(),
-                        Arc::clone(&state.applied),
-                        previous,
-                        dirty_baseline,
-                    ));
-                    load_state(track.id(), &state.handle, bytes)
+                    loaded.push((id, Arc::clone(&state.applied), previous, dirty_baseline));
+                    load_state(id, &state.handle, bytes)
                 });
             match result {
                 Ok(generation) => {
@@ -834,7 +829,7 @@ impl Plugins {
                             state.saved = dirty_baseline.unwrap_or(generation);
                         }
                     }
-                    return Err((track.id(), error));
+                    return Err((id, error));
                 }
             }
         }
@@ -873,7 +868,7 @@ fn state_load_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
     CommandError::new(
         "clap_state_load",
         format!("{id}: {error}"),
-        "Check the instrument and retry.",
+        "Check the plugin and retry.",
     )
 }
 
@@ -1237,7 +1232,7 @@ impl EngineInput {
                     project
                         .clap_target(id)
                         .zip(before.project.clap_target(id))
-                        .is_some_and(|(current, old)| current.same_revision(old))
+                        .is_some_and(|(current, old)| current.same_assignment(old))
                 }
             };
             plugins
@@ -1422,8 +1417,14 @@ impl EngineInput {
 
     /// Control handle for the most recently prepared live instance of this insert.
     pub fn effect_state_handle(&self, insert: &str) -> Option<&ff_clap::StateHandle> {
-        let sound = self.sent.project.clap_target(insert)?;
-        self.plugin_state_handle(insert, sound)
+        if !insert.starts_with('i') {
+            return None;
+        }
+        self.plugins
+            .as_ref()?
+            .states
+            .get(insert)
+            .map(|state| &state.handle)
     }
 
     pub(crate) fn assignment_failed(&self, track: &Track) -> bool {

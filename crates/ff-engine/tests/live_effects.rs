@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{Command, Document, EditPhase, InsertEffect, Project};
+use ff_core::{Command, Document, EditPhase, Project};
 use ff_dsp::Render;
 use ff_engine::{Request, Session, SessionHandle, live::TransportCommand};
 
@@ -85,7 +85,7 @@ fn saving_an_editor_change_preserves_feedback_and_playback() {
     drop(session);
 
     let saved = Project::load(&file).unwrap();
-    assert_eq!(feedback(&saved, 0), Some(0.8_f64.to_le_bytes()));
+    assert_eq!(feedback(&saved, "i1"), Some(0.8_f64.to_le_bytes()));
     let samples = compare_live_with_render(&saved);
     let first = samples[ECHO * 2..]
         .iter()
@@ -105,11 +105,9 @@ fn remove(insert: &str) -> Command {
     }
 }
 
-fn feedback(project: &Project, index: usize) -> Option<[u8; 8]> {
-    let InsertEffect::Clap(sound) = project.tracks()[0].inserts()[index].effect() else {
-        panic!("expected the CLAP effect");
-    };
-    sound
+fn feedback(project: &Project, id: &str) -> Option<[u8; 8]> {
+    project
+        .clap_target(id)?
         .state()
         .map(|bytes| bytes[..8].try_into().expect("fixture feedback"))
 }
@@ -130,10 +128,10 @@ fn removing_an_edited_insert_captures_its_state_for_undo() {
     assert!(wait_for_dirty(&session));
 
     session.execute(remove("i1").into()).result.unwrap();
-    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
     session.execute(Command::Undo.into()).result.unwrap();
     assert_eq!(
-        feedback(&session.snapshot(), 0),
+        feedback(&session.snapshot(), "i1"),
         Some(0.8_f64.to_le_bytes())
     );
     // Snapshot the restored instance, not just the bytes in the undo record.
@@ -142,11 +140,11 @@ fn removing_an_edited_insert_captures_its_state_for_undo() {
         .result
         .unwrap();
     assert_eq!(
-        feedback(&Project::load(&file).unwrap(), 0),
+        feedback(&Project::load(&file).unwrap(), "i1"),
         Some(0.8_f64.to_le_bytes())
     );
     session.execute(Command::Redo.into()).result.unwrap();
-    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
 }
 
 #[test]
@@ -168,12 +166,12 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
         .execute(Request::Batch(vec![(1, remove("i1")), (2, remove("i2"))]))
         .result
         .unwrap();
-    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
     session.execute(Command::Undo.into()).result.unwrap();
     let restored = session.snapshot();
     assert_eq!(restored.tracks()[0].inserts().len(), 2);
-    assert_eq!(feedback(&restored, 0), Some(0.8_f64.to_le_bytes()));
-    assert_eq!(feedback(&restored, 1), Some(0.5_f64.to_le_bytes()));
+    assert_eq!(feedback(&restored, "i1"), Some(0.8_f64.to_le_bytes()));
+    assert_eq!(feedback(&restored, "i2"), Some(0.5_f64.to_le_bytes()));
 }
 
 // No insert parameter CLI yet: stage the fixture bytes at the document's edit hook.
