@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host
 tasks:
   - id: 1
     description: Expose CLAP timer and POSIX fd registration and dispatch on the owner thread. Use fixture timers and sockets to test readiness, interest changes and self-unregistration with transport stopped.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [host-events]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host_events && bash tools/check.sh deny shear"

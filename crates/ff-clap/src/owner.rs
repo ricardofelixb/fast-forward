@@ -1,14 +1,20 @@
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     ffi::CString,
     io,
     sync::{Arc, Mutex, PoisonError, mpsc},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
+use mio::{Events, Poll, Waker};
+
+mod events;
+pub(crate) use events::Scope;
+use events::{IDLE, Registrations, WAKE};
 
 use crate::{
     BLOCK_FRAMES, Catalog, ClapError, Descriptor, Instance, OfflineInstrument,
@@ -41,8 +47,23 @@ pub(crate) enum Message {
 
 enum Owner {
     Idle,
-    Running(mpsc::Sender<Message>, JoinHandle<()>),
+    Running(Mailbox, JoinHandle<()>),
     Closed,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Mailbox {
+    send: mpsc::Sender<Message>,
+    wake: Arc<Waker>,
+}
+
+impl Mailbox {
+    pub(crate) fn send(&self, message: Message) -> Result<(), mpsc::SendError<Message>> {
+        self.send.send(message)?;
+        // This mailbox is control-only. Audio-role requests use atomics instead.
+        let _woken = self.wake.wake();
+        Ok(())
+    }
 }
 
 /// Lists the installed instrument descriptors on the process's CLAP owner.
@@ -121,14 +142,17 @@ fn prepare(
     ))
 }
 
-fn owner() -> io::Result<mpsc::Sender<Message>> {
+fn owner() -> io::Result<Mailbox> {
     let mut owner = OWNER.lock().unwrap_or_else(PoisonError::into_inner);
     if matches!(*owner, Owner::Idle) {
         let (send, receive) = mpsc::channel();
+        let poll = Poll::new()?;
+        let registry = poll.registry().try_clone()?;
+        let wake = Arc::new(Waker::new(poll.registry(), WAKE)?);
         let worker = thread::Builder::new()
             .name("ff-clap".into())
-            .spawn(move || serve(&receive))?;
-        *owner = Owner::Running(send, worker);
+            .spawn(move || serve(&receive, poll, registry))?;
+        *owner = Owner::Running(Mailbox { send, wake }, worker);
     }
     match &*owner {
         Owner::Running(send, _) => Ok(send.clone()),
@@ -136,41 +160,42 @@ fn owner() -> io::Result<mpsc::Sender<Message>> {
     }
 }
 
-fn serve(receive: &mpsc::Receiver<Message>) {
+fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Registry) {
     let catalog = Catalog::installed();
+    let registrations = Registrations::new(registry);
+    let mut ready = Events::with_capacity(64);
     let mut active = BTreeMap::<u64, Instance>::new();
-    let mut token = 0;
+    let mut generation = 0_u64;
     let mut closing = false;
     loop {
-        let message = if active.is_empty() {
-            receive
-                .recv()
-                .map_err(|_disconnected| mpsc::RecvTimeoutError::Disconnected)
-        } else {
-            receive.recv_timeout(Duration::from_millis(2))
+        // Take one command per turn so neither a command flood nor a busy fd
+        // can starve the timers. Apply retirement before dispatching old readiness.
+        let message = match receive.try_recv() {
+            Ok(message) => Some(message),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => break,
         };
-        for instance in active.values_mut() {
-            instance.dispatch_callback();
-        }
-        let message = match message {
-            Ok(message) => message,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        };
+        let had_message = message.is_some();
         match message {
-            Message::List(reply) if !closing => {
+            Some(Message::List(reply)) if !closing => {
                 let _sent = reply.send(catalog.instruments().cloned().collect());
             }
-            Message::Prepare(id, state, rate, offline, reply) if !closing => {
-                match activate(&catalog, &id, state.as_deref(), rate, offline) {
+            Some(Message::Prepare(id, state, rate, offline, reply)) if !closing => {
+                let token = generation;
+                generation = generation
+                    .checked_add(1)
+                    .expect("instance generations cannot wrap");
+                let scope = Scope::new(token, &registrations);
+                match activate(&catalog, &id, state.as_deref(), rate, offline, scope) {
                     Ok((mut instance, processor, dialect)) => {
                         match reply.send(Ok((token, processor, dialect, instance.signals()))) {
                             Ok(()) => {
                                 active.insert(token, instance);
-                                token += 1;
                             }
                             Err(mpsc::SendError(Ok((_, processor, _, _)))) => {
                                 instance.0.deactivate(processor);
+                                drop(instance);
+                                registrations.borrow_mut().remove(token);
                             }
                             Err(mpsc::SendError(Err(_))) => {
                                 unreachable!("sent a successful activation")
@@ -178,31 +203,76 @@ fn serve(receive: &mpsc::Receiver<Message>) {
                         }
                     }
                     Err(err) => {
+                        registrations.borrow_mut().remove(token);
                         let _sent = reply.send(Err(err));
                     }
                 }
             }
-            Message::Save(token, reply) => {
+            Some(Message::Save(token, reply)) => {
                 let snapshot = active
                     .get_mut(&token)
                     .ok_or(ClapError::StateSave("instance has retired"))
                     .and_then(Instance::save_state);
                 let _sent = reply.send(snapshot);
             }
-            Message::Dispose(token, processor, done) => {
+            Some(Message::Dispose(token, processor, done)) => {
                 if let Some(mut instance) = active.remove(&token) {
                     instance.dispatch_callback();
                     instance.0.deactivate(processor);
                     instance.dispatch_callback();
+                    drop(instance);
+                    registrations.borrow_mut().remove(token);
                 }
                 let _done = done.send(());
             }
-            Message::Shutdown => closing = true,
-            Message::List(_) | Message::Prepare(..) => {}
+            Some(Message::Shutdown) => closing = true,
+            Some(Message::List(_) | Message::Prepare(..)) | None => {}
         }
         if closing && active.is_empty() {
             break;
         }
+        dispatch_events(&registrations, &ready, &mut active);
+        let now = Instant::now();
+        let deadline = registrations.borrow_mut().deadline(now);
+        let timeout = if had_message {
+            Some(Duration::ZERO)
+        } else if active.is_empty() {
+            None
+        } else {
+            Some(deadline.map_or(IDLE, |due| due.saturating_duration_since(now).min(IDLE)))
+        };
+        if let Err(err) = poll.poll(&mut ready, timeout) {
+            ready.clear();
+            if err.kind() != io::ErrorKind::Interrupted {
+                thread::sleep(IDLE);
+            }
+        }
+    }
+}
+
+fn dispatch_events(
+    registrations: &RefCell<Registrations>,
+    ready: &Events,
+    active: &mut BTreeMap<u64, Instance>,
+) {
+    for event in ready {
+        let fired = registrations.borrow_mut().ready(event);
+        if let Some((token, fd, flags)) = fired
+            && let Some(instance) = active.get_mut(&token)
+        {
+            instance.on_fd(fd, flags);
+        }
+    }
+    let now = Instant::now();
+    let due = registrations.borrow().due(now);
+    for (token, id) in due {
+        let registered = registrations.borrow_mut().tick(id, now);
+        if registered && let Some(instance) = active.get_mut(&token) {
+            instance.on_timer(id);
+        }
+    }
+    for instance in active.values_mut() {
+        instance.dispatch_callback();
     }
 }
 
@@ -212,11 +282,12 @@ fn activate(
     state: Option<&[u8]>,
     rate: u32,
     offline: bool,
+    scope: Scope,
 ) -> Result<(Instance, StoppedPluginAudioProcessor<Host>, NoteDialects), ClapError> {
     let missing = || ClapError::MissingDescriptor(id.to_owned());
     let entry = catalog.instrument(id).ok_or_else(missing)?;
     let id = CString::new(id).map_err(|_nul| missing())?;
-    let mut instance = entry.instantiate(&id)?;
+    let mut instance = entry.instantiate_with_events(&id, Some(scope))?;
     if let Some(bytes) = state {
         instance.restore_state(bytes)?;
     }

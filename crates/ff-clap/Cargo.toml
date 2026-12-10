@@ -12,6 +12,7 @@ test-synth = ["dep:clack-plugin", "clack-host/clack-plugin", "clack-extensions/c
 clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "note-ports", "params", "posix-fd", "render", "state", "tail", "thread-check", "timer"] }
 clack-host.workspace = true
 clack-plugin = { workspace = true, optional = true }
+mio = { workspace = true, features = ["os-poll", "os-ext"] }
 thiserror.workspace = true
 
 [dev-dependencies]

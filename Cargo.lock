@@ -1460,6 +1460,7 @@ dependencies = [
  "clack-extensions",
  "clack-host",
  "clack-plugin",
+ "mio",
  "tempfile",
  "thiserror 2.0.21",
 ]

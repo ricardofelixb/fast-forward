@@ -11,8 +11,10 @@ use clack_extensions::{
         HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
         ParamRescanFlags, PluginParams,
     },
+    posix_fd::HostPosixFd,
     state::{HostState, HostStateImpl},
     thread_check::{HostThreadCheck, HostThreadCheckImpl},
+    timer::HostTimer,
 };
 use clack_host::events::{
     event_types::ParamValueEvent,
@@ -20,7 +22,7 @@ use clack_host::events::{
 };
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance};
+use crate::{ClapError as Error, Instance, owner::Scope};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
@@ -41,14 +43,16 @@ pub(crate) struct Host;
 pub(crate) struct Shared {
     main_owner: ThreadId,
     callback_pending: AtomicBool,
+    owner_events: bool,
     pub(crate) signals: Arc<Signals>,
 }
 
 impl Shared {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(owner_events: bool) -> Self {
         Self {
             main_owner: thread::current().id(),
             callback_pending: AtomicBool::new(false),
+            owner_events,
             signals: Arc::default(),
         }
     }
@@ -115,18 +119,23 @@ impl HostParamsImplShared for Shared {
     }
 }
 
-impl<'a> MainThreadHandler<'a> for &'a Signals {}
+pub(crate) struct Main<'a> {
+    pub(crate) signals: &'a Signals,
+    pub(crate) events: Option<Scope>,
+}
 
-impl HostStateImpl for &'_ Signals {
+impl<'a> MainThreadHandler<'a> for Main<'a> {}
+
+impl HostStateImpl for Main<'_> {
     fn mark_dirty(&self) {
-        self.dirty();
+        self.signals.dirty();
     }
 }
 
-impl HostParamsImplMainThread for &'_ Signals {
+impl HostParamsImplMainThread for Main<'_> {
     fn rescan(&self, flags: ParamRescanFlags) {
         if flags.intersects(ParamRescanFlags::VALUES | ParamRescanFlags::ALL) {
-            self.dirty();
+            self.signals.dirty();
         }
     }
 
@@ -135,14 +144,17 @@ impl HostParamsImplMainThread for &'_ Signals {
 
 impl HostHandlers for Host {
     type Shared<'a> = Shared;
-    type MainThread<'a> = &'a Signals;
+    type MainThread<'a> = Main<'a>;
     type AudioProcessor<'a> = ();
 
-    fn declare_extensions(builder: &mut HostExtensions<'_, Self>, _: &Shared) {
+    fn declare_extensions(builder: &mut HostExtensions<'_, Self>, shared: &Shared) {
         builder
             .register::<HostThreadCheck>()
             .register::<HostState>()
             .register::<HostParams>();
+        if shared.owner_events {
+            builder.register::<HostTimer>().register::<HostPosixFd>();
+        }
     }
 }
 

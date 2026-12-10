@@ -50,7 +50,7 @@ pub(super) struct Probe {
 }
 
 impl Probe {
-    pub(super) fn register(host: &HostMainThreadHandle<'_>) -> Result<Self, PluginError> {
+    pub(super) fn register(host: HostMainThreadHandle<'_>) -> Result<Self, PluginError> {
         let (socket, send) = NEXT
             .lock()
             .map_err(|_poisoned| FAILURE)?
@@ -59,18 +59,18 @@ impl Probe {
         socket.set_nonblocking(true).map_err(|_socket| FAILURE)?;
         let fds = host.get_extension::<HostPosixFd>().ok_or(FAILURE)?;
         let timers = host.get_extension::<HostTimer>().ok_or(FAILURE)?;
-        assert!(fds.register_fd(host, -1, FdFlags::READ).is_err());
-        assert!(
-            fds.modify_fd(host, socket.as_raw_fd(), FdFlags::READ)
-                .is_err()
-        );
-        fds.register_fd(host, socket.as_raw_fd(), FdFlags::READ)
+        let fd = socket.as_raw_fd();
+        if fds.register_fd(&host, -1, FdFlags::READ).is_ok()
+            || fds.modify_fd(&host, fd, FdFlags::READ).is_ok()
+        {
+            return Err(FAILURE);
+        }
+        fds.register_fd(&host, fd, FdFlags::READ)
             .map_err(|_fd| FAILURE)?;
-        assert!(
-            fds.register_fd(host, socket.as_raw_fd(), FdFlags::WRITE)
-                .is_err()
-        );
-        let timer = timers.register_timer(host, 20).map_err(|_timer| FAILURE)?;
+        if fds.register_fd(&host, fd, FdFlags::WRITE).is_ok() {
+            return Err(FAILURE);
+        }
+        let timer = timers.register_timer(&host, 20).map_err(|_timer| FAILURE)?;
         let owner = thread::current().id();
         let _sent = send.send(HostEvent::Init(owner));
         Ok(Self {
@@ -83,7 +83,7 @@ impl Probe {
         })
     }
 
-    pub(super) fn on_timer(&self, host: &HostMainThreadHandle<'_>, id: TimerId) {
+    pub(super) fn on_timer(&self, host: HostMainThreadHandle<'_>, id: TimerId) {
         assert_eq!(thread::current().id(), self.owner);
         assert_eq!(id, self.timer);
         let ticks = self.ticks.get() + 1;
@@ -92,16 +92,16 @@ impl Probe {
             let ext = host
                 .get_extension::<HostTimer>()
                 .expect("timer support remains available");
-            ext.unregister_timer(host, id)
+            ext.unregister_timer(&host, id)
                 .expect("unregister from timer callback");
-            assert!(ext.unregister_timer(host, id).is_err());
+            assert!(ext.unregister_timer(&host, id).is_err());
         }
         let _sent = self.send.send(HostEvent::Tick);
     }
 
     pub(super) fn on_fd(
         &self,
-        host: &HostMainThreadHandle<'_>,
+        host: HostMainThreadHandle<'_>,
         fd: RawFd,
         flags: FdFlags,
         edit: impl FnOnce(u8),
@@ -124,15 +124,15 @@ impl Probe {
             self.reads.set(reads + 1);
             if reads == 1 {
                 edit(byte[0]);
-                ext.modify_fd(host, fd, FdFlags::WRITE)
+                ext.modify_fd(&host, fd, FdFlags::WRITE)
                     .expect("modify from fd callback");
             }
             let _sent = self.send.send(HostEvent::Read(byte[0]));
         } else {
             assert_eq!(flags, FdFlags::WRITE);
-            ext.unregister_fd(host, fd)
+            ext.unregister_fd(&host, fd)
                 .expect("unregister from fd callback");
-            assert!(ext.unregister_fd(host, fd).is_err());
+            assert!(ext.unregister_fd(&host, fd).is_err());
             let _sent = self.send.send(HostEvent::Write);
         }
     }

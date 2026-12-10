@@ -71,7 +71,7 @@ pub(super) fn instance<'a>(
         },
         move |host, shared| {
             let events = if descriptor.id() == Some(c"ff.fixture.events") {
-                Some(events::Probe::register(&host)?)
+                Some(events::Probe::register(host)?)
             } else {
                 None
             };
@@ -222,14 +222,14 @@ impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
 impl clack_extensions::timer::PluginTimerImpl for Main<'_> {
     fn on_timer(&self, id: clack_extensions::timer::TimerId) {
         if let Some(events) = &self.events {
-            events.on_timer(&self.host, id);
+            events.on_timer(self.host, id);
         }
     }
 }
 impl clack_extensions::posix_fd::PluginPosixFdImpl for Main<'_> {
     fn on_fd(&self, fd: std::os::fd::RawFd, flags: clack_extensions::posix_fd::FdFlags) {
         if let Some(events) = &self.events {
-            events.on_fd(&self.host, fd, flags, |gain| {
+            events.on_fd(self.host, fd, flags, |gain| {
                 self.shared.edit.set(gain);
                 self.shared.host.request_callback();
             });

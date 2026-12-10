@@ -107,6 +107,14 @@ impl Entry {
     /// # Errors
     /// Returns an error if the factory or descriptor is missing or creation fails.
     pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
+        self.instantiate_with_events(id, None)
+    }
+
+    fn instantiate_with_events(
+        &self,
+        id: &CStr,
+        events: Option<owner::Scope>,
+    ) -> Result<Instance, ClapError> {
         const VERSION: &CStr =
             match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
                 Ok(version) => version,
@@ -130,9 +138,13 @@ impl Entry {
             CString::default(),
             VERSION.into(),
         );
+        let owner_events = events.is_some();
         let mut instance = Instance(PluginInstance::<Host>::new(
-            |()| host::Shared::new(),
-            |shared| &*shared.signals,
+            |()| host::Shared::new(owner_events),
+            |shared| host::Main {
+                signals: &shared.signals,
+                events,
+            },
             &self.0,
             id,
             &info,

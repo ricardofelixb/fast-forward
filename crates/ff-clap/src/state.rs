@@ -7,7 +7,11 @@ use std::{
 
 use clack_extensions::state::PluginState;
 
-use crate::{ClapError, Instance, host::Signals, owner::Message};
+use crate::{
+    ClapError, Instance,
+    host::Signals,
+    owner::{Mailbox, Message},
+};
 
 // Same decoded limit as the project format.
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -17,7 +21,7 @@ const TOO_LARGE: &str = "state exceeds 16 MiB";
 #[derive(Clone, Debug)]
 pub struct StateHandle {
     pub(crate) token: u64,
-    pub(crate) owner: mpsc::Sender<Message>,
+    pub(crate) owner: Mailbox,
     pub(crate) signals: Arc<Signals>,
 }
 
