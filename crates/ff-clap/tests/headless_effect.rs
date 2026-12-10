@@ -165,7 +165,7 @@ fn latency_is_reported_and_delays_the_fixture_output() {
     let rate = 48_000;
     let mut delayed = prepare_effect("ff.effect.latency", rate, None).unwrap();
     assert_eq!(delayed.latency(), 32);
-    let mut plain = prepare_effect("ff.effect", rate, None).unwrap();
+    let plain = prepare_effect("ff.effect", rate, None).unwrap();
     assert_eq!(plain.latency(), 0);
     let output = impulse(&mut delayed, rate, 4_833);
     close(output[0], 0.0);

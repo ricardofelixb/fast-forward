@@ -8,9 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use clack_extensions::note_ports::NoteDialects;
+use clack_extensions::{latency::PluginLatency, note_ports::NoteDialects};
 use clack_host::prelude::PluginAudioConfiguration;
 use mio::{Events, Poll, Waker};
+use rtrb::{Consumer, RingBuffer};
 
 pub(crate) mod editor;
 mod events;
@@ -21,18 +22,40 @@ use restart::Active;
 pub(crate) use restart::{AudioRestart, Stopped};
 
 use crate::{
-    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Instance, OfflineInstrument, Param,
+    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Entry, Instance, OfflineInstrument,
+    Param, StateHandle,
     host::Signals,
+    offline::AudioProcessor,
+    params::{PARAM_QUEUE, ParamChange},
 };
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner::Idle);
 
-type Prepared = (u64, Stopped, NoteDialects, Arc<Signals>, AudioRestart);
+#[derive(Clone, Copy)]
+pub(crate) enum Role {
+    Instrument,
+    Effect,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Layout {
+    Instrument(NoteDialects),
+    Effect([Vec<usize>; 2]),
+}
+
+pub(crate) enum Ports {
+    Instrument(NoteDialects),
+    Effect([Vec<usize>; 2], u32, Consumer<ParamChange>),
+}
+
+type Prepared = (u64, Stopped, Ports, Arc<Signals>, AudioRestart);
+type Activated = (Active, Stopped, Layout, AudioRestart);
 type Reply<T> = mpsc::SyncSender<Result<T, ClapError>>;
 
 pub(crate) enum Message {
     List(mpsc::Sender<Vec<Descriptor>>),
-    Prepare(String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
+    Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
+    QueueParam(u64, ParamChange, Reply<bool>),
     Save(u64, Reply<Option<Arc<[u8]>>>),
     Params(u64, Reply<Vec<Param>>),
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
@@ -103,7 +126,7 @@ pub fn installed_plugins() -> io::Result<Vec<Descriptor>> {
     result.recv().map_err(|_disconnected| closed())
 }
 
-/// Reads parameters from a fresh, inactive instrument, optionally restoring saved state.
+/// Reads parameters from a fresh, inactive instrument or effect, optionally restoring saved state.
 ///
 /// # Errors
 /// Returns an error if the descriptor cannot be opened, the state is rejected, or
@@ -114,7 +137,7 @@ pub fn describe_state(id: &str, state: Option<&[u8]>) -> Result<Vec<Param>, Clap
         .request(|reply| Message::DescribeState(id.to_owned(), state.map(<[u8]>::to_vec), reply))
 }
 
-/// Applies an edit to a fresh, inactive instrument and saves its state.
+/// Applies an edit to a fresh, inactive instrument or effect and saves its state.
 ///
 /// # Errors
 /// Returns an error if the plugin cannot be opened or restored, the edit is
@@ -142,9 +165,7 @@ pub fn prepare_instrument_with_state(
     state: Option<Arc<[u8]>>,
     rate: u32,
 ) -> Result<OfflineInstrument, ClapError> {
-    let mut instrument = prepare(id, state, rate, true, 0)?;
-    instrument.start()?;
-    Ok(instrument)
+    prepare_note_processor(id, state, rate, true, 0)
 }
 
 /// Activates a live instrument and allocates its buffers without starting processing.
@@ -157,31 +178,49 @@ pub fn prepare_live_instrument(
     events: usize,
     state: Option<Arc<[u8]>>,
 ) -> Result<OfflineInstrument, ClapError> {
-    prepare(id, state, rate, false, events)
+    prepare_note_processor(id, state, rate, false, events)
 }
 
-fn prepare(
+fn prepare_note_processor(
     id: &str,
     state: Option<Arc<[u8]>>,
     rate: u32,
     offline: bool,
     events: usize,
 ) -> Result<OfflineInstrument, ClapError> {
+    let (audio, Ports::Instrument(dialect)) =
+        prepare(Role::Instrument, id, state, rate, offline, events)?
+    else {
+        unreachable!("the owner validated an instrument")
+    };
+    Ok(OfflineInstrument::new(audio, dialect, rate, events))
+}
+
+pub(crate) fn prepare(
+    role: Role,
+    id: &str,
+    state: Option<Arc<[u8]>>,
+    rate: u32,
+    offline: bool,
+    events: usize,
+) -> Result<(AudioProcessor, Ports), ClapError> {
     let owner = owner().map_err(ClapError::Owner)?;
-    let (token, processor, dialect, signals, restart) =
-        owner.request(|reply| Message::Prepare(id.to_owned(), state, rate, offline, reply))?;
-    Ok(OfflineInstrument::new(
-        crate::StateHandle {
+    let (token, processor, ports, signals, restart) = owner
+        .request(|reply| Message::Prepare(role, id.to_owned(), state, rate, offline, reply))?;
+    let mut audio = AudioProcessor::new(
+        StateHandle {
             token,
             owner,
             signals,
         },
         processor,
         restart,
-        dialect,
-        rate,
         events,
-    ))
+    );
+    if offline {
+        audio.start()?;
+    }
+    Ok((audio, ports))
 }
 
 fn owner() -> io::Result<Mailbox> {
@@ -222,14 +261,21 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             Some(Message::List(reply)) if !closing => {
                 let _sent = reply.send(catalog.plugins().cloned().collect());
             }
-            Some(Message::Prepare(id, state, rate, offline, reply)) if !closing => {
+            Some(Message::Prepare(role, id, state, rate, offline, reply)) if !closing => {
                 let token = generation;
                 generation = generation
                     .checked_add(1)
                     .expect("instance generations cannot wrap");
                 let scope = Scope::new(token, &registrations);
-                let result = activate(&catalog, &id, state.as_deref(), rate, offline, scope);
+                let result = activate(&catalog, role, &id, state.as_deref(), rate, offline, scope);
                 finish_prepare(result, &reply, token, &registrations, &mut active);
+            }
+            Some(Message::QueueParam(token, change, reply)) => {
+                let queued = active
+                    .get_mut(&token)
+                    .and_then(|active| active.params.as_mut())
+                    .is_some_and(|params| params.push(change).is_ok());
+                let _sent = reply.send(Ok(queued));
             }
             Some(Message::Save(token, reply)) => {
                 let snapshot = active
@@ -289,15 +335,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             break;
         }
         dispatch_events(&registrations, &ready, &mut active);
-        let now = Instant::now();
-        let deadline = registrations.borrow_mut().deadline(now);
-        let timeout = if had_message {
-            Some(Duration::ZERO)
-        } else if active.is_empty() {
-            None
-        } else {
-            Some(deadline.map_or(IDLE, |due| due.saturating_duration_since(now).min(IDLE)))
-        };
+        let timeout = poll_timeout(&registrations, had_message, !active.is_empty());
         if let Err(err) = poll.poll(&mut ready, timeout) {
             ready.clear();
             if err.kind() != io::ErrorKind::Interrupted {
@@ -307,14 +345,30 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
     }
 }
 
+fn poll_timeout(
+    registrations: &RefCell<Registrations>,
+    had_message: bool,
+    active: bool,
+) -> Option<Duration> {
+    let now = Instant::now();
+    let deadline = registrations.borrow_mut().deadline(now);
+    if had_message {
+        Some(Duration::ZERO)
+    } else if active {
+        Some(deadline.map_or(IDLE, |due| due.saturating_duration_since(now).min(IDLE)))
+    } else {
+        None
+    }
+}
+
 fn finish_prepare(
-    result: Result<(Active, Stopped, NoteDialects, AudioRestart), ClapError>,
+    result: Result<Activated, ClapError>,
     reply: &Reply<Prepared>,
     token: u64,
     registrations: &RefCell<Registrations>,
     active: &mut BTreeMap<u64, Active>,
 ) {
-    let (instance, processor, dialect, restart) = match result {
+    let (mut instance, processor, layout, restart) = match result {
         Ok(prepared) => prepared,
         Err(err) => {
             registrations.borrow_mut().remove(token);
@@ -322,8 +376,20 @@ fn finish_prepare(
             return;
         }
     };
+    let ports = match layout {
+        Layout::Instrument(dialect) => Ports::Instrument(dialect),
+        Layout::Effect(layout) => {
+            let plugin = instance.instance.0.plugin_handle();
+            let latency = plugin
+                .get_extension::<PluginLatency>()
+                .map_or(0, |latency| latency.get(&plugin));
+            let (send, receive) = RingBuffer::new(PARAM_QUEUE);
+            instance.params = Some(send);
+            Ports::Effect(layout, latency, receive)
+        }
+    };
     let signals = instance.instance.signals();
-    match reply.send(Ok((token, processor, dialect, signals, restart))) {
+    match reply.send(Ok((token, processor, ports, signals, restart))) {
         Ok(()) => {
             active.insert(token, instance);
         }
@@ -361,14 +427,14 @@ fn dispatch_events(
     }
 }
 
-fn load_instrument(
-    catalog: &Catalog,
+fn load(
+    entry: Option<&Entry>,
     id: &str,
     state: Option<&[u8]>,
     scope: Option<Scope>,
 ) -> Result<Instance, ClapError> {
     let missing = || ClapError::MissingDescriptor(id.to_owned());
-    let entry = catalog.instrument(id).ok_or_else(missing)?;
+    let entry = entry.ok_or_else(missing)?;
     let id = CString::new(id).map_err(|_nul| missing())?;
     let mut instance = entry.instantiate_with_events(&id, scope)?;
     if let Some(bytes) = state {
@@ -378,7 +444,8 @@ fn load_instrument(
 }
 
 fn load_inactive(catalog: &Catalog, id: &str, state: Option<&[u8]>) -> Result<Instance, ClapError> {
-    let mut instance = load_instrument(catalog, id, state, None)?;
+    let entry = catalog.instrument(id).or_else(|| catalog.effect(id));
+    let mut instance = load(entry, id, state, None)?;
     instance.dispatch_callback();
     Ok(instance)
 }
@@ -400,14 +467,22 @@ fn edit_inactive(
 
 fn activate(
     catalog: &Catalog,
+    role: Role,
     id: &str,
     state: Option<&[u8]>,
     rate: u32,
     offline: bool,
     scope: Scope,
-) -> Result<(Active, Stopped, NoteDialects, AudioRestart), ClapError> {
-    let mut instance = load_instrument(catalog, id, state, Some(scope))?;
-    let dialect = instance.instrument_dialect()?;
+) -> Result<Activated, ClapError> {
+    let entry = match role {
+        Role::Instrument => catalog.instrument(id),
+        Role::Effect => catalog.effect(id),
+    };
+    let mut instance = load(entry, id, state, Some(scope))?;
+    let layout = match role {
+        Role::Instrument => Layout::Instrument(instance.instrument_dialect()?),
+        Role::Effect => Layout::Effect(instance.effect_layout()?),
+    };
     if offline {
         instance.offline_mode()?;
     }
@@ -420,16 +495,16 @@ fn activate(
     };
     let processor = instance.0.activate(|_, _| (), config)?;
     instance.dispatch_callback();
-    let (active, restart) = Active::new(instance, config, dialect, offline);
-    Ok((active, processor, dialect, restart))
+    let (active, restart) = Active::new(instance, config, layout.clone(), offline);
+    Ok((active, processor, layout, restart))
 }
 
 fn closed() -> io::Error {
     io::Error::other("the CLAP owner has stopped")
 }
 
-/// Stops accepting work and waits for other workers to release active instruments.
-/// Drop any instruments held by the calling thread before calling this.
+/// Stops accepting work and waits for other workers to release active plugins.
+/// Drop any processors held by the calling thread before calling this.
 pub fn shutdown() {
     let mut state = OWNER.lock().unwrap_or_else(PoisonError::into_inner);
     if let Owner::Running(send, worker) = std::mem::replace(&mut *state, Owner::Closed) {

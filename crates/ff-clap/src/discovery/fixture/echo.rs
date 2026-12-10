@@ -114,14 +114,19 @@ impl<'a> PluginMainThread<'a, Controls> for Main<'a> {}
 
 impl PluginAudioPortsImpl for Main<'_> {
     fn count(&self, _: bool) -> u32 {
-        1
+        1 + u32::from(self.0.latency)
     }
-    fn get(&self, _: u32, input: bool, writer: &mut AudioPortInfoWriter<'_>) {
-        let mono = self.0.mono && input;
+    fn get(&self, index: u32, input: bool, writer: &mut AudioPortInfoWriter<'_>) {
+        let main = index == 0;
+        let mono = !main || (self.0.mono && input);
         writer.set(&AudioPortInfo {
-            id: ClapId::new(0),
-            name: b"Main",
-            flags: AudioPortFlags::IS_MAIN,
+            id: ClapId::new(index),
+            name: if main { b"Main" } else { b"Aux" },
+            flags: if main {
+                AudioPortFlags::IS_MAIN
+            } else {
+                AudioPortFlags::empty()
+            },
             channel_count: if mono { 1 } else { 2 },
             port_type: Some(if mono {
                 AudioPortType::MONO
@@ -140,10 +145,12 @@ impl PluginLatencyImpl for Main<'_> {
 impl PluginTailImpl for Processor<'_> {
     fn get(&self) -> TailLength {
         // Even at maximum Feedback, 128 repeats decay below -90 dBFS.
-        TailLength::Finite(
-            u32::try_from(self.delay.len() * 128 + usize::from(self.controls.latency) * LATENCY)
-                .expect("fixture tail fits in u32"),
-        )
+        let frames = self
+            .delay
+            .len()
+            .saturating_mul(128)
+            .saturating_add(usize::from(self.controls.latency) * LATENCY);
+        TailLength::from_raw(u32::try_from(frames).unwrap_or(u32::MAX))
     }
 }
 impl PluginStateImpl for Main<'_> {
@@ -151,13 +158,13 @@ impl PluginStateImpl for Main<'_> {
         for value in &self.0.values {
             output
                 .write_all(&value.load(Ordering::Acquire).to_le_bytes())
-                .map_err(|_| FAILURE)?;
+                .map_err(|_stream| FAILURE)?;
         }
         Ok(())
     }
     fn load(&self, input: &mut InputStream<'_>) -> Result<(), PluginError> {
         let mut bytes = [0; 16];
-        input.read_exact(&mut bytes).map_err(|_| FAILURE)?;
+        input.read_exact(&mut bytes).map_err(|_stream| FAILURE)?;
         let values = bytes.as_chunks::<8>().0;
         for (bytes, (_, _, max)) in values.iter().zip(PARAMS) {
             if !(0.0..=max).contains(&f64::from_le_bytes(*bytes)) {
@@ -259,10 +266,26 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
                 f64::from_bits(edit),
             ));
         }
+        if self.controls.latency {
+            // An unconnected mono port still needs its declared channel buffer.
+            let mut aux = audio.port_pair(1).ok_or(FAILURE)?;
+            let channels = aux
+                .channels()
+                .map_err(|_layout| FAILURE)?
+                .into_f32()
+                .ok_or(FAILURE)?;
+            let Some(ChannelPair::InputOutput(input, output)) = channels.into_iter().next() else {
+                return Err(FAILURE);
+            };
+            if input.iter().any(|&sample| sample != 0.0) {
+                return Err(FAILURE);
+            }
+            output.fill(1.0);
+        }
         let mut port = audio.port_pair(0).ok_or(FAILURE)?;
         let mut channels = port
             .channels()
-            .map_err(|_| FAILURE)?
+            .map_err(|_layout| FAILURE)?
             .into_f32()
             .ok_or(FAILURE)?
             .into_iter();

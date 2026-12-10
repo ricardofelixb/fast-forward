@@ -1,10 +1,9 @@
 //! Exactly one stopped processor can be in flight during reactivation.
-use clack_extensions::note_ports::NoteDialects;
 use clack_host::prelude::{PluginAudioConfiguration, StoppedPluginAudioProcessor};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::editor::Editor;
-use crate::{ClapError, Instance, host::Host};
+use super::{Layout, editor::Editor};
+use crate::{ClapError, Instance, host::Host, params::ParamChange};
 
 pub(crate) type Stopped = StoppedPluginAudioProcessor<Host>;
 type Activated = Result<Stopped, ClapError>;
@@ -19,7 +18,8 @@ pub(super) struct Active {
     pub(super) offline: bool,
     pub(super) editor: Option<Editor>,
     config: PluginAudioConfiguration,
-    dialect: NoteDialects,
+    layout: Layout,
+    pub(super) params: Option<Producer<ParamChange>>,
     returned: Consumer<Stopped>,
     activated: Producer<Activated>,
 }
@@ -28,7 +28,7 @@ impl Active {
     pub(super) fn new(
         instance: Instance,
         config: PluginAudioConfiguration,
-        dialect: NoteDialects,
+        layout: Layout,
         offline: bool,
     ) -> (Self, AudioRestart) {
         let (returned, from_audio) = RingBuffer::new(1);
@@ -39,7 +39,8 @@ impl Active {
                 offline,
                 editor: None,
                 config,
-                dialect,
+                layout,
+                params: None,
                 returned: from_audio,
                 activated,
             },
@@ -63,8 +64,14 @@ impl Active {
     }
 
     fn activate_again(&mut self) -> Activated {
-        if self.instance.instrument_dialect()? != self.dialect {
-            return Err(ClapError::NoteLayout);
+        match &self.layout {
+            Layout::Instrument(dialect) if self.instance.instrument_dialect()? != *dialect => {
+                return Err(ClapError::NoteLayout);
+            }
+            Layout::Effect(ports) if self.instance.effect_layout()? != *ports => {
+                return Err(ClapError::EffectLayout);
+            }
+            _ => {}
         }
         Ok(self.instance.0.activate(|_, _| (), self.config)?)
     }

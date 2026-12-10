@@ -1,10 +1,11 @@
-//! Hosting for trusted, in-process Linux CLAP instruments.
+//! Hosting for trusted, in-process Linux CLAP instruments and effects.
 //!
 //! Open entries and use their instances on the host's designated main thread.
 //! Entry and instance handles cannot be sent to another thread.
 #![deny(unsafe_code)]
 
 mod discovery;
+mod effect;
 mod host;
 mod instrument;
 mod offline;
@@ -27,6 +28,7 @@ pub use discovery::fixture::{
     fixture_edit_feedback, fixture_edit_gain, fixture_instances, fixture_socket,
 };
 pub use discovery::{Catalog, Descriptor};
+pub use effect::{OfflineEffect, prepare_effect, prepare_live_effect};
 use host::Host;
 pub use instrument::Note;
 pub use offline::{BLOCK_FRAMES, BlockTime, NoteEdge, OfflineInstrument};
@@ -38,7 +40,7 @@ pub use owner::{
     describe_state, edit_state, installed_instruments, installed_plugins, prepare_instrument,
     prepare_instrument_with_state, prepare_live_instrument, shutdown,
 };
-pub use params::{Edit, Edited, Param, ParamFlags, ParamLookup, ParamValue, find_param};
+pub use params::{Edit, Edited, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 
@@ -184,6 +186,9 @@ pub enum ClapError {
     /// The plugin does not have the supported audio layout.
     #[error("CLAP instrument requires no audio inputs and one main stereo output")]
     AudioLayout,
+    /// The effect does not have the supported main audio port layout.
+    #[error("CLAP effect requires one main stereo input and one main stereo output")]
+    EffectLayout,
     /// The plugin does not have a supported note input.
     #[error("CLAP instrument requires one CLAP or MIDI 1 note input")]
     NoteLayout,

@@ -6,6 +6,7 @@ use std::{
 };
 
 use clack_extensions::state::PluginState;
+use clack_host::prelude::ClapId;
 
 use crate::{
     ClapError, Instance, Param,
@@ -58,6 +59,21 @@ impl StateHandle {
     pub fn params(&self) -> Result<Vec<Param>, ClapError> {
         self.owner
             .request(|reply| Message::Params(self.token, reply))
+    }
+
+    /// Queues an already validated plain parameter value for the effect's next block.
+    /// Returns `false` if the queue is full or the instance cannot accept changes.
+    /// A queued value is not reflected in state until audio processes the block.
+    ///
+    /// # Errors
+    /// Returns an error if the ID or value is invalid or the owner has stopped.
+    pub fn queue_param(&self, id: u32, value: f64) -> Result<bool, ClapError> {
+        let id = ClapId::from_raw(id).ok_or(ClapError::UnknownParam(id))?;
+        if !value.is_finite() {
+            return Err(ClapError::RenderSettings);
+        }
+        self.owner
+            .request(|reply| Message::QueueParam(self.token, (id, value), reply))
     }
 
     /// Captures the state on the plugin's main thread; unsupported state is absent.
