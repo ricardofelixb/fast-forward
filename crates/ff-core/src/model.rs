@@ -95,15 +95,28 @@ impl Project {
                 .clap_target(id)
                 .is_some_and(|sound| sound.same_revision(source) && sound.state() != Some(bytes))
         }) {
-            let track = Arc::make_mut(track);
-            if id == track.id() {
-                if let TrackSound::Clap(sound) = &mut track.patch {
-                    sound.state = Some(Arc::clone(bytes));
-                }
-            } else if let Some(sound) = track.clap_insert_mut(id) {
-                sound.state = Some(Arc::clone(bytes));
-            }
+            let sound = Arc::make_mut(track)
+                .clap_target_mut(id)
+                .expect("matching target exists");
+            sound.state = Some(Arc::clone(bytes));
         }
+    }
+
+    /// Starts a state revision for a prepared edit, retaining the assignment.
+    /// Returns false if no CLAP target has this ID.
+    pub fn revise_clap_target(&mut self, id: &str, bytes: Arc<[u8]>) -> bool {
+        let Some(track) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.clap_target(id).is_some())
+        else {
+            return false;
+        };
+        let sound = Arc::make_mut(track)
+            .clap_target_mut(id)
+            .expect("matching target exists");
+        sound.revise(bytes);
+        true
     }
 
     /// Starts a song with no tracks at 120 BPM.
@@ -422,6 +435,17 @@ impl Track {
         match insert.effect() {
             InsertEffect::Clap(sound) => Some(sound),
             _ => None,
+        }
+    }
+
+    fn clap_target_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
+        if id == self.id() {
+            match &mut self.patch {
+                TrackSound::Clap(sound) => Some(sound),
+                TrackSound::Native(_) => None,
+            }
+        } else {
+            self.clap_insert_mut(id)
         }
     }
 

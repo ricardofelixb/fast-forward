@@ -794,16 +794,16 @@ impl Project {
                 changed
             }
             Command::PluginParamSet { track, state, .. } => {
-                let index = self.track_index(&track)?;
-                let track = Arc::make_mut(&mut self.tracks[index]);
-                let (Some(prepared), TrackSound::Clap(sound)) = (state, &mut track.patch) else {
+                self.track_index(&track)?;
+                let Some(prepared) = state.filter(|prepared| {
+                    self.revise_clap_target(&track, Arc::clone(&prepared.bytes))
+                }) else {
                     return Err(CommandError::new(
                         "param_unprepared",
                         "The CLAP parameter edit has no prepared state for this track.",
                         "Prepare the edit with the CLAP host before applying it.",
                     ));
                 };
-                sound.revise(prepared.bytes);
                 Outcome::PluginParamSet(prepared.reply)
             }
             Command::PatchNew { name, from } => {
