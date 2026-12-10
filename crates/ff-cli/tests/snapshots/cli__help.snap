@@ -48,6 +48,7 @@ Commands:
   midi        midi commands
   note        note commands
   patch       patch commands
+  plugin      plugin commands
   project     project commands
   return      return commands
   sample      sample commands

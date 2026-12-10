@@ -811,6 +811,7 @@ impl Project {
             | Command::AudioList
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
+            | Command::PluginList
             | Command::KitList
             | Command::KitShow { .. }
             | Command::PatchExport { .. }

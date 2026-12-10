@@ -210,6 +210,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
+        "plugin list" => plugins(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
         "patch export" | "kit export" => {
@@ -393,6 +394,21 @@ fn audio_list(data: &Value) -> Result<()> {
         let used_by = row["used_by"].as_array().context("missing audio users")?;
         let ids: Vec<_> = used_by.iter().filter_map(Value::as_str).collect();
         writeln!(out, "{file}  {status}  {duration}  {}", ids.join(", "))?;
+    }
+    Ok(())
+}
+
+fn plugins(data: &Value) -> Result<()> {
+    let plugins = data["plugins"].as_array().context("missing plugins")?;
+    let mut out = io::stdout().lock();
+    if plugins.is_empty() {
+        writeln!(out, "No CLAP instruments found.")?;
+    }
+    for row in plugins {
+        let id = row["id"].as_str().context("missing plugin ID")?;
+        let name = row["name"].as_str().context("missing plugin name")?;
+        let vendor = row["vendor"].as_str().context("missing plugin vendor")?;
+        writeln!(out, "{id}  {name}  {vendor}")?;
     }
     Ok(())
 }

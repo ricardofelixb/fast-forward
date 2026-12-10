@@ -583,6 +583,7 @@ commands! {
     } => "patch list", Query, "List and filter patches and kits with their tracks and pad usage", "fast-forward patch list --category pad --search reverb";
     PatchShow { patch: String => text("patch", "Patch name, factory:<name>, or library:<name>") }
         => "patch show", Query, "Show blocks, settings and cables", "fast-forward patch show init";
+    PluginList => "plugin list", Query, "List installed CLAP instruments by descriptor ID", "fast-forward plugin list --json";
     ClipAdd {
         track: String => TRACK,
         start: Ticks => param("start", Beats, true, None, Positional, "Start in beats"),
@@ -1197,6 +1198,7 @@ impl Command {
             | Self::AudioList
             | Self::PatchList { .. }
             | Self::PatchShow { .. }
+            | Self::PluginList
             | Self::KitNew { .. }
             | Self::KitList
             | Self::KitShow { .. }

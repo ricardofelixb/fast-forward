@@ -103,6 +103,7 @@ fast-forward patch remove <name>   Remove an unused project patch or a library p
 fast-forward patch rename <name> <new>   Rename a patch and update its tracks
 fast-forward patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches and kits with their tracks and pad usage
 fast-forward patch show <patch>   Show blocks, settings and cables
+fast-forward plugin list   List installed CLAP instruments by descriptor ID
 fast-forward project new <file>   Create a project
 fast-forward return add [name] [--effect KIND]   Add a shared effect return
 fast-forward return remove <return>   Remove a return and its sends

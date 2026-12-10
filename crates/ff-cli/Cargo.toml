@@ -22,6 +22,7 @@ ui = ["dep:ff-ui", "dep:shlex"]
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+ff-clap.workspace = true
 ff-core.workspace = true
 ff-engine.workspace = true
 ff-generate.workspace = true
@@ -33,6 +34,7 @@ shlex = { workspace = true, optional = true }
 tempfile.workspace = true
 
 [dev-dependencies]
+ff-clap = { workspace = true, features = ["test-synth"] }
 ff-dsp.workspace = true
 insta-cmd.workspace = true
 pulldown-cmark.workspace = true

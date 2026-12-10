@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-clap --test discovery && cargo nextest
 tasks:
   - id: 1
     description: Resolve instrument descriptors from the recursive Linux CLAP roots. Cover the installer symlink, cycles, duplicate IDs, non-instruments and a failed library.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [discovery]}
     verify: "cargo nextest run --locked -p ff-clap --test discovery"
   - id: 2
     description: Expose plugin list through generated commands and standalone/session routing. Check isolated CLI output and update both skill references and registry snapshots.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [registry, cli]}
     verify: "cargo nextest run --locked -p ff-cli --test plugin_list --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

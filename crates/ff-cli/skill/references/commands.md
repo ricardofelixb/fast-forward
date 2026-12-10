@@ -64,6 +64,7 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 
 Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono.
 
+@ plugin list
 @ patch list
 @ patch show
 @ patch audition
