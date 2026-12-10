@@ -8,9 +8,15 @@ mod no_input;
 #[path = "support/plugin.rs"]
 mod plugin;
 
-use ff_core::{Command, Document, Project};
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+use ff_core::{Command, Document, InsertEffect, Project};
 use ff_dsp::Render;
-use ff_engine::{Session, live::TransportCommand};
+use ff_engine::{Session, SessionHandle, live::TransportCommand};
 
 const RATE: u32 = 48_000;
 const ECHO: usize = 4_800;
@@ -37,6 +43,61 @@ fn song() -> Document {
 
 fn add_effect(doc: &mut Document, id: &str) {
     edit(doc, "track insert add", &["t1", "clap", "--plugin", id]);
+}
+
+fn open(file: &Path) -> SessionHandle {
+    Session::start_with_input(Some(file.to_owned()), false, no_input::NoInput)
+        .expect("fixture session")
+}
+
+fn wait_for_dirty(session: &SessionHandle) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !session.status().dirty && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    session.status().dirty
+}
+
+#[test]
+fn saving_an_editor_change_preserves_feedback_and_playback() {
+    if !plugin::in_fixture("saving_an_editor_change_preserves_feedback_and_playback") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    assert!(!session.status().dirty);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(
+        wait_for_dirty(&session),
+        "effect edit did not mark the session dirty"
+    );
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    assert!(!session.status().dirty);
+    drop(session);
+
+    let saved = Project::load(&file).unwrap();
+    let InsertEffect::Clap(sound) = saved.tracks()[0].inserts()[0].effect() else {
+        panic!("expected the saved CLAP effect");
+    };
+    assert_eq!(&sound.state().unwrap()[..8], &0.8_f64.to_le_bytes());
+    let samples = compare_live_with_render(&saved);
+    let first = samples[ECHO * 2..]
+        .iter()
+        .position(|sample| *sample > 0.05)
+        .unwrap()
+        + ECHO * 2;
+    assert_eq!(
+        samples[first + ECHO * 2].to_bits(),
+        (samples[first] * 0.8).to_bits()
+    );
 }
 
 #[test]
@@ -141,18 +202,24 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
     saved["tracks"][0]["inserts"][0]["state"] = "AAAAAAAA4D8AAAAAAADwPw==".into();
     std::fs::write(&file, saved.to_string()).unwrap();
     let project = Project::load(&file).unwrap();
-    let (mut live, mut input) = engine::new(&project, RATE);
-    input.transport(TransportCommand::Play);
-    let mut render = Render::new(&project, Some(0.35)).prepare_plugins().unwrap();
-    let mut expected = vec![0.0; render.max_frames() * 2];
-    let frames = render.try_read(&mut expected).unwrap();
-    expected.truncate(frames * 2);
+    let expected = compare_live_with_render(&project);
     assert!(
         expected[..ECHO * 2]
             .iter()
             .all(|sample| sample.to_bits() == 0)
     );
     assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
+}
+
+fn compare_live_with_render(project: &Project) -> Vec<f32> {
+    let (mut live, mut input) = engine::new(project, RATE);
+    input.transport(TransportCommand::Play);
+    let mut render = Render::new(project, Some(0.35))
+        .prepare_plugins()
+        .expect("prepare saved render");
+    let mut expected = vec![0.0; render.max_frames() * 2];
+    let frames = render.try_read(&mut expected).expect("read saved render");
+    expected.truncate(frames * 2);
     let mut actual = vec![0.0; expected.len() + LOOKAHEAD * 2];
     for chunk in actual.chunks_mut(257 * 2) {
         live.process(chunk);
@@ -164,6 +231,7 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
             .position(|(live, offline)| live.to_bits() != offline.to_bits()),
         None
     );
+    expected
 }
 
 #[test]
