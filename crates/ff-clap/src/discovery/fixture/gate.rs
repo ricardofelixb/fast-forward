@@ -23,6 +23,9 @@ const FAILURE: PluginError = PluginError::Message("gate fixture rejected the hos
 static CREATED: AtomicU32 = AtomicU32::new(0);
 static DESTROYED: AtomicU32 = AtomicU32::new(0);
 
+#[doc(hidden)]
+pub static FIXTURE_CALLBACKS: AtomicU32 = AtomicU32::new(0);
+
 /// Counts successful constructions and main-thread destructions of the test synth.
 pub fn fixture_instances() -> (u32, u32) {
     (
@@ -67,6 +70,7 @@ struct Processor<'a> {
     seen: BTreeSet<u32>,
     release: usize,
     echo: usize,
+    echo_status: ProcessStatus,
 }
 
 impl Shared<'_> {
@@ -100,7 +104,13 @@ impl Plugin for Gate {
     }
 }
 impl<'a> PluginShared<'a> for Shared<'a> {}
-impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {}
+impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
+    fn on_main_thread(&self) {
+        if self.shared.check(false).is_ok() {
+            FIXTURE_CALLBACKS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
 impl PluginRenderImpl for Main<'_> {
     fn has_hard_realtime_requirement(&self) -> bool {
         false
@@ -161,11 +171,14 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             seen: BTreeSet::new(),
             release: 0,
             echo: 0,
+            echo_status: ProcessStatus::Tail,
         })
     }
 
     fn start_processing(&mut self) -> Result<(), PluginError> {
-        self.shared.check(true)
+        self.shared.check(true)?;
+        self.shared.0.request_callback();
+        Ok(())
     }
 
     #[expect(
@@ -230,8 +243,13 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                         return Err(FAILURE);
                     }
                     self.release = 3;
-                    if off.key().into_specific() == Some(126) {
+                    if matches!(off.key().into_specific(), Some(125 | 126)) {
                         self.echo = 6003;
+                        self.echo_status = if off.key().into_specific() == Some(125) {
+                            ProcessStatus::Continue
+                        } else {
+                            ProcessStatus::Tail
+                        };
                     }
                 } else {
                     return Err(FAILURE);
@@ -253,9 +271,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             return Err(FAILURE);
         }
         Ok(if self.echo > 0 {
-            ProcessStatus::Tail
+            self.echo_status
         } else {
-            ProcessStatus::Continue
+            ProcessStatus::ContinueIfNotQuiet
         })
     }
 }

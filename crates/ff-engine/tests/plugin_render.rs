@@ -245,14 +245,58 @@ fn automatic_tail_keeps_a_delayed_release() {
     }
     let dir = tempdir().unwrap();
     let (_, mut wire) = fixture(dir.path());
-    wire["tracks"][0]["clips"][0]["notes"][1]["pitch"] = json!(126);
-    let project = load(dir.path(), &wire);
-    let pcm = wav(&project, &dir.path().join("render.wav"), 48_000, &[]);
-    same_audio(&pcm.frames[6192..6195], &[[1.0 / 128.0; 2]; 3]);
-    same_levels(
-        report(&project, &[]),
-        ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
-    );
+    for key in [125, 126] {
+        wire["tracks"][0]["clips"][0]["notes"][1]["pitch"] = json!(key);
+        let project = load(dir.path(), &wire);
+        let pcm = wav(&project, &dir.path().join("render.wav"), 48_000, &[]);
+        same_audio(&pcm.frames[6192..6195], &[[1.0 / 128.0; 2]; 3]);
+        same_levels(
+            report(&project, &[]),
+            ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
+        );
+    }
+}
+
+#[test]
+fn callback_requested_at_start_runs_before_first_read() {
+    if !in_fixture("callback_requested_at_start_runs_before_first_read") {
+        return;
+    }
+    use std::{
+        sync::atomic::Ordering,
+        thread,
+        time::{Duration, Instant},
+    };
+    let instrument = ff_clap::prepare_instrument("ff.fixture", 48_000).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed), 1);
+    drop(instrument);
+}
+
+#[test]
+fn shutdown_waits_for_an_active_render_to_destroy_its_plugin() {
+    if !in_fixture("shutdown_waits_for_an_active_render_to_destroy_its_plugin") {
+        return;
+    }
+    use std::{sync::mpsc, thread, time::Duration};
+    let dir = tempdir().unwrap();
+    let (song, _) = fixture(dir.path());
+    let render = Render::range(&song, Ticks::ZERO, None, None, 48_000)
+        .prepare_instruments()
+        .unwrap();
+    let (done, wait) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        ff_clap::shutdown();
+        done.send(ff_clap::fixture_instances()).unwrap();
+    });
+    let early = wait.recv_timeout(Duration::from_millis(50));
+    drop(render);
+    assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+    assert_eq!(wait.recv_timeout(Duration::from_secs(2)).unwrap(), (1, 1));
+    worker.join().unwrap();
 }
 
 #[test]

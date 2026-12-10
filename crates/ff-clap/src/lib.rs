@@ -20,7 +20,7 @@ use clack_host::entry::{PluginEntry, PluginEntryError};
 use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
 #[cfg(feature = "test-synth")]
-pub use discovery::fixture::fixture_instances;
+pub use discovery::fixture::{FIXTURE_CALLBACKS, fixture_instances};
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
