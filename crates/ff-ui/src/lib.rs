@@ -12,6 +12,7 @@ mod motion;
 mod patch_panel;
 mod patch_picker;
 pub mod piano_roll;
+mod plugin_catalog;
 mod prompt;
 mod settings;
 mod theme;

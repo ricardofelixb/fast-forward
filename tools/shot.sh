@@ -26,10 +26,14 @@ if (( ${#scenes[@]} == 0 )); then
     echo 'shot: no scenes found' >&2
     exit 1
 fi
+clap_features=()
 for scene in "${scenes[@]}"; do
     if [[ -z $scene || $scene == */* || ! -f tools/shot/$scene.scene ]]; then
         printf 'shot: unknown scene: %s\n' "$scene" >&2
         exit 1
+    fi
+    if [[ $scene == picker-plugins ]]; then
+        clap_features=(--features ff-cli/test-synth)
     fi
 done
 for tool in sway swaymsg grim wtype magick; do
@@ -82,7 +86,7 @@ run() {
     wait "$!"
 }
 
-CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli -p ff-shot-sandbox || exit 1
+CARGO_TARGET_DIR="$PWD/target" run cargo build --locked -p ff-cli -p ff-shot-sandbox "${clap_features[@]}" || exit 1
 run mkdir -p target/shots || exit 1
 
 fail() {
@@ -320,8 +324,16 @@ run_shot() {
     run mkdir -m 700 "$scratch/run" && run mkdir -p "$theme_dir" "$home_dir/.config" \
         && run cp -- "$palette" "$theme_dir/colors.toml" || { fail 'could not install fixture theme'; return 1; }
     isolated=(-u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK -u DBUS_SESSION_BUS_ADDRESS
-        -u FONTCONFIG_FILE -u FONTCONFIG_PATH "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
+        -u FONTCONFIG_FILE -u FONTCONFIG_PATH -u CLAP_PATH -u FF_TEST_CLAP_SYSTEM_ROOT
+        "XDG_RUNTIME_DIR=$scratch/run" "HOME=$home_dir" "XDG_STATE_HOME=$home_dir/.local/state"
         "XDG_CONFIG_HOME=$home_dir/.config" "XDG_CACHE_HOME=$home_dir/.cache" "XDG_DATA_HOME=$home_dir/.local/share")
+    if (( ${#clap_features[@]} )); then
+        isolated+=("FF_TEST_CLAP_SYSTEM_ROOT=$scratch/clap")
+        if [[ $scene == picker-plugins ]]; then
+            run mkdir "$scratch/clap" && run touch "$scratch/clap/fixture-live.clap" \
+                || { fail 'could not install CLAP fixture'; return 1; }
+        fi
+    fi
     # Apply the same write boundary to CLI steps and commands typed into the window.
     run env -C "$scratch" "${isolated[@]}" "$sandbox" "$ff" --version > /dev/null \
         || { fail 'could not run ff with Linux Landlock ABI 3 write restrictions'; return 1; }

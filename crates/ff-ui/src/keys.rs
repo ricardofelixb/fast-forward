@@ -790,7 +790,11 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         )
         .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
-        .chain([patch_picker::ASSIGN, patch_picker::AUDITION])
+        .chain([
+            patch_picker::ASSIGN,
+            patch_picker::ASSIGN_PLUGIN,
+            patch_picker::AUDITION,
+        ])
 }
 
 fn help_pressed(ctx: &Context) -> bool {

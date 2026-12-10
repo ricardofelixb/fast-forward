@@ -14,6 +14,7 @@ use crate::{
     keys::{self, PatchAction},
     patch_picker::Mode,
     piano_roll,
+    plugin_catalog::PluginCatalog,
     theme::show_focus,
 };
 
@@ -41,12 +42,13 @@ pub(crate) struct PatchPanel {
     drag: Option<graphs::Drag>,
     stamp: Option<(u64, u64)>,
     routing: Routing,
-    plugin: Option<(String, Option<String>)>,
+    plugin_id: Option<String>,
 }
 
 pub(crate) struct Frame<'a> {
     pub(crate) status: &'a ff_engine::Status,
     pub(crate) handle: &'a SessionHandle,
+    pub(crate) plugins: &'a PluginCatalog,
     pub(crate) audio_clip: Option<&'a Clip>,
     pub(crate) generation: u64,
     pub(crate) peak: f32,
@@ -549,25 +551,16 @@ impl PatchPanel {
         frame: &Frame<'_>,
         focused: bool,
     ) -> Option<Edit> {
-        // The session keeps its discovery catalog until restart. Don't query it per frame.
-        if self.plugin.as_ref().is_none_or(|(cached, _)| cached != id) {
-            let name = frame
-                .handle
-                .execute(Command::PluginList.into())
-                .result
-                .ok()
-                .and_then(|list| {
-                    list["plugins"]
-                        .as_array()?
-                        .iter()
-                        .find(|entry| entry["id"] == id)?["name"]
-                        .as_str()
-                        .map(str::to_owned)
-                });
-            self.plugin = Some((id.into(), name));
+        if self.plugin_id.as_deref() != Some(id) {
+            self.plugin_id = Some(id.into());
             self.reveal = true;
         }
-        let name = self.plugin.as_ref().and_then(|(_, name)| name.as_deref());
+        let name = frame
+            .plugins
+            .get(frame.handle)
+            .iter()
+            .find(|plugin| plugin.id == id)
+            .map(|plugin| plugin.name.as_str());
         Surface::new()
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {

@@ -1,0 +1,23 @@
+# Show installed instruments, including the track's assigned plugin.
+ff track add Lead --patch factory:pad
+ff clip add t1 0 4
+ff note add t1 C4 1 1
+ff patch new cloud --from pad
+ff track plugin t1 ff.fixture
+key i
+key b
+key slash
+type Fixture
+key Return
+# Plugins follows the eight existing categories after All in this fixture.
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+expect has foreground
+expect has selection
