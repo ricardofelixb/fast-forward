@@ -76,6 +76,16 @@ impl StateHandle {
             .request(|reply| Message::QueueParam(self.token, (id, value), reply))
     }
 
+    /// Loads state on the plugin's main thread and returns its notification generation
+    /// immediately after the load.
+    ///
+    /// # Errors
+    /// Returns an error if the instance has retired or rejects the state.
+    pub fn load(&self, bytes: Arc<[u8]>) -> Result<u64, ClapError> {
+        self.owner
+            .request(|reply| Message::Load(self.token, bytes, reply))
+    }
+
     /// Captures the state on the plugin's main thread; unsupported state is absent.
     ///
     /// # Errors

@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     io,
-    sync::{Arc, Mutex, PoisonError, mpsc},
+    sync::{Arc, Mutex, PoisonError, atomic::Ordering, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -57,6 +57,7 @@ pub(crate) enum Message {
     Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
     QueueParam(u64, ParamChange, Reply<bool>),
     Save(u64, Reply<Option<Arc<[u8]>>>),
+    Load(u64, Arc<[u8]>, Reply<u64>),
     Params(u64, Reply<Vec<Param>>),
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
     EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
@@ -284,6 +285,16 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
                     .and_then(|active| active.instance.save_state())
                     .map(|bytes| bytes.map(Arc::from));
                 let _sent = reply.send(snapshot);
+            }
+            Some(Message::Load(token, bytes, reply)) => {
+                let loaded = active
+                    .get_mut(&token)
+                    .ok_or(ClapError::StateLoad("instance has retired"))
+                    .and_then(|active| {
+                        active.instance.restore_state(&bytes)?;
+                        Ok(active.instance.signals().generation.load(Ordering::Acquire))
+                    });
+                let _sent = reply.send(loaded);
             }
             Some(Message::Params(token, reply)) => {
                 let retired = || ClapError::Owner(io::Error::other("instance has retired"));

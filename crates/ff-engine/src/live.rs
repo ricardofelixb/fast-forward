@@ -174,7 +174,29 @@ pub struct EngineInput {
 #[derive(Debug, Default)]
 struct Plugins {
     errors: BTreeMap<String, CommandError>,
-    states: BTreeMap<String, (ff_clap::StateHandle, u64)>,
+    states: BTreeMap<String, HostedState>,
+}
+
+#[derive(Debug)]
+struct HostedState {
+    handle: ff_clap::StateHandle,
+    saved: u64,
+    applied: Arc<()>,
+}
+
+impl HostedState {
+    fn holds(&self, track: &Track) -> bool {
+        track
+            .clap_revision()
+            .is_some_and(|revision| Arc::ptr_eq(&self.applied, revision))
+    }
+
+    fn record_revision(&mut self, track: &Track) {
+        self.applied = track
+            .clap_revision()
+            .expect("hosted track has a CLAP revision")
+            .clone();
+    }
 }
 
 pub(crate) struct PluginCapture {
@@ -697,8 +719,17 @@ impl Plugins {
         ) {
             Ok(prepared) => {
                 let handle = prepared.state_handle();
-                let generation = handle.generation();
-                self.states.insert(track.id().into(), (handle, generation));
+                self.states.insert(
+                    track.id().into(),
+                    HostedState {
+                        saved: handle.generation(),
+                        handle,
+                        applied: track
+                            .clap_revision()
+                            .expect("hosted track has a CLAP revision")
+                            .clone(),
+                    },
+                );
                 Some(prepared)
             }
             Err(error) => {
@@ -707,6 +738,68 @@ impl Plugins {
             }
         }
     }
+
+    fn load_revisions<'a>(
+        &mut self,
+        before: &Project,
+        after: &'a Project,
+    ) -> Result<(), (&'a str, CommandError)> {
+        let mut loaded = Vec::new();
+        for track in after.tracks() {
+            let Some(state) = self.states.get_mut(track.id()) else {
+                continue;
+            };
+            if state.holds(track) {
+                continue;
+            }
+            let (Ok(old), Some(bytes)) = (before.track(track.id()), track.clap_state()) else {
+                continue;
+            };
+            if !old.same_clap_assignment(track) {
+                continue;
+            }
+            // A rejected load can have touched the plugin, and earlier tracks in
+            // the batch may already have loaded. Restore all attempted revisions.
+            let dirty_baseline = (state.handle.generation() != state.saved).then_some(state.saved);
+            loaded.push((old, dirty_baseline));
+            match load_state(track.id(), &state.handle, bytes) {
+                Ok(generation) => {
+                    state.record_revision(track);
+                    state.saved = generation;
+                }
+                Err(error) => {
+                    for (old, dirty_baseline) in loaded.into_iter().rev() {
+                        let state = self
+                            .states
+                            .get_mut(old.id())
+                            .expect("loaded instance is still hosted");
+                        if let Some(bytes) = old.clap_state()
+                            && let Ok(generation) = state.handle.load(Arc::clone(bytes))
+                        {
+                            state.record_revision(old);
+                            state.saved = dirty_baseline.unwrap_or(generation);
+                        }
+                    }
+                    return Err((track.id(), error));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn load_state(
+    id: &str,
+    handle: &ff_clap::StateHandle,
+    bytes: &Arc<[u8]>,
+) -> Result<u64, CommandError> {
+    handle.load(Arc::clone(bytes)).map_err(|error| {
+        CommandError::new(
+            "clap_state_load",
+            format!("{id}: {error}"),
+            "Check the instrument and retry.",
+        )
+    })
 }
 
 // Physical MIDI retains its existing monitor-on-recorder-backpressure behavior.
@@ -966,6 +1059,40 @@ impl EngineInput {
         Ok(())
     }
 
+    pub(crate) fn prepare_revisions(
+        &mut self,
+        before: &Project,
+        after: &Project,
+        assignments: &Assignments,
+    ) -> Result<(), CommandError> {
+        // New assignments were prepared at their batch line, before any later sets.
+        for (id, (plugin, hosted)) in assignments {
+            if let Ok(track) = after.track(id)
+                && track.clap_id() == Some(plugin)
+                && !before
+                    .track(id)
+                    .is_ok_and(|old| old.same_clap_assignment(track))
+                && let Some(bytes) = track.clap_state()
+            {
+                load_state(id, &hosted.state_handle(), bytes)?;
+            }
+        }
+        self.load_live_revisions(before, after)
+    }
+
+    pub(crate) fn load_live_revisions(
+        &mut self,
+        before: &Project,
+        after: &Project,
+    ) -> Result<(), CommandError> {
+        if let Some(plugins) = &mut self.plugins {
+            plugins
+                .load_revisions(before, after)
+                .map_err(|(_, error)| error)?;
+        }
+        Ok(())
+    }
+
     fn update_with_commit(
         &mut self,
         project: &Project,
@@ -1037,8 +1164,29 @@ impl EngineInput {
                         before.project.keeps_clap_source(old, project, current)
                     })
             };
-            plugins.errors.retain(|id, _| retained(id));
-            plugins.states.retain(|id, _| retained(id));
+            plugins
+                .errors
+                .retain(|id, error| retained(id) && error.code() != "clap_state_load");
+            plugins.states.retain(|id, state| {
+                if !retained(id) {
+                    return false;
+                }
+                // Independently loaded snapshots can retain an equal sound.
+                let track = project.track(id).expect("retained track exists");
+                if !before
+                    .project
+                    .track(id)
+                    .is_ok_and(|old| old.same_clap_assignment(track))
+                {
+                    state.record_revision(track);
+                }
+                true
+            });
+            // Session edits validate before committing. Direct input updates reach
+            // the owner here, still off the audio thread.
+            if let Err((id, error)) = plugins.load_revisions(&before.project, project) {
+                plugins.errors.insert(id.into(), error);
+            }
         }
         for mut change in live_changes(
             &before.project,
@@ -1198,7 +1346,7 @@ impl EngineInput {
             .as_ref()?
             .states
             .get(track.id())
-            .map(|(handle, _)| handle)
+            .map(|state| &state.handle)
     }
 
     pub(crate) const fn hosts_plugins(&self) -> bool {
@@ -1207,8 +1355,8 @@ impl EngineInput {
 
     pub(crate) fn plugins_dirty(&self, project: &Project) -> bool {
         self.plugins.as_ref().is_some_and(|plugins| {
-            plugins.states.iter().any(|(id, (handle, saved))| {
-                handle.generation() != *saved
+            plugins.states.iter().any(|(id, state)| {
+                state.handle.generation() != state.saved
                     && self
                         .sent
                         .project
@@ -1283,10 +1431,11 @@ impl EngineInput {
     pub(crate) fn acknowledge_plugins(&mut self, captures: &[PluginCapture]) {
         if let Some(plugins) = &mut self.plugins {
             for capture in captures {
-                if let Some((instance, saved)) = plugins.states.get_mut(capture.track.id())
-                    && instance.same_instance(&capture.instance)
+                if let Some(state) = plugins.states.get_mut(capture.track.id())
+                    && state.handle.same_instance(&capture.instance)
+                    && state.holds(&capture.track)
                 {
-                    *saved = capture.state.generation;
+                    state.saved = capture.state.generation;
                 }
             }
         }
