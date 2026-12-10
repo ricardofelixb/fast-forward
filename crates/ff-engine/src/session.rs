@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    CatalogKind, Command, CommandError, DetectorSource, Document, EditPhase, InsertEffect, Kind,
-    LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
+    CatalogKind, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
+    InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -112,8 +112,16 @@ pub(crate) struct Snapshot {
 }
 
 type Callback = Box<dyn Fn(&Status) + Send>;
+
+#[derive(Clone, Copy)]
+enum RequestMode {
+    Current,
+    Generation(u64),
+    Gesture(GestureId),
+}
+
 enum Message {
-    Execute(Request, Option<u64>, mpsc::SyncSender<Reply>),
+    Execute(Request, RequestMode, mpsc::SyncSender<Reply>),
     Subscribe(Callback),
     Status(mpsc::SyncSender<Status>),
     SoundSnapshot(
@@ -318,9 +326,9 @@ impl Session {
                         Ok(Message::AttachMidi(respond)) => {
                             let _sent = respond.send(session.engine.midi_router());
                         }
-                        Ok(Message::Execute(request, generation, respond)) => {
+                        Ok(Message::Execute(request, mode, respond)) => {
                             let reply =
-                                session.handle_request(request, generation, &published, &callbacks);
+                                session.handle_request(request, mode, &published, &callbacks);
                             let _sent = respond.send(reply);
                             if session.quit {
                                 break;
@@ -358,7 +366,7 @@ impl Session {
     fn handle_request(
         &mut self,
         request: Request,
-        generation: Option<u64>,
+        mode: RequestMode,
         published: &RwLock<Snapshot>,
         callbacks: &[Callback],
     ) -> Reply {
@@ -370,7 +378,7 @@ impl Session {
         let transport = changes_live_status(&request);
         let input_change = changes_input_status(&request);
         let mut assignments = Assignments::new();
-        let reply = self.execute_reply(request, generation, &mut assignments);
+        let reply = self.execute_reply(request, mode, &mut assignments);
         if reply.result.is_err() {
             assignments.clear();
         }
@@ -507,10 +515,10 @@ impl Session {
     fn execute_reply(
         &mut self,
         request: Request,
-        generation: Option<u64>,
+        mode: RequestMode,
         assignments: &mut Assignments,
     ) -> Reply {
-        if generation.is_some_and(|expected| expected != self.load_generation) {
+        if matches!(mode, RequestMode::Generation(expected) if expected != self.load_generation) {
             return Reply {
                 result: Err(project_changed()),
                 revision: self.document.revision(),
@@ -523,7 +531,11 @@ impl Session {
             _ => None,
         };
         let limiter_edit = matches!(request, Request::Command(Command::MasterLimiter { .. }));
-        let result = self.execute(request, assignments);
+        let gesture = match mode {
+            RequestMode::Gesture(id) => Some(id),
+            RequestMode::Current | RequestMode::Generation(_) => None,
+        };
+        let result = self.execute(request, gesture, assignments);
         // Capture toggle results before another client can edit the project.
         let soloed = solo_track
             .filter(|_| result.is_ok())
@@ -542,6 +554,7 @@ impl Session {
     fn execute(
         &mut self,
         request: Request,
+        gesture: Option<GestureId>,
         assignments: &mut Assignments,
     ) -> Result<Value, RequestError> {
         // Audio controls do not consume MIDI recording errors or prepare project edits.
@@ -634,12 +647,13 @@ impl Session {
                     &mut self.document,
                     commands,
                     folder,
+                    gesture,
                     |phase| prepare_live_sound(&mut self.engine, assignments, phase),
                 )?))
             }
             Request::Command(command) => {
                 self.guard_recording_edit(&command)?;
-                self.execute_command(command, assignments)
+                self.execute_command(command, gesture, assignments)
             }
         }
     }
@@ -647,6 +661,7 @@ impl Session {
     fn execute_command(
         &mut self,
         command: Command,
+        gesture: Option<GestureId>,
         assignments: &mut Assignments,
     ) -> Result<Value, RequestError> {
         match command {
@@ -727,7 +742,9 @@ impl Session {
                 self.quit = true;
                 Ok(json!({"command":"quit"}))
             }
-            edit if edit.spec().kind == Kind::Edit => self.execute_project_edit(edit, assignments),
+            edit if edit.spec().kind == Kind::Edit => {
+                self.execute_project_edit(edit, gesture, assignments)
+            }
             other => Err(RequestError::new(
                 "invalid_command",
                 format!("cannot execute {} on the document.", other.spec().name),
@@ -739,6 +756,7 @@ impl Session {
     fn execute_project_edit(
         &mut self,
         edit: Command,
+        gesture: Option<GestureId>,
         assignments: &mut Assignments,
     ) -> Result<Value, RequestError> {
         if self.removes_armed(&edit) {
@@ -759,6 +777,7 @@ impl Session {
             &mut self.document,
             edit,
             folder,
+            gesture,
             |phase| match (direct, phase) {
                 (Some(capture), EditPhase::Command(project, command)) => {
                     applied = prepare_live_param(&mut self.engine, project, command, capture)?;
@@ -1255,6 +1274,29 @@ impl SessionHandle {
         self.execute_request(request, None)
     }
 
+    /// Executes an in-process edit or edit batch as part of a gesture, never over IPC.
+    pub fn execute_gesture(&self, request: Request, gesture: GestureId) -> Reply {
+        let edit_only = match &request {
+            Request::Command(command) => command.spec().kind == Kind::Edit,
+            Request::Batch(commands) => commands
+                .iter()
+                .all(|(_, cmd)| cmd.spec().kind == Kind::Edit),
+        };
+        if !edit_only {
+            return Reply {
+                result: Err(RequestError::new(
+                    "gesture_edit_only",
+                    "gestures can only contain edit commands.",
+                    "Use execute for commands that are not edits.",
+                )),
+                revision: self.view().status.revision,
+                soloed: None,
+                limiter: None,
+            };
+        }
+        self.execute_on_owner(request, RequestMode::Gesture(gesture))
+    }
+
     /// Executes a request only if the project observed by the caller is still loaded.
     pub fn execute_in_generation(&self, request: Request, generation: u64) -> Reply {
         self.execute_request(request, Some(generation))
@@ -1311,7 +1353,10 @@ impl SessionHandle {
                 };
             }
         }
-        self.execute_on_owner(request, generation)
+        self.execute_on_owner(
+            request,
+            generation.map_or(RequestMode::Current, RequestMode::Generation),
+        )
     }
 
     fn sound_query(&self, command: &Command, generation: Option<u64>) -> Reply {
@@ -1343,11 +1388,11 @@ impl SessionHandle {
         }
     }
 
-    fn execute_on_owner(&self, request: Request, generation: Option<u64>) -> Reply {
+    fn execute_on_owner(&self, request: Request, mode: RequestMode) -> Reply {
         let (send, receive) = mpsc::sync_channel(1);
         if self
             .send
-            .send(Message::Execute(request, generation, send))
+            .send(Message::Execute(request, mode, send))
             .is_ok()
             && let Ok(reply) = receive.recv()
         {

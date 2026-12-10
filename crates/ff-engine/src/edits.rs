@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use ff_core::{Command, CommandError, Document, EditPhase, Outcome};
+use ff_core::{Command, CommandError, Document, EditPhase, GestureId, Outcome};
 
 use crate::{media, sound_library};
 
@@ -13,13 +13,14 @@ pub fn execute_edit(
     command: Command,
     dir: Option<&Path>,
 ) -> Result<Outcome, CommandError> {
-    execute_edit_with(document, command, dir, prepare_sound)
+    execute_edit_with(document, command, dir, None, prepare_sound)
 }
 
 pub(crate) fn execute_edit_with(
     document: &mut Document,
     command: Command,
     dir: Option<&Path>,
+    gesture: Option<GestureId>,
     mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
 ) -> Result<Outcome, CommandError> {
     if let Some((kind, reference)) = sound_library::removal(&command) {
@@ -28,7 +29,9 @@ pub(crate) fn execute_edit_with(
             command: command.spec().name,
         });
     }
-    document.execute_with(command, |phase| prepare_media(phase, dir, &mut prepare))
+    document.execute_with_gesture(command, gesture, |phase| {
+        prepare_media(phase, dir, &mut prepare)
+    })
 }
 
 /// Applies a batch, preparing each edit against the project at its line in the batch.
@@ -40,16 +43,17 @@ pub fn execute_batch(
     commands: Vec<(usize, Command)>,
     dir: Option<&Path>,
 ) -> Result<Outcome, CommandError> {
-    execute_batch_with(document, commands, dir, prepare_sound)
+    execute_batch_with(document, commands, dir, None, prepare_sound)
 }
 
 pub(crate) fn execute_batch_with(
     document: &mut Document,
     commands: Vec<(usize, Command)>,
     dir: Option<&Path>,
+    gesture: Option<GestureId>,
     mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
 ) -> Result<Outcome, CommandError> {
-    document.execute_numbered_batch_with(commands, |phase| {
+    document.execute_numbered_batch_with_gesture(commands, gesture, |phase| {
         if let EditPhase::Command(_, command) = &phase
             && sound_library::removal(command).is_some()
         {

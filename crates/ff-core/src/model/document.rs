@@ -340,6 +340,20 @@ impl Document {
     pub fn execute_numbered_batch_with(
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
+        prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
+        self.execute_numbered_batch_with_gesture(cmds, None, prepare)
+    }
+
+    /// Prepares and commits a batch with an optional gesture undo boundary.
+    ///
+    /// # Errors
+    /// Leaves the project and history untouched on failure, reporting the line for
+    /// command errors. Side effects of `prepare` outside the document are not rolled back.
+    pub fn execute_numbered_batch_with_gesture(
+        &mut self,
+        cmds: impl IntoIterator<Item = (usize, Command)>,
+        gesture: Option<GestureId>,
         mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let mut staged = self.stage_edit();
@@ -358,7 +372,7 @@ impl Document {
                 before: &self.project,
                 after: &staged,
             })?;
-            self.commit_edit(staged, None);
+            self.commit_edit(staged, gesture);
         }
         Ok(Outcome::Batch { applied })
     }
