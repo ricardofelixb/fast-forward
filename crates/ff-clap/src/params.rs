@@ -85,7 +85,7 @@ impl ParamFlags {
     }
 }
 
-/// An operation to apply to an inactive plugin's state.
+/// An operation to apply to a plugin parameter.
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// Set one parameter.
@@ -122,6 +122,25 @@ pub struct Edited {
     pub param: Param,
     /// The parameter before the edit on this instance.
     pub previous: Param,
+}
+
+/// The outcome of offering a parameter edit to a live instrument.
+#[derive(Debug)]
+pub enum LiveEdit {
+    /// The running instance consumed the change.
+    Applied {
+        /// The edited parameter read back from the instance.
+        param: Param,
+        /// The parameter before the edit.
+        previous: Box<Param>,
+    },
+    /// The caller should edit saved state using this resolved plain value.
+    Fallback {
+        /// The stable parameter ID found on the running instance.
+        id: u32,
+        /// The plain value validated and converted on the running instance.
+        value: f64,
+    },
 }
 
 /// A parameter selector did not identify one parameter.
@@ -208,6 +227,12 @@ impl Instance {
     }
 
     pub(crate) fn edit_param(&mut self, edit: Edit) -> Result<(Param, Param), ClapError> {
+        let (change, previous) = self.resolve_param(edit)?;
+        self.flush_param(change)?;
+        Ok((self.param(change.0)?, previous))
+    }
+
+    pub(crate) fn resolve_param(&mut self, edit: Edit) -> Result<(ParamChange, Param), ClapError> {
         let (id, value) = match edit {
             Edit::Param { id, value } => (id, value),
             Edit::ParamBySelector { selector, value } => {
@@ -230,10 +255,19 @@ impl Instance {
                 .ok_or_else(|| ClapError::UnknownParam(id.get()))?;
             Ok((value, previous))
         })?;
+        Ok(((id, value), previous))
+    }
+
+    pub(crate) fn flush_param(&mut self, (id, value): ParamChange) -> Result<(), ClapError> {
+        let params = self
+            .0
+            .plugin_handle()
+            .get_extension::<PluginParams>()
+            .ok_or(ClapError::NoParams)?;
         let mut inactive = self
             .0
             .inactive_plugin_handle()
-            .expect("state edits never activate the plugin");
+            .expect("main-thread parameter flush requires an inactive plugin");
         let events = [ParamValueEvent::new(0, id, Pckn::match_all(), value)];
         params.flush(
             &mut inactive,
@@ -241,11 +275,17 @@ impl Instance {
             &mut OutputEvents::void(),
         );
         self.dispatch_callback();
+        Ok(())
+    }
+
+    pub(crate) fn param(&mut self, id: ClapId) -> Result<Param, ClapError> {
         let plugin = self.0.plugin_handle();
-        let after = with_param_info(plugin, params, id, |info| {
+        let params = plugin
+            .get_extension::<PluginParams>()
+            .ok_or(ClapError::NoParams)?;
+        with_param_info(plugin, params, id, |info| {
             read_param(plugin, params, info, true).ok_or_else(|| ClapError::UnknownParam(id.get()))
-        })?;
-        Ok((after, previous))
+        })
     }
 }
 

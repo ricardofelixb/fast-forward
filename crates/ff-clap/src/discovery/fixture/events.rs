@@ -25,6 +25,8 @@ static NEXT: Mutex<Option<Setup>> = Mutex::new(None);
 pub enum HostEvent {
     /// Instance initialized on this OS thread.
     Init(ThreadId),
+    /// The main thread converted parameter text.
+    ParamText,
     /// One application byte was read.
     Read(u8),
     /// Timer tick.
@@ -95,6 +97,10 @@ impl Probe {
             reads: Cell::new(0),
             ticks: Cell::new(0),
         })
+    }
+
+    pub(super) fn param_text(&self) {
+        let _sent = self.send.send(HostEvent::ParamText);
     }
 
     pub(super) fn on_timer(&self, host: HostMainThreadHandle<'_>, id: TimerId) {

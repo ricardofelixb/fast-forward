@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test para
 tasks:
   - id: 1
     description: Add the preallocated per-instance parameter queue drained in OfflineInstrument::block, the main-thread flush for inactive instances, and fixture support for parameter events in process.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [audio-thread, clap-params]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params --test host_events"
   - id: 2
     description: Route live sets through the running instance, capture and commit the result as an applied revision, fall back to the headless path on timeout, and prove the audio thread stays allocation-free.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [live-engine, realtime]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test realtime"

@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_clap::{FIXTURE_FAIL_LOAD, FIXTURE_LIVE_LOADS, fixture_edit_gain, fixture_instances};
+use ff_clap::{
+    FIXTURE_FAIL_LOAD, FIXTURE_LIVE_FRAMES, FIXTURE_LIVE_LOADS, FIXTURE_STALL_PROCESS,
+    fixture_edit_gain, fixture_instances,
+};
 use ff_core::Command;
 use ff_engine::{Request, RequestError, Session, SessionHandle};
 use serde_json::Value;
@@ -56,16 +59,20 @@ fn render_peak(session: &SessionHandle, file: &Path) -> f32 {
         .fold(0.0, f32::max)
 }
 
-fn editor_gain(session: &SessionHandle, gain: u8) {
-    fixture_edit_gain(1, gain, true);
+fn wait_for(ready: impl Fn() -> bool, failure: &str) {
     let deadline = Instant::now() + Duration::from_secs(2);
-    while value(session, "Gain") != f64::from(gain) {
-        assert!(
-            Instant::now() < deadline,
-            "editor gain did not reach the instance"
-        );
+    while !ready() {
+        assert!(Instant::now() < deadline, "{failure}");
         thread::sleep(Duration::from_millis(1));
     }
+}
+
+fn editor_gain(session: &SessionHandle, gain: u8) {
+    fixture_edit_gain(1, gain, true);
+    wait_for(
+        || value(session, "Gain") == f64::from(gain),
+        "editor gain did not reach the instance",
+    );
 }
 
 #[test]
@@ -80,6 +87,11 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
     assert!(before > 0.0);
 
     execute(&session, &["plugin param set", "t1", "Level", "0.25"]).unwrap();
+    assert_eq!(
+        FIXTURE_LIVE_LOADS.load(Acquire),
+        0,
+        "stopped sets also use the audio block"
+    );
     assert_eq!(value(&session, "Gain"), 64.0);
     assert_eq!(value(&session, "Level"), 0.25);
     assert!((render_peak(&session, &dir.path().join("after.wav")) - before * 0.25).abs() < 1e-6);
@@ -101,6 +113,90 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
     execute(&session, &["redo"]).unwrap();
     assert_eq!(value(&session, "Level"), 0.25);
     assert_eq!(value(&session, "Gain"), 32.0);
+}
+
+#[test]
+fn live_set_changes_a_held_note_without_loading_state() {
+    if !plugin::in_fixture("live_set_changes_a_held_note_without_loading_state") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["clip remove", "c1"]).unwrap();
+    execute(&session, &["play"]).unwrap();
+    let mut midi = session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 127]);
+    let peak = || session.meters().strips[0].left;
+    wait_for(|| peak() > 0.0, "held note never sounded");
+    let before = peak();
+
+    let reply = execute(
+        &session,
+        &["plugin param set", "t1", "Level", "0.25", "--text"],
+    )
+    .unwrap();
+    assert_eq!(reply["param"]["value"], 0.25);
+    assert_eq!(reply["previous"]["value"], 1.0);
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 0);
+    assert_eq!(fixture_instances(), (1, 0));
+    wait_for(
+        || (peak() - before * 0.25).abs() <= 1e-6,
+        "held note did not get quieter",
+    );
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Acquire), 0);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(value(&session, "Level"), 1.0);
+}
+
+#[test]
+fn stalled_audio_falls_back_and_a_failed_fallback_cannot_apply_later() {
+    if !plugin::in_fixture("stalled_audio_falls_back_and_a_failed_fallback_cannot_apply_later") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    FIXTURE_STALL_PROCESS.store(1, Release);
+    wait_for(
+        || FIXTURE_STALL_PROCESS.load(Acquire) == 2,
+        "audio did not pause",
+    );
+    let frames = FIXTURE_LIVE_FRAMES.load(Acquire);
+
+    let start = Instant::now();
+    execute(
+        &session,
+        &["plugin param set", "t1", "Level", "0.25", "--text"],
+    )
+    .unwrap();
+    assert!(start.elapsed() >= Duration::from_millis(250));
+    assert_eq!(
+        FIXTURE_LIVE_FRAMES.load(Acquire),
+        frames,
+        "audio is still stalled"
+    );
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(fixture_instances(), (2, 1));
+    assert_eq!(value(&session, "Level"), 0.25);
+    execute(&session, &["undo"]).unwrap();
+
+    // Reject the next headless instance's load before it can produce fallback bytes.
+    let revision = session.status().revision;
+    FIXTURE_FAIL_LOAD.store(3, Release);
+    let error = execute(&session, &["plugin param set", "t1", "Level", "0.5"]).unwrap_err();
+    assert_eq!(error.code, "clap_unavailable");
+    assert_eq!(session.status().revision, revision);
+    FIXTURE_STALL_PROCESS.store(0, Release);
+    wait_for(
+        || FIXTURE_LIVE_FRAMES.load(Acquire) >= frames + 2048,
+        "audio did not resume",
+    );
+    assert_eq!(
+        value(&session, "Level"),
+        1.0,
+        "neither stale value may apply after undo"
+    );
 }
 
 #[test]
@@ -181,7 +277,11 @@ fn rejected_live_load_restores_the_sound_and_leaves_history_untouched() {
     assert!(peak > 0.0);
 
     FIXTURE_FAIL_LOAD.store(1, Release);
-    let error = execute(&session, &["plugin param set", "t1", "Level", "0.25"]).unwrap_err();
+    let edit = Command::parse_text("plugin param set", &["t1", "Level", "0.25"]).unwrap();
+    let error = session
+        .execute(Request::Batch(vec![(1, edit)]))
+        .result
+        .unwrap_err();
     assert_eq!(error.code, "clap_state_load");
     assert_eq!(value(&session, "Level"), 0.5);
     assert_eq!(

@@ -78,7 +78,7 @@ impl Controls {
         clippy::cast_sign_loss,
         reason = "Gain is a stepped value in 0..=128"
     )]
-    fn apply_value(&self, event: &ParamValueEvent, read_only: bool) {
+    pub(super) fn apply_value(&self, event: &ParamValueEvent, read_only: bool) {
         let value = event.value();
         match event.param_id() {
             Some(GAIN) if (0.0..=128.0).contains(&value) => self.set(value as u8),
@@ -192,7 +192,7 @@ impl PluginMainThreadParams for Main<'_> {
                 b"Level",
                 b"Amp",
                 1.0,
-                if self.read_only {
+                if self.shared.read_only {
                     ParamInfoFlags::IS_READONLY
                 } else {
                     ParamInfoFlags::IS_AUTOMATABLE
@@ -232,23 +232,26 @@ impl PluginMainThreadParams for Main<'_> {
             .map_err(|_wrong_thread| fmt::Error)?;
         match param {
             GAIN => write!(writer, "{value}"),
-            LEVEL if !self.read_only => write!(writer, "{value:.2}"),
+            LEVEL if !self.shared.read_only => write!(writer, "{value:.2}"),
             _ => Err(fmt::Error),
         }
     }
 
     fn text_to_value(&self, _: ClapId, text: &CStr) -> Option<f64> {
         self.shared.check(false).ok()?;
+        if let Some(events) = &self.events {
+            events.param_text();
+        }
         text.to_str().ok()?.parse().ok()
     }
 
     fn flush(&self, input: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
-        if self.shared.check(false).is_ok() {
+        if !self.active.get() && self.shared.check(false).is_ok() {
             for event in input
                 .iter()
                 .filter_map(UnknownEvent::as_event::<ParamValueEvent>)
             {
-                self.shared.edit.apply_value(event, self.read_only);
+                self.shared.edit.apply_value(event, self.shared.read_only);
             }
             self.shared.edit.flush(output);
         }

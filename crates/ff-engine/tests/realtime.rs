@@ -18,6 +18,7 @@ use std::{
 };
 
 use allocation_counter::measure;
+use ff_clap::{BlockTime, NoteEdge, prepare_live_instrument};
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, HumSpan, live_changes};
 use ff_engine::live::{EngineInput, HumWorker, LiveEngine, TransportCommand};
@@ -29,7 +30,11 @@ fn edit(document: &mut Document, name: &str, args: &[&str]) {
 }
 
 fn process(engine: &mut LiveEngine, out: &mut [f32]) {
-    let count = measure(|| engine.process(out));
+    assert_no_allocation(|| engine.process(out));
+}
+
+fn assert_no_allocation(block: impl FnOnce()) {
+    let count = measure(block);
     assert_eq!(count.count_total, 0, "allocation in callback");
     // With no allocations, a free can only decrease the net count.
     assert_eq!(count.count_current, 0, "free in callback");
@@ -93,6 +98,39 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
     assert_eq!(ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed), 1);
     assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
     assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
+fn draining_a_full_parameter_queue_and_note_edge_does_not_allocate() {
+    if !plugin::in_fixture("draining_a_full_parameter_queue_and_note_edge_does_not_allocate") {
+        return;
+    }
+    let mut instrument = prepare_live_instrument("ff.fixture", 48_000, 1, None).unwrap();
+    let state = instrument.state_handle();
+    for _ in 0..64 {
+        assert!(state.queue_param(1, 0.25).unwrap());
+    }
+    let time = BlockTime {
+        frame: 0,
+        beat: 0.0,
+        tempo: 120.0,
+        playing: true,
+    };
+    let note = NoteEdge {
+        frame: 0,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    assert_no_allocation(|| {
+        assert!(
+            instrument
+                .process_live(time, 0, 64, &[note], false)
+                .unwrap()
+        );
+    });
+    assert_eq!(instrument.sample(0), [0.25; 2]);
+    assert_eq!(instrument.sample(63), [0.25; 2]);
 }
 
 #[test]
