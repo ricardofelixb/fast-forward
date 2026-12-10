@@ -11,6 +11,46 @@ mod ports;
 pub(crate) use ports::Ports;
 pub use ports::{MidiPortStatus, MidiStatus};
 
+const PROJECT_STEP: u64 = 1 << 32;
+const ROUTE_MASK: u64 = PROJECT_STEP - 1;
+
+fn project_of(stamp: u64) -> u64 {
+    stamp & !ROUTE_MASK
+}
+
+/// MIDI stamps combine the project requested by the session with the audio
+/// callback's route epoch. The route's low bit is reserved for hum ownership.
+#[derive(Debug, Default)]
+pub(crate) struct MidiClock(AtomicU64);
+
+impl MidiClock {
+    pub(crate) fn stamp(&self) -> u64 {
+        self.0.load(Relaxed)
+    }
+
+    pub(crate) fn open_project(&self) -> u64 {
+        project_of(
+            self.0
+                .fetch_add(PROJECT_STEP, Relaxed)
+                .wrapping_add(PROJECT_STEP),
+        )
+    }
+
+    pub(crate) fn for_project(&self, project: u64) -> u64 {
+        project | (self.stamp() & ROUTE_MASK)
+    }
+
+    pub(crate) fn advance_route(&self, step: u64, project: Option<u64>) {
+        let _ = self.0.try_update(Relaxed, Relaxed, |stamp| {
+            let current = project_of(stamp);
+            // A change to the old instrument cannot invalidate the next project's notes.
+            project
+                .is_none_or(|project| project == current)
+                .then(|| current | (stamp.wrapping_add(step) & ROUTE_MASK))
+        });
+    }
+}
+
 /// One source owns one ring. The session allocates the list nodes and reclaims
 /// detached nodes so the audio callback never frees a ring or its storage.
 #[derive(Debug)]
@@ -61,6 +101,14 @@ impl Source {
             }
         } else {
             for _ in 0..self.notes.slots() {
+                // A reset may be waiting behind another edit's return fence.
+                if self
+                    .notes
+                    .peek()
+                    .is_ok_and(|&(stamp, _)| project_of(stamp) > project_of(epoch))
+                {
+                    break;
+                }
                 if let Ok((stamp, note)) = self.notes.pop()
                     && stamp == epoch
                 {
@@ -104,7 +152,7 @@ pub struct MidiRouter {
 #[derive(Debug)]
 enum Route {
     Direct(Producer<MidiNote>),
-    Live(Producer<(u64, MidiNote)>, Arc<AtomicU64>),
+    Live(Producer<(u64, MidiNote)>, Arc<MidiClock>),
 }
 
 impl MidiRouter {
@@ -120,11 +168,11 @@ impl MidiRouter {
         )
     }
 
-    pub(crate) fn live(dropped: Arc<AtomicU64>, epoch: Arc<AtomicU64>) -> (Self, Source) {
+    pub(crate) fn live(dropped: Arc<AtomicU64>, clock: Arc<MidiClock>) -> (Self, Source) {
         let (notes, input) = RingBuffer::new(256);
         (
             Self {
-                notes: Route::Live(notes, epoch),
+                notes: Route::Live(notes, clock),
                 dropped,
             },
             Source::new(input),
@@ -136,8 +184,8 @@ impl MidiRouter {
         let Some(note) = parse(bytes) else { return };
         let dropped = match &mut self.notes {
             Route::Direct(notes) => notes.push(note).is_err(),
-            Route::Live(notes, epoch) => {
-                let epoch = epoch.load(Relaxed);
+            Route::Live(notes, clock) => {
+                let epoch = clock.stamp();
                 epoch.is_multiple_of(2) && notes.push((epoch, note)).is_err()
             }
         };

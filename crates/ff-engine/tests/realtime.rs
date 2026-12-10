@@ -172,6 +172,11 @@ fn midi_waits_for_its_project_when_a_reset_is_queued() {
             .iter()
             .all(|sample| sample.to_bits() == 0)
     );
+    assert_eq!(
+        ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed),
+        0,
+        "no stale key reached the intermediate processor"
+    );
     input.reclaim();
     process(&mut live, out.as_flattened_mut());
     assert_eq!(out[48][0].to_bits(), (60.0_f32 / 127.0).to_bits());

@@ -26,7 +26,7 @@ pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::Click,
     media::{self, AudioCache, Peaks},
-    midi::{MidiNote, MidiRouter, Source},
+    midi::{MidiClock, MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
     transport::{Playhead, Transport},
 };
@@ -74,7 +74,7 @@ pub(crate) type Assignments = BTreeMap<String, (String, PreparedHosted)>;
 enum Pending {
     Control(Message),
     Update(Arc<Snapshot>, Option<(String, Commit)>, Assignments),
-    Reset(Arc<Snapshot>),
+    Reset(Arc<Snapshot>, u64),
 }
 
 #[derive(Debug, Default)]
@@ -88,14 +88,16 @@ struct State {
     transport: Transport,
     mixer: Mixer,
     armed: Option<Arc<str>>,
+    midi_project: u64,
 }
 
 impl State {
-    fn new(project: &Project, rate: u32, pool: &AudioPool) -> Self {
+    fn new(project: &Project, rate: u32, pool: &AudioPool, midi_project: u64) -> Self {
         Self {
             transport: Transport::new(project, rate),
             mixer: Mixer::live_with(project, rate, pool),
             armed: first_track(project),
+            midi_project,
         }
     }
 }
@@ -135,7 +137,7 @@ pub struct LiveEngine {
     state: State,
     applied: u64,
     midi: Option<Box<Source>>,
-    midi_epoch: Arc<AtomicU64>,
+    midi_clock: Arc<MidiClock>,
     hum: Option<Box<HumOutput>>,
     held: [usize; 128],
     dropped: Arc<AtomicU64>,
@@ -161,7 +163,7 @@ pub struct EngineInput {
     audio_cache: AudioCache,
     armed: Option<Arc<str>>,
     dropped: Arc<AtomicU64>,
-    midi_epoch: Arc<AtomicU64>,
+    midi_clock: Arc<MidiClock>,
     hum: Option<Arc<Fence>>,
     recorder: Recorder,
     recording: bool,
@@ -203,8 +205,8 @@ impl LiveEngine {
         let playhead = Arc::new(Playhead::default());
         let (capture, recorder) = recorder::channel();
         let dropped = Arc::default();
-        let midi_epoch = Arc::default();
-        let mut state = State::new(project, rate, &snapshot.pool);
+        let midi_clock = Arc::default();
+        let mut state = State::new(project, rate, &snapshot.pool, 0);
         let plugin_errors = plugins.then(|| {
             let mut errors = BTreeMap::new();
             state
@@ -221,7 +223,7 @@ impl LiveEngine {
                 state,
                 applied: 0,
                 midi: None,
-                midi_epoch: Arc::clone(&midi_epoch),
+                midi_clock: Arc::clone(&midi_clock),
                 hum: None,
                 held: [0; 128],
                 dropped: Arc::clone(&dropped),
@@ -244,7 +246,7 @@ impl LiveEngine {
                 audio_cache,
                 armed: first_track(project),
                 dropped,
-                midi_epoch,
+                midi_clock,
                 hum: None,
                 recorder,
                 recording: false,
@@ -397,7 +399,6 @@ impl LiveEngine {
     fn reset(&mut self, mut state: Box<State>, lane_fades: Vec<(usize, usize)>) {
         self.invalidate_hum(self.state.transport.beat());
         self.clear_keys();
-        self.midi_epoch.fetch_add(2, Relaxed);
         state.mixer.fade_open_lanes(
             &self.state.mixer,
             self.state.transport.project_frame(),
@@ -463,7 +464,8 @@ impl LiveEngine {
             self.invalidate_hum(self.state.transport.beat());
             self.clear_keys();
             // Input queued for the old assignment cannot start a key on its replacement.
-            self.midi_epoch.fetch_add(2, Relaxed);
+            self.midi_clock
+                .advance_route(2, Some(self.state.midi_project));
         }
         if let Some(commit) = commit {
             // Adopt the voice into the new schedule before its onset can be played again.
@@ -525,7 +527,7 @@ impl LiveEngine {
         let beat = self.state.transport.heard_beat(buffer);
         let capture = &mut self.capture;
         let mut link = &mut self.midi;
-        let epoch = self.midi_epoch.load(Relaxed);
+        let epoch = self.midi_clock.for_project(self.state.midi_project);
         let mixer = &mut self.state.mixer;
         let armed = self.state.armed.as_deref();
         while let Some(source) = link {
@@ -550,7 +552,7 @@ impl LiveEngine {
 
     fn handoff(&mut self) {
         let owns_keys = self.hum.as_ref().is_some_and(|hum| !hum.fence.closed());
-        let epoch = self.midi_epoch.load(Relaxed);
+        let epoch = self.midi_clock.stamp();
         if owns_keys == epoch.is_multiple_of(2) {
             if owns_keys {
                 if let Some(track) = self.state.armed.as_deref() {
@@ -559,7 +561,7 @@ impl LiveEngine {
                 self.capture.close_keys(self.state.transport.beat());
                 self.clear_keys();
             }
-            self.midi_epoch.store(epoch.wrapping_add(1), Relaxed);
+            self.midi_clock.advance_route(1, None);
         }
     }
 
@@ -901,7 +903,8 @@ impl EngineInput {
         self.audition_waiting = None;
         self.finish_recording();
         let snapshot = self.snapshot(project);
-        self.pending.push_back(Pending::Reset(snapshot));
+        self.pending
+            .push_back(Pending::Reset(snapshot, self.midi_clock.open_project()));
         self.armed = first_track(project);
         self.reclaim();
     }
@@ -1034,8 +1037,13 @@ impl EngineInput {
         self.sent = snapshot;
     }
 
-    fn prepare_reset(&mut self, snapshot: Arc<Snapshot>) {
-        let mut state = Box::new(State::new(&snapshot.project, self.rate, &snapshot.pool));
+    fn prepare_reset(&mut self, snapshot: Arc<Snapshot>, midi_project: u64) {
+        let mut state = Box::new(State::new(
+            &snapshot.project,
+            self.rate,
+            &snapshot.pool,
+            midi_project,
+        ));
         if let Some(errors) = &mut self.plugin_errors {
             errors.clear();
             state
@@ -1105,7 +1113,7 @@ impl EngineInput {
     /// Adds an independent MIDI source. Dropping the router releases its keys.
     pub fn midi_router(&mut self) -> MidiRouter {
         let (router, source) =
-            MidiRouter::live(Arc::clone(&self.dropped), Arc::clone(&self.midi_epoch));
+            MidiRouter::live(Arc::clone(&self.dropped), Arc::clone(&self.midi_clock));
         self.push(Message::Midi(Box::new(source)));
         router
     }
@@ -1197,7 +1205,9 @@ impl EngineInput {
                 Pending::Update(snapshot, committed, assignments) => {
                     self.prepare_update(snapshot, committed, assignments);
                 }
-                Pending::Reset(snapshot) => self.prepare_reset(snapshot),
+                Pending::Reset(snapshot, midi_project) => {
+                    self.prepare_reset(snapshot, midi_project);
+                }
             }
         }
     }
