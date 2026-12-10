@@ -63,7 +63,7 @@ impl Catalog {
             return;
         };
         let command = Command::PluginPresetList {
-            track: track.id().into(),
+            target: track.id().into(),
             find: None,
             no_wait: true,
         };

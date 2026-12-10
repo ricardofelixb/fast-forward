@@ -340,21 +340,18 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
             edit(dir, &["track", "add", "key", "--audio"]);
             edit(dir, &["track", "insert", "add", "t1", "compressor"]);
         }
-        "plugin info" => {
+        "plugin info" | "plugin preset list" | "plugin preset load" => {
             fs::create_dir(dir.join("system")).expect("fixture plugin directory can be created");
             fs::write(dir.join("system/fixture-live.clap"), [])
                 .expect("fixture plugin marker can be created");
+            let plugin = if command == "plugin info" {
+                "ff.effect.latency"
+            } else {
+                "ff.effect"
+            };
             edit(
                 dir,
-                &[
-                    "track",
-                    "insert",
-                    "add",
-                    "t1",
-                    "clap",
-                    "--plugin",
-                    "ff.effect.latency",
-                ],
+                &["track", "insert", "add", "t1", "clap", "--plugin", plugin],
             );
         }
         _ => {}
@@ -385,8 +382,7 @@ fn each_registry_example_runs_against_a_fixture() {
         }
         seed_inserts_for_example(dir, spec.name);
         match spec.name {
-            "track plugin" | "plugin param list" | "plugin param get" | "plugin param set"
-            | "plugin preset list" | "plugin preset load" => {
+            "track plugin" | "plugin param list" | "plugin param get" | "plugin param set" => {
                 fs::create_dir(dir.join("system")).unwrap();
                 fs::write(dir.join("system/fixture.clap"), []).unwrap();
                 if spec.name != "track plugin" {

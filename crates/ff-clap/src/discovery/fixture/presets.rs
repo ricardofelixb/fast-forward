@@ -17,7 +17,7 @@ pub(super) const SYNTH: &[Program] = &[(c"Quiet", c"quiet", 0.25), (c"Loud", c"l
 pub(super) const ECHO: &[Program] = &[(c"Short", c"short", 0.2), (c"Long", c"long", 0.85)];
 
 pub(super) fn load(
-    host: &HostMainThreadHandle<'_>,
+    host: HostMainThreadHandle<'_>,
     location: Location<'_>,
     key: Option<&CStr>,
     programs: &[Program],
@@ -31,13 +31,13 @@ pub(super) fn load(
             if location == Location::Plugin
                 && let Some(extension) = extension
             {
-                extension.loaded(host, location, key);
+                extension.loaded(&host, location, key);
             }
             Ok(())
         }
         Err(message) => {
             if let Some(extension) = extension {
-                extension.on_error(host, location, key, 0, Some(message));
+                extension.on_error(&host, location, key, 0, Some(message));
             }
             Err(PluginError::Message("fixture rejected the preset"))
         }

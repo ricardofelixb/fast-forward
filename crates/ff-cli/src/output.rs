@@ -508,11 +508,11 @@ fn plugin_presets(data: &Value) -> Result<()> {
 }
 
 fn plugin_preset_loaded(data: &Value) -> Result<()> {
-    let track = data["track"].as_str().context("missing preset track")?;
+    let target = data["target"].as_str().context("missing preset target")?;
     let name = data["preset"]["name"]
         .as_str()
         .context("missing preset name")?;
-    writeln!(io::stdout().lock(), "Loaded preset {name} on {track}.")?;
+    writeln!(io::stdout().lock(), "Loaded preset {name} on {target}.")?;
     Ok(())
 }
 

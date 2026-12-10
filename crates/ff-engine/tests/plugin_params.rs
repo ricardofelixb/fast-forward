@@ -15,7 +15,7 @@ use ff_clap::{
 };
 use ff_core::Command;
 use ff_engine::{Request, RequestError, Session, SessionHandle};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[path = "support/no_input.rs"]
 mod no_input;
@@ -222,11 +222,17 @@ fn live_return_preset_load_changes_the_echo_and_undo_restores_editor_feedback() 
         "editor edit did not reach the return",
     );
 
-    let list = execute(&session, &["plugin preset list", "i1"]).unwrap();
+    let list =
+        Command::parse_wire(json!({"cmd": "plugin preset list", "args": {"track": "i1"}})).unwrap();
+    let list = session.execute(list.into()).result.unwrap();
     assert_eq!(list["target"], "i1");
     assert_eq!(list["return"], "r1");
     assert!(list.get("track").is_none());
-    let reply = execute(&session, &["plugin preset load", "i1", "long"]).unwrap();
+    let load = Command::parse_wire(
+        json!({"cmd": "plugin preset load", "args": {"track": "i1", "preset": "long"}}),
+    )
+    .unwrap();
+    let reply = session.execute(load.into()).result.unwrap();
     assert_eq!(reply["target"], "i1");
     assert_eq!(reply["return"], "r1");
     assert!(reply.get("track").is_none());

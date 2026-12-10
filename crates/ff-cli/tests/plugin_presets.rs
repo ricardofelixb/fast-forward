@@ -263,7 +263,7 @@ fn insert_presets_list_and_extend_the_rendered_echo_tail() {
     run(&["plugin", "preset", "load", "i1", "long"]);
     run(&["undo"]);
     assert_eq!(run(&measure), before);
-    run(&["quit"]);
+    run(&["quit", "--force"]);
     live.join().unwrap();
 }
 

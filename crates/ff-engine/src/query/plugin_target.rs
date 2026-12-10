@@ -140,7 +140,14 @@ impl<'a> Target<'a> {
         })
     }
 
-    pub(crate) fn param_reply(&self, plugin: &str, mut reply: Value) -> Value {
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Track(_) => "instrument",
+            Self::Effect { .. } => "effect",
+        }
+    }
+
+    pub(crate) fn reply(&self, plugin: &str, mut reply: Value) -> Value {
         let (key, owner) = match self {
             Self::Track(track) => ("track", track.id()),
             Self::Effect { owner, .. } => *owner,

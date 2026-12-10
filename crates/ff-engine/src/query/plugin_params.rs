@@ -1,5 +1,5 @@
 use ff_clap::{ClapError, Param, ParamFlags, ParamLookup, StateHandle, describe_state, find_param};
-use ff_core::{ClapSound, Command, CommandError, Project, Track};
+use ff_core::{ClapSound, Command, CommandError, Project};
 use serde_json::{Value, json};
 
 use super::plugin_target::Target;
@@ -33,7 +33,7 @@ pub(crate) fn execute<'a>(
             }
             _ => unreachable!("only parameter queries resolve a target"),
         };
-        Ok(target.param_reply(sound.clap_id(), reply))
+        Ok(target.reply(sound.clap_id(), reply))
     })())
 }
 
@@ -75,15 +75,8 @@ pub(crate) fn lookup_error(id: &str, selector: &str, error: ParamLookup) -> Comm
     }
 }
 
-pub(crate) fn instrument(track: &Track) -> Result<&str, CommandError> {
-    Ok(Target::Track(track).require_sound()?.clap_id())
-}
-
 pub(crate) fn no_params(target: &Target<'_>, plugin: &str) -> CommandError {
-    let kind = match target {
-        Target::Track(_) => "instrument",
-        Target::Effect { .. } => "effect",
-    };
+    let kind = target.kind();
     CommandError::new(
         "plugin_no_params",
         format!("{}: CLAP {kind} {plugin:?} has no parameters.", target.id()),

@@ -154,7 +154,7 @@ impl PluginPresetLoadImpl for Main<'_> {
         key: Option<&CStr>,
     ) -> Result<(), PluginError> {
         presets::load(
-            &self.2,
+            self.2,
             location,
             key,
             presets::ECHO,

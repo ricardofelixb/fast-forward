@@ -250,7 +250,7 @@ impl PluginPresetLoadImpl for Main<'_> {
         location: Location<'_>,
         key: Option<&CStr>,
     ) -> Result<(), PluginError> {
-        presets::load(&self.host, location, key, presets::SYNTH, 1.0, |level| {
+        presets::load(self.host, location, key, presets::SYNTH, 1.0, |level| {
             self.shared.edit.set_level(level);
         })
     }

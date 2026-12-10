@@ -635,16 +635,18 @@ commands! {
         state: PreparedClapEdit
     } => "plugin param set", Edit, "Set a CLAP parameter and save it in the plugin state", "fast-forward plugin param set t1 Amp/Level 0.25 --json";
     PluginPresetList {
-        track: String => TRACK,
+        #[serde(alias = "track")]
+        target: String => PLUGIN_TARGET,
         find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across preset name, category, collection and features, ignoring case"),
         #[serde(rename = "no-wait")]
         no_wait: bool => param("no-wait", OnOff, false, Some("off"), Argument::Switch, "Return immediately if the preset index is not ready"),
-    } => "plugin preset list", Query, "List presets for a track's CLAP instrument", "fast-forward plugin preset list t1 --find bass --json";
+    } => "plugin preset list", Query, "List presets for a CLAP instrument or effect", "fast-forward plugin preset list i1 --find delay --json";
     PluginPresetLoad {
-        track: String => TRACK,
+        #[serde(alias = "track")]
+        target: String => PLUGIN_TARGET,
         preset: String => param("preset", Text, true, None, Positional, "Preset ref from plugin preset list, or a case-insensitive name");
         state: PreparedClapEdit
-    } => "plugin preset load", Edit, "Load a CLAP instrument preset and save its state", "fast-forward plugin preset load t1 plugin#quiet --json";
+    } => "plugin preset load", Edit, "Load a preset into a CLAP instrument or effect and save its state", "fast-forward plugin preset load i1 plugin#long --json";
     PluginInfo { target: String => PLUGIN_TARGET }
         => "plugin info", Query, "Show a CLAP instrument or effect's metadata and latency", "fast-forward plugin info i1 --json";
     PluginShow { target: String => PLUGIN_TARGET }
@@ -1574,7 +1576,12 @@ impl CommandSpec {
     pub fn parse_args(&self, mut args: Map<String, Value>) -> Result<Command, CommandError> {
         if matches!(
             self.name,
-            "plugin show" | "plugin param list" | "plugin param get" | "plugin param set"
+            "plugin show"
+                | "plugin param list"
+                | "plugin param get"
+                | "plugin param set"
+                | "plugin preset list"
+                | "plugin preset load"
         ) && !args.contains_key("target")
             && let Some(track) = args.remove("track")
         {

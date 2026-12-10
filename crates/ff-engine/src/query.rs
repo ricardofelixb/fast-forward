@@ -20,6 +20,8 @@ use ff_dsp::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use self::plugin_target::Target;
+
 pub use ff_dsp::{Comparison, Measurement};
 
 pub use crate::query_wav::WavReport;
@@ -304,10 +306,14 @@ pub fn execute(
         Command::PatchShow { patch } => patch_show(project, patch)?,
         Command::PluginInfo { target } => plugin_target::offline_info(project, target)?,
         Command::PluginPresetList {
-            track,
+            target,
             find,
             no_wait,
-        } => plugin_presets(project.track(track)?, find.as_deref(), *no_wait)?,
+        } => plugin_presets(
+            &Target::resolve(project, target)?,
+            find.as_deref(),
+            *no_wait,
+        )?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::Measure {
@@ -382,12 +388,12 @@ fn plugin_list(kind: Option<&str>) -> Result<Value> {
     Ok(json!({"plugins": plugins}))
 }
 
-fn plugin_presets(track: &Track, find: Option<&str>, no_wait: bool) -> Result<Value> {
+fn plugin_presets(target: &Target<'_>, find: Option<&str>, no_wait: bool) -> Result<Value> {
     use ff_clap::PresetStatus;
 
-    let plugin = plugin_params::instrument(track)?;
+    let plugin = target.require_sound()?.clap_id();
     let status = ff_clap::preset_index(plugin, no_wait)
-        .map_err(|error| ff_dsp::clap_unavailable(track.id(), plugin, error))?;
+        .map_err(|error| target.unavailable(plugin, error))?;
     let mut presets = Vec::new();
     let supported = !matches!(status, PresetStatus::Unsupported);
     let complete = !matches!(status, PresetStatus::Pending);
@@ -414,10 +420,11 @@ fn plugin_presets(track: &Track, find: Option<&str>, no_wait: bool) -> Result<Va
                 "factory": preset.factory, "user": preset.user}));
         }
     }
-    Ok(
-        json!({"track": track.id(), "plugin": plugin, "supported": supported,
+    Ok(target.reply(
+        plugin,
+        json!({"supported": supported,
         "complete": complete, "skipped": skipped, "presets": presets}),
-    )
+    ))
 }
 
 /// Reports native audio metadata without requiring a project.
