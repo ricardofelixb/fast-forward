@@ -1,6 +1,7 @@
 //! Owns the HID connection for a live Komplete Kontrol keyboard.
 
 use std::{
+    collections::VecDeque,
     io::{self, ErrorKind},
     path::PathBuf,
     sync::{
@@ -18,9 +19,10 @@ use ff_kontrol::{
 use mio::{Events, Interest, Poll, Registry, Token, Waker, unix::SourceFd};
 use serde::{Deserialize, Serialize};
 
-use crate::{SessionHandle, Status, session::Snapshot};
+use crate::{SessionHandle, session::Snapshot};
 
 mod bindings;
+mod clap_worker;
 mod device;
 mod display;
 mod knobs;
@@ -234,6 +236,7 @@ fn run(
 
     let mut events = Events::with_capacity(2);
     loop {
+        bindings.poll_clap();
         let deadline = active
             .as_ref()
             .map_or(next_discovery, |device| device.display.deadline());
@@ -278,6 +281,7 @@ struct Connected {
     io: Box<dyn Device>,
     model: Model,
     decoder: Decoder,
+    pending: VecDeque<(Event, Instant)>,
     leds: Leds,
     display: Display,
 }
@@ -292,17 +296,21 @@ impl Connected {
     ) -> io::Result<Self> {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
-        let status = session.status();
         let view = session.view();
-        let leds = bindings.leds(&status, selected_track(&view), false);
+        let leds = bindings.leds(&view.status, selected_track(&view), false);
         let display = io.write_report(&report(model, &leds)).and_then(|()| {
-            Display::start(bindings.knob_frame(&view, Instant::now()), model, &mut *io)
+            Display::start(
+                bindings.knob_frame(session, &view, Instant::now()),
+                model,
+                &mut *io,
+            )
         });
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
             model,
             decoder: Decoder::new(model),
+            pending: VecDeque::new(),
             leds,
             display,
         })
@@ -315,23 +323,26 @@ impl Connected {
         bindings: &mut Bindings,
         events: &Events,
     ) -> io::Result<()> {
-        let mut buttons_changed = false;
         for event in events.iter().filter(|event| event.token() == DEVICE) {
             if event.is_error() || event.is_read_closed() {
                 return Err(ErrorKind::NotConnected.into());
             }
             if event.is_readable() {
-                buttons_changed |= self.read(registry, session, bindings)?;
+                self.read(registry)?;
             }
         }
+        let buttons_changed = self.dispatch(session, bindings)?;
         let now = Instant::now();
         let refresh = now >= self.display.deadline();
         if buttons_changed || refresh {
-            let status = session.status();
             let view = session.view();
-            self.update_leds(bindings, &status, &view, now)?;
+            self.update_leds(bindings, &view, now)?;
             if refresh {
-                let knob_page = (!bindings.knobs_midi()).then(|| bindings.knob_frame(&view, now));
+                let knob_page =
+                    (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));
+                if knob_page.is_some() {
+                    bindings.show_knob_error(&mut self.display);
+                }
                 self.display
                     .update(&view, now, knob_page, self.model, &mut *self.io)?;
             }
@@ -342,12 +353,11 @@ impl Connected {
     fn update_leds(
         &mut self,
         bindings: &Bindings,
-        status: &Status,
         view: &Snapshot,
         now: Instant,
     ) -> io::Result<()> {
         let leds = bindings.leds(
-            status,
+            &view.status,
             selected_track(view),
             self.display.showing_tracks(now),
         );
@@ -358,30 +368,36 @@ impl Connected {
         Ok(())
     }
 
-    fn read(
-        &mut self,
-        registry: &Registry,
-        session: &SessionHandle,
-        bindings: &mut Bindings,
-    ) -> io::Result<bool> {
-        let mut input = [0; 64];
+    fn dispatch(&mut self, session: &SessionHandle, bindings: &mut Bindings) -> io::Result<bool> {
         let mut buttons_changed = false;
+        // Owner commands such as Undo cannot overtake the final detents of a gesture.
+        while let Some(&(event, now)) = self.pending.front() {
+            if bindings.waits_for_clap(event) {
+                break;
+            }
+            self.pending.pop_front();
+            buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
+            let was_midi = bindings.knobs_midi();
+            bindings.handle(event, now, session, &mut self.display);
+            let midi = bindings.knobs_midi();
+            if midi != was_midi {
+                self.io
+                    .write_report(&if midi { midi_mode() } else { host_mode() })?;
+            }
+        }
+        Ok(buttons_changed)
+    }
+
+    fn read(&mut self, registry: &Registry) -> io::Result<()> {
+        let mut input = [0; 64];
         match self.io.read_report(&mut input) {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(length) => {
                 let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
-                let was_midi = bindings.knobs_midi();
-                for event in events {
-                    buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
-                    bindings.handle(event, now, session, &mut self.display);
-                }
-                let midi = bindings.knobs_midi();
-                if midi != was_midi {
-                    self.io
-                        .write_report(&if midi { midi_mode() } else { host_mode() })?;
-                }
+                self.pending
+                    .extend(events.into_iter().map(|event| (event, now)));
             }
             Err(error)
                 if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
@@ -393,8 +409,7 @@ impl Connected {
             &mut SourceFd(&self.io.as_raw_fd()),
             DEVICE,
             Interest::READABLE,
-        )?;
-        Ok(buttons_changed)
+        )
     }
 }
 

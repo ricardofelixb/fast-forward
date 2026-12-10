@@ -58,6 +58,10 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
+    pub(super) fn poll_clap(&mut self) {
+        self.knobs.poll_clap();
+    }
+
     pub(super) fn reset_connection(&mut self) {
         // Page selection belongs to the live session, not the USB connection.
         let mut knobs = std::mem::take(&mut self.knobs);
@@ -68,8 +72,19 @@ impl Bindings {
         };
     }
 
-    pub(super) fn knob_frame(&mut self, view: &Snapshot, now: Instant) -> Frame {
-        self.knobs.frame(view, now)
+    pub(super) fn knob_frame(
+        &mut self,
+        session: &SessionHandle,
+        view: &Snapshot,
+        now: Instant,
+    ) -> Frame {
+        self.knobs.frame(session, view, now)
+    }
+
+    pub(super) fn show_knob_error(&mut self, display: &mut Display) {
+        if let Some(error) = self.knobs.take_error() {
+            display.show_message(&[&error]);
+        }
     }
 
     pub(super) fn knobs_midi(&self) -> bool {
@@ -104,6 +119,29 @@ impl Bindings {
         leds
     }
 
+    fn action(&self, button: Button) -> Option<Action> {
+        BUTTONS.iter().find_map(|&(key, shifted, action)| {
+            (key == button && shifted == self.shift).then_some(action)
+        })
+    }
+
+    pub(super) fn waits_for_clap(&self, event: Event) -> bool {
+        self.knobs.clap_busy()
+            && match event {
+                Event::Encoder { .. } | Event::Pressed(Button::Up | Button::Down) => true,
+                Event::Pressed(button) => !matches!(
+                    self.action(button),
+                    None | Some(
+                        Action::PreviousPage
+                            | Action::NextPage
+                            | Action::ToggleTrackView
+                            | Action::ToggleKnobMode
+                    )
+                ),
+                _ => false,
+            }
+    }
+
     pub(super) fn handle(
         &mut self,
         event: Event,
@@ -125,17 +163,14 @@ impl Bindings {
                 if on {
                     display.clear_overlays();
                 }
-                self.knobs
-                    .touch(&session.view(), usize::from(knob), on, now);
+                self.knobs.touch(session, usize::from(knob), on, now);
             }
             Event::Turned { knob, steps } => {
                 display.clear_overlays();
                 self.knobs.turn(session, usize::from(knob), steps, now);
             }
             Event::Pressed(button) => {
-                if let Some(action) = BUTTONS.iter().find_map(|&(key, shifted, action)| {
-                    (key == button && shifted == self.shift).then_some(action)
-                }) {
+                if let Some(action) = self.action(button) {
                     self.execute(action, now, session, display);
                 }
             }
@@ -146,7 +181,7 @@ impl Bindings {
 
     fn move_track(&mut self, session: &SessionHandle, steps: i32) {
         move_track(session, steps);
-        self.knobs.sync(&session.view());
+        self.knobs.sync(session, &session.view());
     }
 
     fn execute(
@@ -200,7 +235,7 @@ impl Bindings {
                     } else {
                         1
                     };
-                    self.knobs.page_by(&session.view(), steps);
+                    self.knobs.page_by(session, steps);
                     display.clear_overlays();
                 }
                 return;

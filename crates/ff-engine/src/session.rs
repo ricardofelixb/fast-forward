@@ -113,11 +113,16 @@ pub(crate) struct Snapshot {
 
 type Callback = Box<dyn Fn(&Status) + Send>;
 
-#[derive(Clone, Copy)]
 enum RequestMode {
     Current,
     Generation(u64),
-    Gesture(GestureId),
+    Gesture(GestureId, Option<Box<SoundGuard>>),
+}
+
+struct SoundGuard {
+    track: String,
+    sound: ClapSound,
+    applied: mpsc::SyncSender<ClapSound>,
 }
 
 enum Message {
@@ -529,7 +534,16 @@ impl Session {
         mode: RequestMode,
         assignments: &mut Assignments,
     ) -> Reply {
-        if matches!(mode, RequestMode::Generation(expected) if expected != self.load_generation) {
+        let stale = match &mode {
+            RequestMode::Generation(expected) => *expected != self.load_generation,
+            RequestMode::Gesture(_, Some(target)) => self
+                .document
+                .project()
+                .clap_target(&target.track)
+                .is_none_or(|sound| !sound.same_revision(&target.sound)),
+            _ => false,
+        };
+        if stale {
             return Reply {
                 result: Err(project_changed()),
                 revision: self.document.revision(),
@@ -542,11 +556,17 @@ impl Session {
             _ => None,
         };
         let limiter_edit = matches!(request, Request::Command(Command::MasterLimiter { .. }));
-        let gesture = match mode {
-            RequestMode::Gesture(id) => Some(id),
+        let gesture = match &mode {
+            RequestMode::Gesture(id, _) => Some(*id),
             RequestMode::Current | RequestMode::Generation(_) => None,
         };
         let result = self.execute(request, gesture, assignments);
+        if result.is_ok()
+            && let RequestMode::Gesture(_, Some(target)) = mode
+            && let Some(sound) = self.document.project().clap_target(&target.track)
+        {
+            let _sent = target.applied.send(sound.clone());
+        }
         // Capture toggle results before another client can edit the project.
         let soloed = solo_track
             .filter(|_| result.is_ok())
@@ -1301,6 +1321,32 @@ impl SessionHandle {
 
     /// Executes an in-process edit or edit batch as part of a gesture, never over IPC.
     pub fn execute_gesture(&self, request: Request, gesture: GestureId) -> Reply {
+        self.execute_gesture_mode(request, RequestMode::Gesture(gesture, None))
+    }
+
+    // A delayed knob edit must not land on a reloaded or replaced instrument.
+    // Return the committed sound so the next target can check its revision too.
+    pub(crate) fn execute_sound_gesture(
+        &self,
+        request: Request,
+        gesture: GestureId,
+        track: String,
+        sound: ClapSound,
+    ) -> (Reply, Option<ClapSound>) {
+        let (applied, receive) = mpsc::sync_channel(1);
+        let guard = SoundGuard {
+            track,
+            sound,
+            applied,
+        };
+        let reply = self.execute_gesture_mode(
+            request,
+            RequestMode::Gesture(gesture, Some(Box::new(guard))),
+        );
+        (reply, receive.try_recv().ok())
+    }
+
+    fn execute_gesture_mode(&self, request: Request, mode: RequestMode) -> Reply {
         let edit_only = match &request {
             Request::Command(command) => command.spec().kind == Kind::Edit,
             Request::Batch(commands) => commands
@@ -1319,7 +1365,7 @@ impl SessionHandle {
                 limiter: None,
             };
         }
-        self.execute_on_owner(request, RequestMode::Gesture(gesture))
+        self.execute_on_owner(request, mode)
     }
 
     /// Executes a request only if the project observed by the caller is still loaded.

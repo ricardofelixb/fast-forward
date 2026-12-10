@@ -258,6 +258,8 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     keyboard.execute(Command::parse_text("open", &[path.to_str().unwrap(), "--discard"]).unwrap());
     // Opening replaces the project and clears the undo history.
     keyboard.expect_report(&led_report(MODEL, &[]));
+    // Without the fixture installed, the knob page reports the parameter list error first.
+    keyboard.expect_frame(&screen::message(&["clap_unavailable"]));
     keyboard.expect_page("Gate");
     let error = keyboard
         .session
@@ -298,5 +300,6 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     keyboard.expect_report(&host_mode());
     expect_leds(&keyboard, &[shift, mute]);
     expect_leds(&keyboard, &[mute]);
+    keyboard.expect_frame(&screen::message(&["clap_unavailable"]));
     keyboard.expect_page("Missing");
 }

@@ -186,7 +186,9 @@ impl PluginMainThreadParams for Main<'_> {
         if self.shared.check(false).is_err() {
             return;
         }
-        let (id, name, module, max, flags): (_, &[u8], &[u8], _, _) = match index {
+        // The GUI fixture declares its automatable Gain after Level, out of ID order.
+        let index = index ^ u32::from(self.shared.gui);
+        let (id, name, module, max, mut flags): (_, &[u8], &[u8], _, _) = match index {
             0 => (GAIN, b"Gain", b"", 128.0, ParamInfoFlags::IS_STEPPED),
             1 => (
                 LEVEL,
@@ -208,6 +210,9 @@ impl PluginMainThreadParams for Main<'_> {
             ),
             _ => return,
         };
+        if id == GAIN && self.shared.gui {
+            flags |= ParamInfoFlags::IS_AUTOMATABLE;
+        }
         writer.set(&ParamInfo {
             id,
             flags,
