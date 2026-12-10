@@ -2,7 +2,7 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     io::{Read, Write},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use super::events;
@@ -65,6 +65,7 @@ pub(super) fn instance<'a>(
             let shared = Shared {
                 host,
                 edit: edit::Gain::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
+                request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
             shared.check(false)?;
             Ok(shared)
@@ -90,6 +91,7 @@ struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
     edit: edit::Gain,
+    request_restart: AtomicBool,
 }
 struct Main<'a> {
     host: HostMainThreadHandle<'a>,
@@ -109,6 +111,7 @@ struct Processor<'a> {
     echo: usize,
     echo_status: ProcessStatus,
     finite_tail: bool,
+    processing: bool,
 }
 
 #[expect(
@@ -332,23 +335,30 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             echo: 0,
             echo_status: ProcessStatus::Tail,
             finite_tail: false,
+            processing: false,
         })
     }
 
     fn start_processing(&mut self) -> Result<(), PluginError> {
         self.shared.check(true)?;
+        self.processing = true;
         self.shared.host.request_callback();
+        if self.shared.request_restart.swap(false, Ordering::Relaxed) {
+            self.shared.host.request_process();
+            self.shared.host.request_restart();
+        }
         Ok(())
     }
 
     fn deactivate(self, _: &Main<'a>) {
-        if self.shared.check(false).is_ok() {
+        if self.shared.check(false).is_ok() && !self.processing {
             FIXTURE_DEACTIVATIONS.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn stop_processing(&mut self) {
         if self.shared.check(true).is_ok() {
+            self.processing = false;
             FIXTURE_STOPS.fetch_add(1, Ordering::Relaxed);
         }
     }

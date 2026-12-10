@@ -8,7 +8,11 @@ mod hum;
 #[path = "support/plugin.rs"]
 mod plugin;
 
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    sync::{Arc, atomic::Ordering},
+    thread,
+    time::{Duration, Instant},
+};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project, Ticks};
@@ -59,6 +63,16 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
     process(&mut live, out.as_flattened_mut());
     assert_eq!(live.plugin_overloads(), 1);
     assert_eq!(ff_clap::FIXTURE_RESETS.load(Ordering::Relaxed), 1);
+    // The counted audio callback requested a main callback in start_processing.
+    // It must arrive without another audio block, a UI tick or retirement.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "audio-role request did not reach the owner"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
     assert!(out[48..80].iter().all(|frame| frame[0] > 0.9));
     assert!(out[80..112].iter().all(|frame| frame[0].to_bits() == 0));
     assert!(out[112..].iter().all(|frame| frame[0] > 0.0));

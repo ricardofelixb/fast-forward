@@ -16,10 +16,11 @@ use clack_extensions::{
 use clack_plugin::prelude::*;
 
 const FAILURE: PluginError = PluginError::Message("fixture could not register CLAP host events");
-static NEXT: Mutex<Option<(UnixStream, mpsc::Sender<HostEvent>)>> = Mutex::new(None);
+type Setup = (UnixStream, bool, mpsc::Sender<HostEvent>);
+static NEXT: Mutex<Option<Setup>> = Mutex::new(None);
 
 /// Observations from the event fixture's plugin callbacks.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 #[doc(hidden)]
 pub enum HostEvent {
     /// Instance initialized on this OS thread.
@@ -30,18 +31,22 @@ pub enum HostEvent {
     Tick,
     /// The fd became writable after modifying its interest.
     Write,
+    /// Plugin destruction returned its still-open socket.
+    Retired(UnixStream),
 }
 
 /// Pass a plugin-owned socket to the next event fixture, returning its event receiver.
 #[doc(hidden)]
-pub fn fixture_socket(socket: UnixStream) -> mpsc::Receiver<HostEvent> {
+pub fn fixture_socket(socket: UnixStream, keep_registered: bool) -> mpsc::Receiver<HostEvent> {
     let (send, receive) = mpsc::channel();
-    *NEXT.lock().expect("fixture socket setup is not poisoned") = Some((socket, send));
+    *NEXT.lock().expect("fixture socket setup is not poisoned") =
+        Some((socket, keep_registered, send));
     receive
 }
 
 pub(super) struct Probe {
-    socket: UnixStream,
+    socket: Option<UnixStream>,
+    keep_registered: bool,
     send: mpsc::Sender<HostEvent>,
     owner: ThreadId,
     timer: TimerId,
@@ -51,7 +56,7 @@ pub(super) struct Probe {
 
 impl Probe {
     pub(super) fn register(host: HostMainThreadHandle<'_>) -> Result<Self, PluginError> {
-        let (socket, send) = NEXT
+        let (socket, keep_registered, send) = NEXT
             .lock()
             .map_err(|_poisoned| FAILURE)?
             .take()
@@ -74,7 +79,8 @@ impl Probe {
         let owner = thread::current().id();
         let _sent = send.send(HostEvent::Init(owner));
         Ok(Self {
-            socket,
+            socket: Some(socket),
+            keep_registered,
             send,
             owner,
             timer,
@@ -86,9 +92,9 @@ impl Probe {
     pub(super) fn on_timer(&self, host: HostMainThreadHandle<'_>, id: TimerId) {
         assert_eq!(thread::current().id(), self.owner);
         assert_eq!(id, self.timer);
-        let ticks = self.ticks.get() + 1;
+        let ticks = self.ticks.get().saturating_add(1);
         self.ticks.set(ticks);
-        if ticks == 2 {
+        if ticks == 2 && !self.keep_registered {
             let ext = host
                 .get_extension::<HostTimer>()
                 .expect("timer support remains available");
@@ -107,20 +113,22 @@ impl Probe {
         edit: impl FnOnce(u8),
     ) {
         assert_eq!(thread::current().id(), self.owner);
-        assert_eq!(fd, self.socket.as_raw_fd());
+        let mut socket = self
+            .socket
+            .as_ref()
+            .expect("fixture owns the socket until destruction");
+        assert_eq!(fd, socket.as_raw_fd());
         let ext = host
             .get_extension::<HostPosixFd>()
             .expect("fd support remains available");
         if flags == FdFlags::READ {
             let reads = self.reads.get();
             // Keep data pending through two timer ticks to exercise level readiness.
-            if reads == 1 && self.ticks.get() < 2 {
+            if reads == 1 && (self.keep_registered || self.ticks.get() < 2) {
                 return;
             }
             let mut byte = [0];
-            (&self.socket)
-                .read_exact(&mut byte)
-                .expect("one byte is ready");
+            socket.read_exact(&mut byte).expect("one byte is ready");
             self.reads.set(reads + 1);
             if reads == 1 {
                 edit(byte[0]);
@@ -134,6 +142,15 @@ impl Probe {
                 .expect("unregister from fd callback");
             assert!(ext.unregister_fd(&host, fd).is_err());
             let _sent = self.send.send(HostEvent::Write);
+        }
+    }
+}
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        assert_eq!(thread::current().id(), self.owner);
+        if let Some(socket) = self.socket.take() {
+            let _sent = self.send.send(HostEvent::Retired(socket));
         }
     }
 }
