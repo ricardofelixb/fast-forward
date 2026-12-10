@@ -1,0 +1,25 @@
+story_id: e17s08
+title: "Select tracks, mute and solo, and switch knobs to MIDI"
+spec: e17s08-track-selection.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-engine --test controller_tracks --test controller_buttons"
+tasks:
+  - id: 1
+    description: Bind encoder turns and headless Up/Down pushes to arming the next or previous note track, and add the TRACK view.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [controller, selection]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_tracks"
+  - id: 2
+    description: Bind SHIFT+M and SHIFT+S to mute and solo toggles with M and S LEDs following the selected track.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [controller, mixer]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_tracks"
+  - id: 3
+    description: Bind PLUG-IN to PluginShow for CLAP tracks and SHIFT+PLUG-IN to the knob MIDI-mode toggle.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [controller, plugins]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_tracks --test controller_buttons"

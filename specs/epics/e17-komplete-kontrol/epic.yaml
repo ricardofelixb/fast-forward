@@ -1,0 +1,133 @@
+id: e17
+slug: komplete-kontrol
+title: Play and control Fast Forward from a Komplete Kontrol keyboard
+scope: specs/epics/e17-komplete-kontrol/scope.yaml
+status: planned
+bcps: 77
+stories:
+  - id: e17s01
+    title: "Probe the M32 over HID and record its protocol"
+    spec: e17s01-probe-device.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-kontrol --test fixtures && python3 -I tools/kontrol-probe.py check crates/ff-kontrol/tests/fixtures/m32 && bash tools/check.sh unsafe shear typos"
+  - id: e17s02
+    title: "Find supported keyboards and install the udev rule once"
+    spec: e17s02-controller-setup.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e17s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-kontrol --test discovery --test setup && cargo nextest run --locked -p ff-cli --test controller --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e17s03
+    title: "Decode controls and encode LED and mode reports"
+    spec: e17s03-input-leds.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e17s02]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-kontrol --test input --test leds --test fixtures"
+  - id: e17s04
+    title: "Draw and encode the 128×32 screen"
+    spec: e17s04-screen.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e17s02]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-kontrol --test screen"
+  - id: e17s05
+    title: "Run the keyboard from live sessions"
+    spec: e17s05-controller-runtime.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e17s03, e17s04]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_runtime --test session && cargo nextest run --locked -p ff-cli --test live_session --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh deny shear"
+  - id: e17s06
+    title: "One undo step per knob turn and tap-tempo run"
+    spec: e17s06-gestures-tap-tempo.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e17s05]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test undo && cargo nextest run --locked -p ff-engine --test controller_gestures --test session"
+  - id: e17s07
+    title: "Transport and edit buttons with LEDs"
+    spec: e17s07-transport-buttons.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e17s06]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_buttons --test transport"
+  - id: e17s08
+    title: "Select tracks, mute and solo, and switch knobs to MIDI"
+    spec: e17s08-track-selection.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e17s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_tracks --test controller_buttons"
+  - id: e17s09
+    title: "Knobs play the selected track's built-in patch"
+    spec: e17s09-patch-knobs.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e17s08]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test patches && cargo nextest run --locked -p ff-engine --test controller_knobs && cargo nextest run --locked -p ff-ui --test patch_panel --test patch_nudge"
+  - id: e17s10
+    title: "Knobs play the selected track's CLAP instrument"
+    spec: e17s10-clap-knobs.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e17s09, e15s05]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_clap --test controller_knobs"
+  - id: e17s11
+    title: "PRESET buttons step through sounds"
+    spec: e17s11-preset-buttons.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e17s10, e15s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_presets"
+  - id: e17s12
+    title: "BROWSER, 4-D navigation, QUANTIZE and PLUG-IN in the window"
+    spec: e17s12-window-buttons.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e17s09]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test controller_window && cargo nextest run --locked -p ff-ui --test controller --test patch_picker --test piano_roll_keyboard"
+  - id: e17s13
+    title: "Count-in before recording"
+    spec: e17s13-count-in.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e17s07]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --test realtime --test midi_record --test controller_buttons && cargo nextest run --locked -p ff-cli --test commands --test midi && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e17s14
+    title: "Controller skill reference and the hardware check"
+    spec: e17s14-skill-hardware-check.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e17s10, e17s11, e17s12, e17s13]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo nextest run --locked -p ff-engine --test controller_runtime --test controller_buttons --test controller_tracks --test controller_knobs --test controller_window"

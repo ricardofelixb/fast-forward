@@ -1,0 +1,2 @@
+# Give the active seat access to Komplete Kontrol A-series and M32 HID nodes.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="17cc", ATTRS{idProduct}=="1730|1740|1750|1860", TAG+="uaccess"

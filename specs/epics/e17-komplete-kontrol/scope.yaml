@@ -1,0 +1,58 @@
+feature_name: Play and control Fast Forward from a Komplete Kontrol keyboard
+core_value: Plug in a Komplete Kontrol M32 (or an A25, A49 or A61) and its transport, edit and navigation buttons, eight knobs, LEDs and screen drive Fast Forward with no configuration beyond one `fast-forward controller setup`.
+summary: |
+  The M32's keys and touch strips already reach Fast Forward as normal MIDI, but none of its buttons send MIDI, and its LEDs and 128×32 screen are driven only through a vendor HID interface (/dev/hidraw* for USB 17cc:1860). Native Instruments' host integration does not exist on Linux, so this epic speaks the HID protocol directly, as the open-source projects listed under references do. The A-series (A25 17cc:1730, A49 17cc:1740, A61 17cc:1750) shares the protocol family with known differences (30-byte input report, 4-D dial byte), so the code is one device family with a model table, not M32-only code.
+
+  The first story probes the real M32 and commits a protocol note and recorded reports as test fixtures; if the device cannot be driven, the epic stops there. Then a new pure crate `ff-kontrol` holds discovery, the udev rule, report decoding and LED and screen encoding, all tested against the fixtures. A controller thread in ff-engine, started by `serve` and the window, opens the device, switches the knobs to HID (relative, so values never jump), restores MIDI mode on exit, and turns button presses into the same Commands the CLI and window use. Knob turns, tap runs and preset presses are each one undo step. Knobs map with no setup to the selected (armed) note track's sound: a curated page for built-in patches, and for CLAP instruments the automatable parameters from e15, eight per page.
+
+  Access to the HID node needs a udev rule tagging the four product IDs `uaccess`. `fast-forward controller setup` installs it once through pkexec; nothing has to be repeated per session, per boot or per replug.
+in_scope:
+  - 'e17s01: Probe the M32 over HID and commit a protocol note, the udev rule and recorded report fixtures; stop the epic if the device cannot be driven.'
+  - 'e17s02: Discover supported keyboards and install the udev rule once with `controller setup`; report access with `controller status`.'
+  - 'e17s03: Decode button, knob, touch and 4-D encoder reports and encode LED and mode reports for every model.'
+  - 'e17s04: Draw knob pages, details and messages into a 128×32 frame with an original font and encode it for the screen.'
+  - 'e17s05: Run the keyboard from live sessions: discovery, hotplug, host mode, restore on exit, MIDI port connect and a `controller` status field.'
+  - 'e17s06: Merge a controller gesture into one undo step and add tap tempo.'
+  - 'e17s07: Transport and edit buttons with LEDs.'
+  - 'e17s08: Track selection with the 4-D encoder, the track view, mute and solo, the plugin editor and the knob MIDI-mode toggle.'
+  - 'e17s09: Knob pages for built-in patches, paging, and copying a factory patch before the first turn.'
+  - 'e17s10: Knob pages for CLAP instruments through the e15 parameter commands.'
+  - 'e17s11: PRESET up and down for built-in sounds and CLAP presets.'
+  - 'e17s12: Window actions: BROWSER, 4-D pushes and press, QUANTIZE and the patch panel.'
+  - 'e17s13: A live-only count-in and SHIFT+REC to toggle it.'
+  - 'e17s14: Agent skill reference for controllers and the hardware check on the M32 and the A61.'
+out_of_scope:
+  - Pitch bend and the mod strip. Fast Forward's MIDI input keeps dropping them (crates/ff-engine/src/midi.rs:131–142); a later epic handles them for all keyboards.
+  - SCALE, ARP and IDEAS. SHIFT+QUANTIZE does nothing because Fast Forward has no automation writing; recording knob moves into lanes is also excluded by e15.
+  - Knobs for effects (e16), returns, the mixer, or audio tracks. Audio tracks cannot be selected from the keyboard.
+  - MIDI learn or any use of the knobs' MIDI CC by Fast Forward. In MIDI mode (SHIFT+PLUG-IN) Fast Forward ignores the knobs.
+  - User mappings, configuration files or per-device settings.
+  - Komplete Kontrol S-series MK2/MK3 (qKontrol, komplete-kontrol-mk2-utils), Maschine, Traktor and NIHIA/NKS integration.
+  - The octave buttons, which stay local to the firmware, and the A-series light guide, if any.
+  - A window notice for a missing udev rule; `status`, `controller status` and serve's start-up line carry the hint.
+  - An upstream systemd hwdb entry for 17cc:1730/1740/1750/1860 in 70-av-production.hwdb, which would make the rule unnecessary for everyone. It is an outward-facing pull request that needs the user's approval; listed as a follow-up.
+constraints:
+  - '`#![forbid(unsafe_code)]` in crates/ff-kontrol and everywhere else as AGENTS.md says. No new external crates: hidraw is read and written with std file I/O, discovery reads sysfs, and the controller thread polls with mio, which is already a workspace dependency. No hidapi, libusb or nix.'
+  - Copy no code from Gori/my-kontrol (GPL-3.0), hugovangalen/komplementary-kontrol (GPL-3.0) or the giulioz gist (no licence). UncleAndy/kontrol-rs is MIT, but only its documented facts are used. crates/ff-kontrol/PROTOCOL.md cites each fact as measured or from a named reference.
+  - Discover devices through /sys/class/hidraw by vendor and product ID, never by node number; /dev/hidraw4 is only this machine's current node.
+  - The controller runs only in live sessions (`serve` and the window) and never with `--no-midi` or `-p`. Sessions built by tests (`Session::start*`) never open devices; tests use a fake device over a Unix datagram pair and a temporary sysfs tree.
+  - Every change goes through SessionHandle requests and the existing Commands. One knob turn, one tap run, and one button press are each one undo step. Nothing writes the model directly.
+  - Restore MIDI mode, LEDs off and a blank screen when the controller stops cleanly. Reading the device never waits on a plugin call.
+  - The audio thread does not allocate, lock or wait (crates/ff-engine/tests/realtime.rs); only the count-in story touches it.
+  - crates/ff-cli/skill/references/commands.md is at 199 of its 200-line budget (crates/ff-cli/src/skill/gate.rs:202). Stories that add commands free lines by tightening prose; never raise the limit.
+  - Do not edit e15 or e16 capsules. e17s10 waits for e15s05 and e17s11 for e15s07. e15s03 also changes crates/ff-core/src/model/document.rs; e17s06 rebases onto it.
+  - One pull request per story, about 400 changed lines including tests.
+success_criteria:
+  - After one `fast-forward controller setup` (one polkit prompt), opening Fast Forward with the M32 plugged in, or plugging it in later, gives working buttons, knobs, LEDs and screen across reboots and replugs with no other step.
+  - Each button in the confirmed mapping does its action; buttons without a function do nothing and stay dark.
+  - Turning a knob changes the selected track's built-in patch or CLAP instrument without a jump, the screen shows the page's names and values, and one undo restores the whole turn.
+  - All hardware behaviour has fixture-based tests that pass in CI with no keyboard attached.
+  - A musician completes the e17s14 check on the M32. The A61 result is recorded as passed, as passed with listed differences, or as not yet connected; CI success alone does not close the epic.
+references:
+  - 'Impact map: explorer job fast-forward-c87c5a at 5dfea2ee. Rechecked against 6981a258 (List CLAP effects beside instruments, #191): no changes to MIDI input, session, transport, document history or the patch panel; the clean checkout had no local diff or untracked files.'
+  - 'M32 reverse engineering of stock firmware 1.40: https://github.com/Gori/my-kontrol docs/hardware/m32.md (GPL-3.0, facts only).'
+  - 'A49 captured codes: https://github.com/UncleAndy/kontrol-rs doc/Captured_Codes.md (MIT, facts only).'
+  - 'A61 (0x1750) host mode, buttons, LCD and LEDs: https://gist.github.com/giulioz/7c0d43d97477194a3e18bed37e4e992f (no licence, facts only).'
+  - 'A-series on Linux: https://github.com/hugovangalen/komplementary-kontrol (GPL-3.0, unmaintained since 2023-06, facts only).'
+  - 'uaccess: /usr/lib/udev/rules.d/70-uaccess.rules:101 and /usr/lib/udev/hwdb.d/70-av-production.hwdb (systemd 262), which lists NI Maschine and Traktor products but no Komplete Kontrol A or M.'
+  - 'This machine: M32 at /dev/hidraw4 (HID_NAME=Native Instruments KOMPLETE KONTROL M32, crw------- root), ALSA port KOMPLETE KONTROL M32 MIDI 1 (seq client 28), MIDI-mode knobs CC 14–21 on channel 1, absolute 0–127.'

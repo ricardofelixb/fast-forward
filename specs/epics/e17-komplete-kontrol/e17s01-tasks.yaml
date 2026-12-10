@@ -1,0 +1,25 @@
+story_id: e17s01
+title: "Probe the M32 over HID and record its protocol"
+spec: e17s01-probe-device.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-kontrol --test fixtures && python3 -I tools/kontrol-probe.py check crates/ff-kontrol/tests/fixtures/m32 && bash tools/check.sh unsafe shear typos"
+tasks:
+  - id: 1
+    description: Add the empty ff-kontrol crate, the udev rule file and tools/kontrol-probe.py with find, mode, listen, record, leds, screen and check; install the rule once with pkexec.
+    status: passing
+    risk: P1
+    allure: {severity: critical, categories: [hardware, setup]}
+    verify: "python3 -I tools/kontrol-probe.py --help && bash tools/check.sh unsafe shear typos"
+  - id: 2
+    description: Probe the M32 with a person at the keyboard, record the seven fixture files and write PROTOCOL.md including the A-series and licence sections; stop the epic if the device cannot be driven.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [hardware, protocol]}
+    verify: "python3 -I tools/kontrol-probe.py check crates/ff-kontrol/tests/fixtures/m32"
+  - id: 3
+    description: Add crates/ff-kontrol/tests/fixtures.rs checking headers, lengths, report IDs and press/release pairs for every documented button.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [hardware, fixtures]}
+    verify: "cargo nextest run --locked -p ff-kontrol --test fixtures"
