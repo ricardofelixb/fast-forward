@@ -66,7 +66,8 @@ pub(super) fn instance<'a>(
             let shared = Shared {
                 host,
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
-                edit: edit::Gain::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
+                has_params: descriptor.id() != Some(c"ff.fixture.no-params"),
+                edit: edit::Controls::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
             shared.check(false)?;
@@ -82,6 +83,7 @@ pub(super) fn instance<'a>(
                 host,
                 shared,
                 midi,
+                read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 mode: Cell::new(RenderMode::Realtime),
                 events,
             })
@@ -93,7 +95,8 @@ struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
     gui: bool,
-    edit: edit::Gain,
+    has_params: bool,
+    edit: edit::Controls,
     request_restart: AtomicBool,
 }
 struct Main<'a> {
@@ -101,6 +104,7 @@ struct Main<'a> {
     shared: &'a Shared<'a>,
     mode: Cell<RenderMode>,
     midi: bool,
+    read_only: bool,
     events: Option<events::Probe>,
 }
 struct Processor<'a> {
@@ -208,11 +212,13 @@ impl Plugin for Gate {
         if shared.is_some_and(|shared| shared.gui) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
+        if shared.is_some_and(|shared| shared.has_params) {
+            builder.register::<clack_extensions::params::PluginParams>();
+        }
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
-            .register::<clack_extensions::params::PluginParams>()
             .register::<PluginState>()
             .register::<PluginTail>()
             .register::<clack_extensions::timer::PluginTimer>()
@@ -253,6 +259,7 @@ impl PluginStateImpl for Main<'_> {
         let gain = self.shared.edit.value();
         output
             .write_all(&[0, 255, 128, gain])
+            .and_then(|()| output.write_all(&self.shared.edit.level().to_le_bytes()))
             .map_err(|_stream| FAILURE)?;
         self.after_save();
         Ok(())
@@ -265,10 +272,21 @@ impl PluginStateImpl for Main<'_> {
         let [0, 255, 128, gain @ 0..=128] = state else {
             return Err(FAILURE);
         };
-        if input.read(&mut [0]).map_err(|_stream| FAILURE)? != 0 {
+        let mut level = [0; 8];
+        let read = input.read(&mut level).map_err(|_stream| FAILURE)?;
+        let level = if read == 0 {
+            1.0 // Legacy state ended at Gain.
+        } else {
+            input
+                .read_exact(&mut level[read..])
+                .map_err(|_stream| FAILURE)?;
+            f64::from_le_bytes(level)
+        };
+        if !(0.0..=1.0).contains(&level) || input.read(&mut [0]).map_err(|_stream| FAILURE)? != 0 {
             return Err(FAILURE);
         }
         self.shared.edit.set(gain);
+        self.shared.edit.set_level(level);
         Ok(())
     }
 }
@@ -399,7 +417,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         let mut channels = channels.iter_mut();
         let left = channels.next().ok_or(FAILURE)?;
         let right = channels.next().ok_or(FAILURE)?;
-        let gain = f32::from(self.shared.edit.value()) / 128.0;
+        let gain = self.shared.edit.amplitude();
         let mut pending = events.input.iter().peekable();
         for (offset, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let mut saw_on = false;

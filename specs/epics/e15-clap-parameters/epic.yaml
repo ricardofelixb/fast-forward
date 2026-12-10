@@ -1,0 +1,115 @@
+id: e15
+slug: clap-parameters
+title: Control a hosted CLAP instrument's parameters and presets
+scope: specs/epics/e15-clap-parameters/scope.yaml
+status: planned
+bcps: 68
+stories:
+  - id: e15s01
+    title: "Read parameters and edit state headlessly in ff-clap"
+    spec: e15s01-host-params.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params --test headless_note --test host_events && bash tools/check.sh unsafe"
+  - id: e15s02
+    title: "List and read a track plugin's parameters from the CLI"
+    spec: e15s02-param-list.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e15s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e15s03
+    title: "Set a parameter as an undoable state revision"
+    spec: e15s03-param-set.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e15s02]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e15s04
+    title: "Keep the live instance in step with state revisions"
+    spec: e15s04-live-revisions.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e15s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test plugin_state --test session --test realtime"
+  - id: e15s05
+    title: "Set a parameter through the running instance"
+    spec: e15s05-live-param-events.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e15s04]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params --test host_events && cargo nextest run --locked -p ff-engine --test plugin_params --test realtime"
+  - id: e15s06
+    title: "Index and list a plugin's presets"
+    spec: e15s06-preset-list.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e15s02]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe deny shear"
+  - id: e15s07
+    title: "Load a preset onto a track"
+    spec: e15s07-preset-load.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e15s04, e15s06]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e15s08
+    title: "Store and edit plugin parameter automation lanes"
+    spec: e15s08-param-lanes.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e15s02]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test automation_targets --test file && cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e15s09
+    title: "Play parameter lanes live and in offline render"
+    spec: e15s09-lane-playback.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e15s05, e15s08]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params && cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test plugin_automation --test realtime && cargo nextest run --locked -p ff-cli --all-features --test automation_params"
+  - id: e15s10
+    title: "Draw plugin parameter lanes in the timeline"
+    spec: e15s10-timeline-lanes.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e15s09]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys --test automation_mouse --test automation_view && bash tools/shot.sh plugin-automation"
+  - id: e15s11
+    title: "Browse and load presets in the instrument picker"
+    spec: e15s11-picker-presets.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e15s07]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui --test patch_picker && bash tools/shot.sh picker-presets picker-plugins && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e15s12
+    title: "Run the whole workflow on the fixture and qualify Diva"
+    spec: e15s12-diva-control.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e15s10, e15s11]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_control_song -E 'all()' && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

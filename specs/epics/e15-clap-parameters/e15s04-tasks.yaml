@@ -1,0 +1,19 @@
+story_id: e15s04
+title: "Keep the live instance in step with state revisions"
+spec: e15s04-live-revisions.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test plugin_state --test session --test realtime"
+tasks:
+  - id: 1
+    description: Add the owner Load message and track the applied revision per hosted instance in live.rs, loading new revisions into the existing instance and reporting clap_state_load on failure.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [live-engine, plugin-state]}
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test realtime"
+  - id: 2
+    description: Capture the live instance before a set and before switching revisions in history, drop the plugin_param_live refusal, and cover set, undo, redo, batch and dirty with the fixture.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [undo, live-engine]}
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test plugin_state --test session"

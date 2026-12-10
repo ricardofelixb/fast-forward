@@ -26,6 +26,7 @@ pub(super) fn load(path: &Path) -> Option<crate::Entry> {
         "fixture-live.clap",
         "fixture-events.clap",
         "fixture-gui.clap",
+        "fixture-params.clap",
     ]
     .iter()
     .any(|name| file == *name)
@@ -69,6 +70,14 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
             );
         }
+        if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-params.clap")) {
+            descriptors.extend([
+                PluginDescriptor::new("ff.fixture.no-params", "Fixture without Params")
+                    .with_features([INSTRUMENT]),
+                PluginDescriptor::new("ff.fixture.read-only", "Fixture with Read-only Level")
+                    .with_features([INSTRUMENT]),
+            ]);
+        }
         Ok(Self(PluginFactoryWrapper::new(Factory(descriptors))))
     }
 
@@ -90,7 +99,11 @@ impl PluginFactoryImpl for Factory {
 
     fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
         let midi = match id.to_bytes() {
-            b"ff.fixture" | b"ff.fixture.events" | b"ff.fixture.gui" => false,
+            b"ff.fixture"
+            | b"ff.fixture.events"
+            | b"ff.fixture.gui"
+            | b"ff.fixture.no-params"
+            | b"ff.fixture.read-only" => false,
             b"ff.fixture.midi" => true,
             _ => return None,
         };

@@ -17,6 +17,7 @@ use super::{FAILURE, Main, Processor};
 
 static EDIT: AtomicU64 = AtomicU64::new(0);
 const GAIN: ClapId = ClapId::new(0);
+const LEVEL: ClapId = ClapId::new(1);
 const NO_EDIT: u8 = u8::MAX;
 
 /// Simulates a GUI gain edit on a 1-based fixture instance, using either params or state.
@@ -32,18 +33,20 @@ pub static FIXTURE_FAIL_SAVE: AtomicU32 = AtomicU32::new(0);
 /// Makes this fixture instance report a change after writing its next snapshot.
 pub static FIXTURE_LATE_DIRTY: AtomicU32 = AtomicU32::new(0);
 
-pub(super) struct Gain {
+pub(super) struct Controls {
     index: u32,
     value: AtomicU8,
     pending: AtomicU8,
+    level: AtomicU64,
 }
 
-impl Gain {
+impl Controls {
     pub(super) const fn new(index: u32) -> Self {
         Self {
             index,
             value: AtomicU8::new(128),
             pending: AtomicU8::new(NO_EDIT),
+            level: AtomicU64::new(1.0_f64.to_bits()),
         }
     }
 
@@ -53,6 +56,33 @@ impl Gain {
 
     pub(super) fn set(&self, value: u8) {
         self.value.store(value, Ordering::Release);
+    }
+
+    pub(super) fn level(&self) -> f64 {
+        f64::from_bits(self.level.load(Ordering::Acquire))
+    }
+
+    pub(super) fn set_level(&self, value: f64) {
+        self.level.store(value.to_bits(), Ordering::Release);
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "fixture samples are f32")]
+    pub(super) fn amplitude(&self) -> f32 {
+        (f64::from(self.value()) / 128.0 * self.level()) as f32
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Gain is a stepped value in 0..=128"
+    )]
+    fn apply_value(&self, event: &ParamValueEvent, read_only: bool) {
+        let value = event.value();
+        match event.param_id() {
+            Some(GAIN) if (0.0..=128.0).contains(&value) => self.set(value as u8),
+            Some(LEVEL) if !read_only && (0.0..=1.0).contains(&value) => self.set_level(value),
+            _ => {}
+        }
     }
 
     pub(super) fn has_edit(&self) -> bool {
@@ -123,43 +153,82 @@ impl Main<'_> {
 
 impl PluginMainThreadParams for Main<'_> {
     fn count(&self) -> u32 {
-        1
-    }
-
-    fn get_info(&self, index: u32, writer: &mut ParamInfoWriter<'_>) {
-        if index == 0 {
-            writer.set(&ParamInfo {
-                id: GAIN,
-                flags: ParamInfoFlags::IS_STEPPED,
-                min_value: 0.0,
-                max_value: 128.0,
-                default_value: 128.0,
-                cookie: Cookie::empty(),
-                name: b"Gain",
-                module: b"",
-            });
+        if self.shared.check(false).is_ok() {
+            2
+        } else {
+            0
         }
     }
 
+    fn get_info(&self, index: u32, writer: &mut ParamInfoWriter<'_>) {
+        if self.shared.check(false).is_err() {
+            return;
+        }
+        let (id, name, module, max, flags): (_, &[u8], &[u8], _, _) = match index {
+            0 => (GAIN, b"Gain", b"", 128.0, ParamInfoFlags::IS_STEPPED),
+            1 => (
+                LEVEL,
+                b"Level",
+                b"Amp",
+                1.0,
+                if self.read_only {
+                    ParamInfoFlags::IS_READONLY
+                } else {
+                    ParamInfoFlags::IS_AUTOMATABLE
+                },
+            ),
+            _ => return,
+        };
+        writer.set(&ParamInfo {
+            id,
+            flags,
+            min_value: 0.0,
+            max_value: max,
+            default_value: max,
+            cookie: Cookie::empty(),
+            name,
+            module,
+        });
+    }
+
     fn get_value(&self, param: ClapId) -> Option<f64> {
-        (param == GAIN).then(|| f64::from(self.shared.edit.value()))
+        self.shared.check(false).ok()?;
+        match param {
+            GAIN => Some(f64::from(self.shared.edit.value())),
+            LEVEL => Some(self.shared.edit.level()),
+            _ => None,
+        }
     }
 
     fn value_to_text(
         &self,
-        _: ClapId,
+        param: ClapId,
         value: f64,
         writer: &mut ParamDisplayWriter<'_>,
     ) -> fmt::Result {
-        write!(writer, "{value}")
+        self.shared
+            .check(false)
+            .map_err(|_wrong_thread| fmt::Error)?;
+        match param {
+            GAIN => write!(writer, "{value}"),
+            LEVEL if !self.read_only => write!(writer, "{value:.2}"),
+            _ => Err(fmt::Error),
+        }
     }
 
     fn text_to_value(&self, _: ClapId, text: &CStr) -> Option<f64> {
+        self.shared.check(false).ok()?;
         text.to_str().ok()?.parse().ok()
     }
 
-    fn flush(&self, _: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
+    fn flush(&self, input: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
         if self.shared.check(false).is_ok() {
+            for event in input
+                .iter()
+                .filter_map(UnknownEvent::as_event::<ParamValueEvent>)
+            {
+                self.shared.edit.apply_value(event, self.read_only);
+            }
             self.shared.edit.flush(output);
         }
     }

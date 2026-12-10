@@ -1,0 +1,19 @@
+story_id: e15s08
+title: "Store and edit plugin parameter automation lanes"
+spec: e15s08-param-lanes.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-core --test automation_targets --test file && cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Add the serialised param descriptor to Lane, resolve param:<id> targets from it without loading plugins, add AutomationTarget.stepped and validate descriptor lanes on load.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [automation, file-format]}
+    verify: "cargo nextest run --locked -p ff-core --test automation_targets --test file"
+  - id: 2
+    description: Rewrite param names to IDs and fill descriptors in prepare, list automatable parameters in automation targets, show names in automation list, and document param targets in the skill.
+    status: failing
+    risk: P1
+    allure: {severity: normal, categories: [cli, automation]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -34,6 +34,10 @@ impl ff_engine::input::InputBackend for NoInput {
     }
 }
 
+fn fixture_state(gain: u8) -> Vec<u8> {
+    [&[0, 255, 128, gain][..], &1.0_f64.to_le_bytes()].concat()
+}
+
 #[test]
 fn explicit_save_snapshots_even_without_dirty_notifications() {
     if !plugin::in_fixture("explicit_save_snapshots_even_without_dirty_notifications") {
@@ -51,7 +55,7 @@ fn explicit_save_snapshots_even_without_dirty_notifications() {
     let saved = Project::load(&file).unwrap();
     assert_eq!(
         saved.tracks()[0].clap_state().map(AsRef::as_ref),
-        Some(&[0, 255, 128, 128][..])
+        Some(fixture_state(128).as_slice())
     );
 }
 
@@ -228,7 +232,7 @@ fn playing_gain_edit_survives_export_history_and_reopen() {
     drop(headless);
     let saved = Project::load(&file).unwrap();
     for (track, gain) in saved.tracks().iter().zip([64, 32]) {
-        assert_eq!(track.clap_state().unwrap().as_ref(), &[0, 255, 128, gain]);
+        assert_eq!(track.clap_state().unwrap().as_ref(), fixture_state(gain));
     }
     let reopened = open(&file);
     assert_eq!(samples(&reopened, &dir.path().join("reopened.wav")), edited);
@@ -276,7 +280,7 @@ fn failed_save_keeps_file_and_late_notification_remains_dirty() {
             .clap_state()
             .unwrap()
             .as_ref(),
-        &[0, 255, 128, 64]
+        fixture_state(64)
     );
     execute(&session, Command::Save { file: None }).unwrap();
     assert!(!session.status().dirty);
@@ -285,7 +289,7 @@ fn failed_save_keeps_file_and_late_notification_remains_dirty() {
             .clap_state()
             .unwrap()
             .as_ref(),
-        &[0, 255, 128, 63]
+        fixture_state(63)
     );
 }
 

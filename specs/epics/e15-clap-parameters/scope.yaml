@@ -1,0 +1,46 @@
+feature_name: Control a hosted CLAP instrument's parameters and presets
+core_value: An agent can read, set, automate and load presets on Diva (or any CLAP instrument) from the CLI, and the song keeps the result through undo, save, live play and export.
+summary: |
+  e14 hosts CLAP instruments on note tracks and keeps their sound in the saved state blob, but the only way to change that sound is the plugin's own editor. This epic adds generic control through the standard CLAP extensions: list, get and set parameters (clap.params), browse and load presets (clap.preset-discovery-factory plus clap.preset-load), and draw parameter automation lanes that play the same live and in offline render. There is no Diva-specific code; a plugin without preset discovery still gets parameters and automation.
+
+  The saved plugin state stays the only source of truth for a plugin's sound. A parameter set or preset load produces new state bytes under a new state revision, so undo, redo, dirty, save, render and measure reuse the e14 state path. Automation lanes are stored in the song and only drive automatable parameters at playback time.
+
+  Build the host API with the free test-synth fixture first, then the CLI, then automation and finally the UI. Close with a musician-run check on the installed Diva; a fixture pass does not qualify Diva.
+in_scope:
+  - 'e15s01: Read a hosted instrument''s parameters and edit its state headlessly in ff-clap.'
+  - 'e15s02: List and read a track plugin''s parameters from the CLI.'
+  - 'e15s03: Set a parameter by ID or name on disk and in sessions without a live instance, as an undoable state revision.'
+  - 'e15s04: Keep the live instance in step with state revisions on set, undo and redo.'
+  - 'e15s05: Apply a live parameter set through the running instance without reloading its state.'
+  - 'e15s06: Index a plugin''s presets off the audio thread and list or search them from the CLI.'
+  - 'e15s07: Load a preset onto a track as an undoable state revision.'
+  - 'e15s08: Store, edit and list plugin parameter automation lanes.'
+  - 'e15s09: Play plugin parameter lanes as CLAP parameter events, live and in offline render.'
+  - 'e15s10: Draw plugin parameter lanes in the timeline.'
+  - 'e15s11: Browse and load presets in the instrument picker.'
+  - 'e15s12: Run the whole workflow on the fixture and qualify it on the real Diva.'
+out_of_scope:
+  - No parameter knob list in the inspector. The plugin's own editor covers it.
+  - No recording of knob moves from the plugin editor into lanes, and no per-note, per-key or modulation (CLAP_EVENT_PARAM_MOD) events.
+  - No effect plugins, VST3, LV2 or other plugin formats.
+  - No preset saving, renaming, favourites or user preset folders beyond the locations the plugin declares.
+  - No Diva-specific names, IDs, paths or behaviour in code.
+constraints:
+  - Unsafe code stays in crates/ff-clap under the two calls AGENTS.md allows. Preset discovery reuses the existing trusted entry load and must not add an unsafe call site.
+  - The plugin state blob from e14s07 stays the source of truth for a plugin's sound. The model gains no parameter value map. Automation lanes are the only stored per-parameter data.
+  - Opening, validating or editing a song's model in ff-core never loads a plugin library. Lanes carry the parameter descriptor they need.
+  - The audio thread does not allocate, lock or wait (crates/ff-engine/src/live.rs, crates/ff-engine/tests/realtime.rs). Plugin main-thread calls run on the ff-clap owner thread; preset indexing runs on its own ff-clap thread.
+  - Prefer final CLAP extension IDs; clack-extensions 0.2.0 falls back to the draft/compat IDs on its own. No new crates; only the clack-extensions `preset-discovery` feature.
+  - e15s11 builds on the instrument picker's Plugins category from job fast-forward-60312b (branch work/plugins-in-instrument-picker-60312b), which must be merged first.
+  - One pull request per story, about 400 changed lines each including tests. Review CLI snapshot changes separately.
+success_criteria:
+  - With the fixture, `plugin param set` by name changes the rendered level; undo restores it live and on disk; save and reopen keep it; render and measure agree with the live instance.
+  - A preset loaded by name changes the state, survives save/reopen and undoes in one step. A plugin without preset discovery lists no presets and reports why.
+  - A plugin parameter lane changes the measured sound across its range in offline render and live playback, and the audio thread stays allocation-free.
+  - A musician completes the final Diva checklist (list knobs, set cutoff by name, load a preset by name, draw a cutoff sweep, export shows the sweep). CI success alone does not close the epic.
+references:
+  - 'Impact map: explorer job fast-forward-8797aa at f1b81599 (Open live CLAP editors from the track inspector, #187). No local diff or untracked files at planning time. The picker work in fast-forward-60312b (commits 22af5fb7, 54981c2c on its branch) was read from its worktree.'
+  - 'CLAP params: https://github.com/free-audio/clap/blob/main/include/clap/ext/params.h (flush is [active ? audio-thread : main-thread]; info, value and text conversion are [main-thread]).'
+  - 'CLAP presets: https://github.com/free-audio/clap/blob/main/include/clap/factory/preset-discovery.h (factory thread-safe, index in background threads, host crawls FILE locations by declared extensions) and https://github.com/free-audio/clap/blob/main/include/clap/ext/preset-load.h'
+  - 'Host API: https://docs.rs/clack-extensions/0.2.0/clack_extensions/params/ and .../preset_discovery/ (PresetDiscoveryFactory, Provider::instantiate, IndexerImpl, MetadataReceiverImpl, PluginPresetLoad::load_from_location, HostPresetLoadImpl).'
+  - 'Local Diva 1.4.8: ~/.u-he/Diva/Diva.64.so exports clap.params, clap.preset-discovery-factory/2, clap.preset-load/2, clap.state; 1432 .h2p presets under ~/.u-he/Diva/Presets.'
