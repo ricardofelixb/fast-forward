@@ -211,6 +211,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "plugin preset list" => plugin_presets(&data),
         "plugin preset load" => plugin_preset_loaded(&data),
         "plugin show" => plugin_opened(&data),
+        "plugin info" => plugin_info(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
         "patch export" | "kit export" => {
@@ -255,6 +256,27 @@ fn plugin_opened(data: &Value) -> Result<()> {
         .or_else(|| data["track"].as_str())
         .context("missing editor target ID")?;
     writeln!(io::stdout().lock(), "Opened plugin editor for {target}.")?;
+    Ok(())
+}
+
+fn plugin_info(data: &Value) -> Result<()> {
+    let target = data["target"]
+        .as_str()
+        .context("missing plugin target ID")?;
+    let name = data["name"].as_str().context("missing plugin name")?;
+    let frames = data["latency_frames"]
+        .as_u64()
+        .context("missing plugin latency")?
+        + data["buffer_frames"]
+            .as_u64()
+            .context("missing plugin buffer size")?;
+    let ms = data["latency_ms"]
+        .as_f64()
+        .context("missing total latency")?;
+    writeln!(
+        io::stdout().lock(),
+        "{target}  {name}  latency {frames} frames ({ms:.1} ms)"
+    )?;
     Ok(())
 }
 

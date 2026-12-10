@@ -1458,6 +1458,40 @@ impl EngineInput {
             .map(|state| &state.handle)
     }
 
+    pub(crate) fn plugin_latency(
+        &mut self,
+        id: &str,
+        sound: &ClapSound,
+    ) -> Result<Option<u32>, crate::RequestError> {
+        if !self.hosts_plugins() {
+            return Ok(None);
+        }
+        let unavailable = |detail: &str| {
+            crate::RequestError::new(
+                "clap_unavailable",
+                format!("{id}: CLAP plugin {:?}: {detail}", sound.clap_id()),
+                "Check the live audio output and retry.",
+            )
+        };
+        if !self.wait_for_plugin_assignments() {
+            return Err(unavailable("assignment update timed out"));
+        }
+        if let Some(error) = self.plugin_error(id) {
+            return Err(error.into());
+        }
+        let handle = self
+            .plugin_state_handle(id, sound)
+            .ok_or_else(|| unavailable("no live instance"))?;
+        handle
+            .latency()
+            .map(Some)
+            .map_err(|error| unavailable(&error.to_string()))
+    }
+
+    pub(crate) const fn rate(&self) -> u32 {
+        self.rate
+    }
+
     pub(crate) const fn hosts_plugins(&self) -> bool {
         self.plugins.is_some()
     }

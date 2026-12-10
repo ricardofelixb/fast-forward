@@ -62,6 +62,16 @@ impl StateHandle {
             .request(|reply| Message::Params(self.token, reply))
     }
 
+    /// Reads the activated plugin's latency in frames on its main thread.
+    /// Plugins without the latency extension report zero.
+    ///
+    /// # Errors
+    /// Returns an error if the instance has retired or the owner has stopped.
+    pub fn latency(&self) -> Result<u32, ClapError> {
+        self.owner
+            .request(|reply| Message::Latency(self.token, reply))
+    }
+
     /// Edits a parameter on the hosted instrument. A full queue or unresponsive
     /// audio processor returns a resolved plain value for the saved-state fallback.
     ///

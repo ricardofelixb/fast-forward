@@ -998,6 +998,7 @@ impl Project {
             | Command::PluginPresetList { .. }
             | Command::PluginParamList { .. }
             | Command::PluginParamGet { .. }
+            | Command::PluginInfo { .. }
             | Command::PluginShow { .. }
             | Command::KitList
             | Command::KitShow { .. }

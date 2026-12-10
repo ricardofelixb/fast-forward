@@ -65,6 +65,7 @@ pub(crate) enum Message {
     Save(u64, Reply<Option<Arc<[u8]>>>),
     Load(u64, Arc<[u8]>, Reply<u64>),
     Params(u64, Reply<Vec<Param>>),
+    Latency(u64, Reply<u32>),
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
     EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
     Show(u64, mpsc::SyncSender<Result<(), editor::EditorError>>),
@@ -336,6 +337,9 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             Some(Message::Params(token, reply)) => {
                 let _sent = reply.send(instance(&mut active, token).and_then(Instance::params));
             }
+            Some(Message::Latency(token, reply)) => {
+                let _sent = reply.send(instance(&mut active, token).map(Instance::latency));
+            }
             Some(Message::DescribeState(id, state, reply)) if !closing => {
                 let _sent = reply.send(
                     load_inactive(&catalog, &id, state.as_deref())
@@ -435,13 +439,7 @@ fn finish_prepare(
     instance.params = Some(send);
     let ports = match layout {
         Layout::Instrument(dialect) => Ports::Instrument(dialect, receive),
-        Layout::Effect(layout) => {
-            let plugin = instance.instance.0.plugin_handle();
-            let latency = plugin
-                .get_extension::<PluginLatency>()
-                .map_or(0, |latency| latency.get(&plugin));
-            Ports::Effect(layout, latency, receive)
-        }
+        Layout::Effect(layout) => Ports::Effect(layout, instance.instance.latency(), receive),
     };
     let signals = instance.instance.signals();
     let mut audio = Processing::new(processor, restart);
@@ -466,6 +464,15 @@ fn finish_prepare(
             registrations.borrow_mut().remove(token);
         }
         Err(mpsc::SendError(Err(_))) => unreachable!("sent a successful activation"),
+    }
+}
+
+impl Instance {
+    fn latency(&mut self) -> u32 {
+        let plugin = self.0.plugin_handle();
+        plugin
+            .get_extension::<PluginLatency>()
+            .map_or(0, |latency| latency.get(&plugin))
     }
 }
 

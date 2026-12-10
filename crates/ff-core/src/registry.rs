@@ -640,6 +640,8 @@ commands! {
         preset: String => param("preset", Text, true, None, Positional, "Preset ref from plugin preset list, or a case-insensitive name");
         state: PreparedClapEdit
     } => "plugin preset load", Edit, "Load a CLAP instrument preset and save its state", "fast-forward plugin preset load t1 plugin#quiet --json";
+    PluginInfo { target: String => PLUGIN_TARGET }
+        => "plugin info", Query, "Show a CLAP instrument or effect's metadata and latency", "fast-forward plugin info i1 --json";
     PluginShow { target: String => PLUGIN_TARGET }
         => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP plugin", "fast-forward plugin show i1";
     ClipAdd {
@@ -1315,6 +1317,7 @@ impl Command {
             | Self::PluginParamSet { .. }
             | Self::PluginPresetList { .. }
             | Self::PluginPresetLoad { .. }
+            | Self::PluginInfo { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList
@@ -1608,6 +1611,11 @@ impl ParamSpec {
         self.scalar(input)
     }
 
+    fn plugin_target(&self, text: &str) -> Result<(), CommandError> {
+        crate::patch::check_name("plugin target ID", text)
+            .map_err(|error| self.invalid(error.message()))
+    }
+
     fn scalar(&self, input: Value) -> Result<Value, CommandError> {
         let text = match &input {
             Value::String(text) => text.as_str(),
@@ -1641,11 +1649,7 @@ impl ParamSpec {
         match self.ty {
             TrackId => self.id(input, 't'),
             ParamType::InsertId => self.id(input, 'i'),
-            ParamType::PluginTarget => {
-                crate::patch::check_name("plugin target ID", text)
-                    .map_err(|error| self.invalid(error.message()))?;
-                Ok(input)
-            }
+            ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
             ParamType::TrackOrInternal { values } if !values.contains(&text) => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),

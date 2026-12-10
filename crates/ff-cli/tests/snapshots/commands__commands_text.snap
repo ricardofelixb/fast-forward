@@ -111,7 +111,8 @@ fast-forward plugin param get <track> <param>   Read one parameter and its value
 fast-forward plugin param set <track> <param> <value> [--text]   Set a CLAP parameter and save it in the instrument state
 fast-forward plugin preset list <track> [--find TEXT] [--no-wait]   List presets for a track's CLAP instrument
 fast-forward plugin preset load <track> <preset>   Load a CLAP instrument preset and save its state
-fast-forward plugin show <track>   Open or raise the embedded X11 editor of a live CLAP instrument
+fast-forward plugin info <target>   Show a CLAP instrument or effect's metadata and latency
+fast-forward plugin show <target>   Open or raise the embedded X11 editor of a live CLAP plugin
 fast-forward project new <file>   Create a project
 fast-forward return add [name] [--effect KIND]   Add a shared effect return
 fast-forward return remove <return>   Remove a return and its sends

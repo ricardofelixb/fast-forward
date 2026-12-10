@@ -59,9 +59,10 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 
 Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused.
 
-Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
+Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show` and `plugin info`, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Use `target` as the JSON argument; `plugin show` also accepts the old `track` key.
 
 @ plugin list
+@ plugin info
 @ plugin param list
 @ plugin param get
 @ plugin param set

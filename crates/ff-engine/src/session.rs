@@ -606,6 +606,7 @@ impl Session {
                 return Ok(json!(self.hum.disable(&mut self.engine)));
             }
             Request::Command(Command::HumStatus) => return Ok(json!(self.hum.status())),
+            Request::Command(Command::PluginInfo { target }) => return self.plugin_info(&target),
             request => request,
         };
         if let Request::Command(command) = &request
@@ -809,6 +810,13 @@ impl Session {
                 (_, phase) => prepare_live_sound(&mut self.engine, assignments, phase),
             },
         )?))
+    }
+
+    fn plugin_info(&mut self, id: &str) -> Result<Value, RequestError> {
+        let target = query::plugin_target::Target::resolve(self.document.project(), id)?;
+        target.info(id, self.engine.rate(), |sound| {
+            self.engine.plugin_latency(id, sound)
+        })
     }
 
     fn show_plugin(&mut self, id: &str) -> Result<Value, RequestError> {

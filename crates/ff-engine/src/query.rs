@@ -299,6 +299,7 @@ pub fn execute(
             },
         )?,
         Command::PatchShow { patch } => patch_show(project, patch)?,
+        Command::PluginInfo { target } => plugin_target::offline_info(project, target)?,
         Command::PluginPresetList {
             track,
             find,
