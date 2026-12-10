@@ -126,7 +126,17 @@ Use the IDs returned by edits and list commands in place of the example insert `
 | Fade, sweep, build | Run `fast-forward automation targets t3 --json` first. With `factory:sub-bass` only `volume` is exposed; `factory:bass` also exposes `filter1.cutoff`. Set points at song beats, e.g. `fast-forward automation set t3 volume 0 0` and `fast-forward automation set t3 volume 32 -60` for a fade. For a sweep, set different cutoff values at the two beats. | Check the points with `fast-forward automation list --json`. Measure early and late ranges for the expected change in level or centroid. |
 | Out for a while | Use `fast-forward track mute t3 on`, then `fast-forward track mute t3 off` to bring it back. If it should drop out for specific bars on each play, set a low volume across that beat range with automation and restore the level after it. | Check `muted` in `fast-forward mixer --json`, or the points in `fast-forward automation list --json`, then listen across the change. Track measurements still hear muted tracks. |
 
-For CLAP lanes, read `automation targets <track> --json` for IDs and ranges, then follow the [installed instrument example](#worked-example-sweep-an-installed-instrument). The lane keeps its saved range until cleared. If the plugin cannot be opened, `automation targets` still lists volume and saved lanes for the assigned plugin. Changing the instrument leaves the lane `unresolved` in `automation list`; use its saved ID to list, disable, or clear it. Clear the old lane before using the same parameter ID on a replacement plugin. For a Level ramp, compare `rms_dbfs` instead of `centroid_hz`.
+For CLAP lanes, read `automation targets <track> --json` for IDs and ranges, then follow the [installed instrument example](#worked-example-sweep-an-installed-instrument). The lane keeps its saved range until cleared. If the plugin cannot be opened, `automation targets` still lists volume and saved lanes for the assigned plugin. Replacing the instrument or removing its insert leaves the lane `unresolved` in `automation list`; use its saved target to list, disable, or clear it. Clear the old lane before using the same parameter ID on a replacement plugin. For a Level ramp, compare `rms_dbfs` instead of `centroid_hz`.
+
+To automate a delay on track `t3`, find its insert ID and Feedback range in `automation targets t3 --json`. If the insert is `i1` and Feedback takes 0 to 0.9, run:
+
+```sh
+fast-forward automation set t3 i1.param:Feedback 0 0
+fast-forward automation set t3 i1.param:Feedback 16 0.9
+fast-forward automation list t3 --target i1.param:Feedback
+```
+
+Insert lanes update every 64 frames, live and in renders. Bypassing the insert pauses its automation; turning bypass off sends the current value. Return effects have no automation lanes.
 
 ## Check a mix against a reference
 

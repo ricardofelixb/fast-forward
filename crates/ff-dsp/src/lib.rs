@@ -272,7 +272,9 @@ impl Mixer {
             let Some(track) = track.as_mut().filter(|track| track.routed) else {
                 continue;
             };
-            let out = track.inserts.process(source, &self.sources, transport)?;
+            let out = track
+                .inserts
+                .process(source, &self.sources, transport, time)?;
             let out = track.apply_strip(out, self.frame, time);
             if metered {
                 track.peak.add(out);

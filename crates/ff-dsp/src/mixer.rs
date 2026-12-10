@@ -17,7 +17,7 @@ use crate::{
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
-    inserts::{InsertChain, InsertEdit, same_clap_assignment},
+    inserts::{InsertChain, InsertEdit, insert_number, same_clap_assignment},
     instrument::Instrument,
     master::master_gains,
     meter::Peak,
@@ -283,7 +283,8 @@ enum Change {
     Master { gains: [f64; 2], limiter: bool },
     Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
-    Params(usize, Option<Arc<[ParamLane]>>),
+    // None names the track's instrument; Some names a stable insert ID.
+    Params(usize, Option<u64>, Option<Arc<[ParamLane]>>),
     Block(usize, usize, [f64; 6]),
     Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
@@ -705,7 +706,7 @@ impl Mixer {
         }
     }
 
-    /// Repositions audio clips and reseeds hosted parameters at a transport jump.
+    /// Repositions audio clips and reseeds CLAP parameters at a transport jump.
     pub fn restart_live_sources(&mut self, frame: usize) {
         for track in self.tracks.iter_mut().flatten() {
             if let Some(lane) = &mut track.audio {
@@ -714,6 +715,7 @@ impl Mixer {
             if let Instrument::Hosted(hosted) = &mut track.instrument {
                 hosted.params.reset();
             }
+            track.inserts.reset_params();
         }
     }
 
@@ -833,7 +835,7 @@ impl Mixer {
             }
             Change::Strip(index, _)
             | Change::Lane(index, _)
-            | Change::Params(index, _)
+            | Change::Params(index, ..)
             | Change::Block(index, ..)
             | Change::Cutoff(index, ..)
             | Change::Notes(index, _)
@@ -894,12 +896,14 @@ impl Mixer {
                     _data: Change::Lane(index, Some(lane)),
                 });
             }
-            Change::Params(_, mut lanes) => {
-                if let Instrument::Hosted(hosted) = &mut track.instrument {
+            Change::Params(_, insert, mut lanes) => {
+                if let Some(insert) = insert {
+                    track.inserts.replace_params(insert, &mut lanes);
+                } else if let Instrument::Hosted(hosted) = &mut track.instrument {
                     mem::swap(&mut hosted.params.lanes, &mut lanes);
                 }
                 return lanes.map(|lanes| Retired {
-                    _data: Change::Params(index, Some(lanes)),
+                    _data: Change::Params(index, insert, Some(lanes)),
                 });
             }
             Change::Sends(_, target) => {
@@ -1147,7 +1151,7 @@ fn prepare_hosted(
     if let Some(id) = track.clap_id()
         && let Some(PreparedHosted(mut hosted)) = prepare(track, id)
     {
-        hosted.params.lanes = prepare_params(track);
+        hosted.params.lanes = prepare_params(track, None);
         *instrument = Instrument::Hosted(hosted);
     }
 }
@@ -1235,12 +1239,6 @@ pub fn live_changes(
         if lane_changed(old, track) {
             send(Change::Lane(index, prepared_lane(track)));
         }
-        if !Arc::ptr_eq(old, track)
-            && before.keeps_clap_source(old, after, track)
-            && resolved_params(old).ne(resolved_params(track))
-        {
-            send(Change::Params(index, prepare_params(track)));
-        }
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
         }
@@ -1250,6 +1248,7 @@ pub fn live_changes(
                 InsertChain::prepare(after, track, old, rate),
             ));
         }
+        param_changes((before, old), (after, track), index, &mut send);
         if track.kind() == TrackKind::Audio {
             if retimed || track.clips() != old.clips() || pool.changed(old_pool, track) {
                 send(Change::Audio(
@@ -1292,6 +1291,39 @@ fn previous_tracks<'a>(
             .iter()
             .position(|old| old.id() == track.id() && old.kind() == track.kind())
     })
+}
+
+fn param_changes(
+    (before, old): (&Project, &Arc<Track>),
+    (after, track): (&Project, &Arc<Track>),
+    index: usize,
+    send: &mut impl FnMut(Change),
+) {
+    if Arc::ptr_eq(track, old) {
+        return;
+    }
+    if before.keeps_clap_source(old, after, track)
+        && resolved_params(old, None).ne(resolved_params(track, None))
+    {
+        send(Change::Params(index, None, prepare_params(track, None)));
+    }
+    // New assignments already get their lanes when compiled. Send updates only
+    // to retained processors, after the chain edit has carried them forward.
+    for insert in track.inserts() {
+        let owner = Some(insert.id());
+        if old
+            .inserts()
+            .iter()
+            .any(|old| old.id() == insert.id() && same_clap_assignment(insert, old))
+            && resolved_params(old, owner).ne(resolved_params(track, owner))
+        {
+            send(Change::Params(
+                index,
+                Some(insert_number(insert)),
+                prepare_params(track, owner),
+            ));
+        }
+    }
 }
 
 fn inserts_changed(track: &Arc<Track>, old: &Arc<Track>) -> bool {

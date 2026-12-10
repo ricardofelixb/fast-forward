@@ -184,6 +184,12 @@ fn insert_lane_selectors_and_targets_are_scoped_to_the_track() {
         lane["points"],
         json!([{"beat": 0.0, "value": 0.0}, {"beat": 12.0, "value": 0.9}])
     );
+    let text = ok(dir, &["automation", "list", "t1"]);
+    assert!(
+        String::from_utf8(text)
+            .unwrap()
+            .contains("i1.param:1 (Feedback) off")
+    );
     ok(
         dir,
         &["automation", "remove", "t1", "i1.param:feedback", "0"],

@@ -1,9 +1,12 @@
-use std::mem;
+use std::{mem, sync::Arc};
 
 use ff_clap::{BLOCK_FRAMES, BlockTime, ClapError, OfflineEffect, StateHandle};
 use ff_core::{ClapSound, CommandError};
 
-use crate::effects::{QUIET, Stereo};
+use crate::{
+    automation::{AutomationFrame, ParamLane, ParamSchedule},
+    effects::{QUIET, Stereo},
+};
 
 /// Lets the host reuse an existing effect or register the result of activating it.
 pub type PrepareEffect<'a> =
@@ -15,6 +18,7 @@ pub(crate) struct ClapSlot {
     location: String,
     sound: ClapSound,
     running: Option<Box<Running>>,
+    params: Option<ParamSchedule>,
 }
 
 #[derive(Debug)]
@@ -28,6 +32,8 @@ struct Running {
     ringing: bool,
     offset: usize,
     block_time: Option<BlockTime>,
+    block_automation: Option<AutomationFrame>,
+    state_loads: u64,
 }
 
 impl ClapSlot {
@@ -36,6 +42,29 @@ impl ClapSlot {
             location,
             sound: sound.clone(),
             running: None,
+            params: None,
+        }
+    }
+
+    pub(crate) fn with_params(mut self, lanes: Option<Arc<[ParamLane]>>) -> Self {
+        self.params = Some(ParamSchedule::new(lanes));
+        self
+    }
+
+    pub(crate) fn replace_params(&mut self, lanes: &mut Option<Arc<[ParamLane]>>) {
+        if let Some(params) = &mut self.params {
+            mem::swap(&mut params.lanes, lanes);
+            self.reset_params();
+        }
+    }
+
+    pub(crate) fn reset_params(&mut self) {
+        if let Some(params) = &mut self.params {
+            params.reset();
+        }
+        // Do not send a value from a partial block that started before the jump.
+        if let Some(running) = &mut self.running {
+            running.block_automation = None;
         }
     }
 
@@ -57,6 +86,8 @@ impl ClapSlot {
             ringing: false,
             offset: 0,
             block_time: None,
+            block_automation: None,
+            state_loads: 0,
         }))
     }
 
@@ -88,15 +119,17 @@ impl ClapSlot {
         &mut self,
         input: Stereo,
         time: BlockTime,
+        automation: Option<AutomationFrame>,
     ) -> Result<Stereo, CommandError> {
         let Some(running) = &mut self.running else {
             return Ok(input);
         };
+        let params = self.params.as_mut();
         if running.live {
-            return Ok(running.process_live(input, time));
+            return Ok(running.process_live(input, time, automation, params));
         }
         running
-            .process(input, time)
+            .process(input, time, automation, params)
             .map_err(|error| self.error(error))
     }
 
@@ -104,7 +137,7 @@ impl ClapSlot {
         if let Some(running) = &mut self.running
             && running.live
         {
-            running.process_live([0.0; 2], time);
+            running.process_live([0.0; 2], time, None, None);
         }
     }
 
@@ -129,9 +162,15 @@ impl ClapSlot {
 }
 
 impl Running {
-    fn process_live(&mut self, input: Stereo, time: BlockTime) -> Stereo {
+    fn process_live(
+        &mut self,
+        input: Stereo,
+        time: BlockTime,
+        automation: Option<AutomationFrame>,
+        params: Option<&mut ParamSchedule>,
+    ) -> Stereo {
         if !self.failed
-            && let Ok(output) = self.process(input, time)
+            && let Ok(output) = self.process(input, time, automation, params)
         {
             return output;
         }
@@ -140,9 +179,16 @@ impl Running {
         input
     }
 
-    fn process(&mut self, input: Stereo, time: BlockTime) -> Result<Stereo, ClapError> {
+    fn process(
+        &mut self,
+        input: Stereo,
+        time: BlockTime,
+        automation: Option<AutomationFrame>,
+        params: Option<&mut ParamSchedule>,
+    ) -> Result<Stereo, ClapError> {
         if self.offset == 0 {
             self.block_time = Some(time);
+            self.block_automation = automation;
         }
         let output = self.output[self.offset];
         self.input[self.offset] = input;
@@ -152,7 +198,18 @@ impl Running {
                 .block_time
                 .expect("the first input frame set block time");
             self.offset = 0;
-            self.ringing = self.effect.process(&self.input, &[], time)?;
+            let edges = match (self.block_automation, params) {
+                (Some(song), Some(params)) => {
+                    let loads = self.effect.state_loads();
+                    if loads != self.state_loads {
+                        self.state_loads = loads;
+                        params.reset();
+                    }
+                    params.at_block_start(song, time.frame)
+                }
+                _ => &[],
+            };
+            self.ringing = self.effect.process(&self.input, edges, time)?;
             self.output = std::array::from_fn(|offset| self.effect.sample(offset));
             self.audible_end = self
                 .output

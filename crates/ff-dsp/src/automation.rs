@@ -1,9 +1,9 @@
 use std::{mem, ops::Range, sync::Arc};
 
 use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
-use ff_core::{AutomationScale, Block, BlockKind, Lane, Track};
+use ff_core::{AutomationScale, Block, BlockKind, Lane, Track, split_param_target};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct AutomationFrame {
     pub(crate) project_frame: usize,
     pub(crate) frames_per_beat: f64,
@@ -32,7 +32,6 @@ fn next_param_edge(
     frames_per_beat: f64,
     last: Option<f64>,
 ) -> Option<ParamEdge> {
-    let param = lane.param()?;
     let at = |point: &ff_core::Point| (point.beat().beats() * frames_per_beat).round() as usize;
     let mut points = &lane.points()[lane
         .points()
@@ -66,9 +65,8 @@ fn next_param_edge(
             ff_core::Point::value,
         );
         points = &points[count..];
-        let value = if param.stepped { value.round() } else { value }.clamp(param.min, param.max);
-        if last.is_none_or(|last| (last - value).abs() > 0.0) {
-            return Some(ParamEdge { frame, id, value });
+        if let Some(edge) = param_edge(lane, id, frame, value, last) {
+            return Some(edge);
         }
         if points.is_empty() {
             break;
@@ -76,6 +74,19 @@ fn next_param_edge(
         span.start = frame + 1;
     }
     None
+}
+
+fn param_edge(
+    lane: &Lane,
+    id: u32,
+    frame: usize,
+    value: f64,
+    last: Option<f64>,
+) -> Option<ParamEdge> {
+    let param = lane.param()?;
+    let value = if param.stepped { value.round() } else { value }.clamp(param.min, param.max);
+    last.is_none_or(|last| (last - value).abs() > 0.0)
+        .then_some(ParamEdge { frame, id, value })
 }
 
 #[derive(Debug)]
@@ -87,19 +98,27 @@ pub(crate) struct ParamLane {
     pending: Option<ParamEdge>,
 }
 
-pub(crate) fn resolved_params(track: &Track) -> impl Iterator<Item = (u32, &Lane)> {
-    track.automation().iter().filter_map(|lane| {
+pub(crate) fn resolved_params<'a>(
+    track: &'a Track,
+    insert: Option<&'a str>,
+) -> impl Iterator<Item = (u32, &'a Lane)> {
+    let plugin = match insert {
+        Some(id) => track.clap_insert(id).map(ff_core::ClapSound::clap_id),
+        None => track.clap_id(),
+    };
+    track.automation().iter().filter_map(move |lane| {
         let param = lane.param()?;
-        if !lane.enabled() || track.clap_id() != Some(param.plugin.as_str()) {
+        let (owner, id) = split_param_target(lane.target())?;
+        if !lane.enabled() || owner != insert || plugin != Some(param.plugin.as_str()) {
             return None;
         }
-        let id = lane.target().strip_prefix("param:")?.parse().ok()?;
+        let id = id.parse().ok()?;
         (id != u32::MAX).then_some((id, lane))
     })
 }
 
-pub(crate) fn prepare_params(track: &Track) -> Option<Arc<[ParamLane]>> {
-    let lanes: Arc<[_]> = resolved_params(track)
+pub(crate) fn prepare_params(track: &Track, insert: Option<&str>) -> Option<Arc<[ParamLane]>> {
+    let lanes: Arc<[_]> = resolved_params(track, insert)
         .map(|(id, lane)| ParamLane {
             lane: lane.clone(),
             id,
@@ -133,6 +152,7 @@ pub(crate) struct ParamSchedule {
     edges: Vec<ParamEdge>,
     window: usize,
     sent: usize,
+    block_cursor: usize,
 }
 
 impl ParamSchedule {
@@ -142,6 +162,7 @@ impl ParamSchedule {
             edges: Vec::with_capacity(AUTOMATION_EVENTS),
             window: 0,
             sent: 0,
+            block_cursor: 0,
         }
     }
 
@@ -153,11 +174,36 @@ impl ParamSchedule {
 
     pub(crate) fn reset(&mut self) {
         self.sent = 0;
+        self.block_cursor = 0;
         for lane in Self::lanes_mut(&mut self.lanes) {
             lane.last = None;
             lane.cursor = None;
             lane.pending = None;
         }
+    }
+
+    /// Inserts sample once per processor block, even if it starts off the song grid.
+    pub(crate) fn at_block_start(
+        &mut self,
+        time: AutomationFrame,
+        mix_frame: usize,
+    ) -> &[ParamEdge] {
+        self.edges.clear();
+        let lanes = Self::lanes_mut(&mut self.lanes);
+        let len = lanes.len();
+        let (before, after) = lanes.split_at_mut(self.block_cursor);
+        for lane in after.iter_mut().chain(before) {
+            let value = value_at_frame(&lane.lane, time, AutomationScale::Linear);
+            if let Some(edge) = param_edge(&lane.lane, lane.id, mix_frame, value, lane.last) {
+                self.edges.push(edge);
+                lane.last = Some(edge.value);
+            }
+            self.block_cursor = (self.block_cursor + 1) % len;
+            if self.edges.len() == AUTOMATION_EVENTS {
+                break;
+            }
+        }
+        &self.edges
     }
 
     pub(crate) fn refill(

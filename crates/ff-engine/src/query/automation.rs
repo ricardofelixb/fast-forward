@@ -174,7 +174,7 @@ pub(crate) fn prepare_target(
     let Some((insert, selector)) = split_param_target(target) else {
         return Ok(None);
     };
-    let owner = insert.unwrap_or(track.id());
+    let owner = insert.unwrap_or_else(|| track.id());
     let lookup = |error| plugin_params::lookup_error(owner, selector, error);
     // An explicit ID can refer to a saved lane without the catalog, even to
     // clear a stale lane. Point edits still require it to resolve for this plugin.
@@ -211,7 +211,7 @@ pub(crate) fn prepare_target(
     if !plugin_params::eligible(param) {
         return Err(CommandError::new(
             "param_not_automatable",
-            format!("{}: CLAP parameter {selector:?} is not automatable.", owner),
+            format!("{owner}: CLAP parameter {selector:?} is not automatable."),
             "Use automation targets to find visible, writable automation controls.",
         ));
     }

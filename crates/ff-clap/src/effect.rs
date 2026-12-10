@@ -136,6 +136,15 @@ impl OfflineEffect {
         self.latency
     }
 
+    /// Number of saved revisions loaded by the live owner.
+    pub fn state_loads(&self) -> u64 {
+        self.audio
+            .state
+            .signals
+            .state_loads
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// Returns a control handle that addresses just this instance.
     pub fn state_handle(&self) -> StateHandle {
         self.audio.state.clone()
