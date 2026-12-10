@@ -176,6 +176,10 @@ impl CommandError {
     }
 }
 
+/// Identifies edits from one interaction. Callers must use a fresh ID for each gesture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GestureId(pub u64);
+
 /// Owns the project and its in-memory edit history.
 #[derive(Debug)]
 pub struct Document {
@@ -184,6 +188,7 @@ pub struct Document {
     next_note: u64,
     next_insert: u64,
     revision: u64,
+    last_gesture: Option<GestureId>,
     undo: VecDeque<Project>,
     redo: Vec<Project>,
 }
@@ -210,6 +215,7 @@ impl Document {
             next_insert: project.next_id.insert,
             project,
             revision: 0,
+            last_gesture: None,
             undo: VecDeque::new(),
             redo: Vec::new(),
         }
@@ -253,13 +259,39 @@ impl Document {
         self.execute_with(cmd, |_| Ok(()))
     }
 
+    /// Applies an edit, sharing the previous undo step if it belongs to the same gesture.
+    /// Each commit still increments the revision.
+    ///
+    /// # Errors
+    /// Leaves the document untouched if the edit fails.
+    pub fn execute_gesture(
+        &mut self,
+        cmd: Command,
+        gesture: GestureId,
+    ) -> Result<Outcome, CommandError> {
+        self.execute_with_gesture(cmd, Some(gesture), |_| Ok(()))
+    }
+
     /// Prepares and applies one edit in the same undo step.
     ///
     /// # Errors
     /// Leaves the document untouched if preparation or application fails.
     pub fn execute_with(
         &mut self,
+        cmd: Command,
+        prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
+        self.execute_with_gesture(cmd, None, prepare)
+    }
+
+    /// Prepares and applies an edit with an optional gesture undo boundary.
+    ///
+    /// # Errors
+    /// Leaves the document untouched if preparation or application fails.
+    pub fn execute_with_gesture(
+        &mut self,
         mut cmd: Command,
+        gesture: Option<GestureId>,
         mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let command = cmd.spec().name;
@@ -270,7 +302,7 @@ impl Document {
                 before: &self.project,
                 after: &staged,
             })?;
-            self.commit_edit(staged);
+            self.commit_edit(staged, gesture);
             Ok(outcome)
         } else {
             Ok(Outcome::Changed { command })
@@ -308,6 +340,20 @@ impl Document {
     pub fn execute_numbered_batch_with(
         &mut self,
         cmds: impl IntoIterator<Item = (usize, Command)>,
+        prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
+    ) -> Result<Outcome, CommandError> {
+        self.execute_numbered_batch_with_gesture(cmds, None, prepare)
+    }
+
+    /// Prepares and commits a batch with an optional gesture undo boundary.
+    ///
+    /// # Errors
+    /// Leaves the project and history untouched on failure, reporting the line for
+    /// command errors. Side effects of `prepare` outside the document are not rolled back.
+    pub fn execute_numbered_batch_with_gesture(
+        &mut self,
+        cmds: impl IntoIterator<Item = (usize, Command)>,
+        gesture: Option<GestureId>,
         mut prepare: impl FnMut(EditPhase<'_>) -> Result<(), CommandError>,
     ) -> Result<Outcome, CommandError> {
         let mut staged = self.stage_edit();
@@ -326,7 +372,7 @@ impl Document {
                 before: &self.project,
                 after: &staged,
             })?;
-            self.commit_edit(staged);
+            self.commit_edit(staged, gesture);
         }
         Ok(Outcome::Batch { applied })
     }
@@ -357,6 +403,7 @@ impl Document {
             CommandError::new("nothing_to_undo", "nothing to undo.", "Make an edit first.")
         })?;
         self.redo.push(mem::replace(&mut self.project, previous));
+        self.last_gesture = None;
         self.revision += 1;
         Ok(Outcome::Changed { command: "undo" })
     }
@@ -370,6 +417,7 @@ impl Document {
             CommandError::new("nothing_to_redo", "nothing to redo.", "Undo an edit first.")
         })?;
         self.undo.push_back(mem::replace(&mut self.project, next));
+        self.last_gesture = None;
         self.revision += 1;
         Ok(Outcome::Changed { command: "redo" })
     }
@@ -381,14 +429,17 @@ impl Document {
         staged
     }
 
-    fn commit_edit(&mut self, staged: Project) {
+    fn commit_edit(&mut self, staged: Project, gesture: Option<GestureId>) {
         self.next_note = staged.next_note_number();
         self.next_insert = staged.next_id.insert;
         let before = mem::replace(&mut self.project, staged);
-        if self.undo.len() == 500 {
-            self.undo.pop_front();
+        if gesture.is_none() || self.last_gesture != gesture {
+            if self.undo.len() == 500 {
+                self.undo.pop_front();
+            }
+            self.undo.push_back(before);
         }
-        self.undo.push_back(before);
+        self.last_gesture = gesture;
         self.redo.clear();
         self.revision += 1;
     }

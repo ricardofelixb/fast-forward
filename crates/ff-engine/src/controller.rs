@@ -3,12 +3,15 @@
 use std::{
     io::{self, ErrorKind},
     path::PathBuf,
-    sync::mpsc::{self, SyncSender},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, SyncSender},
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
-use ff_core::Command;
+use ff_core::{Command, GestureId};
 use ff_kontrol::{
     Decoder, Leds, discovery, host_mode, midi_mode, models::Model, report, screen::Frame,
 };
@@ -20,14 +23,22 @@ use crate::SessionHandle;
 mod bindings;
 mod device;
 mod display;
+mod tap;
 
 use bindings::Bindings;
 pub use device::Device;
 use display::Display;
+pub use tap::TapTempo;
 
 const DISCOVERY: Duration = Duration::from_secs(1);
 const DEVICE: Token = Token(0);
 const STOP: Token = Token(1);
+
+fn next_gesture() -> GestureId {
+    // A reconnect must not join the last gesture from the old connection.
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    GestureId(NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Whether a live session can drive a keyboard.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -256,15 +267,16 @@ impl Connected {
     ) -> io::Result<Self> {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
+        let bindings = Bindings::default();
         let display = io
-            .write_report(&report(model, &Leds::default()))
+            .write_report(&report(model, bindings.leds()))
             .and_then(|()| Display::start(session, model, &mut *io));
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
             model,
             decoder: Decoder::new(model),
-            bindings: Bindings::default(),
+            bindings,
             display,
         })
     }
@@ -280,7 +292,7 @@ impl Connected {
                 return Err(ErrorKind::NotConnected.into());
             }
             if event.is_readable() {
-                self.read(registry)?;
+                self.read(registry, session)?;
             }
         }
         if Instant::now() >= self.display.deadline() {
@@ -289,15 +301,19 @@ impl Connected {
         Ok(())
     }
 
-    fn read(&mut self, registry: &Registry) -> io::Result<()> {
+    fn read(&mut self, registry: &Registry, session: &SessionHandle) -> io::Result<()> {
         let mut input = [0; 64];
         match self.io.read_report(&mut input) {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(length) => {
+                let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
                 for event in events {
-                    self.bindings.handle(event);
+                    if self.bindings.handle(event, now, session, &mut self.display) {
+                        self.io
+                            .write_report(&report(self.model, self.bindings.leds()))?;
+                    }
                 }
             }
             Err(error)

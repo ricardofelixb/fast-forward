@@ -19,7 +19,7 @@ mod walk;
 pub use automation::{AutomationScale, AutomationTarget, Lane, Point};
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip};
-pub use document::{CommandError, Document, EditPhase, Outcome};
+pub use document::{CommandError, Document, EditPhase, GestureId, Outcome};
 pub use file::FileError;
 pub use inserts::{
     CompressorSettings, DetectorSource, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape, Insert,

@@ -250,7 +250,8 @@ const fn param(
 use Argument::{Flag, Positional, Rest};
 use ParamType::{Beats, ClipId, Float, Integer, NoteId, OnOff, Text, TrackId};
 
-pub(crate) const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
+/// Valid project tempo in beats per minute.
+pub const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 /// Valid gain in dB for tracks, returns, sends and the master.
 pub const VOLUME: std::ops::RangeInclusive<f64> = -60.0..=6.0;
 /// Valid input boost in dB for the master limiter.

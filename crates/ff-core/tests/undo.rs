@@ -3,7 +3,8 @@
 use std::{path::Path, sync::Arc};
 
 use ff_core::{
-    Command, Document, Kind, Outcome, PreparedClapEdit, Project, Ticks, init_patch, registry,
+    Command, Document, GestureId, Kind, Outcome, PreparedClapEdit, Project, Ticks, init_patch,
+    registry,
 };
 
 fn edit(name: &str, args: &[&str]) -> Command {
@@ -23,6 +24,96 @@ fn fixture() -> Document {
         doc.execute(command).expect("fixture edit succeeds");
     }
     doc
+}
+
+fn volume(db: f64) -> Command {
+    Command::TrackVolume {
+        track: "t1".into(),
+        db,
+    }
+}
+
+#[test]
+fn a_gesture_publishes_every_edit_as_one_undo_step() {
+    let mut doc = fixture();
+    let before = doc.project().clone();
+    let revision = doc.revision();
+    let (undo, _) = doc.history_depths();
+    for db in [-3.0, -6.0, -9.0] {
+        doc.execute_gesture(volume(db), GestureId(1)).unwrap();
+    }
+    assert_eq!(doc.revision(), revision + 3);
+    assert_eq!(doc.history_depths(), (undo + 1, 0));
+    assert!((doc.project().tracks()[0].volume_db() + 9.0).abs() < f64::EPSILON);
+    let after = doc.project().clone();
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+    doc.redo().unwrap();
+    assert_eq!(doc.project(), &after);
+}
+
+#[test]
+fn another_commit_or_history_move_ends_a_gesture() {
+    let gesture = GestureId(1);
+    for interrupt in ["gesture", "plain", "batch", "undo", "redo"] {
+        let mut doc = fixture();
+        doc.execute_gesture(volume(-3.0), gesture).unwrap();
+        match interrupt {
+            "gesture" => drop(doc.execute_gesture(volume(-6.0), GestureId(2)).unwrap()),
+            "plain" => drop(doc.execute(volume(-6.0)).unwrap()),
+            "batch" => drop(doc.execute_batch(vec![volume(-6.0)]).unwrap()),
+            "undo" => drop(doc.undo().unwrap()),
+            "redo" => {
+                doc.undo().unwrap();
+                doc.redo().unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let before = doc.project().clone();
+        let (undo, _) = doc.history_depths();
+        doc.execute_gesture(volume(-9.0), gesture).unwrap();
+        assert_eq!(doc.history_depths(), (undo + 1, 0), "after {interrupt}");
+        doc.undo().unwrap();
+        assert_eq!(doc.project(), &before, "after {interrupt}");
+    }
+}
+
+#[test]
+fn a_failed_edit_leaves_history_and_the_active_gesture_unchanged() {
+    let mut doc = fixture();
+    let before = doc.project().clone();
+    let gesture = GestureId(1);
+    doc.execute_gesture(volume(-3.0), gesture).unwrap();
+    let after = doc.project().clone();
+    let history = doc.history_depths();
+    let revision = doc.revision();
+    assert!(doc.execute_gesture(volume(f64::NAN), gesture).is_err());
+    assert!(doc.execute_gesture(volume(f64::NAN), GestureId(2)).is_err());
+    assert_eq!(doc.project(), &after);
+    assert_eq!(doc.revision(), revision);
+    assert_eq!(doc.history_depths(), history);
+    doc.execute_gesture(volume(-6.0), gesture).unwrap();
+    assert_eq!(doc.history_depths(), history);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+}
+
+#[test]
+fn a_gesture_keeps_captured_clap_state_in_its_undo_entry() {
+    let mut doc = fixture();
+    doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
+        .unwrap();
+    let mut before = doc.project().clone();
+    let gesture = GestureId(1);
+    doc.execute_gesture(volume(-3.0), gesture).unwrap();
+    let source = Arc::clone(&doc.project().tracks()[0]);
+    let state = Arc::from([42]);
+    doc.capture_clap_state(&source, &state);
+    before.capture_clap_state(&source, &state);
+    doc.execute_gesture(volume(-6.0), gesture).unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.project().tracks()[0].clap_state(), Some(&state));
+    assert_eq!(doc.project(), &before);
 }
 
 fn prepared_clap_edit() -> Command {

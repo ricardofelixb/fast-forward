@@ -7,19 +7,19 @@ verify: "cargo nextest run --locked -p ff-core --test undo && cargo nextest run 
 tasks:
   - id: 1
     description: Add GestureId and gesture merging to Document, cleared by other commits, undo and redo, with undo tests.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [undo, model]}
     verify: "cargo nextest run --locked -p ff-core --test undo"
   - id: 2
     description: Add SessionHandle::execute_gesture refusing non-Edit commands.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [session, undo]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_gestures --test session"
   - id: 3
     description: Add TapTempo with an injected clock and bind TEMPO to TempoSet in one gesture per run, with the screen message and LED.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, tempo]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_gestures"

@@ -12,10 +12,12 @@ use super::Device;
 use crate::SessionHandle;
 
 const REFRESH: Duration = Duration::from_millis(100);
+const MESSAGE_DURATION: Duration = Duration::from_secs(1);
 
 pub(super) struct Display {
     frame: Frame,
     next: Instant,
+    message: Option<(Frame, Instant)>,
 }
 
 impl Display {
@@ -29,11 +31,16 @@ impl Display {
         Ok(Self {
             frame,
             next: Instant::now() + REFRESH,
+            message: None,
         })
     }
 
     pub(super) fn deadline(&self) -> Instant {
         self.next
+    }
+
+    pub(super) fn show_message(&mut self, lines: &[&str]) {
+        self.message = Some((screen::message(lines), Instant::now() + MESSAGE_DURATION));
     }
 
     pub(super) fn update(
@@ -42,7 +49,13 @@ impl Display {
         model: Model,
         device: &mut dyn Device,
     ) -> io::Result<()> {
-        let frame = page(session);
+        let frame = match &self.message {
+            Some((frame, until)) if Instant::now() < *until => frame.clone(),
+            _ => {
+                self.message = None;
+                page(session)
+            }
+        };
         // Each status sample can produce at most one frame. This also caps writes at 10 Hz.
         if frame != self.frame {
             write(device, model, &frame)?;
