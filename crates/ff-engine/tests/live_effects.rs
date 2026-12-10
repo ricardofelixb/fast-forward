@@ -16,7 +16,7 @@ use std::{
 
 use ff_core::{Command, Document, InsertEffect, Project};
 use ff_dsp::Render;
-use ff_engine::{Session, SessionHandle, live::TransportCommand};
+use ff_engine::{Request, Session, SessionHandle, live::TransportCommand};
 
 const RATE: u32 = 48_000;
 const ECHO: usize = 4_800;
@@ -84,10 +84,7 @@ fn saving_an_editor_change_preserves_feedback_and_playback() {
     drop(session);
 
     let saved = Project::load(&file).unwrap();
-    let InsertEffect::Clap(sound) = saved.tracks()[0].inserts()[0].effect() else {
-        panic!("expected the saved CLAP effect");
-    };
-    assert_eq!(&sound.state().unwrap()[..8], &0.8_f64.to_le_bytes());
+    assert_eq!(feedback(&saved, 0), Some(0.8_f64.to_le_bytes()));
     let samples = compare_live_with_render(&saved);
     let first = samples[ECHO * 2..]
         .iter()
@@ -98,6 +95,84 @@ fn saving_an_editor_change_preserves_feedback_and_playback() {
         samples[first + ECHO * 2].to_bits(),
         (samples[first] * 0.8).to_bits()
     );
+}
+
+fn remove(insert: &str) -> Command {
+    Command::InsertRemove {
+        track: "t1".into(),
+        insert: insert.into(),
+    }
+}
+
+fn feedback(project: &Project, index: usize) -> Option<[u8; 8]> {
+    let InsertEffect::Clap(sound) = project.tracks()[0].inserts()[index].effect() else {
+        panic!("expected the CLAP effect");
+    };
+    sound
+        .state()
+        .map(|bytes| bytes[..8].try_into().expect("fixture feedback"))
+}
+
+#[test]
+fn removing_an_edited_insert_captures_its_state_for_undo() {
+    if !plugin::in_fixture("removing_an_edited_insert_captures_its_state_for_undo") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(wait_for_dirty(&session));
+
+    session.execute(remove("i1").into()).result.unwrap();
+    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+    session.execute(Command::Undo.into()).result.unwrap();
+    assert_eq!(
+        feedback(&session.snapshot(), 0),
+        Some(0.8_f64.to_le_bytes())
+    );
+    // Snapshot the restored instance, not just the bytes in the undo record.
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    assert_eq!(
+        feedback(&Project::load(&file).unwrap(), 0),
+        Some(0.8_f64.to_le_bytes())
+    );
+    session.execute(Command::Redo.into()).result.unwrap();
+    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+}
+
+#[test]
+fn undo_restores_two_captured_inserts_removed_in_one_batch() {
+    if !plugin::in_fixture("undo_restores_two_captured_inserts_removed_in_one_batch") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(wait_for_dirty(&session));
+    session
+        .execute(Request::Batch(vec![(1, remove("i1")), (2, remove("i2"))]))
+        .result
+        .unwrap();
+    assert!(session.snapshot().tracks()[0].inserts().is_empty());
+    session.execute(Command::Undo.into()).result.unwrap();
+    let restored = session.snapshot();
+    assert_eq!(restored.tracks()[0].inserts().len(), 2);
+    assert_eq!(feedback(&restored, 0), Some(0.8_f64.to_le_bytes()));
+    assert_eq!(feedback(&restored, 1), Some(0.5_f64.to_le_bytes()));
 }
 
 #[test]
