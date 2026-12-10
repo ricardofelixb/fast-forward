@@ -8,7 +8,7 @@ use std::{
 
 use hound::WavReader;
 use insta_cmd::assert_cmd_snapshot;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::tempdir;
 
 #[path = "support/live/server.rs"]
@@ -170,6 +170,67 @@ fn measure_return_uses_audible_sends_and_rejects_a_second_scope() {
             assert!(message.contains("--track") && message.contains("--return"));
         }
     }
+}
+
+#[test]
+fn measure_return_includes_the_saved_clap_echoes_and_their_tail() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let path = dir.join("song.ffp");
+    let installed = dir.join("installed");
+    fs::create_dir(&installed).unwrap();
+    fs::write(installed.join("fixture-live.clap"), []).unwrap();
+    fs::write(
+        &path,
+        include_str!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    project(dir, &["return", "add", "Echo"]);
+    project(dir, &["send", "set", "t1", "r1", "0"]);
+
+    let mut song: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    song["next_id"]["insert"] = json!(2);
+    song["returns"][0]["effects"] = json!([{
+        "id":"i1", "kind":"clap", "clap_id":"ff.effect",
+        "state":"AAAAAAAA4D8AAAAAAADwPw==" // Feedback 0.5, mix 1.0.
+    }]);
+    fs::write(&path, song.to_string()).unwrap();
+    let measure = |extra: &[&str]| -> Value {
+        let output = command(
+            dir,
+            &["-p", "song.ffp", "--json", "measure", "--return", "r1"],
+        )
+        .env("HOME", dir)
+        .env("CLAP_PATH", &installed)
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"))
+        .args(extra)
+        .output()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let wet = measure(&[]);
+    assert_eq!(wet["scope"], "r1");
+    assert_eq!(wet["silent"], false);
+    let duration = wet["duration_s"].as_f64().unwrap();
+    assert!(
+        (12.8..30.0).contains(&duration),
+        "expected 128 echo periods, got {duration} s"
+    );
+    assert_eq!(measure(&["--tail", "0.04"])["silent"], true);
+
+    project(dir, &["return", "effect", "bypass", "r1", "i1", "on"]);
+    let dry = measure(&[]);
+    assert_eq!(dry["silent"], false);
+    assert_eq!(
+        wet["peak_dbfs"], dry["peak_dbfs"],
+        "first echo has the send level"
+    );
+    assert!(dry["duration_s"].as_f64().unwrap() < 0.2);
 }
 
 #[test]

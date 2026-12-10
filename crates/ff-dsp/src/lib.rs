@@ -289,7 +289,7 @@ impl Mixer {
         }
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
-            let out = ret.process();
+            let out = ret.process(transport)?;
             if metered {
                 ret.peak.add(out);
             }

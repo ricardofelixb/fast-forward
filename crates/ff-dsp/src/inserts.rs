@@ -253,9 +253,10 @@ impl Processor {
                     dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
                 }))
             }
-            InsertEffect::Clap(sound) => {
-                Self::Clap(Box::new(ClapSlot::new(track.id(), insert.id(), sound)))
-            }
+            InsertEffect::Clap(sound) => Self::Clap(Box::new(ClapSlot::new(
+                format!("{} insert {}", track.id(), insert.id()),
+                sound,
+            ))),
         }
     }
 

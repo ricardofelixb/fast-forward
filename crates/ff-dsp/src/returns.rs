@@ -1,8 +1,10 @@
 use std::mem;
 
-use ff_core::{Block, Return};
+use ff_clap::BlockTime;
+use ff_core::{Block, CommandError, Return, ReturnEffect};
 
 use crate::{
+    clap_effect::ClapSlot,
     effects::{Effect, Stereo},
     master::volume_gain,
     meter::Peak,
@@ -13,9 +15,15 @@ use crate::{
 #[derive(Debug)]
 pub(crate) struct ReturnMixer {
     input: Stereo,
-    effects: Vec<Effect>,
+    effects: Vec<Stage>,
     gain: Ramp<2>,
     pub(crate) peak: Peak,
+}
+
+#[derive(Debug)]
+enum Stage {
+    Native(Effect),
+    Clap { slot: ClapSlot, bypassed: bool },
 }
 
 pub(crate) fn return_gains(ret: &Return) -> Stereo {
@@ -31,15 +39,31 @@ pub(crate) fn active_blocks(ret: &Return) -> impl Iterator<Item = &Block> {
     ret.effects()
         .iter()
         .filter(|effect| !effect.bypassed())
-        .filter_map(ff_core::ReturnEffect::block)
+        .filter_map(ReturnEffect::block)
 }
 
 impl ReturnMixer {
     pub(crate) fn new(ret: &Return, rate: u32) -> Self {
         Self {
             input: [0.0; 2],
-            effects: active_blocks(ret)
-                .map(|block| Effect::new(block, rate))
+            effects: ret
+                .effects()
+                .iter()
+                .filter_map(|effect| match effect {
+                    ReturnEffect::Native {
+                        block,
+                        bypassed: false,
+                    } => Some(Stage::Native(Effect::new(block, rate))),
+                    ReturnEffect::Native { .. } => None,
+                    ReturnEffect::Clap {
+                        id,
+                        sound,
+                        bypassed,
+                    } => Some(Stage::Clap {
+                        slot: ClapSlot::new(format!("{} effect {id}", ret.id()), sound),
+                        bypassed: *bypassed,
+                    }),
+                })
                 .collect(),
             gain: Ramp::new(return_gains(ret).map(f64::from)),
             peak: Peak::new(ret.id(), 'r'),
@@ -56,26 +80,50 @@ impl ReturnMixer {
     }
 
     pub(crate) fn configure(&mut self, block: usize, settings: [f64; 4], frames: usize) {
-        if let Some(effect) = self.effects.get_mut(block) {
+        let mut native = self.effects.iter_mut().filter_map(|stage| match stage {
+            Stage::Native(effect) => Some(effect),
+            Stage::Clap { .. } => None,
+        });
+        if let Some(effect) = native.nth(block) {
             effect.configure(settings, frames);
         }
+    }
+
+    pub(crate) fn prepare_offline(&mut self, rate: u32) -> Result<(), CommandError> {
+        for stage in &mut self.effects {
+            if let Stage::Clap { slot, .. } = stage {
+                slot.prepare_offline(rate)?;
+            }
+        }
+        Ok(())
     }
 
     #[expect(
         clippy::cast_possible_truncation,
         reason = "return gain is applied to f32 samples"
     )]
-    pub(crate) fn process(&mut self) -> Stereo {
+    pub(crate) fn process(&mut self, time: BlockTime) -> Result<Stereo, CommandError> {
         let mut frame = mem::take(&mut self.input);
-        for effect in &mut self.effects {
-            frame = effect.process(frame);
+        for stage in &mut self.effects {
+            frame = match stage {
+                Stage::Native(effect) => effect.process(frame),
+                Stage::Clap {
+                    slot,
+                    bypassed: false,
+                } => slot.process(frame, time)?,
+                Stage::Clap { .. } => frame,
+            };
         }
         self.gain.step();
         let [left, right] = self.gain.value.map(|gain| gain as f32);
-        [frame[0] * left, frame[1] * right]
+        Ok([frame[0] * left, frame[1] * right])
     }
 
     pub(crate) fn pending(&self) -> bool {
-        self.gain.value.iter().any(|&gain| gain != 0.0) && self.effects.iter().any(Effect::pending)
+        self.gain.value.iter().any(|&gain| gain != 0.0)
+            && self.effects.iter().any(|stage| match stage {
+                Stage::Native(effect) => effect.pending(),
+                Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
+            })
     }
 }

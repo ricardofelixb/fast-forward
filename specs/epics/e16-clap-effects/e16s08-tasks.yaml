@@ -1,19 +1,19 @@
 story_id: e16s08
 title: "Render and measure CLAP return effects offline, with tails"
 spec: e16s08-return-render.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render && cargo nextest run --locked -p ff-cli --all-features --test measure"
 tasks:
   - id: 1
     description: Give ReturnMixer ordered built-in and ClapSlot stages with bypass, and prepare CLAP return effects in prepare_plugins with clap_unavailable per effect.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [dsp, render]}
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render"
   - id: 2
     description: Count ringing CLAP return effects as pending tails, and cover render and measure --return through the CLI.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: normal, categories: [render, tails]}
     verify: "cargo nextest run --locked -p ff-engine --test effect_render && cargo nextest run --locked -p ff-cli --all-features --test measure"
