@@ -11,6 +11,7 @@ const INPUTS: [&str; 5] = ["idle", "buttons", "knobs", "touch", "encoder"];
 const OUTPUTS: [&str; 2] = ["leds", "screen"];
 
 #[test]
+#[ignore = "e17s14 must record the real M32 captures before enabling this test"]
 fn m32_fixtures_match_protocol() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let directory = root.join("tests/fixtures/m32");

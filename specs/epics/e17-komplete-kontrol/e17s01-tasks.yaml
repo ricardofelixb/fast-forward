@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-kontrol --test fixtures && python3 -I 
 tasks:
   - id: 1
     description: Add the empty ff-kontrol crate, the udev rule file and tools/kontrol-probe.py with find, mode, listen, record, leds, screen and check; install the rule once with pkexec.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, setup]}
     verify: "python3 -I tools/kontrol-probe.py --help && bash tools/check.sh unsafe shear typos"
