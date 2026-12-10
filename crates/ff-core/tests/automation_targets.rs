@@ -1,4 +1,4 @@
-//! Patch cutoff lanes belong to tracks, not to their shared patch.
+//! Automation lanes belong to tracks and follow their assigned controls.
 
 use ff_core::{AutomationScale, Command, CommandError, Document, Project};
 
@@ -16,6 +16,60 @@ fn song(patch: &str) -> Document {
     let mut doc = Document::new(Project::new("song"));
     edit(&mut doc, &format!("track add lead --patch {patch}"));
     doc
+}
+
+#[test]
+fn stored_param_resolves_only_for_its_plugin_and_rounds_stepped_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song("pad");
+    edit(&mut doc, "track plugin t1 fixture.instrument");
+    doc.project().save(&path).unwrap();
+    let mut input: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    input["tracks"][0]["automation"] = serde_json::json!([{
+        "target": "param:1", "enabled": true, "points": [{"beat": 0, "value": 0.0}],
+        "param": {"plugin": "fixture.instrument", "name": "Level", "module": "Amp",
+                  "min": 0.0, "max": 3.0, "default": 1.0, "stepped": true}
+    }]);
+    std::fs::write(&path, input.to_string()).unwrap();
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    let project = doc.project();
+    let track = &project.tracks()[0];
+    let control = project.resolve_automation_target(track, "param:1").unwrap();
+    assert_eq!(
+        (control.unit, control.scale, control.base),
+        ("", AutomationScale::Linear, 1.0)
+    );
+    assert!(
+        project
+            .automation_targets(track)
+            .any(|(name, _)| name == "param:1")
+    );
+    edit(&mut doc, "automation set t1 param:1 0 1.6");
+    assert_eq!(
+        doc.project().tracks()[0].automation()[0].points()[0].value(),
+        2.0
+    );
+    edit(&mut doc, "automation move t1 param:1 0 --to 4 --value 2.6");
+    let lanes = doc.project().tracks()[0].automation().to_vec();
+    assert_eq!(lanes[0].points()[0].value(), 3.0);
+    for line in ["track plugin t1 other.instrument", "track patch t1 pad"] {
+        edit(&mut doc, line);
+        let project = doc.project();
+        let track = &project.tracks()[0];
+        assert!(
+            project
+                .resolve_automation_target(track, "param:1")
+                .is_none()
+        );
+        assert!(
+            !project
+                .automation_targets(track)
+                .any(|(name, _)| name == "param:1")
+        );
+        assert_eq!(track.automation(), lanes);
+    }
 }
 
 #[test]
