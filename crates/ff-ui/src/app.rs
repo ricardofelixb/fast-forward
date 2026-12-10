@@ -480,12 +480,23 @@ impl App {
                     if !enabled {
                         ui.disable();
                     }
+                    let frame = patch_panel::Frame {
+                        status,
+                        handle: &self.handle,
+                        plugins: &self.plugins,
+                        audio_clip: track
+                            .filter(|track| track.kind() == TrackKind::Audio)
+                            .and_then(|track| self.timeline.chosen_clip(track)),
+                        generation,
+                        peak,
+                        motion: self.motion.is_some(),
+                    };
                     let effect = self.effects_panel.draw(
                         ui,
                         project,
                         track.map(AsRef::as_ref),
                         &self.palette,
-                        (generation, status.revision),
+                        &frame,
                     );
                     let patch = self.patch_panel.draw(
                         ui,
@@ -493,23 +504,13 @@ impl App {
                         track.map(AsRef::as_ref),
                         &self.palette,
                         self.focus == Focus::Patch,
-                        &patch_panel::Frame {
-                            status,
-                            handle: &self.handle,
-                            plugins: &self.plugins,
-                            audio_clip: track
-                                .filter(|track| track.kind() == TrackKind::Audio)
-                                .and_then(|track| self.timeline.chosen_clip(track)),
-                            generation,
-                            peak,
-                            motion: self.motion.is_some(),
-                        },
+                        &frame,
                     );
                     (effect, patch)
                 });
             let (effect, (selected, edit)) = response.inner;
-            if let Some(command) = effect {
-                self.execute_with_message(command.into(), None, Some(generation));
+            if let Some(edit) = effect {
+                self.apply_patch_edit(edit);
                 ui.ctx().request_repaint();
             }
             if selected || edit.is_some() {
@@ -1191,7 +1192,7 @@ impl App {
 
     fn pick_instrument(&mut self, track: &Track, project: &Project, mode: patch_picker::Mode) {
         let plugins = if matches!(mode, patch_picker::Mode::Browse) {
-            Rc::clone(self.plugins.get(&self.handle))
+            Rc::clone(self.plugins.instruments(&self.handle))
         } else {
             Rc::from([])
         };
@@ -1271,10 +1272,26 @@ impl App {
     fn apply_patch_edit(&mut self, edit: patch_panel::Edit) -> bool {
         match edit {
             patch_panel::Edit::Set(command) => self.execute(command.into()).is_some(),
-            patch_panel::Edit::OpenPlugin { track, generation } => {
-                let message = format!("Opened editor for {track}.");
+            patch_panel::Edit::Insert(command, generation) => {
+                let adds_plugin = matches!(
+                    command,
+                    Command::InsertAdd {
+                        kind: ff_core::InsertKind::Clap,
+                        ..
+                    }
+                );
+                let reply = self.execute_with_message(command.into(), None, Some(generation));
+                if adds_plugin
+                    && let Some(id) = reply.as_ref().and_then(|value| value["insert"].as_str())
+                {
+                    self.effects_panel.select(id);
+                }
+                reply.is_some()
+            }
+            patch_panel::Edit::OpenPlugin { target, generation } => {
+                let message = format!("Opened editor for {target}.");
                 self.execute_with_message(
-                    Command::PluginShow { target: track }.into(),
+                    Command::PluginShow { target }.into(),
                     Some(message),
                     Some(generation),
                 )

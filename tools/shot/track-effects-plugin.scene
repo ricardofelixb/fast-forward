@@ -1,0 +1,20 @@
+# The selected CLAP insert shows the installed effect's name, ID and editor button.
+ff track add Keys
+ff patch new scene-synth --from init
+ff track patch t1 scene-synth
+ff block set scene-synth osc1.wave triangle
+ff block set scene-synth filter1.cutoff 1600
+ff block set scene-synth filter1.resonance 0.8
+ff clip add t1 0 8
+ff note add t1 C4 0 8
+ff track insert add t1 eq
+ff track insert eq t1 i1 1 --shape peak --gain-db -6 --q 0.8
+ff track insert eq t1 i1 2 --gain-db 7 --q 2.5
+ff track insert eq t1 i1 3 --gain-db -3
+ff track insert eq t1 i1 4 --gain-db 4
+ff track insert add t1 clap --plugin ff.effect
+key alt+e
+key Tab
+key Tab
+key Return
+expect has accent

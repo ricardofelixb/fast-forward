@@ -3,11 +3,19 @@
 
 #[path = "fixtures/patch.rs"]
 mod patch;
+#[path = "../../ff-engine/tests/support/plugin.rs"]
+mod plugin;
+
+use std::fs;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use ff_core::InsertEffect;
 use patch::{execute, frame, press, session};
+use serde_json::json;
 
 #[test]
 fn shared_chain_follows_track_selection_and_cli_order() {
@@ -54,6 +62,118 @@ fn shared_chain_follows_track_selection_and_cli_order() {
     ui.run();
     assert_eq!(handle.snapshot().tracks()[1].inserts(), []);
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
+}
+
+#[test]
+fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
+    if !plugin::in_fixture("keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it") {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+
+    for _ in 0..4 {
+        press(&mut ui, Key::Tab);
+    }
+    let add = "Add plugin…";
+    assert!(ui.get_by_label(add).is_focused());
+    press(&mut ui, Key::Enter);
+    assert!(ui.get_by_label("Fixture Effect").is_focused());
+    assert!(ui.query_by_label_contains("Fixture Synth").is_none());
+    press(&mut ui, Key::Escape);
+    assert!(ui.query_by_label("Fixture Effect").is_none());
+    assert!(ui.get_by_label(add).is_focused());
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
+
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::ArrowDown);
+    assert!(ui.get_by_label("Fixture Endless Effect").is_focused());
+    press(&mut ui, Key::ArrowUp);
+    press(&mut ui, Key::Enter);
+    ui.run();
+    let project = handle.snapshot();
+    let insert = &project.tracks()[0].inserts()[1];
+    assert_eq!(insert.id(), "i2");
+    let InsertEffect::Clap(sound) = insert.effect() else {
+        panic!("expected a CLAP insert");
+    };
+    assert_eq!(sound.clap_id(), "ff.effect");
+    assert!(
+        !ui.get_by_label("Move insert earlier")
+            .accesskit_node()
+            .is_disabled(),
+        "the second insert is selected"
+    );
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.run();
+    assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
+}
+
+#[test]
+fn installed_effect_shows_its_name_and_opens_the_insert_target() {
+    if !plugin::in_fixture("installed_effect_shows_its_name_and_opens_the_insert_target") {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    ui.get_by_label("Add plugin…").click();
+    ui.run();
+    ui.get_by_label("Fixture Effect").click();
+    ui.run();
+
+    ui.get_by_label("2. Fixture Effect");
+    ui.get_by_label("Fixture Effect");
+    ui.get_by_label("ff.effect");
+    ui.get_by_label("Open editor").click();
+    ui.run();
+    // The session has no live audio, but the error must name the insert, not its track.
+    ui.get_by_label_contains("i2: ");
+    ui.get_by_label_contains("session with audio output");
+
+    ui.get_by_label("Bypass").click();
+    ui.run();
+    ui.get_by_label("2. Fixture Effect · bypassed");
+    ui.get_by_label("Move insert earlier").click();
+    ui.run();
+    ui.get_by_label("1. Fixture Effect · bypassed");
+    ui.get_by_label("2. EQ");
+    let project = handle.snapshot();
+    let insert = &project.tracks()[0].inserts()[0];
+    assert_eq!(insert.id(), "i2");
+    assert!(insert.bypassed());
+}
+
+#[test]
+fn missing_effect_shows_its_descriptor_and_guidance_without_an_editor() {
+    let handle = session();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    handle.snapshot().save(&file).unwrap();
+    let mut song: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    song["tracks"][0]["inserts"] = json!([
+        {"id":"i1", "bypassed":false, "kind":"clap", "clap_id":"ff.fixture.missing"}
+    ]);
+    song["next_id"]["insert"] = json!(2);
+    fs::write(&file, serde_json::to_vec(&song).unwrap()).unwrap();
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+
+    ui.get_by_label("1. ff.fixture.missing");
+    ui.get_by_label("ff.fixture.missing");
+    ui.get_by_label("Install this CLAP plugin and restart Fast Forward to restore its sound.");
+    ui.get_by_label(
+        "Run plugin list --kind effect to find installed effects. Remove this insert or bypass it.",
+    );
+    assert!(ui.query_by_label("Open editor").is_none());
+    ui.get_by_label("Remove insert");
 }
 
 #[test]
