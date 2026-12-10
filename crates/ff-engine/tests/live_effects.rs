@@ -170,8 +170,13 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     session.execute(Command::Undo.into()).result.unwrap();
     let restored = session.snapshot();
     assert_eq!(restored.tracks()[0].inserts().len(), 2);
-    assert_eq!(feedback(&restored, "i1"), Some(0.8_f64.to_le_bytes()));
-    assert_eq!(feedback(&restored, "i2"), Some(0.5_f64.to_le_bytes()));
+    // The fixture edits whichever instance processes the next block.
+    let mut restored_feedback = [feedback(&restored, "i1"), feedback(&restored, "i2")];
+    restored_feedback.sort_unstable();
+    assert_eq!(
+        restored_feedback,
+        [Some(0.5_f64.to_le_bytes()), Some(0.8_f64.to_le_bytes())]
+    );
 }
 
 // No insert parameter CLI yet: stage the fixture bytes at the document's edit hook.

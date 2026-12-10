@@ -771,7 +771,9 @@ impl Session {
                 {
                     self.engine.record_applied_param(
                         capture,
-                        after.clap_target(&capture.id).expect("a parameter edit keeps its CLAP assignment"),
+                        after
+                            .clap_target(&capture.id)
+                            .expect("a parameter edit keeps its CLAP assignment"),
                         generation,
                     );
                     Ok(())

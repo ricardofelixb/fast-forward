@@ -1514,14 +1514,12 @@ impl EngineInput {
             .into_iter()
             .filter_map(|(_, id, sound)| {
                 let handle = self.plugin_state_handle(id, sound)?;
-                Some(
-                    snapshot_state(id, handle).map(|state| PluginCapture {
-                        id: id.into(),
-                        sound: sound.clone(),
-                        state,
-                        instance: handle.clone(),
-                    }),
-                )
+                Some(snapshot_state(id, handle).map(|state| PluginCapture {
+                    id: id.into(),
+                    sound: sound.clone(),
+                    state,
+                    instance: handle.clone(),
+                }))
             })
             .collect()
     }
