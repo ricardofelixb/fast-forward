@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands"
   - id: 2
     description: Index a registered folder for plugins without a discovery factory, load folder presets through clap.preset-load, add the fixture-folder entry, and mark folder presets in the picker with a shot scene and skill updates.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [presets, clap]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/shot.sh picker-folder-presets picker-presets && bash tools/check.sh unsafe"
