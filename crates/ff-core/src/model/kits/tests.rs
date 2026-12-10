@@ -82,7 +82,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
         doc.project()
             .tracks()
             .iter()
-            .map(|t| t.patch())
+            .map(|t| t.patch().expect("native fixture"))
             .collect::<Vec<_>>(),
         [
             "renamed-patch",
@@ -104,13 +104,13 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
     let mut project = doc.project().clone();
     project.remove_kit("renamed-kit").unwrap();
     assert_eq!(project.kits(), []);
-    assert_eq!(project.tracks()[3].patch(), "factory:init");
+    assert_eq!(project.tracks()[3].patch(), Some("factory:init"));
 }
 
 fn check_shadows(project: &Project) {
     let sound = |index: usize| {
         project
-            .resolve_sound(project.tracks()[index].patch())
+            .track_sound(&project.tracks()[index])
             .expect("valid track reference")
     };
     assert_eq!(sound(0).patch().expect("project graph").blocks(), []);

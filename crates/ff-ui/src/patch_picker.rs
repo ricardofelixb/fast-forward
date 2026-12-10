@@ -173,10 +173,7 @@ impl PatchPicker {
             let (_, id) = project.resolve_pad(CatalogOrigin::Project, pad).ok()?;
             return Some(id);
         }
-        project
-            .resolve_sound(track.patch())
-            .ok()
-            .map(|entry| entry.id)
+        project.track_sound(track).map(|entry| entry.id)
     }
 
     fn entries<'a>(&self, project: &'a Project, library: &'a Library) -> Vec<CatalogEntry<'a>> {

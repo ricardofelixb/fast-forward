@@ -140,7 +140,7 @@ impl FactoryEdit {
             (id, slot.set(self.copy.clone(), None, None))
         } else {
             let track = project.track(&self.track).ok()?;
-            let id = project.resolve_sound(track.patch()).ok()?.id;
+            let id = project.track_sound(track)?.id;
             (
                 id,
                 Command::TrackPatch {
@@ -184,7 +184,7 @@ impl PatchPanel {
     }
 
     pub(crate) fn tab_to_pad_sound(&mut self, project: &Project, track: &Track) -> bool {
-        let sound = project.resolve_sound(track.patch()).ok();
+        let sound = project.track_sound(track);
         self.sync(project, Some(track), sound);
         self.pad_sound_focused = !self.pad_sound_focused
             && self.kit_reference.is_some()
@@ -271,7 +271,7 @@ impl PatchPanel {
         track: &Track,
         generation: u64,
     ) -> Option<Edit> {
-        let sound = project.resolve_sound(track.patch()).ok();
+        let sound = project.track_sound(track);
         if matches!(action, kit::Action::SaveToLibrary) {
             let sound = sound?;
             return Some(Edit::SaveToLibrary(
@@ -310,7 +310,7 @@ impl PatchPanel {
         track: &Track,
         generation: u64,
     ) -> (bool, Option<Edit>) {
-        let sound = project.resolve_sound(track.patch()).ok();
+        let sound = project.track_sound(track);
         self.sync(project, Some(track), sound);
         let is_kit = self.kit_reference.is_some();
         if let Some(action) = keys::kit_pressed(ctx, is_kit, !self.pad_sound_focused) {
@@ -435,7 +435,7 @@ impl PatchPanel {
         frame: &Frame<'_>,
     ) -> (bool, Option<Edit>) {
         let note_track = track.filter(|track| track.kind() == TrackKind::Notes);
-        let sound = note_track.and_then(|track| project.resolve_sound(track.patch()).ok());
+        let sound = note_track.and_then(|track| project.track_sound(track));
         self.sync(project, track, sound);
         let stamp = (frame.generation, frame.status.revision);
         if self.stamp.replace(stamp) != Some(stamp) || !ui.is_enabled() {
@@ -452,6 +452,11 @@ impl PatchPanel {
             };
             if track.kind() == TrackKind::Audio {
                 edit = audio::draw(ui, project.tempo(), track, palette, frame);
+                return;
+            }
+            if let Some(id) = track.clap_id() {
+                ui.label(format!("CLAP: {id}"));
+                ui.weak("Live playback unavailable. Use Render or Measure.");
                 return;
             }
             let Some(item) = sound else {

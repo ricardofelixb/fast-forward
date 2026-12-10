@@ -213,18 +213,32 @@ impl Project {
             .chain(self.kits.iter().map(|k| k.name()));
         check_unique_names(names).map_err(|err| FileError::Patch(err.to_string()))?;
         for track in &self.tracks {
-            let Some(item) = self.find_sound(track.patch()) else {
+            if let Some(id) = track.clap_id() {
+                let reason = if track.kind() != TrackKind::Notes {
+                    Some(format!("audio track {} cannot use CLAP {id:?}", track.id()))
+                } else if id.trim().is_empty() {
+                    Some(format!("{} has an empty CLAP ID", track.id()))
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    return Err(FileError::Patch(reason));
+                }
+                continue;
+            }
+            let reference = track
+                .patch()
+                .expect("a non-CLAP track has a catalog reference");
+            let Some(item) = self.find_sound(reference) else {
                 return Err(FileError::Patch(format!(
-                    "{} references missing patch {:?}",
-                    track.id(),
-                    track.patch()
+                    "{} references missing patch {reference:?}",
+                    track.id()
                 )));
             };
             if track.kind() == TrackKind::Audio && item.kind() == CatalogKind::Kit {
                 return Err(FileError::Patch(format!(
-                    "audio track {} cannot use kit {:?}",
-                    track.id(),
-                    track.patch()
+                    "audio track {} cannot use kit {reference:?}",
+                    track.id()
                 )));
             }
         }

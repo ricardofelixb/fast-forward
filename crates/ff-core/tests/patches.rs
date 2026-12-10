@@ -44,8 +44,8 @@ fn patch_edits_round_trip_with_history() {
     assert_eq!(patch.blocks().len(), 4);
     assert_eq!(patch.cables().len(), 4);
     assert!(patch.reaches_output());
-    assert_eq!(project.tracks()[0].patch(), "warm");
-    assert_eq!(project.tracks()[1].patch(), "warm");
+    assert_eq!(project.tracks()[0].patch(), Some("warm"));
+    assert_eq!(project.tracks()[1].patch(), Some("warm"));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("song.ffp");
     project.save(&file).unwrap();
@@ -84,8 +84,8 @@ fn loaded_project_patch_shadows_factory_without_hiding_qualified_graph() {
     edit(&mut doc, "patch new factory-copy --from factory:init");
     edit(&mut doc, "patch rename init local");
     let project = doc.project();
-    assert_eq!(project.tracks()[0].patch(), "local");
-    assert_eq!(project.tracks()[1].patch(), "factory:init");
+    assert_eq!(project.tracks()[0].patch(), Some("local"));
+    assert_eq!(project.tracks()[1].patch(), Some("factory:init"));
     assert_eq!(project.patch("project-copy").unwrap().blocks().len(), 0);
     assert_eq!(
         project.patch("factory-copy").unwrap().blocks(),

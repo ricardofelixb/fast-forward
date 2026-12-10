@@ -178,13 +178,13 @@ fn qualifying_a_factory_reference_does_not_replace_its_live_graph() {
     doc.execute(command("track patch", &["t1", "factory:init"]))
         .unwrap();
     let qualified_revision = doc.revision();
-    assert_eq!(doc.project().tracks()[0].patch(), "factory:init");
+    assert_eq!(doc.project().tracks()[0].patch(), Some("factory:init"));
     let pool = AudioPool::default();
     assert!(live_changes(&bare, doc.project(), SAMPLE_RATE, (&pool, &pool)).is_empty());
     doc.execute(command("track patch", &["t1", "init"]))
         .unwrap();
     assert_eq!(doc.revision(), qualified_revision);
-    assert_eq!(doc.project().tracks()[0].patch(), "factory:init");
+    assert_eq!(doc.project().tracks()[0].patch(), Some("factory:init"));
 }
 
 #[test]

@@ -35,7 +35,7 @@ fn focus_parameter(ui: &mut Harness<'_>, selected_label: &str) {
 fn value(handle: &SessionHandle, block: usize, name: &str) -> Value {
     let project = handle.snapshot();
     let patch = project
-        .patch(project.tracks()[0].patch())
+        .patch(project.tracks()[0].patch().unwrap())
         .expect("track patch");
     patch.blocks()[block]
         .value(name)
@@ -154,7 +154,7 @@ fn copying_a_factory_patch_is_confirmed_and_undone_as_one_edit() {
 
     press(&mut ui, Key::ArrowRight);
     press(&mut ui, Key::Y);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init-1");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init-1"));
     assert_eq!(value(&handle, 0, "wave"), json!("sine"));
     assert_eq!(handle.status().undo_depth, base + 1);
     execute(&handle, "undo", &[]);

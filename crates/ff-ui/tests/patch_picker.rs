@@ -87,7 +87,7 @@ home::test_in_temporary_home!(shadowed_picker_rows_keep_separate_selection_and_e
     press(&mut ui, Key::ArrowDown);
     ui.get_by_label("Playing factory:pad at C4.");
     press(&mut ui, Key::Enter);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:pad"));
     ui.get_by_label("pad (factory)");
     press(&mut ui, Key::B);
     ui.get(row("> * pad factory patch pad"));
@@ -103,7 +103,7 @@ home::test_in_temporary_home!(shadowed_picker_rows_keep_separate_selection_and_e
     let factory = project.patch("factory:pad").unwrap();
     assert_eq!(copy.blocks()[1..], factory.blocks()[1..]);
     assert_eq!(copy.cables(), factory.cables());
-    assert_eq!(project.tracks()[0].patch(), "pad-1");
+    assert_eq!(project.tracks()[0].patch(), Some("pad-1"));
     assert_eq!(handle.status().undo_depth, 3);
 });
 
@@ -133,7 +133,7 @@ home::test_in_temporary_home!(kit_and_pad_choosers_distinguish_shadowed_sounds {
         } else {
             "drums"
         };
-        assert_eq!(handle.snapshot().tracks()[0].patch(), expected);
+        assert_eq!(handle.snapshot().tracks()[0].patch(), Some(expected));
     }
 
     press(&mut ui, Key::Insert);
@@ -152,7 +152,7 @@ home::test_in_temporary_home!(kit_and_pad_choosers_distinguish_shadowed_sounds {
     press(&mut ui, Key::Enter);
     let after = handle.snapshot();
     assert_eq!(after.kits()[0].pads()[0].patch, "init");
-    assert_eq!(after.tracks()[0].patch(), "drums");
+    assert_eq!(after.tracks()[0].patch(), Some("drums"));
 
     for (key, text) in [(Key::R, "F2"), (Key::L, "My snare")] {
         press(&mut ui, key);
@@ -220,7 +220,7 @@ home::test_in_temporary_home!(picker_and_panel_keep_shadowed_factory_patch_separ
     ui.get_by_label("Playing factory:init at C4.");
     assert_eq!(handle.status().revision, before.revision);
     press(&mut ui, Key::Enter);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:init"));
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
 
     press(&mut ui, Key::B);
@@ -228,20 +228,20 @@ home::test_in_temporary_home!(picker_and_panel_keep_shadowed_factory_patch_separ
     ui.get_by_label("Project").click();
     ui.run();
     ui.get_by_label("Playing init at C4.");
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:init"));
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
     ui.get_by_label(">   init  project  patch  —").click();
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init"));
     assert_eq!(handle.status().undo_depth, before.undo_depth + 2);
     execute(&handle, "undo", &[]);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:init"));
 
     for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::Y] {
         press(&mut ui, key);
     }
     let project = handle.snapshot();
-    assert_eq!(project.tracks()[0].patch(), "init-1");
+    assert_eq!(project.tracks()[0].patch(), Some("init-1"));
     assert_ne!(project.patch("init-1").unwrap().blocks(), []);
     assert_eq!(project.patch("init").unwrap().blocks(), []);
 });
@@ -255,12 +255,12 @@ home::test_in_temporary_home!(choosing_with_the_keyboard_is_one_undo_step {
     ui.get(row("> pad factory patch pad"));
     press(&mut ui, Key::Enter);
 
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:pad"));
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
     assert!(ui.query_by_label(HINT).is_none());
     ui.get_by_label("Applied track patch.");
     execute(&handle, "undo", &[]);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init"));
 });
 
 home::test_in_temporary_home!(browsing_plays_the_first_pitch_across_clips_and_space_repeats_the_highlight {
@@ -285,7 +285,7 @@ home::test_in_temporary_home!(browsing_plays_the_first_pitch_across_clips_and_sp
     assert!(ui.query_by_label("Command output").is_none());
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init"));
 
     press(&mut ui, Key::Enter);
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
@@ -439,12 +439,12 @@ home::test_in_temporary_home!(a_click_assigns_the_patch_and_refreshes_the_patch_
     }
     ui.get(row("pad factory patch pad")).click();
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:pad"));
     assert!(ui.query_by_label(HINT).is_none());
     ui.get_by_label("pad (factory)");
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.step();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init"));
 });
 
 home::test_in_temporary_home!(preview_and_assignment_stay_with_the_opening_armed_note_track {
@@ -465,8 +465,8 @@ home::test_in_temporary_home!(preview_and_assignment_stay_with_the_opening_armed
     ui.get_by_label("Playing factory:pad at D2.");
     press(&mut ui, Key::Enter);
     let project = handle.snapshot();
-    assert_eq!(project.tracks()[0].patch(), "factory:pad");
-    assert_eq!(project.tracks()[1].patch(), "init");
+    assert_eq!(project.tracks()[0].patch(), Some("factory:pad"));
+    assert_eq!(project.tracks()[1].patch(), Some("init"));
 });
 
 home::test_in_temporary_home!(removing_the_pickers_track_closes_it_even_when_another_track_remains {

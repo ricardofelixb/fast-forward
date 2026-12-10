@@ -90,7 +90,7 @@ fn sampler_references<'a>(
         .tracks()
         .iter()
         .filter(|track| track.kind() == TrackKind::Notes)
-        .filter_map(|track| project.resolve_sound(track.patch()).ok())
+        .filter_map(|track| project.track_sound(track))
     {
         match entry.payload {
             CatalogPayload::Patch(_) if entry.id.origin == CatalogOrigin::Factory => {

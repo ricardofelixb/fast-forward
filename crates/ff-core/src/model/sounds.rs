@@ -1,9 +1,14 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use super::{Project, TrackKind, patches::default_patch};
-use crate::{CommandError, catalog::INIT, patch::invalid};
+use super::{Project, Track, TrackKind, TrackSound, patches::default_patch};
+use crate::{CatalogEntry, CommandError, catalog::INIT, patch::invalid};
 
 impl Project {
+    /// Looks up a track's native catalog entry, if it has one.
+    pub fn track_sound(&self, track: &Track) -> Option<CatalogEntry<'_>> {
+        self.find_sound(track.patch()?)
+    }
+
     pub(super) fn default_track_patch(&self, kind: TrackKind) -> String {
         match kind {
             TrackKind::Notes => default_patch(),
@@ -14,8 +19,12 @@ impl Project {
     // These helpers take the name of an already-resolved project sound. Only
     // an exact bare reference can resolve to it; factory references stay put.
     pub(super) fn rename_project_track_refs(&mut self, name: &str, new: &str) {
-        for track in self.tracks.iter_mut().filter(|track| track.patch == name) {
-            new.clone_into(&mut Arc::make_mut(track).patch);
+        for track in self
+            .tracks
+            .iter_mut()
+            .filter(|track| track.patch() == Some(name))
+        {
+            Arc::make_mut(track).patch = TrackSound::Native(new.to_owned());
         }
     }
 
@@ -49,7 +58,7 @@ impl Project {
         let users: Vec<_> = self
             .tracks
             .iter()
-            .filter(|track| track.patch == name)
+            .filter(|track| track.patch() == Some(name))
             .map(|track| format!("{} ({})", track.id, track.name))
             .chain(other_users)
             .collect();

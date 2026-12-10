@@ -1724,7 +1724,10 @@ impl App {
         piano_roll::Target {
             track,
             clip: self.timeline.chosen_clip(track),
-            kit: project.resolve_kit(track.patch()).ok().map(|(kit, _)| kit),
+            kit: track
+                .patch()
+                .and_then(|reference| project.resolve_kit(reference).ok())
+                .map(|(kit, _)| kit),
             bar: self.timeline.cursor_beat(),
         }
     }

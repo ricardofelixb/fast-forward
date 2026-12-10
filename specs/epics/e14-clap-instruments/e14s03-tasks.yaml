@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Accept a descriptor object only on note tracks; round-trip existing v2 strings unchanged and keep document loading independent of installed software.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [project-format]}
     verify: "cargo nextest run --locked -p ff-core"

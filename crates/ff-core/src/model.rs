@@ -193,6 +193,23 @@ pub enum TrackKind {
     Audio,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum TrackSound {
+    Native(String),
+    Clap {
+        clap_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<serde_json::Value>,
+    },
+}
+
+impl Default for TrackSound {
+    fn default() -> Self {
+        Self::Native(patches::default_patch())
+    }
+}
+
 /// A named sequence of clips with mixer controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
@@ -209,8 +226,8 @@ pub struct Track {
     automation: Vec<Lane>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     inserts: Vec<Insert>,
-    #[serde(default = "patches::default_patch")]
-    patch: String,
+    #[serde(default)]
+    patch: TrackSound,
     clips: Vec<Clip>,
 }
 
@@ -265,9 +282,20 @@ impl Track {
         self.soloed
     }
 
-    /// Returns the reference to the assigned patch or kit.
-    pub fn patch(&self) -> &str {
-        &self.patch
+    /// Returns the catalog reference if the track uses a native patch or kit.
+    pub fn patch(&self) -> Option<&str> {
+        match &self.patch {
+            TrackSound::Native(reference) => Some(reference),
+            TrackSound::Clap { .. } => None,
+        }
+    }
+
+    /// Returns the saved instrument descriptor ID, independent of what's installed.
+    pub fn clap_id(&self) -> Option<&str> {
+        match &self.patch {
+            TrackSound::Native(_) => None,
+            TrackSound::Clap { clap_id, .. } => Some(clap_id),
+        }
     }
 
     /// Returns clips ordered by start.

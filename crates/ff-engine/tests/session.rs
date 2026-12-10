@@ -70,7 +70,7 @@ fn shadowed_patches_keep_their_graph_and_track_usage_through_save_and_undo() {
     run("save", &[]);
     run("open", &[]);
     assert!(!session.status().dirty);
-    assert_eq!(session.snapshot().tracks()[1].patch(), "factory:pad");
+    assert_eq!(session.snapshot().tracks()[1].patch(), Some("factory:pad"));
     for (command, project_name) in [
         (None, "pad"),
         (Some("patch rename"), "former-pad"),

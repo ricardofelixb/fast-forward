@@ -1043,8 +1043,11 @@ fn instrument_changes(
     mut send: impl FnMut(Change),
 ) {
     let (old_pool, pool) = pools;
-    let old_sound = before.resolve_sound(old.patch()).ok();
-    let sound = after.resolve_sound(track.patch()).ok();
+    if old.clap_id().is_some_and(|id| track.clap_id() == Some(id)) {
+        return;
+    }
+    let old_sound = before.track_sound(old);
+    let sound = after.track_sound(track);
     let a = old_sound.and_then(CatalogEntry::patch);
     let b = sound.and_then(CatalogEntry::patch);
     match (a, b) {

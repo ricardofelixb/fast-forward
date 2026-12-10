@@ -730,7 +730,26 @@ impl Session {
     fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {
         self.engine.transport(command);
         self.await_audio()?;
-        Ok(json!({"command":name}))
+        let mut reply = json!({"command":name});
+        if name == "play" {
+            let project = self.document.project();
+            let warnings: Vec<_> = project
+                .tracks()
+                .iter()
+                .filter(|track| project.audible(track))
+                .filter_map(|track| {
+                    Some(format!(
+                        "{}: live playback unavailable for CLAP {:?}; use render or measure.",
+                        track.id(),
+                        track.clap_id()?
+                    ))
+                })
+                .collect();
+            if !warnings.is_empty() {
+                reply["warnings"] = json!(warnings);
+            }
+        }
+        Ok(reply)
     }
 
     fn guard_recording_edit(&self, command: &Command) -> Result<(), CommandError> {
