@@ -69,7 +69,8 @@ fn count_in_clicks_four_times_and_starts_playback_inside_the_callback() {
 fn count_in_ends_at_the_held_position_even_beyond_the_loop_end() {
     let (mut doc, mut live, mut input) = setup();
     for (name, args) in [("loop set", &["0", "2"][..]), ("loop on", &[])] {
-        doc.execute(Command::parse_text(name, args).unwrap()).unwrap();
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
     }
     input.update(doc.project());
     input.count_in(true);

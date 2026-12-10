@@ -365,11 +365,11 @@ impl LiveEngine {
                 }
                 self.state.transport.advance();
             }
+            self.wrap();
             if self.count_in.as_ref().is_some_and(CountIn::finished) {
                 self.count_in = None;
                 self.start_capture(Some(self.state.transport.beat()));
             }
-            self.wrap();
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
