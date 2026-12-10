@@ -480,12 +480,23 @@ impl App {
                     if !enabled {
                         ui.disable();
                     }
+                    let frame = patch_panel::Frame {
+                        status,
+                        handle: &self.handle,
+                        plugins: &self.plugins,
+                        audio_clip: track
+                            .filter(|track| track.kind() == TrackKind::Audio)
+                            .and_then(|track| self.timeline.chosen_clip(track)),
+                        generation,
+                        peak,
+                        motion: self.motion.is_some(),
+                    };
                     let effect = self.effects_panel.draw(
                         ui,
                         project,
                         track.map(AsRef::as_ref),
                         &self.palette,
-                        (generation, status.revision),
+                        &frame,
                     );
                     let patch = self.patch_panel.draw(
                         ui,
@@ -493,23 +504,26 @@ impl App {
                         track.map(AsRef::as_ref),
                         &self.palette,
                         self.focus == Focus::Patch,
-                        &patch_panel::Frame {
-                            status,
-                            handle: &self.handle,
-                            plugins: &self.plugins,
-                            audio_clip: track
-                                .filter(|track| track.kind() == TrackKind::Audio)
-                                .and_then(|track| self.timeline.chosen_clip(track)),
-                            generation,
-                            peak,
-                            motion: self.motion.is_some(),
-                        },
+                        &frame,
                     );
                     (effect, patch)
                 });
             let (effect, (selected, edit)) = response.inner;
             if let Some(command) = effect {
-                self.execute_with_message(command.into(), None, Some(generation));
+                let added_plugin = matches!(
+                    command,
+                    Command::InsertAdd {
+                        kind: ff_core::InsertKind::Clap,
+                        ..
+                    }
+                );
+                if let Some(reply) =
+                    self.execute_with_message(command.into(), None, Some(generation))
+                    && added_plugin
+                    && let Some(id) = reply["insert"].as_str()
+                {
+                    self.effects_panel.select(id);
+                }
                 ui.ctx().request_repaint();
             }
             if selected || edit.is_some() {
@@ -1191,7 +1205,7 @@ impl App {
 
     fn pick_instrument(&mut self, track: &Track, project: &Project, mode: patch_picker::Mode) {
         let plugins = if matches!(mode, patch_picker::Mode::Browse) {
-            Rc::clone(self.plugins.get(&self.handle))
+            Rc::clone(self.plugins.instruments(&self.handle))
         } else {
             Rc::from([])
         };

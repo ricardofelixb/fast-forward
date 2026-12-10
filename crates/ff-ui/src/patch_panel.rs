@@ -550,7 +550,7 @@ impl PatchPanel {
         }
         let name = frame
             .plugins
-            .get(frame.handle)
+            .instruments(frame.handle)
             .iter()
             .find(|plugin| plugin.id == id)
             .map(|plugin| plugin.name.as_str());

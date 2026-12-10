@@ -11,7 +11,8 @@ use ff_core::{
 
 use crate::{
     Palette,
-    patch_panel::graphs::Drag,
+    patch_panel::{Frame, graphs::Drag},
+    plugin_catalog::Plugin,
     settings::{Dropdown, choice},
     theme::show_focus,
 };
@@ -35,6 +36,12 @@ impl EffectsPanel {
         self.open = true;
         self.focus_header = true;
         self.engaged = true;
+    }
+
+    pub(crate) fn select(&mut self, id: &str) {
+        self.selected = Some(id.to_owned());
+        self.band = 0;
+        self.cancel_gesture();
     }
 
     pub(crate) fn hide(&mut self, ctx: &Context) {
@@ -80,8 +87,9 @@ impl EffectsPanel {
         project: &Project,
         track: Option<&Track>,
         palette: &Palette,
-        stamp: (u64, u64),
+        frame: &Frame<'_>,
     ) -> Option<Command> {
+        let stamp = (frame.generation, frame.status.revision);
         let Some(track) = track else {
             self.hide(ui.ctx());
             return None;
@@ -138,7 +146,13 @@ impl EffectsPanel {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.push_id((stamp.0, track.id()), |ui| {
-                            self.chain(ui, project, track, palette)
+                            self.chain(
+                                ui,
+                                project,
+                                track,
+                                palette,
+                                frame.plugins.effects(frame.handle),
+                            )
                         })
                         .inner
                     })
@@ -170,7 +184,9 @@ impl EffectsPanel {
         choices: impl FnOnce(&mut Ui, bool) -> Option<T>,
     ) -> Option<T> {
         self.controls.push(Dropdown::trigger_id(ui, label));
-        self.dropdown.show(ui, label, shown, choices)
+        let value = self.dropdown.show(ui, label, shown, choices);
+        self.engaged |= self.dropdown.is_open(ui.ctx()) || value.is_some();
+        value
     }
 
     fn chain(
@@ -179,6 +195,7 @@ impl EffectsPanel {
         project: &Project,
         track: &Track,
         palette: &Palette,
+        plugins: &[Plugin],
     ) -> Option<Command> {
         let inserts = track.inserts();
         let track_id = || track.id().to_owned();
@@ -211,9 +228,7 @@ impl EffectsPanel {
                 .inner;
             if self.control(ui, &row) {
                 index = i;
-                self.selected = Some(insert.id().to_owned());
-                self.band = 0;
-                self.cancel_gesture();
+                self.select(insert.id());
                 self.dropdown.dismiss(ui.ctx());
             }
         }
@@ -221,14 +236,22 @@ impl EffectsPanel {
             .horizontal_wrapped(|ui| {
                 let eq = self.button(ui, "Add EQ");
                 let compressor = self.button(ui, "Add compressor");
-                (eq || compressor).then(|| Command::InsertAdd {
+                let plugin = self.pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
+                    plugin_choices(ui, plugins, opening)
+                });
+                let kind = if eq {
+                    InsertKind::Eq
+                } else if compressor {
+                    InsertKind::Compressor
+                } else if plugin.is_some() {
+                    InsertKind::Clap
+                } else {
+                    return None;
+                };
+                Some(Command::InsertAdd {
                     track: track_id(),
-                    kind: if eq {
-                        InsertKind::Eq
-                    } else {
-                        InsertKind::Compressor
-                    },
-                    plugin: None,
+                    kind,
+                    plugin: plugin.map(str::to_owned),
                 })
             })
             .inner;
@@ -415,6 +438,37 @@ impl EffectsPanel {
         })
         .inner
     }
+}
+
+fn plugin_choices<'a>(ui: &mut Ui, plugins: &'a [Plugin], opening: bool) -> Option<&'a str> {
+    if plugins.is_empty() {
+        ui.weak("No CLAP effects found");
+    }
+    let mut picked = None;
+    for (index, plugin) in plugins.iter().enumerate() {
+        let mut text = egui::text::LayoutJob::default();
+        let style = egui::FontSelection::Default;
+        RichText::new(&plugin.name).append_to(
+            &mut text,
+            ui.style(),
+            style.clone(),
+            egui::Align::Center,
+        );
+        if !plugin.vendor.is_empty() {
+            RichText::new(format!(" · {}", plugin.vendor))
+                .weak()
+                .append_to(&mut text, ui.style(), style, egui::Align::Center);
+        }
+        if ui
+            .push_id(&plugin.id, |ui| {
+                choice(ui, false, text, opening && index == 0)
+            })
+            .inner
+        {
+            picked = Some(plugin.id.as_str());
+        }
+    }
+    picked
 }
 
 fn detector_label(track: &Track) -> String {

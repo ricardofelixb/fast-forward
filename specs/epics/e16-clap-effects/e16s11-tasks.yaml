@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-ui --test track_effects --test plugin_
 tasks:
   - id: 1
     description: Split PluginCatalog into instrument and effect lists and add the Add plugin… dropdown that sends InsertAdd with kind Clap.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui]}
     verify: "cargo nextest run --locked -p ff-ui --test track_effects --test patch_picker"

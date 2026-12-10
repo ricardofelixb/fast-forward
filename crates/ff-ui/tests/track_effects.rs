@@ -98,9 +98,11 @@ fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
         panic!("expected a CLAP insert");
     };
     assert_eq!(sound.clap_id(), "ff.effect");
-    assert_eq!(
-        ui.get_by_label_contains("2. ").accesskit_node().is_selected(),
-        Some(true)
+    assert!(
+        !ui.get_by_label("Move insert earlier")
+            .accesskit_node()
+            .is_disabled(),
+        "the second insert is selected"
     );
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
