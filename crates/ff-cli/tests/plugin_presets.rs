@@ -46,6 +46,63 @@ fn reply(presets: &[Value], supported: bool, complete: bool) -> Value {
 }
 
 #[test]
+fn preset_folder_preferences_work_without_a_session() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let folder = dir.join("presets");
+    fs::create_dir(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let run = |args: &[&str]| cli(dir).args(args).arg("--json").output().unwrap();
+    let set = [
+        "plugin",
+        "preset",
+        "folder",
+        "set",
+        "ff.fixture.folder",
+        "./presets",
+    ];
+    let list = ["plugin", "preset", "folder", "list"];
+    let remove = ["plugin", "preset", "folder", "remove", "ff.fixture.folder"];
+    let registration = json!({"plugin": "ff.fixture.folder", "folder": folder});
+    assert_eq!(read(&run(&set)), registration);
+    let settings = dir.join("fast-forward/preset-folders.json");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&settings).unwrap()).unwrap(),
+        json!({"version": 1, "folders": {"ff.fixture.folder": folder}})
+    );
+    assert_eq!(
+        read(&run(&list)),
+        json!({"folders": [{
+            "plugin": "ff.fixture.folder", "folder": folder, "exists": true
+        }]})
+    );
+    read(&run(&["new", "song.ffp"]));
+    fs::remove_dir(&folder).unwrap();
+    assert_eq!(
+        read(&run(&[&["-p", "song.ffp"], &list[..]].concat()))["folders"][0]["exists"],
+        false
+    );
+    assert_eq!(read(&run(&remove)), registration);
+    for (output, code) in [
+        (run(&set), "preset_folder_missing"),
+        (run(&remove), "unknown_preset_folder"),
+    ] {
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code);
+    }
+    fs::write(settings, "not json").unwrap();
+    let result = read(&run(&list));
+    assert_eq!(result["folders"], json!([]));
+    assert!(
+        result["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("preset-folders.json")
+    );
+}
+
+#[test]
 fn disk_lists_presets_and_matches_every_search_term() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
