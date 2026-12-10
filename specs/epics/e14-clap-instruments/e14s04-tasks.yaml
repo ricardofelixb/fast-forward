@@ -1,0 +1,19 @@
+story_id: e14s04
+title: "Put Diva on a track from the CLI"
+spec: e14s04-track-command.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_track --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Implement the typed track plugin edit for disk, session and batch. Test assign, render, switch back, undo/redo and atomic refusal in the CLI fixture.
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [track-assignment]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_track"
+  - id: 2
+    description: Update the registry example, generated command expectations and agent instructions for listing and assigning installed instruments.
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [registry, skill]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

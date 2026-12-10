@@ -1,0 +1,19 @@
+story_id: e14s01
+title: "Render one note through a headless CLAP instance"
+spec: e14s01-headless-note.md
+status: passing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_note && bash tools/check.sh unsafe deny shear"
+tasks:
+  - id: 1
+    description: Create ff-clap under the unsafe exception already on main, with reviewed crates.io dependencies and the trusted-entry loader as its only unsafe site. Leave AGENTS.md and tools/check.sh unchanged.
+    status: passing
+    risk: P0
+    allure: {severity: critical, categories: [unsafe-boundary, dependencies]}
+    verify: "bash tools/check.sh unsafe deny shear"
+  - id: 2
+    description: Render a gated note using the free fixture through a real CLAP factory, buffers and events. Verify exact offsets and split lifecycle owners including failure cleanup.
+    status: passing
+    risk: P0
+    allure: {severity: critical, categories: [host-lifecycle, headless-audio]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_note"

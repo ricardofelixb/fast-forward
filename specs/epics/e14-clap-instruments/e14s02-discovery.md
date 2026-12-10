@@ -1,0 +1,13 @@
+# e14s02: Find installed instruments by descriptor ID
+
+## Requirements
+ADDED: `fast-forward plugin list --json` lists assignable instruments by descriptor ID with name and vendor, both standalone and via the running session. Use the plugin factory and instrument feature, not the filename or a hard-coded Diva name. Internally keep discovery over entries/descriptors general. Never load an arbitrary pathname from a song. Empty installations return an empty list.
+
+Follow CLAP `entry.h`: recursively search the colon-separated nonempty `CLAP_PATH` roots plus `~/.clap` and `/usr/lib/clap`. Follow symlinks, including linked directories. Test the `.clap` suffix on the directory entry before resolving it: the nested Diva link ends in `.clap` but its target ends in `.so`. Visit canonical directories once to break cycles and load each canonical library once per process; retain the discovered bundle path for entry initialization/resources. Serialize entry discovery, init/deinit and instance lifetime on the CLAP owner. Use sorted traversal and stable precedence (environment roots in order, user, then system); first ID wins. A bad entry or dangling link must not suppress good siblings. Do not scan on audio callbacks. No background watching or custom folder preferences.
+
+Impact: `ff-core/src/registry.rs` supplies generated CLI help, `ff-cli/src/route.rs` routes standalone queries and `ff-engine/src/query.rs` handles session/project queries. Keep replies deterministic; place `@ plugin list` in `crates/ff-cli/skill/references/commands.md`, explain lookup in `sound-and-mix.md` and review command snapshots in this change. Gap: current registry examples discover only built-in sounds; no recursion, alias, duplicate-ID or bad-bundle cases. About 235 authored lines.
+
+Accepted limits: discovery loads native code, not just filenames. Only trusted search roots should be configured. Nothing installs or downloads a plugin.
+
+## 17. Acceptance
+Exercise traversal with temporary roots and an injected entry source: a nested symlink to an ELF-named target, linked directory loop, two aliases, duplicate IDs, broken `.clap`, non-instrument descriptor and empty roots. Assert deterministic IDs, precedence and one load per canonical file. CLI tests supply isolated roots/fixture metadata, never depend on the developer's HOME or installed system plugins. Test the real generated command in standalone and `-p` mode and keep the exact registry/skill checks passing.

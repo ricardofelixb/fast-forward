@@ -1,6 +1,10 @@
 [files]
 extend-exclude = ["Cargo.lock", "mise.lock", "*.snap"]
 
+[default]
+# Literal Ableton file extension and impact-map job ID in the e14 capsule.
+extend-ignore-re = ['\.als\b', '\bfast-forward-ba0bd1\b']
+
 [default.extend-words]
 # A crate name, compared in specs/epics/e01-fast-forward-v1/architecture.md.
 ratatui = "ratatui"

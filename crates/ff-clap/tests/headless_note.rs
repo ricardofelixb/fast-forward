@@ -10,7 +10,7 @@ use clack_extensions::note_ports::*;
 use clack_extensions::thread_check::HostThreadCheck;
 use clack_plugin::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent};
 use clack_plugin::prelude::*;
-use ff_clap::{Entry, Error, Note};
+use ff_clap::{ClapError as Error, Entry, Note};
 
 const ID: &std::ffi::CStr = c"ff.gated-tone";
 const NOTE: Note = Note {
@@ -34,7 +34,8 @@ enum Mode {
     Process,
 }
 thread_local! { static MODE: Cell<Mode> = const { Cell::new(Mode::Clap) }; }
-static LOG: Mutex<Vec<(&str, ThreadId, Option<bool>, Option<bool>)>> = Mutex::new(Vec::new());
+type Call = (&'static str, ThreadId, Option<bool>, Option<bool>);
+static LOG: Mutex<Vec<Call>> = Mutex::new(Vec::new());
 
 struct Tone<'a> {
     host: HostSharedHandle<'a>,
@@ -174,7 +175,7 @@ impl<'a> PluginAudioProcessor<'a, Tone<'a>, Main<'a>> for AudioThread<'a> {
         let mut port = audio.output_port(0).ok_or(FAILURE)?;
         let mut channels = port
             .channels()
-            .map_err(|_| FAILURE)?
+            .map_err(|_buffer_error| FAILURE)?
             .into_f32()
             .ok_or(FAILURE)?;
         for (channel, samples) in channels.iter_mut().enumerate() {

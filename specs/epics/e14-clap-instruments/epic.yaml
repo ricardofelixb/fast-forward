@@ -1,0 +1,97 @@
+id: e14
+slug: clap-instruments
+title: Play and edit u-he Diva on a note track
+scope: specs/epics/e14-clap-instruments/scope.yaml
+status: planned
+bcps: 58
+stories:
+  - id: e14s01
+    title: "Render one note through a headless CLAP instance"
+    spec: e14s01-headless-note.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_note && bash tools/check.sh unsafe deny shear"
+  - id: e14s02
+    title: "Find installed instruments by descriptor ID"
+    spec: e14s02-discovery.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e14s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --test discovery && cargo nextest run --locked -p ff-cli --test plugin_list --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e14s03
+    title: "Render and measure a saved plugin track"
+    spec: e14s03-offline-track.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e14s02]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_render && cargo nextest run --locked -p ff-dsp"
+  - id: e14s04
+    title: "Put Diva on a track from the CLI"
+    spec: e14s04-track-command.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e14s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_track --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e14s05
+    title: "Play the arrangement through Diva live"
+    spec: e14s05-live-arrangement.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e14s04]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_playback --test transport --test clip_loops --test realtime"
+  - id: e14s06
+    title: "Play the armed instrument and replace it during playback"
+    spec: e14s06-live-keys.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e14s05]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_keys --test live_notes --test live_edits --test midi_record --test realtime"
+  - id: e14s07
+    title: "Save the edited sound and restore it on open"
+    spec: e14s07-state.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e14s06]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_state --test session --test realtime && cargo nextest run --locked -p ff-core && bash tools/check.sh deny"
+  - id: e14s08
+    title: "Service plugin timers and file descriptors without audio"
+    spec: e14s08-main-loop.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e14s07]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test host_events && cargo nextest run --locked -p ff-engine --test realtime && bash tools/check.sh deny shear"
+  - id: e14s09
+    title: "Open the editor on the live instance through XWayland"
+    spec: e14s09-x11-editor.md
+    bcps: 5
+    risk: P0
+    status: planned
+    depends_on: [e14s08]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-cli --test commands -p ff-engine --test plugin_show && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe deny shear"
+  - id: e14s10
+    title: "Open Diva from the inspector and qualify a saved song"
+    spec: e14s10-diva-round-trip.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e14s09]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui --test plugin_panel --test patch_panel && bash tools/shot.sh plugin-panel && cargo nextest run --locked -p ff-cli --all-features --test plugin_song -E 'all()'"

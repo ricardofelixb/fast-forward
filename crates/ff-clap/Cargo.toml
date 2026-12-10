@@ -6,15 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-test-synth = ["clack-host/clack-plugin", "clack-extensions/clack-plugin"]
+test-synth = ["dep:clack-plugin", "clack-host/clack-plugin", "clack-extensions/clack-plugin"]
 
 [dependencies]
 clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "note-ports", "thread-check"] }
 clack-host.workspace = true
+clack-plugin = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]
-clack-plugin.workspace = true
 tempfile.workspace = true
 
 [[test]]

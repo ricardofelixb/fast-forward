@@ -1,0 +1,37 @@
+feature_name: Play and edit u-he Diva on a note track
+core_value: Hear the Diva patch you edited when you play, reopen, measure or export the song.
+summary: |
+  A musician assigns the native Linux CLAP build of Diva to a note track and plays notes through the existing mixer. They can open Diva's editor from the inspector without switching Fast Forward away from native Wayland. Saving the song keeps the actual sound, not a reference to a preset on this machine.
+
+  Build the audio path first. Exercise the real CLAP contract with a small free test instrument without an audio device or display. Finish with a musician-run check using the installed Diva; a passing substitute does not qualify Diva.
+in_scope:
+  - 'e14s01: Render a note and its release through a headless CLAP host.'
+  - 'e14s02: Find an installed instrument by descriptor ID, including the u-he installer symlink.'
+  - 'e14s03: Render and measure a saved note track through the same mixer used by native instruments.'
+  - 'e14s04: Assign or replace the instrument from the CLI without changing the notes.'
+  - 'e14s05: Play the arrangement live with the same note timing as the export.'
+  - 'e14s06: Play the armed track and replace its instrument safely while the stream runs.'
+  - 'e14s07: Snapshot the edited sound for export and save it inside the project; restore it on open.'
+  - 'e14s08: Service plugin callbacks, timers and file descriptors while audio or the UI is idle.'
+  - 'e14s09: Open and close the native editor on the playing instance.'
+  - 'e14s10: Open Diva from the inspector and qualify the complete song round trip.'
+out_of_scope:
+  - No effect plugin or new insert type. Only instrument routing is needed now.
+  - No VST3, LV2, Wine, yabridge or Ableton import. An .als VST3 ProcessorState is not CLAP state.
+  - No sandbox, bridge process or crash recovery. The user trusts the installed native plugins.
+  - No promise of compatibility with other plugins, plugin parameter automation, preset browser, custom search folders or cross-platform editor support.
+constraints:
+  - One new workspace crate, ff-clap. Only its two reviewed CLAP call sites may use unsafe. The project format must continue to read existing songs.
+  - Keep the host's loading, threading, state and window code independent of track or plugin kind. Do not build an effects API in anticipation of another epic.
+  - Keep existing audio callback guarantees. CI does not install, load, distribute or require Diva. No live devices in automated tests.
+  - One story per change. Size estimates in the specs include authored tests; review generated lockfile and CLI snapshot changes separately.
+success_criteria:
+  - Nonzero note offsets, releases and overlapping notes survive different buffer sizes in device-free live play, WAV and project measure. Native-only renders retain their timing and samples.
+  - An editor change affects the playing track and a fresh offline instance. A reopened .ffp restores it without the editor, a path to a preset or an external state file.
+  - A musician completes the final Diva checklist under Wayland with XWayland. CI success alone does not close the epic.
+references:
+  - 'Impact maps: orchestrator-937342 and instrument-only supplement fast-forward-ba0bd1, both at f1dc4bfba28113a14646777a7c822ac8ff6d867a. No local diff or untracked inputs at comparison.'
+  - 'CLAP discovery and thread contract: https://github.com/free-audio/clap/blob/main/include/clap/entry.h and https://github.com/free-audio/clap/blob/main/include/clap/ext/thread-check.h'
+  - 'CLAP extensions: https://github.com/free-audio/clap/tree/main/include/clap/ext (gui.h, state.h, posix-fd-support.h, timer-support.h, note-ports.h)'
+  - 'Released host API: https://docs.rs/clack-host/0.2.0/clack_host/ and https://docs.rs/clack-extensions/0.2.0/clack_extensions/'
+  - 'Local Diva install: ~/.clap/u-he/Diva.clap -> ~/.u-he/Diva/Diva.64.so. Use descriptor metadata rather than inferring the ID from this filename.'

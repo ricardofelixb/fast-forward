@@ -1,0 +1,19 @@
+story_id: e14s03
+title: "Render and measure a saved plugin track"
+spec: e14s03-offline-track.md
+status: failing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_render && cargo nextest run --locked -p ff-dsp"
+tasks:
+  - id: 1
+    description: Accept a descriptor object only on note tracks; round-trip existing v2 strings unchanged and keep document loading independent of installed software.
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [project-format]}
+    verify: "cargo nextest run --locked -p ff-core"
+  - id: 2
+    description: Feed block output into the existing per-frame source pass with exact scheduled offsets. Wire fresh scoped instances into render and project measure and verify WAV, range/tail, routing, missing-plugin and native regressions.
+    status: failing
+    risk: P0
+    allure: {severity: critical, categories: [render, timing]}
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_render && cargo nextest run --locked -p ff-dsp"

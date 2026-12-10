@@ -1,0 +1,15 @@
+# e14s09: Open the editor on the live instance through XWayland
+
+## Requirements
+ADDED: `fast-forward plugin show t1` opens or raises the editor of that track's **live** instance. It is an app/session command, not a `-p` edit; never instantiate a second copy for display. Report no live instance, missing plugin, unsupported embedded X11 GUI or unavailable X display distinctly. A display failure must not stop headless audio or export. Keep the main app on eframe/winit's native Wayland backend.
+
+CLAP `gui.h` distinguishes `is_api_supported("x11", false)` → `create` and `set_parent` from plugin-owned floating mode (`true`, optionally `set_transient`). Use the former; raising a normal host-owned top-level under XWayland does not make this CLAP floating mode. A Wayland surface is not an XID. On the CLAP main thread lazily open [OK] x11rb 0.13's safe RustConnection via DISPLAY. Create a host-owned X11 top-level with WM title/delete protocol; create the embedded plugin UI, negotiate its initial size, set its parent with that valid XID, map and show it. Keep X11 connection, window and instance alive until after GUI destruction. Use the second and last tiny `#[expect(unsafe_code, reason = "…")]` around `PluginGui::set_parent`, with a SAFETY comment describing exactly that lifetime. No raw Xlib, Wayland parent, global backend override or set_transient fallback.
+
+Integrate X window events into s08's owner, not an audio or UI callback. Honor supported host resize, close and show/hide requests on that thread; honor `closed(was_destroyed)` without double-destroying. Apply plugin constraints or decline resize if fixed size. WM close, change of assignment, failed create/parent/show, track deletion, project close and shutdown unwind once: hide/destroy a created GUI as appropriate, then destroy the parent and release handles. Permit reopen. Editor close must not stop or reset the synth. Do not pass a made-up XID to a production unsafe call in unit tests.
+
+Impact: `ff-core/src/registry.rs` needs app-only routing, `ff-engine/src/session.rs` resolves track/generation, `ff-cli/src/route.rs` handles live-only errors. `ff-clap` owns GUI lifecycle, not `ff-ui`. Document `@ plugin show` and display errors in `crates/ff-cli/skill/references/{commands,sound-and-mix}.md`, update CLI snapshots. No native secondary window exists; existing UI scenes cannot verify X parenting. Budget about 365 authored lines.
+
+Accepted limits: one editor per live instance. The window manager decides stacking/focus; there is no native-Wayland transient relationship. XWayland is needed for the editor only.
+
+## 17. Acceptance
+Test owner-side transitions with a recording window/backend and fixture GUI: create, parent, show, raise on second request, resize, close/reopen, teardown on swap and partial failure. Check the destroyed/not-destroyed close paths, absence of DISPLAY and headless/`-p` refusal. Verify the unsafe gate again now that both sites exist. Pass CLI and engine routing tests without an X server. A real parent XID, pointer interaction and plugin drawing are checked on installed Diva in s10.
