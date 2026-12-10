@@ -1,0 +1,76 @@
+//! Exercise the generated plugin query through the CLI and session socket.
+#![forbid(unsafe_code)]
+
+use std::{fs, path::Path, process::Command};
+
+use serde_json::{Value, json};
+
+#[path = "support/home.rs"]
+mod home;
+#[path = "support/project.rs"]
+mod project;
+#[path = "support/live/server.rs"]
+mod server;
+
+fn cli(dir: &Path, home_dir: &str, search: &str) -> Command {
+    let mut command = home::command_in_home(env!("CARGO_BIN_EXE_fast-forward"), dir);
+    command
+        .env("HOME", dir.join(home_dir))
+        .env("CLAP_PATH", search)
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"));
+    command
+}
+
+fn list(mut command: Command, args: &[&str]) -> Value {
+    let output = command
+        .args(args)
+        .args(["plugin", "list", "--json"])
+        .output()
+        .expect("CLI starts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("plugin list returns JSON")
+}
+
+#[test]
+fn lists_instruments_standalone_and_with_a_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    // Empty CLAP_PATH components must not scan the working directory.
+    fs::write(dir.join("fixture.clap"), []).unwrap();
+    assert_eq!(
+        list(cli(dir, "home", ":missing::"), &[]),
+        json!({"plugins": []})
+    );
+
+    fs::create_dir_all(dir.join("installed/nested")).unwrap();
+    fs::write(dir.join("installed/nested/fixture.clap"), []).unwrap();
+    project::save_empty(&dir.join("song.ffp"));
+    let plugins = json!({"plugins": [{"id": "ff.fixture", "name": "Fixture Synth", "vendor": "Fast Forward"}]});
+    for args in [&[][..], &["-p", "song.ffp"][..]] {
+        assert_eq!(list(cli(dir, "home", ":installed::"), args), plugins);
+    }
+}
+
+#[test]
+fn session_lists_its_own_catalog_and_keeps_it_for_later_queries() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let installed = dir.join("server-home/.clap");
+    fs::create_dir_all(&installed).unwrap();
+    fs::write(installed.join("fixture.clap"), []).unwrap();
+    let mut serve = cli(dir, "server-home", "");
+    serve.args(["serve", "--no-audio", "--no-midi"]);
+    let mut live = server::Live::spawn(serve, dir);
+
+    let client = || cli(dir, "client-home", "");
+    let plugins = json!({"plugins": [{"id": "ff.fixture", "name": "Fixture Synth", "vendor": "Fast Forward"}]});
+    assert_eq!(list(client(), &[]), plugins);
+    fs::remove_file(installed.join("fixture.clap")).unwrap();
+    assert_eq!(list(client(), &[]), plugins);
+    assert!(client().args(["quit"]).output().unwrap().status.success());
+    assert!(live.0.wait().unwrap().success());
+}
