@@ -4,42 +4,42 @@ use std::{
     io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock, PoisonError, mpsc},
+    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, mpsc},
     thread,
 };
 
 use clack_extensions::preset_discovery::prelude::*;
 use clack_host::prelude::HostError;
 
-use crate::{ClapError, Entry, discovery, owner};
+use crate::{Catalog, ClapError, Entry, discovery, owner};
 
 /// Display metadata for one discovered preset.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {
     /// Display name.
     pub name: String,
     /// Unique reference within this plugin.
     pub reference: String,
-    /// Folder relative to the declared location, first feature, or empty string.
+    /// Relative folder or first feature.
     pub category: String,
-    /// Soundpack name or declared location name.
+    /// Soundpack or declared location name.
     pub collection: String,
-    /// File path or `plugin` for presets built into the plugin.
+    /// File path or `plugin` for built-in presets.
     pub location: String,
     /// Features declared by the provider.
     pub features: Vec<String>,
-    /// Whether the provider marks this as factory content.
+    /// Whether this is factory content.
     pub factory: bool,
-    /// Whether the provider marks this as user content.
+    /// Whether this is user content.
     pub user: bool,
 }
 
 /// A finished scan of a plugin's providers.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct PresetIndex {
-    /// Presets in category, name and reference order.
+    /// Presets sorted by category, name and reference.
     pub presets: Vec<Preset>,
-    /// Provider and metadata errors encountered during discovery.
+    /// Failed providers and errors reported through the metadata receiver.
     pub skipped: usize,
 }
 
@@ -48,79 +48,69 @@ pub struct PresetIndex {
 pub enum PresetStatus {
     /// The entry has no preset discovery factory.
     Unsupported,
-    /// The scan has been queued or is in progress.
+    /// The scan is queued or in progress.
     Pending,
     /// The scan finished, possibly with no presets.
     Complete(Arc<PresetIndex>),
 }
 
-type Job = OnceLock<Result<Arc<PresetIndex>, String>>;
-static CACHE: Mutex<Cache> = Mutex::new(Cache {
-    jobs: BTreeMap::new(),
-    send: None,
+type Job = OnceLock<Result<Arc<PresetIndex>, &'static str>>;
+static JOBS: Mutex<BTreeMap<String, Option<Arc<Job>>>> = Mutex::new(BTreeMap::new());
+struct Scan(String, PathBuf, Arc<Job>);
+static WORKER: LazyLock<io::Result<mpsc::Sender<Scan>>> = LazyLock::new(|| {
+    let (send, receive) = mpsc::channel();
+    thread::Builder::new()
+        .name("ff-clap-presets".into())
+        .spawn(move || {
+            for Scan(id, bundle, job) in receive {
+                let _set = job.set(build_index(&id, &bundle).map(Arc::new));
+            }
+        })?;
+    Ok(send)
 });
 
-struct Scan(String, PathBuf, Arc<Job>);
-struct Cache {
-    jobs: BTreeMap<String, Option<Arc<Job>>>,
-    send: Option<mpsc::Sender<Scan>>,
-}
-
-/// Starts or reads the preset index for an installed plugin ID. Call from the control thread.
-/// With `no_wait`, a newly queued scan immediately reports [`PresetStatus::Pending`].
+/// Starts or reads the preset index on the control thread. With `no_wait`, a newly queued
+/// scan reports [`PresetStatus::Pending`], even if it finishes before the next poll.
 ///
 /// # Errors
-/// Returns an error if the plugin cannot be resolved or the preset worker fails.
+/// Returns an error if the plugin cannot be resolved or the worker cannot scan its entry.
 pub fn preset_index(id: &str, no_wait: bool) -> Result<PresetStatus, ClapError> {
-    let (job, queued) = CACHE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .request(id)?;
+    let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+    let (job, queued) = if let Some(job) = jobs.get(id) {
+        (job.clone(), false)
+    } else {
+        let job = owner::preset_bundle(id)?
+            .map(|bundle| start_scan(id, bundle))
+            .transpose()?;
+        jobs.insert(id.into(), job.clone());
+        (job, true)
+    };
+    drop(jobs);
     let Some(job) = job else {
         return Ok(PresetStatus::Unsupported);
     };
-    let result = if no_wait {
-        if queued { None } else { job.get() }
-    } else {
-        Some(job.wait())
-    };
-    match result {
+    if no_wait && queued {
+        return Ok(PresetStatus::Pending);
+    }
+    match if no_wait { job.get() } else { Some(job.wait()) } {
         None => Ok(PresetStatus::Pending),
         Some(Ok(index)) => Ok(PresetStatus::Complete(Arc::clone(index))),
-        Some(Err(err)) => Err(ClapError::PresetIndex(io::Error::other(err.clone()))),
+        Some(Err(err)) => Err(worker_error(*err)),
     }
 }
 
-impl Cache {
-    fn request(&mut self, id: &str) -> Result<(Option<Arc<Job>>, bool), ClapError> {
-        if let Some(job) = self.jobs.get(id) {
-            return Ok((job.clone(), false));
-        }
-        let Some(bundle) = owner::preset_bundle(id)? else {
-            self.jobs.insert(id.to_owned(), None);
-            return Ok((None, false));
-        };
-        if self.send.is_none() {
-            let (send, receive) = mpsc::channel::<Scan>();
-            thread::Builder::new()
-                .name("ff-clap-presets".into())
-                .spawn(move || {
-                    for Scan(id, bundle, job) in receive {
-                        let _result = job.set(build_index(&id, &bundle).map(Arc::new));
-                    }
-                })
-                .map_err(ClapError::PresetIndex)?;
-            self.send = Some(send);
-        }
-        let job = Arc::new(Job::new());
-        self.send
-            .as_ref()
-            .expect("preset worker was started")
-            .send(Scan(id.to_owned(), bundle, Arc::clone(&job)))
-            .map_err(|_disconnected| ClapError::PresetIndex(io::Error::other("worker stopped")))?;
-        self.jobs.insert(id.to_owned(), Some(Arc::clone(&job)));
-        Ok((Some(job), true))
-    }
+fn start_scan(id: &str, bundle: PathBuf) -> Result<Arc<Job>, ClapError> {
+    let job = Arc::new(Job::new());
+    WORKER
+        .as_ref()
+        .map_err(|err| worker_error(err.to_string()))?
+        .send(Scan(id.into(), bundle, Arc::clone(&job)))
+        .map_err(|_disconnected| worker_error("worker stopped"))?;
+    Ok(job)
+}
+
+fn worker_error(message: impl Into<String>) -> ClapError {
+    ClapError::PresetIndex(io::Error::other(message.into()))
 }
 
 impl Entry {
@@ -130,7 +120,7 @@ impl Entry {
     }
 }
 
-fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, String> {
+fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, &'static str> {
     let entry = discovery::load_installed(bundle).ok_or("could not reopen the plugin entry")?;
     let factory = entry
         .0
@@ -140,88 +130,52 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, String> {
     let mut rows = BTreeMap::new();
     let mut skipped = 0;
     for descriptor in factory.provider_descriptors() {
-        let provider = descriptor
+        let Some(mut provider) = descriptor
             .id()
-            .and_then(|id| Provider::instantiate(Indexer::default(), &entry.0, id, &host).ok());
-        let Some(mut provider) = provider else {
+            .and_then(|id| Provider::instantiate(Indexer::default(), &entry.0, id, &host).ok())
+        else {
             skipped += 1;
             continue;
         };
-        let Indexer {
-            extensions,
-            locations,
-            soundpacks,
-        } = std::mem::take(provider.indexer_mut());
-        let (mut dirs, mut files) = (BTreeSet::new(), BTreeSet::new());
-        for declared in locations {
-            let mut visit = |location: Location<'_>, folder: &str| {
-                let mut receiver = Receiver {
-                    id,
-                    ..Receiver::default()
-                };
-                provider.get_metadata(location, &mut receiver);
-                skipped += receiver.skipped;
-                let path = location.file_path();
-                let location = path.map_or_else(|| "plugin".into(), text);
-                for meta in receiver.presets {
-                    if meta.has_plugin && !meta.matches_plugin {
-                        continue;
-                    }
-                    let reference = meta
-                        .key
-                        .map_or_else(|| location.clone(), |key| format!("{location}#{key}"));
-                    let flags = meta.flags.unwrap_or(declared.flags);
-                    let preset = Preset {
-                        name: meta.name.unwrap_or_else(|| {
-                            path.and_then(|path| file_path(path).file_stem())
-                                .map_or_else(
-                                    || location.clone(),
-                                    |stem| stem.to_string_lossy().into_owned(),
-                                )
-                        }),
-                        reference: reference.clone(),
-                        category: if folder.is_empty() {
-                            meta.features.first().cloned().unwrap_or_default()
-                        } else {
-                            folder.into()
-                        },
-                        collection: meta
-                            .soundpack
-                            .and_then(|id| soundpacks.get(&id).cloned())
-                            .unwrap_or_else(|| declared.name.clone()),
-                        location: location.clone(),
-                        features: meta.features,
-                        factory: flags.contains(Flags::IS_FACTORY_CONTENT),
-                        user: flags.contains(Flags::IS_USER_CONTENT),
-                    };
-                    rows.entry(reference).or_insert(preset);
-                }
+        let indexer = std::mem::take(provider.indexer_mut());
+        indexer.visit(|declared, folder, file| {
+            let path = file.map_or_else(
+                || "plugin".into(),
+                |path| path.to_string_lossy().into_owned(),
+            );
+            let mut receiver = Receiver {
+                id,
+                soundpacks: &indexer.soundpacks,
+                presets: Vec::new(),
+                skipped: 0,
+                base: Preset {
+                    name: file
+                        .and_then(Path::file_stem)
+                        .map_or_else(|| path.clone(), |stem| stem.to_string_lossy().into_owned()),
+                    reference: path.clone(),
+                    location: path,
+                    category: folder.into(),
+                    collection: declared.name.clone(),
+                    features: Vec::new(),
+                    factory: declared.flags.contains(Flags::IS_FACTORY_CONTENT),
+                    user: declared.flags.contains(Flags::IS_USER_CONTENT),
+                },
             };
-            if let Some(root) = declared.path.as_deref() {
-                let root = file_path(root);
-                discovery::walk_files(root.to_owned(), &mut dirs, |path, canonical| {
-                    if (root == path
-                        || extensions.is_empty()
-                        || extensions.iter().any(|extension| {
-                            extension.is_empty()
-                                || path
-                                    .extension()
-                                    .is_some_and(|suffix| suffix.as_bytes() == extension)
-                        }))
-                        && files.insert(canonical)
-                        && let Ok(path_c) = CString::new(path.as_os_str().as_bytes())
-                    {
-                        let folder = path
-                            .parent()
-                            .and_then(|parent| parent.strip_prefix(root).ok())
-                            .unwrap_or_else(|| Path::new(""));
-                        visit(Location::File { path: &path_c }, &folder.to_string_lossy());
-                    }
-                });
-            } else {
-                visit(Location::Plugin, "");
+            let path_c = file.map(|file| {
+                CString::new(file.as_os_str().as_encoded_bytes())
+                    .expect("paths come from a C string and filesystem entries")
+            });
+            let location = path_c
+                .as_deref()
+                .map_or(Location::Plugin, |path| Location::File { path });
+            provider.get_metadata(location, &mut receiver);
+            skipped += receiver.skipped;
+            for (preset, matches) in receiver.presets {
+                if matches != Some(false) {
+                    rows.entry(preset.reference.clone()).or_insert(preset);
+                }
             }
-        }
+        });
     }
     let mut presets: Vec<_> = rows.into_values().collect();
     presets.sort_unstable_by(|a, b| {
@@ -230,38 +184,65 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, String> {
     Ok(PresetIndex { presets, skipped })
 }
 
-fn file_path(path: &CStr) -> &Path {
-    Path::new(OsStr::from_bytes(path.to_bytes()))
-}
-
-fn text(value: &CStr) -> String {
-    value.to_string_lossy().into_owned()
-}
-
 #[derive(Default)]
 struct Indexer {
-    extensions: Vec<Vec<u8>>,
+    extensions: Vec<CString>,
     locations: Vec<DeclaredLocation>,
     soundpacks: BTreeMap<CString, String>,
 }
 
 struct DeclaredLocation {
     name: String,
-    path: Option<CString>,
+    path: Option<PathBuf>,
     flags: Flags,
+}
+
+impl Indexer {
+    fn visit(&self, mut visit: impl FnMut(&DeclaredLocation, &str, Option<&Path>)) {
+        let (mut dirs, mut files) = (BTreeSet::new(), BTreeSet::new());
+        for declared in &self.locations {
+            let Some(root) = declared.path.as_deref() else {
+                visit(declared, "", None);
+                continue;
+            };
+            Catalog::<Entry>::walk_files([root], &mut dirs, |root, path, canonical| {
+                if (root == path || self.matches_file(path)) && files.insert(canonical) {
+                    let folder = path.parent().and_then(|dir| dir.strip_prefix(root).ok());
+                    visit(
+                        declared,
+                        &folder.map_or_default(Path::to_string_lossy),
+                        Some(path),
+                    );
+                }
+            });
+        }
+    }
+
+    fn matches_file(&self, path: &Path) -> bool {
+        self.extensions.is_empty()
+            || self.extensions.iter().any(|ext| {
+                ext.is_empty()
+                    || path
+                        .extension()
+                        .is_some_and(|suffix| suffix.as_encoded_bytes() == ext.to_bytes())
+            })
+    }
 }
 
 impl IndexerImpl for Indexer {
     fn declare_filetype(&mut self, file_type: FileType<'_>) -> Result<(), HostError> {
         self.extensions
-            .push(file_type.file_extension.unwrap_or(c"").to_bytes().to_vec());
+            .push(file_type.file_extension.unwrap_or(c"").to_owned());
         Ok(())
     }
 
     fn declare_location(&mut self, location: LocationInfo<'_>) -> Result<(), HostError> {
         self.locations.push(DeclaredLocation {
             name: text(location.name),
-            path: location.location.file_path().map(CStr::to_owned),
+            path: location
+                .location
+                .file_path()
+                .map(|path| PathBuf::from(OsStr::from_bytes(path.to_bytes()))),
             flags: location.flags,
         });
         Ok(())
@@ -274,22 +255,13 @@ impl IndexerImpl for Indexer {
     }
 }
 
-#[derive(Default)]
 struct Receiver<'a> {
     id: &'a str,
+    base: Preset,
+    soundpacks: &'a BTreeMap<CString, String>,
+    // No plugin IDs is distinct from plugin IDs that did not match.
+    presets: Vec<(Preset, Option<bool>)>,
     skipped: usize,
-    presets: Vec<Metadata>,
-}
-
-#[derive(Default)]
-struct Metadata {
-    name: Option<String>,
-    key: Option<String>,
-    has_plugin: bool,
-    matches_plugin: bool,
-    soundpack: Option<CString>,
-    flags: Option<Flags>,
-    features: Vec<String>,
 }
 
 impl MetadataReceiverImpl for Receiver<'_> {
@@ -298,37 +270,49 @@ impl MetadataReceiverImpl for Receiver<'_> {
     }
 
     fn begin_preset(&mut self, name: Option<&CStr>, key: Option<&CStr>) -> Result<(), HostError> {
-        self.presets.push(Metadata {
-            name: name.map(text),
-            key: key.map(text),
-            ..Metadata::default()
-        });
+        let mut preset = self.base.clone();
+        if let Some(name) = name {
+            preset.name = text(name);
+        }
+        if let Some(key) = key {
+            preset.reference.push('#');
+            preset.reference.push_str(&key.to_string_lossy());
+        }
+        self.presets.push((preset, None));
         Ok(())
     }
 
     fn add_plugin_id(&mut self, plugin: UniversalPluginId<'_>) {
-        if let Some(preset) = self.presets.last_mut() {
-            preset.has_plugin = true;
-            preset.matches_plugin |=
-                plugin.abi == c"clap" && plugin.id.to_bytes() == self.id.as_bytes();
+        if let Some((_, matches)) = self.presets.last_mut() {
+            *matches = Some(
+                matches.unwrap_or(false)
+                    || (plugin.abi == c"clap" && plugin.id.to_bytes() == self.id.as_bytes()),
+            );
         }
     }
 
     fn set_soundpack_id(&mut self, id: &CStr) {
-        if let Some(preset) = self.presets.last_mut() {
-            preset.soundpack = Some(id.to_owned());
+        if let Some((preset, _)) = self.presets.last_mut()
+            && let Some(collection) = self.soundpacks.get(id)
+        {
+            preset.collection.clone_from(collection);
         }
     }
 
     fn set_flags(&mut self, flags: Flags) {
-        if let Some(preset) = self.presets.last_mut() {
-            preset.flags = Some(flags);
+        if let Some((preset, _)) = self.presets.last_mut() {
+            preset.factory = flags.contains(Flags::IS_FACTORY_CONTENT);
+            preset.user = flags.contains(Flags::IS_USER_CONTENT);
         }
     }
 
     fn add_feature(&mut self, feature: &CStr) {
-        if let Some(preset) = self.presets.last_mut() {
-            preset.features.push(text(feature));
+        if let Some((preset, _)) = self.presets.last_mut() {
+            let feature = text(feature);
+            if preset.category.is_empty() && preset.features.is_empty() {
+                preset.category.clone_from(&feature);
+            }
+            preset.features.push(feature);
         }
     }
 
@@ -336,4 +320,8 @@ impl MetadataReceiverImpl for Receiver<'_> {
     fn set_description(&mut self, _description: &CStr) {}
     fn set_timestamps(&mut self, _creation: Option<Timestamp>, _modified: Option<Timestamp>) {}
     fn add_extra_info(&mut self, _key: &CStr, _value: &CStr) {}
+}
+
+fn text(value: &CStr) -> String {
+    value.to_string_lossy().into_owned()
 }

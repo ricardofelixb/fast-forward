@@ -13,7 +13,7 @@ mod owner;
 mod params;
 mod presets;
 
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -163,17 +163,13 @@ impl Entry {
 }
 
 fn host_info() -> HostInfo {
-    const VERSION: &CStr =
-        match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
-            Ok(version) => version,
-            Err(_) => unreachable!(),
-        };
-    HostInfo::new_from_cstring(
-        c"Fast Forward".into(),
-        c"Fast Forward".into(),
-        CString::default(),
-        VERSION.into(),
+    HostInfo::new(
+        "Fast Forward",
+        "Fast Forward",
+        "",
+        env!("CARGO_PKG_VERSION"),
     )
+    .expect("host metadata has no NUL bytes")
 }
 
 /// An initialized CLAP instance owned by the host's main thread.
