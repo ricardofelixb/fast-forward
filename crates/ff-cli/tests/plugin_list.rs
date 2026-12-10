@@ -23,8 +23,8 @@ fn cli(dir: &Path, home_dir: &str, search: &str) -> Command {
 
 fn list(mut command: Command, args: &[&str]) -> Value {
     let output = command
-        .args(args)
         .args(["plugin", "list", "--json"])
+        .args(args)
         .output()
         .expect("CLI starts");
     assert!(
@@ -35,8 +35,15 @@ fn list(mut command: Command, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).expect("plugin list returns JSON")
 }
 
+fn fixture_plugins() -> [Value; 2] {
+    [
+        json!({"id": "ff.effect", "name": "Fixture Effect", "vendor": "", "kinds": ["effect"]}),
+        json!({"id": "ff.fixture", "name": "Fixture Synth", "vendor": "Fast Forward", "kinds": ["instrument"]}),
+    ]
+}
+
 #[test]
-fn lists_instruments_standalone_and_with_a_project() {
+fn lists_plugins_standalone_and_with_a_project() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     // Empty CLAP_PATH components must not scan the working directory.
@@ -49,10 +56,58 @@ fn lists_instruments_standalone_and_with_a_project() {
     fs::create_dir_all(dir.join("installed/nested")).unwrap();
     fs::write(dir.join("installed/nested/fixture.clap"), []).unwrap();
     project::save_empty(&dir.join("song.ffp"));
-    let plugins = json!({"plugins": [{"id": "ff.fixture", "name": "Fixture Synth", "vendor": "Fast Forward"}]});
+    let plugins = json!({"plugins": fixture_plugins()});
     for args in [&[][..], &["-p", "song.ffp"][..]] {
         assert_eq!(list(cli(dir, "home", ":installed::"), args), plugins);
     }
+}
+
+#[test]
+fn filters_plugins_by_kind_and_shows_kinds_in_text() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let text = |search, args: &[&str]| {
+        let output = cli(dir, "home", search)
+            .args(["plugin", "list"])
+            .args(args)
+            .output()
+            .expect("CLI starts");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (args, expected) in [
+        (&[][..], "No CLAP plugins found.\n"),
+        (&["--kind", "effect"][..], "No CLAP effects found.\n"),
+        (
+            &["--kind", "instrument"][..],
+            "No CLAP instruments found.\n",
+        ),
+    ] {
+        assert_eq!(text("missing", args), expected);
+    }
+
+    fs::create_dir(dir.join("installed")).unwrap();
+    fs::write(dir.join("installed/fixture.clap"), []).unwrap();
+    let [effect, instrument] = fixture_plugins();
+    for (kind, plugin) in [("effect", effect), ("instrument", instrument)] {
+        assert_eq!(
+            list(cli(dir, "home", "installed"), &["--kind", kind]),
+            json!({"plugins": [plugin]})
+        );
+    }
+    let output = text("installed", &[]);
+    let mut lines = output.lines();
+    let effect = lines.next().unwrap();
+    let instrument = lines.next().unwrap();
+    assert!(effect.starts_with("ff.effect"));
+    assert!(instrument.starts_with("ff.fixture"));
+    assert!(effect.ends_with("  effect"));
+    assert!(instrument.ends_with("  instrument"));
+    assert!(lines.next().is_none());
 }
 
 #[test]
@@ -67,8 +122,12 @@ fn session_lists_its_own_catalog_and_keeps_it_for_later_queries() {
     let mut live = server::Live::spawn(serve, dir);
 
     let client = || cli(dir, "client-home", "");
-    let plugins = json!({"plugins": [{"id": "ff.fixture", "name": "Fixture Synth", "vendor": "Fast Forward"}]});
+    let plugins = json!({"plugins": fixture_plugins()});
     assert_eq!(list(client(), &[]), plugins);
+    assert_eq!(
+        list(client(), &["--kind", "effect"]),
+        json!({"plugins": [fixture_plugins()[0]]})
+    );
     fs::remove_file(installed.join("fixture.clap")).unwrap();
     assert_eq!(list(client(), &[]), plugins);
     assert!(client().args(["quit"]).output().unwrap().status.success());

@@ -65,7 +65,7 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
     json_ok(disk(&["track", "pan", "t1", "-0.25"]));
     assert_eq!(list()["tracks"][0]["patch"], json!({"clap_id":"missing"}));
     assert_eq!(
-        json_ok(disk(&["plugin", "list"]))["plugins"][0]["id"],
+        json_ok(disk(&["plugin", "list", "--kind", "instrument"]))["plugins"][0]["id"],
         "ff.fixture"
     );
 
@@ -99,6 +99,10 @@ fn disk_assignment_preserves_the_track_and_renders_notes() {
         let output = disk(&["track", "plugin", id, plugin]);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains(error));
+        if plugin == "ff.effect" {
+            let detail: Value = serde_json::from_slice(&output.stderr).unwrap();
+            assert_eq!(detail["error"]["code"], "clap_instrument_not_found");
+        }
         assert_eq!(fs::read(&song).unwrap(), before);
     }
     fs::remove_file(dir.join("system/fixture.clap")).unwrap();
