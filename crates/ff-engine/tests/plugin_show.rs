@@ -32,8 +32,68 @@ fn command(name: &str, args: &[&str]) -> Command {
     Command::parse_text(name, args).expect("registered command")
 }
 
-fn show(session: &SessionHandle, track: &str) -> ff_engine::Reply {
-    session.execute(command("plugin show", &[track]).into())
+fn show(session: &SessionHandle, target: &str) -> ff_engine::Reply {
+    session.execute(command("plugin show", &[target]).into())
+}
+
+#[test]
+fn show_opens_track_and_return_effects() {
+    if !plugin::in_fixture("show_opens_track_and_return_effects") {
+        return;
+    }
+    let live = Session::start_with_input(None, false, NoInput).unwrap();
+    assert_eq!(
+        show(&live, "x9").result.unwrap_err().code,
+        "unknown_plugin_target"
+    );
+    for (name, args) in [
+        (
+            "track insert add",
+            &["t1", "clap", "--plugin", "ff.effect.gui"][..],
+        ),
+        ("track insert add", &["t1", "eq"]),
+        ("return add", &["echo"]),
+        (
+            "return effect add",
+            &["r1", "clap", "--plugin", "ff.effect.gui"],
+        ),
+        ("return effect add", &["r1", "delay"]),
+    ] {
+        live.execute(command(name, args).into()).result.unwrap();
+    }
+    for id in ["i2", "i4"] {
+        assert_eq!(show(&live, id).result.unwrap_err().code, "not_clap_effect");
+    }
+    let (_window, calls) = recording_window(None);
+    for id in ["i1", "i3"] {
+        assert_eq!(
+            show(&live, id).result.unwrap(),
+            json!({"command":"plugin show","target":id})
+        );
+        assert_eq!(
+            calls.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Call::Window
+        );
+        for call in [
+            Call::Create,
+            Call::SizeHints((320, 200), (320, 200), true),
+            Call::Resize(320, 200),
+            Call::Parent,
+            Call::Map,
+            Call::Show,
+        ] {
+            assert_eq!(calls.recv_timeout(Duration::from_secs(2)).unwrap(), call);
+        }
+    }
+}
+
+#[test]
+fn show_accepts_the_old_wire_argument() {
+    assert_eq!(
+        Command::parse_wire(json!({"cmd":"plugin show", "args":{"track":"t1"}})).unwrap(),
+        Command::parse_wire(json!({"cmd":"plugin show", "args":{"target":"t1"}})).unwrap()
+    );
+    assert!(Command::parse_text("plugin show", &["i0"]).is_err());
 }
 
 #[test]
