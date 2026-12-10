@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-core --test patches && cargo nextest run --locked -p ff-ui --test patch_panel --test patch_nudge"
   - id: 2
     description: Add KnobMap with the curated first page, block-order pages, short labels, per-detent steps and value text.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [controller, knobs]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_knobs"

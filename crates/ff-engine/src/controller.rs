@@ -23,11 +23,13 @@ use crate::{SessionHandle, Status, session::Snapshot};
 mod bindings;
 mod device;
 mod display;
+mod knobs;
 mod tap;
 
 use bindings::Bindings;
 pub use device::Device;
 use display::Display;
+pub use knobs::{Knob, KnobMap};
 pub use tap::TapTempo;
 
 const DISCOVERY: Duration = Duration::from_secs(1);
