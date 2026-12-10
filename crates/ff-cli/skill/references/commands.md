@@ -66,10 +66,10 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono.
 
 @ plugin list
-Use `--kind instrument` or `--kind effect` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
+@ plugin param list
+@ plugin param get
 @ plugin show
-`plugin show t1` opens or raises the live editor; omit `-p`. See [Sound and mix](sound-and-mix.md#installed-clap-instruments) for display errors.
-
+Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
 @ patch list
 @ patch show
 @ patch audition
@@ -79,7 +79,6 @@ Use `--kind instrument` or `--kind effect` to filter installed CLAP plugins. Eac
 @ patch rename
 @ patch remove
 `blocks --json` lists the catalog with scope, ports, units, ranges and defaults. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
-
 @ blocks
 @ block add
 @ block set

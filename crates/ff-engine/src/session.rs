@@ -566,6 +566,14 @@ impl Session {
             Request::Command(Command::HumStatus) => return Ok(json!(self.hum.status())),
             request => request,
         };
+        if let Request::Command(command) = &request
+            && let Some(reply) =
+                query::plugin_params::execute(self.document.project(), command, |track| {
+                    self.engine.plugin_state_handle(track)
+                })
+        {
+            return reply;
+        }
         if let Some(error) = self.capture_error.take() {
             return Err(error);
         }

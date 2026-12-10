@@ -97,7 +97,8 @@ impl Hosted {
     }
 }
 
-pub(crate) fn unavailable(track: &str, id: &str, detail: impl std::fmt::Display) -> CommandError {
+/// Reports why a track's CLAP instrument could not be opened or used.
+pub fn unavailable(track: &str, id: &str, detail: impl std::fmt::Display) -> CommandError {
     CommandError::new(
         "clap_unavailable",
         format!("{track}: CLAP instrument {id:?}: {detail}"),

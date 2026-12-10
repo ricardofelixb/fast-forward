@@ -3089,6 +3089,86 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward plugin param list t1 --find amp --json",
+      "group": "plugin",
+      "kind": "query",
+      "name": "plugin param list",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Match all words across parameter name and module, ignoring case",
+          "max": null,
+          "min": null,
+          "name": "find",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Only show writable, automatable parameters",
+          "max": null,
+          "min": null,
+          "name": "automatable",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "List visible parameters and values for a track's CLAP instrument",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward plugin param get t1 Amp/Level --json",
+      "group": "plugin",
+      "kind": "query",
+      "name": "plugin param get",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Parameter ID, name or module/name",
+          "max": null,
+          "min": null,
+          "name": "param",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Read one parameter and its value from a track's CLAP instrument",
+      "undoable": false
+    },
+    {
       "example": "fast-forward plugin show t1",
       "group": "plugin",
       "kind": "session",

@@ -211,6 +211,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
+        "plugin param list" | "plugin param get" => plugin_params(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -426,6 +427,36 @@ pub(crate) fn plugins(data: &Value, kind: Option<&str>) -> Result<()> {
             .into_iter()
             .map(|row| [row.id, row.name, row.vendor, row.kinds.join(", ")]),
     )
+}
+
+fn plugin_params(data: &Value) -> Result<()> {
+    let params = if let Some(rows) = data["params"].as_array() {
+        rows.as_slice()
+    } else {
+        std::slice::from_ref(data.get("param").context("missing plugin parameters")?)
+    };
+    let mut out = io::stdout().lock();
+    for row in params {
+        let id = row["id"].as_u64().context("missing parameter ID")?;
+        let name = row["name"].as_str().context("missing parameter name")?;
+        let module = row["module"].as_str().context("missing parameter module")?;
+        let value = row["value"].as_f64().context("missing parameter value")?;
+        write!(out, "{id}  ")?;
+        if !module.is_empty() {
+            write!(out, "{module}/")?;
+        }
+        write!(out, "{name}  {value}")?;
+        if let Some(text) = row["text"].as_str() {
+            write!(out, " ({text})")?;
+        }
+        let flags = row["flags"].as_array().context("missing parameter flags")?;
+        if !flags.is_empty() {
+            let flags: Vec<_> = flags.iter().filter_map(Value::as_str).collect();
+            write!(out, "  {}", flags.join(", "))?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }
 
 fn automation_targets(data: &Value) -> Result<()> {

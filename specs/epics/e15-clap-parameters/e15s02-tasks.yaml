@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_param
 tasks:
   - id: 1
     description: Register plugin param list and get, answer them from the live instance or the saved state, format text output and update the commands snapshot.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, clap-params]}
     verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test commands"
   - id: 2
     description: Document both commands in the agent skill (commands.md and the Installed CLAP instruments section of sound-and-mix.md).
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
