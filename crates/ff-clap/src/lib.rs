@@ -9,6 +9,7 @@ mod host;
 mod instrument;
 mod offline;
 mod owner;
+mod params;
 
 use std::ffi::{CStr, CString};
 use std::fmt;
@@ -34,9 +35,10 @@ pub use owner::editor::EditorError;
 #[doc(hidden)]
 pub use owner::editor::fixture as test_editor;
 pub use owner::{
-    installed_instruments, prepare_instrument, prepare_instrument_with_state,
-    prepare_live_instrument, shutdown,
+    describe_state, edit_state, installed_instruments, prepare_instrument,
+    prepare_instrument_with_state, prepare_live_instrument, shutdown,
 };
+pub use params::{Edit, Edited, Param, ParamFlags, ParamLookup, ParamValue, find_param};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 
@@ -200,6 +202,26 @@ pub enum ClapError {
     /// The plugin could not produce a complete state stream.
     #[error("could not save CLAP state: {0}")]
     StateSave(&'static str),
+    /// The plugin does not expose `clap.params`.
+    #[error("plugin has no CLAP parameters extension")]
+    NoParams,
+    /// No parameter has this ID.
+    #[error("unknown CLAP parameter ID {0}")]
+    UnknownParam(u32),
+    /// The requested value is outside the parameter's range.
+    #[error("CLAP parameter value must be between {min} and {max}")]
+    ParamRange {
+        /// Minimum plain value.
+        min: f64,
+        /// Maximum plain value.
+        max: f64,
+    },
+    /// The plugin could not convert the supplied text into a value.
+    #[error("CLAP plugin refused the parameter text")]
+    ParamText,
+    /// The host cannot change this parameter.
+    #[error("CLAP parameter {0} is read-only")]
+    ReadOnly(u32),
     /// The main-thread owner is unavailable.
     #[error("CLAP owner: {0}")]
     Owner(#[source] std::io::Error),

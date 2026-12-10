@@ -1,7 +1,7 @@
 story_id: e15s01
 title: "Read parameters and edit state headlessly in ff-clap"
 spec: e15s01-host-params.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params --test headless_note --test host_events && bash tools/check.sh unsafe"
 tasks:
@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_note --test host_events"
   - id: 2
     description: Add Param, ParamFlags, find_param, StateHandle::params, describe_state and edit_state on the owner thread with the new ClapError variants, and cover them in tests/params.rs.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [clap-params, threading]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params && bash tools/check.sh unsafe"
