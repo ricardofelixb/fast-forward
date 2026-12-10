@@ -11,10 +11,10 @@ pub(super) fn execute<'a>(
     live: impl Fn(&Track) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, RequestError>> {
     Some(match command {
-        Command::AutomationTargets { track } => (|| {
-            let track = project.track(track)?;
-            targets(project, track, live(track)).map_err(Into::into)
-        })(),
+        Command::AutomationTargets { track } => project
+            .track(track)
+            .map(|track| targets(project, track, live(track)))
+            .map_err(Into::into),
         Command::AutomationList { track, target, at } => (|| {
             command.validate()?;
             list(project, track.as_deref(), target.as_deref(), *at, live).map_err(Into::into)
@@ -23,11 +23,7 @@ pub(super) fn execute<'a>(
     })
 }
 
-fn targets(
-    project: &Project,
-    track: &Track,
-    live: Option<&StateHandle>,
-) -> Result<Value, CommandError> {
+fn targets(project: &Project, track: &Track, live: Option<&StateHandle>) -> Value {
     let automated = |target: &str| {
         track
             .automation()
@@ -44,25 +40,35 @@ fn targets(
             row
         })
         .collect();
-    if track.clap_id().is_some() {
-        let mut params = plugin_params::parameters(track, live)?;
-        params.sort_unstable_by_key(|param| param.id);
-        targets.extend(
-            params
-                .iter()
-                .filter(|param| plugin_params::eligible(param))
-                .map(|param| {
-                    let target = format!("param:{}", param.id);
-                    json!({
-                        "target": target, "name": param.name, "module": param.module,
-                        "min": param.min, "max": param.max, "default": param.default,
-                        "stepped": param.flags.stepped,
-                        "automated": automated(&target),
-                    })
-                }),
-        );
+    if let Some(plugin) = track.clap_id() {
+        if let Ok(mut params) = plugin_params::parameters(track, live) {
+            params.sort_unstable_by_key(|param| param.id);
+            targets.extend(
+                params
+                    .iter()
+                    .filter(|param| plugin_params::eligible(param))
+                    .map(|param| {
+                        let target = format!("param:{}", param.id);
+                        json!({
+                            "target": target, "name": param.name, "module": param.module,
+                            "min": param.min, "max": param.max, "default": param.default,
+                            "stepped": param.flags.stepped, "automated": automated(&target),
+                        })
+                    }),
+            );
+        } else {
+            // Keep discovery useful when only the project's snapshots are available.
+            targets.extend(track.automation().iter().filter_map(|lane| {
+                let param = lane.param().filter(|param| param.plugin == plugin)?;
+                Some(json!({
+                    "target": lane.target(), "name": param.name, "module": param.module,
+                    "min": param.min, "max": param.max, "default": param.default,
+                    "stepped": param.stepped, "automated": true,
+                }))
+            }));
+        }
     }
-    Ok(json!({"track": track.id(), "targets": targets}))
+    json!({"track": track.id(), "targets": targets})
 }
 
 fn list<'a>(
