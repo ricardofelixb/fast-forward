@@ -7,7 +7,7 @@ mod patch;
 mod plugin;
 
 use egui::Key;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use patch::{execute, frame, press, session};
 
 #[test]

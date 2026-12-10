@@ -29,7 +29,7 @@ use crate::{
     mixer_view::{Mixer, step_pan},
     motion::Motion,
     param_catalog::{self, ParamSearch},
-    patch_panel::{self, PatchPanel, effects::EffectsPanel},
+    patch_panel::{self, PatchPanel, effects::EffectsPanel, return_effects::ReturnEffectsPanel},
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     plugin_catalog::PluginCatalog,
@@ -150,6 +150,7 @@ pub struct App {
     focus: Focus,
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
+    return_effects: ReturnEffectsPanel,
     patch_picker: Option<PatchPicker>,
     plugins: PluginCatalog,
     confirm_library_save: Option<patch_panel::LibrarySave>,
@@ -194,6 +195,7 @@ impl App {
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
+            return_effects: ReturnEffectsPanel::default(),
             patch_picker: None,
             plugins: PluginCatalog::default(),
             confirm_library_save: None,
@@ -529,6 +531,13 @@ impl App {
                         peak,
                         motion: self.motion.is_some(),
                     };
+                    if let Some(ret) = self.inspected_return(project) {
+                        self.patch_panel.cancel_drag();
+                        self.effects_panel.hide(ui.ctx());
+                        let effect = self.return_effects.draw(ui, ret, &self.palette, &frame);
+                        return (effect, (false, None));
+                    }
+                    self.return_effects.hide(ui.ctx());
                     let effect = self.effects_panel.draw(
                         ui,
                         project,
@@ -561,6 +570,7 @@ impl App {
         } else {
             self.patch_panel.cancel_drag();
             self.effects_panel.hide(ui.ctx());
+            self.return_effects.hide(ui.ctx());
         }
         if self.drawer.open {
             match self.drawer.content {
@@ -913,13 +923,16 @@ impl App {
         let editor = self.pane_input_enabled();
         self.keyboard_midi
             .input(ctx, &self.handle, editor, self.focus == Focus::Patch);
-        if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx) {
+        if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx, project) {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
             self.next_pane(project, status.armed.as_deref());
         }
-        if self.focus == Focus::Patch && self.patch_keys(ctx) {
+        if self.focus == Focus::Patch
+            && self.inspected_return(project).is_none()
+            && self.patch_keys(ctx)
+        {
             return;
         }
         self.cursor_keys(ctx, status.armed.as_deref());
@@ -1023,8 +1036,24 @@ impl App {
         }
     }
 
-    fn effects_input(&mut self, ctx: &Context) -> bool {
-        if !self.patch_panel.visible || !self.effects_panel.keyboard(ctx) {
+    fn inspected_return<'a>(&self, project: &'a Project) -> Option<&'a ff_core::Return> {
+        if !self.drawer.open || self.drawer.content != DrawerContent::Mixer {
+            return None;
+        }
+        let id = self.mixer.selected_return_id(project)?;
+        project.return_bus(id).ok().map(AsRef::as_ref)
+    }
+
+    fn effects_input(&mut self, ctx: &Context, project: &Project) -> bool {
+        if !self.patch_panel.visible {
+            return false;
+        }
+        let active = if self.inspected_return(project).is_some() {
+            self.return_effects.keyboard(ctx)
+        } else {
+            self.effects_panel.keyboard(ctx)
+        };
+        if !active {
             return false;
         }
         if let Some(Action::Run(name, args)) = keys::history_pressed(ctx) {
@@ -1119,6 +1148,7 @@ impl App {
 
     fn next_pane(&mut self, project: &Project, armed: Option<&str>) {
         if self.focus == Focus::Patch
+            && self.inspected_return(project).is_none()
             && let Some(index) = self.selected_index(project, armed)
             && self
                 .patch_panel
@@ -1137,7 +1167,7 @@ impl App {
             }
             Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
         };
-        if self.focus == Focus::Patch {
+        if self.focus == Focus::Patch && self.inspected_return(project).is_none() {
             self.patch_panel.enter();
         }
     }
@@ -1362,6 +1392,30 @@ impl App {
                     && let Some(id) = reply.as_ref().and_then(|value| value["insert"].as_str())
                 {
                     self.effects_panel.select(id);
+                }
+                reply.is_some()
+            }
+            patch_panel::Edit::ReturnEffect(command, generation) => {
+                let native = match &command {
+                    Command::ReturnEffectAdd {
+                        ret, plugin: None, ..
+                    } => Some(ret.clone()),
+                    _ => None,
+                };
+                let reply = self.execute_with_message(command.into(), None, Some(generation));
+                if let Some(reply) = &reply {
+                    if let Some(id) = reply["effect"].as_str() {
+                        self.return_effects.select(id);
+                    } else if let Some(ret) = native {
+                        // Native adds append to the chain but do not return the block ID.
+                        let (project, current) = self.handle.snapshot_with_generation();
+                        if current == generation
+                            && let Ok(ret) = project.return_bus(&ret)
+                            && let Some(effect) = ret.effects().last()
+                        {
+                            self.return_effects.select(effect.id());
+                        }
+                    }
                 }
                 reply.is_some()
             }

@@ -95,6 +95,13 @@ impl Mixer {
             .unwrap_or(0)
     }
 
+    pub(crate) fn selected_return_id<'a>(&self, project: &'a Project) -> Option<&'a str> {
+        match strips(project).nth(self.selected(project))? {
+            Strip::Return(ret) => Some(ret.id()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn draw(
         &mut self,
         ui: &mut Ui,

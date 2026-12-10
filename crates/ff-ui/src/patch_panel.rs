@@ -26,6 +26,7 @@ pub(crate) mod kit;
 pub(crate) const WIDTH_CHARS: f32 = 46.0;
 
 pub(crate) mod effects;
+pub(crate) mod return_effects;
 
 const BLOCK_SET: &str = "block set";
 pub(crate) const COMMANDS: &[&str] = &[BLOCK_SET, "batch", "patch new", "track patch"];
@@ -59,6 +60,7 @@ pub(crate) struct Frame<'a> {
 pub(crate) enum Edit {
     Set(Command),
     Insert(Command, u64),
+    ReturnEffect(Command, u64),
     OpenPlugin {
         target: String,
         generation: u64,
