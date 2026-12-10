@@ -366,9 +366,7 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             }
             Some(Message::Shutdown) => {
                 closing = true;
-                for instance in active.values_mut() {
-                    instance.close_editor();
-                }
+                active.values_mut().for_each(Active::close_editor);
             }
             Some(
                 Message::Catalog(_)
