@@ -5,8 +5,8 @@
 use std::{env, fs, os::unix::fs::symlink, path::PathBuf};
 
 use ff_clap::{
-    ClapError, Edit, Preset, PresetLocation, PresetStatus, describe_state, edit_state, find_param,
-    preset_index,
+    ClapError, Edit, Preset, PresetLocation, PresetSource, PresetStatus, describe_state,
+    edit_state, find_param, preset_index,
 };
 
 #[path = "support/fixture.rs"]
@@ -29,7 +29,7 @@ fn indexes_presets_once_per_plugin() {
     fs::write(root.join("broken.ffpreset"), b"Bad\0Name").unwrap();
     symlink(&root, root.join("1 BASS/loop")).unwrap();
 
-    let index = || match preset_index("ff.fixture", false).unwrap() {
+    let index = || match preset_index("ff.fixture", None, false).unwrap() {
         PresetStatus::Complete(index) => index,
         other => panic!("expected a completed index, got {other:?}"),
     };
@@ -45,6 +45,7 @@ fn indexes_presets_once_per_plugin() {
             features: vec!["Fixture".into()],
             factory: false,
             user: true,
+            source: PresetSource::Discovery,
         }
     };
     let built_in = |name: &str, key: &str, collection: &str| Preset {
@@ -57,6 +58,7 @@ fn indexes_presets_once_per_plugin() {
         features: vec!["Dynamics".into()],
         factory: true,
         user: false,
+        source: PresetSource::Discovery,
     };
     let first = index();
     assert_eq!(first.skipped, 1);
@@ -112,7 +114,7 @@ fn effect_presets_discover_and_load_feedback() {
     let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap()).join("presets");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("medium.ffpreset"), "Medium\nff.effect\n0.65").unwrap();
-    let PresetStatus::Complete(index) = preset_index("ff.effect", false).unwrap() else {
+    let PresetStatus::Complete(index) = preset_index("ff.effect", None, false).unwrap() else {
         panic!("expected a completed effect index");
     };
     assert_eq!(
@@ -139,6 +141,102 @@ fn effect_presets_discover_and_load_feedback() {
 }
 
 #[test]
+fn folder_index_crawls_visible_files_and_leaves_discovery_preferred() {
+    if !fixture::in_fixture(
+        "folder_index_crawls_visible_files_and_leaves_discovery_preferred",
+        "fixture-folder.clap",
+    ) {
+        return;
+    }
+    let system = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
+    fs::write(system.join("fixture.clap"), []).unwrap();
+    let root = system.join("Registered");
+    for category in ["Factory", "Ping Pong", ".cache"] {
+        fs::create_dir_all(root.join(category)).unwrap();
+    }
+    for (path, content) in [
+        ("Factory/Warm.ffpreset", "Warm\nff.fixture.folder\n0.75"),
+        ("Ping Pong/Wide.ffpreset", "Wide\nff.effect.folder\n0.9"),
+        ("Root.ffpreset", "Root\nff.fixture.folder\n0.5"),
+        (".cache/x.ffpreset", "Hidden"),
+        ("Factory/.hide.ffpreset", "Hidden"),
+    ] {
+        fs::write(root.join(path), content).unwrap();
+    }
+    symlink(&root, root.join("Factory/loop")).unwrap();
+    let index = |id, folder| match preset_index(id, Some(folder), false).unwrap() {
+        PresetStatus::Complete(index) => index,
+        other => panic!("expected completed index, got {other:?}"),
+    };
+    let folder = index("ff.fixture.folder", &root);
+    assert_eq!(folder.folder.as_deref(), Some(root.as_path()));
+    let expected = [
+        ("Root", "", "Root.ffpreset"),
+        ("Warm", "Factory", "Factory/Warm.ffpreset"),
+        ("Wide", "Ping Pong", "Ping Pong/Wide.ffpreset"),
+    ];
+    assert_eq!(folder.presets.len(), expected.len());
+    for (row, (name, category, file)) in folder.presets.iter().zip(expected) {
+        let path = root.join(file).canonicalize().unwrap();
+        assert_eq!(
+            (
+                row.name.as_str(),
+                row.category.as_str(),
+                row.collection.as_str()
+            ),
+            (name, category, "Registered")
+        );
+        assert_eq!(row.location, PresetLocation::File(path.clone()));
+        assert_eq!(row.reference, path.to_str().unwrap());
+        assert_eq!(row.source, PresetSource::Folder);
+        assert!(row.features.is_empty() && row.load_key.is_none() && !row.factory && !row.user);
+    }
+    let discovery = index("ff.fixture", &root);
+    assert_eq!(discovery.folder, None);
+    assert_eq!(
+        discovery
+            .presets
+            .iter()
+            .map(|row| row.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Loud", "Quiet"]
+    );
+    assert!(
+        discovery
+            .presets
+            .iter()
+            .all(|row| row.source == PresetSource::Discovery)
+    );
+    let load = |id, row: &Preset| {
+        edit_state(
+            id,
+            None,
+            Edit::Preset {
+                location: row.location.clone(),
+                load_key: row.load_key.clone(),
+            },
+        )
+    };
+    let echo = index("ff.effect.folder", &root);
+    for (id, row, param, value) in [
+        ("ff.fixture.folder", &folder.presets[1], "Level", 0.75),
+        ("ff.effect.folder", &echo.presets[2], "Feedback", 0.9),
+    ] {
+        let state = load(id, row).unwrap();
+        let params = describe_state(id, Some(&state.bytes)).unwrap();
+        assert_eq!(find_param(&params, param).unwrap().value, value);
+    }
+    let other = system.join("Other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("Readme.txt"), "Not a preset").unwrap();
+    let changed = index("ff.fixture.folder", &other);
+    assert_eq!(changed.presets.len(), 1);
+    assert_eq!(changed.presets[0].name, "Readme");
+    assert!(matches!(load("ff.fixture.folder", &changed.presets[0]),
+        Err(ClapError::PresetLoadFailed(message)) if message == "invalid fixture preset level"));
+}
+
+#[test]
 fn plugin_without_a_factory_is_unsupported() {
     if !fixture::in_fixture(
         "plugin_without_a_factory_is_unsupported",
@@ -147,7 +245,7 @@ fn plugin_without_a_factory_is_unsupported() {
         return;
     }
     assert!(matches!(
-        preset_index("ff.fixture.no-params", true).unwrap(),
+        preset_index("ff.fixture.no-params", None, true).unwrap(),
         PresetStatus::Unsupported
     ));
 }
