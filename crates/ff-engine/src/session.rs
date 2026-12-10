@@ -717,7 +717,7 @@ impl Session {
                 track,
             } => self.audition_patch(&patch, pitch, vel, length, track.as_deref()),
             Command::KitAudition { kit, pad } => self.audition_kit(&kit, pad),
-            Command::PluginShow { track } => self.show_plugin(&track),
+            Command::PluginShow { target } => self.show_plugin(&target),
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
                 Ok(json!({"command":command.spec().name}))
@@ -814,9 +814,12 @@ impl Session {
     fn show_plugin(&mut self, id: &str) -> Result<Value, RequestError> {
         use ff_clap::EditorError;
 
-        let track = self.document.project().track(id)?;
+        use query::plugin_target::Target;
+
+        let target = Target::resolve(self.document.project(), id)?;
+        let sound = target.sound();
         self.engine.reclaim();
-        if track.clap_id().is_some()
+        if sound.is_some()
             && self.engine.hosts_plugins()
             && !self.engine.wait_for_plugin_assignments()
         {
@@ -826,28 +829,40 @@ impl Session {
                 "Check the live audio output and retry.",
             ));
         }
-        if self.engine.assignment_failed(track)
+        if sound.is_some()
             && let Some(error) = self.engine.plugin_error(id)
         {
-            return Err(RequestError::new(
-                error.code(),
-                error.message(),
-                error.hint(),
-            ));
+            return Err(error.into());
         }
-        track.clap_sound().and_then(|sound| self.engine.plugin_state_handle(id, sound))
+        sound
+            .and_then(|sound| self.engine.plugin_state_handle(id, sound))
             .ok_or(EditorError::NoLiveInstance)
             .and_then(ff_clap::StateHandle::show_editor)
             .map_err(|error| {
                 let (code, hint) = match error {
-                    EditorError::NoLiveInstance => ("clap_editor_no_live_instance", "Use a track with an active CLAP instrument in a session with audio output."),
-                    EditorError::Unsupported => ("clap_editor_unsupported", "Use a plugin that supports embedded X11."),
-                    EditorError::Display(_) => ("clap_editor_display", "Start the session with access to an X11 or XWayland display (DISPLAY)."),
-                    _ => ("clap_editor", "Check the plugin and try opening its editor again."),
+                    EditorError::NoLiveInstance => (
+                        "clap_editor_no_live_instance",
+                        "Use an active CLAP instrument or effect in a session with audio output.",
+                    ),
+                    EditorError::Unsupported => (
+                        "clap_editor_unsupported",
+                        "Use a plugin that supports embedded X11.",
+                    ),
+                    EditorError::Display(_) => (
+                        "clap_editor_display",
+                        "Start the session with access to an X11 or XWayland display (DISPLAY).",
+                    ),
+                    _ => (
+                        "clap_editor",
+                        "Check the plugin and try opening its editor again.",
+                    ),
                 };
                 RequestError::new(code, format!("{id}: {error}"), hint)
             })?;
-        Ok(json!({"command":"plugin show", "track":id}))
+        Ok(match target {
+            Target::Track(_) => json!({"command":"plugin show", "track":id}),
+            Target::Effect(_) => json!({"command":"plugin show", "target":id}),
+        })
     }
 
     fn history(

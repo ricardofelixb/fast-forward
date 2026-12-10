@@ -261,7 +261,12 @@ fn plugin_button_shows_editor_errors_and_switches_knob_routing() {
     keyboard.expect_page("Gate");
     let error = keyboard
         .session
-        .execute(Command::PluginShow { track: "t1".into() }.into())
+        .execute(
+            Command::PluginShow {
+                target: "t1".into(),
+            }
+            .into(),
+        )
         .result
         .unwrap_err();
     assert_eq!(error.code, "clap_editor_no_live_instance");

@@ -2,6 +2,7 @@
 
 pub(crate) mod automation;
 pub(crate) mod plugin_params;
+pub(crate) mod plugin_target;
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 

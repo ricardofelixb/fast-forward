@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test edit
 tasks:
   - id: 1
     description: Add the PluginTarget param type and ff.effect.gui fixture, and open effect editors through plugin show <target> with not_clap_effect and unknown_plugin_target.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [editor, cli]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-engine --test plugin_show && bash tools/check.sh unsafe"

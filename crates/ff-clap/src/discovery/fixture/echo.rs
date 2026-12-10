@@ -29,7 +29,8 @@ use clack_plugin::{
     utils::Cookie,
 };
 
-use super::FIXTURE_FAIL_LOAD;
+use super::{FIXTURE_FAIL_LOAD, gui::fixture_gui};
+use crate::test_editor::{Call, call};
 
 const FAILURE: PluginError = PluginError::Message("echo fixture rejected the host call");
 const LATENCY: usize = 32;
@@ -51,18 +52,20 @@ pub(super) fn instance<'a>(
     descriptor: &'a PluginDescriptor,
     id: &CStr,
 ) -> PluginInstance<'a> {
-    let latency = id == c"ff.effect.latency";
-    let endless = id == c"ff.effect.endless";
-    let mono = id == c"ff.effect.mono";
+    let variant = match id.to_bytes() {
+        b"ff.effect.latency" => Variant::Latency,
+        b"ff.effect.gui" => Variant::Gui,
+        b"ff.effect.endless" => Variant::Endless,
+        b"ff.effect.mono" => Variant::Mono,
+        _ => Variant::Plain,
+    };
     PluginInstance::new::<Echo>(
         host,
         descriptor,
         move |_| {
             Ok(Controls {
                 values: [const { AtomicU64::new(0.5_f64.to_bits()) }; 2],
-                latency,
-                endless,
-                mono,
+                variant,
             })
         },
         |_, controls| Ok(Main(controls, Cell::new(RenderMode::Realtime))),
@@ -70,11 +73,19 @@ pub(super) fn instance<'a>(
 }
 
 struct Echo;
+
+#[derive(PartialEq, Eq)]
+enum Variant {
+    Plain,
+    Latency,
+    Gui,
+    Endless,
+    Mono,
+}
+
 struct Controls {
     values: [AtomicU64; 2],
-    latency: bool,
-    endless: bool,
-    mono: bool,
+    variant: Variant,
 }
 struct Main<'a>(&'a Controls, Cell<RenderMode>);
 struct Processor<'a> {
@@ -112,7 +123,10 @@ impl Plugin for Echo {
             .register::<PluginRender>()
             .register::<PluginState>()
             .register::<PluginTail>();
-        if controls.is_some_and(|controls| controls.latency) {
+        if controls.is_some_and(|controls| controls.variant == Variant::Gui) {
+            builder.register::<clack_extensions::gui::PluginGui>();
+        }
+        if controls.is_some_and(|controls| controls.variant == Variant::Latency) {
             builder.register::<PluginLatency>();
         }
     }
@@ -131,13 +145,17 @@ impl PluginRenderImpl for Main<'_> {
     }
 }
 
+fixture_gui!(Main<'_>, FAILURE, |_: &Main<'_>, step: Call| {
+    call(step).then_some(()).ok_or(FAILURE)
+});
+
 impl PluginAudioPortsImpl for Main<'_> {
     fn count(&self, _: bool) -> u32 {
-        1 + u32::from(self.0.latency)
+        1 + u32::from(self.0.variant == Variant::Latency)
     }
     fn get(&self, index: u32, input: bool, writer: &mut AudioPortInfoWriter<'_>) {
         let main = index == 0;
-        let mono = !main || (self.0.mono && input);
+        let mono = !main || (self.0.variant == Variant::Mono && input);
         writer.set(&AudioPortInfo {
             id: ClapId::new(index),
             name: if main { b"Main" } else { b"Aux" },
@@ -168,7 +186,7 @@ impl PluginTailImpl for Processor<'_> {
             .delay
             .len()
             .saturating_mul(128)
-            .saturating_add(usize::from(self.controls.latency) * LATENCY);
+            .saturating_add(usize::from(self.controls.variant == Variant::Latency) * LATENCY);
         TailLength::from_raw(u32::try_from(frames).unwrap_or(u32::MAX))
     }
 }
@@ -303,7 +321,7 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
                 f64::from_bits(edit),
             ));
         }
-        if self.controls.latency {
+        if self.controls.variant == Variant::Latency {
             // An unconnected mono port still needs its declared channel buffer.
             let mut aux = audio.port_pair(1).ok_or(FAILURE)?;
             let channels = aux
@@ -357,13 +375,13 @@ impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {
                 self.delay[index][channel] = dry + out[channel] * feedback;
                 out[channel] = dry * (1.0 - mix) + out[channel] * mix;
             }
-            if self.controls.latency {
+            if self.controls.variant == Variant::Latency {
                 std::mem::swap(&mut self.latency[self.frame % LATENCY], &mut out);
             }
             [out_l[offset], out_r[offset]] = out;
             self.frame += 1;
         }
-        Ok(if self.controls.endless {
+        Ok(if self.controls.variant == Variant::Endless {
             ProcessStatus::Continue
         } else if self.fed {
             ProcessStatus::Tail

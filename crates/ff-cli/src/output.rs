@@ -250,8 +250,11 @@ fn write_warnings(data: &mut Value) -> io::Result<()> {
 }
 
 fn plugin_opened(data: &Value) -> Result<()> {
-    let track = data["track"].as_str().context("missing editor track ID")?;
-    writeln!(io::stdout().lock(), "Opened plugin editor for {track}.")?;
+    let target = data["target"]
+        .as_str()
+        .or_else(|| data["track"].as_str())
+        .context("missing editor target ID")?;
+    writeln!(io::stdout().lock(), "Opened plugin editor for {target}.")?;
     Ok(())
 }
 

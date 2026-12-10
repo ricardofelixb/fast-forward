@@ -47,6 +47,7 @@ fn show_opens_track_and_return_effects() {
         "unknown_plugin_target"
     );
     for (name, args) in [
+        ("track add", &["synth"][..]),
         (
             "track insert add",
             &["t1", "clap", "--plugin", "ff.effect.gui"][..],
@@ -61,7 +62,7 @@ fn show_opens_track_and_return_effects() {
     ] {
         live.execute(command(name, args).into()).result.unwrap();
     }
-    for id in ["i2", "i4"] {
+    for id in ["i2", "delay1"] {
         assert_eq!(show(&live, id).result.unwrap_err().code, "not_clap_effect");
     }
     let (_window, calls) = recording_window(None);
@@ -93,7 +94,7 @@ fn show_accepts_the_old_wire_argument() {
         Command::parse_wire(json!({"cmd":"plugin show", "args":{"track":"t1"}})).unwrap(),
         Command::parse_wire(json!({"cmd":"plugin show", "args":{"target":"t1"}})).unwrap()
     );
-    assert!(Command::parse_text("plugin show", &["i0"]).is_err());
+    assert!(Command::parse_text("plugin show", &["i.1"]).is_err());
 }
 
 #[test]
