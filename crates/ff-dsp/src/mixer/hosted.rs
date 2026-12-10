@@ -70,6 +70,14 @@ impl Hosted {
         self.processor.stop();
     }
 
+    fn clear_gates(&mut self) {
+        self.active.clear();
+        self.pending.clear();
+        if let Some(keys) = &mut self.keys {
+            keys.fill(0);
+        }
+    }
+
     pub(crate) fn trigger(
         &mut self,
         key: u8,
@@ -188,22 +196,25 @@ impl Hosted {
             if reset {
                 // An indivisible sample exceeded capacity. Clear every held
                 // gate together and resume at the first unconsumed sample.
-                self.active.clear();
-                self.pending.clear();
-                if let Some(keys) = &mut self.keys {
-                    keys.fill(0);
-                }
+                self.clear_gates();
                 *next = track.seek(|beat| frame_index(at(beat.beats())) <= start);
                 overloads += 1;
                 end += 1;
             }
-            if self
-                .processor
-                .process_live(time, start - self.start, end - start, &self.edges, reset)
-                .is_err()
-            {
-                self.failed = true;
-                self.stop();
+            match self.processor.process_live(
+                time,
+                start - self.start,
+                end - start,
+                &self.edges,
+                reset,
+            ) {
+                Ok(true) => {}
+                // A reactivated processor has no matching notes for earlier gates.
+                Ok(false) => self.clear_gates(),
+                Err(_) => {
+                    self.failed = true;
+                    self.stop();
+                }
             }
             start = end;
         }

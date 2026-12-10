@@ -224,7 +224,8 @@ impl OfflineInstrument {
 
     /// Processes part of a live span into its preallocated source cache.
     /// A reset block advances the plugin's clock with no events and contributes silence.
-    /// A block played while the owner is reactivating the instrument is silent.
+    /// Returns `false` for a silent block while the owner reactivates the instrument.
+    /// The old processor's note gates are gone and the block's edges were not delivered.
     ///
     /// # Errors
     /// Returns an error if the block exceeds capacity or fails to process.
@@ -235,7 +236,7 @@ impl OfflineInstrument {
         len: usize,
         edges: &[NoteEdge],
         reset: bool,
-    ) -> Result<(), ClapError> {
+    ) -> Result<bool, ClapError> {
         // Live callers must never let EventBuffer grow. Its reserved capacity
         // covers note events, which are no larger than a TransportEvent.
         if edges.len() > self.live_capacity || len == 0 || offset.saturating_add(len) > BLOCK_FRAMES
@@ -246,9 +247,9 @@ impl OfflineInstrument {
             for channel in &mut self.samples {
                 channel[offset..offset + len].fill(0.0);
             }
-            return Ok(());
+            return Ok(false);
         }
-        self.block(time, offset, len, edges, reset).map(|_| ())
+        self.block(time, offset, len, edges, reset).map(|_| true)
     }
 
     fn block(
