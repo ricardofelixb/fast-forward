@@ -375,7 +375,9 @@ impl OfflineInstrument {
         for param in automation {
             self.push_param(param, start, len)?;
         }
-        // Validate both lists before taking edits out of the queue.
+        // Validate first. A one-off edit wins over automation at offset zero,
+        // but still goes before notes so it affects their attack.
+        let queued_at = due.partition_point(|edge| edge.frame <= start);
         let signals = &self.audio.state.signals;
         let mut drained = signals.params_drained.load(Ordering::Relaxed);
         let mut inserted = 0;
@@ -387,7 +389,7 @@ impl OfflineInstrument {
             if drained > signals.params_superseded.load(Ordering::Acquire) {
                 self.audio.buffers.events.insert(
                     &ParamValueEvent::new(0, id, Pckn::match_all(), value),
-                    inserted,
+                    queued_at + inserted,
                 );
                 inserted += 1;
             }
