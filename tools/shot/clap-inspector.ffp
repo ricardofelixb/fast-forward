@@ -1,0 +1,18 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "CLAP inspector",
+  "tempo": 120,
+  "loop": {"on": false, "start": 0, "end": 16},
+  "master": {"volume_db": 0, "limiter": true},
+  "tracks": [
+    {"id": "t1", "name": "Synth", "kind": "notes", "patch": {"clap_id": "ff.fixture"},
+     "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [],
+     "clips": [{"id": "c1", "start": 0, "length": 4, "loops": 1, "audio": null, "notes": [
+       {"id": "n1", "pitch": 60, "start": 0, "length": 1, "vel": 100},
+       {"id": "n2", "pitch": 64, "start": 1, "length": 1, "vel": 100}
+     ]}]}
+  ],
+  "returns": [],
+  "next_id": {"track": 2, "note": 3, "clip": 2, "return": 1}
+}

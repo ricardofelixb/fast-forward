@@ -35,7 +35,7 @@ fn focus_parameter(ui: &mut Harness<'_>, selected_label: &str) {
 fn value(handle: &SessionHandle, block: usize, name: &str) -> Value {
     let project = handle.snapshot();
     let patch = project
-        .patch(project.tracks()[0].patch().unwrap())
+        .patch(project.tracks()[0].patch().expect("native note track"))
         .expect("track patch");
     patch.blocks()[block]
         .value(name)

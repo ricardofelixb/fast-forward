@@ -454,13 +454,11 @@ impl PatchPanel {
                 edit = audio::draw(ui, project.tempo(), track, palette, frame);
                 return;
             }
-            if let Some(id) = track.clap_id() {
-                ui.label(format!("CLAP: {id}"));
-                ui.weak("Live playback unavailable. Use Render or Measure.");
-                return;
-            }
             let Some(item) = sound else {
-                ui.label("No track selected");
+                if let Some(id) = track.clap_id() {
+                    ui.label(format!("CLAP: {id}"));
+                    ui.weak("Offline only. Use render or measure.");
+                }
                 return;
             };
             if let CatalogPayload::Kit(kit) = item.payload {
