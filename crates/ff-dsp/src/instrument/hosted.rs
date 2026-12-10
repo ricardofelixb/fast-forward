@@ -3,7 +3,10 @@ use std::sync::Arc;
 use ff_clap::{NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Note, Track};
 
-use crate::effects::Stereo;
+use crate::{
+    automation::{ParamSchedule, prepare_params},
+    effects::Stereo,
+};
 
 /// The rendered source cache only; inserts and strips still run a frame at a time.
 #[derive(Debug)]
@@ -15,6 +18,7 @@ pub(crate) struct Hosted {
     next: usize,
     start: usize,
     processor: Option<OfflineInstrument>,
+    params: ParamSchedule,
     tail: bool,
 }
 
@@ -28,6 +32,7 @@ impl Hosted {
             next: 0,
             start: 0,
             processor: None,
+            params: ParamSchedule::new(prepare_params(track)),
             tail: false,
         }
     }
@@ -69,17 +74,19 @@ impl Hosted {
         start: usize,
         end: usize,
         tempo: f64,
+        frames_per_beat: f64,
     ) -> Result<(), CommandError> {
         let next = self.next + self.edges[self.next..].partition_point(|edge| edge.frame < end);
         let Some(processor) = &mut self.processor else {
             return Err(self.error("offline instrument was not prepared"));
         };
+        let mut params = self.params.refill(start..end, frames_per_beat, start);
         self.tail = processor
             .process(
                 start,
                 end - start,
                 &self.edges[self.next..next],
-                &mut [].as_slice(),
+                &mut params,
                 tempo,
             )
             .map_err(|err| self.error(err))?;

@@ -1,5 +1,6 @@
-use std::{mem, sync::Arc};
+use std::{mem, ops::Range, sync::Arc};
 
+use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
 use ff_core::{AutomationScale, Block, BlockKind, Lane, Track};
 
 #[derive(Clone, Copy)]
@@ -11,6 +12,175 @@ pub(crate) struct AutomationFrame {
 /// Evaluates a lane at an absolute project frame, independent of the render range.
 pub(crate) fn value_at_frame(lane: &Lane, time: AutomationFrame, scale: AutomationScale) -> f64 {
     lane.value_at(time.project_frame as f64 / time.frames_per_beat, scale)
+}
+
+// Return the next changed edge. The caller advances the span and supplies the
+// emitted value to continue, or passes None to seed a discontinuous span.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "breakpoints round to integer song frames"
+)]
+fn next_param_edge(
+    lane: &Lane,
+    id: u32,
+    mut span: Range<usize>,
+    frames_per_beat: f64,
+    last: Option<f64>,
+) -> Option<ParamEdge> {
+    let param = lane.param()?;
+    let at = |point: &ff_core::Point| (point.beat().beats() * frames_per_beat).round() as usize;
+    let mut points = &lane.points()[lane
+        .points()
+        .partition_point(|point| at(point) < span.start)..];
+    while !span.is_empty() {
+        let grid = span
+            .start
+            .saturating_add((BLOCK_FRAMES - span.start % BLOCK_FRAMES) % BLOCK_FRAMES);
+        let frame = if last.is_none() {
+            span.start
+        } else {
+            points.first().map_or(grid, |point| grid.min(at(point)))
+        };
+        if frame >= span.end {
+            break;
+        }
+        let count = points.partition_point(|point| at(point) <= frame);
+        let value = points[..count].last().map_or_else(
+            || {
+                value_at_frame(
+                    lane,
+                    AutomationFrame {
+                        project_frame: frame,
+                        frames_per_beat,
+                    },
+                    AutomationScale::Linear,
+                )
+            },
+            ff_core::Point::value,
+        );
+        points = &points[count..];
+        let value = if param.stepped { value.round() } else { value }.clamp(param.min, param.max);
+        if last.is_none_or(|last| (last - value).abs() > 0.0) {
+            return Some(ParamEdge { frame, id, value });
+        }
+        if points.is_empty() {
+            break;
+        }
+        span.start = frame + 1;
+    }
+    None
+}
+
+#[derive(Debug)]
+pub(crate) struct ParamLane {
+    lane: Lane,
+    id: u32,
+    last: Option<f64>,
+    cursor: Option<usize>,
+    pending: Option<ParamEdge>,
+}
+
+pub(crate) fn resolved_params(track: &Track) -> impl Iterator<Item = (u32, &Lane)> {
+    track.automation().iter().filter_map(|lane| {
+        let param = lane.param()?;
+        if !lane.enabled() || track.clap_id() != Some(param.plugin.as_str()) {
+            return None;
+        }
+        let id = lane.target().strip_prefix("param:")?.parse().ok()?;
+        (id != u32::MAX).then_some((id, lane))
+    })
+}
+
+pub(crate) fn prepare_params(track: &Track) -> Option<Arc<[ParamLane]>> {
+    let lanes: Arc<[_]> = resolved_params(track)
+        .map(|(id, lane)| ParamLane {
+            lane: lane.clone(),
+            id,
+            last: None,
+            cursor: None,
+            pending: None,
+        })
+        .collect();
+    (!lanes.is_empty()).then_some(lanes)
+}
+
+impl ParamLane {
+    fn scan(&mut self, span: &Range<usize>, frames_per_beat: f64) {
+        if self.pending.is_none() {
+            self.pending = next_param_edge(
+                &self.lane,
+                self.id,
+                self.cursor.unwrap_or(span.start)..span.end,
+                frames_per_beat,
+                self.last,
+            );
+            self.cursor = Some(self.pending.map_or(span.end, |edge| edge.frame + 1));
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ParamSchedule {
+    pub(crate) lanes: Option<Arc<[ParamLane]>>,
+    edges: Vec<ParamEdge>,
+}
+
+impl ParamSchedule {
+    pub(crate) fn new(lanes: Option<Arc<[ParamLane]>>) -> Self {
+        Self {
+            lanes,
+            edges: Vec::with_capacity(AUTOMATION_EVENTS),
+        }
+    }
+
+    fn lanes_mut(lanes: &mut Option<Arc<[ParamLane]>>) -> &mut [ParamLane] {
+        lanes.as_mut().map_or(&mut [], |lanes| {
+            Arc::get_mut(lanes).expect("prepared param lanes transfer exclusive ownership")
+        })
+    }
+
+    pub(crate) fn reset(&mut self) {
+        for lane in Self::lanes_mut(&mut self.lanes) {
+            lane.last = None;
+            lane.cursor = None;
+            lane.pending = None;
+        }
+    }
+
+    pub(crate) fn refill(
+        &mut self,
+        span: Range<usize>,
+        frames_per_beat: f64,
+        mix_start: usize,
+    ) -> &[ParamEdge] {
+        self.edges.clear();
+        let lanes = Self::lanes_mut(&mut self.lanes);
+        for lane in &mut *lanes {
+            lane.scan(&span, frames_per_beat);
+        }
+        // A full block leaves each unserved lane's candidate and cursor intact.
+        for _ in 0..AUTOMATION_EVENTS {
+            let Some((lane, edge)) = lanes
+                .iter_mut()
+                .filter_map(|lane| {
+                    let edge = lane.pending?;
+                    Some((lane, edge))
+                })
+                .min_by_key(|(_, edge)| edge.frame)
+            else {
+                break;
+            };
+            self.edges.push(ParamEdge {
+                frame: mix_start + edge.frame.saturating_sub(span.start),
+                ..edge
+            });
+            lane.last = Some(edge.value);
+            lane.pending = None;
+            lane.scan(&span, frames_per_beat);
+        }
+        &self.edges
+    }
 }
 
 pub(crate) fn cutoff_lane<'a>(track: &'a Track, block: &Block) -> Option<&'a Lane> {

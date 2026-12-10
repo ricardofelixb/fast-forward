@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-clap --features test-synth --test para
 tasks:
   - id: 1
     description: Generate song-grid parameter events from lanes in ff-dsp and accept ParamEdge slices merged with notes in OfflineInstrument::process and process_live within a fixed event budget.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [automation, audio-thread]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params && cargo nextest run --locked -p ff-dsp"

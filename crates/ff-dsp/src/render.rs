@@ -407,7 +407,7 @@ impl Render {
                 .flatten()
                 .filter_map(|track| track.hosted.as_mut())
             {
-                hosted.refill(start, end, self.mixer.tempo)?;
+                hosted.refill(start, end, self.mixer.tempo, self.mixer.frames_per_beat)?;
             }
             self.block_end = Some(end);
         }
