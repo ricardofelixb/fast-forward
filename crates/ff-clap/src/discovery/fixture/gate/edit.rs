@@ -18,6 +18,7 @@ use super::{FAILURE, Main, Processor};
 static EDIT: AtomicU64 = AtomicU64::new(0);
 const GAIN: ClapId = ClapId::new(0);
 const LEVEL: ClapId = ClapId::new(1);
+const FILTER_LEVEL: ClapId = ClapId::new(2);
 const NO_EDIT: u8 = u8::MAX;
 
 /// Simulates a GUI gain edit on a 1-based fixture instance, using either params or state.
@@ -175,7 +176,7 @@ impl Main<'_> {
 impl PluginMainThreadParams for Main<'_> {
     fn count(&self) -> u32 {
         if self.shared.check(false).is_ok() {
-            2
+            2 + u32::from(self.shared.duplicate_names)
         } else {
             0
         }
@@ -198,6 +199,13 @@ impl PluginMainThreadParams for Main<'_> {
                     ParamInfoFlags::IS_AUTOMATABLE
                 },
             ),
+            2 if self.shared.duplicate_names => (
+                FILTER_LEVEL,
+                b"Level",
+                b"Filter",
+                1.0,
+                ParamInfoFlags::IS_AUTOMATABLE,
+            ),
             _ => return,
         };
         writer.set(&ParamInfo {
@@ -217,6 +225,7 @@ impl PluginMainThreadParams for Main<'_> {
         match param {
             GAIN => Some(f64::from(self.shared.edit.value())),
             LEVEL => Some(self.shared.edit.level()),
+            FILTER_LEVEL if self.shared.duplicate_names => Some(1.0),
             _ => None,
         }
     }

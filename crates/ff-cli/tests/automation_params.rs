@@ -28,19 +28,64 @@ fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
+fn setup(dir: &Path, fixture: &str) {
+    fs::create_dir(dir.join("system")).unwrap();
+    fs::write(dir.join("system").join(fixture), []).unwrap();
+    fs::write(
+        dir.join("song.ffp"),
+        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+}
+
+fn error(dir: &Path, args: &[&str]) -> Value {
+    let output = run(dir, args);
+    assert!(
+        !output.status.success(),
+        "{:?} unexpectedly succeeded",
+        args
+    );
+    serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].clone()
+}
+
+#[test]
+fn saved_parameter_lane_does_not_hide_ambiguous_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-params.clap");
+    ok(
+        dir,
+        &["track", "plugin", "t1", "ff.fixture.duplicate-names"],
+    );
+    ok(
+        dir,
+        &["automation", "set", "t1", "param:Amp/Level", "0", "0"],
+    );
+    let saved = fs::read(dir.join("song.ffp")).unwrap();
+    for args in [
+        &["set", "t1", "param:Level", "0", "1"][..],
+        &["move", "t1", "param:Level", "0", "--to", "1"],
+        &["enable", "t1", "param:Level", "off"],
+        &["remove", "t1", "param:Level", "0"],
+        &["clear", "t1", "param:Level"],
+        &["list", "t1", "--target", "param:Level"],
+    ] {
+        let args = [&["automation"][..], args, &["--json"]].concat();
+        let reply = error(dir, &args);
+        assert_eq!(reply["code"], "param_not_unique", "{reply}");
+    }
+    assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), saved);
+    ok(
+        dir,
+        &["automation", "set", "t1", "param:Filter/Level", "0", "1"],
+    );
+}
+
 #[test]
 fn disk_parameter_lanes_use_saved_ids_and_metadata() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    fs::create_dir(dir.join("system")).unwrap();
-    let plugin = dir.join("system/fixture.clap");
-    fs::write(&plugin, []).unwrap();
-    let song = dir.join("song.ffp");
-    fs::write(
-        &song,
-        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
-    )
-    .unwrap();
+    setup(dir, "fixture.clap");
 
     ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
     let reply: Value =
@@ -72,12 +117,11 @@ fn disk_parameter_lanes_use_saved_ids_and_metadata() {
         assert_eq!(reply["error"]["code"], code, "{reply}");
     }
 
-    fs::remove_file(&plugin).unwrap();
     ok(
         dir,
         &["automation", "set", "t1", "param:Amp/Level", "32", "1"],
     );
-    let saved: Value = serde_json::from_slice(&fs::read(song).unwrap()).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("song.ffp")).unwrap()).unwrap();
     assert_eq!(
         saved["tracks"][0]["automation"],
         json!([{
@@ -88,17 +132,15 @@ fn disk_parameter_lanes_use_saved_ids_and_metadata() {
         }])
     );
 
+    fs::remove_file(dir.join("system/fixture.clap")).unwrap();
     ok(
         dir,
         &["automation", "move", "t1", "param:01", "32", "--to", "16"],
     );
-    ok(dir, &["automation", "enable", "t1", "param:Level", "off"]);
-    let listed = ok(
-        dir,
-        &["automation", "list", "t1", "--target", "param:Amp/Level"],
-    );
+    ok(dir, &["automation", "enable", "t1", "param:1", "off"]);
+    let listed = ok(dir, &["automation", "list", "t1", "--target", "param:1"]);
     assert!(String::from_utf8(listed).unwrap().contains("Amp/Level"));
-    ok(dir, &["automation", "remove", "t1", "param:Level", "0"]);
+    ok(dir, &["automation", "remove", "t1", "param:1", "0"]);
     ok(dir, &["track", "patch", "t1", "pad"]);
     let listed: Value = serde_json::from_slice(&ok(
         dir,
@@ -109,7 +151,7 @@ fn disk_parameter_lanes_use_saved_ids_and_metadata() {
     assert_eq!(lane["status"], "unresolved");
     assert_eq!(lane["enabled"], false);
     assert_eq!(lane["points"], json!([{"beat": 16.0, "value": 1.0}]));
-    ok(dir, &["automation", "clear", "t1", "param:Amp/Level"]);
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
     let listed: Value =
         serde_json::from_slice(&ok(dir, &["automation", "list", "t1", "--json"])).unwrap();
     assert_eq!(listed["tracks"][0]["lanes"], json!([]));
