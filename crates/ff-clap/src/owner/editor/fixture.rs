@@ -115,6 +115,15 @@ impl Window for RecordingWindow {
             .ok_or(GuiError::SetParentError)
     }
 
+    fn size_hints(&self, size: GuiSize, minimum: GuiSize, resizable: bool) -> WindowResult<()> {
+        call(Call::SizeHints(
+            (size.width, size.height),
+            (minimum.width, minimum.height),
+            resizable,
+        ));
+        Ok(())
+    }
+
     fn resize(&self, size: GuiSize) -> WindowResult<()> {
         call(Call::Resize(size.width, size.height));
         Ok(())

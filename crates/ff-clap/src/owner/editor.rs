@@ -108,6 +108,7 @@ type WindowResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 trait Window {
     fn parent(&self, gui: PluginGui, plugin: PluginMainThreadHandle<'_>) -> Result<(), GuiError>;
+    fn size_hints(&self, size: GuiSize, minimum: GuiSize, resizable: bool) -> WindowResult<()>;
     fn resize(&self, size: GuiSize) -> WindowResult<()>;
     fn visible(&self, shown: bool) -> WindowResult<()>;
     fn raise(&self) -> WindowResult<()>;
@@ -123,6 +124,7 @@ pub(super) struct Editor {
     window: Box<dyn Window>,
     gui: PluginGui,
     size: GuiSize,
+    minimum: GuiSize,
     shown: bool,
 }
 
@@ -160,6 +162,18 @@ impl Editor {
         // Only now may the backend release its parent window and connection.
     }
 
+    fn advertise_size(
+        &mut self,
+        plugin: &PluginMainThreadHandle<'_>,
+        size: GuiSize,
+    ) -> WindowResult<()> {
+        // Keep the initial minimum when enlarging, so a resizable GUI can shrink again.
+        self.minimum.width = self.minimum.width.min(size.width);
+        self.minimum.height = self.minimum.height.min(size.height);
+        self.window
+            .size_hints(size, self.minimum, self.gui.can_resize(plugin))
+    }
+
     fn resize_from_wm(
         &mut self,
         plugin: PluginMainThreadHandle<'_>,
@@ -185,6 +199,9 @@ impl Editor {
             .filter(|size| valid_size(*size))
             .filter(|size| *size == self.size || self.gui.set_size(&plugin, *size).is_ok())
             .unwrap_or(self.size);
+        if achieved != self.size {
+            self.advertise_size(&plugin, achieved)?;
+        }
         if achieved != actual {
             self.window.resize(achieved)?;
         }
@@ -205,7 +222,10 @@ impl Editor {
             _ => {}
         }
         if let Some(size) = pending.resize {
-            if let Err(err) = self.window.resize(size) {
+            if let Err(err) = self
+                .advertise_size(&plugin, size)
+                .and_then(|()| self.window.resize(size))
+            {
                 let _reverted = self.gui.set_size(&plugin, self.size);
                 return Err(err.into());
             }
@@ -260,6 +280,10 @@ impl Active {
                 width: 1,
                 height: 1,
             },
+            minimum: GuiSize {
+                width: 1,
+                height: 1,
+            },
             shown: false,
         };
         let result = (|| {
@@ -267,6 +291,8 @@ impl Active {
                 .get_size(&plugin)
                 .filter(|size| valid_size(*size))
                 .ok_or(EditorError::Size)?;
+            editor.minimum = editor.size;
+            editor.advertise_size(&plugin, editor.size)?;
             editor.window.resize(editor.size)?;
             editor.window.parent(gui, plugin)?;
             editor.visibility(plugin, true)
