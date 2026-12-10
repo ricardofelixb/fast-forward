@@ -3,11 +3,14 @@
 
 #[path = "support/engine.rs"]
 mod engine;
+#[path = "support/no_input.rs"]
+mod no_input;
 #[path = "support/plugin.rs"]
 mod plugin;
 
 use ff_core::{Command, Document, Project};
-use ff_engine::live::TransportCommand;
+use ff_dsp::Render;
+use ff_engine::{Session, live::TransportCommand};
 
 const RATE: u32 = 48_000;
 const ECHO: usize = 4_800;
@@ -31,6 +34,10 @@ fn song() -> Document {
     doc
 }
 
+fn add_effect(doc: &mut Document, id: &str) {
+    edit(doc, "track insert add", &["t1", "clap", "--plugin", id]);
+}
+
 #[test]
 fn an_insert_added_live_keeps_echoing_after_stop() {
     if !plugin::in_fixture("an_insert_added_live_keeps_echoing_after_stop") {
@@ -38,11 +45,7 @@ fn an_insert_added_live_keeps_echoing_after_stop() {
     }
     let mut doc = song();
     let (mut live, mut input) = engine::new(doc.project(), RATE);
-    edit(
-        &mut doc,
-        "track insert add",
-        &["t1", "clap", "--plugin", "ff.effect"],
-    );
+    add_effect(&mut doc, "ff.effect");
     input.update(doc.project());
     input.transport(TransportCommand::Play);
     live.process(&mut [0.0; 512 * 2]);
@@ -59,4 +62,174 @@ fn an_insert_added_live_keeps_echoing_after_stop() {
             (sample * gain).to_bits()
         );
     }
+}
+
+#[test]
+fn a_missing_or_incompatible_insert_is_dry_and_reported_under_its_id() {
+    if !plugin::in_fixture("a_missing_or_incompatible_insert_is_dry_and_reported_under_its_id") {
+        return;
+    }
+    let mut doc = song();
+    let (mut dry, mut dry_input) = engine::new(doc.project(), RATE);
+    add_effect(&mut doc, "ff.effect.missing");
+    add_effect(&mut doc, "ff.effect.mono");
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    dry_input.transport(TransportCommand::Play);
+    input.transport(TransportCommand::Play);
+    let mut reference = [0.0; 1024];
+    let mut actual = [0.0; 1024];
+    dry.process(&mut reference);
+    live.process(&mut actual);
+    assert!(reference.iter().any(|sample| *sample > 0.1));
+    assert_eq!(actual.map(f32::to_bits), reference.map(f32::to_bits));
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = Session::start_with_input(Some(file.clone()), false, no_input::NoInput).unwrap();
+    let status = serde_json::to_value(session.status()).unwrap();
+    let play = session.execute(Command::Play.into()).result.unwrap();
+    for (insert, descriptor) in [("i1", "ff.effect.missing"), ("i2", "ff.effect.mono")] {
+        let error = status["plugin_errors"][insert]
+            .as_str()
+            .expect("insert failure in status");
+        assert!(error.contains(descriptor));
+        assert!(
+            play["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|warning| warning == error)
+        );
+        let reply = session.execute(
+            Command::parse_text("track insert remove", &["t1", insert])
+                .unwrap()
+                .into(),
+        );
+        reply.result.unwrap();
+    }
+    assert!(
+        serde_json::to_value(session.status())
+            .unwrap()
+            .get("plugin_errors")
+            .is_none()
+    );
+
+    let silent = Session::start_with_input(Some(file), true, no_input::NoInput).unwrap();
+    assert!(
+        serde_json::to_value(silent.status())
+            .unwrap()
+            .get("plugin_errors")
+            .is_none()
+    );
+}
+
+#[test]
+fn uninterrupted_live_playback_matches_the_offline_render() {
+    if !plugin::in_fixture("uninterrupted_live_playback_matches_the_offline_render") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    // Saved feedback 0.5 and mix 1.0. The entire output comes from the delay line.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["tracks"][0]["inserts"][0]["state"] = "AAAAAAAA4D8AAAAAAADwPw==".into();
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let project = Project::load(&file).unwrap();
+    let (mut live, mut input) = engine::new(&project, RATE);
+    input.transport(TransportCommand::Play);
+    let mut render = Render::new(&project, Some(0.35)).prepare_plugins().unwrap();
+    let mut expected = vec![0.0; render.max_frames() * 2];
+    let frames = render.try_read(&mut expected).unwrap();
+    expected.truncate(frames * 2);
+    assert!(
+        expected[..ECHO * 2]
+            .iter()
+            .all(|sample| sample.to_bits() == 0)
+    );
+    assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
+    // The live master adds one millisecond of lookahead, even with limiting off.
+    let lookahead = 48 * 2;
+    let mut actual = vec![0.0; expected.len() + lookahead];
+    for chunk in actual.chunks_mut(257 * 2) {
+        live.process(chunk);
+    }
+    assert_eq!(
+        actual[lookahead..]
+            .iter()
+            .zip(&expected)
+            .position(|(live, offline)| live.to_bits() != offline.to_bits()),
+        None
+    );
+}
+
+#[test]
+fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() {
+    if !plugin::in_fixture(
+        "moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement",
+    ) {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    input.transport(TransportCommand::Play);
+    let mut first = [0.0; 512 * 2];
+    live.process(&mut first);
+    assert!(first.iter().any(|sample| *sample > 0.05));
+    input.transport(TransportCommand::Stop);
+    let mut callback = [0.0; 62];
+    for (name, args) in [
+        ("track insert bypass", &["t1", "i1", "on"][..]),
+        ("track insert add", &["t1", "eq"]),
+        ("track insert move", &["t1", "i2", "1"]),
+        ("track add", &["other"]),
+        ("track volume", &["t1", "-1"]),
+        ("track patch", &["t1", "factory:init"]),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        live.process(&mut callback);
+        input.reclaim();
+        assert!(
+            handle.same_instance(input.effect_state_handle("i1").unwrap()),
+            "{name}"
+        );
+    }
+    // The first echo passes while bypassed. The second should still be on time.
+    let mut bypassed = vec![0.0; ECHO * 2];
+    live.process(&mut bypassed);
+    assert!(bypassed.iter().all(|sample| sample.abs() < f32::EPSILON));
+    // Seek to an empty part of the song and wrap there while the old tail rings.
+    edit(&mut doc, "loop set", &["2", "2.01"]);
+    edit(&mut doc, "loop on", &[]);
+    edit(&mut doc, "track insert bypass", &["t1", "i1", "off"]);
+    input.update(doc.project());
+    input.transport(TransportCommand::Seek("2".parse().unwrap()));
+    input.transport(TransportCommand::Play);
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    let mut tail = vec![0.0; ECHO * 2];
+    live.process(&mut tail);
+    let at = 2 * (ECHO - 512 - 6 * 31 + ff_clap::BLOCK_FRAMES + 48);
+    assert!(tail[..at].iter().all(|sample| sample.abs() < f32::EPSILON));
+    assert!(tail[at..at + 256].iter().any(|sample| *sample > 0.03));
+
+    edit(&mut doc, "track insert remove", &["t1", "i1"]);
+    input.update(doc.project());
+    live.process(&mut callback);
+    assert!(
+        handle.snapshot().is_ok(),
+        "the callback did not dispose the effect"
+    );
+    input.reclaim();
+    assert!(input.effect_state_handle("i1").is_none());
+    assert!(
+        handle.snapshot().is_err(),
+        "reclaim disposed the removed effect"
+    );
 }

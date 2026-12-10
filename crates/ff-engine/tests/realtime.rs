@@ -871,6 +871,50 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
 }
 
 #[test]
+fn callback_neither_allocates_nor_frees_with_live_clap_insert_edits() {
+    if !plugin::in_fixture("callback_neither_allocates_nor_frees_with_live_clap_insert_edits") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("realtime CLAP insert"));
+    for (name, args) in [
+        ("master limiter", &["off"][..]),
+        ("patch new", &["gate"]),
+        ("cable add", &["gate", "note.vel", "out.in"]),
+        ("track add", &["keys", "--patch", "gate"]),
+        ("note add", &["t1", "C4", "0", "0.01", "--vel", "127"]),
+        ("track insert add", &["t1", "clap", "--plugin", "ff.effect"]),
+        ("track insert add", &["t1", "eq"]),
+    ] {
+        edit(&mut doc, name, args);
+    }
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [[0.0; 2]; 512];
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(
+        out[100][0].to_bits(),
+        0,
+        "the counted callback processes a wet signal"
+    );
+    assert!(out[150][0] > 0.1);
+
+    input.transport(TransportCommand::Stop);
+    process(&mut live, out.as_flattened_mut());
+    assert!(!input.status().playing);
+    for (name, args) in [
+        ("track insert bypass", &["t1", "i1", "on"][..]),
+        ("track insert move", &["t1", "i1", "2"]),
+        ("track insert bypass", &["t1", "i1", "off"]),
+        ("track insert remove", &["t1", "i1"]),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        process(&mut live, out.as_flattened_mut());
+        input.reclaim();
+    }
+}
+
+#[test]
 fn callback_neither_allocates_nor_frees_when_audio_seeks_wraps_and_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.ffp");
