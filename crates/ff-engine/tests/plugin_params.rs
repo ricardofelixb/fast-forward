@@ -34,7 +34,11 @@ fn execute(session: &SessionHandle, args: &[&str]) -> Result<Value, RequestError
 }
 
 fn value(session: &SessionHandle, param: &str) -> Value {
-    execute(session, &["plugin param get", "t1", param]).expect("read live parameter")["param"]
+    parameter(session, "t1", param)
+}
+
+fn parameter(session: &SessionHandle, target: &str, param: &str) -> Value {
+    execute(session, &["plugin param get", target, param]).expect("read live parameter")["param"]
         ["value"]
         .clone()
 }
@@ -213,6 +217,77 @@ fn live_set_changes_a_held_note_without_loading_state() {
     execute(&session, &["undo"]).unwrap();
     assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
     assert_eq!(value(&session, "Level"), 1.0);
+}
+
+#[test]
+fn playing_insert_set_changes_the_echo_without_loading_state() {
+    if !plugin::in_fixture("playing_insert_set_changes_the_echo_without_loading_state") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["clip remove", "c1"]).unwrap();
+    execute(
+        &session,
+        &["track insert add", "t1", "clap", "--plugin", "ff.effect"],
+    )
+    .unwrap();
+    execute(&session, &["save"]).unwrap();
+    execute(&session, &["play"]).unwrap();
+    let mut midi = session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 32]);
+    let peak = || session.meters().strips[0].left;
+    wait_for(
+        || peak() > 0.0,
+        "held note never sounded through the insert",
+    );
+    // Let the initial feedback reach its steady level before measuring the change.
+    wait_for(|| peak() > 0.34, "initial echo never built up");
+    let before = peak();
+    let stops = ff_clap::FIXTURE_STOPS.load(Acquire);
+    // The echo fixture consumes this flag on any state load, even headless preparation.
+    FIXTURE_FAIL_LOAD.store(1, Release);
+    let reply = execute(&session, &["plugin param set", "i1", "Feedback", "0.8"]).unwrap();
+    assert_eq!(reply["previous"]["value"], 0.5);
+    assert_eq!(reply["param"]["value"], 0.8);
+    assert_eq!(FIXTURE_FAIL_LOAD.swap(0, Acquire), 1);
+    wait_for(
+        || peak() > before * 1.5,
+        "feedback did not build up the playing echo",
+    );
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Acquire), stops);
+    assert!(session.status().dirty);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(parameter(&session, "i1", "Feedback"), 0.5);
+    execute(&session, &["redo"]).unwrap();
+    assert_eq!(parameter(&session, "i1", "Feedback"), 0.8);
+    execute(&session, &["save"]).unwrap();
+    drop(session);
+    let reopened =
+        Session::start_with_input(Some(dir.path().join("song.ffp")), false, no_input::NoInput)
+            .unwrap();
+    assert_eq!(parameter(&reopened, "i1", "Feedback"), 0.8);
+}
+
+#[test]
+fn stopped_return_set_reaches_the_live_instance() {
+    if !plugin::in_fixture("stopped_return_set_reaches_the_live_instance") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["return add"]).unwrap();
+    execute(
+        &session,
+        &["return effect add", "r1", "clap", "--plugin", "ff.effect"],
+    )
+    .unwrap();
+    FIXTURE_FAIL_LOAD.store(1, Release);
+    let reply = execute(&session, &["plugin param set", "i1", "Mix", "0.25"]).unwrap();
+    assert_eq!(reply["return"], "r1");
+    assert_eq!(FIXTURE_FAIL_LOAD.swap(0, Acquire), 1);
+    assert_eq!(parameter(&session, "i1", "Mix"), 0.25);
 }
 
 #[test]
