@@ -145,6 +145,21 @@ pub(super) fn preset_bundle(id: &str) -> Result<Option<PathBuf>, ClapError> {
     })
 }
 
+/// Checks whether a fresh, inactive instance exposes preset loading.
+///
+/// # Errors
+/// Returns an error if the plugin cannot be opened or lacks `clap.preset-load`.
+pub fn require_preset_load(id: &str) -> Result<(), ClapError> {
+    let id = id.to_owned();
+    owner().map_err(ClapError::Owner)?.request(|reply| {
+        Message::Catalog(Box::new(move |catalog| {
+            let result = load_inactive(catalog, &id, None)
+                .and_then(|mut instance| instance.preset_loader().map(|_| ()));
+            let _sent = reply.send(result);
+        }))
+    })
+}
+
 /// Reads parameters from a fresh, inactive instrument or effect, optionally restoring saved state.
 ///
 /// # Errors
@@ -494,15 +509,17 @@ fn edit_inactive(
     edit: Edit,
 ) -> Result<Edited, ClapError> {
     let mut instance = load_inactive(catalog, id, state)?;
-    let (param, previous) = instance.edit_param(edit)?;
+    let params = match edit {
+        Edit::Preset { location, load_key } => {
+            instance.load_preset(&location, load_key.as_deref())?;
+            None
+        }
+        param => Some(instance.edit_param(param)?),
+    };
     let bytes = instance
         .save_state()?
         .ok_or(ClapError::StateSave("plugin has no state extension"))?;
-    Ok(Edited {
-        bytes,
-        param,
-        previous,
-    })
+    Ok(Edited { bytes, params })
 }
 
 fn activate(

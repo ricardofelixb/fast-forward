@@ -4,7 +4,10 @@
 
 use std::{env, fs, os::unix::fs::symlink, path::PathBuf};
 
-use ff_clap::{Preset, PresetStatus, preset_index};
+use ff_clap::{
+    ClapError, Edit, Preset, PresetLocation, PresetStatus, describe_state, edit_state, find_param,
+    preset_index,
+};
 
 #[path = "support/fixture.rs"]
 mod fixture;
@@ -31,13 +34,14 @@ fn indexes_presets_once_per_plugin() {
         other => panic!("expected a completed index, got {other:?}"),
     };
     let file = |path: &str, name: &str, category: &str| {
-        let path = root.join(path).display().to_string();
+        let path = root.join(path);
         Preset {
             name: name.into(),
-            reference: path.clone(),
+            reference: path.display().to_string(),
             category: category.into(),
             collection: "On Disk".into(),
-            location: path,
+            location: PresetLocation::File(path),
+            load_key: None,
             features: vec!["Fixture".into()],
             factory: false,
             user: true,
@@ -48,7 +52,8 @@ fn indexes_presets_once_per_plugin() {
         reference: format!("plugin#{key}"),
         category: "Dynamics".into(),
         collection: collection.into(),
-        location: "plugin".into(),
+        location: PresetLocation::Plugin,
+        load_key: Some(std::ffi::CString::new(key).unwrap()),
         features: vec!["Dynamics".into()],
         factory: true,
         user: false,
@@ -68,6 +73,35 @@ fn indexes_presets_once_per_plugin() {
     );
     fs::remove_dir_all(&root).unwrap();
     assert_eq!(index(), first, "a second listing must not crawl again");
+}
+
+#[test]
+fn headless_preset_load_saves_level_and_reports_plugin_errors() {
+    if !fixture::in_fixture(
+        "headless_preset_load_saves_level_and_reports_plugin_errors",
+        "fixture.clap",
+    ) {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
+    let path = root.join("file#one.ffpreset");
+    fs::write(&path, "Soft\nff.fixture\n0.5").unwrap();
+    let load =
+        |location, load_key| edit_state("ff.fixture", None, Edit::Preset { location, load_key });
+    for (location, key, level) in [
+        (PresetLocation::Plugin, Some(c"quiet".to_owned()), 0.25),
+        (PresetLocation::File(path.clone()), None, 0.5),
+    ] {
+        let state = load(location, key).unwrap();
+        let params = describe_state("ff.fixture", Some(&state.bytes)).unwrap();
+        assert_eq!(find_param(&params, "Level").unwrap().value, level);
+    }
+
+    fs::write(&path, "Broken\nff.fixture\nnot a level").unwrap();
+    assert!(matches!(
+        load(PresetLocation::File(path), None),
+        Err(ClapError::PresetLoadFailed(message)) if message == "invalid fixture preset level"
+    ));
 }
 
 #[test]

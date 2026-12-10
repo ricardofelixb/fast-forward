@@ -625,6 +625,11 @@ commands! {
         #[serde(rename = "no-wait")]
         no_wait: bool => param("no-wait", OnOff, false, Some("off"), Argument::Switch, "Return immediately if the preset index is not ready"),
     } => "plugin preset list", Query, "List presets for a track's CLAP instrument", "fast-forward plugin preset list t1 --find bass --json";
+    PluginPresetLoad {
+        track: String => TRACK,
+        preset: String => param("preset", Text, true, None, Positional, "Preset ref from plugin preset list, or a case-insensitive name");
+        state: PreparedClapEdit
+    } => "plugin preset load", Edit, "Load a CLAP instrument preset and save its state", "fast-forward plugin preset load t1 plugin#quiet --json";
     PluginShow { track: String => TRACK }
         => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
     ClipAdd {
@@ -1297,6 +1302,7 @@ impl Command {
             | Self::PluginParamGet { .. }
             | Self::PluginParamSet { .. }
             | Self::PluginPresetList { .. }
+            | Self::PluginPresetLoad { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList

@@ -116,6 +116,43 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
 }
 
 #[test]
+fn live_preset_load_undo_restores_editor_gain_and_save_keeps_sound() {
+    if !plugin::in_fixture("live_preset_load_undo_restores_editor_gain_and_save_keeps_sound") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    editor_gain(&session, 64);
+    let before = render_peak(&session, &dir.path().join("before.wav"));
+    assert!(before > 0.0);
+
+    let (created, retired) = fixture_instances();
+    let reply = execute(&session, &["plugin preset load", "t1", "quiet"]).unwrap();
+    assert_eq!(reply["preset"]["ref"], "plugin#quiet");
+    assert_eq!(value(&session, "Level"), 0.25);
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(fixture_instances(), (created + 1, retired + 1));
+    let quiet = render_peak(&session, &dir.path().join("quiet.wav"));
+    assert!((quiet - before * 0.25).abs() < 1e-6);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(value(&session, "Level"), 1.0);
+    assert_eq!(value(&session, "Gain"), 64.0);
+    execute(&session, &["redo"]).unwrap();
+    execute(&session, &["save"]).unwrap();
+    drop(session);
+
+    let reopened =
+        Session::start_with_input(Some(dir.path().join("song.ffp")), false, no_input::NoInput)
+            .unwrap();
+    assert_eq!(value(&reopened, "Level"), 0.25);
+    assert_eq!(
+        render_peak(&reopened, &dir.path().join("reopened.wav")),
+        quiet
+    );
+}
+
+#[test]
 fn live_set_changes_a_held_note_without_loading_state() {
     if !plugin::in_fixture("live_set_changes_a_held_note_without_loading_state") {
         return;

@@ -40,12 +40,12 @@ pub use owner::editor::EditorError;
 pub use owner::editor::fixture as test_editor;
 pub use owner::{
     describe_state, edit_state, installed_instruments, installed_plugins, prepare_instrument,
-    prepare_instrument_with_state, prepare_live_instrument, shutdown,
+    prepare_instrument_with_state, prepare_live_instrument, require_preset_load, shutdown,
 };
 pub use params::{
     Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param,
 };
-pub use presets::{Preset, PresetIndex, PresetStatus, preset_index};
+pub use presets::{Preset, PresetIndex, PresetLocation, PresetStatus, preset_index};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 
@@ -152,6 +152,7 @@ impl Entry {
             |shared| host::Main {
                 signals: &shared.signals,
                 events,
+                preset: host::PresetCallbacks::default(),
             },
             &self.0,
             id,
@@ -246,6 +247,15 @@ pub enum ClapError {
     /// The preset worker could not start or reopen the selected entry.
     #[error("CLAP preset index: {0}")]
     PresetIndex(#[source] std::io::Error),
+    /// The plugin does not expose `clap.preset-load`.
+    #[error("plugin has no CLAP preset load extension")]
+    NoPresetLoad,
+    /// The preset could not be loaded.
+    #[error("{0}")]
+    PresetLoadFailed(String),
+    /// Presets must be loaded through a headless state edit.
+    #[error("cannot load a preset through the live parameter API")]
+    PresetRequiresInactive,
     /// The audio owner could not be started.
     #[error("could not spawn CLAP audio thread: {0}")]
     AudioThread(#[from] std::io::Error),

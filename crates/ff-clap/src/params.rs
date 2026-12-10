@@ -85,7 +85,7 @@ impl ParamFlags {
     }
 }
 
-/// An operation to apply to a plugin parameter.
+/// An operation to apply to a plugin instance.
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// Set one parameter.
@@ -102,6 +102,13 @@ pub enum Edit {
         /// Value to set.
         value: ParamValue,
     },
+    /// Load a preset on an inactive instance.
+    Preset {
+        /// File or built-in location supplied by the provider.
+        location: crate::PresetLocation,
+        /// Provider key for a preset within that location, if any.
+        load_key: Option<CString>,
+    },
 }
 
 /// A parameter edit's input value.
@@ -113,15 +120,13 @@ pub enum ParamValue {
     Text(String),
 }
 
-/// Saved state and the parameter value read back after an edit.
+/// Saved state and any parameter readback after an edit.
 #[derive(Debug)]
 pub struct Edited {
     /// Complete state bytes produced by the plugin.
     pub bytes: Vec<u8>,
-    /// The edited parameter, as reported by the plugin.
-    pub param: Param,
-    /// The parameter before the edit on this instance.
-    pub previous: Param,
+    /// The edited and previous parameter values, in that order, for a parameter edit.
+    pub params: Option<(Param, Param)>,
 }
 
 /// The outcome of offering a parameter edit to a live instrument.
@@ -234,6 +239,7 @@ impl Instance {
 
     pub(crate) fn resolve_param(&mut self, edit: Edit) -> Result<(ParamChange, Param), ClapError> {
         let (id, value) = match edit {
+            Edit::Preset { .. } => return Err(ClapError::PresetRequiresInactive),
             Edit::Param { id, value } => (id, value),
             Edit::ParamBySelector { selector, value } => {
                 // Lookup does not need display text. Format only the selected writable parameter.

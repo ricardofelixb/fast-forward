@@ -101,6 +101,92 @@ fn disk_lists_presets_and_matches_every_search_term() {
 }
 
 #[test]
+fn disk_loads_presets_by_ref_and_name_and_saves_their_sound() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let system = dir.join("system");
+    fs::create_dir(&system).unwrap();
+    fs::write(system.join("fixture-live.clap"), []).unwrap();
+    let presets = system.join("presets");
+    fs::create_dir(&presets).unwrap();
+    let first = presets.join("one#file.ffpreset");
+    let second = presets.join("two.ffpreset");
+    fs::write(&first, "Soft\nff.fixture\n0.5").unwrap();
+    fs::write(&second, "Soft\nff.fixture\n0.75").unwrap();
+    fs::write(presets.join("broken.ffpreset"), "Broken\nff.fixture\nbad").unwrap();
+    fs::write(presets.join("gui.ffpreset"), "GUI\nff.fixture.gui\n0.5").unwrap();
+    fs::write(
+        dir.join("song.ffp"),
+        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        cli(dir)
+            .env("FF_TEST_CLAP_SYSTEM_ROOT", &system)
+            .args(["-p", "song.ffp"])
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap()
+    };
+    let load = |preset| run(&["plugin", "preset", "load", "t1", preset]);
+    let error = |output: Output, code| {
+        assert!(!output.status.success());
+        let result: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(result["error"]["code"], code);
+        result["error"]["message"].as_str().unwrap().to_owned()
+    };
+    let ambiguity = error(load("sOfT"), "preset_not_unique");
+    assert!(ambiguity.contains(first.to_str().unwrap()));
+    assert!(ambiguity.contains(second.to_str().unwrap()));
+    error(load("missing"), "unknown_preset");
+    assert_eq!(
+        error(load("Broken"), "preset_load_failed"),
+        "invalid fixture preset level"
+    );
+
+    let measure = || {
+        read(&run(&["measure", "--track", "t1", "--tail", "0"]))["peak_dbfs"]
+            .as_f64()
+            .unwrap()
+    };
+    let before = measure();
+    let list = read(&run(&["plugin", "preset", "list", "t1"]));
+    let preset = list["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|preset| preset["ref"] == first.to_str().unwrap())
+        .unwrap();
+    let reference = preset["ref"].as_str().unwrap();
+    assert_eq!(
+        read(&load(reference)),
+        json!({"track": "t1", "plugin": "ff.fixture",
+        "preset": {"name": "Soft", "ref": reference, "category": preset["category"],
+            "collection": preset["collection"]}})
+    );
+    let half = measure();
+    assert!((before - half - 6.0206).abs() < 0.01);
+    fs::remove_file(&first).unwrap();
+    assert_eq!(measure(), half);
+    assert_eq!(read(&load("qUiEt"))["preset"]["ref"], "plugin#quiet");
+    assert!((before - measure() - 12.0412).abs() < 0.01);
+    assert!(read(&run(&["render", "quiet.wav", "--tail", "0"]))["peak_dbfs"].is_number());
+    assert!(dir.join("quiet.wav").exists());
+
+    read(&run(&["track", "plugin", "t1", "ff.fixture.gui"]));
+    error(load("GUI"), "presets_unsupported");
+    error(load("missing"), "presets_unsupported");
+    read(&run(&["track", "plugin", "t1", "ff.fixture"]));
+    fs::rename(
+        system.join("fixture-live.clap"),
+        system.join("fixture-params.clap"),
+    )
+    .unwrap();
+    error(load("quiet"), "presets_unsupported");
+}
+
+#[test]
 fn live_no_wait_queues_then_reports_the_complete_index() {
     if !plugin::in_fixture("live_no_wait_queues_then_reports_the_complete_index") {
         return;

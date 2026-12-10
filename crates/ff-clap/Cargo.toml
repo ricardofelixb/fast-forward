@@ -9,7 +9,7 @@ publish.workspace = true
 test-synth = ["dep:clack-plugin", "clack-host/clack-plugin", "clack-extensions/clack-plugin"]
 
 [dependencies]
-clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "gui", "latency", "note-ports", "params", "posix-fd", "render", "state", "tail", "thread-check", "timer"] }
+clack-extensions = { workspace = true, features = ["clack-host", "audio-ports", "gui", "latency", "log", "note-ports", "params", "posix-fd", "render", "state", "tail", "thread-check", "timer"] }
 clack-host.workspace = true
 clack-plugin = { workspace = true, optional = true }
 mio = { workspace = true, features = ["os-poll", "os-ext"] }

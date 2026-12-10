@@ -3309,6 +3309,39 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward plugin preset load t1 plugin#quiet --json",
+      "group": "plugin",
+      "kind": "edit",
+      "name": "plugin preset load",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Preset ref from plugin preset list, or a case-insensitive name",
+          "max": null,
+          "min": null,
+          "name": "preset",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Load a CLAP instrument preset and save its state",
+      "undoable": true
+    },
+    {
       "example": "fast-forward plugin show t1",
       "group": "plugin",
       "kind": "session",

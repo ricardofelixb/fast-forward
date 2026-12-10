@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::ffi::CStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc,
@@ -8,11 +9,13 @@ use std::thread::{self, ThreadId};
 
 use clack_extensions::{
     gui::HostGui,
+    log::{HostLog, HostLogImpl, LogSeverity},
     params::{
         HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags,
         ParamRescanFlags, PluginParams,
     },
     posix_fd::HostPosixFd,
+    preset_discovery::{HostPresetLoad, HostPresetLoadImpl, preset_data::Location},
     state::{HostState, HostStateImpl},
     thread_check::{HostThreadCheck, HostThreadCheckImpl},
     timer::HostTimer,
@@ -82,6 +85,12 @@ impl SharedHandler<'_> for Shared {
     }
 }
 
+impl HostLogImpl for Shared {
+    fn log(&self, _: LogSeverity, _: &str) {
+        // Do not let plugin diagnostics prepend text to the CLI's structured replies.
+    }
+}
+
 impl HostThreadCheckImpl for Shared {
     fn is_main_thread(&self) -> bool {
         self.main_owner == thread::current().id()
@@ -142,9 +151,30 @@ impl HostParamsImplShared for Shared {
 pub(crate) struct Main<'a> {
     pub(crate) signals: &'a Signals,
     pub(crate) events: Option<Scope>,
+    pub(crate) preset: PresetCallbacks,
+}
+
+#[derive(Default)]
+pub(crate) struct PresetCallbacks {
+    pub(crate) error: Cell<Option<String>>,
+    pub(crate) loaded: Cell<bool>,
 }
 
 impl<'a> MainThreadHandler<'a> for Main<'a> {}
+
+impl HostPresetLoadImpl for Main<'_> {
+    fn on_error(&self, _: Location<'_>, _: Option<&CStr>, _: i32, message: Option<&CStr>) {
+        if let Some(message) = message {
+            self.preset
+                .error
+                .set(Some(message.to_string_lossy().into_owned()));
+        }
+    }
+
+    fn loaded(&self, _: Location<'_>, _: Option<&CStr>) {
+        self.preset.loaded.set(true);
+    }
+}
 
 impl HostStateImpl for Main<'_> {
     fn mark_dirty(&self) {
@@ -170,8 +200,10 @@ impl HostHandlers for Host {
     fn declare_extensions(builder: &mut HostExtensions<'_, Self>, shared: &Shared) {
         builder
             .register::<HostThreadCheck>()
+            .register::<HostLog>()
             .register::<HostState>()
-            .register::<HostParams>();
+            .register::<HostParams>()
+            .register::<HostPresetLoad>();
         if shared.owner_events {
             builder
                 .register::<HostTimer>()

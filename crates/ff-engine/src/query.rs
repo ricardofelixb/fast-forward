@@ -449,7 +449,7 @@ fn plugin_presets(track: &Track, find: Option<&str>, no_wait: bool) -> Result<Va
                 }
             }
             presets.push(json!({"name": preset.name, "ref": preset.reference, "category": preset.category,
-                "collection": preset.collection, "location": preset.location, "features": preset.features,
+                "collection": preset.collection, "location": preset.location.label(), "features": preset.features,
                 "factory": preset.factory, "user": preset.user}));
         }
     }

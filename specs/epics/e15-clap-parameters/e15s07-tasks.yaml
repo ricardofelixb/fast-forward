@@ -1,19 +1,19 @@
 story_id: e15s07
 title: "Load a preset onto a track"
 spec: e15s07-preset-load.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
   - id: 1
     description: Add Edit::Preset with HostPresetLoad registration in ff-clap and fixture preset loading for files and container presets.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [presets, plugin-state]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets"
   - id: 2
     description: Register plugin preset load, resolve refs and names through the index in prepare, commit a new revision live and on disk, and document it in the skill.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [cli, undo, presets]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

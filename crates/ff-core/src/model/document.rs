@@ -79,8 +79,8 @@ pub enum Outcome {
         /// The stored sample reference.
         sample: String,
     },
-    /// The CLAP host's reply after changing a parameter.
-    PluginParamSet(serde_json::Value),
+    /// The CLAP host's reply after editing an instrument's state.
+    ClapEdit(serde_json::Value),
     /// A note was created.
     Note {
         /// The new note's ID.
@@ -874,18 +874,24 @@ impl Project {
                     TrackSound::Clap(ClapSound::new(plugin));
                 changed
             }
-            Command::PluginParamSet { track, state, .. } => {
+            Command::PluginParamSet { track, state, .. }
+            | Command::PluginPresetLoad { track, state, .. } => {
                 self.track_index(&track)?;
                 let Some(prepared) = state.filter(|prepared| {
                     self.revise_clap_target(&track, Arc::clone(&prepared.bytes))
                 }) else {
+                    let (code, kind) = if command == "plugin param set" {
+                        ("param_unprepared", "parameter edit")
+                    } else {
+                        ("preset_unprepared", "preset load")
+                    };
                     return Err(CommandError::new(
-                        "param_unprepared",
-                        "The CLAP parameter edit has no prepared state for this track.",
+                        code,
+                        format!("The CLAP {kind} has no prepared state for this track."),
                         "Prepare the edit with the CLAP host before applying it.",
                     ));
                 };
-                Outcome::PluginParamSet(prepared.reply)
+                Outcome::ClapEdit(prepared.reply)
             }
             Command::PatchNew { name, from } => {
                 self.add_patch(name, from.as_deref())?;

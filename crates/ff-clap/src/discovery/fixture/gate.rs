@@ -17,7 +17,9 @@ use clack_extensions::{
     note_ports::{
         NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
     },
-    preset_discovery::{PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location},
+    preset_discovery::{
+        HostPresetLoad, PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location,
+    },
     render::{PluginRender, PluginRenderImpl, RenderMode},
     state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
@@ -90,7 +92,7 @@ pub(super) fn instance<'a>(
             let shared = Shared {
                 host,
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
-                has_params: descriptor.id() != Some(c"ff.fixture.no-params"),
+                id: descriptor.id(),
                 read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 edit: edit::Controls::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
@@ -120,7 +122,7 @@ struct Gate;
 struct Shared<'a> {
     host: HostSharedHandle<'a>,
     gui: bool,
-    has_params: bool,
+    id: Option<&'a CStr>,
     read_only: bool,
     edit: edit::Controls,
     request_restart: AtomicBool,
@@ -229,10 +231,24 @@ impl PluginPresetLoadImpl for Main<'_> {
         location: Location<'_>,
         key: Option<&CStr>,
     ) -> Result<(), PluginError> {
-        self.shared
-            .edit
-            .set_level(presets::load_level(location, key)?);
-        Ok(())
+        let host = self.host.get_extension::<HostPresetLoad>();
+        match presets::load_level(location, key) {
+            Ok(level) => {
+                self.shared.edit.set_level(level);
+                if location == Location::Plugin
+                    && let Some(host) = host
+                {
+                    host.loaded(&self.host, location, key);
+                }
+                Ok(())
+            }
+            Err(message) => {
+                if let Some(host) = host {
+                    host.on_error(&self.host, location, key, 0, Some(message));
+                }
+                Err(FAILURE)
+            }
+        }
     }
 }
 
@@ -251,15 +267,17 @@ impl Plugin for Gate {
         if shared.is_some_and(|shared| shared.gui) {
             builder.register::<clack_extensions::gui::PluginGui>();
         }
-        if shared.is_some_and(|shared| shared.has_params) {
+        if shared.is_some_and(|shared| shared.id != Some(c"ff.fixture.no-params")) {
             builder.register::<clack_extensions::params::PluginParams>();
+        }
+        if shared.is_some_and(|shared| shared.id == Some(c"ff.fixture")) {
+            builder.register::<PluginPresetLoad>();
         }
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
             .register::<PluginState>()
-            .register::<PluginPresetLoad>()
             .register::<PluginTail>()
             .register::<clack_extensions::timer::PluginTimer>()
             .register::<clack_extensions::posix_fd::PluginPosixFd>();

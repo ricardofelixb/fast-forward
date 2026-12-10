@@ -47,8 +47,6 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 
 ## Notes
 
-Write or revise a performance, or adjust the timing of a group of notes.
-
 @ note add
 @ note set
 @ note copy
@@ -68,6 +66,7 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ plugin param get
 @ plugin param set
 @ plugin preset list
+@ plugin preset load
 @ plugin show
 @ patch list
 @ patch show

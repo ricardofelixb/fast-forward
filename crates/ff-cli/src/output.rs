@@ -139,15 +139,10 @@ pub(crate) fn listening(socket: &Path) -> Result<()> {
 }
 
 pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
-    if (matches!(command, "patch list" | "patch show")
-        || (matches!(command, "play" | "record") && !json))
-        && let Some(Value::Array(warnings)) =
-            data.as_object_mut().and_then(|row| row.remove("warnings"))
+    if matches!(command, "patch list" | "patch show")
+        || (matches!(command, "play" | "record") && !json)
     {
-        let mut err = io::stderr().lock();
-        for warning in warnings.iter().filter_map(Value::as_str) {
-            writeln!(err, "warning: {warning}")?;
-        }
+        write_warnings(&mut data)?;
     }
     match command {
         "state" => {
@@ -214,6 +209,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "patch list" => patches::list(data["patches"].take()),
         "plugin param list" | "plugin param get" | "plugin param set" => plugin_params(&data),
         "plugin preset list" => plugin_presets(&data),
+        "plugin preset load" => plugin_preset_loaded(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -239,6 +235,18 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn write_warnings(data: &mut Value) -> io::Result<()> {
+    if let Some(Value::Array(warnings)) =
+        data.as_object_mut().and_then(|row| row.remove("warnings"))
+    {
+        let mut err = io::stderr().lock();
+        for warning in warnings.iter().filter_map(Value::as_str) {
+            writeln!(err, "warning: {warning}")?;
+        }
+    }
+    Ok(())
 }
 
 fn plugin_opened(data: &Value) -> Result<()> {
@@ -477,6 +485,15 @@ fn plugin_presets(data: &Value) -> Result<()> {
                 .map(|key| preset[key].as_str().unwrap_or_default().to_owned())
         }),
     )
+}
+
+fn plugin_preset_loaded(data: &Value) -> Result<()> {
+    let track = data["track"].as_str().context("missing preset track")?;
+    let name = data["preset"]["name"]
+        .as_str()
+        .context("missing preset name")?;
+    writeln!(io::stdout().lock(), "Loaded preset {name} on {track}.")?;
+    Ok(())
 }
 
 fn automation_targets(data: &Value) -> Result<()> {

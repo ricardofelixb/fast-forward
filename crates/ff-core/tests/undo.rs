@@ -116,16 +116,27 @@ fn a_gesture_keeps_captured_clap_state_in_its_undo_entry() {
     assert_eq!(doc.project(), &before);
 }
 
-fn prepared_clap_edit() -> Command {
-    Command::PluginParamSet {
-        track: "t1".into(),
-        param: "Level".into(),
-        value: "0.25".into(),
-        text: false,
-        state: Some(PreparedClapEdit {
-            bytes: Arc::from([1]),
-            reply: serde_json::Value::Null,
-        }),
+fn prepared_clap_edit(name: &str) -> Command {
+    // The engine prepares the plugin state before the document applies the edit.
+    let track = "t1".into();
+    let state = Some(PreparedClapEdit {
+        bytes: Arc::from([1]),
+        reply: serde_json::Value::Null,
+    });
+    match name {
+        "plugin param set" => Command::PluginParamSet {
+            track,
+            param: "Level".into(),
+            value: "0.25".into(),
+            text: false,
+            state,
+        },
+        "plugin preset load" => Command::PluginPresetLoad {
+            track,
+            preset: "plugin#quiet".into(),
+            state,
+        },
+        _ => unreachable!("only CLAP state edits need this fixture"),
     }
 }
 
@@ -269,10 +280,6 @@ fn every_edit_round_trips_through_history() {
             "track patch" => {
                 doc.execute(edit("track patch", &["t1", "mypad"])).unwrap();
             }
-            "plugin param set" => {
-                doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
-                    .unwrap();
-            }
             "cable remove" => {
                 doc.execute(edit("cable add", &["mypad", "osc2.out", "filter1.in"]))
                     .unwrap();
@@ -297,8 +304,10 @@ fn every_edit_round_trips_through_history() {
         };
         let command = if spec.name == "audio import" {
             prepared_audio_import()
-        } else if spec.name == "plugin param set" {
-            prepared_clap_edit()
+        } else if matches!(spec.name, "plugin param set" | "plugin preset load") {
+            doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
+                .unwrap();
+            prepared_clap_edit(spec.name)
         } else {
             let example = spec.example.strip_prefix("fast-forward ").unwrap();
             let mut words: Vec<_> = example
