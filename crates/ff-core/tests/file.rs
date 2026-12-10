@@ -329,6 +329,33 @@ fn v2() -> Value {
     })
 }
 
+#[test]
+fn v2_round_trips_clap_assignments_without_installed_plugins() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    let assignment = json!({"clap_id":"not.installed", "state":{"reserved":true}});
+    input["tracks"][0]["patch"] = assignment.clone();
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["format_version"], 2);
+    assert_eq!(saved["tracks"][0]["patch"], assignment);
+
+    for (kind, id, diagnostic) in [
+        ("notes", "", "empty CLAP ID"),
+        ("audio", "not.installed", "audio track t2 cannot use CLAP"),
+    ] {
+        input["tracks"][1]["kind"] = json!(kind);
+        input["tracks"][1]["patch"] = json!({"clap_id":id});
+        fs::write(&path, input.to_string()).unwrap();
+        assert!(
+            matches!(Project::load(&path), Err(FileError::Patch(error)) if error.contains(diagnostic))
+        );
+    }
+}
+
 fn project_with_lanes() -> Value {
     let mut input = v2();
     input["tracks"][0]["automation"] = json!([
