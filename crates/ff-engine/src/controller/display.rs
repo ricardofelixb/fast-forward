@@ -62,6 +62,11 @@ impl Display {
         self.tracks_until = None;
     }
 
+    pub(super) fn clear_overlays(&mut self) {
+        self.hide_track_view();
+        self.message = None;
+    }
+
     pub(super) fn showing_tracks(&self, now: Instant) -> bool {
         self.track_view_active(now) && self.message.as_ref().is_none_or(|(_, until)| now >= *until)
     }
@@ -74,6 +79,7 @@ impl Display {
         &mut self,
         view: &Snapshot,
         now: Instant,
+        knobs_midi: bool,
         model: Model,
         device: &mut dyn Device,
     ) -> io::Result<()> {
@@ -83,6 +89,8 @@ impl Display {
                 self.message = None;
                 if self.track_view_active(now) {
                     track_view(view)
+                } else if knobs_midi {
+                    screen::message(&["Knobs send MIDI"])
                 } else {
                     page(view)
                 }

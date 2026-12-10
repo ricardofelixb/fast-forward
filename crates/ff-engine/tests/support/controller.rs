@@ -13,6 +13,7 @@ pub(crate) fn led_report(model: Model, changes: &[(Button, Level)]) -> Vec<u8> {
         Button::Track,
         Button::PageLeft,
         Button::PageRight,
+        Button::Plugin,
     ] {
         leds.set(button, Level::Dim);
     }

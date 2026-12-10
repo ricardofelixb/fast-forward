@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-engine --test controller_tracks"
   - id: 3
     description: Bind PLUG-IN to PluginShow for CLAP tracks and SHIFT+PLUG-IN to the knob MIDI-mode toggle.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, plugins]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_tracks --test controller_buttons"

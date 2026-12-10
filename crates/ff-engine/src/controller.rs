@@ -68,7 +68,7 @@ pub enum ControllerState {
     NoAccess,
     /// Another session already owns the keyboard.
     Busy,
-    /// The session is driving the keyboard in host mode.
+    /// The session is driving the keyboard over HID.
     Connected,
 }
 
@@ -323,7 +323,13 @@ impl Connected {
             let view = session.view();
             self.update_leds(&status, &view, now)?;
             if refresh {
-                self.display.update(&view, now, self.model, &mut *self.io)?;
+                self.display.update(
+                    &view,
+                    now,
+                    self.bindings.knobs_midi(),
+                    self.model,
+                    &mut *self.io,
+                )?;
             }
         }
         Ok(())
@@ -351,9 +357,15 @@ impl Connected {
                 let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
+                let was_midi = self.bindings.knobs_midi();
                 for event in events {
                     buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
                     self.bindings.handle(event, now, session, &mut self.display);
+                }
+                let midi = self.bindings.knobs_midi();
+                if midi != was_midi {
+                    self.io
+                        .write_report(&if midi { midi_mode() } else { host_mode() })?;
                 }
             }
             Err(error)

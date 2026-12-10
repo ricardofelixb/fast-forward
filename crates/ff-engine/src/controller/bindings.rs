@@ -20,6 +20,8 @@ enum Action {
     ToggleTrackView,
     ToggleMute,
     ToggleSolo,
+    ShowPlugin,
+    ToggleKnobMode,
 }
 
 // Button, whether SHIFT is held, action. Unlisted combinations do nothing.
@@ -37,6 +39,8 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::Track, false, Action::ToggleTrackView),
     (Button::PageLeft, true, Action::ToggleMute),
     (Button::PageRight, true, Action::ToggleSolo),
+    (Button::Plugin, false, Action::ShowPlugin),
+    (Button::Plugin, true, Action::ToggleKnobMode),
 ];
 
 #[derive(Default)]
@@ -45,9 +49,14 @@ pub(super) struct Bindings {
     tempo_held: bool,
     tempo: TapTempo,
     tempo_gesture: Option<GestureId>,
+    knobs_midi: bool,
 }
 
 impl Bindings {
+    pub(super) fn knobs_midi(&self) -> bool {
+        self.knobs_midi
+    }
+
     pub(super) fn leds(&self, status: &Status, track: Option<&Track>, track_view: bool) -> Leds {
         let mut leds = Leds::default();
         for &(button, _, _) in BUTTONS {
@@ -64,6 +73,7 @@ impl Bindings {
             (Button::Track, track_view),
             (Button::PageLeft, track.is_some_and(Track::muted)),
             (Button::PageRight, track.is_some_and(Track::soloed)),
+            (Button::Plugin, self.knobs_midi),
         ] {
             if on {
                 leds.set(button, Level::Bright);
@@ -82,6 +92,9 @@ impl Bindings {
         session: &SessionHandle,
         display: &mut Display,
     ) {
+        if self.knobs_midi && matches!(event, Event::Turned { .. } | Event::Touched { .. }) {
+            return;
+        }
         display.track_activity(now);
         match event {
             Event::Pressed(Button::Shift) => self.shift = true,
@@ -163,6 +176,15 @@ impl Bindings {
                     }
                 }
             }
+            Action::ShowPlugin => {
+                show_plugin(session, display);
+                return;
+            }
+            Action::ToggleKnobMode => {
+                self.knobs_midi = !self.knobs_midi;
+                display.clear_overlays();
+                return;
+            }
         };
         if let Err(error) = session.execute(command.into()).result {
             let message = match error.code.as_str() {
@@ -188,6 +210,26 @@ impl Bindings {
         {
             display.show_message(&["Tempo", &format!("{bpm:.1} BPM")]);
         }
+    }
+}
+
+fn show_plugin(session: &SessionHandle, display: &mut Display) {
+    let view = session.view();
+    let Some(track) = selected_track(&view) else {
+        return;
+    };
+    if track.clap_id().is_none() {
+        display.show_message(&["No plugin editor"]);
+    } else if let Err(error) = session
+        .execute(
+            Command::PluginShow {
+                track: track.id().into(),
+            }
+            .into(),
+        )
+        .result
+    {
+        display.show_message(&[&error.message]);
     }
 }
 
