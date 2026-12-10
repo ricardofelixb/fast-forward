@@ -96,7 +96,10 @@ impl Keyboard {
     }
 
     fn expect_leds(&self, changes: &[(Button, Level)]) {
-        assert_eq!(self.receive(), led_report(MODEL, changes));
+        assert_eq!(
+            self.receive(),
+            led_report(MODEL, self.session.status().armed.is_some(), changes)
+        );
     }
 
     fn expect_no_reports(&self) {

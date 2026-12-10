@@ -3,8 +3,9 @@ use std::time::Instant;
 use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
+use super::presets::{self, Direction};
 use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
-use crate::{SessionHandle, Status, session::Snapshot};
+use crate::{SessionHandle, session::Snapshot};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -24,7 +25,10 @@ enum Action {
     ToggleSolo,
     ShowPlugin,
     ToggleKnobMode,
+    StepPreset(Direction),
 }
+
+const PRESET_BUTTONS: [Button; 2] = [Button::PresetUp, Button::PresetDown];
 
 // Button, whether SHIFT is held, action. Unlisted combinations do nothing.
 const BUTTONS: &[(Button, bool, Action)] = &[
@@ -45,6 +49,12 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::PageRight, true, Action::ToggleSolo),
     (Button::Plugin, false, Action::ShowPlugin),
     (Button::Plugin, true, Action::ToggleKnobMode),
+    (Button::PresetUp, false, Action::StepPreset(Direction::Next)),
+    (
+        Button::PresetDown,
+        false,
+        Action::StepPreset(Direction::Previous),
+    ),
 ];
 
 #[derive(Default)]
@@ -91,7 +101,9 @@ impl Bindings {
         self.knobs_midi
     }
 
-    pub(super) fn leds(&self, status: &Status, track: Option<&Track>, track_view: bool) -> Leds {
+    pub(super) fn leds(&self, view: &Snapshot, track_view: bool) -> Leds {
+        let status = &view.status;
+        let track = selected_track(view);
         let mut leds = Leds::default();
         for &(button, _, _) in BUTTONS {
             leds.set(button, Level::Dim);
@@ -115,6 +127,14 @@ impl Bindings {
         }
         if status.undo_depth == 0 {
             leds.set(Button::Undo, Level::Off);
+        }
+        if track
+            .and_then(|track| view.project.track_sound(track))
+            .is_none()
+        {
+            for button in PRESET_BUTTONS {
+                leds.set(button, Level::Off);
+            }
         }
         leds
     }
@@ -259,6 +279,12 @@ impl Bindings {
             }
             Action::ShowPlugin => {
                 show_plugin(session, display);
+                return;
+            }
+            Action::StepPreset(direction) => {
+                display.clear_overlays();
+                self.knobs.reset_input();
+                presets::step(session, direction, display);
                 return;
             }
             Action::ToggleKnobMode => {

@@ -26,6 +26,7 @@ mod clap_worker;
 mod device;
 mod display;
 mod knobs;
+mod presets;
 mod tap;
 
 use bindings::Bindings;
@@ -297,7 +298,7 @@ impl Connected {
         registry.register(&mut SourceFd(&io.as_raw_fd()), DEVICE, Interest::READABLE)?;
         io.write_report(&host_mode())?;
         let view = session.view();
-        let leds = bindings.leds(&view.status, selected_track(&view), false);
+        let leds = bindings.leds(&view, false);
         let display = io.write_report(&report(model, &leds)).and_then(|()| {
             Display::start(
                 bindings.knob_frame(session, &view, Instant::now()),
@@ -356,11 +357,7 @@ impl Connected {
         view: &Snapshot,
         now: Instant,
     ) -> io::Result<()> {
-        let leds = bindings.leds(
-            &view.status,
-            selected_track(view),
-            self.display.showing_tracks(now),
-        );
+        let leds = bindings.leds(view, self.display.showing_tracks(now));
         if leds != self.leds {
             self.io.write_report(&report(self.model, &leds))?;
             self.leds = leds;

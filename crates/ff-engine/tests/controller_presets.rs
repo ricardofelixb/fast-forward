@@ -93,7 +93,7 @@ fn preset_buttons_step_same_kind_in_catalog_order_and_undo_one_press() {
     )
     .expect("start a silent session");
     let keyboard = Keyboard::new(&session);
-    keyboard.expect_reports(&[controller::led_report(MODEL, &[])]);
+    keyboard.expect_reports(&[controller::led_report(MODEL, false, &[])]);
     execute(&session, "track add", &["Bass", "--patch", "factory:init"]);
     execute(&session, "track add", &["Kit", "--patch", "factory:drums"]);
     execute(&session, "kit new", &["alt-kit", "--from", "factory:drums"]);
@@ -115,15 +115,9 @@ fn preset_buttons_step_same_kind_in_catalog_order_and_undo_one_press() {
         keyboard.expect_frame(&controller::patch_page("Bass", project.patch(name).ok(), 1));
         assert_eq!(patch("t1").as_deref(), Some(name));
     };
+    keyboard.expect_reports(&[controller::led_report(MODEL, true, &[(Button::Undo, Dim)])]);
+    expect_patch("factory:init");
     keyboard.press(Button::PresetUp);
-    keyboard.expect_reports(&[controller::led_report(
-        MODEL,
-        &[
-            (Button::Undo, Dim),
-            (Button::PresetUp, Dim),
-            (Button::PresetDown, Dim),
-        ],
-    )]);
     expect_patch("factory:pad");
     assert_eq!(session.status().undo_depth, before + 1);
     keyboard.press(Button::PresetDown);

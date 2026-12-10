@@ -103,7 +103,7 @@ fn sends_the_armed_track_page_and_restores_the_keyboard_on_drop() {
     receive(&peer, &host_mode());
     receive(
         &peer,
-        &controller::led_report(MODEL, &[(Button::Undo, Level::Dim)]),
+        &controller::led_report(MODEL, true, &[(Button::Undo, Level::Dim)]),
     );
     receive_page(&peer, "Bass");
 

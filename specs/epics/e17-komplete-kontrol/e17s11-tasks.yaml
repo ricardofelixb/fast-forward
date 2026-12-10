@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_presets"
 tasks:
   - id: 1
     description: Step built-in patch and kit tracks through same-kind catalog entries with TrackPatch, wrapping, one undo step per press.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, presets]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_presets"
