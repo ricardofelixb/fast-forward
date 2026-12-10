@@ -1521,3 +1521,56 @@ pub(super) fn next_id(counter: &mut u64, prefix: char) -> Result<String, Command
     })?;
     Ok(format!("{prefix}{id}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captures_follow_the_sound_revision_through_undo_and_redo() {
+        let mut doc = Document::new(Project::new("song"));
+        doc.execute(Command::TrackAdd {
+            name: None,
+            patch: None,
+            audio: false,
+        })
+        .unwrap();
+        let assign = || Command::TrackPlugin {
+            track: "t1".into(),
+            plugin: "ff.fixture".into(),
+        };
+        doc.execute(assign()).unwrap();
+        let before = doc.project().tracks()[0].clone();
+        doc.capture_clap_state(&before, &Arc::from([1]));
+
+        let mut staged = doc.stage_edit();
+        let TrackSound::Clap { revision, state, .. } =
+            &mut Arc::make_mut(&mut staged.tracks[0]).patch
+        else {
+            panic!("assigned a CLAP instrument");
+        };
+        *revision = Arc::new(());
+        *state = Some(Arc::from([2]));
+        doc.commit_edit(staged);
+        let after = doc.project().tracks()[0].clone();
+        assert!(after.same_clap_assignment(&before));
+        assert!(!after.same_clap_revision(&before));
+
+        doc.execute(Command::TrackVolume {
+            track: "t1".into(),
+            db: -6.0,
+        })
+        .unwrap();
+        assert!(doc.project().tracks()[0].same_clap_revision(&after));
+        doc.capture_clap_state(&after, &Arc::from([3]));
+        let state = |doc: &Document| doc.project().tracks()[0].clap_state().unwrap()[0];
+        assert_eq!(state(&doc), 3);
+        doc.undo().unwrap();
+        assert_eq!(state(&doc), 3);
+        doc.undo().unwrap();
+        assert_eq!(state(&doc), 1);
+        doc.capture_clap_state(&before, &Arc::from([4]));
+        doc.redo().unwrap();
+        assert_eq!(state(&doc), 3);
+    }
+}
