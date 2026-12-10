@@ -1,0 +1,19 @@
+story_id: e17s10
+title: "Knobs play the selected track's CLAP instrument"
+spec: e17s10-clap-knobs.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-engine --test controller_clap --test controller_knobs"
+tasks:
+  - id: 1
+    description: Build CLAP knob pages from plugin param list --automatable, refreshed on selection and revision changes, with labels and step sizes.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [controller, clap]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_clap"
+  - id: 2
+    description: Send plugin param set from a worker thread with one request in flight and latest-target-wins, inside the knob gesture, showing reply text and errors.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [controller, undo]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_clap --test controller_knobs"

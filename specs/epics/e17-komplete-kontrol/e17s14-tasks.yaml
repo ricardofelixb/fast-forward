@@ -1,0 +1,25 @@
+story_id: e17s14
+title: "Controller skill reference and the hardware check"
+spec: e17s14-skill-hardware-check.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo nextest run --locked -p ff-engine --test controller_runtime --test controller_buttons --test controller_tracks --test controller_knobs --test controller_window"
+tasks:
+  - id: 1
+    description: Write references/controllers.md, register it in REFERENCES and link it from SKILL.md.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [docs, skill]}
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: 2
+    description: Add the ignored device smoke test that finds the keyboard, writes host mode, LEDs and a test frame, then restores it.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [hardware, smoke]}
+    verify: "cargo nextest run --locked -p ff-engine --test controller_device --run-ignored all"
+  - id: 3
+    description: Run the final musician check on the M32, and on the A61 when connected, and record results and any A61 difference in PROTOCOL.md, flipping A61 to verified only if every step matched.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [hardware, manual]}
+    verify: "cargo nextest run --locked -p ff-kontrol --test fixtures --test input --test leds --test screen"
