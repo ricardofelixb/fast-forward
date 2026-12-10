@@ -4,6 +4,7 @@
 mod audio;
 mod automation;
 pub mod blocks;
+mod clap_effect;
 mod compare;
 mod compressor;
 mod effects;
@@ -30,7 +31,8 @@ use automation::AutomationFrame;
 pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
-use ff_core::{Cursor, Lane, Pitch, Project, Return, Track, TrackKind};
+use ff_clap::BlockTime;
+use ff_core::{CommandError, Cursor, Lane, Pitch, Project, Return, Track, TrackKind};
 use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
@@ -67,6 +69,7 @@ pub struct Mixer {
     master: Option<Master>,
     master_peak: Option<Peak>,
     rate: u32,
+    tempo: f64,
     frames_per_beat: f64,
     return_only: bool,
     fade_frames: usize,
@@ -200,6 +203,7 @@ impl Mixer {
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
             master_peak: None,
             rate,
+            tempo: project.tempo(),
             frames_per_beat,
             return_only: matches!(scope, Scope::Return(_)),
             fade_frames: frames(0.01, rate).max(1),
@@ -223,7 +227,16 @@ impl Mixer {
     }
 
     /// Mixes one frame at the playhead. While stopped, audio clips are silent.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "live inserts do not activate CLAP effects"
+    )]
     pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
+        self.mix_frame(project_frame, playing)
+            .expect("live inserts do not activate CLAP effects yet")
+    }
+
+    fn mix_frame(&mut self, project_frame: usize, playing: bool) -> Result<Stereo, CommandError> {
         let metered = self.master_peak.is_some();
         let time = AutomationFrame {
             project_frame,
@@ -235,28 +248,32 @@ impl Mixer {
                 track.sample_source(self.frame, playing, time)
             });
         }
-        let dry =
-            self.tracks
-                .iter_mut()
-                .zip(&self.sources)
-                .fold([0.0; 2], |[l, r], (track, &source)| {
-                    let Some(track) = track.as_mut().filter(|track| track.routed) else {
-                        return [l, r];
-                    };
-                    let out = track.inserts.process(source, &self.sources);
-                    let out = track.apply_strip(out, self.frame, time);
-                    if metered {
-                        track.peak.add(out);
-                    }
-                    for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
-                        if gain != 0.0
-                            && let Some(ret) = ret
-                        {
-                            ret.add_input(out, gain);
-                        }
-                    }
-                    [l + out[0], r + out[1]]
-                });
+        let transport = BlockTime {
+            frame: self.frame,
+            beat: project_frame as f64 / self.frames_per_beat,
+            tempo: self.tempo,
+            playing,
+        };
+        let mut dry = [0.0; 2];
+        for (track, &source) in self.tracks.iter_mut().zip(&self.sources) {
+            let Some(track) = track.as_mut().filter(|track| track.routed) else {
+                continue;
+            };
+            let out = track.inserts.process(source, &self.sources, transport)?;
+            let out = track.apply_strip(out, self.frame, time);
+            if metered {
+                track.peak.add(out);
+            }
+            for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
+                if gain != 0.0
+                    && let Some(ret) = ret
+                {
+                    ret.add_input(out, gain);
+                }
+            }
+            dry[0] += out[0];
+            dry[1] += out[1];
+        }
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
             let out = ret.process();
@@ -275,7 +292,7 @@ impl Mixer {
         if let Some(peak) = &mut self.master_peak {
             peak.add(out);
         }
-        out
+        Ok(out)
     }
 
     /// Publishes the live buffer peaks and current limiter reduction to the bank.
@@ -508,7 +525,9 @@ impl TrackMixer {
     fn pending(&self) -> bool {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0)
-            && (self.instrument.pending() || self.hosted.as_deref().is_some_and(Hosted::pending))
+            && (self.instrument.pending()
+                || self.hosted.as_deref().is_some_and(Hosted::pending)
+                || self.inserts.pending())
     }
 }
 

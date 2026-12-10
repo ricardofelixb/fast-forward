@@ -486,6 +486,7 @@ impl Mixer {
 
     /// Updates the project clock scale used to evaluate live lanes.
     pub fn set_live_tempo(&mut self, tempo: f64) {
+        self.tempo = tempo;
         self.frames_per_beat = f64::from(self.rate) * (60.0 / tempo);
     }
 

@@ -152,7 +152,7 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
         } else {
             same_levels(
                 Render::range(&both, Ticks::ZERO, None, Some(0.001), rate)
-                    .prepare_instruments()
+                    .prepare_plugins()
                     .unwrap()
                     .try_measure()
                     .unwrap(),
@@ -160,7 +160,7 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
             );
             let scoped = Render::track_range(&both, "t1", Ticks::ZERO, None, Some(0.001), rate)
                 .unwrap()
-                .prepare_instruments()
+                .prepare_plugins()
                 .unwrap()
                 .try_measure()
                 .unwrap();
@@ -275,7 +275,7 @@ fn shutdown_waits_for_an_active_render_to_destroy_its_plugin() {
     let dir = tempdir().unwrap();
     let (song, _) = fixture(dir.path());
     let render = Render::range(&song, Ticks::ZERO, None, None, 48_000)
-        .prepare_instruments()
+        .prepare_plugins()
         .unwrap();
     let (done, wait) = mpsc::channel();
     let worker = thread::spawn(move || {
@@ -418,7 +418,7 @@ fn scoped_instances_are_independent_and_destroyed_on_failure() {
     // Interleave reads from independent instances, then drop one while it still holds a note.
     let make = || {
         Render::range(&one, Ticks::ZERO, None, Some(0.001), 48_000)
-            .prepare_instruments()
+            .prepare_plugins()
             .expect("new instrument")
     };
     let (mut a, mut b) = (make(), make());

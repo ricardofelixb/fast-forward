@@ -26,7 +26,6 @@ pub struct Render {
     min_limiter_gain: f64,
     block_end: Option<usize>,
     cutoff: Option<usize>,
-    tempo: f64,
 }
 
 impl Render {
@@ -252,24 +251,19 @@ impl Render {
             min_limiter_gain: 1.0,
             block_end: hosted.then_some(0),
             cutoff,
-            tempo: project.tempo(),
         }
     }
 
-    /// Creates a fresh processor for each routed or detector-only CLAP track.
+    /// Creates fresh CLAP processors for routed inserts and for routed or detector-only instruments.
     ///
     /// # Errors
-    /// Returns the track and descriptor ID if an instrument cannot be prepared.
-    pub fn prepare_instruments(mut self) -> Result<Self, CommandError> {
-        let rate = self.rate;
-        for hosted in self
-            .mixer
-            .tracks
-            .iter_mut()
-            .flatten()
-            .filter_map(|track| track.hosted.as_mut())
-        {
-            hosted.prepare(rate)?;
+    /// Returns the track, descriptor ID and, for effects, insert ID if preparation fails.
+    pub fn prepare_plugins(mut self) -> Result<Self, CommandError> {
+        for track in self.mixer.tracks.iter_mut().flatten() {
+            if let Some(hosted) = &mut track.hosted {
+                hosted.prepare(self.rate)?;
+            }
+            track.inserts.prepare_offline(self.rate)?;
         }
         Ok(self)
     }
@@ -282,16 +276,17 @@ impl Render {
     /// Measures the remaining audio of a native-only render without keeping all samples.
     ///
     /// # Panics
-    /// Panics if the render has an unprepared or failing CLAP source. Use [`Self::try_measure`] for hosted instruments.
+    /// Panics if a participating track has an unprepared or failing CLAP instrument or insert.
+    /// Use [`Self::prepare_plugins`] and [`Self::try_measure`] for hosted plugins.
     pub fn measure(self) -> Measurement {
         self.try_measure()
-            .expect("native-only measurement has no fallible source")
+            .expect("native-only measurement has no hosted plugins")
     }
 
-    /// Measures the remaining audio of a render that may include prepared instruments.
+    /// Measures the remaining audio of a render that may include prepared CLAP plugins.
     ///
     /// # Errors
-    /// Returns the track and descriptor ID if a CLAP source fails.
+    /// Returns the track, descriptor ID and, for effects, insert ID on a CLAP failure.
     pub fn try_measure(mut self) -> Result<Measurement, CommandError> {
         let rate = self.rate;
         self.min_limiter_gain = 1.0;
@@ -308,17 +303,29 @@ impl Render {
     /// Fills available interleaved stereo frames from a native-only render.
     ///
     /// # Panics
-    /// Panics if the render has an unprepared or failing CLAP source. Use [`Self::try_read`] for hosted instruments.
+    /// Panics if a participating track has an unprepared or failing CLAP instrument or insert.
+    /// Use [`Self::prepare_plugins`] and [`Self::try_read`] for hosted plugins.
     pub fn read(&mut self, out: &mut [f32]) -> usize {
         self.try_read(out)
-            .expect("native-only render has no fallible source")
+            .expect("native-only render has no hosted plugins")
     }
 
     /// Fills interleaved stereo frames, returning the number written.
     ///
     /// # Errors
-    /// Returns the track and descriptor ID if a CLAP source fails. Discard the render on failure.
+    /// Returns the track, descriptor ID and, for effects, insert ID on a CLAP failure.
+    /// Discard the render on failure.
     pub fn try_read(&mut self, out: &mut [f32]) -> Result<usize, CommandError> {
+        if self.mixer.frame == 0
+            && let Some(error) = self
+                .mixer
+                .tracks
+                .iter()
+                .flatten()
+                .find_map(|track| track.inserts.unprepared())
+        {
+            return Err(error);
+        }
         if self.start >= self.limit {
             return Ok(0);
         }
@@ -387,11 +394,11 @@ impl Render {
                 .flatten()
                 .filter_map(|track| track.hosted.as_mut())
             {
-                hosted.refill(start, end, self.tempo)?;
+                hosted.refill(start, end, self.mixer.tempo)?;
             }
             self.block_end = Some(end);
         }
-        let frame = self.mixer.next_frame();
+        let frame = self.mixer.mix_frame(start, true)?;
         let pending = self.required_quiet != 0
             && self.mixer.frame > self.quiet_start
             && (self
@@ -420,8 +427,8 @@ impl Render {
 /// Renders a native-only project from beat zero at 48 kHz into interleaved stereo samples.
 ///
 /// # Panics
-/// Panics if a participating track uses CLAP. Use [`Render::prepare_instruments`] and
-/// [`Render::try_read`] for hosted instruments.
+/// Panics if a participating track uses a CLAP instrument or insert.
+/// Use [`Render::prepare_plugins`] and [`Render::try_read`] for hosted plugins.
 ///
 /// ```
 /// let project = ff_core::Project::new("empty");

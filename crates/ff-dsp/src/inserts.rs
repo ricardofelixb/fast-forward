@@ -1,9 +1,11 @@
 use std::mem;
 
-use ff_core::{DetectorSource, EqBandKind, Insert, InsertEffect, Project, Track};
+use ff_clap::BlockTime;
+use ff_core::{CommandError, DetectorSource, EqBandKind, Insert, InsertEffect, Project, Track};
 
 use crate::{
     Compressor, CompressorSettings,
+    clap_effect::ClapSlot,
     effects::Stereo,
     eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
 };
@@ -21,6 +23,7 @@ struct Slot {
 enum Processor {
     Compressor { dsp: Compressor, detector: Detector },
     Eq(Box<EqProcessor>),
+    Clap(Box<ClapSlot>),
     Unavailable,
 }
 
@@ -51,7 +54,7 @@ impl InsertChain {
             track
                 .inserts()
                 .iter()
-                .map(|insert| Slot::compile(project, insert, rate, false))
+                .map(|insert| Slot::compile(project, track, insert, rate, false))
                 .collect(),
         )
     }
@@ -71,7 +74,7 @@ impl InsertChain {
                     let reuse_eq = index.is_some_and(|index| {
                         matches!(old.inserts()[index].effect(), InsertEffect::Eq { .. })
                     });
-                    Slot::compile(project, insert, rate, reuse_eq)
+                    Slot::compile(project, track, insert, rate, reuse_eq)
                 })
                 .collect(),
         );
@@ -114,28 +117,67 @@ impl InsertChain {
         }
     }
 
-    pub(crate) fn process(&mut self, mut frame: Stereo, sources: &[Stereo]) -> Stereo {
+    pub(crate) fn prepare_offline(&mut self, rate: u32) -> Result<(), CommandError> {
         for slot in &mut self.0 {
-            if !slot.bypassed {
-                frame = slot.processor.process(frame, sources);
+            if let Processor::Clap(clap) = &mut slot.processor {
+                clap.prepare_offline(rate)?;
             }
         }
-        frame
+        Ok(())
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.0.iter().any(|slot| {
+            !slot.bypassed && matches!(&slot.processor, Processor::Clap(clap) if clap.pending())
+        })
+    }
+
+    pub(crate) fn unprepared(&self) -> Option<CommandError> {
+        self.0.iter().find_map(|slot| match &slot.processor {
+            Processor::Clap(clap) => clap.unprepared(),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn process(
+        &mut self,
+        mut frame: Stereo,
+        sources: &[Stereo],
+        time: BlockTime,
+    ) -> Result<Stereo, CommandError> {
+        for slot in &mut self.0 {
+            if !slot.bypassed {
+                frame = slot.processor.process(frame, sources, time)?;
+            }
+        }
+        Ok(frame)
     }
 }
 
 impl Slot {
-    fn compile(project: &Project, insert: &Insert, rate: u32, reuse_eq: bool) -> Self {
+    fn compile(
+        project: &Project,
+        track: &Track,
+        insert: &Insert,
+        rate: u32,
+        reuse_eq: bool,
+    ) -> Self {
         Self {
             bypassed: insert.bypassed(),
-            processor: Processor::compile(project, insert.effect(), rate, reuse_eq),
+            processor: Processor::compile(project, track, insert, rate, reuse_eq),
         }
     }
 }
 
 impl Processor {
-    fn compile(project: &Project, effect: &InsertEffect, rate: u32, reuse_eq: bool) -> Self {
-        match effect {
+    fn compile(
+        project: &Project,
+        track: &Track,
+        insert: &Insert,
+        rate: u32,
+        reuse_eq: bool,
+    ) -> Self {
+        match insert.effect() {
             InsertEffect::Compressor { settings, detector } => Self::Compressor {
                 dsp: Compressor::new(
                     CompressorSettings {
@@ -178,7 +220,9 @@ impl Processor {
                     dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
                 }))
             }
-            InsertEffect::Clap(_) => Self::Unavailable,
+            InsertEffect::Clap(sound) => {
+                Self::Clap(Box::new(ClapSlot::new(track.id(), insert.id(), sound)))
+            }
         }
     }
 
@@ -200,8 +244,13 @@ impl Processor {
         }
     }
 
-    fn process(&mut self, frame: Stereo, sources: &[Stereo]) -> Stereo {
-        match self {
+    fn process(
+        &mut self,
+        frame: Stereo,
+        sources: &[Stereo],
+        time: BlockTime,
+    ) -> Result<Stereo, CommandError> {
+        Ok(match self {
             Self::Compressor { dsp, detector } => {
                 let key = match *detector {
                     Detector::Internal => None,
@@ -214,7 +263,8 @@ impl Processor {
                 .as_mut()
                 .expect("installed EQ owns its processor")
                 .process(frame),
+            Self::Clap(clap) => return clap.process(frame, time),
             Self::Unavailable => frame,
-        }
+        })
     }
 }

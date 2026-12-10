@@ -108,6 +108,14 @@ fn assert_clap_add_errors(disk: impl Fn(&[&str]) -> Output) {
     }
 }
 
+fn render_and_measure(disk: impl Fn(&[&str]) -> Output) -> [Value; 2] {
+    [
+        &["render", "song.wav", "--bits", "32f"][..],
+        &["measure", "--track", "t1"],
+    ]
+    .map(|args| ok(args, &disk(args)))
+}
+
 #[test]
 fn installed_clap_effects_work_on_disk_and_in_live_history() {
     let root = support::dirs();
@@ -128,6 +136,9 @@ fn installed_clap_effects_work_on_disk_and_in_live_history() {
     run(&dir, &[], &["project", "new", "song.ffp"]);
 
     assert_clap_add_errors(disk);
+    let note = ["note", "add", "t1", "C4", "0", "1"];
+    ok(&note, &disk(&note));
+    let dry = render_and_measure(disk);
     let add = [
         "track",
         "insert",
@@ -141,6 +152,10 @@ fn installed_clap_effects_work_on_disk_and_in_live_history() {
         ok(&add, &disk(&add)),
         json!({"track": "t1", "insert": "i1"})
     );
+    for (dry, wet) in dry.iter().zip(render_and_measure(disk)) {
+        assert!(wet["duration_s"].as_f64().unwrap() > dry["duration_s"].as_f64().unwrap());
+        assert_ne!(wet["peak_dbfs"], dry["peak_dbfs"]);
+    }
     let mut row = json!({"id": "i1", "kind": "clap", "bypassed": false, "plugin": "ff.effect", "state_bytes": 0});
     assert_eq!(ok(&list, &disk(&list))["inserts"], json!([row]));
 
