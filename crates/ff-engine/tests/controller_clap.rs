@@ -8,9 +8,12 @@ mod plugin;
 
 use std::{
     os::unix::net::UnixDatagram,
+    sync::atomic::Ordering::{Acquire, Release},
+    thread,
     time::{Duration, Instant},
 };
 
+use ff_clap::FIXTURE_STALL_PROCESS;
 use ff_core::Command;
 use ff_engine::{Controller, Session, SessionHandle};
 use ff_kontrol::{Button, Controls, encode, models::Model, screen};
@@ -54,6 +57,11 @@ impl Keyboard {
         self.controls.set_button(button, true);
         self.send();
         self.controls.set_button(button, false);
+        self.send();
+    }
+
+    fn turn(&mut self, knob: u8, position: u16) {
+        self.controls.set_knob(knob, position);
         self.send();
     }
 
@@ -122,4 +130,72 @@ fn the_selected_plugin_page_filters_and_orders_parameters() {
     keyboard.expect_frame(&ordinary);
     execute(&session, "redo", &[]);
     keyboard.expect_frame(&gui);
+}
+
+#[test]
+fn a_burst_displays_the_target_during_a_slow_set_and_undoes_as_one_gesture() {
+    if !plugin::in_fixture(
+        "a_burst_displays_the_target_during_a_slow_set_and_undoes_as_one_gesture",
+    ) {
+        return;
+    }
+    let session = start();
+    execute(&session, "plugin param set", &["t1", "1", "0.5"]);
+    let before = session.status();
+    let mut keyboard = Keyboard::new(&session);
+    keyboard.expect_frame(&page("Fixture Synth", &[("Level", "0.50", 0.5)]));
+
+    FIXTURE_STALL_PROCESS.store(1, Release);
+    let deadline = Instant::now() + TIMEOUT;
+    while FIXTURE_STALL_PROCESS.load(Acquire) != 2 {
+        assert!(Instant::now() < deadline, "audio did not pause");
+        thread::sleep(Duration::from_millis(1));
+    }
+    for detent in 1..=10 {
+        keyboard.turn(0, detent * 8);
+    }
+    keyboard.expect_frame(&screen::detail("Level", "0.6", Some(0.6)));
+    FIXTURE_STALL_PROCESS.store(0, Release);
+    keyboard.expect_frame(&screen::detail("Level", "0.60", Some(0.6)));
+
+    let param = || execute(&session, "plugin param get", &["t1", "1"])["param"].clone();
+    assert!((param()["value"].as_f64().unwrap() - 0.6).abs() < 1e-10);
+    let after = session.status();
+    assert_eq!(
+        after.revision,
+        before.revision + 2,
+        "only the first and latest targets are sent"
+    );
+    assert_eq!(after.undo_depth, before.undo_depth + 1);
+    execute(&session, "undo", &[]);
+    keyboard.expect_frame(&screen::detail("Level", "0.50", Some(0.5)));
+    assert_eq!(param()["value"], 0.5);
+}
+
+#[test]
+fn a_stepped_knob_uses_integer_steps_and_the_screen_reports_a_closed_session() {
+    if !plugin::in_fixture(
+        "a_stepped_knob_uses_integer_steps_and_the_screen_reports_a_closed_session",
+    ) {
+        return;
+    }
+    let session = start();
+    execute(&session, "track plugin", &["t1", "ff.fixture.gui"]);
+    let mut keyboard = Keyboard::new(&session);
+    keyboard.expect_frame(&page(
+        "Fixture GUI Synth",
+        &[("Gain", "128", 1.0), ("Level", "1.00", 1.0)],
+    ));
+    keyboard.turn(0, 1016);
+    keyboard.expect_frame(&screen::detail("Gain", "127", Some(127.0 / 128.0)));
+    let gain = execute(&session, "plugin param get", &["t1", "0"]);
+    assert_eq!(gain["param"]["value"], 127.0);
+
+    execute(&session, "quit", &["--force"]);
+    keyboard.turn(0, 1008);
+    keyboard.expect_frame(&screen::message(&["session_closed"]));
+    keyboard.expect_frame(&page(
+        "Fixture GUI Synth",
+        &[("Gain", "127", 127.0 / 128.0), ("Level", "1.00", 1.0)],
+    ));
 }
