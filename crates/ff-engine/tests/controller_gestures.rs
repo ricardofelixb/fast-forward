@@ -129,6 +129,8 @@ fn the_tempo_button_lights_shows_the_bpm_and_undoes_the_run_at_once() {
             assert!(Instant::now() < deadline, "missing the LED report");
         }
     };
+    // The decoder uses the first valid report as its idle baseline.
+    send_tempo(false);
     for tap in 0..4 {
         send_tempo(true);
         receive_led(&bright);
