@@ -763,6 +763,9 @@ fn status(status: &Status, json: bool) -> Result<()> {
     for file in &status.missing_audio {
         writeln!(out, "missing audio: {file}")?;
     }
+    for error in status.plugin_errors.values() {
+        writeln!(out, "{error}")?;
+    }
     Ok(())
 }
 

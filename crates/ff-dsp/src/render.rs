@@ -398,7 +398,9 @@ impl Render {
             }
             self.block_end = Some(end);
         }
-        let frame = self.mixer.mix_frame(start, true)?;
+        let frame = self
+            .mixer
+            .mix_frame(start, self.mixer.frame_time(start, true))?;
         let pending = self.required_quiet != 0
             && self.mixer.frame > self.quiet_start
             && (self

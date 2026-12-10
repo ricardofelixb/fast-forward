@@ -28,6 +28,7 @@ mod voice;
 use audio::AudioLane;
 pub use audio::{AudioPool, Pcm};
 use automation::AutomationFrame;
+pub use clap_effect::LiveEffects;
 pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
@@ -227,16 +228,34 @@ impl Mixer {
     }
 
     /// Mixes one frame at the playhead. While stopped, audio clips are silent.
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "live inserts do not activate CLAP effects"
-    )]
     pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
-        self.mix_frame(project_frame, playing)
-            .expect("live inserts do not activate CLAP effects yet")
+        self.next_live_frame_at(project_frame, self.frame_time(project_frame, playing))
     }
 
-    fn mix_frame(&mut self, project_frame: usize, playing: bool) -> Result<Stereo, CommandError> {
+    /// Mixes one frame with the live clock's exact transport position for CLAP effects.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "live insert processing is infallible"
+    )]
+    pub fn next_live_frame_at(&mut self, project_frame: usize, time: BlockTime) -> Stereo {
+        self.mix_frame(project_frame, time)
+            .expect("live mixer inserts pass through on failure")
+    }
+
+    fn frame_time(&self, project_frame: usize, playing: bool) -> BlockTime {
+        BlockTime {
+            frame: self.frame,
+            beat: project_frame as f64 / self.frames_per_beat,
+            tempo: self.tempo,
+            playing,
+        }
+    }
+
+    fn mix_frame(
+        &mut self,
+        project_frame: usize,
+        transport: BlockTime,
+    ) -> Result<Stereo, CommandError> {
         let metered = self.master_peak.is_some();
         let time = AutomationFrame {
             project_frame,
@@ -245,15 +264,9 @@ impl Mixer {
         // Gather every detector input at the same frame, before any insert or strip.
         for (source, track) in self.sources.iter_mut().zip(&mut self.tracks) {
             *source = track.as_mut().map_or([0.0; 2], |track| {
-                track.sample_source(self.frame, playing, time)
+                track.sample_source(self.frame, transport.playing, time)
             });
         }
-        let transport = BlockTime {
-            frame: self.frame,
-            beat: project_frame as f64 / self.frames_per_beat,
-            tempo: self.tempo,
-            playing,
-        };
         let mut dry = [0.0; 2];
         for (track, &source) in self.tracks.iter_mut().zip(&self.sources) {
             let Some(track) = track.as_mut().filter(|track| track.routed) else {

@@ -11,13 +11,13 @@ use ff_core::{
 };
 
 use crate::{
-    AudioPool, CompiledPatch, Mixer, Schedule, TrackMixer,
+    AudioPool, CompiledPatch, LiveEffects, Mixer, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{AutomationFrame, cutoff_lane},
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
-    inserts::{InsertChain, InsertEdit},
+    inserts::{InsertChain, InsertEdit, same_clap_revision},
     instrument::Instrument,
     master::master_gains,
     meter::Peak,
@@ -355,6 +355,42 @@ impl LiveChange {
         }
     }
 
+    /// Activates only the insert instances this edit cannot take from the running mixer.
+    pub fn prepare_live_effects(
+        &mut self,
+        before: &Project,
+        after: &Project,
+        rate: u32,
+        effects: &mut LiveEffects,
+    ) {
+        match &mut self.0 {
+            Change::Inserts(index, edit) => {
+                edit.prepare_live(
+                    &after.tracks()[*index],
+                    &before.tracks()[*index],
+                    rate,
+                    effects,
+                );
+            }
+            Change::Layout(layout) => {
+                for (((slot, edit), &previous), track) in layout
+                    .slots
+                    .iter_mut()
+                    .zip(&mut layout.inserts)
+                    .zip(&layout.previous)
+                    .zip(after.tracks())
+                {
+                    if let Some(slot) = slot {
+                        slot.inserts.prepare_live(track, rate, effects);
+                    } else if let (Some(edit), Some(previous)) = (edit, previous) {
+                        edit.prepare_live(track, &before.tracks()[previous], rate, effects);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether this edit transfers newly prepared track DSP state.
     pub fn replaces_instrument(&self) -> bool {
         matches!(self.0, Change::Patch(..) | Change::Layout(_))
@@ -438,6 +474,13 @@ impl Mixer {
     ) {
         for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
             prepare_hosted(&mut slot.instrument, track, &mut prepare);
+        }
+    }
+
+    /// Activates the project's original live CLAP inserts before playback starts.
+    pub fn prepare_live_effects(&mut self, project: &Project, effects: &mut LiveEffects) {
+        for (slot, track) in self.tracks.iter_mut().flatten().zip(project.tracks()) {
+            slot.inserts.prepare_live(track, self.rate, effects);
         }
     }
 
@@ -1166,7 +1209,7 @@ pub fn live_changes(
         if !returns_changed && track.sends() != old.sends() {
             send(Change::Sends(index, send_gains(track, after.returns())));
         }
-        if !tracks_changed && track.inserts() != old.inserts() {
+        if !tracks_changed && inserts_changed(track, old) {
             send(Change::Inserts(
                 index,
                 InsertChain::prepare(after, track, old, rate),
@@ -1214,6 +1257,19 @@ fn previous_tracks<'a>(
             .iter()
             .position(|old| old.id() == track.id() && old.kind() == track.kind())
     })
+}
+
+fn inserts_changed(track: &Arc<Track>, old: &Arc<Track>) -> bool {
+    !Arc::ptr_eq(track, old)
+        && (track.inserts() != old.inserts()
+            || track
+                .inserts()
+                .iter()
+                .zip(old.inserts())
+                .any(|(insert, old)| {
+                    matches!(insert.effect(), ff_core::InsertEffect::Clap(_))
+                        && !same_clap_revision(insert, old)
+                }))
 }
 
 fn lane_changed(old: &Arc<Track>, track: &Arc<Track>) -> bool {
