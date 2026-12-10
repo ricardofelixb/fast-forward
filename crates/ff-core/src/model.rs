@@ -66,9 +66,9 @@ impl Project {
             track.id() == source.id()
                 && track.same_clap_revision(source)
                 && track.clap_state() != Some(bytes)
-        }) && let TrackSound::Clap { state, .. } = &mut Arc::make_mut(track).patch
+        }) && let TrackSound::Clap(sound) = &mut Arc::make_mut(track).patch
         {
-            *state = Some(Arc::clone(bytes));
+            sound.state = Some(Arc::clone(bytes));
         }
     }
 
@@ -219,19 +219,66 @@ pub enum TrackKind {
     Audio,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum TrackSound {
     Native(String),
-    Clap {
-        clap_id: String,
-        #[serde(skip)]
-        assignment: Arc<()>,
-        #[serde(skip)]
-        revision: Arc<()>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "clap_state")]
-        state: Option<Arc<[u8]>>,
-    },
+    Clap(ClapSound),
+}
+
+/// A saved CLAP instrument or effect, with its document-local identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClapSound {
+    clap_id: String,
+    #[serde(skip)]
+    assignment: Arc<()>,
+    #[serde(skip)]
+    revision: Arc<()>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "clap_state")]
+    state: Option<Arc<[u8]>>,
+}
+
+impl ClapSound {
+    fn new(clap_id: String) -> Self {
+        Self {
+            clap_id,
+            assignment: Arc::new(()),
+            revision: Arc::new(()),
+            state: None,
+        }
+    }
+
+    /// The saved plugin descriptor ID, independent of what's installed.
+    pub fn clap_id(&self) -> &str {
+        &self.clap_id
+    }
+
+    /// The plugin's saved state. No state means factory defaults.
+    pub fn state(&self) -> Option<&Arc<[u8]>> {
+        self.state.as_ref()
+    }
+
+    /// Whether these sounds refer to the same assignment across document edits.
+    pub fn same_assignment(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.assignment, &other.assignment)
+    }
+
+    /// Whether these sounds share the same revision of the same assignment.
+    pub fn same_revision(&self, other: &Self) -> bool {
+        self.same_assignment(other) && Arc::ptr_eq(&self.revision, &other.revision)
+    }
+
+    fn revise(&mut self, bytes: Arc<[u8]>) {
+        self.state = Some(bytes);
+        self.revision = Arc::new(());
+    }
+
+    fn validate_id(&self, owner: &str) -> Result<(), FileError> {
+        if self.clap_id.trim().is_empty() {
+            return Err(FileError::Patch(format!("{owner} has an empty CLAP ID")));
+        }
+        Ok(())
+    }
 }
 
 impl Default for TrackSound {
@@ -316,44 +363,39 @@ impl Track {
     pub fn patch(&self) -> Option<&str> {
         match &self.patch {
             TrackSound::Native(reference) => Some(reference),
-            TrackSound::Clap { .. } => None,
+            TrackSound::Clap(_) => None,
+        }
+    }
+
+    fn clap_sound(&self) -> Option<&ClapSound> {
+        match &self.patch {
+            TrackSound::Native(_) => None,
+            TrackSound::Clap(sound) => Some(sound),
         }
     }
 
     /// Returns the saved instrument descriptor ID, independent of what's installed.
     pub fn clap_id(&self) -> Option<&str> {
-        match &self.patch {
-            TrackSound::Native(_) => None,
-            TrackSound::Clap { clap_id, .. } => Some(clap_id),
-        }
+        self.clap_sound().map(ClapSound::clap_id)
     }
 
     /// Whether these tracks refer to the same CLAP assignment across document edits.
     pub fn same_clap_assignment(&self, other: &Self) -> bool {
-        match (&self.patch, &other.patch) {
-            (TrackSound::Clap { assignment: a, .. }, TrackSound::Clap { assignment: b, .. }) => {
-                Arc::ptr_eq(a, b)
-            }
-            _ => false,
-        }
+        self.clap_sound()
+            .zip(other.clap_sound())
+            .is_some_and(|(a, b)| a.same_assignment(b))
     }
 
     /// Whether these tracks share the same revision of the same CLAP assignment.
     pub fn same_clap_revision(&self, other: &Self) -> bool {
-        match (&self.patch, &other.patch) {
-            (TrackSound::Clap { revision: a, .. }, TrackSound::Clap { revision: b, .. }) => {
-                self.same_clap_assignment(other) && Arc::ptr_eq(a, b)
-            }
-            _ => false,
-        }
+        self.clap_sound()
+            .zip(other.clap_sound())
+            .is_some_and(|(a, b)| a.same_revision(b))
     }
 
     /// Returns the instrument's saved state. No state means factory defaults.
     pub fn clap_state(&self) -> Option<&Arc<[u8]>> {
-        match &self.patch {
-            TrackSound::Native(_) => None,
-            TrackSound::Clap { state, .. } => state.as_ref(),
-        }
+        self.clap_sound().and_then(ClapSound::state)
     }
 
     /// Returns clips ordered by start.

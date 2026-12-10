@@ -3843,8 +3843,20 @@ exit_code: 0
           "unit": null,
           "values": [
             "eq",
-            "compressor"
+            "compressor",
+            "clap"
           ]
+        },
+        {
+          "default": null,
+          "help": "CLAP effect descriptor ID (required for clap only)",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
         }
       ],
       "summary": "Append an insert to a track",

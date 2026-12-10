@@ -563,7 +563,11 @@ fn inserts(data: &Value) -> Result<()> {
         } else {
             ""
         };
-        writeln!(out, "{}. {id} {kind}{bypassed}", position + 1)?;
+        write!(out, "{}. {id} {kind}", position + 1)?;
+        if let Some(plugin) = insert["plugin"].as_str() {
+            write!(out, " {plugin}")?;
+        }
+        writeln!(out, "{bypassed}")?;
     }
     Ok(())
 }

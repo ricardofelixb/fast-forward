@@ -383,6 +383,50 @@ fn v2_round_trips_clap_assignments_without_installed_plugins() {
     }
 }
 
+#[test]
+fn v2_song_without_clap_inserts_saves_byte_identical() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let bytes = include_bytes!("fixtures/pre-clap-inserts.ffp");
+    fs::write(&path, bytes).unwrap();
+    Project::load(&path).unwrap().save(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn v2_round_trips_clap_insert_state_without_installed_plugins() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    let inserts = json!([
+        {"id":"i1", "kind":"clap", "bypassed":false, "clap_id":"not.installed", "state":"AP+A"},
+        {"id":"i2", "kind":"clap", "bypassed":true, "clap_id":"also.not.installed"}
+    ]);
+    input["tracks"][0]["inserts"] = inserts.clone();
+    input["next_id"]["insert"] = json!(3);
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["inserts"], inserts);
+    assert_eq!(Project::load(&path).unwrap(), project);
+
+    input["tracks"][0]["inserts"][0]["clap_id"] = json!(" ");
+    fs::write(&path, input.to_string()).unwrap();
+    assert!(
+        matches!(Project::load(&path), Err(FileError::Patch(error)) if error.contains("empty CLAP ID"))
+    );
+
+    input["tracks"][0]["inserts"][0]["clap_id"] = json!("not.installed");
+    // The encoded length still fits, but the decoded length is one byte over the limit.
+    let encoded = "AAAA".repeat((16 * 1024 * 1024_usize).div_ceil(3) - 1) + "AAA=";
+    input["tracks"][0]["inserts"][0]["state"] = json!(encoded);
+    fs::write(&path, input.to_string()).unwrap();
+    let error = Project::load(&path).unwrap_err();
+    assert!(matches!(error, FileError::Json(_)));
+    assert!(error.to_string().contains("CLAP state exceeds 16 MiB"));
+}
+
 fn project_with_lanes() -> Value {
     let mut input = v2();
     input["tracks"][0]["automation"] = json!([

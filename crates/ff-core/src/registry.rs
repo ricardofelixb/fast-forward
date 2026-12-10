@@ -664,7 +664,8 @@ commands! {
     LoopOff => "loop off", Edit, "Disable looping", "fast-forward loop off";
     InsertAdd {
         track: String => TRACK,
-        kind: InsertKind => param("kind", ParamType::OneOf { values: &["eq", "compressor"] }, true, None, Positional, "Effect type"),
+        kind: InsertKind => param("kind", ParamType::OneOf { values: &["eq", "compressor", "clap"] }, true, None, Positional, "Effect type"),
+        plugin: Option<String> => param("plugin", Text, false, None, Flag("ID"), "CLAP effect descriptor ID (required for clap only)"),
     } => "track insert add", Edit, "Append an insert to a track", "fast-forward track insert add t1 eq";
     InsertList { track: String => TRACK }
         => "track insert list", Query, "List a track's inserts in signal order", "fast-forward track insert list t1";
@@ -1191,6 +1192,21 @@ impl Command {
                 Ok(())
             }
             Self::AutomationList { at, .. } => check_song_beats(*at),
+            Self::InsertAdd { kind, plugin, .. } => match (kind, plugin) {
+                (InsertKind::Clap, None) => Err(CommandError::new(
+                    "missing_plugin",
+                    "A CLAP insert requires --plugin.",
+                    "Use fast-forward plugin list --kind effect to find the effect ID.",
+                )),
+                (InsertKind::Eq | InsertKind::Compressor, Some(_)) => Err(CommandError::new(
+                    "unexpected_plugin",
+                    "Only CLAP inserts accept --plugin.",
+                    "Omit --plugin when adding an EQ or compressor.",
+                )),
+                (InsertKind::Clap, Some(_)) | (InsertKind::Eq | InsertKind::Compressor, None) => {
+                    Ok(())
+                }
+            },
             Self::InsertEq { band, .. } if !(1..=EQ_BAND_COUNT).contains(band) => Err(self
                 .spec()
                 .arg_error(&format!("band must be from 1 to {EQ_BAND_COUNT}"))),
@@ -1250,7 +1266,6 @@ impl Command {
             | Self::KitRemove { .. }
             | Self::KitPadSet { .. }
             | Self::KitPadRemove { .. }
-            | Self::InsertAdd { .. }
             | Self::InsertList { .. }
             | Self::InsertMove { .. }
             | Self::InsertRemove { .. }

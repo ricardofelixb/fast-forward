@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{CommandError, FileError, Project, Track, document::next_id};
+use super::{ClapSound, CommandError, FileError, Project, Track, document::next_id};
 
 mod compressor;
 mod eq;
@@ -20,6 +20,8 @@ pub enum InsertKind {
     Eq,
     /// A stereo compressor with a selectable detector source.
     Compressor,
+    /// An external CLAP effect.
+    Clap,
 }
 
 /// The settings belonging to an insert, including its effect type.
@@ -39,15 +41,8 @@ pub enum InsertEffect {
         /// Source of the detector signal.
         detector: DetectorSource,
     },
-}
-
-impl InsertEffect {
-    fn invalid(&self) -> Option<&'static str> {
-        match self {
-            Self::Eq { bands } => bands.iter().find_map(|band| band.invalid()),
-            Self::Compressor { settings, .. } => settings.invalid(),
-        }
-    }
+    /// An external CLAP effect and its saved state.
+    Clap(ClapSound),
 }
 
 /// One effect in a track's ordered insert chain.
@@ -148,6 +143,7 @@ impl Project {
         &mut self,
         track: &str,
         kind: InsertKind,
+        plugin: Option<String>,
     ) -> Result<String, CommandError> {
         let index = self.track_index(track)?;
         let id = next_id(&mut self.next_id.insert, 'i')?;
@@ -160,6 +156,9 @@ impl Project {
                     settings: CompressorSettings::default(),
                     detector: DetectorSource::Internal,
                 },
+                InsertKind::Clap => InsertEffect::Clap(ClapSound::new(
+                    plugin.expect("validated CLAP insert add has a plugin ID"),
+                )),
             },
         });
         Ok(id)
@@ -223,18 +222,19 @@ impl Project {
 
     pub(super) fn validate_inserts(&self, track: &Track) -> Result<(), FileError> {
         for insert in &track.inserts {
-            if let Some(message) = insert.effect.invalid() {
+            let invalid = match &insert.effect {
+                InsertEffect::Eq { bands } => bands.iter().find_map(|band| band.invalid()),
+                InsertEffect::Compressor { settings, detector } => settings.invalid().or_else(|| {
+                    matches!(detector, DetectorSource::Track(source) if !self.is_external_detector(track.id(), source))
+                        .then_some("compressor detector must reference a different existing track")
+                }),
+                InsertEffect::Clap(sound) => {
+                    sound.validate_id(insert.id())?;
+                    None
+                }
+            };
+            if let Some(message) = invalid {
                 return Err(FileError::Data(message));
-            }
-            if let InsertEffect::Compressor {
-                detector: DetectorSource::Track(source),
-                ..
-            } = &insert.effect
-                && !self.is_external_detector(track.id(), source)
-            {
-                return Err(FileError::Data(
-                    "compressor detector must reference a different existing track",
-                ));
             }
         }
         Ok(())

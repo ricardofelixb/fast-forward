@@ -213,17 +213,15 @@ impl Project {
             .chain(self.kits.iter().map(|k| k.name()));
         check_unique_names(names).map_err(|err| FileError::Patch(err.to_string()))?;
         for track in &self.tracks {
-            if let Some(id) = track.clap_id() {
-                let reason = if track.kind() != TrackKind::Notes {
-                    Some(format!("audio track {} cannot use CLAP {id:?}", track.id()))
-                } else if id.trim().is_empty() {
-                    Some(format!("{} has an empty CLAP ID", track.id()))
-                } else {
-                    None
-                };
-                if let Some(reason) = reason {
-                    return Err(FileError::Patch(reason));
+            if let Some(sound) = track.clap_sound() {
+                if track.kind() != TrackKind::Notes {
+                    return Err(FileError::Patch(format!(
+                        "audio track {} cannot use CLAP {:?}",
+                        track.id(),
+                        sound.clap_id(),
+                    )));
                 }
+                sound.validate_id(track.id())?;
                 continue;
             }
             let reference = track

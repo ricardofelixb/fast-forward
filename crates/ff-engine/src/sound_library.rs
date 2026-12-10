@@ -8,8 +8,8 @@ use std::{
 
 use ff_clap::{ClapError, Edit, ParamLookup, ParamValue};
 use ff_core::{
-    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, LIBRARY_PREFIX,
-    Patch, PreparedClapEdit, Project, Track, check_sound_name,
+    CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, InsertKind,
+    LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
 };
 use serde_json::json;
 
@@ -171,6 +171,14 @@ pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<()
         Command::TrackPlugin { track, plugin } => {
             return prepare_plugin(project, track, plugin);
         }
+        Command::InsertAdd {
+            track,
+            kind: InsertKind::Clap,
+            plugin: Some(plugin),
+        } => {
+            project.track(track)?;
+            return prepare_effect(plugin);
+        }
         Command::PluginParamSet {
             track,
             param,
@@ -215,6 +223,27 @@ fn prepare_plugin(project: &Project, track: &str, plugin: &str) -> Result<(), Co
             "clap_instrument_not_found",
             format!("{plugin:?} is not an installed CLAP instrument."),
             "Use a descriptor ID from fast-forward plugin list.",
+        ));
+    }
+    Ok(())
+}
+
+fn prepare_effect(plugin: &str) -> Result<(), CommandError> {
+    let plugins = ff_clap::installed_plugins().map_err(|error| {
+        CommandError::new(
+            "clap_discovery",
+            format!("could not list installed CLAP effects: {error}"),
+            "Check the plugin search paths and restart the session.",
+        )
+    })?;
+    if !plugins
+        .iter()
+        .any(|descriptor| descriptor.id == plugin && descriptor.is_effect())
+    {
+        return Err(CommandError::new(
+            "clap_effect_not_found",
+            format!("{plugin:?} is not an installed CLAP effect."),
+            "Use a descriptor ID from fast-forward plugin list --kind effect.",
         ));
     }
     Ok(())

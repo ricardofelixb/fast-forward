@@ -251,7 +251,7 @@ fn command_list_and_generated_help_match_the_registry() {
     assert_eq!(insert("list")["kind"], "query");
     assert_eq!(
         insert("add")["params"][1]["values"],
-        serde_json::json!(["eq", "compressor"])
+        serde_json::json!(["eq", "compressor", "clap"])
     );
     let dynamics = insert("compressor");
     assert_eq!(dynamics["undoable"], true);

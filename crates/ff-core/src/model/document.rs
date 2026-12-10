@@ -10,7 +10,9 @@ use std::{
 
 use serde::Serialize;
 
-use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end};
+use super::{
+    AudioClip, ClapSound, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end,
+};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
@@ -559,8 +561,12 @@ impl Project {
                 self.clear_insert_detectors(&track);
                 changed
             }
-            Command::InsertAdd { track, kind } => {
-                let insert = self.add_insert(&track, kind)?;
+            Command::InsertAdd {
+                track,
+                kind,
+                plugin,
+            } => {
+                let insert = self.add_insert(&track, kind, plugin)?;
                 Outcome::Insert { track, insert }
             }
             Command::InsertMove {
@@ -754,32 +760,21 @@ impl Project {
                 if self.tracks[index].clap_id() == Some(plugin.as_str()) {
                     return Ok(None);
                 }
-                Arc::make_mut(&mut self.tracks[index]).patch = TrackSound::Clap {
-                    clap_id: plugin,
-                    assignment: Arc::new(()),
-                    revision: Arc::new(()),
-                    state: None,
-                };
+                Arc::make_mut(&mut self.tracks[index]).patch =
+                    TrackSound::Clap(ClapSound::new(plugin));
                 changed
             }
             Command::PluginParamSet { track, state, .. } => {
                 let index = self.track_index(&track)?;
                 let track = Arc::make_mut(&mut self.tracks[index]);
-                let (
-                    Some(prepared),
-                    TrackSound::Clap {
-                        state, revision, ..
-                    },
-                ) = (state, &mut track.patch)
-                else {
+                let (Some(prepared), TrackSound::Clap(sound)) = (state, &mut track.patch) else {
                     return Err(CommandError::new(
                         "param_unprepared",
                         "The CLAP parameter edit has no prepared state for this track.",
                         "Prepare the edit with the CLAP host before applying it.",
                     ));
                 };
-                *state = Some(prepared.bytes);
-                *revision = Arc::new(());
+                sound.revise(prepared.bytes);
                 Outcome::PluginParamSet(prepared.reply)
             }
             Command::PatchNew { name, from } => {
