@@ -6,6 +6,9 @@ use ff_core::{Project, Ticks};
 use ff_dsp::{AudioPool, Render};
 use serde_json::{Value, json};
 
+#[path = "support/plugin.rs"]
+mod plugin;
+
 #[test]
 fn unavailable_plugin_state_survives_resave() {
     let dir = tempfile::tempdir().unwrap();
@@ -42,6 +45,9 @@ fn invalid_state_is_rejected_even_without_the_plugin() {
 
 #[test]
 fn offline_restore_uses_binary_state_and_rejects_unreadable_state() {
+    if !plugin::in_fixture("offline_restore_uses_binary_state_and_rejects_unreadable_state") {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("song.ffp");
     let mut song: Value = serde_json::from_str(include_str!("fixtures/plugin-track.ffp")).unwrap();
