@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-ui --test plugin_panel --test patch_pa
 tasks:
   - id: 1
     description: Show the active plugin and open-editor action in PatchPanel, keep native controls intact and show an actionable missing-plugin state. Exercise input dispatch and inspect both theme screenshots.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [inspector, accessibility]}
     verify: "cargo nextest run --locked -p ff-ui --test plugin_panel --test patch_panel && bash tools/shot.sh plugin-panel"

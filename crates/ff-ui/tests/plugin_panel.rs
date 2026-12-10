@@ -89,7 +89,7 @@ fn missing_instrument_keeps_its_id_and_state_without_patch_controls() {
     song["tracks"][1]["patch"]["state"] = json!("AQID");
     fs::write(&file, song.to_string()).unwrap();
     let handle = session();
-    execute(&handle, "open", &[file.to_str().unwrap()]);
+    execute(&handle, "open", &[file.to_str().unwrap(), "--discard"]);
     let before = handle.snapshot();
     let mut ui = frame(&handle);
     press(&mut ui, Key::ArrowDown);

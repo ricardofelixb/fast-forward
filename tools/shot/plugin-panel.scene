@@ -1,0 +1,6 @@
+# Show the missing instrument and recovery instructions with XWayland disabled.
+ff open fixture.ffp
+wait track t1
+key i
+expect has foreground
+expect has selection

@@ -14,6 +14,7 @@ use crate::{
     keys::{self, PatchAction},
     patch_picker::Mode,
     piano_roll,
+    theme::show_focus,
 };
 
 mod audio;
@@ -40,6 +41,7 @@ pub(crate) struct PatchPanel {
     drag: Option<graphs::Drag>,
     stamp: Option<(u64, u64)>,
     routing: Routing,
+    plugin: Option<(String, Option<String>)>,
 }
 
 pub(crate) struct Frame<'a> {
@@ -53,6 +55,10 @@ pub(crate) struct Frame<'a> {
 
 pub(crate) enum Edit {
     Set(Command),
+    OpenPlugin {
+        track: String,
+        generation: u64,
+    },
     Parameters(Request, u64),
     Prompt {
         prefix: String,
@@ -310,6 +316,9 @@ impl PatchPanel {
         track: &Track,
         generation: u64,
     ) -> (bool, Option<Edit>) {
+        if track.clap_id().is_some() {
+            return (false, None); // The editor button handles keyboard activation.
+        }
         let sound = project.track_sound(track);
         self.sync(project, Some(track), sound);
         let is_kit = self.kit_reference.is_some();
@@ -442,7 +451,9 @@ impl PatchPanel {
             self.cancel_drag();
         }
         let is_kit = self.kit_reference.is_some();
-        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
+        let mut action = note_track
+            .filter(|track| track.clap_id().is_none())
+            .and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
         let mut selected = false;
         let mut edit = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -454,11 +465,11 @@ impl PatchPanel {
                 edit = audio::draw(ui, project.tempo(), track, palette, frame);
                 return;
             }
+            if let Some(id) = track.clap_id() {
+                edit = self.draw_plugin(ui, track, id, frame, focused);
+                return;
+            }
             let Some(item) = sound else {
-                if let Some(id) = track.clap_id() {
-                    ui.label(format!("CLAP: {id}"));
-                    ui.weak("Offline only. Use render or measure.");
-                }
                 return;
             };
             if let CatalogPayload::Kit(kit) = item.payload {
@@ -534,6 +545,55 @@ impl PatchPanel {
                 .and_then(|(action, track)| self.kit_key(action, project, track, frame.generation))
         });
         (selected, edit)
+    }
+
+    fn draw_plugin(
+        &mut self,
+        ui: &mut Ui,
+        track: &Track,
+        id: &str,
+        frame: &Frame<'_>,
+        focused: bool,
+    ) -> Option<Edit> {
+        // The session keeps its discovery catalog until restart. Don't query it per frame.
+        if self.plugin.as_ref().is_none_or(|(cached, _)| cached != id) {
+            let name = frame
+                .handle
+                .execute(Command::PluginList.into())
+                .result
+                .ok()
+                .and_then(|list| {
+                    list["plugins"]
+                        .as_array()?
+                        .iter()
+                        .find(|entry| entry["id"] == id)?["name"]
+                        .as_str()
+                        .map(str::to_owned)
+                });
+            self.plugin = Some((id.into(), name));
+            self.reveal = true;
+        }
+        let name = self.plugin.as_ref().and_then(|(_, name)| name.as_deref());
+        Surface::new().inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
+            heading(ui, name.unwrap_or("Plugin missing"));
+            ui.weak(id);
+            if name.is_none() {
+                ui.label("Install this CLAP plugin and restart Fast Forward to restore its sound.");
+                ui.weak("Run plugin list to find installed instruments. Replace this one with track plugin or track patch.");
+                return None;
+            }
+            let button = ui.push_id((frame.generation, track.id(), id), |ui| ui.button("Open editor")).inner;
+            if focused && ui.is_enabled() && std::mem::take(&mut self.reveal) || button.clicked() {
+                button.request_focus();
+            } else if !focused {
+                button.surrender_focus();
+            }
+            show_focus(ui, &button);
+            button.clicked().then(|| Edit::OpenPlugin {
+                track: track.id().into(),
+                generation: frame.generation,
+            })
+        }).inner
     }
 
     fn draw_patch<'a>(
