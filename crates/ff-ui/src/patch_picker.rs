@@ -782,6 +782,7 @@ fn draw_rows(
             Entry::Plugin(plugin) => 14 + plugin.vendor.chars().count().min(16),
             Entry::Preset(preset) => {
                 8 + (preset.category.chars().count() + preset.collection.chars().count()).min(20)
+                    + preset.marker().len()
             }
         })
         .max()
@@ -818,8 +819,8 @@ fn draw_rows(
                         plugin.vendor
                     ),
                     Entry::Preset(preset) => format!(
-                        "{cursor} {current} {short_name:name_width$}  {}  {}",
-                        preset.category, preset.collection
+                        "{cursor} {current} {short_name:name_width$}  {}",
+                        preset.details()
                     ),
                     Entry::Sound(sound) => {
                         let origin = sound.id.origin.as_str();
