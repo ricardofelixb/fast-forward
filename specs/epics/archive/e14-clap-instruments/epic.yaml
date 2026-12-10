@@ -1,7 +1,7 @@
 id: e14
 slug: clap-instruments
 title: Play and edit u-he Diva on a note track
-scope: specs/epics/e14-clap-instruments/scope.yaml
+scope: specs/epics/archive/e14-clap-instruments/scope.yaml
 status: planned
 bcps: 58
 stories:
