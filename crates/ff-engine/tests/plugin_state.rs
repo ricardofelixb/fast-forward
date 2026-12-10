@@ -2,7 +2,8 @@
 
 use std::fs;
 
-use ff_core::Project;
+use ff_core::{Project, Ticks};
+use ff_dsp::{AudioPool, Render};
 use serde_json::{Value, json};
 
 #[test]
@@ -37,4 +38,46 @@ fn invalid_state_is_rejected_even_without_the_plugin() {
         fs::write(&file, serde_json::to_vec(&song).unwrap()).unwrap();
         assert!(Project::load(&file).is_err());
     }
+}
+
+#[test]
+fn offline_restore_uses_binary_state_and_rejects_unreadable_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    let mut song: Value = serde_json::from_str(include_str!("fixtures/plugin-track.ffp")).unwrap();
+    let load = |song: &Value| {
+        fs::write(&file, serde_json::to_vec(song).unwrap()).unwrap();
+        Project::load(&file).unwrap()
+    };
+    let pool = AudioPool::default();
+    let render = |project: &Project| {
+        Render::with_audio(project, &pool, None, Ticks::ZERO, None, None, 48_000).unwrap()
+    };
+    let default = load(&song);
+    song["tracks"][0]["patch"]["state"] = json!("AP+AQA==");
+    let edited = load(&song);
+    let mut baseline_samples = [0.0; 512];
+    let mut edited_samples = [0.0; 512];
+    render(&default)
+        .prepare_instruments()
+        .unwrap()
+        .try_read(&mut baseline_samples)
+        .unwrap();
+    render(&edited)
+        .prepare_instruments()
+        .unwrap()
+        .try_read(&mut edited_samples)
+        .unwrap();
+    assert!(baseline_samples.iter().any(|&sample| sample > 0.0));
+    assert!(
+        edited_samples
+            .iter()
+            .zip(baseline_samples)
+            .all(|(&edited, baseline)| (edited - baseline * 0.5).abs() < f32::EPSILON)
+    );
+    song["tracks"][0]["patch"]["state"] = json!("AP+BQA==");
+    let rejected = load(&song);
+    assert!(
+        matches!(render(&rejected).prepare_instruments(), Err(err) if err.to_string().contains("restore"))
+    );
 }
