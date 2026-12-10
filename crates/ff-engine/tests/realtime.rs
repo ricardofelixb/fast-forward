@@ -79,6 +79,36 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
 }
 
 #[test]
+fn track_layout_stops_only_the_removed_hosted_processor() {
+    if !plugin::in_fixture("track_layout_stops_only_the_removed_hosted_processor") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP layout"));
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    edit(&mut doc, "note add", &["t1", "60", "0", "1"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 128];
+    process(&mut live, &mut out);
+
+    edit(&mut doc, "track add", &["bass"]);
+    input.update(doc.project());
+    process(&mut live, &mut out);
+    let after_add = ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed);
+
+    edit(&mut doc, "track remove", &["t1"]);
+    input.update(doc.project());
+    process(&mut live, &mut out);
+    let after_remove = ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed);
+    assert_eq!((after_add, after_remove), (0, 1));
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    input.reclaim();
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
 fn moving_full_hosted_chord_to_playhead_preserves_its_gates() {
     if !plugin::in_fixture("moving_full_hosted_chord_to_playhead_preserves_its_gates") {
         return;
