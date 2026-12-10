@@ -285,10 +285,11 @@ impl Connected {
         io.write_report(&host_mode())?;
         let bindings = Bindings::default();
         let status = session.status();
-        let leds = bindings.leds(&status, false);
+        let view = session.view();
+        let leds = bindings.leds(&status, selected_track(&view), false);
         let display = io
             .write_report(&report(model, &leds))
-            .and_then(|()| Display::start(&session.view(), model, &mut *io));
+            .and_then(|()| Display::start(&view, model, &mut *io));
         let display = display.inspect_err(|_| restore(&mut *io, model))?;
         Ok(Self {
             io,
@@ -318,17 +319,22 @@ impl Connected {
         let now = Instant::now();
         let refresh = now >= self.display.deadline();
         if buttons_changed || refresh {
-            self.update_leds(&session.status(), now)?;
+            let status = session.status();
+            let view = session.view();
+            self.update_leds(&status, &view, now)?;
             if refresh {
-                self.display
-                    .update(&session.view(), now, self.model, &mut *self.io)?;
+                self.display.update(&view, now, self.model, &mut *self.io)?;
             }
         }
         Ok(())
     }
 
-    fn update_leds(&mut self, status: &Status, now: Instant) -> io::Result<()> {
-        let leds = self.bindings.leds(status, self.display.showing_tracks(now));
+    fn update_leds(&mut self, status: &Status, view: &Snapshot, now: Instant) -> io::Result<()> {
+        let leds = self.bindings.leds(
+            status,
+            selected_track(view),
+            self.display.showing_tracks(now),
+        );
         if leds != self.leds {
             self.io.write_report(&report(self.model, &leds))?;
             self.leds = leds;

@@ -1,9 +1,9 @@
 use std::time::Instant;
 
-use ff_core::{Command, GestureId, Ticks};
+use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level};
 
-use super::{Display, TapTempo, next_gesture, note_tracks};
+use super::{Display, TapTempo, next_gesture, note_tracks, selected_track};
 use crate::{SessionHandle, Status};
 
 #[derive(Clone, Copy)]
@@ -18,6 +18,8 @@ enum Action {
     Redo,
     TapTempo,
     ToggleTrackView,
+    ToggleMute,
+    ToggleSolo,
 }
 
 // Button, whether SHIFT is held, action. Unlisted combinations do nothing.
@@ -33,6 +35,8 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::Tempo, false, Action::TapTempo),
     (Button::Tempo, true, Action::TapTempo),
     (Button::Track, false, Action::ToggleTrackView),
+    (Button::PageLeft, true, Action::ToggleMute),
+    (Button::PageRight, true, Action::ToggleSolo),
 ];
 
 #[derive(Default)]
@@ -44,7 +48,7 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
-    pub(super) fn leds(&self, status: &Status, track_view: bool) -> Leds {
+    pub(super) fn leds(&self, status: &Status, track: Option<&Track>, track_view: bool) -> Leds {
         let mut leds = Leds::default();
         for &(button, _, _) in BUTTONS {
             leds.set(button, Level::Dim);
@@ -58,6 +62,8 @@ impl Bindings {
             (Button::Shift, self.shift),
             (Button::Tempo, self.tempo_held),
             (Button::Track, track_view),
+            (Button::PageLeft, track.is_some_and(Track::muted)),
+            (Button::PageRight, track.is_some_and(Track::soloed)),
         ] {
             if on {
                 leds.set(button, Level::Bright);
@@ -139,6 +145,23 @@ impl Bindings {
             Action::ToggleTrackView => {
                 display.toggle_track_view(now);
                 return;
+            }
+            Action::ToggleMute | Action::ToggleSolo => {
+                let view = session.view();
+                let Some(track) = selected_track(&view) else {
+                    return;
+                };
+                if matches!(action, Action::ToggleMute) {
+                    Command::TrackMute {
+                        track: track.id().into(),
+                        on: Some(!track.muted()),
+                    }
+                } else {
+                    Command::TrackSolo {
+                        track: track.id().into(),
+                        on: Some(!track.soloed()),
+                    }
+                }
             }
         };
         if let Err(error) = session.execute(command.into()).result {
