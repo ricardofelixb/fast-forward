@@ -384,6 +384,16 @@ fn v2_round_trips_clap_assignments_without_installed_plugins() {
 }
 
 #[test]
+fn v2_song_without_clap_inserts_saves_byte_identical() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let bytes = include_bytes!("fixtures/pre-clap-inserts.ffp");
+    fs::write(&path, bytes).unwrap();
+    Project::load(&path).unwrap().save(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
 fn v2_round_trips_clap_insert_state_without_installed_plugins() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

@@ -1,0 +1,69 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "song",
+  "tempo": 120.0,
+  "loop": {
+    "on": false,
+    "start": 0.0,
+    "end": 16.0
+  },
+  "master": {
+    "volume_db": 0.0,
+    "limiter": true,
+    "limiter_gain_db": 0.0
+  },
+  "tracks": [
+    {
+      "id": "t1",
+      "name": "Piano",
+      "kind": "notes",
+      "volume_db": 0.0,
+      "muted": false,
+      "pan": 0.0,
+      "soloed": false,
+      "sends": [],
+      "automation": [],
+      "inserts": [
+        {
+          "id": "i1",
+          "bypassed": false,
+          "kind": "compressor",
+          "threshold_db": -18.0,
+          "ratio": 4.0,
+          "attack_ms": 10.0,
+          "release_ms": 100.0,
+          "makeup_db": 0.0,
+          "detector": "internal"
+        }
+      ],
+      "patch": {
+        "clap_id": "not.installed",
+        "state": "AP+A"
+      },
+      "clips": []
+    },
+    {
+      "id": "t2",
+      "name": "Audio",
+      "kind": "audio",
+      "volume_db": 0.0,
+      "muted": false,
+      "pan": 0.0,
+      "soloed": false,
+      "sends": [],
+      "automation": [],
+      "patch": "init",
+      "clips": []
+    }
+  ],
+  "returns": [],
+  "patches": [],
+  "next_id": {
+    "track": 4,
+    "note": 1,
+    "clip": 1,
+    "return": 1,
+    "insert": 2
+  }
+}

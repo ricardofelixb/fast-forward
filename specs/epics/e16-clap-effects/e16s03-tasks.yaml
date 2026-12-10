@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Extract ClapSound from TrackSound::Clap, keeping e15's assignment and revision rules, and add InsertKind::Clap and InsertEffect::Clap with serde, validation and add_insert.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [model, file-format]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state"

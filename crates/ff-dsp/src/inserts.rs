@@ -178,6 +178,7 @@ impl Processor {
                     dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
                 }))
             }
+            InsertEffect::Clap(_) => Self::Unavailable,
         }
     }
 

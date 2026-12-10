@@ -197,6 +197,7 @@ impl EffectsPanel {
             let kind = match insert.effect() {
                 InsertEffect::Eq { .. } => "EQ",
                 InsertEffect::Compressor { .. } => "Compressor",
+                InsertEffect::Clap(_) => "CLAP",
             };
             let bypass = if insert.bypassed() {
                 " · bypassed"
@@ -227,6 +228,7 @@ impl EffectsPanel {
                     } else {
                         InsertKind::Compressor
                     },
+                    plugin: None,
                 })
             })
             .inner;
@@ -241,6 +243,7 @@ impl EffectsPanel {
             let edit = match insert.effect() {
                 InsertEffect::Eq { bands } => self.eq(ui, track.id(), insert.id(), palette, bands),
                 InsertEffect::Compressor { .. } => self.compressor(ui, project, track, insert),
+                InsertEffect::Clap(_) => None,
             };
             add.or(actions).or(edit)
         })

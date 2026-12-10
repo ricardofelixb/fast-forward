@@ -20,10 +20,10 @@ pub use catalog::{
     KitPreview, PreviewNote, PreviewPolicy, check_sound_name, factory_patches, init_patch,
 };
 pub use model::{
-    AudioClip, AutomationScale, AutomationTarget, Clip, CommandError, CompressorSettings, Cursor,
-    DetectorSource, Document, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape, FileError, Insert,
-    InsertEffect, InsertKind, Kit, Lane, LoopRegion, Master, Note, Outcome, Pad, Point, Project,
-    Return, Send, Sounding, Track, TrackKind,
+    AudioClip, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
+    CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EqBand, EqBandKind,
+    EqShape, FileError, Insert, InsertEffect, InsertKind, Kit, Lane, LoopRegion, Master, Note,
+    Outcome, Pad, Point, Project, Return, Send, Sounding, Track, TrackKind,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{
