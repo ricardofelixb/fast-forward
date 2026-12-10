@@ -1,0 +1,19 @@
+story_id: e16s11
+title: "Choose a CLAP effect and open its editor in the track inserts panel"
+spec: e16s11-insert-inspector.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-ui --test track_effects --test plugin_panel --test patch_picker && bash tools/shot.sh track-effects-plugin && bash tools/shot.sh track-effects"
+tasks:
+  - id: 1
+    description: Split PluginCatalog into instrument and effect lists and add the Add plugin… dropdown that sends InsertAdd with kind Clap.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui]}
+    verify: "cargo nextest run --locked -p ff-ui --test track_effects --test patch_picker"
+  - id: 2
+    description: Show CLAP insert rows with the plugin name, Open editor through Edit::OpenPlugin with a target, and missing-plugin guidance, and add the track-effects-plugin shot scene.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui, editor]}
+    verify: "cargo nextest run --locked -p ff-ui --test track_effects --test plugin_panel && bash tools/shot.sh track-effects-plugin && bash tools/shot.sh track-effects"

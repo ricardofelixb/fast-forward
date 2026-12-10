@@ -1,0 +1,19 @@
+story_id: e16s15
+title: "Use a registered preset folder for plugins without preset discovery"
+spec: e16s15-preset-folders.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/shot.sh picker-folder-presets picker-presets && bash tools/check.sh unsafe"
+tasks:
+  - id: 1
+    description: Store per-plugin preset folders in the user config with plugin preset folder set, remove and list, runnable live, standalone and with -p.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [presets, settings, cli]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands"
+  - id: 2
+    description: Index a registered folder for plugins without a discovery factory, load folder presets through clap.preset-load, add the fixture-folder entry, and mark folder presets in the picker with a shot scene and skill updates.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [presets, clap]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/shot.sh picker-folder-presets picker-presets && bash tools/check.sh unsafe"

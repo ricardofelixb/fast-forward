@@ -211,7 +211,6 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "meters" => meters(&data),
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
-        "plugin list" => plugins(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -406,19 +405,27 @@ fn audio_list(data: &Value) -> Result<()> {
     Ok(())
 }
 
-fn plugins(data: &Value) -> Result<()> {
-    let plugins = data["plugins"].as_array().context("missing plugins")?;
+pub(crate) fn plugins(data: &Value, kind: Option<&str>) -> Result<()> {
+    #[derive(Deserialize)]
+    struct PluginRow {
+        id: String,
+        name: String,
+        vendor: String,
+        kinds: Vec<String>,
+    }
+
+    let plugins = Vec::<PluginRow>::deserialize(&data["plugins"])?;
     let mut out = io::stdout().lock();
     if plugins.is_empty() {
-        writeln!(out, "No CLAP instruments found.")?;
+        let noun = kind.unwrap_or("plugin");
+        writeln!(out, "No CLAP {noun}s found.")?;
     }
-    for row in plugins {
-        let id = row["id"].as_str().context("missing plugin ID")?;
-        let name = row["name"].as_str().context("missing plugin name")?;
-        let vendor = row["vendor"].as_str().context("missing plugin vendor")?;
-        writeln!(out, "{id}  {name}  {vendor}")?;
-    }
-    Ok(())
+    rows(
+        out,
+        plugins
+            .into_iter()
+            .map(|row| [row.id, row.name, row.vendor, row.kinds.join(", ")]),
+    )
 }
 
 fn automation_targets(data: &Value) -> Result<()> {

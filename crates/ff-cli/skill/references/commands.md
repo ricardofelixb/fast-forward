@@ -28,7 +28,7 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Tracks
 
-`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing instrument.
+`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing instrument.
 
 @ track add
 @ track rename
@@ -66,6 +66,7 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 Use `blocks --json` for the block catalog. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono.
 
 @ plugin list
+Use `--kind instrument` or `--kind effect` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both.
 @ plugin show
 `plugin show t1` opens or raises the live editor; omit `-p`. See [Sound and mix](sound-and-mix.md#installed-clap-instruments) for display errors.
 

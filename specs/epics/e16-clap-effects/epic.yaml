@@ -1,0 +1,169 @@
+id: e16
+slug: clap-effects
+title: Host CLAP audio-effect plugins on track inserts and returns
+scope: specs/epics/e16-clap-effects/scope.yaml
+status: planned
+bcps: 99
+stories:
+  - id: e16s01
+    title: "List CLAP effects beside instruments"
+    spec: e16s01-effect-discovery.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test discovery && cargo nextest run --locked -p ff-cli --all-features --test plugin_list --test plugin_track --test commands && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e16s02
+    title: "Process a CLAP effect headlessly in ff-clap"
+    spec: e16s02-headless-effect.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e16s01, e15s09]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_effect --test headless_note --test host_events --test params --test discovery && bash tools/check.sh unsafe"
+  - id: e16s03
+    title: "Add CLAP effects to a track's insert chain"
+    spec: e16s03-clap-inserts.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s01, e15s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state && cargo nextest run --locked -p ff-cli --all-features --test inserts --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e16s04
+    title: "Render and measure CLAP inserts offline, with tails"
+    spec: e16s04-insert-render.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e16s02, e16s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render --test plugin_render && cargo nextest run --locked -p ff-cli --all-features --test inserts --test measure"
+  - id: e16s05
+    title: "Hear CLAP inserts live, playing and stopped"
+    spec: e16s05-live-inserts.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e16s04]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test realtime --test live_edits"
+  - id: e16s06
+    title: "Save, capture and undo live CLAP insert state"
+    spec: e16s06-effect-state.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s05, e15s04]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-engine --test live_effects --test plugin_state --test session --test plugin_params"
+  - id: e16s07
+    title: "Add, bypass and move effects in a return's chain, including CLAP effects"
+    spec: e16s07-return-chain.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-dsp --test returns && cargo nextest run --locked -p ff-engine --test live_returns && cargo nextest run --locked -p ff-ui --test mixer_keys && cargo nextest run --locked -p ff-cli --all-features --test returns --test mixer --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e16s08
+    title: "Render and measure CLAP return effects offline, with tails"
+    spec: e16s08-return-render.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s04, e16s07]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render && cargo nextest run --locked -p ff-cli --all-features --test measure"
+  - id: e16s09
+    title: "Hear CLAP return effects live and keep their state"
+    spec: e16s09-live-returns.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e16s06, e16s08]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test live_returns --test realtime"
+  - id: e16s10
+    title: "Open a CLAP effect's editor and report its latency from the CLI"
+    spec: e16s10-effect-editor.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s09]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test editor && cargo nextest run --locked -p ff-engine --test plugin_show && cargo nextest run --locked -p ff-cli --all-features --test plugin_info --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe"
+  - id: e16s11
+    title: "Choose a CLAP effect and open its editor in the track inserts panel"
+    spec: e16s11-insert-inspector.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e16s10]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui --test track_effects --test plugin_panel --test patch_picker && bash tools/shot.sh track-effects-plugin && bash tools/shot.sh track-effects"
+  - id: e16s12
+    title: "Edit a return's effects from the mixer"
+    spec: e16s12-return-panel.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e16s11]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-ui --test return_effects --test mixer_keys --test mixer_mouse --test track_effects && bash tools/shot.sh return-effects && bash tools/shot.sh master"
+  - id: e16s13
+    title: "Read and set CLAP effect parameters with the e15 commands"
+    spec: e16s13-effect-params.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s10, e15s05]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_params --test realtime && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e16s14
+    title: "List and load CLAP effect presets with the e15 commands"
+    spec: e16s14-effect-presets.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s13, e15s07]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-engine --test plugin_params && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/check.sh unsafe"
+  - id: e16s15
+    title: "Use a registered preset folder for plugins without preset discovery"
+    spec: e16s15-preset-folders.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e16s14, e15s11]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test presets && cargo nextest run --locked -p ff-cli --all-features --test plugin_presets --test commands && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && bash tools/shot.sh picker-folder-presets picker-presets && bash tools/check.sh unsafe"
+  - id: e16s16
+    title: "Automate CLAP insert parameters, live and offline"
+    spec: e16s16-effect-lanes.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e16s13, e15s09]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test plugin_automation --test realtime && cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e16s17
+    title: "Draw and search CLAP insert parameter lanes in the timeline"
+    spec: e16s17-effect-lane-ui.md
+    bcps: 3
+    risk: P2
+    status: planned
+    depends_on: [e16s16, e15s10]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys --test automation_mouse --test automation_view && bash tools/shot.sh effect-automation plugin-automation"
+  - id: e16s18
+    title: "Run the whole effect workflow on the fixture and qualify Outer Space 2"
+    spec: e16s18-outer-space-check.md
+    bcps: 3
+    risk: P1
+    status: planned
+    depends_on: [e16s12, e16s15, e16s17]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test effect_song && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

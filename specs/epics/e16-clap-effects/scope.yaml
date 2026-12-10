@@ -1,0 +1,60 @@
+feature_name: Host CLAP audio-effect plugins on track inserts and returns
+core_value: A musician or agent can put any installed CLAP audio effect (for example AudioThing Outer Space 2) on a track's insert chain or a return, hear it live and in exports with its tails, open its editor, set its parameters, load its presets and automate it, and the song keeps its sound through undo, save and reopen.
+summary: |
+  e14 hosts CLAP instruments on note tracks and e15 adds parameter, preset and automation control for them. This epic hosts generic CLAP plugins that declare the `audio-effect` feature in the two effect chains Fast Forward has: a track's insert chain and a return's effect chain. There is no plugin-specific code. `plugin list` lists instruments and effects and labels each with its kinds. The instrument picker and `track plugin` stay instrument-only.
+
+  A CLAP effect is an entry in the chain like a built-in one. It can be bypassed, reordered and removed through undoable commands, and its plugin state blob is saved in the .ffp the way e14s07 saves an instrument's state. Return chains gain bypass and reorder for every effect so that CLAP and built-in return effects behave like inserts. Every CLAP effect gets a project-wide ID from the insert counter (i4), on a track or a return. That ID is the target for `plugin show`, `plugin info` and the e15 `plugin param` and `plugin preset` commands.
+
+  The mixer processes one frame at a time, and CLAP processes blocks. Each CLAP effect slot therefore buffers exactly 64 frames (BLOCK_FRAMES). This adds 64 frames of latency on top of the plugin's own reported latency. Because the buffer is driven by frames, not by device or render chunk sizes, a frame-accurate plugin such as the fixture effect gives the same samples live, while stopped and in offline render and measure. Both latencies are reported, but neither is compensated. Effects keep processing after notes stop and after the transport stops. Automatic-tail renders run until every CLAP effect has stopped ringing, as they do for the built-in Delay.
+
+  Build order: discovery, then the headless effect processor with an in-tree clack_plugin test effect, then track inserts (model, offline, live, state), then returns, then the editor and latency report from the CLI, then the inspector and a new return-effects panel in the mixer, then parameters and presets through e15's machinery, a user-level preset folder fallback for plugins that load presets but publish no preset discovery factory (Outer Space 2 is one), and insert automation. The epic closes with a fixture end-to-end test and a musician-run check with the installed Outer Space 2.
+in_scope:
+  - 'e16s01: List CLAP effects beside instruments, with a kinds field and a --kind filter; the picker and track plugin stay instrument-only.'
+  - 'e16s02: Process a CLAP effect headlessly in ff-clap, with a stereo echo test effect built with clack_plugin.'
+  - 'e16s03: Add, list, bypass, move and remove CLAP effects in a track insert chain, saved with their state.'
+  - 'e16s04: Render and measure CLAP inserts offline, with the 64-frame slot buffer and tails past the last note.'
+  - 'e16s05: Hear CLAP inserts live, playing and stopped, with running instances kept across chain edits.'
+  - 'e16s06: Save, mark dirty and undo the state of live CLAP effects.'
+  - 'e16s07: Bypass and move every return effect, and add CLAP effects to returns.'
+  - 'e16s08: Render and measure CLAP return effects offline, with tails.'
+  - 'e16s09: Hear CLAP return effects live and keep their state.'
+  - 'e16s10: Open a CLAP effect editor and read its latency from the CLI.'
+  - 'e16s11: Add CLAP inserts and open their editors from the track effects panel.'
+  - 'e16s12: Edit a return effect chain in a new mixer panel, with built-in and CLAP effects.'
+  - 'e16s13: Read and set CLAP effect parameters with the e15 commands.'
+  - 'e16s14: List and load CLAP effect presets with the e15 commands.'
+  - 'e16s15: Register a user-level preset folder per plugin ID for plugins without a preset discovery factory, and list, search, load and pick its presets like any other, for instruments and effects.'
+  - 'e16s16: Automate CLAP insert parameters on the owning track, live and offline.'
+  - 'e16s17: Draw CLAP insert parameter lanes in the timeline.'
+  - 'e16s18: Run the whole effect workflow on the fixture and qualify it with Outer Space 2.'
+out_of_scope:
+  - No master effect chain. The project has none, and adding one is separate work.
+  - No plugin delay compensation. The mixer works per frame, with sends, sidechain detectors and live layout changes, so compensation cannot be done cleanly. The latencies are reported only.
+  - No VST3, LV2 or other plugin formats, and no plugin-specific names, IDs, paths or behaviour in code.
+  - No sidechain or auxiliary audio inputs, no mono-only or multi-bus effects, and no note or MIDI input to effects. An effect needs one main stereo input and one main stereo output. Other ports get no data.
+  - No automation of return effects. Returns have no automation lanes today, for any control.
+  - No UI editing of built-in return effect parameters (the CLI `return effect set` covers it), no effect presets in a UI picker, and no latency display in the UI.
+  - No recording of knob moves from a plugin editor into lanes, and no CLAP_EVENT_PARAM_MOD or per-note events (as in e15).
+constraints:
+  - Unsafe code stays in crates/ff-clap under the two calls AGENTS.md allows. Effects reuse the trusted entry load, so the epic adds no unsafe call site.
+  - The plugin state blob is the only record of an effect's sound, as in e14s07 and e15. The model gains no parameter value map. Opening, validating or editing a song in ff-core never loads a plugin library.
+  - The audio thread does not allocate, lock or wait (crates/ff-engine/src/live.rs, crates/ff-engine/tests/realtime.rs). Activation, disposal and main-thread plugin calls run on the session thread or the ff-clap owner thread.
+  - Live and offline produce the same samples for an uninterrupted pass from the same start. The 64-frame slot buffer is driven by frames, not by device or render chunk sizes.
+  - e15-clap-parameters is planned in its own capsule and is being implemented. e16 does not edit it. e16 builds on its final ff-clap block and event path, its state revisions and capture, and its parameter, preset and lane commands, so stories that touch those depend on the e15 story that last changes them.
+  - Preset folders are a user-level setting in $XDG_CONFIG_HOME/fast-forward/preset-folders.json, never stored in a song. Presets load through clap.preset-load with a file location; no plugin-specific preset parsing.
+  - Existing songs open and save byte-identical. Built-in return effects with no bypass save as before.
+  - One pull request per story, about 400 changed lines each including tests. Every CLI change updates crates/ff-cli/skill/references/commands.md and sound-and-mix.md in the same pull request.
+success_criteria:
+  - With the fixture effect, an echo on a track insert and on a return is heard in a device-free live render, and that render is sample-identical to the offline render. An automatic-tail export keeps ringing after the last note until the echoes decay.
+  - Bypass, move, remove, undo and redo work for CLAP effects in both chains. Save and reopen restore the edited sound. A live edit marks the session dirty.
+  - '`plugin show i<N>` opens the effect''s embedded X11 editor. `plugin info i<N>` reports the plugin latency and the 64-frame buffer. The track effects panel and the new return-effects panel add CLAP effects and open their editors.'
+  - '`plugin param set`, `plugin preset load` and a `param` lane on a CLAP insert change the measured sound and undo in one step.'
+  - With a registered preset folder, a plugin without a discovery factory lists its folder presets in `plugin preset list` and the picker's Presets category, marked as folder presets, and loads them. Plugins with a factory are unaffected.
+  - A musician completes the Outer Space 2 checklist: echoes heard live on a return and as an insert, tails in the export, save and reopen restore the sound, and the editor opens. CI success alone does not close the epic.
+references:
+  - 'Impact map: explorer job fast-forward-e60de7 at 9c62082e (Choose installed CLAP instruments in the Instrument picker, #188). Main then moved to 5141c7b5 (e15s01, #189), which changed crates/ff-clap owner.rs, params.rs, lib.rs and the fixture; the e16s01 and e16s02 line references were rechecked against 5141c7b5.'
+  - 'e15 plan: specs/epics/e15-clap-parameters (e15s01–e15s12), read for ParamEdge, the e15s05 parameter queue, state revisions, Message::Load, the preset index, param: lanes and the timeline param search.'
+  - 'CLAP audio ports and process status: https://github.com/free-audio/clap/blob/main/include/clap/ext/audio-ports.h and https://github.com/free-audio/clap/blob/main/include/clap/process.h (CLAP_PROCESS_CONTINUE, CONTINUE_IF_NOT_QUIET, TAIL, SLEEP).'
+  - 'CLAP latency and tail: https://github.com/free-audio/clap/blob/main/include/clap/ext/latency.h (get is [main-thread & (being-activated | active)]) and https://github.com/free-audio/clap/blob/main/include/clap/ext/tail.h.'
+  - 'Runtime check reported by the user: Outer Space 2 returns NULL for clap.preset-discovery-factory/2 and the draft ID but exports clap.preset-load/2; Diva returns a factory. Outer Space 2 presets are .atp files in Factory, Supremeja, Ping Pong and Ry Manning subfolders.'
+  - 'Local Outer Space 2 v2.2.1: ~/.clap/OuterSpace2.clap, features audio-effect, delay, reverb; extensions clap.params, clap.preset-load/2, clap.state, clap.state-context/2; presets in ~/.local/share/AudioThing/Presets/OuterSpace2 (.atp).'

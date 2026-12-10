@@ -1,0 +1,19 @@
+story_id: e16s01
+title: "List CLAP effects beside instruments"
+spec: e16s01-effect-discovery.md
+status: failing
+bcps: 3
+verify: "cargo nextest run --locked -p ff-clap --features test-synth --test discovery && cargo nextest run --locked -p ff-cli --all-features --test plugin_list --test plugin_track --test commands && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Add Descriptor::is_effect and kinds, Catalog::effects and effect, and installed_plugins. Make Message::List reply with instruments and effects, and keep installed_instruments unchanged.
+    status: passing
+    risk: P2
+    allure: {severity: normal, categories: [clap-discovery]}
+    verify: "cargo nextest run --locked -p ff-clap --features test-synth --test discovery"
+  - id: 2
+    description: Add kinds and --kind to plugin list (JSON and text), keep the UI catalog and track plugin instrument-only, update the snapshots, commands.md and sound-and-mix.md.
+    status: passing
+    risk: P2
+    allure: {severity: normal, categories: [cli, clap-discovery]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test plugin_list --test plugin_track --test commands && cargo nextest run --locked -p ff-ui --test patch_picker && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

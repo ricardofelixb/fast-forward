@@ -1,0 +1,19 @@
+story_id: e16s13
+title: "Read and set CLAP effect parameters with the e15 commands"
+spec: e16s13-effect-params.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_params --test realtime && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Accept plugin targets in plugin param list, get and set, resolve them to a ClapSound for headless edits and revisions, and add target, track and return to the replies.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [params, cli]}
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands"
+  - id: 2
+    description: Send live effect sets through the effect parameter queue with capture and fallback, and update the skill.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [params, live-engine]}
+    verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test realtime && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

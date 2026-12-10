@@ -1,0 +1,19 @@
+story_id: e16s03
+title: "Add CLAP effects to a track's insert chain"
+spec: e16s03-clap-inserts.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state && cargo nextest run --locked -p ff-cli --all-features --test inserts --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Extract ClapSound from TrackSound::Clap, keeping e15's assignment and revision rules, and add InsertKind::Clap and InsertEffect::Clap with serde, validation and add_insert.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [model, file-format]}
+    verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_state"
+  - id: 2
+    description: Add --plugin to track insert add with engine and -p validation, show CLAP inserts in track insert list without the blob, and update the snapshots, commands.md and sound-and-mix.md.
+    status: failing
+    risk: P1
+    allure: {severity: normal, categories: [cli]}
+    verify: "cargo nextest run --locked -p ff-cli --all-features --test inserts --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

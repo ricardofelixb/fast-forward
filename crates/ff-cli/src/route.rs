@@ -22,6 +22,27 @@ enum Confirmation {
     Solo(String),
     MasterVolume(f64),
     MasterLimiter(Option<f64>),
+    PluginList(Option<String>),
+}
+
+impl Confirmation {
+    fn for_command(command: &Command, json: bool) -> Option<Self> {
+        if json {
+            None
+        } else if let Command::TrackPan { track, pan } = command {
+            Some(Self::Pan(track.clone(), *pan))
+        } else if let Command::TrackSolo { track, .. } = command {
+            Some(Self::Solo(track.clone()))
+        } else if let Command::MasterVolume { db } = command {
+            Some(Self::MasterVolume(*db))
+        } else if let Command::MasterLimiter { gain_db, .. } = command {
+            Some(Self::MasterLimiter(*gain_db))
+        } else if let Command::PluginList { kind } = command {
+            Some(Self::PluginList(kind.clone()))
+        } else {
+            None
+        }
+    }
 }
 
 pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
@@ -70,19 +91,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if project.is_none() && matches!(command, Command::Open { .. }) {
         return open(command, json);
     }
-    let confirmation = if json {
-        None
-    } else if let Command::TrackPan { track, pan } = &command {
-        Some(Confirmation::Pan(track.clone(), *pan))
-    } else if let Command::TrackSolo { track, .. } = &command {
-        Some(Confirmation::Solo(track.clone()))
-    } else if let Command::MasterVolume { db } = &command {
-        Some(Confirmation::MasterVolume(*db))
-    } else if let Command::MasterLimiter { gain_db, .. } = &command {
-        Some(Confirmation::MasterLimiter(*gain_db))
-    } else {
-        None
-    };
+    let confirmation = Confirmation::for_command(&command, json);
     let send = if !json && let Command::SendSet { track, ret, db } = &command {
         Some((track.clone(), ret.clone(), *db))
     } else {
@@ -112,6 +121,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
             Confirmation::MasterLimiter(gain_db) => {
                 output::master_limiter(toggle.context("missing committed limiter state")?, gain_db)
             }
+            Confirmation::PluginList(kind) => output::plugins(&result, kind.as_deref()),
         };
     }
     if let Some((track, ret, db)) = send {

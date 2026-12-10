@@ -1,0 +1,19 @@
+story_id: e16s04
+title: "Render and measure CLAP inserts offline, with tails"
+spec: e16s04-insert-render.md
+status: failing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render --test plugin_render && cargo nextest run --locked -p ff-cli --all-features --test inserts --test measure"
+tasks:
+  - id: 1
+    description: Add ClapSlot with the frame-driven 64-frame block buffer and Processor::Clap with bypass. Rename prepare_instruments to prepare_plugins, prepare CLAP inserts offline, and report clap_unavailable per insert.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [dsp, clap-host]}
+    verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test effect_render --test plugin_render"
+  - id: 2
+    description: Count ringing and buffered CLAP inserts as pending tails, and cover tails, latency, bypass and errors in render and measure through the CLI.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [render, tails]}
+    verify: "cargo nextest run --locked -p ff-engine --test effect_render && cargo nextest run --locked -p ff-cli --all-features --test inserts --test measure"

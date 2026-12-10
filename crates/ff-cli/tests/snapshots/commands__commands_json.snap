@@ -3069,8 +3069,23 @@ exit_code: 0
       "kind": "query",
       "name": "plugin list",
       "needs_app": false,
-      "params": [],
-      "summary": "List installed CLAP instruments by descriptor ID",
+      "params": [
+        {
+          "default": null,
+          "help": "Match a declared plugin kind",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "instrument",
+            "effect"
+          ]
+        }
+      ],
+      "summary": "List installed CLAP instruments and effects by descriptor ID",
       "undoable": false
     },
     {
