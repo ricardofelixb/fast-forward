@@ -5,6 +5,8 @@
 mod home;
 #[path = "fixtures/patch.rs"]
 mod patch;
+#[path = "../../ff-engine/tests/support/plugin.rs"]
+mod plugin;
 
 use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
 use egui_kittest::kittest::{By, Queryable};
@@ -30,6 +32,44 @@ fn row(label: &str) -> By<'_> {
             }) && expected.next().is_none()
         })
     })
+}
+
+#[test]
+fn installed_plugin_can_be_searched_chosen_and_undone() {
+    if !plugin::in_fixture("installed_plugin_can_be_searched_chosen_and_undone") {
+        return;
+    }
+    let handle = session();
+    let before = handle.snapshot();
+    let undo_depth = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Plugins").click();
+    ui.run();
+    ui.get(row("> Fixture Synth   plugin  Fast Forward"));
+
+    press(&mut ui, Key::Slash);
+    ui.event(Event::Text("fIXTURE Synth".into()));
+    ui.run();
+    ui.get(row("> Fixture Synth   plugin  Fast Forward"));
+    assert!(ui.query_by_label_contains("Fixture GUI").is_none());
+    press(&mut ui, Key::Enter);
+    press(&mut ui, Key::Space);
+    assert!(ui.query_by_label_contains("Playing ").is_none());
+    assert_eq!(handle.status().undo_depth, undo_depth);
+    press(&mut ui, Key::Enter);
+    assert!(ui.query_by_label_contains("Instrument  t1").is_none());
+    assert_eq!(handle.snapshot().tracks()[0].clap_id(), Some("ff.fixture"));
+    assert_eq!(handle.status().undo_depth, undo_depth + 1);
+
+    press(&mut ui, Key::B);
+    ui.get_by_label("Plugins").click();
+    ui.run();
+    ui.get(row("> * Fixture Synth   plugin  Fast Forward"));
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, undo_depth + 1);
+    execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before);
 }
 
 fn note_name(pitch: ff_core::Pitch) -> String {
