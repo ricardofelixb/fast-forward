@@ -44,7 +44,9 @@ Run `fast-forward plugin list --kind effect --json` to find an installed effect'
 
 Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect.
 
-`render` and `measure` restore saved CLAP inserts on the tracks they process. Live playback leaves these inserts inactive. A missing or incompatible effect returns `clap_unavailable` with the track, insert, and plugin IDs. Each active effect delays the track and its sends by 64 samples plus the plugin's own latency; bypass passes audio through without that delay. Automatic tails wait for effects to stop ringing, up to 30 seconds. Use `--tail` to set a fixed duration after the rendered range.
+With live audio enabled, CLAP inserts keep ringing after `stop`, seeks and loop wraps. Bypass passes audio through while the effect's tail continues unheard. A missing or incompatible effect passes audio through live. Check `status --json` for its message under `plugin_errors`, keyed by insert ID.
+
+`render` and `measure` restore saved CLAP inserts on the tracks they process. If an effect fails to load, they return `clap_unavailable` with the track, insert, and plugin IDs. Each active effect delays the track and its sends by 64 samples plus the plugin's own latency. Offline automatic tails wait for effects to stop ringing, up to 30 seconds. Use `--tail` to set a fixed duration after the rendered range.
 
 ## Edit a sound
 

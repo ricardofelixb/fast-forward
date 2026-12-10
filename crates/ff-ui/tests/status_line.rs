@@ -1,6 +1,8 @@
 //! The top line stays in its slots as the window and transport change.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
+
 use egui::{Color32, FontId, Rect, Shape, TextStyle, epaint::TextShape, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_dsp::MeterFrame;
@@ -78,6 +80,7 @@ fn row() -> Harness<'static, Status> {
         input: ff_engine::input::InputStatus::default(),
         hum: ff_engine::HumStatus::default(),
         missing_audio: vec!["audio/loop.wav".into()],
+        plugin_errors: BTreeMap::new(),
     };
     let mut meters = MeterFrame::default();
     meters.set_levels([], [0.0; 2], -23.7);

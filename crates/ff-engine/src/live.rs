@@ -1369,9 +1369,30 @@ impl EngineInput {
         .collect()
     }
 
-    /// Load failure for this track's most recently prepared CLAP source.
-    pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
-        self.plugins.as_ref()?.errors.get(track)
+    /// Load failure for the most recently prepared CLAP instrument or insert with this ID.
+    pub fn plugin_error(&self, id: &str) -> Option<&CommandError> {
+        let plugins = self.plugins.as_ref()?;
+        plugins
+            .errors
+            .get(id)
+            .or_else(|| plugins.effects.get(id)?.as_ref().err())
+    }
+
+    pub(crate) fn plugin_errors(&self) -> BTreeMap<String, String> {
+        let Some(plugins) = &self.plugins else {
+            return BTreeMap::new();
+        };
+        plugins
+            .errors
+            .iter()
+            .chain(
+                plugins
+                    .effects
+                    .iter()
+                    .filter_map(|(id, effect)| Some((id, effect.as_ref().err()?))),
+            )
+            .map(|(id, error)| (id.clone(), error.message().to_owned()))
+            .collect()
     }
 
     /// Control handle for the most recently prepared live instance of this insert.

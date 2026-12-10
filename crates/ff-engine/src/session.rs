@@ -75,6 +75,9 @@ pub struct Status {
     /// Sorted project-relative paths that could not be loaded for playback.
     #[serde(default)]
     pub missing_audio: Vec<String>,
+    /// CLAP activation failures keyed by an instrument's track ID or an effect's insert ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugin_errors: BTreeMap<String, String>,
 }
 
 /// Starts the thread that owns the live project.
@@ -426,6 +429,7 @@ impl Session {
             input: self.input_status(),
             hum: self.hum.status(),
             missing_audio: self.engine.missing_audio(),
+            plugin_errors: self.engine.plugin_errors(),
         }
     }
 
@@ -965,7 +969,7 @@ impl Session {
                 _ => None,
             })
             .collect();
-        let warnings: Vec<_> = project.tracks().iter()
+        let mut warnings: Vec<_> = project.tracks().iter()
             .filter(|track| project.audible(track) || detectors.contains(&track.id()))
             .filter_map(|track| {
                 let clap_id = track.clap_id()?;
@@ -975,6 +979,16 @@ impl Session {
                     Some(format!("{}: live playback unavailable for CLAP {clap_id:?}; use render or measure.", track.id()))
                 }
             }).collect();
+        warnings.extend(
+            project
+                .tracks()
+                .iter()
+                .filter(|track| project.audible(track))
+                .flat_map(|track| track.inserts())
+                .filter(|insert| !insert.bypassed())
+                .filter_map(|insert| self.engine.plugin_error(insert.id()))
+                .map(|error| error.message().to_owned()),
+        );
         let mut reply = json!({"command":name});
         if !warnings.is_empty() {
             reply["warnings"] = json!(warnings);

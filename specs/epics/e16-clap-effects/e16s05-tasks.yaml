@@ -1,19 +1,19 @@
 story_id: e16s05
 title: "Hear CLAP inserts live, playing and stopped"
 spec: e16s05-live-inserts.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test realtime --test live_edits"
 tasks:
   - id: 1
     description: Prepare live CLAP inserts on the session thread, carry running slots by assignment and revision in carry_state, retire replaced instances, and leave effects running across stop, seek and loop.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [live-engine, realtime]}
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test live_effects --test realtime"
   - id: 2
     description: Pass audio through on failed activation, report the error per insert ID in status, and prove live and offline output identical.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [live-engine, errors]}
     verify: "cargo nextest run --locked -p ff-engine --test live_effects --test live_edits"

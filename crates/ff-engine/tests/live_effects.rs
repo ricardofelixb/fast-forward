@@ -14,6 +14,7 @@ use ff_engine::{Session, live::TransportCommand};
 
 const RATE: u32 = 48_000;
 const ECHO: usize = 4_800;
+const LOOKAHEAD: usize = 48; // Live master latency at 48 kHz, even with limiting off.
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -152,14 +153,12 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
             .all(|sample| sample.to_bits() == 0)
     );
     assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
-    // The live master adds one millisecond of lookahead, even with limiting off.
-    let lookahead = 48 * 2;
-    let mut actual = vec![0.0; expected.len() + lookahead];
+    let mut actual = vec![0.0; expected.len() + LOOKAHEAD * 2];
     for chunk in actual.chunks_mut(257 * 2) {
         live.process(chunk);
     }
     assert_eq!(
-        actual[lookahead..]
+        actual[LOOKAHEAD * 2..]
             .iter()
             .zip(&expected)
             .position(|(live, offline)| live.to_bits() != offline.to_bits()),
@@ -184,6 +183,7 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
     assert!(first.iter().any(|sample| *sample > 0.05));
     input.transport(TransportCommand::Stop);
     let mut callback = [0.0; 62];
+    let mut elapsed = first.len() / 2;
     for (name, args) in [
         ("track insert bypass", &["t1", "i1", "on"][..]),
         ("track insert add", &["t1", "eq"]),
@@ -195,6 +195,7 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
         edit(&mut doc, name, args);
         input.update(doc.project());
         live.process(&mut callback);
+        elapsed += callback.len() / 2;
         input.reclaim();
         assert!(
             handle.same_instance(input.effect_state_handle("i1").unwrap()),
@@ -204,6 +205,7 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
     // The first echo passes while bypassed. The second should still be on time.
     let mut bypassed = vec![0.0; ECHO * 2];
     live.process(&mut bypassed);
+    elapsed += bypassed.len() / 2;
     assert!(bypassed.iter().all(|sample| sample.abs() < f32::EPSILON));
     // Seek to an empty part of the song and wrap there while the old tail rings.
     edit(&mut doc, "loop set", &["2", "2.01"]);
@@ -215,7 +217,7 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
     assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
     let mut tail = vec![0.0; ECHO * 2];
     live.process(&mut tail);
-    let at = 2 * (ECHO - 512 - 6 * 31 + ff_clap::BLOCK_FRAMES + 48);
+    let at = 2 * (2 * ECHO + ff_clap::BLOCK_FRAMES + LOOKAHEAD - elapsed);
     assert!(tail[..at].iter().all(|sample| sample.abs() < f32::EPSILON));
     assert!(tail[at..at + 256].iter().any(|sample| *sample > 0.03));
 
@@ -232,4 +234,29 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
         handle.snapshot().is_err(),
         "reclaim disposed the removed effect"
     );
+}
+
+#[test]
+fn equal_saved_inserts_with_distinct_assignments_do_not_share_an_instance() {
+    if !plugin::in_fixture("equal_saved_inserts_with_distinct_assignments_do_not_share_an_instance")
+    {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let same_bytes = Project::load(&file).unwrap();
+    assert_eq!(
+        same_bytes.tracks()[0].inserts(),
+        doc.project().tracks()[0].inserts()
+    );
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let old = input.effect_state_handle("i1").unwrap().clone();
+    input.update(&same_bytes);
+    live.process(&mut []);
+    input.reclaim();
+    assert!(!old.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert!(old.snapshot().is_err());
 }
