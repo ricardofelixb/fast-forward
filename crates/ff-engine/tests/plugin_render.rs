@@ -1,3 +1,4 @@
+//! Saved instruments through the same WAV and measurement queries used by clients.
 #![forbid(unsafe_code)]
 
 use std::{fs, path::Path};

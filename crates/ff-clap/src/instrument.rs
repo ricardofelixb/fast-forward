@@ -2,6 +2,7 @@ use clack_extensions::audio_ports::{
     AudioPortFlags, AudioPortInfoBuffer, AudioPortType, PluginAudioPorts,
 };
 use clack_extensions::note_ports::{NoteDialects, NotePortInfoBuffer, PluginNotePorts};
+use clack_extensions::render::{PluginRender, RenderMode};
 use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent};
 use clack_host::prelude::*;
 
@@ -70,7 +71,20 @@ impl Instance {
         Ok(samples)
     }
 
-    fn instrument_dialect(&mut self) -> Result<NoteDialects, Error> {
+    pub(crate) fn offline_mode(&mut self) -> Result<(), Error> {
+        let mut plugin = self.0.plugin_handle();
+        if let Some(render) = plugin.get_extension::<PluginRender>() {
+            if render.has_realtime_requirement(&plugin) {
+                return Err(Error::RealtimeOnly);
+            }
+            render
+                .set(&mut plugin, RenderMode::Offline)
+                .map_err(|_| Error::OfflineMode)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn instrument_dialect(&mut self) -> Result<NoteDialects, Error> {
         let plugin = self.0.plugin_handle();
         let audio = plugin
             .get_extension::<PluginAudioPorts>()

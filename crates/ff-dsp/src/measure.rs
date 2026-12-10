@@ -1,6 +1,7 @@
 use std::{f64::consts::TAU, sync::Arc};
 
 use ebur128::{EbuR128, Mode};
+use ff_core::CommandError;
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex64};
 use serde::{Deserialize, Serialize};
 
@@ -65,13 +66,13 @@ pub fn measure(samples: &[f32], rate: u32) -> Measurement {
     meter.finish()
 }
 
-pub(super) fn render(render: &mut Render, rate: u32) -> Measurement {
+pub(super) fn render(render: &mut Render, rate: u32) -> Result<Measurement, CommandError> {
     let mut meter = Meter::new(rate);
     let mut buffer = vec![0.0; WINDOW * 2];
     loop {
-        let frames = render.read(&mut buffer);
+        let frames = render.try_read(&mut buffer)?;
         if frames == 0 {
-            return meter.finish();
+            return Ok(meter.finish());
         }
         meter.push(&buffer[..frames * 2]);
     }

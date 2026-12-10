@@ -10,6 +10,18 @@ use crate::{ClapError as Error, Instance};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
+// A render worker is the symbolic audio owner only while calling the plugin.
+pub(crate) fn audio_call<T>(call: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            AUDIO_OWNER.set(self.0);
+        }
+    }
+    let _restore = Restore(AUDIO_OWNER.replace(true));
+    call()
+}
+
 pub(crate) struct Host;
 
 pub(crate) struct Shared {
@@ -18,6 +30,10 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    pub(crate) fn callback_pending(&self) -> bool {
+        self.callback_pending.load(Ordering::Acquire)
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             main_owner: thread::current().id(),

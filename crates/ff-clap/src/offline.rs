@@ -1,0 +1,200 @@
+use std::{fmt, sync::mpsc};
+
+use clack_extensions::note_ports::NoteDialects;
+use clack_host::events::EventFlags;
+use clack_host::events::event_types::{
+    MidiEvent, NoteOffEvent, NoteOnEvent, TransportEvent, TransportFlags,
+};
+use clack_host::prelude::*;
+
+use crate::{
+    ClapError,
+    host::{Host, Shared, audio_call},
+    owner::Message,
+};
+
+/// Largest block requested by the offline instrument host.
+pub const BLOCK_FRAMES: usize = 64;
+
+/// One scheduled instrument event on the absolute sample timeline.
+#[derive(Clone, Copy, Debug)]
+pub struct NoteEdge {
+    /// Absolute mix frame.
+    pub frame: usize,
+    /// Identity shared by the matching on and off events.
+    pub id: u32,
+    /// MIDI key.
+    pub key: u8,
+    /// Note-on velocity, or `None` for a note-off.
+    pub velocity: Option<u8>,
+}
+
+/// An instrument's audio handle and reusable buffers, independent of any live instance.
+pub struct OfflineInstrument {
+    owner: mpsc::Sender<Message>,
+    token: u64,
+    processor: Option<PluginAudioProcessor<Host>>,
+    dialect: NoteDialects,
+    ports: AudioPorts,
+    events: EventBuffer,
+    samples: [[f32; BLOCK_FRAMES]; 2],
+    rate: u32,
+}
+
+impl fmt::Debug for OfflineInstrument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OfflineInstrument").finish_non_exhaustive()
+    }
+}
+
+impl OfflineInstrument {
+    pub(crate) fn new(
+        owner: mpsc::Sender<Message>,
+        token: u64,
+        processor: StoppedPluginAudioProcessor<Host>,
+        dialect: NoteDialects,
+        rate: u32,
+    ) -> Result<Self, ClapError> {
+        let mut instrument = Self {
+            owner,
+            token,
+            processor: Some(PluginAudioProcessor::Stopped(processor)),
+            dialect,
+            ports: AudioPorts::with_capacity(2, 1),
+            events: EventBuffer::new(),
+            samples: [[0.0; BLOCK_FRAMES]; 2],
+            rate,
+        };
+        audio_call(|| {
+            instrument
+                .processor
+                .as_mut()
+                .expect("the processor starts owned")
+                .start_processing()
+                .map(|_| ())
+        })?;
+        Ok(instrument)
+    }
+
+    /// Processes `[start, start + len)` with time-ordered note edges within that span.
+    ///
+    /// # Errors
+    /// Returns an error if the block or an event is invalid, or the plugin fails to process.
+    pub fn process(
+        &mut self,
+        start: usize,
+        len: usize,
+        edges: &[NoteEdge],
+        tempo: f64,
+    ) -> Result<(), ClapError> {
+        if !(1..=BLOCK_FRAMES).contains(&len) {
+            return Err(ClapError::RenderSettings);
+        }
+        self.events.clear();
+        for edge in edges {
+            let offset = edge
+                .frame
+                .checked_sub(start)
+                .filter(|&offset| offset < len)
+                .ok_or(ClapError::RenderSettings)?;
+            let offset = u32::try_from(offset).expect("offset is inside one block");
+            if self.dialect == NoteDialects::CLAP {
+                let address = Pckn::new(0u16, 0u16, u16::from(edge.key), edge.id);
+                if let Some(vel) = edge.velocity {
+                    self.events
+                        .push(&NoteOnEvent::new(offset, address, f64::from(vel) / 127.0));
+                } else {
+                    self.events.push(&NoteOffEvent::new(offset, address, 0.0));
+                }
+            } else {
+                let (status, velocity) = edge.velocity.map_or((0x80, 0), |vel| (0x90, vel));
+                self.events
+                    .push(&MidiEvent::new(offset, 0, [status, edge.key, velocity]));
+            }
+        }
+        for channel in &mut self.samples {
+            channel[..len].fill(0.0);
+        }
+        let mut output = self.ports.with_output_buffers([AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_output_only(
+                self.samples.iter_mut().map(|channel| &mut channel[..len]),
+            ),
+        }]);
+        let transport = transport(start, self.rate, tempo);
+        let processor = self
+            .processor
+            .as_mut()
+            .expect("the processor is owned until drop");
+        audio_call(|| {
+            processor.as_started_mut()?.process(
+                &InputAudioBuffers::empty(),
+                &mut output,
+                &InputEvents::from_buffer(&self.events),
+                &mut OutputEvents::void(),
+                Some(start as u64),
+                Some(&transport),
+            )
+        })?;
+        if processor.access_shared_handler(Shared::callback_pending) {
+            let _sent = self.owner.send(Message::Callback(self.token));
+        }
+        Ok(())
+    }
+
+    /// Reads a stereo frame of the most recently processed block by offset.
+    ///
+    /// # Panics
+    /// Panics if `offset` is at least [`BLOCK_FRAMES`].
+    pub fn sample(&self, offset: usize) -> [f32; 2] {
+        [self.samples[0][offset], self.samples[1][offset]]
+    }
+}
+
+impl Drop for OfflineInstrument {
+    fn drop(&mut self) {
+        if let Some(mut processor) = self.processor.take() {
+            if processor.is_started() {
+                let _stopped = audio_call(|| processor.stop_processing().map(|_| ()));
+            }
+            let PluginAudioProcessor::Stopped(processor) = processor else {
+                unreachable!("the audio owner has stopped processing");
+            };
+            let (done, wait) = mpsc::sync_channel(0);
+            if self
+                .owner
+                .send(Message::Dispose(self.token, processor, done))
+                .is_ok()
+            {
+                let _done = wait.recv();
+            }
+        }
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "transport positions use floating-point seconds"
+)]
+fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
+    let seconds = frame as f64 / f64::from(rate);
+    TransportEvent {
+        header: EventHeader::new_core(0, EventFlags::empty()),
+        flags: TransportFlags::HAS_TEMPO
+            | TransportFlags::HAS_SECONDS_TIMELINE
+            | TransportFlags::HAS_BEATS_TIMELINE
+            | TransportFlags::IS_PLAYING,
+        song_pos_beats: (seconds * tempo / 60.0).into(),
+        song_pos_seconds: seconds.into(),
+        tempo,
+        tempo_inc: 0.0,
+        loop_start_beats: Default::default(),
+        loop_end_beats: Default::default(),
+        loop_start_seconds: Default::default(),
+        loop_end_seconds: Default::default(),
+        bar_start: Default::default(),
+        bar_number: 0,
+        time_signature_numerator: 0,
+        time_signature_denominator: 0,
+    }
+}

@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use ff_clap::BLOCK_FRAMES;
 use ff_core::{CommandError, Pitch, Project, Ticks, Track};
 
 use crate::{
@@ -23,6 +24,9 @@ pub struct Render {
     latency: usize,
     pending: VecDeque<bool>,
     min_limiter_gain: f64,
+    block_end: Option<usize>,
+    cutoff: Option<usize>,
+    tempo: f64,
 }
 
 impl Render {
@@ -228,10 +232,14 @@ impl Render {
             0
         };
         let latency = mixer.master.as_ref().map_or(0, Master::latency);
+        let cutoff = cutoff.map(|seconds| frames(seconds, rate));
+        let hosted = mixer
+            .tracks
+            .iter()
+            .flatten()
+            .any(|track| track.hosted.is_some());
         Self {
-            quiet_start: mixer
-                .auto_end
-                .max(cutoff.map_or(0, |seconds| frames(seconds, rate))),
+            quiet_start: mixer.auto_end.max(cutoff.unwrap_or(0)),
             mixer,
             rate,
             beat_range: (first_beat, last_beat),
@@ -242,7 +250,28 @@ impl Render {
             latency,
             pending: vec![false; if required_quiet == 0 { 0 } else { latency }].into(),
             min_limiter_gain: 1.0,
+            block_end: hosted.then_some(0),
+            cutoff,
+            tempo: project.tempo(),
         }
+    }
+
+    /// Creates a fresh processor for each routed or detector-only CLAP track.
+    ///
+    /// # Errors
+    /// Returns the track and descriptor ID if an instrument cannot be prepared.
+    pub fn prepare_instruments(mut self) -> Result<Self, CommandError> {
+        let rate = self.rate;
+        for hosted in self
+            .mixer
+            .tracks
+            .iter_mut()
+            .flatten()
+            .filter_map(|track| track.hosted.as_mut())
+        {
+            hosted.prepare(rate)?;
+        }
+        Ok(self)
     }
 
     /// Returns the start and end beats before any tail or padding.
@@ -250,13 +279,25 @@ impl Render {
         self.beat_range
     }
 
-    /// Measures the remaining audio without keeping all the samples in memory.
-    pub fn measure(mut self) -> Measurement {
+    /// Measures the remaining audio of a native-only render without keeping all samples.
+    ///
+    /// # Panics
+    /// Panics if the render has an unprepared or failing CLAP source. Use [`Self::try_measure`] for hosted instruments.
+    pub fn measure(self) -> Measurement {
+        self.try_measure()
+            .expect("native-only measurement has no fallible source")
+    }
+
+    /// Measures the remaining audio of a render that may include prepared instruments.
+    ///
+    /// # Errors
+    /// Returns the track and descriptor ID if a CLAP source fails.
+    pub fn try_measure(mut self) -> Result<Measurement, CommandError> {
         let rate = self.rate;
         self.min_limiter_gain = 1.0;
-        let mut measurement = measure::render(&mut self, rate);
+        let mut measurement = measure::render(&mut self, rate)?;
         measurement.limiter_reduction_db = 20.0 * self.min_limiter_gain.log10();
-        measurement
+        Ok(measurement)
     }
 
     /// Maximum number of frames this render can produce.
@@ -264,23 +305,35 @@ impl Render {
         self.limit.saturating_sub(self.start)
     }
 
-    /// Fills available interleaved stereo frames and returns the number of frames written.
+    /// Fills available interleaved stereo frames from a native-only render.
+    ///
+    /// # Panics
+    /// Panics if the render has an unprepared or failing CLAP source. Use [`Self::try_read`] for hosted instruments.
     pub fn read(&mut self, out: &mut [f32]) -> usize {
+        self.try_read(out)
+            .expect("native-only render has no fallible source")
+    }
+
+    /// Fills interleaved stereo frames, returning the number written.
+    ///
+    /// # Errors
+    /// Returns the track and descriptor ID if a CLAP source fails. Discard the render on failure.
+    pub fn try_read(&mut self, out: &mut [f32]) -> Result<usize, CommandError> {
         if self.start >= self.limit {
-            return 0;
+            return Ok(0);
         }
         // Discard the lookahead's initial silence, then pre-roll to the range start.
         while self.mixer.frame < self.latency {
-            self.advance();
+            self.advance()?;
         }
         while self.mixer.frame - self.latency < self.start {
-            if self.next_frame().is_none() {
-                return 0;
+            if self.next_frame()?.is_none() {
+                return Ok(0);
             }
         }
         let mut written = 0;
         for frame in out.as_chunks_mut::<2>().0 {
-            let Some(sample) = self.next_frame() else {
+            let Some(sample) = self.next_frame()? else {
                 break;
             };
             *frame = sample;
@@ -289,24 +342,47 @@ impl Render {
             }
             written += 1;
         }
-        written
+        Ok(written)
     }
 
-    fn next_frame(&mut self) -> Option<Stereo> {
+    fn next_frame(&mut self) -> Result<Option<Stereo>, CommandError> {
         if self.mixer.frame - self.latency >= self.limit
             || (self.required_quiet != 0 && self.quiet >= self.required_quiet)
         {
-            return None;
+            return Ok(None);
         }
-        let (frame, pending) = self.advance();
+        let (frame, pending) = self.advance()?;
         if self.required_quiet != 0 && self.mixer.frame - self.latency > self.quiet_start {
             let quiet = frame.iter().all(|sample| sample.abs() < QUIET);
             self.quiet = if quiet && !pending { self.quiet + 1 } else { 0 };
         }
-        Some(frame)
+        Ok(Some(frame))
     }
 
-    fn advance(&mut self) -> (Stereo, bool) {
+    fn advance(&mut self) -> Result<(Stereo, bool), CommandError> {
+        let start = self.mixer.frame;
+        if self.block_end == Some(start) {
+            // Split at retained range boundaries, note cutoff and the lookahead flush.
+            let end = [
+                self.start,
+                self.cutoff.unwrap_or(self.limit),
+                self.limit,
+                self.limit.saturating_add(self.latency),
+            ]
+            .into_iter()
+            .filter(|&boundary| boundary > start)
+            .fold(start.saturating_add(BLOCK_FRAMES), usize::min);
+            for hosted in self
+                .mixer
+                .tracks
+                .iter_mut()
+                .flatten()
+                .filter_map(|track| track.hosted.as_mut())
+            {
+                hosted.refill(start, end, self.tempo)?;
+            }
+            self.block_end = Some(end);
+        }
         let frame = self.mixer.next_frame();
         let pending = self.required_quiet != 0
             && self.mixer.frame > self.quiet_start
@@ -329,7 +405,7 @@ impl Render {
         } else {
             pending
         };
-        (frame, pending)
+        Ok((frame, pending))
     }
 }
 

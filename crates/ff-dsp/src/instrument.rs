@@ -1,3 +1,5 @@
+pub(crate) mod hosted;
+
 use ff_core::{CatalogPayload, Pad, Patch, Project, Track};
 
 use crate::{

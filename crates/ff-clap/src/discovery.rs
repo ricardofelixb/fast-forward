@@ -25,6 +25,14 @@ pub struct Descriptor {
     pub features: Vec<String>,
 }
 
+impl Descriptor {
+    fn is_instrument(&self) -> bool {
+        self.features
+            .iter()
+            .any(|feature| feature.as_bytes() == INSTRUMENT.to_bytes())
+    }
+}
+
 /// First descriptor and owning entry for each ID on this CLAP owner.
 #[derive(Debug)]
 pub struct Catalog<E = Entry>(BTreeMap<String, (Descriptor, Rc<E>)>);
@@ -116,12 +124,12 @@ impl<E> Catalog<E> {
         self.0
             .values()
             .map(|(descriptor, _)| descriptor)
-            .filter(|descriptor| {
-                descriptor
-                    .features
-                    .iter()
-                    .any(|feature| feature.as_bytes() == INSTRUMENT.to_bytes())
-            })
+            .filter(|descriptor| descriptor.is_instrument())
+    }
+
+    pub(super) fn instrument(&self, id: &str) -> Option<&E> {
+        let (descriptor, entry) = self.0.get(id)?;
+        descriptor.is_instrument().then_some(entry.as_ref())
     }
 
     /// Looks up the winning entry by descriptor ID, regardless of plugin kind.

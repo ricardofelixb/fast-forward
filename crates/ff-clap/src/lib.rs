@@ -7,6 +7,7 @@
 mod discovery;
 mod host;
 mod instrument;
+mod offline;
 mod owner;
 
 use std::ffi::{CStr, CString};
@@ -21,7 +22,8 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
-pub use owner::{installed_instruments, shutdown};
+pub use offline::{BLOCK_FRAMES, NoteEdge, OfflineInstrument};
+pub use owner::{installed_instruments, prepare_instrument, shutdown};
 
 /// A loaded CLAP entry owned by the host's main thread.
 pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
@@ -159,6 +161,15 @@ pub enum ClapError {
     /// The render rate, frame count, note, or timing is invalid.
     #[error("invalid CLAP note render settings")]
     RenderSettings,
+    /// Offline rendering cannot honor a hard realtime requirement.
+    #[error("CLAP instrument requires realtime processing")]
+    RealtimeOnly,
+    /// The plugin refused to switch offline before activation.
+    #[error("CLAP instrument rejected offline rendering")]
+    OfflineMode,
+    /// The main-thread owner is unavailable.
+    #[error("CLAP owner: {0}")]
+    Owner(#[source] std::io::Error),
     /// The audio owner could not be started.
     #[error("could not spawn CLAP audio thread: {0}")]
     AudioThread(#[from] std::io::Error),
