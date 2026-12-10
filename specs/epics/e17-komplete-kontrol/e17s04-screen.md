@@ -13,13 +13,13 @@ ADDED: **After:** `ff-kontrol` draws the three screen views the controller needs
 - `pub fn reports(model: Model, frame: &Frame) -> Vec<Vec<u8>>`: the header, the byte layout (expected: one byte per column of eight pixels, bit 0 at the top), inversion, and the split into writes (expected: two 256-byte halves at page offsets 0 and 2) exactly as PROTOCOL.md records for each model.
 - Golden frames are plain text files in `crates/ff-kontrol/tests/fixtures/screen/*.txt` in the `to_ascii` format; a failing comparison prints the actual frame so a reviewer can update the file deliberately.
 
-Reason for Depth: `Frame` separates layout from the device encoding, so layouts are reviewed as text and the per-model byte format is tested once against the probe's confirmed report.
+Reason for Depth: `Frame` separates layout from the device encoding, so layouts are reviewed as text and report bytes are checked independently of rendering.
 
-Impact: new `crates/ff-kontrol/src/{screen,font}.rs`. Dependents: e17s05 and every story that changes what the screen shows. Test gap: no rendering code for a 1-bit display exists in the repository; the e17s01 `screen.hex` is the only hardware truth.
+Impact: new `crates/ff-kontrol/src/{screen,font}.rs`. Dependents: e17s05 and every story that changes what the screen shows. Automated tests check the documented report bytes but cannot establish what a keyboard displays.
 
-Accepted limits: One small font; no proportional text, no scrolling of long names (they are cut). Non-ASCII track and parameter names show `?` for each unsupported character. The A-series encoding stays unverified until e17s14.
+Accepted limits: One small font; no proportional text, no scrolling of long names (they are cut). Non-ASCII track and parameter names show `?` for each unsupported character. Visual verification on the M32 and A-series is deferred to the hands-on session in e17s14.
 
 ## 17. Acceptance
 - New `crates/ff-kontrol/tests/screen.rs` comparing `to_ascii` with golden files for: a full page of eight knobs with bars, a page with empty slots and a long title, a detail view, a three-line message, and a name longer than its column.
 - Every glyph for ASCII 32–126 fits 3×5 and no two printable glyphs are identical except where the font defines them so on purpose (space only).
-- `reports(Model::M32, frame)` for the probe's test frame equals the reports in `crates/ff-kontrol/tests/fixtures/m32/screen.hex`; the A-series encoding of the same frame matches PROTOCOL.md's A-series layout.
+- `reports(Model::M32, frame)` for the probe's test frame equals `crates/ff-kontrol/tests/fixtures/screen/m32-probe.hex`. The fixture comes from the probe's inverted, bit-0-at-top writes to a temporary file and is not a hardware capture. Synthetic expectations check the same frame for each A-series model against PROTOCOL.md.

@@ -1,7 +1,7 @@
 story_id: e17s04
 title: "Draw and encode the 128×32 screen"
 spec: e17s04-screen.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-kontrol --test screen"
 tasks:
@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-kontrol --test screen"
   - id: 3
     description: Add reports() per model and check it against the probe's screen.hex and the A-series layout.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, screen]}
     verify: "cargo nextest run --locked -p ff-kontrol --test screen --test fixtures"

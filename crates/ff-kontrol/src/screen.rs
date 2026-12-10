@@ -1,6 +1,6 @@
 //! Pixel drawing and views for the Komplete Kontrol display.
 
-use crate::font;
+use crate::{font, models::Model};
 
 const WIDTH: usize = 128;
 const HEIGHT: usize = 32;
@@ -151,4 +151,38 @@ fn bar(frame: &mut Frame, x: usize, y: usize, width: usize, fraction: Option<f32
         let pixels = (fraction.clamp(0.0, 1.0) * width as f32).round() as usize;
         frame.fill(x, y, pixels, 1, true);
     }
+}
+
+/// Encode a frame as two HID output reports in display order.
+/// The documented polarity and pixel order await visual verification on hardware.
+pub fn reports(model: Model, frame: &Frame) -> Vec<Vec<u8>> {
+    // PROTOCOL.md uses the same candidate layout for M32 and A-series keyboards.
+    match model {
+        Model::M32 | Model::A25 | Model::A49 | Model::A61 => [0, 2]
+            .into_iter()
+            .map(|page| screen_report(page, frame))
+            .collect(),
+    }
+}
+
+fn screen_report(page: u8, frame: &Frame) -> Vec<u8> {
+    const PAGE_HEIGHT: usize = 8;
+    const PAGES_PER_REPORT: usize = 2;
+    let header = [0xe0, 0, 0, page, 0, 0x80, 0, 2, 0];
+    let mut output = Vec::with_capacity(header.len() + PAGES_PER_REPORT * WIDTH);
+    output.extend(header);
+
+    let start = usize::from(page);
+    for page in start..start + PAGES_PER_REPORT {
+        for x in 0..WIDTH {
+            let mut column = 0xff;
+            for bit in 0..PAGE_HEIGHT {
+                if frame.get(x, page * PAGE_HEIGHT + bit) {
+                    column &= !(1 << bit);
+                }
+            }
+            output.push(column);
+        }
+    }
+    output
 }
