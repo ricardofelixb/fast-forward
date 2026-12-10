@@ -246,6 +246,74 @@ fn disk_set_changes_render_and_measure_and_reports_the_previous_value() {
 }
 
 #[test]
+fn disk_reads_and_edits_parameters_on_inserts_and_returns() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    disk_song(dir);
+    fs::write(dir.join("system/fixture-live.clap"), []).unwrap();
+    let run = |args: &[&str]| json_ok(disk_cli(dir).args(args).arg("--json").output().unwrap());
+    run(&[
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    run(&["track", "insert", "add", "t1", "eq"]);
+    run(&["return", "add"]);
+    run(&[
+        "return",
+        "effect",
+        "add",
+        "r1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    run(&["return", "effect", "add", "r1", "delay"]);
+    for (id, owner, owner_id, absent) in [
+        ("i1", "track", "t1", "return"),
+        ("i3", "return", "r1", "track"),
+    ] {
+        let reply = json_ok(disk(dir, &["list", id, "--json"]));
+        assert_eq!(reply["target"], id);
+        assert_eq!(reply[owner], owner_id);
+        assert!(reply.get(absent).is_none());
+        assert_eq!(reply["plugin"], "ff.effect");
+        assert_eq!(reply["params"][0]["name"], "Feedback");
+        assert_eq!(reply["params"][1]["name"], "Mix");
+        let get = json_ok(disk(dir, &["get", id, "feedback", "--json"]));
+        assert_eq!(get["target"], id);
+        assert_eq!(get[owner], owner_id);
+        assert_eq!(get["param"]["value"], 0.5);
+    }
+    let measure = || run(&["measure", "--track", "t1"]);
+    let before = measure();
+    let set = json_ok(disk(dir, &["set", "i1", "feedback", "0.8", "--json"]));
+    assert_eq!(set["target"], "i1");
+    assert_eq!(set["track"], "t1");
+    assert_eq!(set["param"]["value"], 0.8);
+    assert_eq!(set["previous"]["value"], 0.5);
+    let after = measure();
+    for field in ["duration_s", "rms_dbfs"] {
+        assert!(
+            after[field].as_f64().unwrap() > before[field].as_f64().unwrap(),
+            "{field}: {before} -> {after}"
+        );
+    }
+    for (id, code) in [
+        ("i2", "not_clap_effect"),
+        ("delay1", "not_clap_effect"),
+        ("i999", "unknown_plugin_target"),
+    ] {
+        json_error(&disk(dir, &["list", id, "--json"]), code);
+        json_error(&disk(dir, &["set", id, "feedback", "0.8", "--json"]), code);
+    }
+}
+
+#[test]
 fn disk_set_rejects_invalid_edits_without_saving() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
