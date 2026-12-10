@@ -50,11 +50,13 @@ fn an_insert_added_live_keeps_echoing_after_stop() {
     let mut tail = vec![0.0; 3 * ECHO * 2];
     live.process(&mut tail);
     assert!(!input.status().playing);
-    for echo in 1..=3 {
-        let at = (echo * ECHO - 256) * 2;
-        assert!(
-            tail[at..at + 512].iter().any(|sample| *sample > 0.08),
-            "echo {echo}"
+    let first = tail.iter().position(|sample| *sample > 0.05).unwrap();
+    assert!((ECHO * 2 - 1024..ECHO * 2).contains(&first));
+    let sample = tail[first];
+    for (echo, gain) in [(1, 0.5), (2, 0.25)] {
+        assert_eq!(
+            tail[first + echo * ECHO * 2].to_bits(),
+            (sample * gain).to_bits()
         );
     }
 }

@@ -5,7 +5,7 @@ use ff_core::{CommandError, DetectorSource, EqBandKind, Insert, InsertEffect, Pr
 
 use crate::{
     Compressor, CompressorSettings,
-    clap_effect::ClapSlot,
+    clap_effect::{ClapSlot, LiveEffects},
     effects::Stereo,
     eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
 };
@@ -48,6 +48,35 @@ pub(crate) struct InsertEdit {
     previous: Box<[Option<usize>]>,
 }
 
+impl InsertEdit {
+    pub(crate) fn prepare_live(
+        &mut self,
+        track: &Track,
+        old: &Track,
+        rate: u32,
+        effects: &mut LiveEffects,
+    ) {
+        for ((slot, insert), &previous) in self
+            .chain
+            .0
+            .iter_mut()
+            .zip(track.inserts())
+            .zip(&self.previous)
+        {
+            let reuse =
+                previous.is_some_and(|index| same_clap_revision(insert, &old.inserts()[index]));
+            slot.prepare_live(insert, rate, effects, reuse);
+        }
+    }
+}
+
+pub(crate) fn same_clap_revision(a: &Insert, b: &Insert) -> bool {
+    match (a.effect(), b.effect()) {
+        (InsertEffect::Clap(a), InsertEffect::Clap(b)) => a.same_revision(b),
+        _ => false,
+    }
+}
+
 impl InsertChain {
     pub(crate) fn compile(project: &Project, track: &Track, rate: u32) -> Self {
         Self(
@@ -79,6 +108,12 @@ impl InsertChain {
                 .collect(),
         );
         InsertEdit { chain, previous }
+    }
+
+    pub(crate) fn prepare_live(&mut self, track: &Track, rate: u32, effects: &mut LiveEffects) {
+        for (slot, insert) in self.0.iter_mut().zip(track.inserts()) {
+            slot.prepare_live(insert, rate, effects, false);
+        }
     }
 
     pub(crate) fn replace(&mut self, edit: &mut InsertEdit) {
@@ -148,6 +183,8 @@ impl InsertChain {
         for slot in &mut self.0 {
             if !slot.bypassed {
                 frame = slot.processor.process(frame, sources, time)?;
+            } else if let Processor::Clap(clap) = &mut slot.processor {
+                clap.advance_bypassed(time);
             }
         }
         Ok(frame)
@@ -155,6 +192,14 @@ impl InsertChain {
 }
 
 impl Slot {
+    fn prepare_live(&mut self, insert: &Insert, rate: u32, effects: &mut LiveEffects, reuse: bool) {
+        if let Processor::Clap(clap) = &mut self.processor
+            && !(reuse && effects.get(insert.id()).is_some_and(Result::is_ok))
+        {
+            effects.insert(insert.id().to_owned(), clap.prepare_live(rate));
+        }
+    }
+
     fn compile(
         project: &Project,
         track: &Track,
@@ -240,6 +285,7 @@ impl Processor {
                         .set_settings(eq.settings);
                 }
             }
+            (Self::Clap(clap), Self::Clap(old)) => clap.carry_state(old),
             _ => {}
         }
     }

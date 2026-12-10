@@ -14,11 +14,12 @@ use std::{
 };
 
 use ff_core::{
-    CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks, Track, TrackKind,
+    CommandError, Document, InsertEffect, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks,
+    Track, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
-    open_lane_fades,
+    AudioPool, Audition, LiveChange, LiveEffects, MeterBank, Mixer, PreparedHosted, Retired,
+    live_changes, open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -175,6 +176,7 @@ pub struct EngineInput {
 struct Plugins {
     errors: BTreeMap<String, CommandError>,
     states: BTreeMap<String, HostedState>,
+    effects: LiveEffects,
 }
 
 #[derive(Debug)]
@@ -262,6 +264,9 @@ impl LiveEngine {
             state
                 .mixer
                 .prepare_hosted(project, |track, id| plugins.prepare(track, id, rate, None));
+            state
+                .mixer
+                .prepare_live_effects(project, &mut plugins.effects);
             plugins
         });
         (
@@ -337,10 +342,10 @@ impl LiveEngine {
                 if playing && offset != 0 {
                     self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
                 }
-                *frame = self
-                    .state
-                    .mixer
-                    .next_live_frame(self.state.transport.project_frame(), playing);
+                *frame = self.state.mixer.next_live_frame_at(
+                    self.state.transport.project_frame(),
+                    self.state.transport.block_time(self.state.transport.frame),
+                );
                 self.click.mix(&self.state.transport, frame);
                 self.state.transport.advance();
             }
@@ -1215,6 +1220,15 @@ impl EngineInput {
             if let Err((id, error)) = plugins.load_revisions(&before.project, project) {
                 plugins.errors.insert(id.into(), error);
             }
+            plugins.effects.retain(|id, _| {
+                project
+                    .tracks()
+                    .iter()
+                    .flat_map(|track| track.inserts())
+                    .any(|insert| {
+                        insert.id() == id && matches!(insert.effect(), InsertEffect::Clap(_))
+                    })
+            });
         }
         for mut change in live_changes(
             &before.project,
@@ -1230,6 +1244,12 @@ impl EngineInput {
                         .map(|(_, hosted)| hosted);
                     plugins.prepare(track, id, self.rate, prepared)
                 });
+                change.prepare_live_effects(
+                    &before.project,
+                    project,
+                    self.rate,
+                    &mut plugins.effects,
+                );
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
@@ -1260,6 +1280,9 @@ impl EngineInput {
             state.mixer.prepare_hosted(&snapshot.project, |track, id| {
                 plugins.prepare(track, id, self.rate, None)
             });
+            state
+                .mixer
+                .prepare_live_effects(&snapshot.project, &mut plugins.effects);
         }
         self.prepared.messages.push_back(Message::Reset(
             state,
@@ -1349,6 +1372,11 @@ impl EngineInput {
     /// Load failure for this track's most recently prepared CLAP source.
     pub fn plugin_error(&self, track: &str) -> Option<&CommandError> {
         self.plugins.as_ref()?.errors.get(track)
+    }
+
+    /// Control handle for the most recently prepared live instance of this insert.
+    pub fn effect_state_handle(&self, insert: &str) -> Option<&ff_clap::StateHandle> {
+        self.plugins.as_ref()?.effects.get(insert)?.as_ref().ok()
     }
 
     pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
