@@ -19,7 +19,8 @@ pub mod sound_library;
 mod transport;
 
 pub use controller::{
-    Controller, ControllerOptions, ControllerState, ControllerStatus, Knob, KnobMap,
+    Controller, ControllerOptions, ControllerState, ControllerStatus, Knob, KnobMap, UiKey, UiLink,
+    UiRequest,
 };
 pub use edits::{execute_batch, execute_edit};
 pub use folders::music_folder;

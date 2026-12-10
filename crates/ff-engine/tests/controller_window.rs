@@ -69,20 +69,20 @@ fn attached_window_gets_buttons_and_wakes_then_headless_controls_resume() {
 
     let (wake, wakes) = mpsc::channel();
     let requests = controller.link().attach(Box::new(move || {
-        drop(wake.send(()));
+        let _ = wake.send(());
     }));
     let track = String::from("t1");
     for (button, request) in [
         (
             Button::Browser,
             UiRequest::Browser {
-                track: track.clone(),
+                track: Some(track.clone()),
             },
         ),
         (
             Button::Quantize,
             UiRequest::Quantize {
-                track: track.clone(),
+                track: Some(track.clone()),
             },
         ),
         (Button::Up, UiRequest::Key(UiKey::Up)),

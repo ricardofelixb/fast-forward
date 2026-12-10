@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test controller_window && car
 tasks:
   - id: 1
     description: Add UiRequest, UiKey and UiLink to the controller with headless fallback when no window is attached, and bind BROWSER, QUANTIZE, the 4-D pushes and PLUG-IN on built-in patches.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, window]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_window"
