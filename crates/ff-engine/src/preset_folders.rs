@@ -59,6 +59,18 @@ fn read_or_empty(path: Option<&Path>) -> (BTreeMap<String, PathBuf>, Option<Stri
     }
 }
 
+pub(crate) fn index(
+    plugin: &str,
+    no_wait: bool,
+) -> (
+    Result<ff_clap::PresetStatus, ff_clap::ClapError>,
+    Option<String>,
+) {
+    let (folders, warning) = read_or_empty(user_config_file(FILE).as_deref());
+    let status = ff_clap::preset_index(plugin, folders.get(plugin).map(PathBuf::as_path), no_wait);
+    (status, warning)
+}
+
 pub(crate) fn with_warning(mut reply: Value, warning: Option<String>) -> Value {
     if let Some(warning) = warning {
         reply["warnings"] = json!([warning]);

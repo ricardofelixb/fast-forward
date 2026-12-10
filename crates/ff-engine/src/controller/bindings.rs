@@ -148,7 +148,7 @@ impl Bindings {
         }
         if !track.is_some_and(|track| match track.clap_id() {
             Some(plugin) => matches!(
-                ff_clap::preset_index(plugin, true),
+                crate::preset_folders::index(plugin, true).0,
                 Ok(ff_clap::PresetStatus::Complete(index)) if !index.presets.is_empty()
             ),
             None => view.project.track_sound(track).is_some(),
