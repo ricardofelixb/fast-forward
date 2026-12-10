@@ -512,10 +512,30 @@ impl Session {
                     .iter()
                     .any(|(_, command)| self.removes_armed(command))
                 {
+                    // A rejected assignment must not commit a take before batch preparation.
+                    if self.engine.recording()
+                        && let Some((line, command)) = commands
+                            .iter()
+                            .find(|(_, command)| matches!(command, Command::TrackPlugin { .. }))
+                    {
+                        return Err(CommandError::new(
+                            "recording_active",
+                            "cannot assign a CLAP instrument in a batch that removes the recording track.",
+                            "End the take before running the batch.",
+                        )
+                        .at_line(*line, command.spec().name)
+                        .into());
+                    }
                     self.finish_recording()?;
                 }
                 let folder = self.project_path.as_deref().and_then(Path::parent);
-                Ok(json!(execute_batch(&mut self.document, commands, folder)?))
+                let playing_live = self.live_output && self.engine.status().playing;
+                Ok(json!(execute_batch(
+                    &mut self.document,
+                    commands,
+                    folder,
+                    playing_live
+                )?))
             }
             Request::Command(command) => {
                 self.guard_recording_edit(&command)?;
@@ -611,7 +631,13 @@ impl Session {
                     self.finish_recording()?;
                 }
                 let folder = self.project_path.as_deref().and_then(Path::parent);
-                Ok(json!(execute_edit(&mut self.document, edit, folder)?))
+                let playing_live = self.live_output && self.engine.status().playing;
+                Ok(json!(execute_edit(
+                    &mut self.document,
+                    edit,
+                    folder,
+                    playing_live
+                )?))
             }
             other => Err(RequestError::new(
                 "invalid_command",
@@ -1212,6 +1238,31 @@ mod tests {
         let peak_dbfs = json["master"]["peak_dbfs"].as_f64().unwrap();
         assert!((-6.0..=-1.0).contains(&peak_dbfs));
         assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
+    }
+
+    #[test]
+    fn live_clap_swap_refuses_without_changing_the_document() {
+        let session = metered_session(None);
+        let run = |name, args: &[&str]| {
+            session
+                .execute(Command::parse_text(name, args).unwrap().into())
+                .result
+                .unwrap()
+        };
+        run("track add", &["Keys"]);
+        run("play", &[]);
+        let before = run("state", &[]);
+        let assignment = || Command::parse_text("track plugin", &["t1", "ff.fixture"]).unwrap();
+        let rename = Command::parse_text("track rename", &["t1", "Changed"]).unwrap();
+        for request in [
+            Request::Command(assignment()),
+            Request::Batch(vec![(1, rename), (2, assignment())]),
+        ] {
+            let error = session.execute(request).result.unwrap_err();
+            assert_eq!(error.code, "clap_live_swap");
+            assert_eq!(run("state", &[]), before);
+        }
+        assert!(session.status().transport.playing);
     }
 
     #[test]

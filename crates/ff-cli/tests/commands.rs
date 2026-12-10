@@ -349,6 +349,10 @@ fn each_registry_example_runs_against_a_fixture() {
         }
         seed_inserts_for_example(dir, spec.name);
         match spec.name {
+            "track plugin" => {
+                fs::create_dir(dir.join("system")).unwrap();
+                fs::write(dir.join("system/fixture.clap"), []).unwrap();
+            }
             "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain" => {
                 seed_audio_for_example(dir, spec.name);
             }

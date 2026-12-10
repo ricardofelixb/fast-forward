@@ -3607,6 +3607,39 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward track plugin t1 ff.fixture",
+      "group": "track",
+      "kind": "edit",
+      "name": "track plugin",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "CLAP descriptor ID from fast-forward plugin list",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Assign an installed CLAP instrument to a note track",
+      "undoable": true
+    },
+    {
       "example": "fast-forward track insert add t1 eq",
       "group": "track",
       "kind": "edit",
@@ -4210,13 +4243,13 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward track list",
+      "example": "fast-forward track list --json",
       "group": "track",
       "kind": "query",
       "name": "track list",
       "needs_app": false,
       "params": [],
-      "summary": "List tracks",
+      "summary": "List tracks and their assigned sounds in JSON",
       "undoable": false
     },
     {

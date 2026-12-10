@@ -222,7 +222,7 @@ fn automation_batch_does_not_copy_the_growing_lane_for_each_edit() {
         .map(|(index, cmd)| (index + 1, cmd))
         .collect();
     let bytes = measure(|| {
-        let outcome = execute_batch(&mut doc, commands, None).unwrap();
+        let outcome = execute_batch(&mut doc, commands, None, false).unwrap();
         assert!(matches!(outcome, Outcome::Batch { applied: 10_000 }));
     })
     .bytes_total;
