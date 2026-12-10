@@ -51,7 +51,7 @@ pub(crate) fn render(
         bits_per_sample,
         sample_format,
     };
-    let mut render = Render::with_audio(
+    let render = Render::with_audio(
         project, pool, None, opts.from, opts.to, opts.tail, opts.rate,
     )?;
     // RIFF stores its byte count in 32 bits. Reserve space for its headers.
@@ -60,6 +60,7 @@ pub(crate) fn render(
         render.max_frames() <= max_frames,
         "the render is too long for a WAV file."
     );
+    let mut render = render.prepare_instruments()?;
     let (frames, peak, clipped_samples) =
         write_atomic(path, true, |file| write_samples(file, &mut render, spec))?;
     Ok(WavReport {
@@ -85,7 +86,7 @@ fn write_samples(
     let scale =
         (spec.sample_format == SampleFormat::Int).then(|| 1_i32 << (spec.bits_per_sample - 1));
     loop {
-        let frames = render.read(&mut buffer);
+        let frames = render.try_read(&mut buffer)?;
         if frames == 0 {
             break;
         }

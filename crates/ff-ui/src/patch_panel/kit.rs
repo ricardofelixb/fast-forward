@@ -116,8 +116,11 @@ fn assigned_kit<'a>(
     kit: &str,
 ) -> Result<(&'a Kit, CatalogId<'a>), String> {
     let track = project.track(track).map_err(|error| error.to_string())?;
-    match project.resolve_kit(track.patch()) {
-        Ok((map, id)) if id.reference() == kit => Ok((map, id)),
+    match track
+        .patch()
+        .and_then(|reference| project.resolve_kit(reference).ok())
+    {
+        Some((map, id)) if id.reference() == kit => Ok((map, id)),
         _ => Err("The track no longer uses this kit. Reopen the kit inspector.".into()),
     }
 }
@@ -183,7 +186,7 @@ pub(super) fn edit(
         Action::Assign => return Some(Edit::Pick(track.id().into(), Mode::Kit)),
         _ => {}
     }
-    let (kit, id) = project.resolve_kit(track.patch()).ok()?;
+    let (kit, id) = project.resolve_kit(track.patch()?).ok()?;
     let reference = id.reference().into_owned();
     if matches!(action, Action::Copy) {
         return Some(name(track, Some(reference), false));

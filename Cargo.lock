@@ -1500,6 +1500,7 @@ name = "ff-dsp"
 version = "0.1.0"
 dependencies = [
  "ebur128",
+ "ff-clap",
  "ff-core",
  "realfft",
  "serde",

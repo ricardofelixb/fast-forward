@@ -122,7 +122,7 @@ impl Project {
         if track.kind() != TrackKind::Notes {
             return None;
         }
-        match self.find_sound(track.patch())?.payload {
+        match self.track_sound(track)?.payload {
             CatalogPayload::Patch(patch) => Some(patch),
             CatalogPayload::Kit(_) => None,
         }

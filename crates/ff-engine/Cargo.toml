@@ -27,6 +27,7 @@ xdg-user.workspace = true
 
 [dev-dependencies]
 allocation-counter.workspace = true
+ff-clap = { workspace = true, features = ["test-synth"] }
 tempfile.workspace = true
 
 [lints]

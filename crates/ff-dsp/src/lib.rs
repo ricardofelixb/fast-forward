@@ -35,7 +35,7 @@ use graph::POLYPHONY;
 pub use graph::{CompiledPatch, compile};
 pub use hum::{HumAnalysis, HumNoteEdge, HumNoteStream, HumSignal, HumSpan};
 use inserts::InsertChain;
-use instrument::Instrument;
+use instrument::{Instrument, hosted::Hosted};
 pub use master::Master;
 pub use measure::{Measurement, measure};
 use meter::Peak;
@@ -162,16 +162,11 @@ impl Mixer {
             .map(|track| track.auto_end)
             .max()
             .unwrap_or(0);
-        if !matches!(scope, Scope::Mix) {
+        if !matches!(scope, Scope::Mix)
+            || tracks.iter().flatten().any(|track| track.hosted.is_some())
+        {
             // A detector-only source must not extend the scoped render or feed a strip.
-            let mut detectors = vec![false; tracks.len()];
-            for index in tracks
-                .iter()
-                .flatten()
-                .flat_map(|track| track.inserts.detectors())
-            {
-                detectors[index] = true;
-            }
+            let detectors = detector_sources(&tracks);
             for ((slot, track), needed) in tracks.iter_mut().zip(project.tracks()).zip(detectors) {
                 if needed && slot.is_none() {
                     let mut mixer = TrackMixer::compile(
@@ -185,9 +180,13 @@ impl Mixer {
                     );
                     mixer.routed = false;
                     *slot = Some(Box::new(mixer));
+                } else if !needed && let Some(slot) = slot.as_mut().filter(|slot| !slot.routed) {
+                    slot.hosted = None;
                 }
             }
-            compact_scope(&mut tracks);
+            if !matches!(scope, Scope::Mix) {
+                compact_scope(&mut tracks);
+            }
         }
         Self {
             sources: vec![[0.0; 2]; tracks.len()],
@@ -301,6 +300,7 @@ struct TrackMixer {
     events: Vec<Event>,
     next: usize,
     instrument: Instrument,
+    hosted: Option<Box<Hosted>>,
     // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
     volume_lane: Option<Lane>,
@@ -336,11 +336,15 @@ impl TrackMixer {
             Self::audio(track, seconds_per_beat, rate, end, gain, pool)
         } else {
             let instrument = Instrument::compile(project, track, rate, pool);
-            let (cutoff, pad) = match schedule {
-                Schedule::Live => (Some(0.0), None),
-                Schedule::Offline { pad } => (end, pad),
-            };
-            Self::notes(track, instrument, seconds_per_beat, rate, cutoff, gain, pad)
+            Self::notes(
+                track,
+                instrument,
+                seconds_per_beat,
+                rate,
+                end,
+                gain,
+                schedule,
+            )
         }
     }
 
@@ -349,10 +353,18 @@ impl TrackMixer {
         instrument: Instrument,
         seconds_per_beat: f64,
         rate: u32,
-        cutoff: Option<f64>,
+        end: Option<f64>,
         gain: Stereo,
-        pad: Option<Pitch>,
+        schedule: Schedule,
     ) -> Self {
+        let (cutoff, pad, mut hosted) = match schedule {
+            Schedule::Live => (Some(0.0), None, None),
+            Schedule::Offline { pad } => (
+                end,
+                pad,
+                track.clap_id().map(|id| Box::new(Hosted::new(track, id))),
+            ),
+        };
         // Simulate the allocated gates to find the last surviving release.
         let mut slots = vec![[(0, 0); POLYPHONY]; instrument.graph_count()];
         let mut last_end: Option<f64> = None;
@@ -367,10 +379,19 @@ impl TrackMixer {
         .filter(|(note, _)| pad.is_none_or(|pitch| note.note.pitch() == pitch))
         .enumerate()
         .filter_map(|(order, (note, start))| {
-            let end = voice::end_beat(note) * seconds_per_beat;
+            let beat = if hosted.is_some() {
+                note.end.beats()
+            } else {
+                voice::end_beat(note)
+            };
+            let end = beat * seconds_per_beat;
             let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
             last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
             let end = frames(end, rate).max(start);
+            if let Some(hosted) = &mut hosted {
+                hosted.gate(order, note.note, start, end);
+                return None;
+            }
             let (graph, note) = instrument.route(NoteOn::new(note, start, end))?;
             let slots = &mut slots[graph];
             let slot = voice::slot(
@@ -382,6 +403,9 @@ impl TrackMixer {
             Some(Event { graph, slot, note })
         })
         .collect();
+        if let Some(hosted) = &mut hosted {
+            hosted.sort();
+        }
         let auto_end = slots
             .iter()
             .flatten()
@@ -393,6 +417,7 @@ impl TrackMixer {
             events,
             next: 0,
             instrument,
+            hosted,
             last_end,
             auto_end,
             live: None,
@@ -422,6 +447,7 @@ impl TrackMixer {
             events: Vec::new(),
             next: 0,
             instrument: Instrument::silent(rate, pool),
+            hosted: None,
             gain,
             volume_lane: None,
             sends: Sends::default(),
@@ -442,6 +468,9 @@ impl TrackMixer {
     }
 
     fn sample_source(&mut self, frame: usize, playing: bool, time: AutomationFrame) -> Stereo {
+        if let Some(hosted) = &self.hosted {
+            return hosted.sample(frame);
+        }
         while let Some(event) = self
             .events
             .get(self.next)
@@ -477,8 +506,21 @@ impl TrackMixer {
 
     fn pending(&self) -> bool {
         // The pan gains of an audible automated strip are never both zero.
-        self.gain.iter().any(|&gain| gain != 0.0) && self.instrument.pending()
+        self.gain.iter().any(|&gain| gain != 0.0)
+            && (self.instrument.pending() || self.hosted.as_deref().is_some_and(Hosted::pending))
     }
+}
+
+fn detector_sources(tracks: &[Option<Box<TrackMixer>>]) -> Vec<bool> {
+    let mut needed = vec![false; tracks.len()];
+    for index in tracks
+        .iter()
+        .flatten()
+        .flat_map(|track| track.inserts.detectors())
+    {
+        needed[index] = true;
+    }
+    needed
 }
 
 // Keep just routed tracks and their detector sources in the per-frame passes.

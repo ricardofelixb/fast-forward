@@ -109,8 +109,8 @@ fn factory_voices_list_assign_and_reload_by_identity() {
     assert_eq!(reopened.patches(), []);
     assert_eq!(reopened.tracks().len(), voices().count());
     for (track, Voice { name, .. }) in reopened.tracks().iter().zip(voices()) {
-        assert_eq!(track.patch(), factory_id(name).reference());
-        assert_eq!(reopened.patch(track.patch()).unwrap().name(), name);
+        assert_eq!(track.patch(), Some(factory_id(name).reference().as_ref()));
+        assert_eq!(reopened.patch(track.patch().unwrap()).unwrap().name(), name);
     }
 }
 

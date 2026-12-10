@@ -1,7 +1,7 @@
 story_id: e14s02
 title: "Find installed instruments by descriptor ID"
 spec: e14s02-discovery.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-clap --test discovery && cargo nextest run --locked -p ff-cli --test plugin_list --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:

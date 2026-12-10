@@ -462,7 +462,14 @@ fn measure(
     let (render, scope) = match (track, pad, ret) {
         (Some(id), Some(selector), None) => {
             let track = project.note_track(id)?;
-            let (kit, _) = project.resolve_kit(track.patch())?;
+            let reference = track.patch().ok_or_else(|| {
+                CommandError::new(
+                    "not_a_kit",
+                    format!("{id} uses a CLAP instrument, not a kit."),
+                    "Measure the whole track without --pad.",
+                )
+            })?;
+            let (kit, _) = project.resolve_kit(reference)?;
             let pad = kit.pad(selector)?;
             let render = Render::pad_with_audio(project, &pool, track, pad.note, from, to, tail)?;
             (
@@ -484,7 +491,7 @@ fn measure(
         scope,
         from,
         to,
-        measurement: render.measure(),
+        measurement: render.prepare_instruments()?.try_measure()?,
     })
 }
 
@@ -720,7 +727,7 @@ fn sound_tracks(project: &Project) -> BTreeMap<CatalogId<'_>, Vec<&str>> {
     let mut tracks = BTreeMap::<_, Vec<_>>::new();
     for track in project.tracks() {
         if track.kind() == TrackKind::Notes
-            && let Ok(entry) = project.resolve_sound(track.patch())
+            && let Some(entry) = project.track_sound(track)
         {
             tracks.entry(entry.id).or_default().push(track.id());
         }

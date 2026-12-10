@@ -1,0 +1,293 @@
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use clack_extensions::{
+    audio_ports::{
+        AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts,
+        PluginAudioPortsImpl,
+    },
+    note_ports::{
+        NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
+    },
+    render::{PluginRender, PluginRenderImpl, RenderMode},
+    tail::{PluginTail, PluginTailImpl, TailLength},
+    thread_check::HostThreadCheck,
+};
+use clack_plugin::entry::prelude::{HostInfo, PluginInstance};
+use clack_plugin::events::event_types::{NoteOffEvent, NoteOnEvent, TransportFlags};
+use clack_plugin::prelude::*;
+
+const FAILURE: PluginError = PluginError::Message("gate fixture rejected the host call");
+static CREATED: AtomicU32 = AtomicU32::new(0);
+static DESTROYED: AtomicU32 = AtomicU32::new(0);
+
+#[doc(hidden)]
+pub static FIXTURE_CALLBACKS: AtomicU32 = AtomicU32::new(0);
+
+/// Counts successful constructions and main-thread destructions of the test synth.
+pub fn fixture_instances() -> (u32, u32) {
+    (
+        CREATED.load(Ordering::Relaxed),
+        DESTROYED.load(Ordering::Relaxed),
+    )
+}
+
+pub(super) fn instance<'a>(
+    host: HostInfo<'a>,
+    descriptor: &'a PluginDescriptor,
+) -> PluginInstance<'a> {
+    PluginInstance::new::<Gate>(
+        host,
+        descriptor,
+        |host| {
+            let shared = Shared(host);
+            shared.check(false)?;
+            CREATED.fetch_add(1, Ordering::Relaxed);
+            Ok(shared)
+        },
+        |_, shared| {
+            Ok(Main {
+                shared,
+                mode: Cell::new(RenderMode::Realtime),
+            })
+        },
+    )
+}
+
+struct Gate;
+struct Shared<'a>(HostSharedHandle<'a>);
+struct Main<'a> {
+    shared: &'a Shared<'a>,
+    mode: Cell<RenderMode>,
+}
+struct Processor<'a> {
+    shared: &'a Shared<'a>,
+    rate: f64,
+    frame: u64,
+    active: BTreeMap<u32, f32>,
+    seen: BTreeSet<u32>,
+    release: usize,
+    echo: usize,
+    echo_status: ProcessStatus,
+    finite_tail: bool,
+}
+
+impl Shared<'_> {
+    fn check(&self, audio: bool) -> Result<(), PluginError> {
+        let check = self.0.get_extension::<HostThreadCheck>().ok_or(FAILURE)?;
+        if check.is_main_thread(&self.0) == Some(!audio)
+            && check.is_audio_thread(&self.0) == Some(audio)
+        {
+            Ok(())
+        } else {
+            Err(FAILURE)
+        }
+    }
+}
+impl Drop for Shared<'_> {
+    fn drop(&mut self) {
+        if self.check(false).is_ok() {
+            DESTROYED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+impl Plugin for Gate {
+    type Shared<'a> = Shared<'a>;
+    type MainThread<'a> = Main<'a>;
+    type AudioProcessor<'a> = Processor<'a>;
+    fn declare_extensions(builder: &mut PluginExtensions<'_, Self>, _: Option<&Shared<'_>>) {
+        builder
+            .register::<PluginAudioPorts>()
+            .register::<PluginNotePorts>()
+            .register::<PluginRender>()
+            .register::<PluginTail>();
+    }
+}
+impl<'a> PluginShared<'a> for Shared<'a> {}
+impl<'a> PluginMainThread<'a, Shared<'a>> for Main<'a> {
+    fn on_main_thread(&self) {
+        if self.shared.check(false).is_ok() {
+            FIXTURE_CALLBACKS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+impl PluginRenderImpl for Main<'_> {
+    fn has_hard_realtime_requirement(&self) -> bool {
+        false
+    }
+    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
+        self.shared.check(false)?;
+        self.mode.set(mode);
+        Ok(())
+    }
+}
+impl PluginAudioPortsImpl for Main<'_> {
+    fn count(&self, is_input: bool) -> u32 {
+        u32::from(!is_input)
+    }
+    fn get(&self, _: u32, _: bool, writer: &mut AudioPortInfoWriter<'_>) {
+        writer.set(&AudioPortInfo {
+            id: ClapId::new(0),
+            name: b"Main",
+            flags: AudioPortFlags::IS_MAIN,
+            channel_count: 2,
+            port_type: Some(AudioPortType::STEREO),
+            in_place_pair: None,
+        });
+    }
+}
+impl PluginNotePortsImpl for Main<'_> {
+    fn count(&self, is_input: bool) -> u32 {
+        u32::from(is_input)
+    }
+    fn get(&self, _: u32, _: bool, writer: &mut NotePortInfoWriter<'_>) {
+        writer.set(&NotePortInfo {
+            id: ClapId::new(0),
+            name: b"Keys",
+            preferred_dialect: None,
+            supported_dialects: NoteDialects::CLAP,
+        });
+    }
+}
+impl PluginTailImpl for Processor<'_> {
+    fn get(&self) -> TailLength {
+        TailLength::Finite(6003)
+    }
+}
+impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
+    fn activate(
+        _: HostAudioProcessorHandle<'a>,
+        main: &Main<'a>,
+        shared: &'a Shared<'a>,
+        config: PluginAudioConfiguration,
+    ) -> Result<Self, PluginError> {
+        shared.check(false)?;
+        if main.mode.get() != RenderMode::Offline
+            || config.min_frames_count != 1
+            || config.max_frames_count != 64
+        {
+            return Err(FAILURE);
+        }
+        Ok(Self {
+            shared,
+            rate: config.sample_rate,
+            frame: 0,
+            active: BTreeMap::new(),
+            seen: BTreeSet::new(),
+            release: 0,
+            echo: 0,
+            echo_status: ProcessStatus::Tail,
+            finite_tail: false,
+        })
+    }
+
+    fn start_processing(&mut self) -> Result<(), PluginError> {
+        self.shared.check(true)?;
+        self.shared.0.request_callback();
+        Ok(())
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "fixture frame positions are small"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "fixture velocity is rendered to f32"
+    )]
+    fn process(
+        &mut self,
+        time: Process<'_>,
+        mut audio: Audio<'_>,
+        events: Events<'_>,
+    ) -> Result<ProcessStatus, PluginError> {
+        self.shared.check(true)?;
+        let position = time.transport.ok_or(FAILURE)?;
+        let beat = self.frame as f64 / self.rate * position.tempo / 60.0;
+        let bar = (beat / 4.0).floor();
+        if time.steady_time != Some(self.frame)
+            || !position
+                .flags
+                .contains(TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE)
+            || (position.song_pos_beats.to_float() - beat).abs() > 1e-9
+            || (bar > 0.0
+                && (!position.flags.contains(TransportFlags::HAS_TIME_SIGNATURE)
+                    || position.time_signature_numerator != 4
+                    || position.time_signature_denominator != 4
+                    || (f64::from(position.bar_number) - bar).abs() > f64::EPSILON
+                    || (position.bar_start.to_float() - bar * 4.0).abs() > 1e-9))
+        {
+            return Err(FAILURE);
+        }
+        let mut port = audio.output_port(0).ok_or(FAILURE)?;
+        let mut channels = port
+            .channels()
+            .map_err(|_layout| FAILURE)?
+            .into_f32()
+            .ok_or(FAILURE)?;
+        let mut channels = channels.iter_mut();
+        let left = channels.next().ok_or(FAILURE)?;
+        let right = channels.next().ok_or(FAILURE)?;
+        let mut pending = events.input.iter().peekable();
+        for (offset, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let mut saw_on = false;
+            while pending
+                .peek()
+                .is_some_and(|edge| edge.header().time() as usize == offset)
+            {
+                let edge = pending.next().ok_or(FAILURE)?;
+                if let Some(on) = edge.as_event::<NoteOnEvent>() {
+                    let id = on.note_id().into_specific().ok_or(FAILURE)?;
+                    if !self.seen.insert(id) || on.key().into_specific() == Some(127) {
+                        return Err(FAILURE);
+                    }
+                    saw_on = true;
+                    self.active.insert(id, on.velocity() as f32);
+                } else if let Some(off) = edge.as_event::<NoteOffEvent>() {
+                    let id = off.note_id().into_specific().ok_or(FAILURE)?;
+                    if saw_on || self.active.remove(&id).is_none() {
+                        return Err(FAILURE);
+                    }
+                    self.release = 3;
+                    if off.key().into_specific() == Some(124) {
+                        self.finite_tail = true;
+                    }
+                    if matches!(off.key().into_specific(), Some(125 | 126)) {
+                        self.echo = 6003;
+                        self.echo_status = if off.key().into_specific() == Some(125) {
+                            ProcessStatus::Continue
+                        } else {
+                            ProcessStatus::Tail
+                        };
+                    }
+                } else {
+                    return Err(FAILURE);
+                }
+            }
+            let gate: f32 = self.active.values().sum();
+            let sample = if gate == 0.0 && (self.release != 0 || (1..=3).contains(&self.echo)) {
+                1.0 / 128.0
+            } else {
+                gate
+            };
+            self.release = self.release.saturating_sub(1);
+            self.echo = self.echo.saturating_sub(1);
+            *left = sample;
+            *right = sample;
+        }
+        self.frame += left.len() as u64;
+        if pending.next().is_some() {
+            return Err(FAILURE);
+        }
+        Ok(if self.echo > 0 {
+            self.echo_status
+        } else if self.finite_tail {
+            ProcessStatus::Tail
+        } else {
+            ProcessStatus::ContinueIfNotQuiet
+        })
+    }
+}

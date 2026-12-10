@@ -8,7 +8,8 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    CatalogKind, Command, CommandError, Document, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks,
+    CatalogKind, Command, CommandError, DetectorSource, Document, InsertEffect, Kind,
+    LIBRARY_PREFIX, Pitch, Project, Ticks,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -724,13 +725,46 @@ impl Session {
             return Err(audio_timeout());
         }
         self.await_audio()?;
-        Ok(json!({"command":"record"}))
+        Ok(self.playback_reply("record"))
     }
 
     fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {
         self.engine.transport(command);
         self.await_audio()?;
-        Ok(json!({"command":name}))
+        Ok(if name == "play" {
+            self.playback_reply(name)
+        } else {
+            json!({"command":name})
+        })
+    }
+
+    fn playback_reply(&self, name: &str) -> Value {
+        let project = self.document.project();
+        let detectors: Vec<_> = project
+            .tracks()
+            .iter()
+            .filter(|track| project.audible(track))
+            .flat_map(|track| track.inserts())
+            .filter(|insert| !insert.bypassed())
+            .filter_map(|insert| match insert.effect() {
+                InsertEffect::Compressor {
+                    detector: DetectorSource::Track(id),
+                    ..
+                } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let warnings: Vec<_> = project.tracks().iter().filter_map(|track| {
+            let clap_id = track.clap_id()?;
+            (project.audible(track) || detectors.contains(&track.id())).then(|| format!(
+                "{}: live playback unavailable for CLAP {clap_id:?}; use render or measure.", track.id()
+            ))
+        }).collect();
+        let mut reply = json!({"command":name});
+        if !warnings.is_empty() {
+            reply["warnings"] = json!(warnings);
+        }
+        reply
     }
 
     fn guard_recording_edit(&self, command: &Command) -> Result<(), CommandError> {

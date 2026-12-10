@@ -57,11 +57,11 @@ home::test_in_temporary_home!(typing_keeps_shortcuts_in_the_field_until_enter_mo
     assert!(ui.query_by_label_contains("Playing ").is_none());
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "init");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("init"));
 
     press(&mut ui, Key::Enter);
     assert!(ui.query_by_label_contains("Instrument  t1").is_none());
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "bjk-pad");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("bjk-pad"));
     assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
 });
 
@@ -149,7 +149,7 @@ home::test_in_temporary_home!(kit_catalog_picker_hears_and_assigns_the_selected_
         ui.get_by_label(message);
         assert_eq!(handle.status(), before);
         press(&mut ui, Key::Enter);
-        assert_eq!(handle.snapshot().tracks()[0].patch(), id);
+        assert_eq!(handle.snapshot().tracks()[0].patch(), Some(id));
         assert_eq!(handle.status().undo_depth, before.undo_depth + 1);
         if let Some(heading) = kit_heading {
             ui.get_by_label(heading);
@@ -160,7 +160,7 @@ home::test_in_temporary_home!(kit_catalog_picker_hears_and_assigns_the_selected_
         }
         execute(&handle, "undo", &[]);
         ui.run();
-        assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:lead");
+        assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:lead"));
         assert_eq!(handle.status().undo_depth, before.undo_depth);
     }
 });
@@ -271,7 +271,7 @@ home::test_in_temporary_home!(a_filtered_out_row_cannot_be_previewed_or_chosen_a
     ui.get_by_label("No matching sounds");
     assert!(ui.query_by_label_contains("Playing ").is_none());
     assert!(!handle.status().transport.playing);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "former");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("former"));
     assert_eq!(handle.status().revision, before.revision);
     assert_eq!(handle.status().undo_depth, before.undo_depth);
 

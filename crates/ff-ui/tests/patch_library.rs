@@ -389,7 +389,7 @@ fn picking_library_sounds_previews_and_assigns_project_copies() {
             assert!(handle.snapshot().patch("bright").is_err());
             press(&mut ui, Key::Enter);
             let project = handle.snapshot();
-            assert_eq!(project.tracks()[0].patch(), "bright");
+            assert_eq!(project.tracks()[0].patch(), Some("bright"));
             assert!(project.patch("bright").is_ok());
 
             press(&mut ui, Key::I);
@@ -402,7 +402,7 @@ fn picking_library_sounds_previews_and_assigns_project_copies() {
             assert!(handle.snapshot().resolve_kit("room").is_err());
             ui.get_by_label_contains("room (library)").click();
             ui.run();
-            assert_eq!(handle.snapshot().tracks()[0].patch(), "room");
+            assert_eq!(handle.snapshot().tracks()[0].patch(), Some("room"));
 
             press(&mut ui, Key::Insert);
             ui.event(Event::Text("38".into()));

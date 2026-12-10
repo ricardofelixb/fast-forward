@@ -60,7 +60,7 @@ fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
     assert_eq!(project.patches(), before.patches());
     assert_eq!(project.patch("pad").unwrap(), before.patch("pad").unwrap());
     let track = project.track("t1").unwrap();
-    assert_eq!(track.patch(), "pad");
+    assert_eq!(track.patch(), Some("pad"));
     let lane = &track.automation()[0];
     let scale = project
         .resolve_automation_target(track, lane.target())

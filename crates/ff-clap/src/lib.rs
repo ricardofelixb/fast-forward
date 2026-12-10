@@ -7,6 +7,7 @@
 mod discovery;
 mod host;
 mod instrument;
+mod offline;
 mod owner;
 
 use std::ffi::{CStr, CString};
@@ -18,10 +19,13 @@ use std::rc::Rc;
 use clack_host::entry::{PluginEntry, PluginEntryError};
 use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
+#[cfg(feature = "test-synth")]
+pub use discovery::fixture::{FIXTURE_CALLBACKS, fixture_instances};
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
-pub use owner::{installed_instruments, shutdown};
+pub use offline::{BLOCK_FRAMES, NoteEdge, OfflineInstrument};
+pub use owner::{installed_instruments, prepare_instrument, shutdown};
 
 /// A loaded CLAP entry owned by the host's main thread.
 pub struct Entry(PluginEntry, PhantomData<Rc<()>>);
@@ -94,6 +98,14 @@ impl Entry {
     /// # Errors
     /// Returns an error if the factory or descriptor is missing or creation fails.
     pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
+        self.instantiate_on(id, None)
+    }
+
+    pub(crate) fn instantiate_on(
+        &self,
+        id: &CStr,
+        wake: Option<(u64, std::sync::mpsc::Sender<owner::Message>)>,
+    ) -> Result<Instance, ClapError> {
         const VERSION: &CStr =
             match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
                 Ok(version) => version,
@@ -118,7 +130,7 @@ impl Entry {
             VERSION.into(),
         );
         let mut instance = Instance(PluginInstance::new(
-            |()| host::Shared::new(),
+            |()| host::Shared::new(wake),
             |_| (),
             &self.0,
             id,
@@ -159,6 +171,15 @@ pub enum ClapError {
     /// The render rate, frame count, note, or timing is invalid.
     #[error("invalid CLAP note render settings")]
     RenderSettings,
+    /// Offline rendering cannot honor a hard realtime requirement.
+    #[error("CLAP instrument requires realtime processing")]
+    RealtimeOnly,
+    /// The plugin refused to switch offline before activation.
+    #[error("CLAP instrument rejected offline rendering")]
+    OfflineMode(#[source] clack_extensions::render::PluginRenderError),
+    /// The main-thread owner is unavailable.
+    #[error("CLAP owner: {0}")]
+    Owner(#[source] std::io::Error),
     /// The audio owner could not be started.
     #[error("could not spawn CLAP audio thread: {0}")]
     AudioThread(#[from] std::io::Error),

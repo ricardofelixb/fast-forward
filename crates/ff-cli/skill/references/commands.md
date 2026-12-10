@@ -28,7 +28,7 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Tracks
 
-Set up the tracks that hold your clips, and choose a sound for each note track.
+Set up the tracks that hold your clips, and choose a sound for each note track. A saved note track can already reference a CLAP instrument: in `state --json`, its `patch` is an object with `clap_id` instead of a catalog string. Use `render` or project `measure` to hear or inspect that sound. Live `play` and `record` warn about CLAP tracks that would sound or drive a compressor detector. Text replies warn on stderr, and JSON replies include `warnings`. Other tracks still play.
 
 @ track add
 @ track rename

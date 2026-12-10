@@ -1,3 +1,5 @@
+pub(crate) mod hosted;
+
 use ff_core::{CatalogPayload, Pad, Patch, Project, Track};
 
 use crate::{
@@ -9,6 +11,7 @@ use crate::{
 pub(crate) enum Instrument {
     Plain(Box<CompiledPatch>),
     Kit(Box<DrumKit>),
+    Unavailable,
 }
 
 #[derive(Debug)]
@@ -25,8 +28,8 @@ struct PadGraph {
 
 impl Instrument {
     pub(crate) fn compile(project: &Project, track: &Track, rate: u32, pool: &AudioPool) -> Self {
-        let Ok(entry) = project.resolve_sound(track.patch()) else {
-            return Self::silent(rate, pool);
+        let Some(entry) = project.track_sound(track) else {
+            return Self::Unavailable;
         };
         match entry.payload {
             CatalogPayload::Patch(patch) => {
@@ -69,6 +72,7 @@ impl Instrument {
 
     pub(crate) fn each_graph(&mut self, mut apply: impl FnMut(&mut CompiledPatch)) {
         match self {
+            Self::Unavailable => {}
             Self::Plain(graph) => apply(graph),
             Self::Kit(kit) => {
                 for pad in &mut kit.pads {
@@ -99,6 +103,7 @@ impl Instrument {
 
     pub(crate) fn graph_count(&self) -> usize {
         match self {
+            Self::Unavailable => 0,
             Self::Plain(_) => 1,
             Self::Kit(kit) => kit.pads.len(),
         }
@@ -106,6 +111,7 @@ impl Instrument {
 
     pub(crate) fn route(&self, note: NoteOn) -> Option<(usize, NoteOn)> {
         match self {
+            Self::Unavailable => None,
             Self::Plain(_) => Some((0, note)),
             Self::Kit(kit) => {
                 let pad = usize::from((*kit.receive.get(usize::from(note.receive_pitch()))?)?);
@@ -116,6 +122,7 @@ impl Instrument {
 
     pub(crate) fn release(&self, graph: usize) -> usize {
         match self {
+            Self::Unavailable => 0,
             Self::Plain(patch) => patch.release,
             Self::Kit(kit) => kit.pads[graph].graph.release,
         }
@@ -127,6 +134,7 @@ impl Instrument {
 
     fn graph_mut(&mut self, graph: usize) -> &mut CompiledPatch {
         match self {
+            Self::Unavailable => unreachable!("only native instruments allocate graphs"),
             Self::Plain(patch) => patch,
             Self::Kit(kit) => &mut kit.pads[graph].graph,
         }
@@ -134,6 +142,7 @@ impl Instrument {
 
     pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
         match self {
+            Self::Unavailable => [0.0; 2],
             Self::Plain(patch) => patch.sample(frame, time),
             Self::Kit(kit) => kit.pads.iter_mut().fold([0.0; 2], |[l, r], pad| {
                 let [a, b] = pad.graph.sample(frame, None);
@@ -144,6 +153,7 @@ impl Instrument {
 
     pub(crate) fn voices_free(&self, frame: usize) -> bool {
         match self {
+            Self::Unavailable => true,
             Self::Plain(patch) => patch.voices_free(frame),
             Self::Kit(kit) => kit.pads.iter().all(|pad| pad.graph.voices_free(frame)),
         }
@@ -151,6 +161,7 @@ impl Instrument {
 
     pub(crate) fn pending(&self) -> bool {
         match self {
+            Self::Unavailable => false,
             Self::Plain(patch) => patch.pending(),
             Self::Kit(kit) => kit.pads.iter().any(|pad| pad.graph.pending()),
         }

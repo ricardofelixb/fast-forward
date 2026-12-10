@@ -77,8 +77,8 @@ fn a_pre_growth_project_keeps_its_shadowing_patch() {
     fs::write(&path, original).unwrap();
     let project = Project::load(&path).unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
-    assert_eq!(project.tracks()[0].patch(), "pad");
-    let local = project.patch(project.tracks()[0].patch()).unwrap();
+    assert_eq!(project.tracks()[0].patch(), Some("pad"));
+    let local = project.patch(project.tracks()[0].patch().unwrap()).unwrap();
     assert!(std::ptr::eq(local, project.patches()[0].as_ref()));
     assert_ne!(local, project.patch("factory:pad").unwrap());
 
@@ -129,12 +129,12 @@ fn a_pre_growth_project_keeps_its_shadowing_patch() {
     ] {
         doc.execute(Command::parse_text(cmd, &args).unwrap())
             .unwrap();
-        assert_eq!(doc.project().tracks()[1].patch(), "factory:pad");
+        assert_eq!(doc.project().tracks()[1].patch(), Some("factory:pad"));
         if cmd == "patch rename" {
-            assert_eq!(doc.project().tracks()[0].patch(), "former-pad");
+            assert_eq!(doc.project().tracks()[0].patch(), Some("former-pad"));
             doc.undo().unwrap();
-            assert_eq!(doc.project().tracks()[0].patch(), "pad");
-            assert_eq!(doc.project().tracks()[1].patch(), "factory:pad");
+            assert_eq!(doc.project().tracks()[0].patch(), Some("pad"));
+            assert_eq!(doc.project().tracks()[1].patch(), Some("factory:pad"));
             doc.redo().unwrap();
         }
     }
@@ -285,7 +285,7 @@ fn bare_legacy_factory_references_and_explicit_assignments_round_trip() {
     doc.project().save(&path).unwrap();
     let project = Project::load(&path).unwrap();
     for (track, name) in project.tracks().iter().zip(names) {
-        assert_eq!(track.patch(), name);
+        assert_eq!(track.patch(), Some(name));
         assert!(std::ptr::eq(
             project.patch(name).unwrap(),
             project.patch(&format!("factory:{name}")).unwrap()
@@ -300,7 +300,7 @@ fn bare_legacy_factory_references_and_explicit_assignments_round_trip() {
     doc.project().save(&path).unwrap();
     assert_eq!(
         Project::load(&path).unwrap().tracks()[0].patch(),
-        "factory:init"
+        Some("factory:init")
     );
     let error = doc.project().patch("factory:missing").unwrap_err();
     assert!(
@@ -327,6 +327,60 @@ fn v2() -> Value {
         "returns": [],
         "next_id": {"track":3,"note":3,"clip":3,"return":1}
     })
+}
+
+#[test]
+fn v2_native_fixture_references_stay_strings_on_save() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    for fixture in [
+        include_str!("fixtures/pre-growth.ffp"),
+        include_str!("fixtures/kit-catalog.ffp"),
+    ] {
+        let original: Value = serde_json::from_str(fixture).unwrap();
+        fs::write(&path, fixture).unwrap();
+        let project = Project::load(&path).unwrap();
+        project.save(&path).unwrap();
+        assert_eq!(Project::load(&path).unwrap(), project);
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["format_version"], 2);
+        for (saved, original) in saved["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(original["tracks"].as_array().unwrap())
+        {
+            assert!(saved["patch"].is_string());
+            assert_eq!(saved["patch"], original["patch"]);
+        }
+    }
+}
+
+#[test]
+fn v2_round_trips_clap_assignments_without_installed_plugins() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = v2();
+    let assignment = json!({"clap_id":"not.installed", "state":{"reserved":true}});
+    input["tracks"][0]["patch"] = assignment.clone();
+    fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["format_version"], 2);
+    assert_eq!(saved["tracks"][0]["patch"], assignment);
+
+    for (kind, id, diagnostic) in [
+        ("notes", "", "empty CLAP ID"),
+        ("audio", "not.installed", "audio track t2 cannot use CLAP"),
+    ] {
+        input["tracks"][1]["kind"] = json!(kind);
+        input["tracks"][1]["patch"] = json!({"clap_id":id});
+        fs::write(&path, input.to_string()).unwrap();
+        assert!(
+            matches!(Project::load(&path), Err(FileError::Patch(error)) if error.contains(diagnostic))
+        );
+    }
 }
 
 fn project_with_lanes() -> Value {

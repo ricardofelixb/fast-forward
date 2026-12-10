@@ -74,3 +74,66 @@ fn session_lists_its_own_catalog_and_keeps_it_for_later_queries() {
     assert!(client().args(["quit"]).output().unwrap().status.success());
     assert!(live.0.wait().unwrap().success());
 }
+
+#[test]
+fn transport_reports_offline_only_instruments_in_text_and_json() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("song.ffp"),
+        include_str!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let mut serve = cli(dir, "server-home", "");
+    serve.args(["serve", "song.ffp", "--no-audio", "--no-midi"]);
+    let mut live = server::Live::spawn(serve, dir);
+    let client = || cli(dir, "client-home", "");
+    let warning = "t1: live playback unavailable for CLAP \"ff.fixture\"; use render or measure.";
+    for command in ["play", "record"] {
+        let output = client().arg(command).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().trim(),
+            format!("warning: {warning}"),
+            "{command}"
+        );
+        let output = client().args([command, "--json"]).output().unwrap();
+        assert!(output.status.success());
+        let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(data["warnings"], json!([warning]), "{command}");
+    }
+    for args in [
+        &["stop"][..],
+        &["track", "insert", "add", "t1", "compressor"],
+        &[
+            "track",
+            "insert",
+            "compressor",
+            "t1",
+            "i1",
+            "--detector",
+            "t2",
+        ],
+    ] {
+        assert!(client().args(args).output().unwrap().status.success());
+    }
+    let output = client().args(["play", "--json"]).output().unwrap();
+    assert!(output.status.success());
+    let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        data["warnings"],
+        json!([
+            warning,
+            "t2: live playback unavailable for CLAP \"ff.fixture.missing\"; use render or measure."
+        ])
+    );
+    assert!(
+        client()
+            .args(["quit", "--force"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(live.0.wait().unwrap().success());
+}

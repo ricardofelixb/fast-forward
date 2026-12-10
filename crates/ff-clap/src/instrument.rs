@@ -2,10 +2,10 @@ use clack_extensions::audio_ports::{
     AudioPortFlags, AudioPortInfoBuffer, AudioPortType, PluginAudioPorts,
 };
 use clack_extensions::note_ports::{NoteDialects, NotePortInfoBuffer, PluginNotePorts};
-use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent};
+use clack_extensions::render::{PluginRender, RenderMode};
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance};
+use crate::{ClapError as Error, Instance, NoteEdge};
 
 /// One note on channel 1 of the instrument's only note input.
 #[derive(Clone, Copy, Debug)]
@@ -44,7 +44,7 @@ impl Instance {
         let dialect = self.instrument_dialect()?;
         let mut samples = [vec![0.0; frames as usize], vec![0.0; frames as usize]];
         let mut ports = AudioPorts::with_capacity(2, 1);
-        let events = note.events(dialect);
+        let events = note.events(dialect)?;
         let config = PluginAudioConfiguration {
             sample_rate,
             min_frames_count: frames,
@@ -70,7 +70,20 @@ impl Instance {
         Ok(samples)
     }
 
-    fn instrument_dialect(&mut self) -> Result<NoteDialects, Error> {
+    pub(crate) fn offline_mode(&mut self) -> Result<(), Error> {
+        let plugin = self.0.plugin_handle();
+        if let Some(render) = plugin.get_extension::<PluginRender>() {
+            if render.has_realtime_requirement(&plugin) {
+                return Err(Error::RealtimeOnly);
+            }
+            render
+                .set(&plugin, RenderMode::Offline)
+                .map_err(Error::OfflineMode)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn instrument_dialect(&mut self) -> Result<NoteDialects, Error> {
         let plugin = self.0.plugin_handle();
         let audio = plugin
             .get_extension::<PluginAudioPorts>()
@@ -116,20 +129,17 @@ impl Instance {
 }
 
 impl Note {
-    fn events(self, dialect: NoteDialects) -> EventBuffer {
+    fn events(self, dialect: NoteDialects) -> Result<EventBuffer, Error> {
         let mut events = EventBuffer::with_capacity(2);
-        if dialect == NoteDialects::CLAP {
-            let address = Pckn::new(0u16, 0u16, u16::from(self.key), 0u32);
-            events.push(&NoteOnEvent::new(
-                self.on,
-                address,
-                f64::from(self.velocity) / 127.0,
-            ));
-            events.push(&NoteOffEvent::new(self.off, address, 0.0));
-        } else {
-            events.push(&MidiEvent::new(self.on, 0, [0x90, self.key, self.velocity]));
-            events.push(&MidiEvent::new(self.off, 0, [0x80, self.key, 0]));
+        for (frame, velocity) in [(self.on, Some(self.velocity)), (self.off, None)] {
+            NoteEdge {
+                frame: frame as usize,
+                id: 0,
+                key: self.key,
+                velocity,
+            }
+            .push(&mut events, dialect, frame)?;
         }
-        events
+        Ok(events)
     }
 }

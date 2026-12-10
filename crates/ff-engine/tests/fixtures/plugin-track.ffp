@@ -1,0 +1,23 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "CLAP gate",
+  "tempo": 187.5,
+  "loop": {"on": false, "start": 0, "end": 16},
+  "master": {"volume_db": 0, "limiter": false},
+  "tracks": [
+    {"id": "t1", "name": "Gate", "kind": "notes", "patch": {"clap_id": "ff.fixture"},
+     "volume_db": 0, "muted": false, "pan": 0, "soloed": false, "sends": [], "automation": [],
+     "clips": [{"id": "c1", "start": 0, "length": 0.00625, "loops": 2, "audio": null, "notes": [
+       {"id": "n1", "pitch": 60, "start": 0.003125, "length": 0.0010416666666666667, "vel": 32},
+       {"id": "n2", "pitch": 60, "start": 0.004166666666666667, "length": 0.0020833333333333333, "vel": 64}
+     ]}]},
+    {"id": "t2", "name": "Missing", "kind": "notes", "patch": {"clap_id": "ff.fixture.missing"},
+     "volume_db": -6, "muted": true, "pan": 1, "soloed": false, "sends": [], "automation": [],
+     "clips": [{"id": "c2", "start": 0, "length": 0.00625, "loops": 1, "audio": null, "notes": [
+       {"id": "n3", "pitch": 62, "start": 0.004166666666666667, "length": 0.0010416666666666667, "vel": 16}
+     ]}]}
+  ],
+  "returns": [],
+  "next_id": {"track": 3, "note": 4, "clip": 3, "return": 1}
+}

@@ -10,7 +10,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, clip::bar_end};
+use super::{AudioClip, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end};
 use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
@@ -704,15 +704,15 @@ impl Project {
                 let entry = self.resolve_sound(&patch)?;
                 let current = self.tracks[index].patch();
                 // An explicit factory reference is a storage choice even if the sound is unchanged.
-                if current == patch
+                if current == Some(patch.as_str())
                     || (patch == entry.id.name
                         && self
-                            .find_sound(current)
+                            .track_sound(&self.tracks[index])
                             .is_some_and(|old| old.id == entry.id))
                 {
                     return Ok(None);
                 }
-                Arc::make_mut(&mut self.tracks[index]).patch = patch;
+                Arc::make_mut(&mut self.tracks[index]).patch = TrackSound::Native(patch);
                 changed
             }
             Command::PatchNew { name, from } => {
@@ -1473,7 +1473,7 @@ fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String)
         sends: Vec::new(),
         automation: Vec::new(),
         inserts: Vec::new(),
-        patch,
+        patch: TrackSound::Native(patch),
         clips: Vec::new(),
     }
 }

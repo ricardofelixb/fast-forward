@@ -62,7 +62,7 @@ fn undo_restores_a_pad_shared_by_two_tracks_without_changing_clips() {
     assert_eq!(after.kits()[1].pads(), before.kits()[0].pads());
     for (old, new) in before.tracks().iter().zip(after.tracks()) {
         assert!(Arc::ptr_eq(old, new));
-        assert_eq!(new.patch(), "beats");
+        assert_eq!(new.patch(), Some("beats"));
     }
     doc.undo().unwrap();
     assert_eq!(doc.project(), &before);

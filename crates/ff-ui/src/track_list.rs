@@ -79,7 +79,7 @@ impl Paint<'_> {
         let mark = if selected || recording { ">" } else { " " };
         let name = if track.name() == id { "" } else { track.name() };
         let instrument = match track.kind() {
-            TrackKind::Notes => track.patch(),
+            TrackKind::Notes => track.patch().unwrap_or("CLAP"),
             TrackKind::Audio => "audio",
         };
         let volume = format!("{:+.1} dB", track.volume_db());

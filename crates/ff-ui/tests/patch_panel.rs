@@ -43,20 +43,20 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     ui.get_by_label("New kit").click();
     ui.run();
     submit(&mut ui, "home-kit");
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "home-kit");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("home-kit"));
     assert_eq!(handle.status().undo_depth, history + 1);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
     assert_eq!(handle.snapshot().kits(), []);
     ui.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "home-kit");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("home-kit"));
 
     ui.get_by_label("Assign kit").click();
     ui.run();
     ui.get_by_label_contains("drums (factory)").click();
     ui.run();
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:drums"));
     ui.get_by_label_contains("Play:");
     press(&mut ui, Key::ArrowRight);
     assert!(ui.query_by_label_contains("block set").is_none());
@@ -70,13 +70,13 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     press(&mut ui, Key::ArrowRight);
     ui.get_by_label_contains("Copy factory kit");
     press(&mut ui, Key::Escape);
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "factory:drums");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:drums"));
 
     let history = handle.status().undo_depth;
     ui.get_by_label("Copy kit").click();
     ui.run();
     submit(&mut ui, "my-studio");
-    assert_eq!(handle.snapshot().tracks()[0].patch(), "my-studio");
+    assert_eq!(handle.snapshot().tracks()[0].patch(), Some("my-studio"));
     assert_eq!(handle.status().undo_depth, history + 1);
     ui.get_by_label("Replace pad").click();
     ui.run_steps(8);
@@ -96,7 +96,7 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     let after = handle.snapshot();
     let (kit, _) = after.resolve_kit("my-studio").unwrap();
     assert_eq!(kit.pads()[0].patch, "sampled");
-    assert_eq!(after.tracks()[0].patch(), "my-studio");
+    assert_eq!(after.tracks()[0].patch(), Some("my-studio"));
     assert_eq!(after.tracks()[0].clips(), before.tracks()[0].clips());
     assert_eq!(
         after.patch("sampled").unwrap(),
@@ -177,7 +177,7 @@ home::test_in_temporary_home!(pad_sound_factory_edit_copies_and_retargets_only_t
     press(&mut ui, Key::ArrowRight);
     press(&mut ui, Key::Y);
     let after = handle.snapshot();
-    assert_eq!(after.tracks()[0].patch(), "my-kit");
+    assert_eq!(after.tracks()[0].patch(), Some("my-kit"));
     assert_eq!(after.kits()[0].pads()[0].patch, "init-1");
     assert_eq!(after.kits()[0].pads()[0].pitch, before.kits()[0].pads()[0].pitch);
     assert_eq!(after.kits()[0].pads()[0].label, "Kick");
@@ -471,7 +471,10 @@ fn factory_filter_drag_can_be_cancelled_or_copied_in_one_step() {
     let after = handle.snapshot();
     assert_eq!(after.tracks()[1].patch(), before.tracks()[1].patch());
     assert_eq!(after.patch("init").unwrap(), before.patch("init").unwrap());
-    let filter = &after.patch(after.tracks()[0].patch()).unwrap().blocks()[1];
+    let filter = &after
+        .patch(after.tracks()[0].patch().unwrap())
+        .unwrap()
+        .blocks()[1];
     assert!(filter.value("cutoff").unwrap().as_f64().unwrap() < 20_000.0);
     assert!(filter.value("resonance").unwrap().as_f64().unwrap() > 0.1);
     assert_eq!(handle.status().undo_depth, history + 1);
