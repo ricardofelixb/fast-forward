@@ -115,9 +115,7 @@ impl Keyboard {
 }
 
 fn page(title: &str) -> screen::Frame {
-    let mut frame = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
-    frame.text(0, 7, "No knobs", 1);
-    frame
+    controller::patch_page(title, (!title.is_empty()).then(ff_core::init_patch), 1)
 }
 
 #[test]

@@ -46,8 +46,7 @@ fn receive(peer: &UnixDatagram, expected: &[u8]) {
 }
 
 fn receive_page(peer: &UnixDatagram, title: &str) {
-    let mut frame = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
-    frame.text(0, 7, "No knobs", 1);
+    let frame = controller::patch_page(title, Some(ff_core::init_patch()), 1);
     for report in screen::reports(MODEL, &frame) {
         receive(peer, &report);
     }

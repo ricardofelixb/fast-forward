@@ -112,9 +112,8 @@ impl Keyboard {
     }
 
     fn expect_page(&self, title: &str) {
-        let mut page = screen::page(title, 1, 1, &std::array::from_fn(|_| None));
-        page.text(0, 7, "No knobs", 1);
-        self.expect_frame(&page);
+        let patch = (!matches!(title, "Gate" | "Missing")).then(ff_core::init_patch);
+        self.expect_frame(&controller::patch_page(title, patch, 1));
     }
 
     fn expect_armed(&self, id: &str) {
@@ -151,6 +150,9 @@ fn encoder_and_headless_pushes_select_note_tracks_in_track_order() {
     keyboard.controls.set_touched(0, true);
     keyboard.send();
     keyboard.expect_leds(&[]);
+    keyboard.expect_frame(&screen::detail("Cutoff", "20.0k", Some(1.0)));
+    keyboard.controls.set_touched(0, false);
+    keyboard.send();
     keyboard.expect_page("Keys");
 
     keyboard.press(&[Button::Track]);
@@ -207,7 +209,6 @@ fn shifted_page_buttons_edit_the_selected_track_and_follow_other_callers() {
         (selected.muted(), selected.soloed())
     };
 
-    keyboard.press(&[Button::PageLeft, Button::PageRight]);
     keyboard.press(&[Button::Shift, Button::PageLeft]);
     keyboard.expect_leds(&[shift, mute]);
     keyboard.expect_leds(&[mute]);
