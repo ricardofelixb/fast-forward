@@ -5,6 +5,9 @@ use ff_engine::{Controller, Session, SessionHandle, audio::AudioOptions, ipc};
 
 use crate::output;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn run(
     file: Option<PathBuf>,
     audio: AudioOptions,
