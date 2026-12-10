@@ -204,7 +204,7 @@ fn patch_keys_appear_in_help_and_send_only_registered_commands() {
     press(&mut ui, Key::Enter);
     ui.run();
     ui.get_by_label("Show / hide track inspector");
-    ui.get_by_label("Focus track effects (Esc to leave)");
+    ui.get_by_label("Focus track or return effects");
     let commands: Vec<_> = shortcut_commands().collect();
     for name in ["block set", "batch", "patch new", "track patch"] {
         assert!(commands.contains(&name));
