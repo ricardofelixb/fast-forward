@@ -4,9 +4,10 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-use ff_clap::{ClapError, Edit, ParamLookup, ParamValue};
+use ff_clap::{ClapError, Edit, Param, ParamLookup, ParamValue};
 use ff_core::{
     CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, Command, CommandError, InsertKind,
     LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
@@ -186,7 +187,14 @@ pub(crate) fn prepare(project: &mut Project, command: &mut Command) -> Result<()
             text,
             state,
         } => {
-            *state = Some(prepare_param(project.track(track)?, param, value, *text)?);
+            let track = project.track(track)?;
+            let plugin = plugin_params::instrument(track)?;
+            *state = Some(prepare_param_state(
+                track,
+                plugin,
+                param,
+                param_edit(param, value, *text)?,
+            )?);
             return Ok(());
         }
         Command::TrackPatch { patch, .. }
@@ -249,13 +257,7 @@ fn prepare_effect(plugin: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn prepare_param(
-    track: &Track,
-    selector: &str,
-    input: &str,
-    text: bool,
-) -> Result<PreparedClapEdit, CommandError> {
-    let plugin = plugin_params::instrument(track)?;
+pub(crate) fn param_edit(selector: &str, input: &str, text: bool) -> Result<Edit, CommandError> {
     let value = if text {
         ParamValue::Text(input.to_owned())
     } else {
@@ -267,25 +269,51 @@ fn prepare_param(
             )
         })?)
     };
-    let edited = ff_clap::edit_state(
-        plugin,
-        track.clap_state().map(AsRef::as_ref),
-        Edit::ParamBySelector {
-            selector: selector.into(),
-            value,
-        },
-    )
-    .map_err(|error| param_edit_error(track, plugin, selector, error))?;
-    Ok(PreparedClapEdit {
-        bytes: edited.bytes.into(),
-        reply: json!({
-            "track": track.id(), "plugin": plugin, "param": plugin_params::row(&edited.param),
-            "previous": {"value": edited.previous.value, "text": edited.previous.text},
-        }),
+    Ok(Edit::ParamBySelector {
+        selector: selector.into(),
+        value,
     })
 }
 
-fn param_edit_error(track: &Track, plugin: &str, selector: &str, error: ClapError) -> CommandError {
+pub(crate) fn prepare_param_state(
+    track: &Track,
+    plugin: &str,
+    selector: &str,
+    edit: Edit,
+) -> Result<PreparedClapEdit, CommandError> {
+    let edited = ff_clap::edit_state(plugin, track.clap_state().map(AsRef::as_ref), edit)
+        .map_err(|error| param_edit_error(track, plugin, selector, error))?;
+    Ok(param_result(
+        track,
+        plugin,
+        edited.bytes.into(),
+        &edited.param,
+        &edited.previous,
+    ))
+}
+
+pub(crate) fn param_result(
+    track: &Track,
+    plugin: &str,
+    bytes: Arc<[u8]>,
+    param: &Param,
+    previous: &Param,
+) -> PreparedClapEdit {
+    PreparedClapEdit {
+        bytes,
+        reply: json!({
+            "track": track.id(), "plugin": plugin, "param": plugin_params::row(param),
+            "previous": {"value": previous.value, "text": previous.text},
+        }),
+    }
+}
+
+pub(crate) fn param_edit_error(
+    track: &Track,
+    plugin: &str,
+    selector: &str,
+    error: ClapError,
+) -> CommandError {
     let message = || format!("{}: {error}.", track.id());
     match error {
         ClapError::NoParams => plugin_params::no_params(track, plugin),

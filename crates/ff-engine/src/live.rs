@@ -218,7 +218,7 @@ impl HostedState {
 pub(crate) struct PluginCapture {
     pub(crate) track: Arc<Track>,
     pub(crate) state: ff_clap::StateSnapshot,
-    instance: ff_clap::StateHandle,
+    pub(crate) instance: ff_clap::StateHandle,
 }
 
 impl LiveEngine {
@@ -810,6 +810,23 @@ impl Plugins {
         }
         Ok(())
     }
+}
+
+fn snapshot_state(
+    id: &str,
+    handle: &ff_clap::StateHandle,
+) -> Result<ff_clap::StateSnapshot, CommandError> {
+    handle
+        .snapshot()
+        .map_err(|error| state_save_error(id, &error))
+}
+
+fn state_save_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
+    CommandError::new(
+        "clap_state",
+        format!("{id}: {error}"),
+        "Check the instrument and retry.",
+    )
 }
 
 fn load_state(
@@ -1437,23 +1454,65 @@ impl EngineInput {
             .filter_map(|track| {
                 let handle = self.plugin_state_handle(track)?;
                 Some(
-                    handle
-                        .snapshot()
-                        .map(|state| PluginCapture {
-                            track: Arc::clone(track),
-                            state,
-                            instance: handle.clone(),
-                        })
-                        .map_err(|error| {
-                            CommandError::new(
-                                "clap_state",
-                                format!("{}: {error}", track.id()),
-                                "Check the instrument and retry.",
-                            )
-                        }),
+                    snapshot_state(track.id(), handle).map(|state| PluginCapture {
+                        track: Arc::clone(track),
+                        state,
+                        instance: handle.clone(),
+                    }),
                 )
             })
             .collect()
+    }
+
+    pub(crate) fn capture_edited_param(
+        &mut self,
+        previous: &PluginCapture,
+    ) -> Result<(Arc<[u8]>, u64), CommandError> {
+        let id = previous.track.id();
+        let snapshot = snapshot_state(id, &previous.instance).and_then(|snapshot| {
+            snapshot
+                .bytes
+                .map(|bytes| (bytes, snapshot.generation))
+                .ok_or_else(|| {
+                    state_save_error(
+                        id,
+                        &ff_clap::ClapError::StateSave("plugin has no state extension"),
+                    )
+                })
+        });
+        if snapshot.is_err() {
+            // The live edit has happened, but the document cannot commit it without bytes.
+            let bytes = previous
+                .state
+                .bytes
+                .as_ref()
+                .expect("captured state before live edit");
+            let generation = load_state(id, &previous.instance, bytes)?;
+            let state = self.param_edit_instance(previous);
+            if state.saved == previous.state.generation {
+                state.saved = generation;
+            }
+        }
+        snapshot
+    }
+
+    pub(crate) fn record_applied_param(
+        &mut self,
+        capture: &PluginCapture,
+        track: &Track,
+        generation: u64,
+    ) {
+        let state = self.param_edit_instance(capture);
+        state.record_revision(track);
+        state.saved = generation;
+    }
+
+    fn param_edit_instance(&mut self, capture: &PluginCapture) -> &mut HostedState {
+        self.plugins
+            .as_mut()
+            .and_then(|plugins| plugins.states.get_mut(capture.track.id()))
+            .filter(|state| state.handle.same_instance(&capture.instance))
+            .expect("the session keeps the captured instance installed during the edit")
     }
 
     pub(crate) fn acknowledge_plugins(&mut self, captures: &[PluginCapture]) {

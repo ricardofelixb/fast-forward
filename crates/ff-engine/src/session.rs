@@ -732,12 +732,32 @@ impl Session {
                 captures_before(&edit, track)
             })?;
         self.preserve_captures(&captures);
+        let direct = captures.first().filter(|capture| {
+            matches!(edit, Command::PluginParamSet { .. }) && capture.state.bytes.is_some()
+        });
+        let mut applied = None;
         let folder = self.project_path.as_deref().and_then(Path::parent);
         Ok(json!(execute_edit_with(
             &mut self.document,
             edit,
             folder,
-            |phase| prepare_live_sound(&mut self.engine, assignments, phase),
+            |phase| match (direct, phase) {
+                (Some(capture), EditPhase::Command(project, command)) => {
+                    applied = prepare_live_param(&mut self.engine, project, command, capture)?;
+                    Ok(())
+                }
+                (Some(capture), EditPhase::Commit { after, .. })
+                    if let Some(generation) = applied =>
+                {
+                    self.engine.record_applied_param(
+                        capture,
+                        after.track(capture.track.id())?,
+                        generation,
+                    );
+                    Ok(())
+                }
+                (_, phase) => prepare_live_sound(&mut self.engine, assignments, phase),
+            },
         )?))
     }
 
@@ -1057,6 +1077,52 @@ fn prepare_live_sound(
         engine.prepare_assignment(track, plugin, None, assignments)?;
     }
     Ok(())
+}
+
+fn prepare_live_param(
+    engine: &mut EngineInput,
+    project: &Project,
+    command: &mut Command,
+    capture: &PluginCapture,
+) -> Result<Option<u64>, CommandError> {
+    let Command::PluginParamSet {
+        track,
+        param,
+        value,
+        text,
+        state,
+    } = command
+    else {
+        unreachable!("only a single parameter set is applied to the live instance");
+    };
+    let track = project.track(track)?;
+    let plugin = track
+        .clap_id()
+        .expect("the session captured this CLAP assignment");
+    let edit = sound_library::param_edit(param, value, *text)?;
+    let result = capture
+        .instance
+        .edit_param(edit)
+        .map_err(|error| sound_library::param_edit_error(track, plugin, param, error))?;
+    match result {
+        ff_clap::LiveEdit::Applied { param, previous } => {
+            let (bytes, generation) = engine.capture_edited_param(capture)?;
+            *state = Some(sound_library::param_result(
+                track, plugin, bytes, &param, &previous,
+            ));
+            Ok(Some(generation))
+        }
+        ff_clap::LiveEdit::Fallback { id, value } => {
+            let edit = ff_clap::Edit::Param {
+                id,
+                value: ff_clap::ParamValue::Plain(value),
+            };
+            *state = Some(sound_library::prepare_param_state(
+                track, plugin, param, edit,
+            )?);
+            Ok(None)
+        }
+    }
 }
 
 fn captures_before(command: &Command, source: &Track) -> bool {
