@@ -4,7 +4,8 @@
 use std::sync::atomic::Ordering;
 
 use ff_clap::{
-    ClapError, Edit, FIXTURE_DEACTIVATIONS, NoteEdge, Param, ParamFlags, ParamLookup, ParamValue,
+    BlockTime, ClapError, Edit, FIXTURE_DEACTIVATIONS, NoteEdge, Param, ParamFlags, ParamLookup,
+    ParamValue,
     describe_state, edit_state, find_param, fixture_instances, prepare_instrument_with_state,
     prepare_live_instrument,
 };
@@ -213,6 +214,41 @@ fn reads_restored_values_and_renders_at_the_edited_level() {
     let quiet = peak(edited.bytes.into(), &expected);
     assert!(full > 0.0);
     assert!((quiet - full * 0.25).abs() < f32::EPSILON);
+}
+
+#[test]
+fn queued_level_changes_the_next_block_and_the_queue_is_bounded() {
+    if !in_fixture("queued_level_changes_the_next_block_and_the_queue_is_bounded") {
+        return;
+    }
+    let mut live = prepare_live_instrument(SYNTH, 48_000, 1, None).unwrap();
+    let state = live.state_handle();
+    let time = |frame| BlockTime {
+        frame,
+        beat: 0.0,
+        tempo: 120.0,
+        playing: false,
+    };
+    let note = NoteEdge {
+        frame: 0,
+        id: 0,
+        key: 60,
+        velocity: Some(127),
+    };
+    live.process_live(time(0), 0, 8, &[note], false).unwrap();
+    let full = live.sample(0)[0];
+    assert!(full > 0.0);
+    for _ in 0..63 {
+        assert!(state.queue_param(1, 0.75).unwrap());
+    }
+    assert!(state.queue_param(1, 0.25).unwrap());
+    assert!(!state.queue_param(1, 0.5).unwrap());
+    assert_eq!(state.params().unwrap()[1].value, 1.0);
+    live.process_live(time(8), 0, 8, &[], false).unwrap();
+    assert_eq!(live.sample(0)[0], full * 0.25);
+    assert_eq!(live.sample(7)[0], full * 0.25);
+    assert_eq!(state.params().unwrap()[1].value, 0.25);
+    assert!(state.queue_param(1, 0.5).unwrap());
 }
 
 #[test]
