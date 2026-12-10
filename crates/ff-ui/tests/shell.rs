@@ -124,6 +124,35 @@ fn keyboard_and_other_clients_change_the_same_project() {
 }
 
 #[test]
+fn playing_a_saved_clap_track_warns_with_the_inspector_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("clap.ffp");
+    std::fs::write(
+        &song,
+        include_str!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let handle = Session::start_with_options(
+        Some(song),
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let mut app = None;
+    let mut ui = Harness::new_ui(|ui| {
+        app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
+            .show(ui);
+    });
+    ui.key_press(Key::Space);
+    ui.step();
+    ui.get_by_label_contains("live playback unavailable for CLAP");
+    assert!(handle.status().transport.playing);
+}
+
+#[test]
 fn untouched_starter_project_closes_without_a_discard_prompt() {
     let handle = Session::open_with_options(
         None,

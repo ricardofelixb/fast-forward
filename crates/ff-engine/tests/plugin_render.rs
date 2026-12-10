@@ -189,6 +189,94 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
 }
 
 #[test]
+fn retrigger_on_a_half_frame_uses_the_same_tick_for_both_edges() {
+    if !in_fixture("retrigger_on_a_half_frame_uses_the_same_tick_for_both_edges") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let (_, mut wire) = fixture(dir.path());
+    let beat = |ticks: u32| f64::from(ticks) / 960.0;
+    wire["tempo"] = json!(128);
+    let clip = &mut wire["tracks"][0]["clips"][0];
+    clip["length"] = json!(beat(46));
+    clip["loops"] = json!(1);
+    clip["notes"][0]["start"] = json!(beat(2));
+    clip["notes"][0]["length"] = json!(beat(22));
+    clip["notes"][1]["start"] = json!(beat(24));
+    clip["notes"][1]["length"] = json!(beat(22));
+    let project = load(dir.path(), &wire);
+    let pcm = wav(
+        &project,
+        &dir.path().join("render.wav"),
+        48_000,
+        &["--tail", "0"],
+    );
+    same_audio(
+        &pcm.frames[562..564],
+        &[[32.0 / 127.0; 2], [64.0 / 127.0; 2]],
+    );
+}
+
+#[test]
+fn automatic_tail_keeps_a_delayed_release() {
+    if !in_fixture("automatic_tail_keeps_a_delayed_release") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let (_, mut wire) = fixture(dir.path());
+    wire["tracks"][0]["clips"][0]["notes"][1]["pitch"] = json!(126);
+    let project = load(dir.path(), &wire);
+    let pcm = wav(&project, &dir.path().join("render.wav"), 48_000, &[]);
+    same_audio(&pcm.frames[6192..6195], &[[1.0 / 128.0; 2]; 3]);
+    same_levels(
+        report(&project, &[]),
+        ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
+    );
+}
+
+#[test]
+fn quiet_stop_does_not_process_a_later_muted_detector_note() {
+    if !in_fixture("quiet_stop_does_not_process_a_later_muted_detector_note") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let (_, mut wire) = fixture(dir.path());
+    let detector = &mut wire["tracks"][1];
+    detector["patch"] = json!({"clap_id":"ff.fixture"});
+    detector["clips"][0]["length"] = json!(320.0 / 960.0);
+    detector["clips"][0]["notes"][0]["start"] = json!(313.0 / 960.0);
+    detector["clips"][0]["notes"][0]["pitch"] = json!(127);
+    let mut doc = Document::new(load(dir.path(), &wire));
+    doc.execute(command("track insert add", &["t1", "compressor"]))
+        .unwrap();
+    doc.execute(command(
+        "track insert compressor",
+        &["t1", "i1", "--detector", "t2"],
+    ))
+    .unwrap();
+    let measurement = report(doc.project(), &["--track", "t1"]);
+    assert!((measurement.duration_s - 4995.0 / 48_000.0).abs() < 1e-12);
+}
+
+#[test]
+fn transport_reaches_the_second_bar() {
+    if !in_fixture("transport_reaches_the_second_bar") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let (project, _) = fixture(dir.path());
+    let mut doc = Document::new(project);
+    doc.execute(command("clip move", &["c1", "4"])).unwrap();
+    let pcm = wav(
+        doc.project(),
+        &dir.path().join("render.wav"),
+        48_000,
+        &["--from", "4", "--tail", "0.001"],
+    );
+    same_audio(&pcm.frames, &expected(48_000, false));
+}
+
+#[test]
 fn ranges_flush_release_without_moving_the_pulse() {
     if !in_fixture("ranges_flush_release_without_moving_the_pulse") {
         return;
@@ -344,11 +432,12 @@ fn scoped_instances_are_independent_and_destroyed_on_failure() {
     assert!(compressed.1.rms_dbfs.unwrap() < report(doc.project(), ret).rms_dbfs.unwrap());
     assert_eq!(ff_clap::fixture_instances(), (11, 11));
 
-    // A process error after initialization destroys the plugin and cannot publish a WAV.
+    // A process error after multiple writer batches destroys the plugin without publishing the WAV.
     wire["tracks"][0]["clips"][0]["notes"][0]["pitch"] = json!(127);
-    let fails = load(dir.path(), &wire);
+    let mut fails = Document::new(load(dir.path(), &wire));
+    fails.execute(command("clip move", &["c1", "1"])).unwrap();
     fs::write(&path, b"keep").unwrap();
-    let error = execute(&fails, "render", &[name(&path)]).unwrap_err();
+    let error = execute(fails.project(), "render", &[name(&path)]).unwrap_err();
     assert!(format!("{error:#}").contains("t1: CLAP instrument \"ff.fixture\""));
     assert_eq!(ff_clap::fixture_instances(), (12, 12));
     assert_eq!(fs::read(path).unwrap(), b"keep");

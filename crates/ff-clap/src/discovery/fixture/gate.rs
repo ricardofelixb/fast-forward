@@ -66,6 +66,7 @@ struct Processor<'a> {
     active: BTreeMap<u32, f32>,
     seen: BTreeSet<u32>,
     release: usize,
+    echo: usize,
 }
 
 impl Shared<'_> {
@@ -159,6 +160,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             active: BTreeMap::new(),
             seen: BTreeSet::new(),
             release: 0,
+            echo: 0,
         })
     }
 
@@ -182,14 +184,19 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.check(true)?;
         let position = time.transport.ok_or(FAILURE)?;
+        let beat = self.frame as f64 / self.rate * position.tempo / 60.0;
+        let bar = (beat / 4.0).floor();
         if time.steady_time != Some(self.frame)
             || !position
                 .flags
                 .contains(TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE)
-            || (position.song_pos_beats.to_float()
-                - (self.frame as f64 / self.rate * position.tempo / 60.0))
-                .abs()
-                > 1e-9
+            || (position.song_pos_beats.to_float() - beat).abs() > 1e-9
+            || (bar > 0.0
+                && (!position.flags.contains(TransportFlags::HAS_TIME_SIGNATURE)
+                    || position.time_signature_numerator != 4
+                    || position.time_signature_denominator != 4
+                    || (f64::from(position.bar_number) - bar).abs() > f64::EPSILON
+                    || (position.bar_start.to_float() - bar * 4.0).abs() > 1e-9))
         {
             return Err(FAILURE);
         }
@@ -223,17 +230,21 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                         return Err(FAILURE);
                     }
                     self.release = 3;
+                    if off.key().into_specific() == Some(126) {
+                        self.echo = 6003;
+                    }
                 } else {
                     return Err(FAILURE);
                 }
             }
             let gate: f32 = self.active.values().sum();
-            let sample = if gate == 0.0 && self.release != 0 {
+            let sample = if gate == 0.0 && (self.release != 0 || (1..=3).contains(&self.echo)) {
                 1.0 / 128.0
             } else {
                 gate
             };
             self.release = self.release.saturating_sub(1);
+            self.echo = self.echo.saturating_sub(1);
             *left = sample;
             *right = sample;
         }
@@ -241,6 +252,10 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         if pending.next().is_some() {
             return Err(FAILURE);
         }
-        Ok(ProcessStatus::Continue)
+        Ok(if self.echo > 0 {
+            ProcessStatus::Tail
+        } else {
+            ProcessStatus::Continue
+        })
     }
 }
