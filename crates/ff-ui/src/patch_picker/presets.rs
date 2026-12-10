@@ -10,6 +10,7 @@ pub(super) struct Preset {
     pub(super) name: String,
     pub(super) category: String,
     pub(super) collection: String,
+    from_folder: bool,
     search_fields: Vec<String>,
 }
 
@@ -24,12 +25,22 @@ impl Preset {
             name: name.into(),
             category: category.into(),
             collection: collection.into(),
+            from_folder: row["source"] == "folder",
             search_fields: [name, category, collection]
                 .into_iter()
                 .chain(features.filter_map(Value::as_str))
                 .map(str::to_lowercase)
                 .collect(),
         })
+    }
+
+    /// Marks presets that came from a registered folder rather than discovery.
+    pub(super) fn marker(&self) -> &'static str {
+        if self.from_folder { "  Folder" } else { "" }
+    }
+
+    pub(super) fn details(&self) -> String {
+        format!("{}  {}{}", self.category, self.collection, self.marker())
     }
 
     pub(super) fn matches(&self, query: &str) -> bool {

@@ -31,6 +31,7 @@ pub(super) fn load(path: &Path) -> Option<crate::Entry> {
         "fixture-events.clap",
         "fixture-gui.clap",
         "fixture-params.clap",
+        "fixture-folder.clap",
     ]
     .iter()
     .any(|name| file == *name)
@@ -45,6 +46,15 @@ struct Fixture(PluginFactoryWrapper<Factory>, Option<presets::Discovery>);
 
 impl Entry for Fixture {
     fn new(path: Option<&CStr>) -> Result<Self, EntryLoadError> {
+        if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-folder.clap")) {
+            let descriptors = vec![
+                PluginDescriptor::new("ff.fixture.folder", "Fixture Folder Synth")
+                    .with_features([INSTRUMENT]),
+                PluginDescriptor::new("ff.effect.folder", "Fixture Folder Effect")
+                    .with_features([AUDIO_EFFECT]),
+            ];
+            return Ok(Self(PluginFactoryWrapper::new(Factory(descriptors)), None));
+        }
         let mut descriptors = vec![
             PluginDescriptor::new("ff.fixture", "Fixture Synth")
                 .with_vendor("Fast Forward")
@@ -128,12 +138,13 @@ impl PluginFactoryImpl for Factory {
             .find(|descriptor| descriptor.id() == Some(id))?;
         let midi = match id.to_bytes() {
             b"ff.effect" | b"ff.effect.latency" | b"ff.effect.endless" | b"ff.effect.mono"
-            | b"ff.effect.gui" => {
+            | b"ff.effect.gui" | b"ff.effect.folder" => {
                 return Some(echo::instance(host, descriptor, id));
             }
             b"ff.fixture"
             | b"ff.fixture.events"
             | b"ff.fixture.gui"
+            | b"ff.fixture.folder"
             | b"ff.fixture.no-params"
             | b"ff.fixture.read-only"
             | b"ff.fixture.duplicate-names" => false,

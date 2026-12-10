@@ -315,15 +315,14 @@ fn prepare_preset_state(
         CommandError::new(
             "presets_unsupported",
             format!("{id}: CLAP {kind} {plugin:?} does not support preset loading."),
-            format!("Choose a CLAP {kind} that supports both preset discovery and loading."),
+            "Use a plugin that supports preset loading and provides discovery or has a registered preset folder.",
         )
     };
-    let status =
-        ff_clap::preset_index(plugin, false).map_err(|error| target.unavailable(plugin, error))?;
-    let index = match status {
+    let (status, warning) = crate::preset_folders::index(plugin, false);
+    let index = match status.map_err(|error| target.unavailable(plugin, error))? {
         PresetStatus::Complete(index) => index,
         PresetStatus::Unsupported => return Err(unsupported()),
-        PresetStatus::Pending => unreachable!("a blocking preset lookup waits for the index"),
+        PresetStatus::Pending(_) => unreachable!("a blocking preset lookup waits for the index"),
     };
     let load_error = |error| match error {
         ClapError::NoPresetLoad => unsupported(),
@@ -351,15 +350,16 @@ fn prepare_preset_state(
         },
     )
     .map_err(load_error)?;
+    let reply = target.reply(
+        plugin,
+        json!({"preset": {
+            "name": preset.name, "ref": preset.reference,
+            "category": preset.category, "collection": preset.collection,
+        }}),
+    );
     Ok(PreparedClapEdit {
         bytes: edited.bytes.into(),
-        reply: target.reply(
-            plugin,
-            json!({"preset": {
-                "name": preset.name, "ref": preset.reference,
-                "category": preset.category, "collection": preset.collection,
-            }}),
-        ),
+        reply: crate::preset_folders::with_warning(reply, warning),
     })
 }
 

@@ -12,7 +12,6 @@ Create a song, open it in a live session, or save your work. Use `fast-forward b
 @ undo
 @ redo
 @ tempo set
-
 ## Reading the project
 
 Check whether a song is open and read its state before choosing what to edit. When a CLAP instrument or effect fails to load live, `status --json` includes `plugin_errors` keyed by track ID for instruments or effect ID for inserts and return effects.
@@ -25,7 +24,6 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ commands
 @ skill
 @ skill install
-
 ## Tracks
 
 `track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. They also warn if an active CLAP insert fails on an audible track. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing CLAP instrument or effect.
@@ -35,7 +33,6 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ track patch
 @ track plugin
 @ track remove
-
 ## Clips
 
 @ clip add
@@ -59,7 +56,7 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 
 Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused.
 
-Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show`, `plugin info`, and the `plugin param` and `plugin preset` commands, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Use `target` as the JSON argument. `plugin show` and the parameter and preset commands still accept the old `track` key. Parameter and preset replies include `target`, `plugin` and either `track` for instruments and inserts or `return` for return effects.
+Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show`, `plugin info`, and the `plugin param` and `plugin preset` commands, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Preset folder settings take a plugin ID, not a target. Use `target` as the JSON argument. `plugin show` and the parameter and preset commands still accept the old `track` key. Parameter and preset replies include `target`, `plugin` and either `track` for instruments and inserts or `return` for return effects.
 
 @ plugin list
 @ plugin info
@@ -68,6 +65,9 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ plugin param set
 @ plugin preset list
 @ plugin preset load
+@ plugin preset folder set
+@ plugin preset folder remove
+@ plugin preset folder list
 @ plugin show
 @ patch list
 @ patch show

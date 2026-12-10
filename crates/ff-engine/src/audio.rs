@@ -54,6 +54,10 @@ impl AudioOptions {
 }
 
 fn buffer_path() -> Option<PathBuf> {
+    user_config_file("output-buffer")
+}
+
+pub(crate) fn user_config_file(name: &str) -> Option<PathBuf> {
     let absolute = |key| {
         env::var_os(key)
             .map(PathBuf::from)
@@ -61,7 +65,7 @@ fn buffer_path() -> Option<PathBuf> {
     };
     let config =
         absolute("XDG_CONFIG_HOME").or_else(|| absolute("HOME").map(|p| p.join(".config")))?;
-    Some(config.join("fast-forward/output-buffer"))
+    Some(config.join("fast-forward").join(name))
 }
 
 fn read_buffer(path: &Path) -> Option<u32> {

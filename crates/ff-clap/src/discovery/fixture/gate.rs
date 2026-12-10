@@ -250,7 +250,12 @@ impl PluginPresetLoadImpl for Main<'_> {
         location: Location<'_>,
         key: Option<&CStr>,
     ) -> Result<(), PluginError> {
-        presets::load(self.host, location, key, presets::SYNTH, 1.0, |level| {
+        let programs = if self.shared.id == Some(c"ff.fixture.folder") {
+            &[]
+        } else {
+            presets::SYNTH
+        };
+        presets::load(self.host, location, key, programs, 1.0, |level| {
             self.shared.edit.set_level(level);
         })
     }
@@ -274,7 +279,9 @@ impl Plugin for Gate {
         if shared.is_some_and(|shared| shared.id != Some(c"ff.fixture.no-params")) {
             builder.register::<clack_extensions::params::PluginParams>();
         }
-        if shared.is_some_and(|shared| shared.id == Some(c"ff.fixture")) {
+        if shared.is_some_and(|shared| {
+            shared.id == Some(c"ff.fixture") || shared.id == Some(c"ff.fixture.folder")
+        }) {
             builder.register::<PluginPresetLoad>();
         }
         builder

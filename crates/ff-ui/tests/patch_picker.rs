@@ -156,6 +156,31 @@ fn presets_index_filter_and_load_without_closing_the_picker() {
     ui.get_by_label_contains("Loud"); // The original plugin's rows are already cached.
 }
 
+home::test_in_temporary_home!(folder_presets_are_marked_and_load_once {
+    if !plugin::in_fixture("folder_presets_are_marked_and_load_once") {
+        return;
+    }
+    let root = PathBuf::from(env::var_os("FF_TEST_CLAP_SYSTEM_ROOT").unwrap());
+    std::fs::write(root.join("fixture-folder.clap"), []).unwrap();
+    let folder = root.join("Keys");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("Warm.ffpreset"), "Warm\nff.fixture.folder\n0.5").unwrap();
+    let handle = session();
+    execute(&handle, "plugin preset folder set", &["ff.fixture.folder", folder.to_str().unwrap()]);
+    execute(&handle, "track plugin", &["t1", "ff.fixture.folder"]);
+    let depth = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label("Presets").click();
+    ui.run();
+    finish_indexing(&mut ui);
+    ui.get(row("> Warm Keys Folder"));
+    press(&mut ui, Key::Enter);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    let level = ff_core::Command::parse_text("plugin param get", &["t1", "Level"]).unwrap();
+    assert_eq!(handle.execute(level.into()).result.unwrap()["param"]["value"], 0.5);
+});
+
 fn finish_indexing(ui: &mut Harness<'_>) {
     let deadline = Instant::now() + Duration::from_secs(2);
     while ui.query_by_label("Indexing presets…").is_some() {

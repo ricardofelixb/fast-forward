@@ -226,6 +226,9 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
             | Command::PluginPresetList { .. }
+            | Command::PluginPresetFolderSet { .. }
+            | Command::PluginPresetFolderRemove { .. }
+            | Command::PluginPresetFolderList
             | Command::KitList
             | Command::KitShow { .. }
             | Command::KitExport { .. }
@@ -357,7 +360,7 @@ pub fn execute(
     })
 }
 
-/// Dispatches queries that do not need a project or session.
+/// Dispatches commands that do not need a project or session.
 #[must_use]
 pub fn standalone(command: &Command) -> Option<Result<Value>> {
     Some(match command {
@@ -371,6 +374,11 @@ pub fn standalone(command: &Command) -> Option<Result<Value>> {
             .validate()
             .map_err(Into::into)
             .and_then(|()| plugin_list(kind.as_deref())),
+        Command::PluginPresetFolderSet { plugin, folder } => {
+            crate::preset_folders::set(plugin, Path::new(folder))
+        }
+        Command::PluginPresetFolderRemove { plugin } => crate::preset_folders::remove(plugin),
+        Command::PluginPresetFolderList => return Some(Ok(crate::preset_folders::list())),
         _ => return None,
     })
 }
@@ -389,16 +397,22 @@ fn plugin_list(kind: Option<&str>) -> Result<Value> {
 }
 
 fn plugin_presets(target: &Target<'_>, find: Option<&str>, no_wait: bool) -> Result<Value> {
-    use ff_clap::PresetStatus;
+    use crate::preset_folders;
+    use ff_clap::{PresetSource, PresetStatus};
 
     let plugin = target.require_sound()?.clap_id();
-    let status = ff_clap::preset_index(plugin, no_wait)
-        .map_err(|error| target.unavailable(plugin, error))?;
+    let (status, warning) = preset_folders::index(plugin, no_wait);
+    let status = status.map_err(|error| target.unavailable(plugin, error))?;
     let mut presets = Vec::new();
     let supported = !matches!(status, PresetStatus::Unsupported);
-    let complete = !matches!(status, PresetStatus::Pending);
+    let complete = !matches!(status, PresetStatus::Pending(_));
+    let folder = match &status {
+        PresetStatus::Unsupported => None,
+        PresetStatus::Pending(folder) => folder.as_deref(),
+        PresetStatus::Complete(index) => index.folder.as_deref(),
+    };
     let mut skipped = 0;
-    if let PresetStatus::Complete(index) = status {
+    if let PresetStatus::Complete(index) = &status {
         skipped = index.skipped;
         let find = find.map(str::to_lowercase);
         for preset in &index.presets {
@@ -415,16 +429,23 @@ fn plugin_presets(target: &Target<'_>, find: Option<&str>, no_wait: bool) -> Res
                     continue;
                 }
             }
-            presets.push(json!({"name": preset.name, "ref": preset.reference, "category": preset.category,
-                "collection": preset.collection, "location": preset.location.label(), "features": preset.features,
-                "factory": preset.factory, "user": preset.user}));
+            let (source, location) = match preset.source {
+                PresetSource::Discovery => ("discovery", preset.location.label()),
+                PresetSource::Folder => ("folder", "file".into()),
+            };
+            presets.push(
+                json!({"name": preset.name, "ref": preset.reference, "category": preset.category,
+                "collection": preset.collection, "location": location, "features": preset.features,
+                "factory": preset.factory, "user": preset.user, "source": source}),
+            );
         }
     }
-    Ok(target.reply(
+    let reply = target.reply(
         plugin,
-        json!({"supported": supported,
-        "complete": complete, "skipped": skipped, "presets": presets}),
-    ))
+        json!({"supported": supported, "complete": complete,
+        "skipped": skipped, "folder": folder, "presets": presets}),
+    );
+    Ok(preset_folders::with_warning(reply, warning))
 }
 
 /// Reports native audio metadata without requiring a project.

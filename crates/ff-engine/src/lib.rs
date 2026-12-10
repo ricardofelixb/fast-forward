@@ -11,6 +11,7 @@ pub mod ipc;
 pub mod live;
 pub mod media;
 pub mod midi;
+mod preset_folders;
 pub mod query;
 mod query_wav;
 mod recorder;

@@ -28,7 +28,7 @@ if (( ${#scenes[@]} == 0 )); then
 fi
 clap_fixture_scene() {
     case $1 in
-        picker-plugins|picker-presets|track-effects-clap|track-effects-plugin|automation-clap|return-effects) return 0 ;;
+        picker-plugins|picker-presets|picker-folder-presets|track-effects-clap|track-effects-plugin|automation-clap|return-effects) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -339,6 +339,13 @@ run_shot() {
         if clap_fixture_scene "$scene"; then
             run mkdir "$scratch/clap" && run touch "$scratch/clap/fixture-live.clap" \
                 || { fail 'could not install CLAP fixture'; return 1; }
+        fi
+        if [[ $scene == picker-folder-presets ]]; then
+            run touch "$scratch/clap/fixture-folder.clap" \
+                && run mkdir -p "$scratch/Presets/Factory" \
+                && printf 'Warm\nff.fixture.folder\n0.75\n' > "$scratch/Presets/Factory/Warm.ffpreset" \
+                && printf 'Soft\nff.fixture.folder\n0.5\n' > "$scratch/Presets/Factory/Soft.ffpreset" \
+                || { fail 'could not install folder presets'; return 1; }
         fi
     fi
     # Apply the same write boundary to CLI steps and commands typed into the window.

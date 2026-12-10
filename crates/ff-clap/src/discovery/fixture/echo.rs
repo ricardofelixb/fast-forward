@@ -58,6 +58,7 @@ pub(super) fn instance<'a>(
         b"ff.effect.gui" => Variant::Gui,
         b"ff.effect.endless" => Variant::Endless,
         b"ff.effect.mono" => Variant::Mono,
+        b"ff.effect.folder" => Variant::Folder,
         _ => Variant::Plain,
     };
     PluginInstance::new::<Echo>(
@@ -78,6 +79,7 @@ struct Echo;
 #[derive(PartialEq, Eq)]
 enum Variant {
     Plain,
+    Folder,
     Latency,
     Gui,
     Endless,
@@ -139,7 +141,9 @@ impl Plugin for Echo {
         if controls.is_some_and(|controls| controls.variant == Variant::Latency) {
             builder.register::<PluginLatency>();
         }
-        if controls.is_some_and(|controls| controls.variant == Variant::Plain) {
+        if controls
+            .is_some_and(|controls| matches!(controls.variant, Variant::Plain | Variant::Folder))
+        {
             builder.register::<PluginPresetLoad>();
         }
     }
@@ -157,7 +161,11 @@ impl PluginPresetLoadImpl for Main<'_> {
             self.2,
             location,
             key,
-            presets::ECHO,
+            if self.0.variant == Variant::Folder {
+                &[]
+            } else {
+                presets::ECHO
+            },
             PARAMS[0].2,
             |feedback| {
                 self.0.values[0].store(feedback.to_bits(), Ordering::Release);

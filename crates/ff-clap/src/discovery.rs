@@ -100,6 +100,7 @@ impl<E> Catalog<E> {
     pub(super) fn walk_files(
         roots: impl IntoIterator<Item = impl AsRef<Path>>,
         visited_dirs: &mut BTreeSet<PathBuf>,
+        skip_hidden: bool,
         mut visit: impl FnMut(&Path, &Path, PathBuf),
     ) {
         for root in roots {
@@ -118,8 +119,14 @@ impl<E> Catalog<E> {
                     if visited_dirs.insert(canonical)
                         && let Ok(children) = path.read_dir()
                     {
-                        let mut paths: Vec<_> =
-                            children.flatten().map(|entry| entry.path()).collect();
+                        let mut paths: Vec<_> = children
+                            .flatten()
+                            .filter(|entry| {
+                                !skip_hidden
+                                    || !entry.file_name().as_encoded_bytes().starts_with(b".")
+                            })
+                            .map(|entry| entry.path())
+                            .collect();
                         paths.sort_unstable();
                         pending.extend(paths.into_iter().rev());
                     }
@@ -138,7 +145,7 @@ impl<E> Catalog<E> {
     ) -> Self {
         let (mut visited_dirs, mut visited_libraries) = (BTreeSet::new(), BTreeSet::new());
         let mut by_id = BTreeMap::new();
-        Self::walk_files(roots, &mut visited_dirs, |_, path, canonical| {
+        Self::walk_files(roots, &mut visited_dirs, false, |_, path, canonical| {
             let is_bundle = path
                 .file_name()
                 .is_some_and(|name| name.as_encoded_bytes().ends_with(b".clap"));

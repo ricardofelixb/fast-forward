@@ -3373,6 +3373,71 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward plugin preset folder set ff.fixture.folder ./presets",
+      "group": "plugin",
+      "kind": "session",
+      "name": "plugin preset folder set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "CLAP plugin ID",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Existing preset folder",
+          "max": null,
+          "min": null,
+          "name": "folder",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Register a user preset folder for a CLAP plugin",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward plugin preset folder remove ff.fixture.folder",
+      "group": "plugin",
+      "kind": "session",
+      "name": "plugin preset folder remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "CLAP plugin ID",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove a CLAP plugin's preset folder registration",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward plugin preset folder list --json",
+      "group": "plugin",
+      "kind": "session",
+      "name": "plugin preset folder list",
+      "needs_app": false,
+      "params": [],
+      "summary": "List registered CLAP preset folders",
+      "undoable": false
+    },
+    {
       "example": "fast-forward plugin info i1 --json",
       "group": "plugin",
       "kind": "query",

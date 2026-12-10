@@ -647,6 +647,14 @@ commands! {
         preset: String => param("preset", Text, true, None, Positional, "Preset ref from plugin preset list, or a case-insensitive name");
         state: PreparedClapEdit
     } => "plugin preset load", Edit, "Load a preset into a CLAP instrument or effect and save its state", "fast-forward plugin preset load i1 plugin#long --json";
+    PluginPresetFolderSet {
+        plugin: String => param("plugin", Text, true, None, Positional, "CLAP plugin ID"),
+        folder: String => param("folder", ParamType::FilePath, true, None, Positional, "Existing preset folder"),
+    } => "plugin preset folder set", Session, "Register a user preset folder for a CLAP plugin", "fast-forward plugin preset folder set ff.fixture.folder ./presets";
+    PluginPresetFolderRemove {
+        plugin: String => param("plugin", Text, true, None, Positional, "CLAP plugin ID"),
+    } => "plugin preset folder remove", Session, "Remove a CLAP plugin's preset folder registration", "fast-forward plugin preset folder remove ff.fixture.folder";
+    PluginPresetFolderList => "plugin preset folder list", Session, "List registered CLAP preset folders", "fast-forward plugin preset folder list --json";
     PluginInfo { target: String => PLUGIN_TARGET }
         => "plugin info", Query, "Show a CLAP instrument or effect's metadata and latency", "fast-forward plugin info i1 --json";
     PluginShow { target: String => PLUGIN_TARGET }
@@ -1326,6 +1334,9 @@ impl Command {
             | Self::PluginParamSet { .. }
             | Self::PluginPresetList { .. }
             | Self::PluginPresetLoad { .. }
+            | Self::PluginPresetFolderSet { .. }
+            | Self::PluginPresetFolderRemove { .. }
+            | Self::PluginPresetFolderList
             | Self::PluginInfo { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }

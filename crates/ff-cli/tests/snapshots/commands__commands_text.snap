@@ -113,6 +113,9 @@ fast-forward plugin param get <target> <param>   Read one parameter from a CLAP 
 fast-forward plugin param set <target> <param> <value> [--text]   Set a CLAP parameter and save it in the plugin state
 fast-forward plugin preset list <target> [--find TEXT] [--no-wait]   List presets for a CLAP instrument or effect
 fast-forward plugin preset load <target> <preset>   Load a preset into a CLAP instrument or effect and save its state
+fast-forward plugin preset folder set <plugin> <folder>   Register a user preset folder for a CLAP plugin
+fast-forward plugin preset folder remove <plugin>   Remove a CLAP plugin's preset folder registration
+fast-forward plugin preset folder list   List registered CLAP preset folders
 fast-forward plugin info <target>   Show a CLAP instrument or effect's metadata and latency
 fast-forward plugin show <target>   Open or raise the embedded X11 editor of a live CLAP plugin
 fast-forward project new <file>   Create a project
