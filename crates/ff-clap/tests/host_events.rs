@@ -74,6 +74,7 @@ fn socket_and_timers_run_without_audio_or_frames() {
     assert_eq!(reads, [12, 34]);
     drop(peer);
     assert!(matches!(next(&events, deadline), HostEvent::Error));
+    let expected = [&[0, 255, 128, 34][..], &1.0_f64.to_le_bytes()].concat();
     assert_eq!(
         instrument
             .state_handle()
@@ -81,7 +82,7 @@ fn socket_and_timers_run_without_audio_or_frames() {
             .unwrap()
             .bytes
             .as_deref(),
-        Some([0, 255, 128, 34].as_slice())
+        Some(expected.as_slice())
     );
     assert!(
         events.recv_timeout(Duration::from_millis(70)).is_err(),
