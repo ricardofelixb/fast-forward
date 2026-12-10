@@ -17,9 +17,7 @@ use clack_extensions::{
     note_ports::{
         NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
     },
-    preset_discovery::{
-        HostPresetLoad, PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location,
-    },
+    preset_discovery::{PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location},
     render::{PluginRender, PluginRenderImpl, RenderMode},
     state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
@@ -252,24 +250,9 @@ impl PluginPresetLoadImpl for Main<'_> {
         location: Location<'_>,
         key: Option<&CStr>,
     ) -> Result<(), PluginError> {
-        let host = self.host.get_extension::<HostPresetLoad>();
-        match presets::load_level(location, key) {
-            Ok(level) => {
-                self.shared.edit.set_level(level);
-                if location == Location::Plugin
-                    && let Some(host) = host
-                {
-                    host.loaded(&self.host, location, key);
-                }
-                Ok(())
-            }
-            Err(message) => {
-                if let Some(host) = host {
-                    host.on_error(&self.host, location, key, 0, Some(message));
-                }
-                Err(FAILURE)
-            }
-        }
+        presets::load(self.host, location, key, presets::SYNTH, 1.0, |level| {
+            self.shared.edit.set_level(level);
+        })
     }
 }
 

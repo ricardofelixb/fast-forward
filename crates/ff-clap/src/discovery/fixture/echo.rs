@@ -16,6 +16,7 @@ use clack_extensions::{
         ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams,
         PluginMainThreadParams, PluginParams,
     },
+    preset_discovery::{PluginPresetLoad, PluginPresetLoadImpl, preset_data::Location},
     render::{PluginRender, PluginRenderImpl, RenderMode},
     state::{PluginState, PluginStateImpl},
     tail::{PluginTail, PluginTailImpl, TailLength},
@@ -29,7 +30,7 @@ use clack_plugin::{
     utils::Cookie,
 };
 
-use super::{FIXTURE_FAIL_LOAD, FIXTURE_STOPS, gui::fixture_gui};
+use super::{FIXTURE_FAIL_LOAD, FIXTURE_STOPS, gui::fixture_gui, presets};
 use crate::test_editor::{Call, call};
 
 const FAILURE: PluginError = PluginError::Message("echo fixture rejected the host call");
@@ -68,7 +69,7 @@ pub(super) fn instance<'a>(
                 variant,
             })
         },
-        |_, controls| Ok(Main(controls, Cell::new(RenderMode::Realtime))),
+        |host, controls| Ok(Main(controls, Cell::new(RenderMode::Realtime), host)),
     )
 }
 
@@ -87,7 +88,7 @@ struct Controls {
     values: [AtomicU64; 2],
     variant: Variant,
 }
-struct Main<'a>(&'a Controls, Cell<RenderMode>);
+struct Main<'a>(&'a Controls, Cell<RenderMode>, HostMainThreadHandle<'a>);
 struct Processor<'a> {
     controls: &'a Controls,
     host: HostSharedHandle<'a>,
@@ -107,6 +108,15 @@ impl Controls {
             && (0.0..=*max).contains(&event.value())
         {
             self.values[index].store(event.value().to_bits(), Ordering::Release);
+        }
+    }
+
+    fn flush(&self, input: &InputEvents<'_>) {
+        for event in input
+            .iter()
+            .filter_map(UnknownEvent::as_event::<ParamValueEvent>)
+        {
+            self.apply(event);
         }
     }
 }
@@ -129,10 +139,32 @@ impl Plugin for Echo {
         if controls.is_some_and(|controls| controls.variant == Variant::Latency) {
             builder.register::<PluginLatency>();
         }
+        if controls.is_some_and(|controls| controls.variant == Variant::Plain) {
+            builder.register::<PluginPresetLoad>();
+        }
     }
 }
 impl PluginShared<'_> for Controls {}
 impl<'a> PluginMainThread<'a, Controls> for Main<'a> {}
+
+impl PluginPresetLoadImpl for Main<'_> {
+    fn load_from_location(
+        &self,
+        location: Location<'_>,
+        key: Option<&CStr>,
+    ) -> Result<(), PluginError> {
+        presets::load(
+            self.2,
+            location,
+            key,
+            presets::ECHO,
+            PARAMS[0].2,
+            |feedback| {
+                self.0.values[0].store(feedback.to_bits(), Ordering::Release);
+            },
+        )
+    }
+}
 
 impl PluginRenderImpl for Main<'_> {
     fn has_hard_realtime_requirement(&self) -> bool {
@@ -255,17 +287,12 @@ impl PluginMainThreadParams for Main<'_> {
         text.to_str().ok()?.parse().ok()
     }
     fn flush(&self, input: &InputEvents<'_>, _: &mut OutputEvents<'_>) {
-        for event in input
-            .iter()
-            .filter_map(UnknownEvent::as_event::<ParamValueEvent>)
-        {
-            self.0.apply(event);
-        }
+        self.0.flush(input);
     }
 }
 impl PluginAudioProcessorParams for Processor<'_> {
-    fn flush(&mut self, input: &InputEvents<'_>, output: &mut OutputEvents<'_>) {
-        Main(self.controls, Cell::new(RenderMode::Realtime)).flush(input, output);
+    fn flush(&mut self, input: &InputEvents<'_>, _: &mut OutputEvents<'_>) {
+        self.controls.flush(input);
     }
 }
 impl<'a> PluginAudioProcessor<'a, Controls, Main<'a>> for Processor<'a> {

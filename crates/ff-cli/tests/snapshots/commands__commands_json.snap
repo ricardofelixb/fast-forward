@@ -3293,7 +3293,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward plugin preset list t1 --find bass --json",
+      "example": "fast-forward plugin preset list i1 --find delay --json",
       "group": "plugin",
       "kind": "query",
       "name": "plugin preset list",
@@ -3301,12 +3301,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
           "max": null,
           "min": null,
-          "name": "track",
+          "name": "target",
           "required": true,
-          "type": "track_id",
+          "type": "plugin_target",
           "unit": null,
           "values": null
         },
@@ -3336,11 +3336,11 @@ exit_code: 0
           ]
         }
       ],
-      "summary": "List presets for a track's CLAP instrument",
+      "summary": "List presets for a CLAP instrument or effect",
       "undoable": false
     },
     {
-      "example": "fast-forward plugin preset load t1 plugin#quiet --json",
+      "example": "fast-forward plugin preset load i1 plugin#long --json",
       "group": "plugin",
       "kind": "edit",
       "name": "plugin preset load",
@@ -3348,12 +3348,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
           "max": null,
           "min": null,
-          "name": "track",
+          "name": "target",
           "required": true,
-          "type": "track_id",
+          "type": "plugin_target",
           "unit": null,
           "values": null
         },
@@ -3369,7 +3369,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Load a CLAP instrument preset and save its state",
+      "summary": "Load a preset into a CLAP instrument or effect and save its state",
       "undoable": true
     },
     {

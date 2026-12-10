@@ -132,7 +132,7 @@ fn prepared_clap_edit(name: &str) -> Command {
             state,
         },
         "plugin preset load" => Command::PluginPresetLoad {
-            track,
+            target: track,
             preset: "plugin#quiet".into(),
             state,
         },

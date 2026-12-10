@@ -66,7 +66,7 @@ impl Presets {
         display: &mut Display,
     ) {
         let list = Command::PluginPresetList {
-            track: track.into(),
+            target: track.into(),
             find: None,
             no_wait: true,
         };

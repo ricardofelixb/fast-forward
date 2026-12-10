@@ -531,7 +531,7 @@ impl PatchPicker {
             },
             RowId::Preset(reference) => {
                 return Some(Decision::LoadPreset(Command::PluginPresetLoad {
-                    track: self.track.clone(),
+                    target: self.track.clone(),
                     preset: reference.into(),
                     state: None,
                 }));

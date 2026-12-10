@@ -880,22 +880,15 @@ impl Project {
                 changed
             }
             Command::PluginParamSet { target, state, .. }
-            | Command::PluginPresetLoad {
-                track: target,
-                state,
-                ..
-            } => {
+            | Command::PluginPresetLoad { target, state, .. } => {
                 let preset = command == "plugin preset load";
-                if preset {
-                    self.track_index(&target)?;
-                }
                 let Some(prepared) = state.filter(|prepared| {
                     self.revise_clap_target(&target, Arc::clone(&prepared.bytes))
                 }) else {
                     let (code, message) = if preset {
                         (
                             "preset_unprepared",
-                            "The CLAP preset load has no prepared state for this track.",
+                            "The CLAP preset load has no prepared state for this target.",
                         )
                     } else {
                         (

@@ -11,11 +11,11 @@ use std::{
 
 use ff_clap::{
     FIXTURE_FAIL_LOAD, FIXTURE_LIVE_FRAMES, FIXTURE_LIVE_LOADS, FIXTURE_STALL_PROCESS,
-    fixture_edit_gain, fixture_instances,
+    fixture_edit_feedback, fixture_edit_gain, fixture_instances,
 };
 use ff_core::Command;
 use ff_engine::{Request, RequestError, Session, SessionHandle};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[path = "support/no_input.rs"]
 mod no_input;
@@ -182,6 +182,78 @@ fn live_preset_load_undo_restores_editor_gain_and_save_keeps_sound() {
         render_peak(&reopened, &dir.path().join("reopened.wav")),
         quiet
     );
+}
+
+#[test]
+fn live_return_preset_load_changes_the_echo_and_undo_restores_editor_feedback() {
+    if !plugin::in_fixture(
+        "live_return_preset_load_changes_the_echo_and_undo_restores_editor_feedback",
+    ) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["clip remove", "c1"]).unwrap();
+    execute(&session, &["return add"]).unwrap();
+    execute(&session, &["send set", "t1", "r1", "0"]).unwrap();
+    execute(
+        &session,
+        &["return effect add", "r1", "clap", "--plugin", "ff.effect"],
+    )
+    .unwrap();
+    execute(&session, &["save"]).unwrap();
+    execute(&session, &["play"]).unwrap();
+    let mut midi = session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 32]);
+    let peak = || {
+        session
+            .meters()
+            .strips
+            .into_iter()
+            .find(|strip| strip.id == "r1")
+            .unwrap()
+            .left
+    };
+    wait_for(|| peak() > 0.34, "return echo never built up");
+    let before = peak();
+    fixture_edit_feedback(0.4);
+    wait_for(
+        || parameter(&session, "i1", "Feedback") == 0.4,
+        "editor edit did not reach the return",
+    );
+
+    let list =
+        Command::parse_wire(json!({"cmd": "plugin preset list", "args": {"track": "i1"}})).unwrap();
+    let list = session.execute(list.into()).result.unwrap();
+    assert_eq!(list["target"], "i1");
+    assert_eq!(list["return"], "r1");
+    assert!(list.get("track").is_none());
+    let load = Command::parse_wire(
+        json!({"cmd": "plugin preset load", "args": {"track": "i1", "preset": "long"}}),
+    )
+    .unwrap();
+    let reply = session.execute(load.into()).result.unwrap();
+    assert_eq!(reply["target"], "i1");
+    assert_eq!(reply["return"], "r1");
+    assert!(reply.get("track").is_none());
+    assert_eq!(parameter(&session, "i1", "Feedback"), 0.85);
+    wait_for(
+        || peak() > before * 1.5,
+        "preset did not extend the playing echo",
+    );
+    assert!(session.status().dirty);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(parameter(&session, "i1", "Feedback"), 0.4);
+    execute(&session, &["redo"]).unwrap();
+    assert_eq!(parameter(&session, "i1", "Feedback"), 0.85);
+    execute(&session, &["save"]).unwrap();
+    assert!(!session.status().dirty);
+    drop(session);
+    let reopened =
+        Session::start_with_input(Some(dir.path().join("song.ffp")), false, no_input::NoInput)
+            .unwrap();
+    assert_eq!(parameter(&reopened, "i1", "Feedback"), 0.85);
 }
 
 #[test]

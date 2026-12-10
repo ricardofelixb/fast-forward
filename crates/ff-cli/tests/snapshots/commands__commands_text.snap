@@ -111,8 +111,8 @@ fast-forward plugin list [--kind KIND]   List installed CLAP instruments and eff
 fast-forward plugin param list <target> [--find TEXT] [--automatable]   List visible parameters and values for a CLAP instrument or effect
 fast-forward plugin param get <target> <param>   Read one parameter from a CLAP instrument or effect
 fast-forward plugin param set <target> <param> <value> [--text]   Set a CLAP parameter and save it in the plugin state
-fast-forward plugin preset list <track> [--find TEXT] [--no-wait]   List presets for a track's CLAP instrument
-fast-forward plugin preset load <track> <preset>   Load a CLAP instrument preset and save its state
+fast-forward plugin preset list <target> [--find TEXT] [--no-wait]   List presets for a CLAP instrument or effect
+fast-forward plugin preset load <target> <preset>   Load a preset into a CLAP instrument or effect and save its state
 fast-forward plugin info <target>   Show a CLAP instrument or effect's metadata and latency
 fast-forward plugin show <target>   Open or raise the embedded X11 editor of a live CLAP plugin
 fast-forward project new <file>   Create a project

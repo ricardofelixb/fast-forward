@@ -48,7 +48,7 @@ impl Edit {
                 state: None,
             },
             Change::Preset(preset) => Command::PluginPresetLoad {
-                track,
+                target: track,
                 preset,
                 state: None,
             },

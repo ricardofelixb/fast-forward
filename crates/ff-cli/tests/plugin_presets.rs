@@ -41,7 +41,7 @@ fn listed(name: &str, reference: &str, collection: &str) -> Value {
 }
 
 fn reply(presets: &[Value], supported: bool, complete: bool) -> Value {
-    json!({"track": "t1", "plugin": "ff.fixture", "supported": supported,
+    json!({"target": "t1", "track": "t1", "plugin": "ff.fixture", "supported": supported,
         "complete": complete, "skipped": 0, "presets": presets})
 }
 
@@ -161,7 +161,7 @@ fn disk_loads_presets_by_ref_and_name_and_saves_their_sound() {
     let reference = preset["ref"].as_str().unwrap();
     assert_eq!(
         read(&load(reference)),
-        json!({"track": "t1", "plugin": "ff.fixture",
+        json!({"target": "t1", "track": "t1", "plugin": "ff.fixture",
         "preset": {"name": "Soft", "ref": reference, "category": preset["category"],
             "collection": preset["collection"]}})
     );
@@ -184,6 +184,87 @@ fn disk_loads_presets_by_ref_and_name_and_saves_their_sound() {
     )
     .unwrap();
     error(load("quiet"), "presets_unsupported");
+}
+
+#[test]
+fn insert_presets_list_and_extend_the_rendered_echo_tail() {
+    if !plugin::in_fixture("insert_presets_list_and_extend_the_rendered_echo_tail") {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let song = dir.join("song.ffp");
+    fs::write(
+        &song,
+        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .unwrap();
+    let disk = |args: &[&str]| {
+        cli(dir)
+            .args(["-p", "song.ffp"])
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap()
+    };
+    read(&disk(&[
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]));
+    let list = read(&disk(&["plugin", "preset", "list", "i1"]));
+    assert_eq!(list["target"], "i1");
+    assert_eq!(list["track"], "t1");
+    assert_eq!(list["plugin"], "ff.effect");
+    let names: Vec<_> = list["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| &preset["name"])
+        .collect();
+    assert_eq!(names, ["Long", "Short"]);
+    let load = |name| disk(&["plugin", "preset", "load", "i1", name]);
+    let error = load("missing");
+    assert!(!error.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&error.stderr).unwrap()["error"]["code"],
+        "unknown_preset"
+    );
+
+    // Isolate the energy after the song by subtracting the dry-length render's energy.
+    let energy = |measurement: &Value| {
+        10_f64.powf(measurement["rms_dbfs"].as_f64().unwrap() / 10.0)
+            * measurement["duration_s"].as_f64().unwrap()
+    };
+    let measure = ["measure", "--track", "t1"];
+    let tail = || {
+        energy(&read(&disk(&measure)))
+            - energy(&read(&disk(&["measure", "--track", "t1", "--tail", "0"])))
+    };
+    read(&load("short"));
+    let short = tail();
+    let loaded = read(&load("long"));
+    assert_eq!(loaded["target"], "i1");
+    assert_eq!(loaded["track"], "t1");
+    assert_eq!(loaded["preset"]["ref"], "plugin#long");
+    assert!(tail() > short);
+    read(&load("short"));
+    let before = read(&disk(&measure));
+
+    // Disk commands have no shared history. Verify undo through a live session.
+    let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
+    let session = Session::start_with_input(Some(song), true, NoInput).unwrap();
+    let live = thread::spawn(move || server.run(&session).expect("serve fixture session"));
+    let run = |args: &[&str]| read(&cli(dir).args(args).arg("--json").output().unwrap());
+    run(&["plugin", "preset", "load", "i1", "long"]);
+    run(&["undo"]);
+    assert_eq!(run(&measure), before);
+    run(&["quit", "--force"]);
+    live.join().unwrap();
 }
 
 #[test]

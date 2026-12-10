@@ -233,11 +233,14 @@ pub(crate) fn prepare(
             return Ok(());
         }
         Command::PluginPresetLoad {
-            track,
+            target,
             preset,
             state,
         } => {
-            *state = Some(prepare_preset_state(project.track(track)?, preset)?);
+            *state = Some(prepare_preset_state(
+                &Target::resolve(project, target)?,
+                preset,
+            )?);
             return Ok(());
         }
         Command::TrackPatch { patch, .. }
@@ -300,20 +303,23 @@ fn prepare_effect(plugin: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn prepare_preset_state(track: &Track, selector: &str) -> Result<PreparedClapEdit, CommandError> {
-    let plugin = plugin_params::instrument(track)?;
+fn prepare_preset_state(
+    target: &Target<'_>,
+    selector: &str,
+) -> Result<PreparedClapEdit, CommandError> {
+    let sound = target.require_sound()?;
+    let plugin = sound.clap_id();
+    let id = target.id();
     let unsupported = || {
+        let kind = target.kind();
         CommandError::new(
             "presets_unsupported",
-            format!(
-                "{}: CLAP instrument {plugin:?} does not support preset loading.",
-                track.id()
-            ),
-            "Choose a CLAP instrument that supports both preset discovery and loading.",
+            format!("{id}: CLAP {kind} {plugin:?} does not support preset loading."),
+            format!("Choose a CLAP {kind} that supports both preset discovery and loading."),
         )
     };
-    let status = ff_clap::preset_index(plugin, false)
-        .map_err(|error| ff_dsp::clap_unavailable(track.id(), plugin, error))?;
+    let status =
+        ff_clap::preset_index(plugin, false).map_err(|error| target.unavailable(plugin, error))?;
     let index = match status {
         PresetStatus::Complete(index) => index,
         PresetStatus::Unsupported => return Err(unsupported()),
@@ -326,9 +332,9 @@ fn prepare_preset_state(track: &Track, selector: &str) -> Result<PreparedClapEdi
             message,
             "Check that the preset is still available and can be loaded by the plugin.",
         ),
-        error => ff_dsp::clap_unavailable(track.id(), plugin, error),
+        error => target.unavailable(plugin, error),
     };
-    let preset = match select_preset(track, &index.presets, selector) {
+    let preset = match select_preset(id, &index.presets, selector) {
         Ok(preset) => preset,
         Err(error) => {
             // Discovery alone does not guarantee support. Probe only when we won't load a preset.
@@ -338,7 +344,7 @@ fn prepare_preset_state(track: &Track, selector: &str) -> Result<PreparedClapEdi
     };
     let edited = ff_clap::edit_state(
         plugin,
-        track.clap_state().map(AsRef::as_ref),
+        sound.state().map(AsRef::as_ref),
         Edit::Preset {
             location: preset.location.clone(),
             load_key: preset.load_key.clone(),
@@ -347,15 +353,18 @@ fn prepare_preset_state(track: &Track, selector: &str) -> Result<PreparedClapEdi
     .map_err(load_error)?;
     Ok(PreparedClapEdit {
         bytes: edited.bytes.into(),
-        reply: json!({"track": track.id(), "plugin": plugin, "preset": {
-            "name": preset.name, "ref": preset.reference,
-            "category": preset.category, "collection": preset.collection,
-        }}),
+        reply: target.reply(
+            plugin,
+            json!({"preset": {
+                "name": preset.name, "ref": preset.reference,
+                "category": preset.category, "collection": preset.collection,
+            }}),
+        ),
     })
 }
 
 fn select_preset<'a>(
-    track: &Track,
+    id: &str,
     presets: &'a [Preset],
     selector: &str,
 ) -> Result<&'a Preset, CommandError> {
@@ -369,7 +378,7 @@ fn select_preset<'a>(
     let first = matches.next().ok_or_else(|| {
         CommandError::new(
             "unknown_preset",
-            format!("{}: no CLAP preset matches {selector:?}.", track.id()),
+            format!("{id}: no CLAP preset matches {selector:?}."),
             "Use plugin preset list to find the ref or name.",
         )
     })?;
@@ -382,8 +391,7 @@ fn select_preset<'a>(
         return Err(CommandError::new(
             "preset_not_unique",
             format!(
-                "{}: {selector:?} matches multiple CLAP presets: {}.",
-                track.id(),
+                "{id}: {selector:?} matches multiple CLAP presets: {}.",
                 refs.join(", ")
             ),
             "Use one of the preset refs.",
@@ -439,7 +447,7 @@ pub(crate) fn param_result(
 ) -> PreparedClapEdit {
     PreparedClapEdit {
         bytes,
-        reply: target.param_reply(
+        reply: target.reply(
             plugin,
             json!({
                 "param": plugin_params::row(param),
