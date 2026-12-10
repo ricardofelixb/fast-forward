@@ -1,19 +1,19 @@
 story_id: e17s03
 title: "Decode controls and encode LED and mode reports"
 spec: e17s03-input-leds.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-kontrol --test input --test leds --test fixtures"
 tasks:
   - id: 1
     description: Add Button, Controls, parse, encode, Event and Decoder with wrap-aware knob steps, remainders and per-model encoder fields, tested on the M32 fixtures and synthesized A49 reports.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, input]}
     verify: "cargo nextest run --locked -p ff-kontrol --test input"
   - id: 2
     description: Add Level, Leds, report() and the host and MIDI mode reports, tested against leds.hex and PROTOCOL.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [hardware, leds]}
     verify: "cargo nextest run --locked -p ff-kontrol --test leds --test fixtures"
