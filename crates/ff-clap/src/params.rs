@@ -5,6 +5,20 @@ use clack_host::{events::event_types::ParamValueEvent, prelude::*};
 
 use crate::{ClapError, Instance};
 
+pub(crate) const PARAM_QUEUE: usize = 64;
+pub(crate) type ParamChange = (ClapId, f64);
+
+/// One scheduled parameter value on the absolute sample timeline.
+#[derive(Clone, Copy, Debug)]
+pub struct ParamEdge {
+    /// Absolute mix frame.
+    pub frame: usize,
+    /// Stable parameter ID.
+    pub id: u32,
+    /// Plain, unnormalized parameter value.
+    pub value: f64,
+}
+
 /// Metadata and current value of one plugin parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Param {

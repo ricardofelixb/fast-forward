@@ -21,6 +21,35 @@ pub struct Note {
 }
 
 impl Instance {
+    pub(crate) fn effect_layout(&mut self) -> Result<[Vec<usize>; 2], Error> {
+        let plugin = self.0.plugin_handle();
+        let audio = plugin
+            .get_extension::<PluginAudioPorts>()
+            .ok_or(Error::EffectLayout)?;
+        let mut info = AudioPortInfoBuffer::new();
+        let mut channels = |input| {
+            let count = audio.count(&plugin, input);
+            if count == 0 {
+                return Err(Error::EffectLayout);
+            }
+            (0..count)
+                .map(|index| {
+                    let port = audio
+                        .get(&plugin, index, input, &mut info)
+                        .ok_or(Error::EffectLayout)?;
+                    // CLAP puts the main port at index zero.
+                    if (index == 0) != port.flags.contains(AudioPortFlags::IS_MAIN)
+                        || (index == 0 && !main_stereo(&port))
+                    {
+                        return Err(Error::EffectLayout);
+                    }
+                    Ok(port.channel_count as usize)
+                })
+                .collect()
+        };
+        Ok([channels(true)?, channels(false)?])
+    }
+
     /// Renders one block to left and right f32 samples, including note release.
     ///
     /// # Errors
@@ -91,13 +120,9 @@ impl Instance {
         let mut info = AudioPortInfoBuffer::new();
         if audio.count(&plugin, true) != 0
             || audio.count(&plugin, false) != 1
-            || !audio.get(&plugin, 0, false, &mut info).is_some_and(|port| {
-                port.flags.contains(AudioPortFlags::IS_MAIN)
-                    && port.channel_count == 2
-                    && port
-                        .port_type
-                        .is_none_or(|kind| kind == AudioPortType::STEREO)
-            })
+            || !audio
+                .get(&plugin, 0, false, &mut info)
+                .is_some_and(|port| main_stereo(&port))
         {
             return Err(Error::AudioLayout);
         }
@@ -126,6 +151,14 @@ impl Instance {
             Err(Error::NoteLayout)
         }
     }
+}
+
+fn main_stereo(port: &clack_extensions::audio_ports::AudioPortInfo<'_>) -> bool {
+    port.flags.contains(AudioPortFlags::IS_MAIN)
+        && port.channel_count == 2
+        && port
+            .port_type
+            .is_none_or(|kind| kind == AudioPortType::STEREO)
 }
 
 impl Note {

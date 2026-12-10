@@ -1,19 +1,19 @@
 story_id: e16s02
 title: "Process a CLAP effect headlessly in ff-clap"
 spec: e16s02-headless-effect.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_effect --test headless_note --test host_events --test params --test discovery && bash tools/check.sh unsafe"
 tasks:
   - id: 1
     description: Implement the ff.effect stereo echo fixture with Feedback and Mix parameters, state, finite tail, and the latency, endless and mono variants in fixture-live.clap, plus fixture_edit_feedback.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [clap-fixture]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test discovery"
   - id: 2
     description: Add the Effect role to Message::Prepare, effect_layout validation, and OfflineEffect with stereo input, latency, the ring rule, ParamEdge and queue support. Let describe_state and edit_state accept effect descriptors.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [clap-host, audio-thread]}
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test headless_effect --test headless_note --test host_events --test params && bash tools/check.sh unsafe"
