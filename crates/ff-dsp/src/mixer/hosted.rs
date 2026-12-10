@@ -1,10 +1,11 @@
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 use ff_clap::{BlockTime, NoteEdge, OfflineInstrument};
 use ff_core::{CommandError, Cursor, Sounding, Track};
 
 use super::frame_index;
 use crate::{
+    automation::{AutomationFrame, ParamSchedule},
     effects::Stereo,
     voice::{Origin, note_id},
 };
@@ -27,6 +28,8 @@ pub(crate) struct Hosted {
     active: Vec<Gate>,
     pending: Vec<(Gate, u8)>,
     edges: Vec<NoteEdge>,
+    pub(super) params: ParamSchedule,
+    state_loads: u64,
     keys: Option<[u8; 128]>,
     start: usize,
     id: usize,
@@ -48,6 +51,8 @@ impl Hosted {
             active: Vec::with_capacity(GATES),
             pending: Vec::with_capacity(GATES),
             edges: Vec::with_capacity(EDGES),
+            params: ParamSchedule::new(None),
+            state_loads: 0,
             start: 0,
             id: 0,
             failed: false,
@@ -141,6 +146,7 @@ impl Hosted {
 
     pub(super) fn tempo(&mut self, at: impl Fn(f64) -> f64) {
         self.retime(|gate| gate.end, at);
+        self.params.reset();
     }
 
     pub(super) fn edit(&mut self, track: &Track, frame: usize, at: impl Fn(f64) -> f64) {
@@ -177,11 +183,16 @@ impl Hosted {
         &mut self,
         track: &Track,
         next: &mut Cursor,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
         time_at: &impl Fn(usize) -> BlockTime,
         at: &impl Fn(f64) -> f64,
-        schedule: bool,
+        automation: Option<AutomationFrame>,
     ) -> u64 {
+        let loads = self.processor.state_loads();
+        if loads != self.state_loads {
+            self.state_loads = loads;
+            self.params.reset();
+        }
         self.start = range.start;
         let mut start = range.start;
         let mut overloads = 0;
@@ -189,7 +200,9 @@ impl Hosted {
             let time = time_at(start);
             self.edges.clear();
             let mut end = start;
-            while end < range.end && self.collect(track, next, end, time.playing && schedule, at) {
+            while end < range.end
+                && self.collect(track, next, end, time.playing && automation.is_some(), at)
+            {
                 end += 1;
             }
             let reset = end == start;
@@ -201,17 +214,29 @@ impl Hosted {
                 overloads += 1;
                 end += 1;
             }
+            let mut params = automation.map_or([].as_slice(), |clock| {
+                let (song, len) = if time.playing {
+                    (clock.project_frame + (start - range.start), end - start)
+                } else {
+                    (clock.project_frame, 1)
+                };
+                self.params
+                    .refill(song..song.saturating_add(len), clock.frames_per_beat, start)
+            });
             match self.processor.process_live(
                 time,
                 start - self.start,
                 end - start,
                 &self.edges,
-                &mut [].as_slice(),
+                &mut params,
                 reset,
             ) {
                 Ok(true) => {}
-                // A reactivated processor has no matching notes for earlier gates.
-                Ok(false) => self.clear_gates(),
+                // The reactivated processor has no earlier gates or automation.
+                Ok(false) => {
+                    self.clear_gates();
+                    self.params.reset();
+                }
                 Err(_) => {
                     self.failed = true;
                     self.stop();

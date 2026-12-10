@@ -332,6 +332,7 @@ impl LiveEngine {
             stereo = rest;
             self.plugin_overloads += self.state.mixer.refill_hosted(
                 len,
+                transport.project_frame(),
                 |frame| transport.block_time(frame),
                 |beat| clock.frame_at(beat),
             );
@@ -397,7 +398,7 @@ impl LiveEngine {
                         self.invalidate_hum(self.state.transport.beat());
                         if !self.state.transport.playing {
                             self.click.sync(&self.state.transport);
-                            self.restart_audio();
+                            self.restart_live_sources();
                         }
                         self.state.transport.command(TransportCommand::Play);
                         self.capture.active = true;
@@ -488,7 +489,7 @@ impl LiveEngine {
             self.click.silence();
         }
         if jumped || !was_playing {
-            self.restart_audio();
+            self.restart_live_sources();
         }
         if !was_playing || !matches!(command, TransportCommand::Play) {
             self.click.sync(&self.state.transport);
@@ -704,10 +705,10 @@ impl LiveEngine {
         self.capture.position(clock, self.state.transport.frame);
     }
 
-    fn restart_audio(&mut self) {
+    fn restart_live_sources(&mut self) {
         self.state
             .mixer
-            .restart_audio(self.state.transport.project_frame());
+            .restart_live_sources(self.state.transport.project_frame());
     }
 
     fn wrap(&mut self) {
@@ -718,7 +719,7 @@ impl LiveEngine {
             self.state.mixer.release_live(false);
             self.state.mixer.snap_lanes();
             self.reposition();
-            self.restart_audio();
+            self.restart_live_sources();
         }
     }
 }

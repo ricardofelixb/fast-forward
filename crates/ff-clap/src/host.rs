@@ -106,6 +106,7 @@ impl HostThreadCheckImpl for Shared {
 pub(crate) struct Signals {
     pub(crate) processing_requests: AtomicU8,
     pub(crate) generation: AtomicU64,
+    pub(crate) state_loads: AtomicU64,
     pub(crate) requested: AtomicU64,
     pub(crate) flushed: AtomicU64,
     // Queue positions are one-based. Audio publishes the drain position after

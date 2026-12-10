@@ -388,7 +388,9 @@ fn load_live_state(active: Option<&mut Active>, bytes: &[u8]) -> Result<u64, Cla
     // A delayed edit must not overwrite a revision loaded since it was queued.
     active.supersede_params();
     active.instance.restore_state(bytes)?;
-    Ok(active.instance.signals().generation.load(Ordering::Acquire))
+    let signals = active.instance.signals();
+    signals.state_loads.fetch_add(1, Ordering::Release);
+    Ok(signals.generation.load(Ordering::Acquire))
 }
 
 fn poll_events(poll: &mut Poll, ready: &mut Events, timeout: Option<Duration>) {

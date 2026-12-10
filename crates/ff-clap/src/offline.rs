@@ -252,6 +252,11 @@ impl OfflineInstrument {
         self.audio.state.clone()
     }
 
+    /// Number of state revisions loaded into this instance after preparation.
+    pub fn state_loads(&self) -> u64 {
+        self.audio.state.signals.state_loads.load(Ordering::Acquire)
+    }
+
     /// Whether live note gates share one address per MIDI key.
     pub fn uses_midi1(&self) -> bool {
         self.dialect == NoteDialects::MIDI
