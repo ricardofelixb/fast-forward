@@ -15,7 +15,9 @@ use ff_core::Command;
 use ff_engine::{
     Controller, ControllerOptions, ControllerState, Session, SessionHandle, audio::AudioOptions,
 };
-use ff_kontrol::{Controls, Leds, encode, host_mode, midi_mode, models::Model, report, screen};
+use ff_kontrol::{
+    Button, Controls, Leds, Level, encode, host_mode, midi_mode, models::Model, report, screen,
+};
 
 const MODEL: Model = Model::M32;
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -97,7 +99,9 @@ fn sends_the_armed_track_page_and_restores_the_keyboard_on_drop() {
     assert_eq!(before.controller.model.as_deref(), Some("M32"));
     assert_eq!(before.controller.verified, Some(true));
     receive(&peer, &host_mode());
-    receive(&peer, &report(MODEL, &Leds::default()));
+    let mut leds = Leds::default();
+    leds.set(Button::Tempo, Level::Dim);
+    receive(&peer, &report(MODEL, &leds));
     receive_page(&peer, "Bass");
 
     // A synthetic idle report until e17s14 records the hardware fixture.
