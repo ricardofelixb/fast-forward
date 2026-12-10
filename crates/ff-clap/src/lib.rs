@@ -47,7 +47,8 @@ pub use params::{
     ParamValue, find_param,
 };
 pub use presets::{
-    Preset, PresetIndex, PresetLocation, PresetStatus, invalidate_preset_index, preset_index,
+    Preset, PresetIndex, PresetLocation, PresetSource, PresetStatus, invalidate_preset_index,
+    preset_index,
 };
 pub use state::{StateHandle, StateSnapshot};
 mod state;

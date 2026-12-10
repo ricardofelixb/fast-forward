@@ -22,7 +22,16 @@ pub enum PresetLocation {
     Plugin,
 }
 
-/// Display metadata for one discovered preset.
+/// How a preset was indexed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetSource {
+    /// Declared by a CLAP preset discovery provider.
+    Discovery,
+    /// Found in a registered folder without consulting the plugin.
+    Folder,
+}
+
+/// Display metadata for one indexed preset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {
     /// Display name.
@@ -43,6 +52,8 @@ pub struct Preset {
     pub factory: bool,
     /// Whether this is user content.
     pub user: bool,
+    /// How this preset was indexed.
+    pub source: PresetSource,
 }
 
 impl PresetLocation {
@@ -95,66 +106,106 @@ impl Instance {
     }
 }
 
-/// A finished scan of a plugin's providers.
+/// A finished scan of a plugin's providers or registered folder.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PresetIndex {
     /// Presets sorted by category, name and reference.
     pub presets: Vec<Preset>,
     /// Failed providers and errors reported through the metadata receiver.
     pub skipped: usize,
+    /// The registered folder, if used instead of discovery.
+    pub folder: Option<PathBuf>,
 }
 
 /// Status of a plugin's process-wide preset index.
 #[derive(Debug)]
 pub enum PresetStatus {
-    /// The entry has no preset discovery factory.
+    /// The entry has no preset discovery factory or registered folder.
     Unsupported,
-    /// The scan is queued or in progress.
-    Pending,
+    /// The scan is queued or in progress. Contains the folder if used instead of discovery.
+    Pending(Option<PathBuf>),
     /// The scan finished, possibly with no presets.
     Complete(Arc<PresetIndex>),
 }
 
 type Job = OnceLock<Result<Arc<PresetIndex>, &'static str>>;
-static JOBS: Mutex<BTreeMap<String, Option<Arc<Job>>>> = Mutex::new(BTreeMap::new());
-struct Scan(String, PathBuf, Arc<Job>);
+type Cached = Option<(Source, Arc<Job>)>;
+static JOBS: Mutex<BTreeMap<String, Cached>> = Mutex::new(BTreeMap::new());
+
+#[derive(Clone)]
+enum Source {
+    Discovery(PathBuf),
+    Folder(PathBuf),
+}
+
+impl Source {
+    fn folder(&self) -> Option<&Path> {
+        match self {
+            Self::Discovery(_) => None,
+            Self::Folder(path) => Some(path),
+        }
+    }
+}
+
+struct Scan(String, Source, Arc<Job>);
 static WORKER: LazyLock<io::Result<mpsc::Sender<Scan>>> = LazyLock::new(|| {
     let (send, receive) = mpsc::channel();
     thread::Builder::new()
         .name("ff-clap-presets".into())
         .spawn(move || {
-            for Scan(id, bundle, job) in receive {
-                let _set = job.set(build_index(&id, &bundle).map(Arc::new));
+            for Scan(id, source, job) in receive {
+                let index = match source {
+                    Source::Discovery(bundle) => build_index(&id, &bundle),
+                    Source::Folder(folder) => Ok(index_folder(&folder)),
+                };
+                let _set = job.set(index.map(Arc::new));
             }
         })?;
     Ok(send)
 });
 
-/// Starts or reads the preset index on the control thread. With `no_wait`, a newly queued
-/// scan reports [`PresetStatus::Pending`], even if it finishes before the next poll.
+/// Starts or reads the preset index, using `folder` only when the plugin has no
+/// discovery factory. With `no_wait`, a new scan always reports [`PresetStatus::Pending`].
 ///
 /// # Errors
 /// Returns an error if the plugin cannot be resolved or the worker cannot scan its entry.
-pub fn preset_index(id: &str, no_wait: bool) -> Result<PresetStatus, ClapError> {
+pub fn preset_index(
+    id: &str,
+    folder: Option<&Path>,
+    no_wait: bool,
+) -> Result<PresetStatus, ClapError> {
     let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
-    let (job, queued) = if let Some(job) = jobs.get(id) {
-        (job.clone(), false)
+    let cached = jobs.get(id);
+    let reuse = match cached {
+        Some(Some((Source::Discovery(_), _))) => true,
+        Some(Some((Source::Folder(path), _))) => folder == Some(path),
+        Some(None) => folder.is_none(),
+        None => false,
+    };
+    let work = if reuse {
+        cached.cloned().flatten()
     } else {
-        let job = owner::preset_bundle(id)?
-            .map(|bundle| start_scan(id, bundle))
-            .transpose()?;
-        jobs.insert(id.into(), job.clone());
-        (job, true)
+        let bundle = if cached.is_none() {
+            owner::preset_bundle(id)?
+        } else {
+            None
+        };
+        let source = bundle
+            .map(Source::Discovery)
+            .or_else(|| folder.map(|p| Source::Folder(p.into())));
+        let work = source.map(|source| start_scan(id, source)).transpose()?;
+        jobs.insert(id.into(), work.clone());
+        work
     };
     drop(jobs);
-    let Some(job) = job else {
+    let Some((source, job)) = work else {
         return Ok(PresetStatus::Unsupported);
     };
-    if no_wait && queued {
-        return Ok(PresetStatus::Pending);
+    if no_wait && !reuse {
+        return Ok(PresetStatus::Pending(source.folder().map(Path::to_owned)));
     }
     match if no_wait { job.get() } else { Some(job.wait()) } {
-        None => Ok(PresetStatus::Pending),
+        None => Ok(PresetStatus::Pending(source.folder().map(Path::to_owned))),
         Some(Ok(index)) => Ok(PresetStatus::Complete(Arc::clone(index))),
         Some(Err(err)) => Err(worker_error(*err)),
     }
@@ -167,14 +218,14 @@ pub fn invalidate_preset_index(id: &str) {
         .remove(id);
 }
 
-fn start_scan(id: &str, bundle: PathBuf) -> Result<Arc<Job>, ClapError> {
+fn start_scan(id: &str, source: Source) -> Result<(Source, Arc<Job>), ClapError> {
     let job = Arc::new(Job::new());
     WORKER
         .as_ref()
         .map_err(|err| worker_error(err.to_string()))?
-        .send(Scan(id.into(), bundle, Arc::clone(&job)))
+        .send(Scan(id.into(), source.clone(), Arc::clone(&job)))
         .map_err(|_disconnected| worker_error("worker stopped"))?;
-    Ok(job)
+    Ok((source, job))
 }
 
 fn worker_error(message: impl Into<String>) -> ClapError {
@@ -228,6 +279,7 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, &'static str> {
                     features: Vec::new(),
                     factory: declared.flags.contains(Flags::IS_FACTORY_CONTENT),
                     user: declared.flags.contains(Flags::IS_USER_CONTENT),
+                    source: PresetSource::Discovery,
                 },
             };
             let path_c = file.map(|file| {
@@ -246,11 +298,61 @@ fn build_index(id: &str, bundle: &Path) -> Result<PresetIndex, &'static str> {
             }
         });
     }
+    Ok(sorted_index(rows, skipped, None))
+}
+
+fn index_folder(folder: &Path) -> PresetIndex {
+    let mut rows = BTreeMap::new();
+    let collection = folder.file_name().map_or_default(OsStr::to_string_lossy);
+    Catalog::<Entry>::walk_files(
+        [folder],
+        &mut BTreeSet::new(),
+        true,
+        |root, path, canonical| {
+            let Some(reference) = canonical.to_str() else {
+                return;
+            };
+            let category = relative_category(root, path);
+            rows.entry(reference.to_owned()).or_insert_with(|| Preset {
+                name: path
+                    .file_stem()
+                    .map_or_default(OsStr::to_string_lossy)
+                    .into_owned(),
+                reference: reference.into(),
+                category: category.into_owned(),
+                collection: collection.to_string(),
+                load_key: None,
+                location: PresetLocation::File(canonical.clone()),
+                features: Vec::new(),
+                factory: false,
+                user: false,
+                source: PresetSource::Folder,
+            });
+        },
+    );
+    sorted_index(rows, 0, Some(folder.into()))
+}
+
+fn relative_category<'a>(root: &Path, path: &'a Path) -> std::borrow::Cow<'a, str> {
+    path.parent()
+        .and_then(|dir| dir.strip_prefix(root).ok())
+        .map_or_default(Path::to_string_lossy)
+}
+
+fn sorted_index(
+    rows: BTreeMap<String, Preset>,
+    skipped: usize,
+    folder: Option<PathBuf>,
+) -> PresetIndex {
     let mut presets: Vec<_> = rows.into_values().collect();
     presets.sort_unstable_by(|a, b| {
         (&a.category, &a.name, &a.reference).cmp(&(&b.category, &b.name, &b.reference))
     });
-    Ok(PresetIndex { presets, skipped })
+    PresetIndex {
+        presets,
+        skipped,
+        folder,
+    }
 }
 
 #[derive(Default)]
@@ -274,14 +376,9 @@ impl Indexer {
                 visit(declared, "", None);
                 continue;
             };
-            Catalog::<Entry>::walk_files([root], &mut dirs, |root, path, canonical| {
+            Catalog::<Entry>::walk_files([root], &mut dirs, false, |root, path, canonical| {
                 if (root == path || self.matches_file(path)) && files.insert(canonical) {
-                    let folder = path.parent().and_then(|dir| dir.strip_prefix(root).ok());
-                    visit(
-                        declared,
-                        &folder.map_or_default(Path::to_string_lossy),
-                        Some(path),
-                    );
+                    visit(declared, &relative_category(root, path), Some(path));
                 }
             });
         }
