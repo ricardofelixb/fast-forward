@@ -465,11 +465,10 @@ impl PatchPanel {
                 edit = audio::draw(ui, project.tempo(), track, palette, frame);
                 return;
             }
-            if let Some(id) = track.clap_id() {
-                edit = self.draw_plugin(ui, track, id, frame, focused);
-                return;
-            }
             let Some(item) = sound else {
+                edit = track
+                    .clap_id()
+                    .and_then(|id| self.draw_plugin(ui, track, id, frame, focused));
                 return;
             };
             if let CatalogPayload::Kit(kit) = item.payload {
@@ -574,26 +573,39 @@ impl PatchPanel {
             self.reveal = true;
         }
         let name = self.plugin.as_ref().and_then(|(_, name)| name.as_deref());
-        Surface::new().inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
-            heading(ui, name.unwrap_or("Plugin missing"));
-            ui.weak(id);
-            if name.is_none() {
-                ui.label("Install this CLAP plugin and restart Fast Forward to restore its sound.");
-                ui.weak("Run plugin list to find installed instruments. Replace this one with track plugin or track patch.");
-                return None;
-            }
-            let button = ui.push_id((frame.generation, track.id(), id), |ui| ui.button("Open editor")).inner;
-            if focused && ui.is_enabled() && std::mem::take(&mut self.reveal) || button.clicked() {
-                button.request_focus();
-            } else if !focused {
-                button.surrender_focus();
-            }
-            show_focus(ui, &button);
-            button.clicked().then(|| Edit::OpenPlugin {
-                track: track.id().into(),
-                generation: frame.generation,
+        Surface::new()
+            .inner_margin(Margin::symmetric(6, 2))
+            .show(ui, |ui| {
+                heading(ui, name.unwrap_or("Plugin missing"));
+                ui.weak(id);
+                if name.is_none() {
+                    ui.label(
+                        "Install this CLAP plugin and restart Fast Forward to restore its sound.",
+                    );
+                    ui.weak(
+                        "Run plugin list to find installed instruments. \
+                             Replace this one with track plugin or track patch.",
+                    );
+                    return None;
+                }
+                let button = ui
+                    .push_id((frame.generation, track.id(), id), |ui| {
+                        ui.button("Open editor")
+                    })
+                    .inner;
+                let opened = button.clicked();
+                if (focused && ui.is_enabled() && std::mem::take(&mut self.reveal)) || opened {
+                    button.request_focus();
+                } else if !focused {
+                    button.surrender_focus();
+                }
+                show_focus(ui, &button);
+                opened.then(|| Edit::OpenPlugin {
+                    track: track.id().into(),
+                    generation: frame.generation,
+                })
             })
-        }).inner
+            .inner
     }
 
     fn draw_patch<'a>(
