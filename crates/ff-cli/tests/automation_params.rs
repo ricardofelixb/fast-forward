@@ -206,6 +206,51 @@ fn insert_lane_selectors_and_targets_are_scoped_to_the_track() {
 }
 
 #[test]
+fn feedback_lane_extends_the_audible_tail_of_later_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    Project::new("Feedback ramp")
+        .save(&dir.join("song.ffp"))
+        .unwrap();
+    for args in [
+        &["track", "add", "keys"][..],
+        &["track", "plugin", "t1", "ff.fixture"],
+        &["note", "add", "t1", "C4", "0", "0.125", "--vel", "127"],
+        &["note", "add", "t1", "C4", "16", "0.125", "--vel", "127"],
+        &[
+            "track",
+            "insert",
+            "add",
+            "t1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ],
+        &["automation", "set", "t1", "i1.param:feedback", "0", "0"],
+        &["automation", "set", "t1", "i1.param:feedback", "16", "0.9"],
+    ] {
+        ok(dir, args);
+    }
+    // The fixture declares a fixed maximum tail. Measure the signal remaining
+    // in equally delayed windows, not the padding implied by that maximum.
+    let rms = |from, to| {
+        let reply: Value = serde_json::from_slice(&ok(
+            dir,
+            &[
+                "measure", "--track", "t1", "--from", from, "--to", to, "--tail", "0", "--json",
+            ],
+        ))
+        .unwrap();
+        reply["rms_dbfs"].as_f64()
+    };
+    let early = rms("2", "3");
+    let late = rms("18", "19");
+    assert!(early.is_none_or(|db| db < -90.0), "{early:?}");
+    assert!(late.is_some_and(|db| db > -50.0), "{late:?}");
+}
+
+#[test]
 fn saved_parameter_lane_does_not_hide_ambiguous_names() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

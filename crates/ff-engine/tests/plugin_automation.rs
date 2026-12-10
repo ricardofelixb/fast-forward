@@ -71,6 +71,100 @@ fn the_level_ramp_matches_offline_even_with_unaligned_callbacks() {
     );
 }
 
+fn echo_song() -> Document {
+    let mut doc = song("1");
+    edit(
+        &mut doc,
+        "track insert add",
+        &["t1", "clap", "--plugin", "ff.effect"],
+    );
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "i1.param:Feedback", "0", "0"],
+    );
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "i1.param:Feedback", "16", "0.75"],
+    );
+    doc
+}
+
+#[test]
+fn the_insert_ramp_matches_offline_even_with_unaligned_callbacks() {
+    if !plugin::in_fixture("the_insert_ramp_matches_offline_even_with_unaligned_callbacks") {
+        return;
+    }
+    let doc = echo_song();
+    let project = doc.project();
+    let mut render = Render::new(project, Some(0.35)).prepare_plugins().unwrap();
+    let mut expected = vec![0.0; render.max_frames() * 2];
+    assert_eq!(render.try_read(&mut expected).unwrap() * 2, expected.len());
+    // The fixture's 100 ms echo is fed by a long held note. High feedback
+    // pushes the late wet signal above twice the input level.
+    assert!(expected.iter().copied().any(|sample| sample > 2.0));
+    drop(render);
+
+    let (mut live, mut input) = engine::new(project, RATE);
+    input.transport(TransportCommand::Play);
+    let mut actual = vec![0.0; expected.len() + LOOKAHEAD];
+    for chunk in actual.chunks_mut(2 * 257) {
+        live.process(chunk);
+    }
+    assert_eq!(
+        actual[LOOKAHEAD..]
+            .iter()
+            .zip(&expected)
+            .position(|(a, b)| a.to_bits() != b.to_bits()),
+        None
+    );
+}
+
+#[test]
+fn a_bypassed_insert_ignores_seeks_and_resends_when_enabled() {
+    if !plugin::in_fixture("a_bypassed_insert_ignores_seeks_and_resends_when_enabled") {
+        return;
+    }
+    let mut doc = echo_song();
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let state = input.effect_state_handle("i1").unwrap().clone();
+    let feedback = || {
+        state
+            .params()
+            .unwrap()
+            .into_iter()
+            .find(|param| param.id == 1)
+            .unwrap()
+            .value
+            .to_bits()
+    };
+    let seek = |beat| TransportCommand::Seek(Ticks::try_from(beat).unwrap());
+    let mut block = [0.0; 2 * 64];
+    live.process(&mut block);
+    assert_eq!(feedback(), 0.0_f64.to_bits());
+    input.transport(seek(8.0));
+    live.process(&mut block);
+    assert_eq!(feedback(), 0.375_f64.to_bits());
+
+    edit(&mut doc, "track insert bypass", &["t1", "i1", "on"]);
+    input.update(doc.project());
+    input.transport(seek(16.0));
+    live.process(&mut block);
+    assert_eq!(feedback(), 0.375_f64.to_bits());
+
+    edit(&mut doc, "track insert bypass", &["t1", "i1", "off"]);
+    input.update(doc.project());
+    live.process(&mut block);
+    assert_eq!(feedback(), 0.75_f64.to_bits());
+
+    // Loading a revision must reseed even though the lane did not change.
+    edit(&mut doc, "plugin param set", &["i1", "Feedback", "0.125"]);
+    input.update(doc.project());
+    live.process(&mut block);
+    assert_eq!(feedback(), 0.75_f64.to_bits());
+}
+
 #[test]
 fn a_stopped_seek_sends_the_lane_value_to_held_keys() {
     if !plugin::in_fixture("a_stopped_seek_sends_the_lane_value_to_held_keys") {

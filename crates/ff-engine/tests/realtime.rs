@@ -1023,10 +1023,28 @@ fn callback_neither_allocates_nor_frees_with_live_clap_insert_edits() {
     ] {
         edit(&mut doc, name, args);
     }
+    let set = |doc: &mut Document, beat, value| {
+        let cmd = Command::parse_text("automation set", &["t1", "i1.param:Feedback", beat, value])
+            .expect("valid insert lane edit");
+        ff_engine::execute_edit(doc, cmd, None).expect("prepare insert lane");
+    };
+    set(&mut doc, "0", "0");
+    set(&mut doc, "1", "0.5");
     let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let state = input.effect_state_handle("i1").unwrap().clone();
+    let feedback = || {
+        state
+            .params()
+            .unwrap()
+            .into_iter()
+            .find(|param| param.id == 1)
+            .unwrap()
+            .value
+    };
     input.transport(TransportCommand::Play);
     let mut out = [[0.0; 2]; 512];
     process(&mut live, out.as_flattened_mut());
+    assert!(feedback() > 0.0 && feedback() < 0.5);
     assert_eq!(
         out[100][0].to_bits(),
         0,
@@ -1034,6 +1052,12 @@ fn callback_neither_allocates_nor_frees_with_live_clap_insert_edits() {
     );
     assert!(out[150][0] > 0.1);
 
+    set(&mut doc, "1", "0.75");
+    input.update(doc.project());
+    input.transport(TransportCommand::Seek(Ticks::try_from(1.0).unwrap()));
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(feedback().to_bits(), 0.75_f64.to_bits());
+    input.reclaim();
     input.transport(TransportCommand::Stop);
     process(&mut live, out.as_flattened_mut());
     assert!(!input.status().playing);
