@@ -99,6 +99,7 @@ impl OfflineInstrument {
     }
 
     /// Processes `[start, start + len)` with time-ordered note edges within that span.
+    /// Returns whether the plugin reports a pending tail.
     ///
     /// # Errors
     /// Returns an error if the block or an event is invalid, or the plugin fails to process.
@@ -108,7 +109,7 @@ impl OfflineInstrument {
         len: usize,
         edges: &[NoteEdge],
         tempo: f64,
-    ) -> Result<(), ClapError> {
+    ) -> Result<bool, ClapError> {
         if !(1..=BLOCK_FRAMES).contains(&len) {
             return Err(ClapError::RenderSettings);
         }
@@ -133,7 +134,7 @@ impl OfflineInstrument {
         }]);
         let transport = transport(start, self.rate, tempo);
         let processor = self.processor.as_mut().ok_or(ClapError::RenderSettings)?;
-        audio_call(|| {
+        let status = audio_call(|| {
             processor.as_started_mut()?.process(
                 &InputAudioBuffers::empty(),
                 &mut output,
@@ -146,7 +147,7 @@ impl OfflineInstrument {
         if processor.access_shared_handler(Shared::callback_pending) {
             let _sent = self.owner.send(Message::Callback(self.token));
         }
-        Ok(())
+        Ok(status == ProcessStatus::Tail)
     }
 
     /// Reads a stereo frame of the most recently processed block by offset.
@@ -183,15 +184,23 @@ impl Drop for OfflineInstrument {
     clippy::cast_precision_loss,
     reason = "transport positions use floating-point seconds"
 )]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the bar number is floored and fits the project timeline"
+)]
 fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
     let seconds = frame as f64 / f64::from(rate);
+    // Fast Forward's timeline uses fixed 4/4 bars.
+    let beats = seconds * tempo / 60.0;
+    let bar = (beats / 4.0).floor();
     TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
         flags: TransportFlags::HAS_TEMPO
             | TransportFlags::HAS_SECONDS_TIMELINE
             | TransportFlags::HAS_BEATS_TIMELINE
+            | TransportFlags::HAS_TIME_SIGNATURE
             | TransportFlags::IS_PLAYING,
-        song_pos_beats: (seconds * tempo / 60.0).into(),
+        song_pos_beats: beats.into(),
         song_pos_seconds: seconds.into(),
         tempo,
         tempo_inc: 0.0,
@@ -199,9 +208,9 @@ fn transport(frame: usize, rate: u32, tempo: f64) -> TransportEvent {
         loop_end_beats: BeatTime::default(),
         loop_start_seconds: SecondsTime::default(),
         loop_end_seconds: SecondsTime::default(),
-        bar_start: BeatTime::default(),
-        bar_number: 0,
-        time_signature_numerator: 0,
-        time_signature_denominator: 0,
+        bar_start: (bar * 4.0).into(),
+        bar_number: bar as i32,
+        time_signature_numerator: 4,
+        time_signature_denominator: 4,
     }
 }

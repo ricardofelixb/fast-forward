@@ -12,6 +12,7 @@ pub(crate) struct Hosted {
     next: usize,
     start: usize,
     processor: Option<OfflineInstrument>,
+    tail: bool,
 }
 
 impl Hosted {
@@ -23,6 +24,7 @@ impl Hosted {
             next: 0,
             start: 0,
             processor: None,
+            tail: false,
         }
     }
 
@@ -66,12 +68,16 @@ impl Hosted {
         let Some(processor) = &mut self.processor else {
             return Err(self.error("offline instrument was not prepared"));
         };
-        processor
+        self.tail = processor
             .process(start, end - start, &self.edges[self.next..next], tempo)
             .map_err(|err| self.error(err))?;
         self.start = start;
         self.next = next;
         Ok(())
+    }
+
+    pub(crate) const fn pending(&self) -> bool {
+        self.tail
     }
 
     pub(crate) fn sample(&self, frame: usize) -> Stereo {

@@ -189,6 +189,27 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
 }
 
 #[test]
+fn limiter_lookahead_does_not_shift_the_plugin_pulse() {
+    if !in_fixture("limiter_lookahead_does_not_shift_the_plugin_pulse") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let (_, mut wire) = fixture(dir.path());
+    wire["master"] = json!({"limiter":true,"volume_db":6});
+    wire["tracks"][0]["volume_db"] = json!(6);
+    let project = load(dir.path(), &wire);
+    let pcm = wav(&project, &dir.path().join("render.wav"), 48_000, &[]);
+    assert_eq!(pcm.frames.len(), 4995);
+    let audible = |frame: &[f32; 2]| frame[0].abs() > 1e-5;
+    assert_eq!(pcm.frames.iter().position(audible), Some(48));
+    assert_eq!(pcm.frames.iter().rposition(audible), Some(194));
+    let measured = report(&project, &[]);
+    assert!(measured.limiter_reduction_db < -1.0);
+    assert!((measured.peak_dbfs.unwrap() + 1.0).abs() < 1e-4);
+    same_levels(measured, ff_dsp::measure(pcm.frames.as_flattened(), 48_000));
+}
+
+#[test]
 fn retrigger_on_a_half_frame_uses_the_same_tick_for_both_edges() {
     if !in_fixture("retrigger_on_a_half_frame_uses_the_same_tick_for_both_edges") {
         return;

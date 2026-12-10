@@ -379,7 +379,12 @@ impl TrackMixer {
         .filter(|(note, _)| pad.is_none_or(|pitch| note.note.pitch() == pitch))
         .enumerate()
         .filter_map(|(order, (note, start))| {
-            let end = voice::end_beat(note) * seconds_per_beat;
+            let beat = if hosted.is_some() {
+                note.end.beats()
+            } else {
+                voice::end_beat(note)
+            };
+            let end = beat * seconds_per_beat;
             let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
             last_end = Some(last_end.map_or(end, |previous| previous.max(end)));
             let end = frames(end, rate).max(start);
@@ -501,7 +506,8 @@ impl TrackMixer {
 
     fn pending(&self) -> bool {
         // The pan gains of an audible automated strip are never both zero.
-        self.gain.iter().any(|&gain| gain != 0.0) && self.instrument.pending()
+        self.gain.iter().any(|&gain| gain != 0.0)
+            && (self.instrument.pending() || self.hosted.as_deref().is_some_and(Hosted::pending))
     }
 }
 

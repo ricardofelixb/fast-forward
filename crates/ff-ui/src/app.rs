@@ -1803,7 +1803,7 @@ impl App {
                 if adds_audio && let Some(track) = value["track"].as_str() {
                     self.select_audio_track(track);
                 }
-                if let Some(message) = message {
+                if let Some(message) = message.or_else(|| playback_warnings(name, &value)) {
                     self.message = message;
                 } else if name == "audio import"
                     && let (Some(track), Some(clip), Some(file), Some(seconds)) = (
@@ -1861,6 +1861,19 @@ impl App {
             }
         }
     }
+}
+
+fn playback_warnings(name: &str, value: &Value) -> Option<String> {
+    if !matches!(name, "play" | "record") {
+        return None;
+    }
+    let warnings = value["warnings"].as_array()?;
+    let message = warnings
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!message.is_empty()).then_some(message)
 }
 
 fn audition_message(name: &str, value: &Value) -> Option<String> {

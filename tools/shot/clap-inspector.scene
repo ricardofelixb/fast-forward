@@ -2,5 +2,6 @@
 ff open fixture.ffp
 wait track t1
 key i
+key Space
 expect has foreground
 expect has selection

@@ -362,12 +362,20 @@ impl Render {
     fn advance(&mut self) -> Result<(Stereo, bool), CommandError> {
         let start = self.mixer.frame;
         if self.block_end == Some(start) {
-            // Split at retained range boundaries, note cutoff and the lookahead flush.
+            // A block must not process an event beyond the earliest possible quiet stop.
+            let quiet_end = if self.required_quiet == 0 {
+                usize::MAX
+            } else {
+                start
+                    .max(self.quiet_start.saturating_add(self.latency))
+                    .saturating_add(self.required_quiet - self.quiet)
+            };
             let end = [
                 self.start,
                 self.cutoff.unwrap_or(self.limit),
                 self.limit,
                 self.limit.saturating_add(self.latency),
+                quiet_end,
             ]
             .into_iter()
             .filter(|&boundary| boundary > start)
@@ -409,7 +417,11 @@ impl Render {
     }
 }
 
-/// Renders from beat zero at 48 kHz into interleaved stereo samples.
+/// Renders a native-only project from beat zero at 48 kHz into interleaved stereo samples.
+///
+/// # Panics
+/// Panics if a participating track uses CLAP. Use [`Render::prepare_instruments`] and
+/// [`Render::try_read`] for hosted instruments.
 ///
 /// ```
 /// let project = ff_core::Project::new("empty");
