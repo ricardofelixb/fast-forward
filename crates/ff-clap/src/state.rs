@@ -72,7 +72,7 @@ impl StateHandle {
             .request(|reply| Message::Latency(self.token, reply))
     }
 
-    /// Edits a parameter on the hosted instrument. A full queue or unresponsive
+    /// Edits a parameter on the hosted instrument or effect. A full queue or unresponsive
     /// audio processor returns a resolved plain value for the saved-state fallback.
     ///
     /// # Errors

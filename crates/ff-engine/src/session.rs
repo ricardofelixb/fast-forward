@@ -1248,8 +1248,9 @@ fn captures_before(command: &Command, owner: &str, id: &str, sound: &ClapSound) 
     match command {
         Command::TrackRemove { track } => track == owner,
         Command::InsertRemove { track, insert } => track == owner && insert == id,
-        Command::TrackPatch { track, .. } | Command::PluginPresetLoad { track, .. } => track == id,
-        Command::PluginParamSet { target, .. } => target == owner && target == id,
+        Command::TrackPatch { track: target, .. }
+        | Command::PluginPresetLoad { track: target, .. }
+        | Command::PluginParamSet { target, .. } => target == id,
         Command::TrackPlugin { track, plugin } => track == id && sound.clap_id() != plugin,
         Command::ReturnRemove { ret } => ret == owner,
         Command::ReturnEffectRemove { ret, block } => ret == owner && block == id,

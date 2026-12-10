@@ -11,9 +11,10 @@ pub(crate) fn execute<'a>(
     command: &Command,
     live: impl FnOnce(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, RequestError>> {
-    let id = match command {
-        Command::PluginParamList { target, .. } | Command::PluginParamGet { target, .. } => target,
-        _ => return None,
+    let (Command::PluginParamList { target: id, .. } | Command::PluginParamGet { target: id, .. }) =
+        command
+    else {
+        return None;
     };
     Some((|| {
         let target = Target::resolve(project, id)?;

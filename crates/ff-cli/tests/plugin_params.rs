@@ -424,6 +424,24 @@ fn no_audio_set_is_undoable_and_persists_after_reopen() {
     assert_eq!(run(&["status"])["dirty"], false);
     run(&["open", "song.ffp", "--no-audio", "--no-midi"]);
     assert_eq!(level(), 0.25);
+
+    // Disk commands have no shared history. Verify the effect undo in this session.
+    run(&[
+        "track",
+        "insert",
+        "add",
+        "t1",
+        "clap",
+        "--plugin",
+        "ff.effect",
+    ]);
+    let measure = || run(&["measure", "--track", "t1"]);
+    let before = measure();
+    run(&["plugin", "param", "set", "i1", "feedback", "0.8"]);
+    assert!(measure()["rms_dbfs"].as_f64().unwrap() > before["rms_dbfs"].as_f64().unwrap());
+    run(&["undo"]);
+    assert_eq!(measure(), before);
+    run(&["save"]);
     run(&["quit"]);
     live.join().unwrap();
 }

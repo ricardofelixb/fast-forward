@@ -40,13 +40,13 @@ Each nonempty take is one undo step in the shared history.
 
 After your edit, note the `revision` from `fast-forward status --json`. Before editing again, check it. If it has gone up, someone else changed the project. Read `fast-forward state --json` again and look up the current clip and note IDs before editing. Read state again if `project_path` changed, too.
 
-A live `fast-forward plugin param set t1 Level 0.25` normally changes the instrument on its next audio block, even with the transport stopped. Held notes keep playing.
+A live `fast-forward plugin param set t1 Level 0.25` normally changes the instrument on its next audio block, even with the transport stopped. Held notes keep playing. The same applies to CLAP inserts and return effects: pass the effect ID to change it without resetting its tail.
 
 `fast-forward undo` and `fast-forward redo` share history with the window and other clients. Only undo straight after your own edit, after checking that the song and revision still match what you noted. Otherwise you might undo the user's take or another edit.
 
 ## Save without discarding work
 
-`dirty: true` means the project or a live CLAP instrument has unsaved changes. A plugin tweak can set `dirty` without changing `revision`. Run `fast-forward save` to capture the live sound and write it to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
+`dirty: true` means the project or a live CLAP plugin has unsaved changes. A plugin tweak can set `dirty` without changing `revision`. Run `fast-forward save` to capture the live sound and write it to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
 
 Never run `fast-forward quit --force` or `fast-forward open other.ffp --discard` unless the user asks to discard their edits. Ctrl+C in the server also discards unsaved work.
 

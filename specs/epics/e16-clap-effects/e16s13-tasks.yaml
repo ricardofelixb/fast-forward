@@ -1,7 +1,7 @@
 story_id: e16s13
 title: "Read and set CLAP effect parameters with the e15 commands"
 spec: e16s13-effect-params.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-engine --test plugin_params --test realtime && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands"
   - id: 2
     description: Send live effect sets through the effect parameter queue with capture and fallback, and update the skill.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [params, live-engine]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test realtime && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
