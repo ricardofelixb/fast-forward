@@ -10,7 +10,7 @@ mod plugin;
 
 use std::fs;
 
-use egui::Key;
+use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use ff_clap::test_editor::{Call, recording_window};
 use ff_engine::Session;
@@ -100,6 +100,14 @@ fn missing_instrument_keeps_its_id_and_state_without_patch_controls() {
     ui.get_by_label_contains("track plugin");
     assert!(ui.query_by_label("Open editor").is_none());
     assert!(ui.query_by_label("Routing").is_none());
+    ui.get_by_label("Assign kit");
+    for _ in 0..2 {
+        press(&mut ui, Key::Tab);
+    }
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::K);
+    ui.run();
+    ui.get_by_label_contains("drums (factory)");
+    press(&mut ui, Key::Escape);
     assert_eq!(handle.snapshot(), before);
     assert!(!handle.status().dirty);
 }
