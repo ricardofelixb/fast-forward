@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-clap --features test-synth --test params --test host_events"
   - id: 2
     description: Route live sets through the running instance, capture and commit the result as an applied revision, fall back to the headless path on timeout, and prove the audio thread stays allocation-free.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [live-engine, realtime]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_params --test realtime"

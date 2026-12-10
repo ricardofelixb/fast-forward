@@ -253,7 +253,8 @@ impl OfflineInstrument {
     }
 
     /// Processes part of a live span into its preallocated source cache.
-    /// A reset block advances the plugin's clock with no events and contributes silence.
+    /// A reset block advances the plugin's clock and contributes silence.
+    /// Queued parameter changes still apply after the reset.
     /// Returns `false` for a silent block while the owner reactivates the instrument.
     /// The old processor's note gates are gone and the block's edges were not delivered.
     ///

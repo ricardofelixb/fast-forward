@@ -1481,19 +1481,26 @@ impl EngineInput {
                 })
         });
         if snapshot.is_err() {
-            // The live edit has happened, but the document cannot commit it without bytes.
-            let bytes = previous
-                .state
-                .bytes
-                .as_ref()
-                .expect("captured state before live edit");
-            let generation = load_state(id, &previous.instance, bytes)?;
-            let state = self.param_edit_instance(previous);
-            if state.saved == previous.state.generation {
-                state.saved = generation;
-            }
+            self.restore_param_capture(previous)?;
         }
         snapshot
+    }
+
+    pub(crate) fn restore_param_capture(
+        &mut self,
+        previous: &PluginCapture,
+    ) -> Result<(), CommandError> {
+        let bytes = previous
+            .state
+            .bytes
+            .as_ref()
+            .expect("captured state before live edit");
+        let generation = load_state(previous.track.id(), &previous.instance, bytes)?;
+        let state = self.param_edit_instance(previous);
+        if state.saved == previous.state.generation {
+            state.saved = generation;
+        }
+        Ok(())
     }
 
     pub(crate) fn record_applied_param(

@@ -98,6 +98,8 @@ pub(crate) struct Signals {
     pub(crate) generation: AtomicU64,
     pub(crate) requested: AtomicU64,
     pub(crate) flushed: AtomicU64,
+    // Queue positions are one-based. Audio publishes the drain position after
+    // process returns; the owner can invalidate entries still waiting in the ring.
     pub(crate) params_drained: AtomicU64,
     pub(crate) params_failed: AtomicU64,
     pub(crate) params_superseded: AtomicU64,

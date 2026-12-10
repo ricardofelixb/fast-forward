@@ -1117,10 +1117,17 @@ fn prepare_live_param(
                 id,
                 value: ff_clap::ParamValue::Plain(value),
             };
-            *state = Some(sound_library::prepare_param_state(
-                track, plugin, param, edit,
-            )?);
-            Ok(None)
+            match sound_library::prepare_param_state(track, plugin, param, edit) {
+                Ok(prepared) => {
+                    *state = Some(prepared);
+                    Ok(None)
+                }
+                Err(error) => {
+                    // A timed-out edit could still be queued when headless preparation fails.
+                    engine.restore_param_capture(capture)?;
+                    Err(error)
+                }
+            }
         }
     }
 }
