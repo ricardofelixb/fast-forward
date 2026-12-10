@@ -4,7 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use ff_kontrol::screen::{Frame, KnobLabel, detail, message, page};
+use ff_kontrol::models::Model;
+use ff_kontrol::screen::{Frame, KnobLabel, detail, message, page, reports};
 
 #[test]
 fn frame_starts_dark_and_clips_at_the_edges() {
@@ -156,4 +157,53 @@ fn message_centers_three_lines_and_stops_at_five() {
         message(&["One", "Two", "Three", "Four", "Five", "Six"]),
         message(&["One", "Two", "Three", "Four", "Five"]),
     );
+}
+
+fn probe_frame() -> Frame {
+    let mut frame = Frame::default();
+    frame.fill(0, 0, 8, 8, true);
+    frame.fill(0, 0, 128, 1, true);
+    frame.fill(0, 31, 128, 1, true);
+    frame.fill(0, 0, 1, 32, true);
+    frame.fill(127, 0, 1, 32, true);
+    frame
+}
+
+#[test]
+fn m32_reports_match_the_probe_generated_fixture() {
+    let expected: Vec<Vec<u8>> = include_str!("fixtures/screen/m32-probe.hex")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            line.split_ascii_whitespace()
+                .map(|hex| u8::from_str_radix(hex, 16).unwrap())
+                .collect()
+        })
+        .collect();
+    assert_eq!(reports(Model::M32, &probe_frame()), expected);
+}
+
+#[test]
+fn a_series_reports_match_the_documented_layout() {
+    // Each payload is two 128-byte pages. The top horizontal line clears bit 0,
+    // the bottom horizontal line clears bit 7, and the vertical lines clear all bits.
+    let mut top = vec![0xff; 265];
+    top[..9].copy_from_slice(&[0xe0, 0, 0, 0, 0, 0x80, 0, 2, 0]);
+    top[9..17].fill(0);
+    top[17..136].fill(0xfe);
+    top[136..138].fill(0);
+    top[264] = 0;
+
+    let mut bottom = vec![0xff; 265];
+    bottom[..9].copy_from_slice(&[0xe0, 0, 0, 2, 0, 0x80, 0, 2, 0]);
+    bottom[9] = 0;
+    bottom[136..138].fill(0);
+    bottom[138..264].fill(0x7f);
+    bottom[264] = 0;
+
+    let frame = probe_frame();
+    let expected = [top, bottom];
+    for model in [Model::A25, Model::A49, Model::A61] {
+        assert_eq!(reports(model, &frame), expected, "{}", model.name());
+    }
 }
