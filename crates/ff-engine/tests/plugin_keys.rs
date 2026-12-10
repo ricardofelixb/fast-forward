@@ -77,6 +77,26 @@ fn stopped_keys_disconnect_and_record_into_editable_notes() {
 }
 
 #[test]
+fn a_key_tapped_within_one_callback_still_attacks_and_releases() {
+    if !plugin::in_fixture("a_key_tapped_within_one_callback_still_attacks_and_releases") {
+        return;
+    }
+    for id in ["ff.fixture", "ff.fixture.midi"] {
+        let mut doc = keys();
+        edit(&mut doc, "track plugin", &["t1", id]);
+        let (mut live, mut input) = engine::new(doc.project(), 48_000);
+        let mut midi = input.midi_router();
+        let mut out = [[0.0; 2]; 1024];
+        midi.handle(&[0x90, 60, 60]);
+        midi.handle(&[0x80, 60, 0]);
+        live.process(out.as_flattened_mut());
+        assert_eq!(out[48][0].to_bits(), (60.0_f32 / 127.0).to_bits(), "{id}");
+        assert_eq!(out[49][0].to_bits(), (1.0_f32 / 128.0).to_bits(), "{id}");
+        assert!(silent(&out[52..]), "{id}");
+    }
+}
+
+#[test]
 fn loop_preview_adopts_its_gate_without_releasing_a_held_key() {
     if !plugin::in_fixture("loop_preview_adopts_its_gate_without_releasing_a_held_key") {
         return;
