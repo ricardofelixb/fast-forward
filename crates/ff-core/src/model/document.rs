@@ -290,7 +290,7 @@ impl Document {
         Ok(Outcome::Batch { applied })
     }
 
-    /// Preserves the last captured sound wherever this assignment appears in history.
+    /// Preserves the last captured sound wherever this CLAP revision appears in history.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
         self.project.capture_clap_state(source, bytes);
         for project in self.undo.iter_mut().chain(&mut self.redo) {
@@ -740,6 +740,7 @@ impl Project {
                 Arc::make_mut(&mut self.tracks[index]).patch = TrackSound::Clap {
                     clap_id: plugin,
                     assignment: Arc::new(()),
+                    revision: Arc::new(()),
                     state: None,
                 };
                 changed
