@@ -1,6 +1,9 @@
 use std::{fmt, sync::mpsc};
 
-use clack_extensions::note_ports::NoteDialects;
+use clack_extensions::{
+    note_ports::NoteDialects,
+    tail::{PluginTail, TailLength},
+};
 use clack_host::events::EventFlags;
 use clack_host::events::event_types::{
     MidiEvent, NoteOffEvent, NoteOnEvent, TransportEvent, TransportFlags,
@@ -10,7 +13,7 @@ use clack_host::utils::{BeatTime, SecondsTime};
 
 use crate::{
     ClapError,
-    host::{Host, Shared, audio_call},
+    host::{Host, audio_call},
     owner::Message,
 };
 
@@ -66,6 +69,7 @@ pub struct OfflineInstrument {
     events: EventBuffer,
     samples: [[f32; BLOCK_FRAMES]; 2],
     rate: u32,
+    tail_start: Option<usize>,
 }
 
 impl fmt::Debug for OfflineInstrument {
@@ -93,13 +97,14 @@ impl OfflineInstrument {
             events: EventBuffer::new(),
             samples: [[0.0; BLOCK_FRAMES]; 2],
             rate,
+            tail_start: None,
         };
         started?;
         Ok(instrument)
     }
 
     /// Processes `[start, start + len)` with time-ordered note edges within that span.
-    /// Returns whether the plugin reports a pending tail.
+    /// Returns whether the plugin still needs processing even if its output is quiet.
     ///
     /// # Errors
     /// Returns an error if the block or an event is invalid, or the plugin fails to process.
@@ -134,20 +139,40 @@ impl OfflineInstrument {
         }]);
         let transport = transport(start, self.rate, tempo);
         let processor = self.processor.as_mut().ok_or(ClapError::RenderSettings)?;
-        let status = audio_call(|| {
-            processor.as_started_mut()?.process(
+        let (status, tail) = audio_call(|| -> Result<_, PluginInstanceError> {
+            let processor = processor.as_started_mut()?;
+            let status = processor.process(
                 &InputAudioBuffers::empty(),
                 &mut output,
                 &InputEvents::from_buffer(&self.events),
                 &mut OutputEvents::void(),
                 Some(start as u64),
                 Some(&transport),
-            )
+            )?;
+            let tail = if status == ProcessStatus::Tail {
+                let handle = processor.plugin_handle();
+                handle
+                    .get_extension::<PluginTail>()
+                    .map(|tail| tail.get(&handle))
+            } else {
+                None
+            };
+            Ok((status, tail))
         })?;
-        if processor.access_shared_handler(Shared::callback_pending) {
-            let _sent = self.owner.send(Message::Callback(self.token));
+        if status != ProcessStatus::Tail {
+            self.tail_start = None;
+            return Ok(status == ProcessStatus::Continue);
         }
-        Ok(status == ProcessStatus::Tail)
+        if let Some(edge) = edges.last() {
+            self.tail_start = Some(edge.frame);
+        }
+        let onset = *self.tail_start.get_or_insert(start);
+        Ok(match tail {
+            Some(TailLength::Finite(samples)) => {
+                start.saturating_add(len) < onset.saturating_add(samples as usize)
+            }
+            Some(TailLength::Infinite) | None => true,
+        })
     }
 
     /// Reads a stereo frame of the most recently processed block by offset.

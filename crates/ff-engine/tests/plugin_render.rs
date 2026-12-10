@@ -1,7 +1,14 @@
 //! Saved instruments through the same WAV and measurement queries used by clients.
 #![forbid(unsafe_code)]
 
-use std::{env, fs, path::Path, process};
+use std::{
+    env, fs,
+    path::Path,
+    process,
+    sync::{atomic::Ordering, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{Measurement, Render};
@@ -255,6 +262,14 @@ fn automatic_tail_keeps_a_delayed_release() {
             ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
         );
     }
+    wire["tracks"][0]["clips"][0]["notes"][1]["pitch"] = json!(124);
+    let silent = wav(
+        &load(dir.path(), &wire),
+        &dir.path().join("render.wav"),
+        48_000,
+        &[],
+    );
+    assert!((6195..11_060).contains(&silent.frames.len()));
 }
 
 #[test]
@@ -262,11 +277,6 @@ fn callback_requested_at_start_runs_before_first_read() {
     if !in_fixture("callback_requested_at_start_runs_before_first_read") {
         return;
     }
-    use std::{
-        sync::atomic::Ordering,
-        thread,
-        time::{Duration, Instant},
-    };
     let instrument = ff_clap::prepare_instrument("ff.fixture", 48_000).unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
     while ff_clap::FIXTURE_CALLBACKS.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
@@ -281,7 +291,6 @@ fn shutdown_waits_for_an_active_render_to_destroy_its_plugin() {
     if !in_fixture("shutdown_waits_for_an_active_render_to_destroy_its_plugin") {
         return;
     }
-    use std::{sync::mpsc, thread, time::Duration};
     let dir = tempdir().unwrap();
     let (song, _) = fixture(dir.path());
     let render = Render::range(&song, Ticks::ZERO, None, None, 48_000)

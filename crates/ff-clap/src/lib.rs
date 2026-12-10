@@ -98,6 +98,14 @@ impl Entry {
     /// # Errors
     /// Returns an error if the factory or descriptor is missing or creation fails.
     pub fn instantiate(&self, id: &CStr) -> Result<Instance, ClapError> {
+        self.instantiate_on(id, None)
+    }
+
+    pub(crate) fn instantiate_on(
+        &self,
+        id: &CStr,
+        wake: Option<(u64, std::sync::mpsc::Sender<owner::Message>)>,
+    ) -> Result<Instance, ClapError> {
         const VERSION: &CStr =
             match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
                 Ok(version) => version,
@@ -122,7 +130,7 @@ impl Entry {
             VERSION.into(),
         );
         let mut instance = Instance(PluginInstance::new(
-            |()| host::Shared::new(),
+            |()| host::Shared::new(wake),
             |_| (),
             &self.0,
             id,

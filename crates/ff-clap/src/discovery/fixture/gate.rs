@@ -13,6 +13,7 @@ use clack_extensions::{
         NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl,
     },
     render::{PluginRender, PluginRenderImpl, RenderMode},
+    tail::{PluginTail, PluginTailImpl, TailLength},
     thread_check::HostThreadCheck,
 };
 use clack_plugin::entry::prelude::{HostInfo, PluginInstance};
@@ -71,6 +72,7 @@ struct Processor<'a> {
     release: usize,
     echo: usize,
     echo_status: ProcessStatus,
+    finite_tail: bool,
 }
 
 impl Shared<'_> {
@@ -100,7 +102,8 @@ impl Plugin for Gate {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
-            .register::<PluginRender>();
+            .register::<PluginRender>()
+            .register::<PluginTail>();
     }
 }
 impl<'a> PluginShared<'a> for Shared<'a> {}
@@ -149,6 +152,11 @@ impl PluginNotePortsImpl for Main<'_> {
         });
     }
 }
+impl PluginTailImpl for Processor<'_> {
+    fn get(&self) -> TailLength {
+        TailLength::Finite(6003)
+    }
+}
 impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
     fn activate(
         _: HostAudioProcessorHandle<'a>,
@@ -172,6 +180,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
             release: 0,
             echo: 0,
             echo_status: ProcessStatus::Tail,
+            finite_tail: false,
         })
     }
 
@@ -243,6 +252,9 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                         return Err(FAILURE);
                     }
                     self.release = 3;
+                    if off.key().into_specific() == Some(124) {
+                        self.finite_tail = true;
+                    }
                     if matches!(off.key().into_specific(), Some(125 | 126)) {
                         self.echo = 6003;
                         self.echo_status = if off.key().into_specific() == Some(125) {
@@ -272,6 +284,8 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         }
         Ok(if self.echo > 0 {
             self.echo_status
+        } else if self.finite_tail {
+            ProcessStatus::Tail
         } else {
             ProcessStatus::ContinueIfNotQuiet
         })

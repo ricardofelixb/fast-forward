@@ -22,7 +22,7 @@ pub(crate) enum Message {
     Prepare(String, u32, mpsc::SyncSender<Result<Prepared, ClapError>>),
     Callback(u64),
     Dispose(u64, StoppedPluginAudioProcessor<Host>, mpsc::SyncSender<()>),
-    Shutdown(mpsc::SyncSender<bool>),
+    Shutdown,
 }
 
 enum Owner {
@@ -64,9 +64,10 @@ fn owner() -> io::Result<mpsc::Sender<Message>> {
     let mut owner = OWNER.lock().unwrap_or_else(PoisonError::into_inner);
     if matches!(*owner, Owner::Idle) {
         let (send, receive) = mpsc::channel();
-        let worker = thread::Builder::new()
-            .name("ff-clap".into())
-            .spawn(move || serve(&receive))?;
+        let worker = thread::Builder::new().name("ff-clap".into()).spawn({
+            let send = send.clone();
+            move || serve(&receive, &send)
+        })?;
         *owner = Owner::Running(send, worker);
     }
     match &*owner {
@@ -75,7 +76,7 @@ fn owner() -> io::Result<mpsc::Sender<Message>> {
     }
 }
 
-fn serve(receive: &mpsc::Receiver<Message>) {
+fn serve(receive: &mpsc::Receiver<Message>, send: &mpsc::Sender<Message>) {
     let catalog = Catalog::installed();
     let mut active = BTreeMap::<u64, Instance>::new();
     let mut token = 0;
@@ -85,25 +86,27 @@ fn serve(receive: &mpsc::Receiver<Message>) {
             Message::List(reply) if !closing => {
                 let _sent = reply.send(catalog.instruments().cloned().collect());
             }
-            Message::Prepare(id, rate, reply) if !closing => match activate(&catalog, &id, rate) {
-                Ok((mut instance, processor, dialect)) => {
-                    match reply.send(Ok((token, processor, dialect))) {
-                        Ok(()) => {
-                            active.insert(token, instance);
-                            token += 1;
-                        }
-                        Err(mpsc::SendError(Ok((_, processor, _)))) => {
-                            instance.0.deactivate(processor);
-                        }
-                        Err(mpsc::SendError(Err(_))) => {
-                            unreachable!("sent a successful activation")
+            Message::Prepare(id, rate, reply) if !closing => {
+                match activate(&catalog, &id, rate, (token, send.clone())) {
+                    Ok((mut instance, processor, dialect)) => {
+                        match reply.send(Ok((token, processor, dialect))) {
+                            Ok(()) => {
+                                active.insert(token, instance);
+                                token += 1;
+                            }
+                            Err(mpsc::SendError(Ok((_, processor, _)))) => {
+                                instance.0.deactivate(processor);
+                            }
+                            Err(mpsc::SendError(Err(_))) => {
+                                unreachable!("sent a successful activation")
+                            }
                         }
                     }
+                    Err(err) => {
+                        let _sent = reply.send(Err(err));
+                    }
                 }
-                Err(err) => {
-                    let _sent = reply.send(Err(err));
-                }
-            },
+            }
             Message::Callback(token) => {
                 if let Some(instance) = active.get_mut(&token) {
                     instance.dispatch_callback();
@@ -117,10 +120,7 @@ fn serve(receive: &mpsc::Receiver<Message>) {
                 }
                 let _done = done.send(());
             }
-            Message::Shutdown(reply) => {
-                closing = true;
-                let _sent = reply.send(active.is_empty());
-            }
+            Message::Shutdown => closing = true,
             Message::List(_) | Message::Prepare(..) => {}
         }
         if closing && active.is_empty() {
@@ -133,11 +133,12 @@ fn activate(
     catalog: &Catalog,
     id: &str,
     rate: u32,
+    wake: (u64, mpsc::Sender<Message>),
 ) -> Result<(Instance, StoppedPluginAudioProcessor<Host>, NoteDialects), ClapError> {
     let missing = || ClapError::MissingDescriptor(id.to_owned());
     let entry = catalog.instrument(id).ok_or_else(missing)?;
     let id = CString::new(id).map_err(|_nul| missing())?;
-    let mut instance = entry.instantiate(&id)?;
+    let mut instance = entry.instantiate_on(&id, Some(wake))?;
     let dialect = instance.instrument_dialect()?;
     instance.offline_mode()?;
     let processor = instance.0.activate(
@@ -157,14 +158,13 @@ fn closed() -> io::Error {
     io::Error::other("the CLAP owner has stopped")
 }
 
-/// Stops accepting work. Native entries are dropped on the owner after active renders finish.
+/// Stops accepting work and waits for other workers to release active instruments.
+/// Drop any instruments held by the calling thread before calling this.
 pub fn shutdown() {
     let mut state = OWNER.lock().unwrap_or_else(PoisonError::into_inner);
     if let Owner::Running(send, worker) = std::mem::replace(&mut *state, Owner::Closed) {
         drop(state);
-        let (reply, done) = mpsc::sync_channel(0);
-        if send.send(Message::Shutdown(reply)).is_ok() && done.recv().is_ok_and(|idle| idle) {
-            drop(worker.join());
-        }
+        let _sent = send.send(Message::Shutdown);
+        drop(worker.join());
     }
 }

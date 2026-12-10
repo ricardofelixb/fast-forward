@@ -1,12 +1,15 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::thread::{self, ThreadId};
 
 use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_host::prelude::*;
 
-use crate::{ClapError as Error, Instance};
+use crate::{ClapError as Error, Instance, owner::Message};
 
 thread_local! { static AUDIO_OWNER: Cell<bool> = const { Cell::new(false) }; }
 
@@ -27,28 +30,30 @@ pub(crate) struct Host;
 pub(crate) struct Shared {
     main_owner: ThreadId,
     callback_pending: AtomicBool,
+    wake: Option<(u64, mpsc::Sender<Message>)>,
 }
 
 impl Shared {
-    pub(crate) fn callback_pending(&self) -> bool {
-        self.callback_pending.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(wake: Option<(u64, mpsc::Sender<Message>)>) -> Self {
         Self {
             main_owner: thread::current().id(),
             callback_pending: AtomicBool::new(false),
+            wake,
         }
     }
 }
 
 impl SharedHandler<'_> for Shared {
-    // A one-block render cannot restart or schedule another block.
+    // Offline rendering owns the block clock; restart is not supported.
     fn request_restart(&self) {}
     fn request_process(&self) {}
 
     fn request_callback(&self) {
-        self.callback_pending.store(true, Ordering::Release);
+        if !self.callback_pending.swap(true, Ordering::AcqRel)
+            && let Some((token, owner)) = &self.wake
+        {
+            let _sent = owner.send(Message::Callback(*token));
+        }
     }
 }
 
