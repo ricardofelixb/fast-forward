@@ -1,13 +1,17 @@
 //! Read and edit parameters through the installed CLAP owner's public API.
 #![forbid(unsafe_code)]
 
-use std::sync::atomic::Ordering;
+use std::{
+    os::unix::net::UnixStream,
+    sync::atomic::Ordering,
+    thread,
+    time::{Duration, Instant},
+};
 
 use ff_clap::{
-    BlockTime, ClapError, Edit, FIXTURE_DEACTIVATIONS, NoteEdge, Param, ParamFlags, ParamLookup,
-    ParamValue,
-    describe_state, edit_state, find_param, fixture_instances, prepare_instrument_with_state,
-    prepare_live_instrument,
+    BlockTime, ClapError, Edit, FIXTURE_DEACTIVATIONS, HostEvent, LiveEdit, NoteEdge, Param,
+    ParamFlags, ParamLookup, ParamValue, describe_state, edit_state, find_param, fixture_instances,
+    fixture_socket, prepare_instrument_with_state, prepare_live_instrument,
 };
 
 #[path = "support/fixture.rs"]
@@ -242,13 +246,73 @@ fn queued_level_changes_the_next_block_and_the_queue_is_bounded() {
         assert!(state.queue_param(1, 0.75).unwrap());
     }
     assert!(state.queue_param(1, 0.25).unwrap());
-    assert!(!state.queue_param(1, 0.5).unwrap());
+    assert!(matches!(
+        state
+            .edit_param(Edit::Param {
+                id: 1,
+                value: ParamValue::Text("0.5".into())
+            })
+            .unwrap(),
+        LiveEdit::Fallback { id: 1, value: 0.5 }
+    ));
     assert_eq!(state.params().unwrap()[1].value, 1.0);
     live.process_live(time(8), 0, 8, &[], false).unwrap();
     assert_eq!(live.sample(0)[0], full * 0.25);
     assert_eq!(live.sample(7)[0], full * 0.25);
     assert_eq!(state.params().unwrap()[1].value, 0.25);
     assert!(state.queue_param(1, 0.5).unwrap());
+}
+
+#[test]
+fn owner_flushes_the_pending_edit_while_restarting() {
+    if !fixture::in_fixture(
+        "owner_flushes_the_pending_edit_while_restarting",
+        "fixture-events.clap",
+    ) {
+        return;
+    }
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    let events = fixture_socket(socket, true);
+    let mut live = prepare_live_instrument("ff.fixture.events", 48_000, 0, None).unwrap();
+    let state = live.state_handle();
+    let block = |frame| BlockTime {
+        frame,
+        beat: 0.0,
+        tempo: 120.0,
+        playing: false,
+    };
+    assert!(live.process_live(block(0), 0, 1, &[], false).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !state.process_requested() {
+        assert!(
+            Instant::now() < deadline,
+            "owner never forwarded the restart request"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    thread::scope(|scope| {
+        let editing = scope.spawn(|| {
+            state.edit_param(Edit::Param {
+                id: 1,
+                value: ParamValue::Text("0.25".into()),
+            })
+        });
+        loop {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+            if matches!(event, HostEvent::ParamText) {
+                break;
+            }
+        }
+        // Give the stopped processor back to the owner but do not run another block.
+        assert!(!live.process_live(block(1), 0, 1, &[], false).unwrap());
+        let LiveEdit::Applied { param, previous } = editing.join().unwrap().unwrap() else {
+            panic!("the inactive plugin must flush the edit instead of waiting for audio");
+        };
+        assert_eq!((previous.value, param.value), (1.0, 0.25));
+        assert_eq!(FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    });
 }
 
 #[test]

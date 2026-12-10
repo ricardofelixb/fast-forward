@@ -20,7 +20,9 @@ use clack_extensions::{
     thread_check::HostThreadCheck,
 };
 use clack_plugin::entry::prelude::{HostInfo, PluginInstance};
-use clack_plugin::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, TransportFlags};
+use clack_plugin::events::event_types::{
+    MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent, TransportFlags,
+};
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
 
@@ -69,6 +71,7 @@ pub(super) fn instance<'a>(
                 host,
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
                 has_params: descriptor.id() != Some(c"ff.fixture.no-params"),
+                read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 edit: edit::Controls::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
@@ -85,7 +88,6 @@ pub(super) fn instance<'a>(
                 host,
                 shared,
                 midi,
-                read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
                 mode: Cell::new(RenderMode::Realtime),
                 active: Cell::new(false),
                 events,
@@ -99,6 +101,7 @@ struct Shared<'a> {
     host: HostSharedHandle<'a>,
     gui: bool,
     has_params: bool,
+    read_only: bool,
     edit: edit::Controls,
     request_restart: AtomicBool,
 }
@@ -108,7 +111,6 @@ struct Main<'a> {
     mode: Cell<RenderMode>,
     active: Cell<bool>,
     midi: bool,
-    read_only: bool,
     events: Option<events::Probe>,
 }
 struct Processor<'a> {
@@ -423,10 +425,11 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
         let mut channels = channels.iter_mut();
         let left = channels.next().ok_or(FAILURE)?;
         let right = channels.next().ok_or(FAILURE)?;
-        let gain = self.shared.edit.amplitude();
+        let mut gain = self.shared.edit.amplitude();
         let mut pending = events.input.iter().peekable();
         for (offset, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let mut saw_on = false;
+            let mut saw_note = false;
             while pending
                 .peek()
                 .is_some_and(|edge| edge.header().time() as usize == offset)
@@ -435,6 +438,15 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, Main<'a>> for Processor<'a> {
                 if offset != 0 {
                     FIXTURE_OFFSETS.fetch_add(1, Ordering::Relaxed);
                 }
+                if let Some(value) = edge.as_event::<ParamValueEvent>() {
+                    if saw_note {
+                        return Err(FAILURE);
+                    }
+                    self.shared.edit.apply_value(value, self.shared.read_only);
+                    gain = self.shared.edit.amplitude();
+                    continue;
+                }
+                saw_note = true;
                 let (id, key, velocity) = note(edge)?;
                 if let Some(velocity) = velocity {
                     if (self.offline && !self.seen.insert(id))

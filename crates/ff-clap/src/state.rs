@@ -9,7 +9,7 @@ use clack_extensions::state::PluginState;
 use clack_host::prelude::ClapId;
 
 use crate::{
-    ClapError, Instance, Param,
+    ClapError, Edit, Instance, LiveEdit, Param,
     host::{PROCESS, Signals},
     owner::{Mailbox, Message},
 };
@@ -17,6 +17,7 @@ use crate::{
 // Same decoded limit as the project format.
 const LIMIT: usize = 16 * 1024 * 1024;
 const TOO_LARGE: &str = "state exceeds 16 MiB";
+pub(crate) const CONTROL_WAIT: Duration = Duration::from_millis(250);
 
 /// A control-side reference to one generation of a hosted instance.
 #[derive(Clone, Debug)]
@@ -61,7 +62,17 @@ impl StateHandle {
             .request(|reply| Message::Params(self.token, reply))
     }
 
-    /// Queues an already validated plain parameter value for the effect's next block.
+    /// Edits a parameter on the hosted instrument. A full queue or unresponsive
+    /// audio processor returns a resolved plain value for the saved-state fallback.
+    ///
+    /// # Errors
+    /// Returns an error if the edit is invalid or the instance cannot accept edits.
+    pub fn edit_param(&self, edit: Edit) -> Result<LiveEdit, ClapError> {
+        self.owner
+            .request(|reply| Message::EditLiveParam(self.token, edit, reply))
+    }
+
+    /// Queues an already validated plain parameter value for the next block.
     /// Returns `false` if the queue is full or the instance cannot accept changes.
     /// A queued value is not reflected in state until audio processes the block.
     ///
@@ -91,7 +102,7 @@ impl StateHandle {
     /// # Errors
     /// Returns an error if the instance has retired or its plugin fails to save.
     pub fn snapshot(&self) -> Result<StateSnapshot, ClapError> {
-        let deadline = Instant::now() + Duration::from_millis(250);
+        let deadline = Instant::now() + CONTROL_WAIT;
         let generation = loop {
             let generation = self.generation();
             if self.signals.pending_flush().is_none() {

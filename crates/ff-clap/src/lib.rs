@@ -41,7 +41,9 @@ pub use owner::{
     describe_state, edit_state, installed_instruments, installed_plugins, prepare_instrument,
     prepare_instrument_with_state, prepare_live_instrument, shutdown,
 };
-pub use params::{Edit, Edited, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param};
+pub use params::{
+    Edit, Edited, LiveEdit, Param, ParamEdge, ParamFlags, ParamLookup, ParamValue, find_param,
+};
 pub use state::{StateHandle, StateSnapshot};
 mod state;
 

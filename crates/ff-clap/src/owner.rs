@@ -22,8 +22,8 @@ use restart::Active;
 pub(crate) use restart::{AudioRestart, Stopped};
 
 use crate::{
-    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Entry, Instance, OfflineInstrument,
-    Param, StateHandle,
+    BLOCK_FRAMES, Catalog, ClapError, Descriptor, Edit, Edited, Entry, Instance, LiveEdit,
+    OfflineInstrument, Param, StateHandle,
     host::Signals,
     offline::AudioProcessor,
     params::{PARAM_QUEUE, ParamChange},
@@ -44,7 +44,7 @@ enum Layout {
 }
 
 pub(crate) enum Ports {
-    Instrument(NoteDialects),
+    Instrument(NoteDialects, Consumer<ParamChange>),
     Effect([Vec<usize>; 2], u32, Consumer<ParamChange>),
 }
 
@@ -56,6 +56,7 @@ pub(crate) enum Message {
     List(mpsc::Sender<Vec<Descriptor>>),
     Prepare(Role, String, Option<Arc<[u8]>>, u32, bool, Reply<Prepared>),
     QueueParam(u64, ParamChange, Reply<bool>),
+    EditLiveParam(u64, Edit, Reply<LiveEdit>),
     Save(u64, Reply<Option<Arc<[u8]>>>),
     Load(u64, Arc<[u8]>, Reply<u64>),
     Params(u64, Reply<Vec<Param>>),
@@ -189,12 +190,15 @@ fn prepare_note_processor(
     offline: bool,
     events: usize,
 ) -> Result<OfflineInstrument, ClapError> {
-    let (audio, Ports::Instrument(dialect)) =
-        prepare(Role::Instrument, id, state, rate, offline, events)?
+    let capacity = events
+        .checked_add(PARAM_QUEUE)
+        .ok_or(ClapError::RenderSettings)?;
+    let (audio, Ports::Instrument(dialect, params)) =
+        prepare(Role::Instrument, id, state, rate, offline, capacity)?
     else {
         unreachable!("the owner validated an instrument")
     };
-    Ok(OfflineInstrument::new(audio, dialect, rate, events))
+    Ok(OfflineInstrument::new(audio, dialect, rate, events, params))
 }
 
 pub(crate) fn prepare(
@@ -274,9 +278,11 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             Some(Message::QueueParam(token, change, reply)) => {
                 let queued = active
                     .get_mut(&token)
-                    .and_then(|active| active.params.as_mut())
-                    .is_some_and(|params| params.push(change).is_ok());
+                    .is_some_and(|active| active.queue_param(change));
                 let _sent = reply.send(Ok(queued));
+            }
+            Some(Message::EditLiveParam(token, edit, reply)) => {
+                Active::request_edit(active.get_mut(&token), edit, reply);
             }
             Some(Message::Save(token, reply)) => {
                 let snapshot = active
@@ -345,11 +351,11 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
 }
 
 fn load_live_state(active: Option<&mut Active>, bytes: &[u8]) -> Result<u64, ClapError> {
-    let instance = &mut active
-        .ok_or(ClapError::StateLoad("instance has retired"))?
-        .instance;
-    instance.restore_state(bytes)?;
-    Ok(instance.signals().generation.load(Ordering::Acquire))
+    let active = active.ok_or(ClapError::StateLoad("instance has retired"))?;
+    // A delayed edit must not overwrite a revision loaded since it was queued.
+    active.supersede_params();
+    active.instance.restore_state(bytes)?;
+    Ok(active.instance.signals().generation.load(Ordering::Acquire))
 }
 
 fn poll_events(poll: &mut Poll, ready: &mut Events, timeout: Option<Duration>) {
@@ -392,15 +398,15 @@ fn finish_prepare(
             return;
         }
     };
+    let (send, receive) = RingBuffer::new(PARAM_QUEUE);
+    instance.params = Some(send);
     let ports = match layout {
-        Layout::Instrument(dialect) => Ports::Instrument(dialect),
+        Layout::Instrument(dialect) => Ports::Instrument(dialect, receive),
         Layout::Effect(layout) => {
             let plugin = instance.instance.0.plugin_handle();
             let latency = plugin
                 .get_extension::<PluginLatency>()
                 .map_or(0, |latency| latency.get(&plugin));
-            let (send, receive) = RingBuffer::new(PARAM_QUEUE);
-            instance.params = Some(send);
             Ports::Effect(layout, latency, receive)
         }
     };

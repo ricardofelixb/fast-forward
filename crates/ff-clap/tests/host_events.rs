@@ -10,7 +10,7 @@ use std::{
 };
 
 use ff_clap::{
-    BlockTime, FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_LIVE_FRAMES, HostEvent,
+    BlockTime, FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_LIVE_FRAMES, HostEvent, NoteEdge,
     fixture_socket, prepare_live_instrument,
 };
 
@@ -23,6 +23,43 @@ fn next(events: &mpsc::Receiver<HostEvent>, deadline: Instant) -> HostEvent {
     events
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .expect("owner delivered the event before deadline")
+}
+
+#[test]
+fn queued_parameter_events_precede_notes_at_offset_zero() {
+    if !fixture::in_fixture(
+        "queued_parameter_events_precede_notes_at_offset_zero",
+        "fixture-events.clap",
+    ) {
+        return;
+    }
+    let mut instrument = prepare_live_instrument("ff.fixture", 48_000, 1, None).unwrap();
+    let state = instrument.state_handle();
+    assert!(state.queue_param(0, 64.0).unwrap());
+    assert!(state.queue_param(1, 0.5).unwrap());
+    // The fixture rejects a parameter event after a note at the same offset.
+    assert!(
+        instrument
+            .process_live(
+                BlockTime {
+                    frame: 0,
+                    beat: 0.0,
+                    tempo: 120.0,
+                    playing: true
+                },
+                0,
+                1,
+                &[NoteEdge {
+                    frame: 0,
+                    id: 0,
+                    key: 60,
+                    velocity: Some(127)
+                }],
+                false,
+            )
+            .unwrap()
+    );
+    assert_eq!(instrument.sample(0), [0.25; 2]);
 }
 
 #[test]

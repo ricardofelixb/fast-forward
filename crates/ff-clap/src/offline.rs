@@ -12,15 +12,17 @@ use clack_extensions::{
 };
 use clack_host::events::EventFlags;
 use clack_host::events::event_types::{
-    MidiEvent, NoteOffEvent, NoteOnEvent, TransportEvent, TransportFlags,
+    MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent, TransportEvent, TransportFlags,
 };
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
+use rtrb::Consumer;
 
 use crate::{
     ClapError, StateHandle,
     host::{Host, PROCESS, ParamOutput, RESTART, audio_call},
     owner::{AudioRestart, Message, Stopped},
+    params::{PARAM_QUEUE, ParamChange},
 };
 
 /// Largest block requested by the CLAP host.
@@ -87,6 +89,7 @@ pub struct OfflineInstrument {
     rate: u32,
     tail_start: Option<usize>,
     live_capacity: usize,
+    params: Consumer<ParamChange>,
 }
 
 impl fmt::Debug for OfflineInstrument {
@@ -195,6 +198,7 @@ impl OfflineInstrument {
         dialect: NoteDialects,
         rate: u32,
         capacity: usize,
+        params: Consumer<ParamChange>,
     ) -> Self {
         Self {
             audio,
@@ -204,6 +208,7 @@ impl OfflineInstrument {
             rate,
             tail_start: None,
             live_capacity: capacity,
+            params,
         }
     }
 
@@ -263,7 +268,7 @@ impl OfflineInstrument {
         reset: bool,
     ) -> Result<bool, ClapError> {
         // Live callers must never let EventBuffer grow. Its reserved capacity
-        // covers note events, which are no larger than a TransportEvent.
+        // covers live_capacity note events plus the parameter queue.
         if edges.len() > self.live_capacity || len == 0 || offset.saturating_add(len) > BLOCK_FRAMES
         {
             return Err(ClapError::RenderSettings);
@@ -301,6 +306,23 @@ impl OfflineInstrument {
                 .ok_or(ClapError::RenderSettings)?;
             edge.push(&mut self.audio.events, self.dialect, offset)?;
         }
+        // Validate the note list before taking edits out of the queue.
+        let signals = &self.audio.state.signals;
+        let mut drained = signals.params_drained.load(Ordering::Relaxed);
+        let mut inserted = 0;
+        for _ in 0..PARAM_QUEUE {
+            let Ok((id, value)) = self.params.pop() else {
+                break;
+            };
+            drained += 1;
+            if drained > signals.params_superseded.load(Ordering::Acquire) {
+                self.audio.events.insert(
+                    &ParamValueEvent::new(0, id, Pckn::match_all(), value),
+                    inserted,
+                );
+                inserted += 1;
+            }
+        }
         for channel in &mut self.samples {
             channel[span.clone()].fill(0.0);
         }
@@ -312,9 +334,15 @@ impl OfflineInstrument {
                     .map(|channel| &mut channel[span.clone()]),
             ),
         }]);
-        let (status, tail) =
-            self.audio
-                .block(time, &InputAudioBuffers::empty(), &mut output, reset)?;
+        let result = self
+            .audio
+            .block(time, &InputAudioBuffers::empty(), &mut output, reset);
+        let signals = &self.audio.state.signals;
+        if result.is_err() && inserted != 0 {
+            signals.params_failed.store(drained, Ordering::Relaxed);
+        }
+        signals.params_drained.store(drained, Ordering::Release);
+        let (status, tail) = result?;
         if reset {
             for channel in &mut self.samples {
                 channel[span.clone()].fill(0.0);
