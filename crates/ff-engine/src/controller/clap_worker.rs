@@ -10,11 +10,16 @@ use ff_core::{ClapSound, Command, GestureId};
 use crate::{Reply, SessionHandle};
 
 #[derive(Clone)]
+pub(super) enum Change {
+    Param { id: u32, value: f64 },
+    Preset(String),
+}
+
+#[derive(Clone)]
 pub(super) struct Edit {
     pub(super) track: String,
     pub(super) sound: ClapSound,
-    pub(super) param: u32,
-    pub(super) value: f64,
+    pub(super) change: Change,
     pub(super) gesture: GestureId,
 }
 
@@ -23,20 +28,32 @@ impl Edit {
         self.track == track && self.sound.same_revision(sound)
     }
 
+    // A later target replaces a queued one that has not been sent yet.
+    fn replaces(&self, queued: &Self) -> bool {
+        match (&self.change, &queued.change) {
+            (Change::Param { .. }, Change::Param { .. }) => self.gesture == queued.gesture,
+            (Change::Preset(_), Change::Preset(_)) => self.track == queued.track,
+            _ => false,
+        }
+    }
+
     fn apply(self, session: &SessionHandle) -> (Reply, Option<ClapSound>) {
-        session.execute_sound_gesture(
-            Command::PluginParamSet {
-                track: self.track.clone(),
-                param: self.param.to_string(),
-                value: self.value.to_string(),
+        let track = self.track.clone();
+        let command = match self.change {
+            Change::Param { id, value } => Command::PluginParamSet {
+                track,
+                param: id.to_string(),
+                value: value.to_string(),
                 text: false,
                 state: None,
-            }
-            .into(),
-            self.gesture,
-            self.track,
-            self.sound,
-        )
+            },
+            Change::Preset(preset) => Command::PluginPresetLoad {
+                track,
+                preset,
+                state: None,
+            },
+        };
+        session.execute_sound_gesture(command.into(), self.gesture, self.track, self.sound)
     }
 }
 
@@ -77,17 +94,20 @@ impl ClapWorker {
         self.queued
             .iter()
             .rev()
-            .find(|edit| edit.param == param && edit.targets(track, sound))
-            .map(|edit| edit.value)
+            .filter(|edit| edit.targets(track, sound))
+            .find_map(|edit| match edit.change {
+                Change::Param { id, value } if id == param => Some(value),
+                _ => None,
+            })
     }
 
     pub(super) fn queue(&mut self, edit: Edit) -> bool {
-        // A new gesture keeps its own final target and its place in undo history.
+        // A new gesture or preset keeps its own final target and its place in undo history.
         if self.queued.len() > 1
             && let Some(last) = self.queued.back_mut()
-            && last.gesture == edit.gesture
+            && edit.replaces(last)
         {
-            last.value = edit.value;
+            last.change = edit.change;
         } else {
             if !self.busy() && self.send.send(Some(edit.clone())).is_err() {
                 return false;

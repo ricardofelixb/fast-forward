@@ -1,7 +1,14 @@
-use ff_core::{CatalogFilter, Command};
+use std::collections::BTreeMap;
 
-use super::{Display, selected_track};
-use crate::SessionHandle;
+use ff_core::{CatalogFilter, ClapSound, Command, Track};
+
+use super::{
+    Display,
+    clap_worker::{Change, Edit},
+    knobs::KnobControls,
+    next_gesture, selected_track,
+};
+use crate::{SessionHandle, session::Snapshot};
 
 #[derive(Clone, Copy)]
 pub(super) enum Direction {
@@ -20,11 +27,93 @@ impl Direction {
     }
 }
 
-pub(super) fn step(session: &SessionHandle, direction: Direction, display: &mut Display) {
-    let view = session.view();
-    let Some(track) = selected_track(&view) else {
-        return;
-    };
+/// The song stores no CLAP preset name, so the keyboard remembers its last target per track.
+#[derive(Default)]
+pub(super) struct Presets {
+    generation: u64,
+    targets: BTreeMap<String, String>,
+}
+
+impl Presets {
+    pub(super) fn step(
+        &mut self,
+        session: &SessionHandle,
+        knobs: &mut KnobControls,
+        direction: Direction,
+        display: &mut Display,
+    ) {
+        let view = session.view();
+        if self.generation != view.load_generation {
+            self.generation = view.load_generation;
+            self.targets.clear();
+        }
+        let Some(track) = selected_track(&view) else {
+            return;
+        };
+        match track.clap_sound() {
+            Some(sound) => self.step_clap(session, knobs, track.id(), sound, direction, display),
+            None => step_sound(session, &view, track, direction, display),
+        }
+    }
+
+    fn step_clap(
+        &mut self,
+        session: &SessionHandle,
+        knobs: &mut KnobControls,
+        track: &str,
+        sound: &ClapSound,
+        direction: Direction,
+        display: &mut Display,
+    ) {
+        let list = Command::PluginPresetList {
+            track: track.into(),
+            find: None,
+            no_wait: true,
+        };
+        let list = match session.execute(list.into()).result {
+            Ok(list) => list,
+            Err(error) => return display.show_message(&[&error.code]),
+        };
+        let refs: Vec<_> = list["presets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|preset| preset["ref"].as_str())
+            .collect();
+        if list["supported"] == false {
+            return display.show_message(&["No presets"]);
+        }
+        if list["complete"] != true {
+            return display.show_message(&["Indexing presets…"]);
+        }
+        if refs.is_empty() {
+            return display.show_message(&["No presets"]);
+        }
+        let current = self
+            .targets
+            .get(track)
+            .and_then(|target| refs.iter().position(|reference| reference == target));
+        let target = refs[direction.step(current, refs.len())].to_owned();
+        self.targets.insert(track.into(), target.clone());
+        knobs.queue_clap(
+            session,
+            Edit {
+                track: track.into(),
+                sound: sound.clone(),
+                change: Change::Preset(target),
+                gesture: next_gesture(),
+            },
+        );
+    }
+}
+
+fn step_sound(
+    session: &SessionHandle,
+    view: &Snapshot,
+    track: &Track,
+    direction: Direction,
+    display: &mut Display,
+) {
     let Some(sound) = view.project.track_sound(track) else {
         return;
     };

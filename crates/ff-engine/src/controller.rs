@@ -342,7 +342,7 @@ impl Connected {
                 let knob_page =
                     (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));
                 if knob_page.is_some() {
-                    bindings.show_knob_error(&mut self.display);
+                    bindings.show_knob_message(&mut self.display);
                 }
                 self.display
                     .update(&view, now, knob_page, self.model, &mut *self.io)?;

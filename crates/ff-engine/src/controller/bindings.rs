@@ -3,7 +3,7 @@ use std::time::Instant;
 use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
-use super::presets::{self, Direction};
+use super::presets::{Direction, Presets};
 use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
 use crate::{SessionHandle, session::Snapshot};
 
@@ -65,6 +65,7 @@ pub(super) struct Bindings {
     tempo_gesture: Option<GestureId>,
     knobs_midi: bool,
     knobs: KnobControls,
+    presets: Presets,
 }
 
 impl Bindings {
@@ -78,6 +79,7 @@ impl Bindings {
         knobs.reset_input();
         *self = Self {
             knobs,
+            presets: std::mem::take(&mut self.presets),
             ..Self::default()
         };
     }
@@ -91,9 +93,9 @@ impl Bindings {
         self.knobs.frame(session, view, now)
     }
 
-    pub(super) fn show_knob_error(&mut self, display: &mut Display) {
-        if let Some(error) = self.knobs.take_error() {
-            display.show_message(&[&error]);
+    pub(super) fn show_knob_message(&mut self, display: &mut Display) {
+        if let Some(lines) = self.knobs.take_message() {
+            display.show_message(&lines.iter().map(String::as_str).collect::<Vec<_>>());
         }
     }
 
@@ -128,10 +130,9 @@ impl Bindings {
         if status.undo_depth == 0 {
             leds.set(Button::Undo, Level::Off);
         }
-        if track
-            .and_then(|track| view.project.track_sound(track))
-            .is_none()
-        {
+        if !track.is_some_and(|track| {
+            track.clap_id().is_some() || view.project.track_sound(track).is_some()
+        }) {
             for button in PRESET_BUTTONS {
                 leds.set(button, Level::Off);
             }
@@ -156,6 +157,7 @@ impl Bindings {
                             | Action::NextPage
                             | Action::ToggleTrackView
                             | Action::ToggleKnobMode
+                            | Action::StepPreset(_)
                     )
                 ),
                 _ => false,
@@ -284,7 +286,8 @@ impl Bindings {
             Action::StepPreset(direction) => {
                 display.clear_overlays();
                 self.knobs.reset_input();
-                presets::step(session, direction, display);
+                self.presets
+                    .step(session, &mut self.knobs, direction, display);
                 return;
             }
             Action::ToggleKnobMode => {
