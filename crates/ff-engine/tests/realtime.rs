@@ -18,7 +18,7 @@ use std::{
 };
 
 use allocation_counter::measure;
-use ff_clap::{BlockTime, NoteEdge, prepare_live_instrument};
+use ff_clap::{AUTOMATION_EVENTS, BlockTime, NoteEdge, ParamEdge, prepare_live_instrument};
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, HumSpan, live_changes};
 use ff_engine::live::{EngineInput, HumWorker, LiveEngine, TransportCommand};
@@ -101,8 +101,8 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
 }
 
 #[test]
-fn draining_a_full_parameter_queue_and_note_edge_does_not_allocate() {
-    if !plugin::in_fixture("draining_a_full_parameter_queue_and_note_edge_does_not_allocate") {
+fn a_full_parameter_queue_and_automation_budget_do_not_allocate() {
+    if !plugin::in_fixture("a_full_parameter_queue_and_automation_budget_do_not_allocate") {
         return;
     }
     let mut instrument = prepare_live_instrument("ff.fixture", 48_000, 1, None).unwrap();
@@ -122,15 +122,22 @@ fn draining_a_full_parameter_queue_and_note_edge_does_not_allocate() {
         key: 60,
         velocity: Some(127),
     };
+    let automation = [ParamEdge {
+        frame: 63,
+        id: 1,
+        value: 0.75,
+    }; AUTOMATION_EVENTS];
+    let mut pending = automation.as_slice();
     assert_no_allocation(|| {
         assert!(
             instrument
-                .process_live(time, 0, 64, &[note], &mut [].as_slice(), false)
+                .process_live(time, 0, 64, &[note], &mut pending, false)
                 .unwrap()
         );
     });
+    assert!(pending.is_empty());
     assert_eq!(instrument.sample(0), [0.25; 2]);
-    assert_eq!(instrument.sample(63), [0.25; 2]);
+    assert_eq!(instrument.sample(63), [0.75; 2]);
 }
 
 #[test]

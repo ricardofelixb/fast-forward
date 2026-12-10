@@ -14,6 +14,10 @@ pub(crate) fn value_at_frame(lane: &Lane, time: AutomationFrame, scale: Automati
     lane.value_at(time.project_frame as f64 / time.frames_per_beat, scale)
 }
 
+pub(crate) fn song_block_end(frame: usize) -> usize {
+    frame.saturating_add(BLOCK_FRAMES - frame % BLOCK_FRAMES)
+}
+
 // Return the next changed edge. The caller advances the span and supplies the
 // emitted value to continue, or passes None to seed a discontinuous span.
 #[expect(
@@ -34,9 +38,11 @@ fn next_param_edge(
         .points()
         .partition_point(|point| at(point) < span.start)..];
     while !span.is_empty() {
-        let grid = span
-            .start
-            .saturating_add((BLOCK_FRAMES - span.start % BLOCK_FRAMES) % BLOCK_FRAMES);
+        let grid = if span.start.is_multiple_of(BLOCK_FRAMES) {
+            span.start
+        } else {
+            song_block_end(span.start)
+        };
         let frame = if last.is_none() {
             span.start
         } else {
@@ -107,11 +113,12 @@ pub(crate) fn prepare_params(track: &Track) -> Option<Arc<[ParamLane]>> {
 
 impl ParamLane {
     fn scan(&mut self, span: &Range<usize>, frames_per_beat: f64) {
-        if self.pending.is_none() {
+        let start = self.cursor.unwrap_or(span.start);
+        if self.pending.is_none() && start < span.end {
             self.pending = next_param_edge(
                 &self.lane,
                 self.id,
-                self.cursor.unwrap_or(span.start)..span.end,
+                start..span.end,
                 frames_per_beat,
                 self.last,
             );
@@ -124,6 +131,8 @@ impl ParamLane {
 pub(crate) struct ParamSchedule {
     pub(crate) lanes: Option<Arc<[ParamLane]>>,
     edges: Vec<ParamEdge>,
+    window: usize,
+    sent: usize,
 }
 
 impl ParamSchedule {
@@ -131,6 +140,8 @@ impl ParamSchedule {
         Self {
             lanes,
             edges: Vec::with_capacity(AUTOMATION_EVENTS),
+            window: 0,
+            sent: 0,
         }
     }
 
@@ -141,6 +152,7 @@ impl ParamSchedule {
     }
 
     pub(crate) fn reset(&mut self) {
+        self.sent = 0;
         for lane in Self::lanes_mut(&mut self.lanes) {
             lane.last = None;
             lane.cursor = None;
@@ -153,14 +165,21 @@ impl ParamSchedule {
         span: Range<usize>,
         frames_per_beat: f64,
         mix_start: usize,
+        playing: bool,
     ) -> &[ParamEdge] {
         self.edges.clear();
+        // Short callbacks may split a song window, but cannot spend its budget twice.
+        let window = span.start / BLOCK_FRAMES;
+        if !playing || window != self.window {
+            self.window = window;
+            self.sent = 0;
+        }
         let lanes = Self::lanes_mut(&mut self.lanes);
         for lane in &mut *lanes {
             lane.scan(&span, frames_per_beat);
         }
         // A full block leaves each unserved lane's candidate and cursor intact.
-        for _ in 0..AUTOMATION_EVENTS {
+        for _ in self.sent..AUTOMATION_EVENTS {
             let Some((lane, edge)) = lanes
                 .iter_mut()
                 .filter_map(|lane| {
@@ -179,6 +198,7 @@ impl ParamSchedule {
             lane.pending = None;
             lane.scan(&span, frames_per_beat);
         }
+        self.sent += self.edges.len();
         &self.edges
     }
 }
@@ -255,6 +275,16 @@ impl Cutoff {
     }
 }
 
+impl CutoffFade {
+    fn value(&self, target: f64) -> f64 {
+        if self.left == 0 {
+            target
+        } else {
+            target + (self.from - target) * (self.left as f64 / self.frames as f64)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,7 +298,7 @@ mod tests {
                 "beat": beat, "value": value,
             })).collect::<Vec<_>>(),
         }))
-        .unwrap()
+        .expect("test lane JSON has all fields")
     }
 
     #[test]
@@ -304,11 +334,11 @@ mod tests {
             })
             .collect();
         let mut schedule = ParamSchedule::new(Some(lanes));
-        let first = schedule.refill(0..31, 128.0, 0);
+        let first = schedule.refill(0..31, 128.0, 0, true);
         assert_eq!(first.len(), AUTOMATION_EVENTS);
         assert!(first.iter().all(|edge| edge.frame == 0));
-        assert!(schedule.refill(31..64, 128.0, 31).is_empty());
-        let [remaining] = schedule.refill(64..95, 128.0, 64) else {
+        assert!(schedule.refill(31..64, 128.0, 31, true).is_empty());
+        let [remaining] = schedule.refill(64..95, 128.0, 64, true) else {
             panic!("one parameter should remain");
         };
         assert_eq!((remaining.frame, remaining.id), (64, 128));
@@ -324,15 +354,5 @@ mod tests {
         assert_eq!(next.frame, 128);
         assert_eq!(next.value.to_bits(), 1.0_f64.to_bits());
         assert!(next_param_edge(&lane, 1, 129..320, 128.0, Some(next.value)).is_none());
-    }
-}
-
-impl CutoffFade {
-    fn value(&self, target: f64) -> f64 {
-        if self.left == 0 {
-            target
-        } else {
-            target + (self.from - target) * (self.left as f64 / self.frames as f64)
-        }
     }
 }

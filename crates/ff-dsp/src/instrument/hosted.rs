@@ -80,7 +80,7 @@ impl Hosted {
         let Some(processor) = &mut self.processor else {
             return Err(self.error("offline instrument was not prepared"));
         };
-        let mut params = self.params.refill(start..end, frames_per_beat, start);
+        let mut params = self.params.refill(start..end, frames_per_beat, start, true);
         self.tail = processor
             .process(
                 start,

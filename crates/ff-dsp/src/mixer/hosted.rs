@@ -5,7 +5,7 @@ use ff_core::{CommandError, Cursor, Sounding, Track};
 
 use super::frame_index;
 use crate::{
-    automation::{AutomationFrame, ParamSchedule},
+    automation::{AutomationFrame, ParamSchedule, song_block_end},
     effects::Stereo,
     voice::{Origin, note_id},
 };
@@ -198,9 +198,26 @@ impl Hosted {
         let mut overloads = 0;
         while !self.failed && start < range.end {
             let time = time_at(start);
+            let project = automation.map(|clock| {
+                let offset = if time.playing { start - range.start } else { 0 };
+                (
+                    clock.project_frame.saturating_add(offset),
+                    clock.frames_per_beat,
+                )
+            });
+            let limit = if time.playing
+                && self.params.lanes.is_some()
+                && let Some((song, _)) = project
+            {
+                range
+                    .end
+                    .min(start.saturating_add((song_block_end(song) - song).max(1)))
+            } else {
+                range.end
+            };
             self.edges.clear();
             let mut end = start;
-            while end < range.end
+            while end < limit
                 && self.collect(track, next, end, time.playing && automation.is_some(), at)
             {
                 end += 1;
@@ -214,14 +231,14 @@ impl Hosted {
                 overloads += 1;
                 end += 1;
             }
-            let mut params = automation.map_or([].as_slice(), |clock| {
-                let (song, len) = if time.playing {
-                    (clock.project_frame + (start - range.start), end - start)
-                } else {
-                    (clock.project_frame, 1)
-                };
-                self.params
-                    .refill(song..song.saturating_add(len), clock.frames_per_beat, start)
+            let mut params = project.map_or([].as_slice(), |(song, frames_per_beat)| {
+                let len = if time.playing { end - start } else { 1 };
+                self.params.refill(
+                    song..song.saturating_add(len),
+                    frames_per_beat,
+                    start,
+                    time.playing,
+                )
             });
             match self.processor.process_live(
                 time,

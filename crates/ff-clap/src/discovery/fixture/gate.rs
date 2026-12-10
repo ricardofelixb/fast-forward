@@ -206,7 +206,8 @@ impl Processor<'_> {
         } else {
             position.song_pos_seconds.to_float() * position.tempo / 60.0
         };
-        let bar = (beat / 4.0).floor();
+        // Rounding the independent seconds clock can put it just below a bar line.
+        let bar = (position.song_pos_beats.to_float() / 4.0).floor();
         let steady = time.steady_time.ok_or(FAILURE)?;
         if ((self.offline || self.frame != 0) && steady != self.frame)
             || !position
