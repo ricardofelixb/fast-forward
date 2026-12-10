@@ -4,7 +4,7 @@
 - For any change to how the window looks, add or extend a scene, run `bash tools/shot.sh <scene>` and look at both pictures.
 - Never weaken a lint, a rule in `deny.toml`, or a snapshot to make a check pass without explaining why in the pull request.
 - Suppress a lint only on the smallest item with `#[expect(lint, reason = "why")]`. Never use `#[allow]`.
-- Do not write `unsafe`. Keep `#![forbid(unsafe_code)]` in every crate root. Put a module with children in `name.rs` beside `name/`, not in `name/mod.rs`.
+- Keep `#![forbid(unsafe_code)]` in every crate root except `crates/ff-clap/src/lib.rs`, which uses `#![deny(unsafe_code)]`. The only `unsafe` code allowed is in `crates/ff-clap`: the `clack-host` call to `PluginEntry::load` to load a plugin library and the call to `PluginGui::set_parent` to embed its editor window. Use a separate `#[expect(unsafe_code, reason = "...")]` for each call. Put a module with children in `name.rs` beside `name/`, not in `name/mod.rs`.
 - Do not call `unwrap()` outside a `#[test]` function. Use `expect("why this holds")` only for an invariant.
 - Nothing prints except through the output code in `ff-cli`. Keep output deterministic: no clock, no hash-map iteration order, and no absolute paths in snapshots.
 - Declare dependency versions as `major.minor` in `[workspace.dependencies]` and inherit them in member crates. Run the `deny` step for each new dependency.
