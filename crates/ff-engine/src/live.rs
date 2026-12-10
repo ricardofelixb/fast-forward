@@ -1132,6 +1132,16 @@ impl EngineInput {
         self.plugin_errors.as_ref()?.get(track)
     }
 
+    pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
+        // The error may belong to an older assignment while an edit waits to be sent.
+        self.plugin_error(track.id()).is_some()
+            && self
+                .sent
+                .project
+                .note_track(track.id())
+                .is_ok_and(|sent| sent.clap_id() == track.clap_id())
+    }
+
     pub(crate) const fn hosts_plugins(&self) -> bool {
         self.plugin_errors.is_some()
     }

@@ -673,18 +673,23 @@ impl Session {
         if self.engine.hosts_plugins()
             && let Some(target) = self.document.history_target(redo)
         {
+            let playing = self.engine.status().playing;
+            let project = self.document.project();
             for track in target.tracks() {
-                if let Some(id) = track.clap_id()
-                    && self
-                        .document
-                        .project()
-                        .track(track.id())
-                        .ok()
-                        .and_then(ff_core::Track::clap_id)
-                        != Some(id)
+                let current = project.note_track(track.id()).ok();
+                let Some(id) = track
+                    .clap_id()
+                    .filter(|id| current.and_then(ff_core::Track::clap_id) != Some(*id))
+                else {
+                    continue;
+                };
+                // Like open, history can restore a silent, unavailable track.
+                // Refuse only if it would displace a working assignment during playback.
+                if let Err(error) = self.engine.prepare_assignment(track.id(), id, assignments)
+                    && playing
+                    && current.is_some_and(|track| !self.engine.assignment_failed(track))
                 {
-                    self.engine
-                        .prepare_assignment(track.id(), id, assignments)?;
+                    return Err(error.into());
                 }
             }
         }
@@ -1388,6 +1393,7 @@ mod tests {
 
         run("track mute", &["t2", "off"]).unwrap();
         run("track plugin", &["t2", "ff.fixture"]).unwrap();
+        run("seek", &["0"]).unwrap();
         let before = session.status();
         assert_eq!(run("undo", &[]).unwrap_err().code, "clap_unavailable");
         assert_eq!(session.status().revision, before.revision);
