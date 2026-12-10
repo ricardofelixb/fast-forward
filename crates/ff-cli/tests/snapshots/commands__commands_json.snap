@@ -968,7 +968,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see fast-forward automation targets",
+          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1023,7 +1023,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see fast-forward automation targets",
+          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1067,7 +1067,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see fast-forward automation targets",
+          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1122,7 +1122,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see fast-forward automation targets",
+          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1188,7 +1188,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Control to automate; see fast-forward automation targets",
+          "help": "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
           "max": null,
           "min": null,
           "name": "target",
@@ -1230,6 +1230,17 @@ exit_code: 0
           "name": "track",
           "required": false,
           "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "List only this control's lane (requires track)",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": false,
+          "type": "text",
           "unit": null,
           "values": null
         },

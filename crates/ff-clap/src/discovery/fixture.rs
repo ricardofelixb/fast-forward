@@ -85,6 +85,8 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
                 PluginDescriptor::new("ff.fixture.read-only", "Fixture with Read-only Level")
                     .with_features([INSTRUMENT]),
+                PluginDescriptor::new("ff.fixture.duplicate-names", "Fixture with Duplicate Names")
+                    .with_features([INSTRUMENT]),
             ]);
         }
         let presets = path.is_some_and(|path| {
@@ -129,7 +131,8 @@ impl PluginFactoryImpl for Factory {
             | b"ff.fixture.events"
             | b"ff.fixture.gui"
             | b"ff.fixture.no-params"
-            | b"ff.fixture.read-only" => false,
+            | b"ff.fixture.read-only"
+            | b"ff.fixture.duplicate-names" => false,
             b"ff.fixture.midi" => true,
             _ => return None,
         };

@@ -1,0 +1,214 @@
+//! CLAP automation editing through the disk CLI, with and without the plugin.
+#![forbid(unsafe_code)]
+
+use std::{fs, path::Path, process::Output};
+
+use serde_json::{Value, json};
+
+#[path = "support/home.rs"]
+mod home;
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    home::command_in_home(env!("CARGO_BIN_EXE_fast-forward"), dir)
+        .env("CLAP_PATH", "")
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"))
+        .args(["-p", "song.ffp"])
+        .args(args)
+        .output()
+        .expect("run disk CLI")
+}
+
+fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
+    let output = run(dir, args);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn setup(dir: &Path, fixture: &str) {
+    fs::create_dir(dir.join("system")).expect("create plugin root in tempdir");
+    fs::write(dir.join("system").join(fixture), []).expect("write test plugin marker");
+    fs::write(
+        dir.join("song.ffp"),
+        include_bytes!("../../ff-engine/tests/fixtures/plugin-track.ffp"),
+    )
+    .expect("write test project in tempdir");
+}
+
+fn error(dir: &Path, args: &[&str]) -> Value {
+    let output = run(dir, args);
+    assert!(!output.status.success(), "{args:?} unexpectedly succeeded");
+    serde_json::from_slice::<Value>(&output.stderr).expect("--json error reply")["error"].clone()
+}
+
+#[test]
+fn saved_parameter_lane_does_not_hide_ambiguous_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-params.clap");
+    ok(
+        dir,
+        &["track", "plugin", "t1", "ff.fixture.duplicate-names"],
+    );
+    ok(
+        dir,
+        &["automation", "set", "t1", "param:Amp/Level", "0", "0"],
+    );
+    let saved = fs::read(dir.join("song.ffp")).unwrap();
+    for args in [
+        &["set", "t1", "param:Level", "0", "1"][..],
+        &["move", "t1", "param:Level", "0", "--to", "1"],
+        &["enable", "t1", "param:Level", "off"],
+        &["remove", "t1", "param:Level", "0"],
+        &["clear", "t1", "param:Level"],
+        &["list", "t1", "--target", "param:Level"],
+    ] {
+        let args = [&["automation"][..], args, &["--json"]].concat();
+        let reply = error(dir, &args);
+        assert_eq!(reply["code"], "param_not_unique", "{reply}");
+    }
+    assert_eq!(fs::read(dir.join("song.ffp")).unwrap(), saved);
+    ok(
+        dir,
+        &["automation", "set", "t1", "param:Filter/Level", "0", "1"],
+    );
+}
+
+#[test]
+fn replacing_a_plugin_reserves_stale_lane_ids_until_cleared() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-live.clap");
+    ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
+    ok(dir, &["track", "plugin", "t1", "ff.fixture.midi"]);
+
+    for selector in ["param:1", "param:Amp/Level"] {
+        let reply = error(
+            dir,
+            &["automation", "set", "t1", selector, "4", "0.5", "--json"],
+        );
+        assert_eq!(reply["code"], "stale_param_lane", "{reply}");
+        assert!(
+            reply["hint"]
+                .as_str()
+                .unwrap()
+                .contains("automation clear t1 param:1")
+        );
+    }
+    let reply: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
+    assert_eq!(reply["targets"][1]["target"], "param:1");
+    assert_eq!(reply["targets"][1]["automated"], true);
+
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
+    ok(dir, &["automation", "set", "t1", "param:Level", "4", "0.5"]);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("song.ffp")).unwrap()).unwrap();
+    assert_eq!(
+        saved["tracks"][0]["automation"][0]["param"]["plugin"],
+        "ff.fixture.midi"
+    );
+}
+
+#[test]
+fn target_discovery_keeps_volume_and_saved_parameters_without_the_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
+    let args = ["automation", "targets", "t1", "--json"];
+    let before = ok(dir, &args);
+    fs::remove_file(dir.join("system/fixture.clap")).unwrap();
+    assert_eq!(ok(dir, &args), before);
+    for selector in ["param:Level", "param:Amp/Level"] {
+        let reply = error(
+            dir,
+            &["automation", "set", "t1", selector, "4", "0.5", "--json"],
+        );
+        assert_eq!(reply["code"], "clap_unavailable", "{reply}");
+    }
+
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
+    let reply: Value = serde_json::from_slice(&ok(dir, &args)).unwrap();
+    let targets = reply["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0]["target"], "volume");
+}
+
+#[test]
+fn disk_parameter_lanes_use_saved_ids_and_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+
+    ok(dir, &["automation", "set", "t1", "param:Level", "0", "0"]);
+    let reply: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
+    let params: Vec<_> = reply["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["target"].as_str().unwrap().starts_with("param:"))
+        .collect();
+    assert_eq!(
+        params,
+        [
+            &json!({"target": "param:1", "name": "Level", "module": "Amp",
+                                "min": 0.0, "max": 1.0, "default": 1.0,
+                                "stepped": false, "automated": true})
+        ]
+    );
+    for (selector, code) in [
+        ("param:Gain", "param_not_automatable"),
+        ("param:4294967296", "unknown_param"),
+    ] {
+        let error = run(
+            dir,
+            &["automation", "set", "t1", selector, "0", "0", "--json"],
+        );
+        assert!(!error.status.success());
+        let reply: Value = serde_json::from_slice(&error.stderr).unwrap();
+        assert_eq!(reply["error"]["code"], code, "{reply}");
+    }
+
+    ok(
+        dir,
+        &["automation", "set", "t1", "param:Amp/Level", "32", "1"],
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("song.ffp")).unwrap()).unwrap();
+    assert_eq!(
+        saved["tracks"][0]["automation"],
+        json!([{
+            "target": "param:1", "enabled": true,
+            "points": [{"beat": 0.0, "value": 0.0}, {"beat": 32.0, "value": 1.0}],
+            "param": {"plugin": "ff.fixture", "name": "Level", "module": "Amp",
+                      "min": 0.0, "max": 1.0, "default": 1.0, "stepped": false}
+        }])
+    );
+
+    fs::remove_file(dir.join("system/fixture.clap")).unwrap();
+    ok(
+        dir,
+        &["automation", "move", "t1", "param:01", "32", "--to", "16"],
+    );
+    ok(dir, &["automation", "enable", "t1", "param:1", "off"]);
+    let listed = ok(dir, &["automation", "list", "t1", "--target", "param:1"]);
+    assert!(String::from_utf8(listed).unwrap().contains("Amp/Level"));
+    ok(dir, &["automation", "remove", "t1", "param:1", "0"]);
+    ok(dir, &["track", "patch", "t1", "pad"]);
+    let listed: Value = serde_json::from_slice(&ok(
+        dir,
+        &["automation", "list", "t1", "--target", "param:1", "--json"],
+    ))
+    .unwrap();
+    let lane = &listed["tracks"][0]["lanes"][0];
+    assert_eq!(lane["status"], "unresolved");
+    assert_eq!(lane["enabled"], false);
+    assert_eq!(lane["points"], json!([{"beat": 16.0, "value": 1.0}]));
+    ok(dir, &["automation", "clear", "t1", "param:1"]);
+    let listed: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "list", "t1", "--json"])).unwrap();
+    assert_eq!(listed["tracks"][0]["lanes"], json!([]));
+}

@@ -6,8 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwn
 use serde_json::{Map, Value};
 
 use crate::{
-    CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT, EqShape, InsertKind,
-    Pitch, Ticks,
+    AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
+    EqShape, InsertKind, Pitch, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -356,7 +356,7 @@ const NO_MIDI: ParamSpec = param(
 );
 const AUTOMATION_TARGET: ParamSpec = text(
     "target",
-    "Control to automate; see fast-forward automation targets",
+    "Control to automate (CLAP: param:<id>, param:<name> or param:<module/name>); see automation targets",
 );
 const AUTOMATION_BEAT: ParamSpec = param(
     "beat",
@@ -928,7 +928,8 @@ commands! {
         track: String => TRACK,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
-        value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit"),
+        value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit");
+        param: AutomationParam
     } => "automation set", Edit, "Set a breakpoint at a song beat", "fast-forward automation set t1 volume 32 -60";
     AutomationRemove {
         track: String => TRACK,
@@ -955,6 +956,7 @@ commands! {
     } => "automation enable", Edit, "Set or toggle a lane without losing its breakpoints", "fast-forward automation enable t1 volume off";
     AutomationList {
         track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
+        target: Option<String> => param("target", Text, false, None, Flag("CONTROL"), "List only this control's lane (requires track)"),
         at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
     } => "automation list", Query, "List track automation lanes", "fast-forward automation list t1 --at 16";
     AutomationTargets {

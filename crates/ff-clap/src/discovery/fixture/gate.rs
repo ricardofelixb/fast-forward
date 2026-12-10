@@ -95,6 +95,7 @@ pub(super) fn instance<'a>(
                 gui: descriptor.id() == Some(c"ff.fixture.gui"),
                 id: descriptor.id(),
                 read_only: descriptor.id() == Some(c"ff.fixture.read-only"),
+                duplicate_names: descriptor.id() == Some(c"ff.fixture.duplicate-names"),
                 edit: edit::Controls::new(CREATED.fetch_add(1, Ordering::Relaxed) + 1),
                 request_restart: AtomicBool::new(descriptor.id() == Some(c"ff.fixture.events")),
             };
@@ -126,6 +127,7 @@ struct Shared<'a> {
     gui: bool,
     id: Option<&'a CStr>,
     read_only: bool,
+    duplicate_names: bool,
     edit: edit::Controls,
     request_restart: AtomicBool,
 }

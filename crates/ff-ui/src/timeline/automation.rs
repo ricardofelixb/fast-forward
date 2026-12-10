@@ -433,6 +433,7 @@ impl ShownEnvelope<'_> {
             target: self.name.to_owned(),
             beat,
             value,
+            param: None,
         })
     }
 
@@ -510,6 +511,7 @@ impl ShownEnvelope<'_> {
                         target,
                         beat,
                         value,
+                        param: None,
                     }
                 }
             }
@@ -633,6 +635,7 @@ mod tests {
                     min,
                     max,
                     base: middle,
+                    stepped: false,
                 },
             );
             for (value, y) in [(min, 53.0), (middle, 33.0), (max, 13.0)] {

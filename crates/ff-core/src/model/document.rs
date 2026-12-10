@@ -523,10 +523,15 @@ impl Project {
                 target,
                 beat,
                 value,
+                param,
             } => {
-                self.require_automation_target(&track, &target)?
-                    .check_value(&target, value)?;
-                let lane = self.track_mut(&track)?.set_point(target, beat, value);
+                let param = param.filter(|_| target.starts_with("param:"));
+                let value = self
+                    .require_automation_target(&track, &target, param.as_ref())?
+                    .point_value(&target, value)?;
+                let lane = self
+                    .track_mut(&track)?
+                    .set_point(target, beat, value, param);
                 automation_outcome(track, Some(lane))
             }
             Command::AutomationRemove {
@@ -553,7 +558,7 @@ impl Project {
                 to,
                 value,
             } => {
-                let resolved = self.require_automation_target(&track, &target)?;
+                let resolved = self.require_automation_target(&track, &target, None)?;
                 let lane = self
                     .track_mut(&track)?
                     .move_point(&target, beat, to, value, resolved)?;

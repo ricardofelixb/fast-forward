@@ -468,6 +468,41 @@ fn automation_round_trips_and_is_required() {
 }
 
 #[test]
+fn saved_parameter_lane_round_trips_and_requires_an_in_range_descriptor() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = project_with_lanes();
+    let lane = json!({
+        "target": "param:1", "enabled": false, "points": [{"beat": 1.0, "value": 1.0}],
+        "param": {"plugin": "not.installed", "name": "Level", "module": "Amp",
+                  "min": 0.0, "max": 1.0, "default": 0.5, "stepped": false}
+    });
+    input["tracks"][0]["automation"][1] = lane.clone();
+    for patch in [json!({"clap_id": "not.installed"}), json!("pad")] {
+        input["tracks"][0]["patch"] = patch;
+        fs::write(&path, input.to_string()).unwrap();
+        let project = Project::load(&path).unwrap();
+        project.save(&path).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["tracks"][0]["automation"][1], lane);
+        assert_eq!(Project::load(&path).unwrap(), project);
+    }
+    for (field, replacement, diagnostic) in [
+        ("/param", json!(null), "has no parameter descriptor"),
+        ("/points/0/value", json!(1.01), "takes 0 to 1"),
+    ] {
+        let mut bad = input.clone();
+        *bad["tracks"][0]["automation"][1]
+            .pointer_mut(field)
+            .unwrap() = replacement;
+        fs::write(&path, bad.to_string()).unwrap();
+        let error = Project::load(&path).unwrap_err();
+        assert!(matches!(error, FileError::Automation(message)
+            if message == format!("t1 param:1 automation {diagnostic}")));
+    }
+}
+
+#[test]
 fn saved_cutoff_range_is_checked_even_when_the_lane_is_unresolved() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

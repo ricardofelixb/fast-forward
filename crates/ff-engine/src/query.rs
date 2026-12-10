@@ -1,10 +1,12 @@
 //! Commands that can run on an immutable project snapshot.
 
+pub(crate) mod automation;
 pub(crate) mod plugin_params;
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
+use ff_clap::StateHandle;
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, ClapSound, Command, CommandError,
     FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks,
@@ -173,56 +175,6 @@ fn clap_effect_row(id: &str, bypassed: bool, sound: &ClapSound) -> Value {
     })
 }
 
-fn automation_targets(project: &Project, track: &Track) -> Value {
-    let targets: Vec<_> = project
-        .automation_targets(track)
-        .map(|(target, control)| {
-            let automated = track
-                .automation()
-                .iter()
-                .any(|lane| lane.target() == target);
-            let mut row = json!(control);
-            row["target"] = json!(target);
-            row["automated"] = json!(automated);
-            row
-        })
-        .collect();
-    json!({"track": track.id(), "targets": targets})
-}
-
-fn automation_list(project: &Project, track: Option<&str>, at: Option<Ticks>) -> Result<Value> {
-    let row = |track: &Track| {
-        let lanes: Vec<_> = track
-            .automation()
-            .iter()
-            .map(|lane| {
-                let control = project.resolve_automation_target(track, lane.target());
-                let mut data = if let Some(control) = control {
-                    let mut data = json!(control);
-                    data["status"] = json!(if lane.enabled() { "active" } else { "off" });
-                    if let Some(beat) = at {
-                        data["value"] = json!(lane.value_at(beat.beats(), control.scale));
-                    }
-                    data
-                } else {
-                    json!({"status": "unresolved", "unit": null, "min": null, "max": null,
-                           "scale": null, "base": null, "value": null})
-                };
-                data["target"] = json!(lane.target());
-                data["enabled"] = json!(lane.enabled());
-                data["points"] = json!(lane.points());
-                data
-            })
-            .collect();
-        json!({"id": track.id(), "name": track.name(), "lanes": lanes})
-    };
-    let tracks = match track {
-        Some(id) => vec![row(project.track(id)?)],
-        None => project.tracks().iter().map(|track| row(track)).collect(),
-    };
-    Ok(json!({"tracks": tracks}))
-}
-
 pub(crate) fn meters(reading: &MeterReading) -> Value {
     let round = |db: f64| (db * 10.0).round() / 10.0;
     let dbfs = |peak: f32| (peak > 0.0).then(|| round(20.0 * f64::from(peak).log10()));
@@ -247,6 +199,7 @@ pub(crate) fn meters(reading: &MeterReading) -> Value {
     json!({"strips": strips, "master": master})
 }
 
+/// Queries that can be answered without asking the live owner for plugin metadata.
 pub(crate) fn handles(command: &Command) -> bool {
     matches!(
         command,
@@ -261,8 +214,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::ProjectNew { .. }
             | Command::State
             | Command::Mixer
-            | Command::AutomationList { .. }
-            | Command::AutomationTargets { .. }
+            | Command::AutomationList { target: None, .. }
             | Command::TrackList
             | Command::InsertList { .. }
             | Command::ClipList { .. }
@@ -280,6 +232,15 @@ pub(crate) fn handles(command: &Command) -> bool {
     )
 }
 
+pub(crate) fn parameter_query<'a>(
+    project: &Project,
+    command: &Command,
+    live: impl Fn(&Track) -> Option<&'a StateHandle>,
+) -> Option<Result<Value, crate::RequestError>> {
+    plugin_params::execute(project, command, &live)
+        .or_else(|| automation::execute(project, command, live))
+}
+
 /// Executes a query, export or render without mutating the project.
 ///
 /// # Errors
@@ -293,7 +254,7 @@ pub fn execute(
     if let Some(reply) = standalone(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
-    if let Some(reply) = plugin_params::execute(project, command, |_| None) {
+    if let Some(reply) = parameter_query(project, command, |_| None) {
         return Ok(reply?);
     }
     Ok(match command {
@@ -310,11 +271,6 @@ pub fn execute(
         }
         Command::State => state(project, revision)?,
         Command::Mixer => mixer(project),
-        Command::AutomationList { track, at } => {
-            command.validate()?;
-            automation_list(project, track.as_deref(), *at)?
-        }
-        Command::AutomationTargets { track } => automation_targets(project, project.track(track)?),
         Command::TrackList => track_list(project),
         Command::InsertList { track } => insert_list(project.track(track)?),
         Command::ClipList { track } => {

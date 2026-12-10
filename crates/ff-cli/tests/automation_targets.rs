@@ -45,9 +45,9 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
         json!({
             "track": "t1", "targets": [
                 {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
-                 "scale": "linear", "base": -6.0, "automated": true},
+                 "scale": "linear", "base": -6.0, "stepped": false, "automated": true},
                 {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
-                 "scale": "exponential", "base": 1100.0, "automated": false}
+                 "scale": "exponential", "base": 1100.0, "stepped": false, "automated": false}
             ]
         })
     );
@@ -56,7 +56,7 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
         json!({
             "track": "t2", "targets": [
                 {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
-                 "scale": "linear", "base": 0.0, "automated": false}
+                 "scale": "linear", "base": 0.0, "stepped": false, "automated": false}
             ]
         })
     );
