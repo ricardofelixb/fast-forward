@@ -47,6 +47,8 @@ fn midi_commands_and_recording_work_without_any_devices() {
         ("record", "session"),
         ("click on", "session"),
         ("click off", "session"),
+        ("count-in on", "session"),
+        ("count-in off", "session"),
         ("track arm", "session"),
         ("midi connect", "session"),
         ("midi rescan", "session"),
@@ -111,14 +113,19 @@ fn midi_commands_and_recording_work_without_any_devices() {
     assert_eq!(status()["armed"], "t1");
     run(root, &["track", "arm", "t2"]);
     run(root, &["click", "on"]);
+    assert_eq!(status()["count_in"], false);
+    run(root, &["count-in", "on"]);
+    assert_eq!(status()["count_in"], true);
     run(root, &["record"]);
     let recording = status();
     assert_eq!(recording["armed"], "t2");
     assert_eq!(recording["click"], true);
     assert_eq!(recording["recording"], true);
+    assert_eq!(recording["transport"]["playing"], false);
     run(root, &["stop"]);
     let stopped = status();
     assert_eq!(stopped["recording"], false);
+    assert_eq!(stopped["transport"]["playing"], false);
     assert_eq!(stopped["undo_depth"], 2);
     let path = root.join("saved.ffp");
     let path = path.to_str().unwrap();
@@ -127,7 +134,10 @@ fn midi_commands_and_recording_work_without_any_devices() {
     let opened = status();
     assert_eq!(opened["armed"], "t1");
     assert_eq!(opened["click"], true);
+    assert_eq!(opened["count_in"], true);
     assert_eq!(opened["midi"], Value::Null);
+    run(root, &["count-in", "off"]);
+    assert_eq!(status()["count_in"], false);
     run(root, &["quit"]);
     assert!(server.0.wait().unwrap().success());
 }

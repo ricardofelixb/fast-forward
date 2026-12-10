@@ -41,6 +41,23 @@ fn assert_no_allocation(block: impl FnOnce()) {
 }
 
 #[test]
+fn count_in_starts_the_take_without_allocating_in_the_callback() {
+    let mut doc = Document::new(Project::new("count-in"));
+    edit(&mut doc, "tempo set", &["120"]);
+    edit(&mut doc, "track add", &["lead"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.count_in(true);
+    assert!(input.record());
+    let mut out = [0.0; 512];
+    for _ in 0..375 {
+        process(&mut live, &mut out);
+    }
+    assert!(input.status().playing);
+    input.transport(TransportCommand::Stop);
+    process(&mut live, &mut out);
+}
+
+#[test]
 fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
     if !plugin::in_fixture("hosted_callback_bounds_dense_edges_and_retires_without_allocating") {
         return;

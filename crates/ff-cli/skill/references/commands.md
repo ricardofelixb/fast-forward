@@ -141,8 +141,6 @@ Use automation when a mix or sound setting should change over the course of the 
 
 ## Audio files
 
-Inspect recordings, estimate their timing, and bring them into the arrangement.
-
 @ audio info
 @ audio tempo
 @ audio import
@@ -170,7 +168,7 @@ Play a passage, compare the sound before and after edits, or write a mix to audi
 
 ## Keyboard and capture
 
-Choose an input and a track before recording. Turn on the click if you need a timing guide.
+Choose an input and a track before recording. Turn on the click if you need a timing guide. Use `count-in on` for four clicks before a take from stop, or `count-in off` to start immediately.
 
 @ midi list
 @ midi connect
@@ -186,6 +184,8 @@ Choose an input and a track before recording. Turn on the click if you need a ti
 @ hum disable
 @ click on
 @ click off
+@ count-in on
+@ count-in off
 @ record
 
 ## App

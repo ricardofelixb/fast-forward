@@ -1029,6 +1029,8 @@ impl Project {
             | Command::Record
             | Command::ClickOn
             | Command::ClickOff
+            | Command::CountInOn
+            | Command::CountInOff
             | Command::MidiList
             | Command::MidiConnect { .. }
             | Command::MidiRescan

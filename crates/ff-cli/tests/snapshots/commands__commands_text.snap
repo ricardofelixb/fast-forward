@@ -61,6 +61,8 @@ fast-forward clip length <clip> <length>   Set a clip's length
 fast-forward clip loop <clip> <count>   Set how many times a clip plays
 fast-forward controller setup [--print]   Install the Komplete Kontrol udev rule once
 fast-forward controller status   Show the udev rule and access to supported Komplete Kontrol keyboards
+fast-forward count-in on   Count four beats before recording from stop
+fast-forward count-in off   Record immediately from stop
 fast-forward generate models   List local audio generation models and licenses
 fast-forward hum enable   Monitor hummed notes from the armed track's assigned input
 fast-forward hum disable   Stop listening for hummed notes without closing the input

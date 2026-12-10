@@ -1,31 +1,31 @@
 story_id: e17s13
 title: "Count-in before recording"
 spec: e17s13-count-in.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --test realtime --test midi_record --test controller_buttons && cargo nextest run --locked -p ff-cli --test commands --test midi && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
   - id: 1
     description: Add a one-bar count-in in the audio thread when recording starts from stop, holding the position, clicking four beats, excluding count-in notes from the take, cancelled by stop or record, allocation-free.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [audio, recording]}
     verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --test realtime --test midi_record"
   - id: 2
     description: Add live-only count-in on and count-in off commands with Status.count_in, output and snapshots.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [cli, session]}
     verify: "cargo nextest run --locked -p ff-cli --test commands --test midi"
   - id: 3
     description: Bind SHIFT+REC to the count-in toggle with a screen message and a blinking REC LED while counting.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, recording]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_buttons"
   - id: 4
     description: Add both commands to the Keyboard and capture section of commands.md within the 200-line budget.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [docs, skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

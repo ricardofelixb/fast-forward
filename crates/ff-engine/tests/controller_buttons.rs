@@ -274,6 +274,38 @@ fn leds_follow_play_from_another_caller_and_do_not_repeat() {
 }
 
 #[test]
+fn shifted_rec_toggles_count_in_and_shows_the_setting() {
+    let keyboard = Keyboard::new();
+    keyboard.press(&[Button::Shift, Button::Rec]);
+    keyboard.expect_frame(&screen::message(&["Count-in on"]));
+    assert!(keyboard.session.status().count_in);
+    assert!(!keyboard.session.status().recording);
+    keyboard.expect_frame(&page(""));
+    keyboard.press(&[Button::Shift, Button::Rec]);
+    keyboard.expect_frame(&screen::message(&["Count-in off"]));
+    assert!(!keyboard.session.status().count_in);
+}
+
+#[test]
+fn rec_flashes_on_each_count_in_beat_then_stays_bright_during_the_take() {
+    let keyboard = Keyboard::new();
+    keyboard.execute(Command::parse_text("track add", &["Bass"]).unwrap());
+    let undo = (Button::Undo, Level::Dim);
+    keyboard.expect_leds(&[undo]);
+    keyboard.expect_frame(&page("Bass"));
+    keyboard.execute(Command::parse_text("count-in on", &[]).unwrap());
+    keyboard.press(&[Button::Rec]);
+    let rec = (Button::Rec, Level::Bright);
+    for _ in 0..4 {
+        keyboard.expect_leds(&[undo, rec]);
+        keyboard.expect_leds(&[undo]);
+    }
+    keyboard.expect_leds(&[undo, rec, (Button::Play, Level::Bright)]);
+    keyboard.press(&[Button::Stop]);
+    keyboard.expect_leds(&[undo]);
+}
+
+#[test]
 fn rec_lights_until_stop_and_unsupported_buttons_stay_off() {
     let keyboard = Keyboard::new();
     let before = keyboard.session.status();

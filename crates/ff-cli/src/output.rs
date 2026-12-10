@@ -831,6 +831,8 @@ fn status(status: &Status, json: bool) -> Result<()> {
     let transport = &status.transport;
     let action = if transport.playing {
         "Playing"
+    } else if status.recording {
+        "Counting in"
     } else {
         "Stopped"
     };

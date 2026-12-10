@@ -58,6 +58,7 @@ pub(crate) struct Playhead {
     playing: AtomicBool,
     position: AtomicU64,
     applied: AtomicU64,
+    count_in_pulse: AtomicBool,
 }
 
 impl Playhead {
@@ -70,10 +71,15 @@ impl Playhead {
         }
     }
 
-    pub(crate) fn publish(&self, transport: &Transport, applied: u64) {
+    pub(crate) fn publish(&self, transport: &Transport, applied: u64, count_in_pulse: bool) {
         self.position.store(transport.beat().to_bits(), Relaxed);
         self.playing.store(transport.playing, Relaxed);
+        self.count_in_pulse.store(count_in_pulse, Relaxed);
         self.applied.store(applied, Release);
+    }
+
+    pub(crate) fn count_in_pulse(&self) -> bool {
+        self.count_in_pulse.load(Relaxed)
     }
 
     pub(crate) fn applied(&self) -> u64 {
@@ -138,6 +144,14 @@ impl Transport {
 
     pub(crate) fn beat(&self) -> f64 {
         self.beat_at(self.frame)
+    }
+
+    pub(crate) fn count_in_clock(&self) -> Clock {
+        Clock {
+            origin: 0,
+            beat: 0.0,
+            ..self.clock
+        }
     }
 
     fn beat_at(&self, frame: usize) -> f64 {

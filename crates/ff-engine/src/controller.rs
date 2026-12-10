@@ -38,6 +38,8 @@ pub use tap::TapTempo;
 pub use ui::{UiKey, UiLink, UiRequest};
 
 const DISCOVERY: Duration = Duration::from_secs(1);
+// The shortest half-beat is 75 ms at 400 BPM, faster than the screen refresh.
+const COUNT_IN_LED_REFRESH: Duration = Duration::from_millis(25);
 const DEVICE: Token = Token(0);
 const STOP: Token = Token(1);
 
@@ -250,9 +252,7 @@ fn run(
     let mut events = Events::with_capacity(2);
     loop {
         bindings.poll_clap();
-        let deadline = active
-            .as_ref()
-            .map_or(next_discovery, |device| device.display.deadline());
+        let deadline = active.as_ref().map_or(next_discovery, Connected::deadline);
         if let Err(error) = poll.poll(
             &mut events,
             Some(deadline.saturating_duration_since(Instant::now())),
@@ -296,6 +296,7 @@ struct Connected {
     decoder: Decoder,
     pending: VecDeque<(Event, Instant)>,
     leds: Leds,
+    count_in_refresh: Option<Instant>,
     display: Display,
 }
 
@@ -325,8 +326,15 @@ impl Connected {
             decoder: Decoder::new(model),
             pending: VecDeque::new(),
             leds,
+            count_in_refresh: view.counting_in().then_some(Instant::now()),
             display,
         })
+    }
+
+    fn deadline(&self) -> Instant {
+        let display = self.display.deadline();
+        self.count_in_refresh
+            .map_or(display, |led| led.min(display))
     }
 
     fn step(
@@ -347,9 +355,10 @@ impl Connected {
         let buttons_changed = self.dispatch(session, bindings)?;
         let now = Instant::now();
         let refresh = now >= self.display.deadline();
-        if buttons_changed || refresh {
+        if buttons_changed || now >= self.deadline() {
             let view = session.view();
             self.update_leds(bindings, &view, now)?;
+            self.count_in_refresh = view.counting_in().then_some(now + COUNT_IN_LED_REFRESH);
             if refresh {
                 let knob_page =
                     (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));

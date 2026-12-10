@@ -25,7 +25,7 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
-    click::Click,
+    click::{Click, CountIn},
     media::{self, AudioCache, Peaks},
     midi::{MidiClock, MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take, track_number},
@@ -54,6 +54,7 @@ enum Message {
     Arm(Option<Arc<str>>),
     Record(bool, u64),
     Click(bool),
+    CountIn(bool),
 }
 
 #[derive(Debug)]
@@ -144,6 +145,8 @@ pub struct LiveEngine {
     dropped: Arc<AtomicU64>,
     capture: Capture,
     click: Click,
+    metronome: MetronomeSettings,
+    count_in: Option<CountIn>,
     plugin_overloads: u64,
 }
 
@@ -168,8 +171,14 @@ pub struct EngineInput {
     hum: Option<Arc<Fence>>,
     recorder: Recorder,
     recording: bool,
-    click: bool,
+    metronome: MetronomeSettings,
     plugins: Option<Plugins>,
+}
+
+#[derive(Debug, Default)]
+struct MetronomeSettings {
+    playback: bool,
+    count_in: bool,
 }
 
 #[derive(Debug, Default)]
@@ -281,6 +290,8 @@ impl LiveEngine {
                 dropped: Arc::clone(&dropped),
                 capture,
                 click: Click::new(rate),
+                metronome: MetronomeSettings::default(),
+                count_in: None,
                 plugin_overloads: 0,
             },
             EngineInput {
@@ -302,7 +313,7 @@ impl LiveEngine {
                 hum: None,
                 recorder,
                 recording: false,
-                click: false,
+                metronome: MetronomeSettings::default(),
                 plugins,
             },
         )
@@ -324,7 +335,10 @@ impl LiveEngine {
             let transport = &self.state.transport;
             let clock = transport.clock;
             let mut len = transport.span(stereo.len());
-            if playing {
+            if let Some(count_in) = &self.count_in {
+                // Hosted blocks cannot cross the transition from monitoring to playback.
+                len = count_in.span(len);
+            } else if playing {
                 // Put each preview into the hosted batch before processing its onset.
                 len = self.capture.preview_span(clock, transport.frame, len);
             }
@@ -344,14 +358,26 @@ impl LiveEngine {
                     self.state.transport.project_frame(),
                     self.state.transport.block_time(self.state.transport.frame),
                 );
-                self.click.mix(&self.state.transport, frame);
+                if let Some(count_in) = &mut self.count_in {
+                    count_in.mix(frame);
+                } else if playing && self.metronome.playback {
+                    self.click.mix(clock, self.state.transport.frame, frame);
+                }
                 self.state.transport.advance();
             }
             self.wrap();
+            if self.count_in.as_ref().is_some_and(CountIn::finished) {
+                self.count_in = None;
+                self.start_capture(Some(self.state.transport.beat()));
+            }
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
-        self.playhead.publish(&self.state.transport, self.applied);
+        self.playhead.publish(
+            &self.state.transport,
+            self.applied,
+            self.count_in.as_ref().is_some_and(CountIn::pulse),
+        );
     }
 
     /// Number of hosted samples silenced and reset after exceeding event capacity.
@@ -389,20 +415,22 @@ impl LiveEngine {
             match message {
                 Message::Transport(command, sequence) => self.apply_transport(command, sequence),
                 Message::Click(on) => {
-                    self.click.on = on;
+                    self.metronome.playback = on;
                     self.click.silence();
                     self.click.sync(&self.state.transport);
                 }
+                Message::CountIn(on) => self.metronome.count_in = on,
                 Message::Record(active, sequence) => {
                     if active {
                         self.invalidate_hum(self.state.transport.beat());
-                        if !self.state.transport.playing {
-                            self.click.sync(&self.state.transport);
-                            self.restart_live_sources();
+                        if self.metronome.count_in && !self.state.transport.playing {
+                            self.count_in =
+                                Some(self.click.count_in(self.state.transport.count_in_clock()));
+                        } else {
+                            self.start_capture(None);
                         }
-                        self.state.transport.command(TransportCommand::Play);
-                        self.capture.active = true;
                     } else {
+                        self.count_in = None;
                         self.capture.end(self.state.transport.beat());
                     }
                     self.applied = sequence;
@@ -468,13 +496,31 @@ impl LiveEngine {
         });
     }
 
+    fn start_capture(&mut self, floor: Option<f64>) {
+        if !self.state.transport.playing {
+            self.click.sync(&self.state.transport);
+            self.restart_live_sources();
+        }
+        self.state.transport.command(TransportCommand::Play);
+        self.capture.begin(floor);
+    }
+
     fn apply_transport(&mut self, command: TransportCommand, sequence: u64) {
+        self.applied = sequence;
+        if self.count_in.is_some() && matches!(command, TransportCommand::Play) {
+            return;
+        }
         let stopping = matches!(command, TransportCommand::Stop);
+        let canceled = stopping && self.count_in.take().is_some();
         if stopping {
             self.state.mixer.release_audition();
+            if canceled || self.capture.active {
+                self.capture.end(self.state.transport.beat());
+            }
         }
         let was_playing = self.state.transport.playing;
-        let jumped = self.state.transport.command(command);
+        // Stopping a count-in releases voices like Stop, but does not rewind.
+        let jumped = canceled || self.state.transport.command(command);
         if jumped {
             self.invalidate_hum(self.state.transport.beat());
             // A stopped seek moves the automation read position without cutting monitored keys.
@@ -494,7 +540,6 @@ impl LiveEngine {
         if !was_playing || !matches!(command, TransportCommand::Play) {
             self.click.sync(&self.state.transport);
         }
-        self.applied = sequence;
         self.reposition();
     }
 
@@ -895,8 +940,8 @@ impl EngineInput {
     pub fn transport(&mut self, command: TransportCommand) {
         if matches!(command, TransportCommand::Stop) {
             self.audition_waiting = None;
-        }
-        if matches!(command, TransportCommand::Stop | TransportCommand::Seek(_)) {
+            self.recording = false;
+        } else if matches!(command, TransportCommand::Seek(_)) {
             self.finish_recording();
         }
         self.sequence += 1;
@@ -1026,17 +1071,33 @@ impl EngineInput {
 
     /// Enables or disables the live metronome.
     pub fn click(&mut self, on: bool) {
-        if self.click != on {
-            self.click = on;
+        if self.metronome.playback != on {
+            self.metronome.playback = on;
             self.push(Message::Click(on));
         }
     }
 
     pub(crate) const fn click_enabled(&self) -> bool {
-        self.click
+        self.metronome.playback
     }
 
-    /// Whether the current take is active.
+    /// Enables or disables the one-bar count-in before recording from stop.
+    pub fn count_in(&mut self, on: bool) {
+        if self.metronome.count_in != on {
+            self.metronome.count_in = on;
+            self.push(Message::CountIn(on));
+        }
+    }
+
+    pub(crate) fn playhead(&self) -> Arc<Playhead> {
+        Arc::clone(&self.playhead)
+    }
+
+    pub(crate) const fn count_in_enabled(&self) -> bool {
+        self.metronome.count_in
+    }
+
+    /// Whether the current take is active or counting in.
     pub const fn recording(&self) -> bool {
         self.recording
     }

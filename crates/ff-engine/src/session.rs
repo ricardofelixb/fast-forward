@@ -28,6 +28,7 @@ use crate::{
     midi::{MidiRouter, MidiStatus, Ports},
     query,
     sound_library::{self, Library},
+    transport::Playhead,
 };
 
 mod hum;
@@ -36,6 +37,10 @@ use hum::HumInput;
 pub use hum::{HumBindingChange, HumMode, HumReason, HumStatus};
 
 /// The running project's identity and edit history.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "status exposes independent flags as booleans for wire clients"
+)]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Status {
     /// Location of the project, if it has one.
@@ -56,10 +61,13 @@ pub struct Status {
     pub transport: TransportStatus,
     /// Track listening to the keyboard.
     pub armed: Option<String>,
-    /// Whether a MIDI take is active.
+    /// Whether the session is counting in or recording a MIDI take.
     pub recording: bool,
     /// Whether the playback metronome is enabled.
     pub click: bool,
+    /// Whether recording from stop starts with a four-beat count-in.
+    #[serde(default)]
+    pub count_in: bool,
     /// MIDI inputs, or null when disabled.
     pub midi: Option<MidiStatus>,
     /// State of the supported hardware controller, separate from MIDI input.
@@ -107,8 +115,15 @@ pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
     pub(crate) load_generation: u64,
     pub(crate) status: Status,
+    pub(crate) playhead: Arc<Playhead>,
     waveforms: Arc<BTreeMap<String, Arc<media::Peaks>>>,
     quitting: bool,
+}
+
+impl Snapshot {
+    pub(crate) fn counting_in(&self) -> bool {
+        self.status.recording && !self.status.transport.playing
+    }
 }
 
 type Callback = Box<dyn Fn(&Status) + Send>;
@@ -365,7 +380,16 @@ impl Session {
     fn poll_status(&mut self, published: &RwLock<Snapshot>) -> bool {
         // Fence hum before capture closes a failed stream, even with no new samples.
         let hum_changed = self.hum.poll(&mut self.engine);
-        self.input.poll(self.document.project()) || hum_changed || self.dirty_changed(published)
+        let count_in_ended = self.engine.recording()
+            && self.engine.status().playing
+            && published
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .counting_in();
+        self.input.poll(self.document.project())
+            || hum_changed
+            || count_in_ended
+            || self.dirty_changed(published)
     }
 
     fn notify_meter_onset(&self, bank: &MeterBank, active: &mut bool, callbacks: &[Callback]) {
@@ -452,6 +476,7 @@ impl Session {
             armed: self.engine.armed().map(str::to_owned),
             recording: self.engine.recording(),
             click: self.engine.click_enabled(),
+            count_in: self.engine.count_in_enabled(),
             midi: self.midi.as_ref().map(|midi| MidiStatus {
                 ports: midi.list(),
                 dropped: self.engine.dropped_midi(),
@@ -479,6 +504,7 @@ impl Session {
             project: Arc::new(self.document.project().clone()),
             load_generation: self.load_generation,
             status: self.status(),
+            playhead: self.engine.playhead(),
             waveforms: Arc::new(self.engine.waveforms()),
             quitting: self.quit,
         }
@@ -741,6 +767,10 @@ impl Session {
             Command::PluginShow { target } => self.show_plugin(&target),
             Command::ClickOn | Command::ClickOff => {
                 self.engine.click(matches!(command, Command::ClickOn));
+                Ok(json!({"command":command.spec().name}))
+            }
+            Command::CountInOn | Command::CountInOff => {
+                self.engine.count_in(matches!(command, Command::CountInOn));
                 Ok(json!({"command":command.spec().name}))
             }
             Command::Record => self.record(),
@@ -1285,6 +1315,8 @@ fn changes_live_status(request: &Request) -> bool {
                 | Command::Record
                 | Command::ClickOn
                 | Command::ClickOff
+                | Command::CountInOn
+                | Command::CountInOff
                 | Command::AudioBuffer { .. }
                 | Command::HumEnable
                 | Command::HumDisable

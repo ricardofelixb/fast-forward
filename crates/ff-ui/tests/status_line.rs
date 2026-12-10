@@ -75,6 +75,7 @@ fn row() -> Harness<'static, Status> {
         armed: Some("t7".into()),
         recording: false,
         click: true,
+        count_in: false,
         midi: None,
         controller: ff_engine::ControllerStatus::default(),
         audio: None,

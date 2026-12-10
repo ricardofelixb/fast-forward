@@ -54,6 +54,7 @@ pub(crate) struct Preview {
 pub(crate) struct Capture {
     send: Producer<Event>,
     pub(crate) active: bool,
+    floor: Option<f64>,
     keys: [Option<(Ticks, u8)>; 128],
     held: usize,
     pass: Vec<(u64, Recorded)>,
@@ -69,6 +70,7 @@ pub(crate) fn channel() -> (Capture, Recorder) {
         Capture {
             send,
             active: false,
+            floor: None,
             keys: [None; 128],
             held: 0,
             pass: Vec::with_capacity(CAPACITY),
@@ -85,12 +87,17 @@ pub(crate) fn channel() -> (Capture, Recorder) {
 }
 
 impl Capture {
+    pub(crate) fn begin(&mut self, floor: Option<f64>) {
+        self.active = true;
+        self.floor = floor;
+    }
+
     /// Returns false only if backpressure prevents recording a note-on.
     pub(crate) fn note(&mut self, note: MidiNote, beat: f64) -> bool {
         if !self.active {
             return true;
         }
-        let Ok(beat) = Ticks::try_from(beat) else {
+        let Ok(beat) = Ticks::try_from(self.floor.map_or(beat, |floor| beat.max(floor))) else {
             return true;
         };
         self.release(note.pitch, beat);
@@ -152,6 +159,7 @@ impl Capture {
     pub(crate) fn wrap(&mut self, beat: f64, track: Option<&str>) {
         if self.active {
             self.boundary(beat, false);
+            self.floor = None;
             if !self.pass.is_empty() {
                 let track = track_number(track.expect("a recording has an armed track"));
                 self.previews
@@ -168,11 +176,10 @@ impl Capture {
     }
 
     pub(crate) fn end(&mut self, beat: f64) {
-        if self.active {
-            self.boundary(beat, true);
-            self.clear_pass();
-            self.active = false;
-        }
+        // Even a canceled count-in must release the owner's empty take.
+        self.boundary(beat, true);
+        self.clear_pass();
+        self.active = false;
     }
 
     fn clear_pass(&mut self) {
