@@ -3,5 +3,8 @@
 #![forbid(unsafe_code)]
 
 pub mod discovery;
+pub mod input;
 pub mod models;
 pub mod setup;
+
+pub use input::{Button, Controls, ReportError, encode, parse};

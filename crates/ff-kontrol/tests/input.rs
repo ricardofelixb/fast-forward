@@ -57,7 +57,10 @@ fn parse_rejects_wrong_id_and_length() {
             Err(ReportError::Length { .. })
         ));
         report.push(0);
-        assert!(matches!(parse(model, &report), Err(ReportError::Length { .. })));
+        assert!(matches!(
+            parse(model, &report),
+            Err(ReportError::Length { .. })
+        ));
         assert!(matches!(parse(model, &[]), Err(ReportError::Length { .. })));
     }
 }
