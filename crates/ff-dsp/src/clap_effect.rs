@@ -1,12 +1,13 @@
-use std::{collections::BTreeMap, mem};
+use std::mem;
 
 use ff_clap::{BLOCK_FRAMES, BlockTime, ClapError, OfflineEffect, StateHandle};
-use ff_core::{ClapSound, CommandError};
+use ff_core::{ClapSound, CommandError, Insert};
 
 use crate::effects::{QUIET, Stereo};
 
-/// Preparation results for live CLAP inserts, keyed by stable insert ID.
-pub type LiveEffects = BTreeMap<String, Result<StateHandle, CommandError>>;
+/// Lets the host reuse an existing insert or register the result of activating it.
+pub type PrepareEffect<'a> =
+    dyn FnMut(&Insert, &mut dyn FnMut() -> Result<StateHandle, CommandError>) + 'a;
 
 /// Adapts the frame mixer to CLAP blocks without depending on its caller's chunk size.
 #[derive(Debug)]
@@ -72,7 +73,7 @@ impl ClapSlot {
     }
 
     pub(crate) fn carry_state(&mut self, old: &mut Self) {
-        if self.running.is_none() && self.sound.same_revision(&old.sound) {
+        if self.running.is_none() && self.sound.same_assignment(&old.sound) {
             mem::swap(self, old);
         }
     }

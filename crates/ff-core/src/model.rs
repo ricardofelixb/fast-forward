@@ -60,16 +60,59 @@ impl Project {
                 && old.patch == next.patch)
     }
 
-    /// Records captured bytes for this assignment and revision without changing either.
+    /// Visits instruments and CLAP inserts in track and insert order.
+    pub fn clap_targets(&self) -> impl Iterator<Item = (&Track, &str, &ClapSound)> {
+        self.tracks.iter().flat_map(|track| {
+            track
+                .clap_sound()
+                .map(|sound| (track.as_ref(), track.id(), sound))
+                .into_iter()
+                .chain(track.inserts.iter().filter_map(|insert| {
+                    let InsertEffect::Clap(sound) = insert.effect() else {
+                        return None;
+                    };
+                    Some((track.as_ref(), insert.id(), sound))
+                }))
+        })
+    }
+
+    /// Finds a CLAP sound by track ID (instrument) or insert ID (effect).
+    pub fn clap_target(&self, id: &str) -> Option<&ClapSound> {
+        self.tracks.iter().find_map(|track| track.clap_target(id))
+    }
+
+    /// Records captured instrument bytes without changing the assignment or revision.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
+        if let Some(sound) = source.clap_sound() {
+            self.capture_clap_target(source.id(), sound, bytes);
+        }
+    }
+
+    /// Records captured plugin bytes only in a matching assignment and revision.
+    pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
         if let Some(track) = self.tracks.iter_mut().find(|track| {
-            track.id() == source.id()
-                && track.same_clap_revision(source)
-                && track.clap_state() != Some(bytes)
-        }) && let TrackSound::Clap(sound) = &mut Arc::make_mut(track).patch
+            track
+                .clap_target(id)
+                .is_some_and(|sound| sound.same_revision(source) && sound.state() != Some(bytes))
+        }) && let Some(sound) = Arc::make_mut(track).clap_target_mut(id)
         {
             sound.state = Some(Arc::clone(bytes));
         }
+    }
+
+    /// Starts a state revision for a prepared edit, retaining the assignment.
+    /// Returns false if no CLAP target has this ID.
+    pub fn revise_clap_target(&mut self, id: &str, bytes: Arc<[u8]>) -> bool {
+        let Some(sound) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.clap_target(id).is_some())
+            .and_then(|track| Arc::make_mut(track).clap_target_mut(id))
+        else {
+            return false;
+        };
+        sound.revise(bytes);
+        true
     }
 
     /// Starts a song with no tracks at 120 BPM.
@@ -268,6 +311,11 @@ impl ClapSound {
         self.same_assignment(other) && Arc::ptr_eq(&self.revision, &other.revision)
     }
 
+    /// A live host can retain this marker and compare it by pointer identity.
+    pub fn revision(&self) -> &Arc<()> {
+        &self.revision
+    }
+
     fn revise(&mut self, bytes: Arc<[u8]>) {
         self.state = Some(bytes);
         self.revision = Arc::new(());
@@ -367,10 +415,33 @@ impl Track {
         }
     }
 
-    fn clap_sound(&self) -> Option<&ClapSound> {
+    /// The track's CLAP instrument, if any.
+    pub fn clap_sound(&self) -> Option<&ClapSound> {
         match &self.patch {
             TrackSound::Native(_) => None,
             TrackSound::Clap(sound) => Some(sound),
+        }
+    }
+
+    fn clap_target(&self, id: &str) -> Option<&ClapSound> {
+        if id == self.id() {
+            return self.clap_sound();
+        }
+        let insert = self.inserts.iter().find(|insert| insert.id() == id)?;
+        match insert.effect() {
+            InsertEffect::Clap(sound) => Some(sound),
+            _ => None,
+        }
+    }
+
+    fn clap_target_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
+        if id == self.id() {
+            match &mut self.patch {
+                TrackSound::Clap(sound) => Some(sound),
+                TrackSound::Native(_) => None,
+            }
+        } else {
+            self.clap_insert_mut(id)
         }
     }
 
@@ -395,7 +466,7 @@ impl Track {
 
     /// A live host can retain this marker and compare it by pointer identity.
     pub fn clap_revision(&self) -> Option<&Arc<()>> {
-        self.clap_sound().map(|sound| &sound.revision)
+        self.clap_sound().map(ClapSound::revision)
     }
 
     /// Returns the instrument's saved state. No state means factory defaults.

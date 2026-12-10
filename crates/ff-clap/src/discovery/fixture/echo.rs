@@ -26,6 +26,8 @@ use clack_plugin::{
     utils::Cookie,
 };
 
+use super::FIXTURE_FAIL_LOAD;
+
 const FAILURE: PluginError = PluginError::Message("echo fixture rejected the host call");
 const LATENCY: usize = 32;
 const PARAMS: [(ClapId, &[u8], f64); 2] = [
@@ -173,6 +175,13 @@ impl PluginStateImpl for Main<'_> {
         }
         for (bytes, value) in values.iter().zip(&self.0.values) {
             value.store(u64::from_le_bytes(*bytes), Ordering::Release);
+        }
+        // Fail after applying the bytes so the host has to roll back the load.
+        if FIXTURE_FAIL_LOAD
+            .compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            return Err(FAILURE);
         }
         Ok(())
     }

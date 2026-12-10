@@ -379,9 +379,16 @@ impl Document {
 
     /// Preserves the last captured sound wherever this CLAP revision appears in history.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
-        self.project.capture_clap_state(source, bytes);
+        if let Some(sound) = source.clap_sound() {
+            self.capture_clap_target(source.id(), sound, bytes);
+        }
+    }
+
+    /// Preserves captured instrument or insert bytes wherever this revision appears.
+    pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
+        self.project.capture_clap_target(id, source, bytes);
         for project in self.undo.iter_mut().chain(&mut self.redo) {
-            project.capture_clap_state(source, bytes);
+            project.capture_clap_target(id, source, bytes);
         }
     }
 
@@ -838,16 +845,16 @@ impl Project {
                 changed
             }
             Command::PluginParamSet { track, state, .. } => {
-                let index = self.track_index(&track)?;
-                let track = Arc::make_mut(&mut self.tracks[index]);
-                let (Some(prepared), TrackSound::Clap(sound)) = (state, &mut track.patch) else {
+                self.track_index(&track)?;
+                let Some(prepared) = state.filter(|prepared| {
+                    self.revise_clap_target(&track, Arc::clone(&prepared.bytes))
+                }) else {
                     return Err(CommandError::new(
                         "param_unprepared",
                         "The CLAP parameter edit has no prepared state for this track.",
                         "Prepare the edit with the CLAP host before applying it.",
                     ));
                 };
-                sound.revise(prepared.bytes);
                 Outcome::PluginParamSet(prepared.reply)
             }
             Command::PatchNew { name, from } => {

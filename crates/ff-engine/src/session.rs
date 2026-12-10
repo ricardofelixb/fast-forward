@@ -499,7 +499,7 @@ impl Session {
             return Err(project_changed());
         }
         let mut view = self.snapshot();
-        let captures = self.engine.capture_plugins(&view.project, |_| true)?;
+        let captures = self.engine.capture_plugins(&view.project, |_, _, _| true)?;
         apply_captures(Arc::make_mut(&mut view.project), &captures);
         Ok(view)
     }
@@ -507,7 +507,8 @@ impl Session {
     fn preserve_captures(&mut self, captures: &[PluginCapture]) {
         for capture in captures {
             if let Some(bytes) = &capture.state.bytes {
-                self.document.capture_clap_state(&capture.track, bytes);
+                self.document
+                    .capture_clap_target(&capture.id, &capture.sound, bytes);
             }
         }
     }
@@ -600,7 +601,8 @@ impl Session {
         if let Request::Command(command) = &request
             && let Some(reply) =
                 query::plugin_params::execute(self.document.project(), command, |track| {
-                    self.engine.plugin_state_handle(track)
+                    self.engine
+                        .plugin_state_handle(track.id(), track.clap_sound()?)
                 })
         {
             return reply;
@@ -634,13 +636,13 @@ impl Session {
                     }
                     self.finish_recording()?;
                 }
-                let captures = self
-                    .engine
-                    .capture_plugins(self.document.project(), |track| {
-                        commands
-                            .iter()
-                            .any(|(_, command)| captures_before(command, track))
-                    })?;
+                let captures =
+                    self.engine
+                        .capture_plugins(self.document.project(), |track, id, _| {
+                            commands
+                                .iter()
+                                .any(|(_, command)| captures_before(command, track, id))
+                        })?;
                 self.preserve_captures(&captures);
                 let folder = self.project_path.as_deref().and_then(Path::parent);
                 Ok(json!(execute_batch_with(
@@ -721,7 +723,7 @@ impl Session {
             Command::Save { file } => {
                 let file = self.path(file)?;
                 let mut project = self.document.project().clone();
-                let captures = self.engine.capture_plugins(&project, |_| true)?;
+                let captures = self.engine.capture_plugins(&project, |_, _, _| true)?;
                 apply_captures(&mut project, &captures);
                 let copied = media::save_with_audio(&project, self.project_path.as_deref(), &file)?;
                 self.preserve_captures(&captures);
@@ -764,8 +766,8 @@ impl Session {
         }
         let captures = self
             .engine
-            .capture_plugins(self.document.project(), |track| {
-                captures_before(&edit, track)
+            .capture_plugins(self.document.project(), |track, id, _| {
+                captures_before(&edit, track, id)
             })?;
         self.preserve_captures(&captures);
         let direct = captures.first().filter(|capture| {
@@ -788,7 +790,9 @@ impl Session {
                 {
                     self.engine.record_applied_param(
                         capture,
-                        after.track(capture.track.id())?,
+                        after
+                            .clap_target(&capture.id)
+                            .expect("a parameter edit keeps its CLAP assignment"),
                         generation,
                     );
                     Ok(())
@@ -822,7 +826,8 @@ impl Session {
                 error.hint(),
             ));
         }
-        self.engine.plugin_state_handle(track).ok_or(EditorError::NoLiveInstance)
+        track.clap_sound().and_then(|sound| self.engine.plugin_state_handle(id, sound))
+            .ok_or(EditorError::NoLiveInstance)
             .and_then(ff_clap::StateHandle::show_editor)
             .map_err(|error| {
                 let (code, hint) = match error {
@@ -845,13 +850,13 @@ impl Session {
         if self.engine.hosts_plugins()
             && let Some(target) = self.document.history_target(redo)
         {
-            let captures = self
-                .engine
-                .capture_plugins(self.document.project(), |track| {
-                    !target
-                        .track(track.id())
-                        .is_ok_and(|next| track.same_clap_revision(next))
-                })?;
+            let captures =
+                self.engine
+                    .capture_plugins(self.document.project(), |_, id, sound| {
+                        !target
+                            .clap_target(id)
+                            .is_some_and(|next| sound.same_revision(next))
+                    })?;
             self.preserve_captures(&captures);
             let target = self
                 .document
@@ -1179,14 +1184,12 @@ fn prepare_live_param(
     }
 }
 
-fn captures_before(command: &Command, source: &Track) -> bool {
+fn captures_before(command: &Command, owner: &Track, id: &str) -> bool {
     match command {
-        Command::TrackRemove { track }
-        | Command::TrackPatch { track, .. }
-        | Command::PluginParamSet { track, .. } => track == source.id(),
-        Command::TrackPlugin { track, plugin } => {
-            track == source.id() && source.clap_id() != Some(plugin)
-        }
+        Command::TrackRemove { track } => track == owner.id(),
+        Command::InsertRemove { track, insert } => track == owner.id() && insert == id,
+        Command::TrackPatch { track, .. } | Command::PluginParamSet { track, .. } => track == id,
+        Command::TrackPlugin { track, plugin } => track == id && owner.clap_id() != Some(plugin),
         _ => false,
     }
 }
@@ -1194,7 +1197,7 @@ fn captures_before(command: &Command, source: &Track) -> bool {
 fn apply_captures(project: &mut Project, captures: &[PluginCapture]) {
     for capture in captures {
         if let Some(bytes) = &capture.state.bytes {
-            project.capture_clap_state(&capture.track, bytes);
+            project.capture_clap_target(&capture.id, &capture.sound, bytes);
         }
     }
 }

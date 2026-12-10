@@ -8,9 +8,16 @@ mod no_input;
 #[path = "support/plugin.rs"]
 mod plugin;
 
-use ff_core::{Command, Document, Project};
+use std::{
+    path::Path,
+    sync::{Arc, atomic::Ordering::Release},
+    thread,
+    time::{Duration, Instant},
+};
+
+use ff_core::{Command, Document, EditPhase, Project};
 use ff_dsp::Render;
-use ff_engine::{Session, live::TransportCommand};
+use ff_engine::{Request, Session, SessionHandle, live::TransportCommand};
 
 const RATE: u32 = 48_000;
 const ECHO: usize = 4_800;
@@ -37,6 +44,216 @@ fn song() -> Document {
 
 fn add_effect(doc: &mut Document, id: &str) {
     edit(doc, "track insert add", &["t1", "clap", "--plugin", id]);
+}
+
+fn open(file: &Path) -> SessionHandle {
+    Session::start_with_input(Some(file.to_owned()), false, no_input::NoInput)
+        .expect("fixture session")
+}
+
+fn wait_for_dirty(session: &SessionHandle) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !session.status().dirty && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    session.status().dirty
+}
+
+#[test]
+fn saving_an_editor_change_preserves_feedback_and_playback() {
+    if !plugin::in_fixture("saving_an_editor_change_preserves_feedback_and_playback") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    assert!(!session.status().dirty);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(
+        wait_for_dirty(&session),
+        "effect edit did not mark the session dirty"
+    );
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    assert!(!session.status().dirty);
+    drop(session);
+
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(feedback(&saved, "i1"), Some(0.8_f64.to_le_bytes()));
+    let samples = compare_live_with_render(&saved);
+    let first = samples[ECHO * 2..]
+        .iter()
+        .position(|sample| *sample > 0.05)
+        .unwrap()
+        + ECHO * 2;
+    assert_eq!(
+        samples[first + ECHO * 2].to_bits(),
+        (samples[first] * 0.8).to_bits()
+    );
+}
+
+fn remove(insert: &str) -> Command {
+    Command::InsertRemove {
+        track: "t1".into(),
+        insert: insert.into(),
+    }
+}
+
+fn feedback(project: &Project, id: &str) -> Option<[u8; 8]> {
+    project
+        .clap_target(id)?
+        .state()
+        .map(|bytes| bytes[..8].try_into().expect("fixture feedback"))
+}
+
+#[test]
+fn removing_an_edited_insert_captures_its_state_for_undo() {
+    if !plugin::in_fixture("removing_an_edited_insert_captures_its_state_for_undo") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(wait_for_dirty(&session));
+
+    session.execute(remove("i1").into()).result.unwrap();
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
+    session.execute(Command::Undo.into()).result.unwrap();
+    assert_eq!(
+        feedback(&session.snapshot(), "i1"),
+        Some(0.8_f64.to_le_bytes())
+    );
+    // Snapshot the restored instance, not just the bytes in the undo record.
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    assert_eq!(
+        feedback(&Project::load(&file).unwrap(), "i1"),
+        Some(0.8_f64.to_le_bytes())
+    );
+    session.execute(Command::Redo.into()).result.unwrap();
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
+}
+
+#[test]
+fn undo_restores_two_captured_inserts_removed_in_one_batch() {
+    if !plugin::in_fixture("undo_restores_two_captured_inserts_removed_in_one_batch") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    add_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    ff_clap::fixture_edit_feedback(0.8);
+    session.execute(Command::Play.into()).result.unwrap();
+    assert!(wait_for_dirty(&session));
+    session
+        .execute(Request::Batch(vec![(1, remove("i1")), (2, remove("i2"))]))
+        .result
+        .unwrap();
+    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
+    session.execute(Command::Undo.into()).result.unwrap();
+    let restored = session.snapshot();
+    assert_eq!(restored.tracks()[0].inserts().len(), 2);
+    // The fixture edits whichever instance processes the next block.
+    let mut restored_feedback = [feedback(&restored, "i1"), feedback(&restored, "i2")];
+    restored_feedback.sort_unstable();
+    assert_eq!(
+        restored_feedback,
+        [Some(0.5_f64.to_le_bytes()), Some(0.8_f64.to_le_bytes())]
+    );
+}
+
+// No insert parameter CLI yet: stage the fixture bytes at the document's edit hook.
+fn revise_feedback(doc: &mut Document, tempo: f64, feedback: f64) {
+    doc.execute_with(Command::TempoSet { bpm: tempo }, |phase| {
+        if let EditPhase::Command(project, _) = phase {
+            let bytes = [feedback.to_le_bytes(), 0.5_f64.to_le_bytes()].concat();
+            assert!(project.revise_clap_target("i1", Arc::from(bytes)));
+        }
+        Ok(())
+    })
+    .expect("stage fixture revision");
+}
+
+fn live_feedback(handle: &ff_clap::StateHandle) -> [u8; 8] {
+    let bytes = handle
+        .snapshot()
+        .expect("live CLAP state")
+        .bytes
+        .expect("echo state");
+    bytes[..8].try_into().expect("fixture feedback")
+}
+
+#[test]
+fn undo_and_redo_load_insert_revisions_into_the_same_instance() {
+    if !plugin::in_fixture("undo_and_redo_load_insert_revisions_into_the_same_instance") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    revise_feedback(&mut doc, 121.0, 0.5);
+    revise_feedback(&mut doc, 122.0, 0.8);
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
+
+    doc.undo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.5_f64.to_le_bytes());
+
+    doc.redo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
+}
+
+#[test]
+fn a_rejected_insert_undo_load_is_reported_and_preserves_the_live_sound() {
+    if !plugin::in_fixture("a_rejected_insert_undo_load_is_reported_and_preserves_the_live_sound") {
+        return;
+    }
+    let mut doc = song();
+    add_effect(&mut doc, "ff.effect");
+    revise_feedback(&mut doc, 121.0, 0.5);
+    revise_feedback(&mut doc, 122.0, 0.8);
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    input.transport(TransportCommand::Play);
+    ff_clap::fixture_edit_feedback(0.7);
+    live.process(&mut [0.0; 512 * 2]);
+    assert_eq!(live_feedback(&handle), 0.7_f64.to_le_bytes());
+
+    ff_clap::FIXTURE_FAIL_LOAD.store(1, Release);
+    doc.undo().unwrap();
+    input.update(doc.project());
+    live.process(&mut []);
+    input.reclaim();
+    let error = input.plugin_error("i1").unwrap();
+    assert_eq!(error.code(), "clap_state_load");
+    assert!(error.message().starts_with("i1:"));
+    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert_eq!(live_feedback(&handle), 0.7_f64.to_le_bytes());
 }
 
 #[test]
@@ -141,18 +358,24 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
     saved["tracks"][0]["inserts"][0]["state"] = "AAAAAAAA4D8AAAAAAADwPw==".into();
     std::fs::write(&file, saved.to_string()).unwrap();
     let project = Project::load(&file).unwrap();
-    let (mut live, mut input) = engine::new(&project, RATE);
-    input.transport(TransportCommand::Play);
-    let mut render = Render::new(&project, Some(0.35)).prepare_plugins().unwrap();
-    let mut expected = vec![0.0; render.max_frames() * 2];
-    let frames = render.try_read(&mut expected).unwrap();
-    expected.truncate(frames * 2);
+    let expected = compare_live_with_render(&project);
     assert!(
         expected[..ECHO * 2]
             .iter()
             .all(|sample| sample.to_bits() == 0)
     );
     assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
+}
+
+fn compare_live_with_render(project: &Project) -> Vec<f32> {
+    let (mut live, mut input) = engine::new(project, RATE);
+    input.transport(TransportCommand::Play);
+    let mut render = Render::new(project, Some(0.35))
+        .prepare_plugins()
+        .expect("prepare saved render");
+    let mut expected = vec![0.0; render.max_frames() * 2];
+    let frames = render.try_read(&mut expected).expect("read saved render");
+    expected.truncate(frames * 2);
     let mut actual = vec![0.0; expected.len() + LOOKAHEAD * 2];
     for chunk in actual.chunks_mut(257 * 2) {
         live.process(chunk);
@@ -164,6 +387,7 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
             .position(|(live, offline)| live.to_bits() != offline.to_bits()),
         None
     );
+    expected
 }
 
 #[test]

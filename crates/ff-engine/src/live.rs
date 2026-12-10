@@ -14,12 +14,12 @@ use std::{
 };
 
 use ff_core::{
-    CommandError, Document, InsertEffect, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks,
-    Track, TrackKind,
+    ClapSound, CommandError, Document, Insert, InsertEffect, KitPreview, Patch, Pitch, PreviewNote,
+    Project, Ticks, Track, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, LiveChange, LiveEffects, MeterBank, Mixer, PreparedHosted, Retired,
-    live_changes, open_lane_fades,
+    AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
+    open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -176,7 +176,6 @@ pub struct EngineInput {
 struct Plugins {
     errors: BTreeMap<String, CommandError>,
     states: BTreeMap<String, HostedState>,
-    effects: LiveEffects,
 }
 
 #[derive(Debug)]
@@ -187,27 +186,22 @@ struct HostedState {
 }
 
 impl HostedState {
-    fn holds(&self, track: &Track) -> bool {
-        track
-            .clap_revision()
-            .is_some_and(|revision| Arc::ptr_eq(&self.applied, revision))
+    fn holds(&self, sound: &ClapSound) -> bool {
+        Arc::ptr_eq(&self.applied, sound.revision())
     }
 
-    fn record_revision(&mut self, track: &Track) {
-        self.applied = Arc::clone(
-            track
-                .clap_revision()
-                .expect("hosted track has a CLAP revision"),
-        );
+    fn record_revision(&mut self, sound: &ClapSound) {
+        self.applied = Arc::clone(sound.revision());
     }
 
-    fn rollback_bytes(&self, old: &Track) -> Result<Arc<[u8]>, ff_clap::ClapError> {
+    fn rollback_bytes(&self, old: &ClapSound) -> Result<Arc<[u8]>, ff_clap::ClapError> {
         if self.holds(old)
-            && let Some(bytes) = old.clap_state()
+            && self.handle.generation() == self.saved
+            && let Some(bytes) = old.state()
         {
             return Ok(Arc::clone(bytes));
         }
-        // Direct engine updates may start from factory state without a capture.
+        // A live edit or an uncaptured factory state may not match stored bytes.
         self.handle
             .snapshot()?
             .bytes
@@ -218,7 +212,8 @@ impl HostedState {
 }
 
 pub(crate) struct PluginCapture {
-    pub(crate) track: Arc<Track>,
+    pub(crate) id: String,
+    pub(crate) sound: ClapSound,
     pub(crate) state: ff_clap::StateSnapshot,
     pub(crate) instance: ff_clap::StateHandle,
 }
@@ -266,7 +261,9 @@ impl LiveEngine {
                 .prepare_hosted(project, |track, id| plugins.prepare(track, id, rate, None));
             state
                 .mixer
-                .prepare_live_effects(project, &mut plugins.effects);
+                .prepare_live_effects(project, &mut |insert, activate| {
+                    plugins.prepare_effect(insert, activate);
+                });
             plugins
         });
         (
@@ -734,26 +731,54 @@ impl Plugins {
         rate: u32,
         prepared: Option<PreparedHosted>,
     ) -> Option<PreparedHosted> {
-        let revision = track.clap_revision()?;
+        let sound = track.clap_sound()?;
         match prepared.map_or_else(
             || PreparedHosted::new(track.id(), id, rate, track.clap_state().cloned()),
             Ok,
         ) {
             Ok(prepared) => {
-                let handle = prepared.state_handle();
-                self.states.insert(
-                    track.id().into(),
-                    HostedState {
-                        saved: handle.generation(),
-                        handle,
-                        applied: Arc::clone(revision),
-                    },
-                );
+                self.register(track.id(), sound, Ok(prepared.state_handle()));
                 Some(prepared)
             }
             Err(error) => {
-                self.errors.insert(track.id().into(), error);
+                self.register(track.id(), sound, Err(error));
                 None
+            }
+        }
+    }
+
+    fn prepare_effect(
+        &mut self,
+        insert: &Insert,
+        activate: &mut dyn FnMut() -> Result<ff_clap::StateHandle, CommandError>,
+    ) {
+        if let InsertEffect::Clap(sound) = insert.effect()
+            && !self.states.contains_key(insert.id())
+        {
+            self.register(insert.id(), sound, activate());
+        }
+    }
+
+    fn register(
+        &mut self,
+        id: &str,
+        sound: &ClapSound,
+        result: Result<ff_clap::StateHandle, CommandError>,
+    ) {
+        match result {
+            Ok(handle) => {
+                self.errors.remove(id);
+                self.states.insert(
+                    id.into(),
+                    HostedState {
+                        saved: handle.generation(),
+                        handle,
+                        applied: Arc::clone(sound.revision()),
+                    },
+                );
+            }
+            Err(error) => {
+                self.errors.insert(id.into(), error);
             }
         }
     }
@@ -764,38 +789,33 @@ impl Plugins {
         after: &'a Project,
     ) -> Result<(), (&'a str, CommandError)> {
         let mut loaded = Vec::new();
-        for track in after.tracks() {
-            let Some(state) = self.states.get_mut(track.id()) else {
+        for (_, id, sound) in after.clap_targets() {
+            let Some(state) = self.states.get_mut(id) else {
                 continue;
             };
-            if state.holds(track) {
+            if state.holds(sound) {
                 continue;
             }
-            let (Ok(old), Some(bytes)) = (before.track(track.id()), track.clap_state()) else {
+            let (Some(old), Some(bytes)) = (before.clap_target(id), sound.state()) else {
                 continue;
             };
-            if !old.same_clap_assignment(track) {
+            if !old.same_assignment(sound) {
                 continue;
             }
-            // A rejected load can have touched the plugin, and earlier tracks in
+            // A rejected load can have touched the plugin, and earlier targets in
             // the batch may already have loaded. Restore all attempted revisions.
             let result = state
                 .rollback_bytes(old)
-                .map_err(|error| state_load_error(track.id(), &error))
+                .map_err(|error| state_load_error(id, &error))
                 .and_then(|previous| {
                     let dirty_baseline =
                         (state.handle.generation() != state.saved).then_some(state.saved);
-                    loaded.push((
-                        track.id(),
-                        Arc::clone(&state.applied),
-                        previous,
-                        dirty_baseline,
-                    ));
-                    load_state(track.id(), &state.handle, bytes)
+                    loaded.push((id, Arc::clone(&state.applied), previous, dirty_baseline));
+                    load_state(id, &state.handle, bytes)
                 });
             match result {
                 Ok(generation) => {
-                    state.record_revision(track);
+                    state.record_revision(sound);
                     state.saved = generation;
                 }
                 Err(error) => {
@@ -809,7 +829,7 @@ impl Plugins {
                             state.saved = dirty_baseline.unwrap_or(generation);
                         }
                     }
-                    return Err((track.id(), error));
+                    return Err((id, error));
                 }
             }
         }
@@ -830,7 +850,7 @@ fn state_save_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
     CommandError::new(
         "clap_state",
         format!("{id}: {error}"),
-        "Check the instrument and retry.",
+        "Check the plugin and retry.",
     )
 }
 
@@ -848,7 +868,7 @@ fn state_load_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
     CommandError::new(
         "clap_state_load",
         format!("{id}: {error}"),
-        "Check the instrument and retry.",
+        "Check the plugin and retry.",
     )
 }
 
@@ -1206,13 +1226,14 @@ impl EngineInput {
         }
         if let Some(plugins) = &mut self.plugins {
             let retained = |id: &str| {
-                project
-                    .track(id)
-                    .ok()
-                    .zip(before.project.track(id).ok())
-                    .is_some_and(|(current, old)| {
-                        before.project.keeps_clap_source(old, project, current)
-                    })
+                if let (Ok(current), Ok(old)) = (project.track(id), before.project.track(id)) {
+                    before.project.keeps_clap_source(old, project, current)
+                } else {
+                    project
+                        .clap_target(id)
+                        .zip(before.project.clap_target(id))
+                        .is_some_and(|(current, old)| current.same_assignment(old))
+                }
             };
             plugins
                 .errors
@@ -1222,13 +1243,15 @@ impl EngineInput {
                     return false;
                 }
                 // Independently loaded snapshots can retain an equal sound.
-                let track = project.track(id).expect("retained track exists");
+                let sound = project
+                    .clap_target(id)
+                    .expect("retained CLAP target exists");
                 if !before
                     .project
-                    .track(id)
-                    .is_ok_and(|old| old.same_clap_assignment(track))
+                    .clap_target(id)
+                    .is_some_and(|old| old.same_assignment(sound))
                 {
-                    state.record_revision(track);
+                    state.record_revision(sound);
                 }
                 true
             });
@@ -1237,15 +1260,6 @@ impl EngineInput {
             if let Err((id, error)) = plugins.load_revisions(&before.project, project) {
                 plugins.errors.insert(id.into(), error);
             }
-            plugins.effects.retain(|id, _| {
-                project
-                    .tracks()
-                    .iter()
-                    .flat_map(|track| track.inserts())
-                    .any(|insert| {
-                        insert.id() == id && matches!(insert.effect(), InsertEffect::Clap(_))
-                    })
-            });
         }
         for mut change in live_changes(
             &before.project,
@@ -1261,12 +1275,9 @@ impl EngineInput {
                         .map(|(_, hosted)| hosted);
                     plugins.prepare(track, id, self.rate, prepared)
                 });
-                change.prepare_live_effects(
-                    &before.project,
-                    project,
-                    self.rate,
-                    &mut plugins.effects,
-                );
+                change.prepare_live_effects(project, self.rate, &mut |insert, activate| {
+                    plugins.prepare_effect(insert, activate);
+                });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
             let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
@@ -1299,7 +1310,9 @@ impl EngineInput {
             });
             state
                 .mixer
-                .prepare_live_effects(&snapshot.project, &mut plugins.effects);
+                .prepare_live_effects(&snapshot.project, &mut |insert, activate| {
+                    plugins.prepare_effect(insert, activate);
+                });
         }
         self.prepared.messages.push_back(Message::Reset(
             state,
@@ -1388,11 +1401,7 @@ impl EngineInput {
 
     /// Load failure for the most recently prepared CLAP instrument or insert with this ID.
     pub fn plugin_error(&self, id: &str) -> Option<&CommandError> {
-        let plugins = self.plugins.as_ref()?;
-        plugins
-            .errors
-            .get(id)
-            .or_else(|| plugins.effects.get(id)?.as_ref().err())
+        self.plugins.as_ref()?.errors.get(id)
     }
 
     pub(crate) fn plugin_errors(&self) -> BTreeMap<String, String> {
@@ -1402,19 +1411,20 @@ impl EngineInput {
         plugins
             .errors
             .iter()
-            .chain(
-                plugins
-                    .effects
-                    .iter()
-                    .filter_map(|(id, effect)| Some((id, effect.as_ref().err()?))),
-            )
             .map(|(id, error)| (id.clone(), error.message().to_owned()))
             .collect()
     }
 
     /// Control handle for the most recently prepared live instance of this insert.
     pub fn effect_state_handle(&self, insert: &str) -> Option<&ff_clap::StateHandle> {
-        self.plugins.as_ref()?.effects.get(insert)?.as_ref().ok()
+        if !insert.starts_with('i') {
+            return None;
+        }
+        self.plugins
+            .as_ref()?
+            .states
+            .get(insert)
+            .map(|state| &state.handle)
     }
 
     pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
@@ -1426,20 +1436,24 @@ impl EngineInput {
             })
     }
 
-    pub(crate) fn plugin_state_handle(&self, track: &Track) -> Option<&ff_clap::StateHandle> {
+    pub(crate) fn plugin_state_handle(
+        &self,
+        id: &str,
+        sound: &ClapSound,
+    ) -> Option<&ff_clap::StateHandle> {
         // An edit waiting behind a processor fence must not open/capture the old instance.
         if !self
             .sent
             .project
-            .track(track.id())
-            .is_ok_and(|sent| sent.same_clap_assignment(track))
+            .clap_target(id)
+            .is_some_and(|sent| sent.same_assignment(sound))
         {
             return None;
         }
         self.plugins
             .as_ref()?
             .states
-            .get(track.id())
+            .get(id)
             .map(|state| &state.handle)
     }
 
@@ -1454,10 +1468,9 @@ impl EngineInput {
                     && self
                         .sent
                         .project
-                        .track(id)
-                        .ok()
-                        .zip(project.track(id).ok())
-                        .is_some_and(|(sent, track)| track.same_clap_assignment(sent))
+                        .clap_target(id)
+                        .zip(project.clap_target(id))
+                        .is_some_and(|(sent, sound)| sound.same_assignment(sent))
             })
         })
     }
@@ -1478,15 +1491,14 @@ impl EngineInput {
     pub(crate) fn capture_plugins(
         &mut self,
         project: &Project,
-        mut select: impl FnMut(&Track) -> bool,
+        mut select: impl FnMut(&Track, &str, &ClapSound) -> bool,
     ) -> Result<Vec<PluginCapture>, CommandError> {
         if !self.hosts_plugins() {
             return Ok(Vec::new());
         }
         let selected: Vec<_> = project
-            .tracks()
-            .iter()
-            .filter(|track| track.clap_id().is_some() && select(track))
+            .clap_targets()
+            .filter(|&(track, id, sound)| select(track, id, sound))
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());
@@ -1500,15 +1512,14 @@ impl EngineInput {
         }
         selected
             .into_iter()
-            .filter_map(|track| {
-                let handle = self.plugin_state_handle(track)?;
-                Some(
-                    snapshot_state(track.id(), handle).map(|state| PluginCapture {
-                        track: Arc::clone(track),
-                        state,
-                        instance: handle.clone(),
-                    }),
-                )
+            .filter_map(|(_, id, sound)| {
+                let handle = self.plugin_state_handle(id, sound)?;
+                Some(snapshot_state(id, handle).map(|state| PluginCapture {
+                    id: id.into(),
+                    sound: sound.clone(),
+                    state,
+                    instance: handle.clone(),
+                }))
             })
             .collect()
     }
@@ -1517,7 +1528,7 @@ impl EngineInput {
         &mut self,
         previous: &PluginCapture,
     ) -> Result<(Arc<[u8]>, u64), CommandError> {
-        let id = previous.track.id();
+        let id = &previous.id;
         let snapshot = snapshot_state(id, &previous.instance).and_then(|snapshot| {
             snapshot
                 .bytes
@@ -1544,7 +1555,7 @@ impl EngineInput {
             .bytes
             .as_ref()
             .expect("captured state before live edit");
-        let generation = load_state(previous.track.id(), &previous.instance, bytes)?;
+        let generation = load_state(&previous.id, &previous.instance, bytes)?;
         let state = self.param_edit_instance(previous);
         if state.saved == previous.state.generation {
             state.saved = generation;
@@ -1555,18 +1566,18 @@ impl EngineInput {
     pub(crate) fn record_applied_param(
         &mut self,
         capture: &PluginCapture,
-        track: &Track,
+        sound: &ClapSound,
         generation: u64,
     ) {
         let state = self.param_edit_instance(capture);
-        state.record_revision(track);
+        state.record_revision(sound);
         state.saved = generation;
     }
 
     fn param_edit_instance(&mut self, capture: &PluginCapture) -> &mut HostedState {
         self.plugins
             .as_mut()
-            .and_then(|plugins| plugins.states.get_mut(capture.track.id()))
+            .and_then(|plugins| plugins.states.get_mut(&capture.id))
             .filter(|state| state.handle.same_instance(&capture.instance))
             .expect("the session keeps the captured instance installed during the edit")
     }
@@ -1574,9 +1585,9 @@ impl EngineInput {
     pub(crate) fn acknowledge_plugins(&mut self, captures: &[PluginCapture]) {
         if let Some(plugins) = &mut self.plugins {
             for capture in captures {
-                if let Some(state) = plugins.states.get_mut(capture.track.id())
+                if let Some(state) = plugins.states.get_mut(&capture.id)
                     && state.handle.same_instance(&capture.instance)
-                    && state.holds(&capture.track)
+                    && state.holds(&capture.sound)
                 {
                     state.saved = capture.state.generation;
                 }

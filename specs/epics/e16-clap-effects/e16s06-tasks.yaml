@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-engine --test live_effects --test plug
 tasks:
   - id: 1
     description: Key the Plugins registry by plugin target, so prepare, state handles, dirty and capture cover CLAP inserts, and capture live inserts on save.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [state, live-engine]}
     verify: "cargo nextest run --locked -p ff-engine --test live_effects --test plugin_state"
   - id: 2
     description: Capture CLAP inserts before detaching edits, and load state revisions into live inserts on undo and redo through Message::Load.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [undo, state]}
     verify: "cargo nextest run --locked -p ff-engine --test live_effects --test session --test plugin_params"

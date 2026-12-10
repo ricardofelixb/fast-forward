@@ -81,6 +81,14 @@ impl Track {
         &self.inserts
     }
 
+    pub(super) fn clap_insert_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
+        let insert = self.inserts.iter_mut().find(|insert| insert.id() == id)?;
+        match &mut insert.effect {
+            InsertEffect::Clap(sound) => Some(sound),
+            _ => None,
+        }
+    }
+
     pub(super) fn move_insert(&mut self, id: &str, position: usize) -> Result<(), CommandError> {
         let from = self.insert_index(id)?;
         if !(1..=self.inserts.len()).contains(&position) {
