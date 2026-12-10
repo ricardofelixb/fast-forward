@@ -2,12 +2,50 @@
 
 use std::fs;
 
-use ff_core::{Project, Ticks};
+use ff_core::{Command, Project, Ticks};
 use ff_dsp::{AudioPool, Render};
 use serde_json::{Value, json};
 
 #[path = "support/plugin.rs"]
 mod plugin;
+
+struct NoInput;
+
+impl ff_engine::input::InputBackend for NoInput {
+    fn list(
+        &mut self,
+    ) -> Result<Vec<ff_engine::input::InputDevice>, ff_engine::input::InputFailure> {
+        Ok(Vec::new())
+    }
+
+    fn open(
+        &mut self,
+        _: &str,
+    ) -> Result<ff_engine::input::OpenedInput, ff_engine::input::InputFailure> {
+        Err(ff_engine::input::InputFailure::NotFound)
+    }
+}
+
+#[test]
+fn explicit_save_snapshots_even_without_dirty_notifications() {
+    if !plugin::in_fixture("explicit_save_snapshots_even_without_dirty_notifications") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    fs::write(&file, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
+    let session = ff_engine::Session::start_with_input(Some(file.clone()), false, NoInput).unwrap();
+    assert!(!session.status().dirty);
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(
+        saved.tracks()[0].clap_state().map(AsRef::as_ref),
+        Some(&[0, 255, 128, 128][..])
+    );
+}
 
 #[test]
 fn unavailable_plugin_state_survives_resave() {
