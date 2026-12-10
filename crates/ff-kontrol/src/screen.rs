@@ -7,6 +7,9 @@ const HEIGHT: usize = 32;
 const GLYPH_WIDTH: usize = 3;
 const GLYPH_HEIGHT: usize = 5;
 const ADVANCE: usize = GLYPH_WIDTH + 1;
+const LINE_HEIGHT: usize = GLYPH_HEIGHT + 1;
+const KNOBS_PER_ROW: usize = 4;
+const KNOB_WIDTH: usize = WIDTH / KNOBS_PER_ROW;
 
 /// A 128×32 monochrome frame. The default frame is dark.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -74,5 +77,78 @@ impl Frame {
             ascii.push('\n');
         }
         ascii
+    }
+}
+
+/// The text and optional value bar for one knob on a page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KnobLabel {
+    /// Parameter name.
+    pub name: String,
+    /// Formatted parameter value, including any units.
+    pub value: String,
+    /// Normalized bar length. Values outside 0–1 are clipped.
+    pub fraction: Option<f32>,
+}
+
+/// Draw a title and page number above two rows of four knob labels.
+pub fn page(title: &str, page: usize, pages: usize, knobs: &[Option<KnobLabel>; 8]) -> Frame {
+    let mut frame = Frame::default();
+    let counter = format!("{page}/{pages}");
+    let counter_x = WIDTH.saturating_sub(ADVANCE * counter.len());
+    let title_cells = (counter_x / ADVANCE).saturating_sub(1);
+    frame.draw_text(0, 0, title.chars().take(title_cells), 1);
+    frame.text(counter_x, 0, &counter, 1);
+    frame.fill(0, GLYPH_HEIGHT, WIDTH, 1, true);
+
+    for (slot, label) in knobs.iter().enumerate() {
+        if let Some(label) = label {
+            let x = (slot % KNOBS_PER_ROW) * KNOB_WIDTH;
+            let y = 7 + (slot / KNOBS_PER_ROW) * 13;
+            let cells = KNOB_WIDTH / ADVANCE;
+            frame.draw_text(x, y, label.name.chars().take(cells), 1);
+            frame.draw_text(x, y + LINE_HEIGHT, label.value.chars().take(cells), 1);
+            bar(
+                &mut frame,
+                x,
+                y + LINE_HEIGHT + GLYPH_HEIGHT,
+                KNOB_WIDTH,
+                label.fraction,
+            );
+        }
+    }
+    frame
+}
+
+/// Draw a larger value and a screen-width bar for one knob.
+pub fn detail(name: &str, value: &str, fraction: Option<f32>) -> Frame {
+    let mut frame = Frame::default();
+    frame.text(0, 0, name, 1);
+    frame.text(0, 11, value, 2);
+    bar(&mut frame, 0, HEIGHT - 1, WIDTH, fraction);
+    frame
+}
+
+/// Draw up to five left-aligned lines, centered vertically as a group.
+pub fn message(lines: &[&str]) -> Frame {
+    let mut frame = Frame::default();
+    let count = lines.len().min(5);
+    let height = (count * LINE_HEIGHT).saturating_sub(1);
+    let top = (HEIGHT - height) / 2;
+    for (line, text) in lines.iter().take(count).enumerate() {
+        frame.text(0, top + line * LINE_HEIGHT, text, 1);
+    }
+    frame
+}
+
+fn bar(frame: &mut Frame, x: usize, y: usize, width: usize, fraction: Option<f32>) {
+    if let Some(fraction) = fraction {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the rounded width is in 0..=128 and NaN draws zero pixels"
+        )]
+        let pixels = (fraction.clamp(0.0, 1.0) * width as f32).round() as usize;
+        frame.fill(x, y, pixels, 1, true);
     }
 }
