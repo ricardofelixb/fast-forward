@@ -316,9 +316,6 @@ impl PatchPanel {
         track: &Track,
         generation: u64,
     ) -> (bool, Option<Edit>) {
-        if track.clap_id().is_some() {
-            return (false, None); // The editor button handles keyboard activation.
-        }
         let sound = project.track_sound(track);
         self.sync(project, Some(track), sound);
         let is_kit = self.kit_reference.is_some();
@@ -451,9 +448,7 @@ impl PatchPanel {
             self.cancel_drag();
         }
         let is_kit = self.kit_reference.is_some();
-        let mut action = note_track
-            .filter(|track| track.clap_id().is_none())
-            .and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
+        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
         let mut selected = false;
         let mut edit = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
