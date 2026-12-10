@@ -1566,6 +1566,9 @@ dependencies = [
 [[package]]
 name = "ff-kontrol"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "ff-shot-sandbox"

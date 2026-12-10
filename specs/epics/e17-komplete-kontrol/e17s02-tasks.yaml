@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-kontrol --test discovery --test setup 
 tasks:
   - id: 1
     description: Add the model table and sysfs discovery with access checks to ff-kontrol, tested on a temporary sysfs tree.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [hardware, discovery]}
     verify: "cargo nextest run --locked -p ff-kontrol --test discovery"
