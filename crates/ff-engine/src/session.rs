@@ -1297,15 +1297,9 @@ mod tests {
         assert!(json["master"]["reduction_db"].as_f64().unwrap() < 0.0);
     }
 
-    #[test]
-    fn failed_live_clap_preparation_keeps_assignment_and_batch_atomic() {
-        if !super::plugin_fixture::in_fixture(
-            "session::tests::failed_live_clap_preparation_keeps_assignment_and_batch_atomic",
-        ) {
-            return;
-        }
-        let session = Session::start_with_audio(
-            None,
+    fn clap_session(path: Option<PathBuf>) -> SessionHandle {
+        Session::start_with_audio(
+            path,
             AudioOptions::default(),
             true,
             || ff_core::Project::new("CLAP assignment"),
@@ -1320,7 +1314,17 @@ mod tests {
                 ))
             },
         )
-        .unwrap();
+        .expect("start a device-free CLAP session")
+    }
+
+    #[test]
+    fn failed_live_clap_preparation_keeps_assignment_and_batch_atomic() {
+        if !super::plugin_fixture::in_fixture(
+            "session::tests::failed_live_clap_preparation_keeps_assignment_and_batch_atomic",
+        ) {
+            return;
+        }
+        let session = clap_session(None);
         let run = |name, args: &[&str]| {
             session
                 .execute(Command::parse_text(name, args).unwrap().into())
@@ -1354,6 +1358,43 @@ mod tests {
         assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
         assert_eq!(ff_clap::fixture_instances(), (1, 0));
         assert!(session.status().transport.playing);
+    }
+
+    #[test]
+    fn history_restores_a_missing_plugin_without_displacing_live_audio() {
+        if !super::plugin_fixture::in_fixture(
+            "session::tests::history_restores_a_missing_plugin_without_displacing_live_audio",
+        ) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        std::fs::write(&path, include_str!("../tests/fixtures/plugin-track.ffp")).unwrap();
+        let session = clap_session(Some(path));
+        let run = |name, args: &[&str]| {
+            session
+                .execute(Command::parse_text(name, args).unwrap().into())
+                .result
+        };
+        run("track patch", &["t2", "factory:init"]).unwrap();
+        run("undo", &[]).expect("stopped undo restores the unavailable assignment");
+        run("play", &[]).unwrap();
+        run("track remove", &["t2"]).unwrap();
+        run("undo", &[]).expect("undo restores the removed track during playback");
+        let project = session.snapshot();
+        let track = project.track("t2").unwrap();
+        assert_eq!(track.clap_id(), Some("ff.fixture.missing"));
+        assert_eq!(track.notes()[0].id(), "n3");
+
+        run("track mute", &["t2", "off"]).unwrap();
+        run("track plugin", &["t2", "ff.fixture"]).unwrap();
+        let before = session.status();
+        assert_eq!(run("undo", &[]).unwrap_err().code, "clap_unavailable");
+        assert_eq!(session.status().revision, before.revision);
+        assert_eq!(
+            session.snapshot().track("t2").unwrap().clap_id(),
+            Some("ff.fixture")
+        );
     }
 
     #[test]
