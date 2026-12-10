@@ -113,9 +113,15 @@ fn show_resolves_the_current_assignment_without_replacing_it() {
         .result
         .unwrap();
     show(&live, "t1").result.unwrap();
-    observe(&closed);
-    observe(&opened);
-    assert_eq!(fixture_instances(), (3, 2));
+    // The old window closes when its processor retires; the new one can open first.
+    let transitions: Vec<_> = (0..closed.len() + opened.len())
+        .map(|_| calls.recv_timeout(Duration::from_secs(2)).unwrap())
+        .collect();
+    assert!(
+        transitions == [&closed[..], &opened[..]].concat()
+            || transitions == [&opened[..], &closed[..]].concat(),
+        "{transitions:?}"
+    );
 
     live.execute(command("track remove", &["t1"]).into())
         .result

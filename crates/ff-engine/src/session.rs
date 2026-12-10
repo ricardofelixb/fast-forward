@@ -728,6 +728,16 @@ impl Session {
 
         let track = self.document.project().track(id)?;
         self.engine.reclaim();
+        if track.clap_id().is_some()
+            && self.engine.hosts_plugins()
+            && !self.engine.wait_for_plugin_assignments()
+        {
+            return Err(RequestError::new(
+                "clap_editor_no_live_instance",
+                format!("{id}: CLAP assignment update timed out."),
+                "Check the live audio output and retry.",
+            ));
+        }
         if self.engine.assignment_failed(track)
             && let Some(error) = self.engine.plugin_error(id)
         {

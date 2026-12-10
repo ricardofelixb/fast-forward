@@ -1220,6 +1220,19 @@ impl EngineInput {
         })
     }
 
+    pub(crate) fn wait_for_plugin_assignments(&mut self) -> bool {
+        // The latest assignment can be queued behind a processor retirement fence.
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !Arc::ptr_eq(&self.sent, &self.desired) || !self.prepared.messages.is_empty() {
+            self.reclaim();
+            if self.send.is_abandoned() || Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        true
+    }
+
     pub(crate) fn capture_plugins(
         &mut self,
         project: &Project,
@@ -1236,18 +1249,12 @@ impl EngineInput {
         if selected.is_empty() {
             return Ok(Vec::new());
         }
-        // The latest assignment can be queued behind a processor retirement fence.
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while !Arc::ptr_eq(&self.sent, &self.desired) || !self.prepared.messages.is_empty() {
-            self.reclaim();
-            if self.send.is_abandoned() || Instant::now() >= deadline {
-                return Err(CommandError::new(
-                    "clap_state",
-                    "CLAP assignment update timed out.",
-                    "Check the live audio output and retry.",
-                ));
-            }
-            thread::sleep(Duration::from_millis(1));
+        if !self.wait_for_plugin_assignments() {
+            return Err(CommandError::new(
+                "clap_state",
+                "CLAP assignment update timed out.",
+                "Check the live audio output and retry.",
+            ));
         }
         selected
             .into_iter()
