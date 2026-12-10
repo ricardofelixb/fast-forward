@@ -1,5 +1,7 @@
 //! Commands that can run on an immutable project snapshot.
 
+pub(crate) mod plugin_params;
+
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
@@ -252,6 +254,9 @@ pub fn execute(
 ) -> Result<Value> {
     if let Some(reply) = standalone(command).or_else(|| sound_export(project, command)) {
         return reply;
+    }
+    if let Some(reply) = plugin_params::execute(project, command, |_| None) {
+        return Ok(reply?);
     }
     Ok(match command {
         Command::Commands => command_catalog(),

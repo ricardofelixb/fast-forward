@@ -65,6 +65,9 @@ pub struct RequestError {
     pub message: String,
     /// How to correct the request.
     pub hint: String,
+    /// Additional machine-readable information for this error, if available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 impl RequestError {
@@ -73,6 +76,7 @@ impl RequestError {
             code: code.into(),
             message: message.into(),
             hint: hint.into(),
+            details: None,
         }
     }
 }
