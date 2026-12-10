@@ -1,6 +1,9 @@
 //! Exercise the controller thread without a keyboard or audio device.
 #![forbid(unsafe_code)]
 
+#[path = "support/controller.rs"]
+mod controller;
+
 use std::{
     fs,
     io::ErrorKind,
@@ -99,9 +102,10 @@ fn sends_the_armed_track_page_and_restores_the_keyboard_on_drop() {
     assert_eq!(before.controller.model.as_deref(), Some("M32"));
     assert_eq!(before.controller.verified, Some(true));
     receive(&peer, &host_mode());
-    let mut leds = Leds::default();
-    leds.set(Button::Tempo, Level::Dim);
-    receive(&peer, &report(MODEL, &leds));
+    receive(
+        &peer,
+        &controller::led_report(MODEL, &[(Button::Undo, Level::Dim)]),
+    );
     receive_page(&peer, "Bass");
 
     // A synthetic idle report until e17s14 records the hardware fixture.
