@@ -79,6 +79,48 @@ fn hosted_callback_bounds_dense_edges_and_retires_without_allocating() {
 }
 
 #[test]
+fn hosted_fade_survives_a_full_retirement_ring() {
+    if !plugin::in_fixture("hosted_fade_survives_a_full_retirement_ring") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("CLAP fade"));
+    edit(&mut doc, "track add", &["synth"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    let mut midi: Vec<_> = (0..128).map(|_| input.midi_router()).collect();
+    midi[0].handle(&[0x90, 126, 60]); // Fixture has a tail after this key's release.
+    let mut out = [[0.0; 2]; 600];
+    process(&mut live, out[..64].as_flattened_mut());
+    assert!(out[48][0] > 0.4);
+    edit(&mut doc, "track patch", &["t1", "factory:init"]);
+    input.update(doc.project());
+    drop(midi); // Fill the remaining return slots at the same boundary as the swap.
+    let frames = ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed);
+    process(&mut live, out[..1].as_flattened_mut());
+    assert_eq!(
+        ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed),
+        frames + 1
+    );
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 0);
+    process(&mut live, out.as_flattened_mut());
+    assert_eq!(
+        ff_clap::FIXTURE_LIVE_FRAMES.load(Ordering::Relaxed),
+        frames + 480
+    );
+    assert!(out[47][0] > 0.0, "mix the old processor's release");
+    assert_eq!(ff_clap::FIXTURE_STOPS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 0);
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    process(&mut live, out.as_flattened_mut());
+    input.reclaim(); // Return queue had no room for the stopped processor.
+    assert_eq!(ff_clap::fixture_instances(), (1, 0));
+    process(&mut live, out.as_flattened_mut());
+    input.reclaim();
+    assert_eq!(ff_clap::FIXTURE_DEACTIVATIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(ff_clap::fixture_instances(), (1, 1));
+}
+
+#[test]
 fn track_layout_stops_only_the_removed_hosted_processor() {
     if !plugin::in_fixture("track_layout_stops_only_the_removed_hosted_processor") {
         return;

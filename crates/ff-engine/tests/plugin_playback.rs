@@ -161,7 +161,7 @@ fn no_audio_session_does_not_activate_saved_instruments() {
 }
 
 #[test]
-fn history_refuses_to_restore_a_plugin_during_playback() {
+fn history_restores_a_plugin_during_playback() {
     use ff_engine::input::{InputBackend, InputDevice, InputFailure, OpenedInput};
     struct NoInput;
     impl InputBackend for NoInput {
@@ -172,7 +172,7 @@ fn history_refuses_to_restore_a_plugin_during_playback() {
             Err(InputFailure::NotFound)
         }
     }
-    if !in_fixture("history_refuses_to_restore_a_plugin_during_playback") {
+    if !in_fixture("history_restores_a_plugin_during_playback") {
         return;
     }
     let session = Session::start_with_input(None, false, NoInput).unwrap();
@@ -185,13 +185,8 @@ fn history_refuses_to_restore_a_plugin_during_playback() {
     run("track plugin", &["t1", "ff.fixture"]).unwrap();
     run("undo", &[]).unwrap();
     run("play", &[]).unwrap();
-    let before = session.status();
-    assert_eq!(run("redo", &[]).unwrap_err().code, "clap_live_swap");
-    assert_eq!(session.status().revision, before.revision);
-    assert_eq!(session.status().redo_depth, before.redo_depth);
-    run("stop", &[]).unwrap();
     run("redo", &[]).unwrap();
     run("track patch", &["t1", "factory:init"]).unwrap();
-    run("play", &[]).unwrap();
-    assert_eq!(run("undo", &[]).unwrap_err().code, "clap_live_swap");
+    run("undo", &[]).unwrap();
+    assert!(session.status().transport.playing);
 }
