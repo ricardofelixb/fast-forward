@@ -1472,6 +1472,8 @@ name = "ff-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-channel",
+ "async-signal",
  "clap",
  "ff-clap",
  "ff-core",
@@ -1480,6 +1482,7 @@ dependencies = [
  "ff-generate",
  "ff-kontrol",
  "ff-ui",
+ "futures-lite",
  "hound",
  "insta-cmd",
  "pulldown-cmark",

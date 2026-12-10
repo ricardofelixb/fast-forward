@@ -5,8 +5,10 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
+#[cfg(feature = "ui")]
+use ff_engine::Session;
 use ff_engine::{
-    Controller, ControllerOptions, Request, RequestError, Session, Status, audio::AudioOptions,
+    Controller, ControllerOptions, Request, RequestError, Status, audio::AudioOptions,
     execute_batch, execute_edit, ipc, query,
 };
 use serde_json::{Value, json};
@@ -14,6 +16,7 @@ use serde_json::{Value, json};
 use crate::output;
 
 mod generate;
+mod serve;
 
 const NOT_RUNNING: &str = "Fast Forward is not running. Start it with fast-forward serve, or pass -p FILE to edit a project file.";
 
@@ -82,20 +85,12 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
         no_midi,
     } = command
     {
-        let socket = ipc::socket_path()?;
-        let server = ipc::Server::bind(&socket)?;
-        let session = Session::open_with_options(
+        return serve::run(
             file.map(PathBuf::from),
             AudioOptions::from_preference(buffer, no_audio),
             no_midi,
-        )?;
-        let controller =
-            (!no_midi).then(|| Controller::start(session.clone(), ControllerOptions::default()));
-        if let Some(controller) = &controller {
-            output::controller::startup_hint(controller.initial_status())?;
-        }
-        output::listening(&socket)?;
-        return server.run(&session);
+            |session| (!no_midi).then(|| Controller::start(session, ControllerOptions::default())),
+        );
     }
     let spec = command.spec();
     let original = absolute_file(&mut command)?;

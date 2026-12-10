@@ -22,6 +22,8 @@ test-synth = ["ff-clap/test-synth"]
 
 [dependencies]
 anyhow.workspace = true
+async-channel.workspace = true
+async-signal.workspace = true
 clap.workspace = true
 ff-clap.workspace = true
 ff-core.workspace = true
@@ -29,6 +31,7 @@ ff-engine.workspace = true
 ff-generate.workspace = true
 ff-kontrol.workspace = true
 ff-ui = { workspace = true, optional = true }
+futures-lite.workspace = true
 hound.workspace = true
 serde.workspace = true
 serde_json.workspace = true
