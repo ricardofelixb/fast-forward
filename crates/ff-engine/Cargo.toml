@@ -12,9 +12,11 @@ cpal.workspace = true
 ff-clap.workspace = true
 ff-core.workspace = true
 ff-dsp.workspace = true
+ff-kontrol.workspace = true
 hound.workspace = true
 lewton.workspace = true
 midir.workspace = true
+mio = { workspace = true, features = ["os-poll", "os-ext"] }
 nanomp3.workspace = true
 rtrb.workspace = true
 rubato.workspace = true

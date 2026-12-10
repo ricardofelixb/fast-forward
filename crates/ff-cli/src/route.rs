@@ -6,8 +6,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use ff_core::{Command, Document, Kind, Project};
 use ff_engine::{
-    Request, RequestError, Session, Status, audio::AudioOptions, execute_batch, execute_edit, ipc,
-    query,
+    Controller, ControllerOptions, Request, RequestError, Session, Status, audio::AudioOptions,
+    execute_batch, execute_edit, ipc, query,
 };
 use serde_json::{Value, json};
 
@@ -89,6 +89,11 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
             AudioOptions::from_preference(buffer, no_audio),
             no_midi,
         )?;
+        let controller =
+            (!no_midi).then(|| Controller::start(session.clone(), ControllerOptions::default()));
+        if let Some(controller) = &controller {
+            output::controller::startup_hint(controller.initial_status())?;
+        }
         output::listening(&socket)?;
         return server.run(&session);
     }
@@ -206,6 +211,8 @@ fn open(command: Command, json: bool) -> Result<()> {
 fn start_window(file: Option<&str>, audio: AudioOptions, no_midi: bool) -> Result<()> {
     let server = ipc::Server::bind(&ipc::socket_path()?)?;
     let session = Session::open_with_options(file.map(PathBuf::from), audio, no_midi)?;
+    let _controller =
+        (!no_midi).then(|| Controller::start(session.clone(), ControllerOptions::default()));
     let handle = session.clone();
     let shutdown = server.shutdown_handle();
     let ipc = std::thread::Builder::new()

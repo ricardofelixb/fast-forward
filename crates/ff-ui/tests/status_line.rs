@@ -75,6 +75,7 @@ fn row() -> Harness<'static, Status> {
         recording: false,
         click: true,
         midi: None,
+        controller: ff_engine::ControllerStatus::default(),
         audio: None,
         audio_reason: None,
         input: ff_engine::input::InputStatus::default(),

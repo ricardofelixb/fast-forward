@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::Result;
+use ff_engine::{ControllerState, ControllerStatus};
 use serde_json::json;
 
 use super::write_json;
@@ -50,6 +51,37 @@ pub(crate) fn status(rule_installed: bool, devices: &[Device], json: bool) -> Re
     };
     writeln!(out, "Controller udev rule: {rule}.")?;
     write_devices(out, devices)
+}
+
+pub(crate) fn startup_hint(status: &ControllerStatus) -> Result<()> {
+    if let Some(hint) = &status.hint {
+        writeln!(io::stderr().lock(), "{hint}")?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_live(mut out: impl Write, status: &ControllerStatus) -> Result<()> {
+    let state = match status.state {
+        ControllerState::Disabled => "disabled",
+        ControllerState::Absent => "absent",
+        ControllerState::NoAccess => "no access",
+        ControllerState::Busy => "busy",
+        ControllerState::Connected => "connected",
+    };
+    write!(out, "Controller: {state}")?;
+    if let Some(model) = &status.model {
+        let verification = if status.verified == Some(false) {
+            ", unverified"
+        } else {
+            ""
+        };
+        write!(out, " ({model}{verification})")?;
+    }
+    writeln!(out, ".")?;
+    if let Some(hint) = &status.hint {
+        writeln!(out, "{hint}")?;
+    }
+    Ok(())
 }
 
 fn write_devices(mut out: impl Write, devices: &[Device]) -> Result<()> {
