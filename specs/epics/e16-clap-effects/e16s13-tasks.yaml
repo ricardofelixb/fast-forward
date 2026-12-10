@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Accept plugin targets in plugin param list, get and set, resolve them to a ClapSound for headless edits and revisions, and add target, track and return to the replies.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [params, cli]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-cli --all-features --test plugin_params --test plugin_song --test commands"

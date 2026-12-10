@@ -31,7 +31,7 @@ impl ClapPage {
     ) -> (Self, Option<String>) {
         let reply = session.execute(
             Command::PluginParamList {
-                track: track.into(),
+                target: track.into(),
                 find: None,
                 automatable: true,
             }

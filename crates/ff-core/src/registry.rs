@@ -614,21 +614,24 @@ commands! {
         kind: Option<String> => param("kind", ParamType::OneOf { values: &["instrument", "effect"] }, false, None, Flag("KIND"), "Match a declared plugin kind"),
     } => "plugin list", Query, "List installed CLAP instruments and effects by descriptor ID", "fast-forward plugin list --json";
     PluginParamList {
-        track: String => TRACK,
+        #[serde(alias = "track")]
+        target: String => PLUGIN_TARGET,
         find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across parameter name and module, ignoring case"),
         automatable: bool => param("automatable", OnOff, false, Some("off"), Argument::Switch, "Only show writable, automatable parameters"),
-    } => "plugin param list", Query, "List visible parameters and values for a track's CLAP instrument", "fast-forward plugin param list t1 --find amp --json";
+    } => "plugin param list", Query, "List visible parameters and values for a CLAP instrument or effect", "fast-forward plugin param list t1 --find amp --json";
     PluginParamGet {
-        track: String => TRACK,
+        #[serde(alias = "track")]
+        target: String => PLUGIN_TARGET,
         param: String => param("param", Text, true, None, Positional, "Parameter ID, name or module/name"),
-    } => "plugin param get", Query, "Read one parameter and its value from a track's CLAP instrument", "fast-forward plugin param get t1 Amp/Level --json";
+    } => "plugin param get", Query, "Read one parameter from a CLAP instrument or effect", "fast-forward plugin param get t1 Amp/Level --json";
     PluginParamSet {
-        track: String => TRACK,
+        #[serde(alias = "track")]
+        target: String => PLUGIN_TARGET,
         param: String => param("param", Text, true, None, Positional, "Parameter ID, name or module/name"),
         value: String => param("value", ParamType::ClapValue, true, None, Positional, "Plain value in the plugin's units, or plugin text with --text"),
         text: bool => param("text", OnOff, false, Some("off"), Argument::Switch, "Let the plugin convert the value from text");
         state: PreparedClapEdit
-    } => "plugin param set", Edit, "Set a CLAP parameter and save it in the instrument state", "fast-forward plugin param set t1 Amp/Level 0.25 --json";
+    } => "plugin param set", Edit, "Set a CLAP parameter and save it in the plugin state", "fast-forward plugin param set t1 Amp/Level 0.25 --json";
     PluginPresetList {
         track: String => TRACK,
         find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across preset name, category, collection and features, ignoring case"),
@@ -1563,8 +1566,10 @@ impl CommandSpec {
     /// # Errors
     /// Returns a parameter error when an argument does not match the spec.
     pub fn parse_args(&self, mut args: Map<String, Value>) -> Result<Command, CommandError> {
-        if self.name == "plugin show"
-            && !args.contains_key("target")
+        if matches!(
+            self.name,
+            "plugin show" | "plugin param list" | "plugin param get" | "plugin param set"
+        ) && !args.contains_key("target")
             && let Some(track) = args.remove("track")
         {
             args.insert("target".into(), track);

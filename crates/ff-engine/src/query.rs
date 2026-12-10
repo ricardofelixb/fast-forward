@@ -236,10 +236,13 @@ pub(crate) fn handles(command: &Command) -> bool {
 pub(crate) fn parameter_query<'a>(
     project: &Project,
     command: &Command,
-    live: impl Fn(&Track) -> Option<&'a StateHandle>,
+    live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, crate::RequestError>> {
-    plugin_params::execute(project, command, &live)
-        .or_else(|| automation::execute(project, command, live))
+    plugin_params::execute(project, command, &live).or_else(|| {
+        automation::execute(project, command, |track| {
+            live(track.id(), track.clap_sound()?)
+        })
+    })
 }
 
 /// Executes a query, export or render without mutating the project.
@@ -255,7 +258,7 @@ pub fn execute(
     if let Some(reply) = standalone(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
-    if let Some(reply) = parameter_query(project, command, |_| None) {
+    if let Some(reply) = parameter_query(project, command, |_, _| None) {
         return Ok(reply?);
     }
     Ok(match command {

@@ -1,25 +1,40 @@
 use ff_clap::{BLOCK_FRAMES, ClapError};
-use ff_core::{ClapSound, Project, Track};
+use ff_core::{ClapSound, CommandError, Project, Track};
 use serde_json::{Value, json};
 
 use crate::RequestError;
 
 pub(super) fn offline_info(project: &Project, id: &str) -> Result<Value, RequestError> {
-    Target::resolve(project, id)?.info(id, ff_dsp::SAMPLE_RATE, |_| Ok(None))
+    Target::resolve(project, id)?.info(ff_dsp::SAMPLE_RATE, |_| Ok(None))
 }
 
 pub(crate) enum Target<'a> {
     Track(&'a Track),
-    Effect(&'a ClapSound),
+    Effect {
+        id: &'a str,
+        owner: (&'static str, &'a str),
+        sound: &'a ClapSound,
+    },
 }
 
 impl<'a> Target<'a> {
-    pub(crate) fn resolve(project: &'a Project, id: &str) -> Result<Self, RequestError> {
+    pub(crate) fn resolve(project: &'a Project, id: &str) -> Result<Self, CommandError> {
         if let Ok(track) = project.track(id) {
             return Ok(Self::Track(track));
         }
-        if let Some(sound) = project.clap_target(id) {
-            return Ok(Self::Effect(sound));
+        if let Some((owner, id, sound)) =
+            project.clap_targets().find(|(_, target, _)| *target == id)
+        {
+            let key = if project.return_bus(owner).is_ok() {
+                "return"
+            } else {
+                "track"
+            };
+            return Ok(Self::Effect {
+                id,
+                owner: (key, owner),
+                sound,
+            });
         }
         if project
             .tracks()
@@ -30,13 +45,13 @@ impl<'a> Target<'a> {
                 .iter()
                 .any(|ret| ret.effects().iter().any(|effect| effect.id() == id))
         {
-            return Err(RequestError::new(
+            return Err(CommandError::new(
                 "not_clap_effect",
                 format!("{id}: this effect is not a CLAP plugin."),
                 "Use a CLAP effect ID from track insert list or mixer.",
             ));
         }
-        Err(RequestError::new(
+        Err(CommandError::new(
             "unknown_plugin_target",
             format!("{id}: no track or effect has this ID."),
             "Use a track ID from track list or a CLAP effect ID from mixer.",
@@ -45,19 +60,13 @@ impl<'a> Target<'a> {
 
     pub(crate) fn info(
         &self,
-        id: &str,
         rate: u32,
         live_latency: impl FnOnce(&ClapSound) -> Result<Option<u32>, RequestError>,
     ) -> Result<Value, RequestError> {
-        let sound = self.sound().ok_or_else(|| {
-            RequestError::new(
-                "not_plugin_track",
-                format!("{id}: track has no CLAP instrument."),
-                "Use a note track with a CLAP instrument assigned.",
-            )
-        })?;
+        let id = self.id();
+        let sound = self.require_sound()?;
         let plugin = sound.clap_id();
-        let unavailable = |error| self.unavailable(id, plugin, error);
+        let unavailable = |error| self.unavailable(plugin, error);
         let latency_frames = match live_latency(sound)? {
             Some(frames) => frames,
             None => self.offline_latency(sound, rate).map_err(unavailable)?,
@@ -80,7 +89,7 @@ impl<'a> Target<'a> {
     fn buffer_frames(&self) -> u32 {
         match self {
             Self::Track(_) => 0,
-            Self::Effect(_) => u32::try_from(BLOCK_FRAMES).expect("CLAP slot size fits in u32"),
+            Self::Effect { .. } => u32::try_from(BLOCK_FRAMES).expect("CLAP slot size fits in u32"),
         }
     }
 
@@ -91,14 +100,15 @@ impl<'a> Target<'a> {
             Self::Track(_) => ff_clap::prepare_instrument_with_state(plugin, state, rate)?
                 .state_handle()
                 .latency(),
-            Self::Effect(_) => Ok(ff_clap::prepare_effect(plugin, rate, state)?.latency()),
+            Self::Effect { .. } => Ok(ff_clap::prepare_effect(plugin, rate, state)?.latency()),
         }
     }
 
-    fn unavailable(&self, id: &str, plugin: &str, error: ClapError) -> RequestError {
+    pub(crate) fn unavailable(&self, plugin: &str, error: ClapError) -> CommandError {
+        let id = self.id();
         match self {
-            Self::Track(_) => ff_dsp::clap_unavailable(id, plugin, error).into(),
-            Self::Effect(_) => RequestError::new(
+            Self::Track(_) => ff_dsp::clap_unavailable(id, plugin, error),
+            Self::Effect { .. } => CommandError::new(
                 "clap_unavailable",
                 format!("{id}: CLAP effect {plugin:?}: {error}"),
                 "Check that a compatible stereo effect with this descriptor ID is installed.",
@@ -106,10 +116,38 @@ impl<'a> Target<'a> {
         }
     }
 
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Track(track) => track.id(),
+            Self::Effect { id, .. } => id,
+        }
+    }
+
     pub(crate) fn sound(&self) -> Option<&'a ClapSound> {
         match self {
             Self::Track(track) => track.clap_sound(),
-            Self::Effect(sound) => Some(sound),
+            Self::Effect { sound, .. } => Some(sound),
         }
+    }
+
+    pub(crate) fn require_sound(&self) -> Result<&'a ClapSound, CommandError> {
+        self.sound().ok_or_else(|| {
+            CommandError::new(
+                "not_plugin_track",
+                format!("{}: track has no CLAP instrument.", self.id()),
+                "Use a note track with a CLAP instrument assigned.",
+            )
+        })
+    }
+
+    pub(crate) fn param_reply(&self, plugin: &str, mut reply: Value) -> Value {
+        let (key, owner) = match self {
+            Self::Track(track) => ("track", track.id()),
+            Self::Effect { owner, .. } => *owner,
+        };
+        reply["target"] = json!(self.id());
+        reply[key] = json!(owner);
+        reply["plugin"] = json!(plugin);
+        reply
     }
 }

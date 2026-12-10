@@ -41,7 +41,7 @@ impl Edit {
         let track = self.track.clone();
         let command = match self.change {
             Change::Param { id, value } => Command::PluginParamSet {
-                track,
+                target: track,
                 param: id.to_string(),
                 value: value.to_string(),
                 text: false,

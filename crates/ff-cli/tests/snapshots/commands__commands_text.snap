@@ -106,9 +106,9 @@ fast-forward patch rename <name> <new>   Rename a patch and update its tracks
 fast-forward patch list [--category CATEGORY] [--kind KIND] [--origin ORIGIN] [--search TEXT]   List and filter patches and kits with their tracks and pad usage
 fast-forward patch show <patch>   Show blocks, settings and cables
 fast-forward plugin list [--kind KIND]   List installed CLAP instruments and effects by descriptor ID
-fast-forward plugin param list <track> [--find TEXT] [--automatable]   List visible parameters and values for a track's CLAP instrument
-fast-forward plugin param get <track> <param>   Read one parameter and its value from a track's CLAP instrument
-fast-forward plugin param set <track> <param> <value> [--text]   Set a CLAP parameter and save it in the instrument state
+fast-forward plugin param list <target> [--find TEXT] [--automatable]   List visible parameters and values for a CLAP instrument or effect
+fast-forward plugin param get <target> <param>   Read one parameter from a CLAP instrument or effect
+fast-forward plugin param set <target> <param> <value> [--text]   Set a CLAP parameter and save it in the plugin state
 fast-forward plugin preset list <track> [--find TEXT] [--no-wait]   List presets for a track's CLAP instrument
 fast-forward plugin preset load <track> <preset>   Load a CLAP instrument preset and save its state
 fast-forward plugin info <target>   Show a CLAP instrument or effect's metadata and latency

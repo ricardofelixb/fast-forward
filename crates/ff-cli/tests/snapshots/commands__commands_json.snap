@@ -3143,12 +3143,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
           "max": null,
           "min": null,
-          "name": "track",
+          "name": "target",
           "required": true,
-          "type": "track_id",
+          "type": "plugin_target",
           "unit": null,
           "values": null
         },
@@ -3178,7 +3178,7 @@ exit_code: 0
           ]
         }
       ],
-      "summary": "List visible parameters and values for a track's CLAP instrument",
+      "summary": "List visible parameters and values for a CLAP instrument or effect",
       "undoable": false
     },
     {
@@ -3190,12 +3190,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
           "max": null,
           "min": null,
-          "name": "track",
+          "name": "target",
           "required": true,
-          "type": "track_id",
+          "type": "plugin_target",
           "unit": null,
           "values": null
         },
@@ -3211,7 +3211,7 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Read one parameter and its value from a track's CLAP instrument",
+      "summary": "Read one parameter from a CLAP instrument or effect",
       "undoable": false
     },
     {
@@ -3223,12 +3223,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
           "max": null,
           "min": null,
-          "name": "track",
+          "name": "target",
           "required": true,
-          "type": "track_id",
+          "type": "plugin_target",
           "unit": null,
           "values": null
         },
@@ -3269,7 +3269,7 @@ exit_code: 0
           ]
         }
       ],
-      "summary": "Set a CLAP parameter and save it in the instrument state",
+      "summary": "Set a CLAP parameter and save it in the plugin state",
       "undoable": true
     },
     {
