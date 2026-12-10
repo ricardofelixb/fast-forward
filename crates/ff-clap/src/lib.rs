@@ -4,6 +4,7 @@
 //! Entry and instance handles cannot be sent to another thread.
 #![deny(unsafe_code)]
 
+mod discovery;
 mod host;
 mod instrument;
 
@@ -16,6 +17,7 @@ use std::rc::Rc;
 use clack_host::entry::{PluginEntry, PluginEntryError};
 use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 
+pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
 
@@ -55,6 +57,34 @@ impl Entry {
     #[cfg(feature = "test-synth")]
     pub fn from_clack<E: clack_plugin::entry::Entry>(path: &CStr) -> Result<Self, ClapError> {
         Ok(Self(PluginEntry::load_from_clack::<E>(path)?, PhantomData))
+    }
+
+    fn descriptors(&self) -> Vec<Descriptor> {
+        let Some(factory) = self.0.get_plugin_factory() else {
+            return Vec::new();
+        };
+        factory
+            .plugin_descriptors()
+            .filter_map(|descriptor| {
+                let id = descriptor.id()?.to_str().ok()?.to_owned();
+                let name = descriptor.name()?.to_string_lossy().into_owned();
+                let vendor = descriptor
+                    .vendor()
+                    .unwrap_or(c"")
+                    .to_string_lossy()
+                    .into_owned();
+                let features = descriptor
+                    .features()
+                    .map(|feature| feature.to_string_lossy().into_owned())
+                    .collect();
+                Some(Descriptor {
+                    id,
+                    name,
+                    vendor,
+                    features,
+                })
+            })
+            .collect()
     }
 
     /// Selects a descriptor by CLAP ID and creates and initializes an instance.
