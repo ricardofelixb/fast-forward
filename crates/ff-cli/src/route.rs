@@ -93,7 +93,7 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     } else if let Some(stream) = ipc::connect()? {
         let reply = ipc::send(stream, &request(command)?)?;
         (reply.result?, reply.soloed.or(reply.limiter))
-    } else if let Some(reply) = query::standalone_audio(&command) {
+    } else if let Some(reply) = query::standalone(&command) {
         (reply?, None)
     } else if let Some(error) =
         routed_live_only(spec.name, "Start a session with fast-forward serve.")

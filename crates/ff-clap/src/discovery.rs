@@ -9,6 +9,9 @@ use clack_host::plugin::features::INSTRUMENT;
 
 use crate::Entry;
 
+#[cfg(feature = "test-synth")]
+mod fixture;
+
 /// Metadata advertised by a CLAP plugin factory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Descriptor {
@@ -30,15 +33,28 @@ impl Catalog {
     /// Discovers native entries on the calling CLAP owner, using Linux CLAP roots.
     /// Keep this catalog on that owner for the process lifetime to avoid reloading.
     /// Search roots must be trusted: loading them executes native code.
-    pub fn installed() -> Self {
+    pub(super) fn installed() -> Self {
         let env_paths = env::var_os("CLAP_PATH").unwrap_or_default();
         let home = env::home_dir().map(|home| home.join(".clap"));
         let roots = env::split_paths(&env_paths)
             .filter(|path| !path.as_os_str().is_empty())
-            .chain(home)
-            .chain([PathBuf::from("/usr/lib/clap")]);
+            .chain(home);
+        // CLI tests must not load native code from the machine's installation.
+        #[cfg(feature = "test-synth")]
+        if let Some(system) = env::var_os(fixture::SYSTEM_ROOT) {
+            return Self::from_entries(roots.chain([PathBuf::from(system)]), fixture::load);
+        }
+        Self::from_entries(roots.chain([PathBuf::from("/usr/lib/clap")]), |path| {
+            Entry::load_trusted(path).ok()
+        })
+    }
+
+    fn from_entries(
+        roots: impl IntoIterator<Item = PathBuf>,
+        mut load: impl FnMut(&Path) -> Option<Entry>,
+    ) -> Self {
         Self::discover(roots, |path| {
-            let entry = Entry::load_trusted(path).ok()?;
+            let entry = load(path)?;
             let descriptors = entry.descriptors();
             Some((entry, descriptors))
         })

@@ -1,7 +1,11 @@
 //! Check discovery without loading libraries from the machine's search paths.
 #![forbid(unsafe_code)]
 
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+};
 
 use ff_clap::{Catalog, Descriptor};
 
@@ -71,7 +75,7 @@ fn discovers_each_library_once_in_sorted_root_order() {
             "second/a-duplicate.clap",
             "second/b-last.clap",
         ]
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
     );
     assert_eq!(
         catalog.instruments().cloned().collect::<Vec<_>>(),
@@ -81,7 +85,7 @@ fn discovers_each_library_once_in_sorted_root_order() {
         ]
     );
     assert_eq!(
-        catalog.entry("z.synth").map(|path| path.as_path()),
+        catalog.entry("z.synth").map(PathBuf::as_path),
         Some(Path::new("first/a-linked/u-he/Diva.clap"))
     );
     assert!(catalog.entry("ff.effect").is_some());

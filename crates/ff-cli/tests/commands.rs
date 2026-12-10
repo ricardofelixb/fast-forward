@@ -24,6 +24,8 @@ fn fast_forward(dir: &Path, args: &[&str]) -> Command {
         .env("HOME", dir.join("home"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("XDG_RUNTIME_DIR", dir.join("run"))
+        .env("CLAP_PATH", "")
+        .env("FF_TEST_CLAP_SYSTEM_ROOT", dir.join("system"))
         .args(args);
     command
 }

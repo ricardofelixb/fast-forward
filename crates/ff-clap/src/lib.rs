@@ -7,6 +7,7 @@
 mod discovery;
 mod host;
 mod instrument;
+mod owner;
 
 use std::ffi::{CStr, CString};
 use std::fmt;
@@ -20,6 +21,7 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
 pub use instrument::Note;
+pub use owner::{installed_instruments, shutdown};
 
 /// A loaded CLAP entry owned by the host's main thread.
 pub struct Entry(PluginEntry, PhantomData<Rc<()>>);

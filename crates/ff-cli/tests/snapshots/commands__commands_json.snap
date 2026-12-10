@@ -3064,6 +3064,16 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward plugin list --json",
+      "group": "plugin",
+      "kind": "query",
+      "name": "plugin list",
+      "needs_app": false,
+      "params": [],
+      "summary": "List installed CLAP instruments by descriptor ID",
+      "undoable": false
+    },
+    {
       "example": "fast-forward project new fresh.ffp",
       "group": "project",
       "kind": "session",

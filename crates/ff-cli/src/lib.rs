@@ -14,7 +14,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 /// Run the command line with the current process arguments.
 pub fn run() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
-    match cli::build().try_get_matches_from(&args) {
+    let result = match cli::build().try_get_matches_from(&args) {
         Ok(matches) => {
             let json = matches.get_flag("json");
             let project = matches.get_one::<PathBuf>("project").map(PathBuf::as_path);
@@ -31,5 +31,7 @@ pub fn run() -> ExitCode {
                 .any(|arg| arg == "--json");
             output::clap(&error, json)
         }
-    }
+    };
+    ff_clap::shutdown();
+    result
 }

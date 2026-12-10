@@ -225,6 +225,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::NoteList { .. }
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
+            | Command::PluginList
             | Command::KitList
             | Command::KitShow { .. }
             | Command::KitExport { .. }
@@ -244,7 +245,7 @@ pub fn execute(
     revision: u64,
     command: &Command,
 ) -> Result<Value> {
-    if let Some(reply) = standalone_audio(command).or_else(|| sound_export(project, command)) {
+    if let Some(reply) = standalone(command).or_else(|| sound_export(project, command)) {
         return reply;
     }
     Ok(match command {
@@ -338,9 +339,9 @@ pub fn execute(
     })
 }
 
-/// Dispatches audio file queries that do not need a project or session.
+/// Dispatches queries that do not need a project or session.
 #[must_use]
-pub fn standalone_audio(command: &Command) -> Option<Result<Value>> {
+pub fn standalone(command: &Command) -> Option<Result<Value>> {
     Some(match command {
         Command::AudioInfo { file } => audio_info(Path::new(file)),
         Command::AudioMeasure { file, from, to } => audio_measure(Path::new(file), *from, *to),
@@ -348,8 +349,17 @@ pub fn standalone_audio(command: &Command) -> Option<Result<Value>> {
             .validate()
             .map_err(Into::into)
             .and_then(|()| audio_tempo(Path::new(file), *near).map(|report| json!(report))),
+        Command::PluginList => plugin_list(),
         _ => return None,
     })
+}
+
+fn plugin_list() -> Result<Value> {
+    let plugins: Vec<_> = ff_clap::installed_instruments()?
+        .into_iter()
+        .map(|plugin| json!({"id": plugin.id, "name": plugin.name, "vendor": plugin.vendor}))
+        .collect();
+    Ok(json!({"plugins": plugins}))
 }
 
 /// Reports native audio metadata without requiring a project.

@@ -22,6 +22,7 @@ eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayl
 egui = "0.38"
 egui_kittest = "0.38"
 fastrand = "2.5"
+ff-clap = { version = "0.1", path = "crates/ff-clap" }
 ff-core = { version = "0.1", path = "crates/ff-core" }
 ff-dsp = { version = "0.1", path = "crates/ff-dsp" }
 ff-engine = { version = "0.1", path = "crates/ff-engine" }

@@ -11,6 +11,10 @@ Use the [mixing guide](mixing.md) to balance the whole song and set final loudne
 - Run `fast-forward kit list`, then `fast-forward kit show factory:drums` to see the notes that trigger its pads: 36 Kick, 37 Rim, 38 Snare, 39 Clap, 42 Closed Hat, 45 Low Tom, 46 Open Hat, 50 High Tom.
 - In a live session with audio, `fast-forward patch audition factory:pluck` lets you hear the sound without assigning it. To swap the sound on `t3`, use `fast-forward track patch t3 factory:bass`.
 
+### Installed CLAP instruments
+
+Run `fast-forward plugin list --json` to find instruments by descriptor `id`, with `name` and `vendor`. Use the ID, not the `.clap` filename. The running session scans its own roots on first lookup; restart it to pick up changes. Without a session, the CLI scans directly. An empty `plugins` list means no instruments were found. Fast Forward searches the colon-separated roots in `CLAP_PATH` in order, then `~/.clap`, then `/usr/lib/clap`. Use only trusted roots: discovery loads native code. The command does not install or download plugins.
+
 ## Edit a sound
 
 Factory patches are read-only: "is a factory patch. Copy it first". A project patch is shared by every track that uses it. Check `fast-forward patch list` for those tracks before editing; copy the patch if only one track should change.
