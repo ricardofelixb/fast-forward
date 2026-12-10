@@ -13,6 +13,7 @@ use tempfile::tempdir;
 
 const RATE: u32 = 48_000;
 const BLOCK: usize = ff_clap::BLOCK_FRAMES;
+const QUIET: f32 = 0.000_031_622_777; // -90 dBFS
 
 fn song() -> Value {
     serde_json::from_str(include_str!("fixtures/plugin-track.ffp")).expect("fixture JSON")
@@ -76,6 +77,82 @@ fn clap_insert_adds_one_block_plus_plugin_latency_and_bypass_is_dry() {
     add_insert(&mut song, "ff.effect")["bypassed"] = json!(true);
     let bypassed = wav(dir, &load(dir, &song), &tail);
     assert_eq!(bypassed.frames, dry.frames);
+}
+
+fn last_audible(pcm: &ff_dsp::Pcm) -> usize {
+    pcm.frames
+        .iter()
+        .rposition(|frame| frame.iter().any(|sample| sample.abs() >= QUIET))
+        .expect("fixture produces audible output")
+}
+
+#[test]
+fn automatic_tail_retains_echoes_and_track_measure_agrees_with_wav() {
+    if !plugin::in_fixture("automatic_tail_retains_echoes_and_track_measure_agrees_with_wav") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let dir = dir.path();
+    let mut song = song();
+    let dry = wav(dir, &load(dir, &song), &[]);
+    // Saved state: feedback 0.5 and mix 1.0, as two little-endian f64s.
+    add_insert(&mut song, "ff.effect")["state"] = json!("AAAAAAAA4D8AAAAAAADwPw==");
+    let project = load(dir, &song);
+    let wet = wav(dir, &project, &[]);
+    let delay = RATE as usize / 10 + BLOCK;
+    assert_eq!(
+        first_sound(&wet.frames),
+        Some(first_sound(&dry.frames).unwrap() + delay)
+    );
+    for (offset, &sample) in dry.frames.iter().take(192).enumerate() {
+        assert_eq!(wet.frames[delay + offset], sample, "first echo at {offset}");
+        assert_eq!(
+            wet.frames[delay + RATE as usize / 10 + offset],
+            sample.map(|x| x * 0.5),
+            "second echo at {offset}"
+        );
+    }
+    let last = last_audible(&wet);
+    assert!(
+        last > RATE as usize,
+        "retained more than 1 s of audible echoes"
+    );
+    assert!(wet.frames.len() > last + RATE as usize / 10);
+    // The fixture declares a finite tail of 128 echo periods.
+    assert!(wet.frames.len() >= 128 * (RATE as usize / 10));
+    assert!(wet.frames.len() <= dry.frames.len() + 30 * RATE as usize);
+
+    let samples = wet.frames.as_flattened();
+    let measured: query::MeasureReport =
+        serde_json::from_value(execute(&project, "measure", &["--track", "t1"]).unwrap()).unwrap();
+    assert_eq!(measured.scope, "t1");
+    assert_eq!(measured.measurement, ff_dsp::measure(samples, wet.rate));
+
+    let fixed = wav(dir, &project, &["--tail", "1"]);
+    let no_tail = wav(dir, &project, &["--tail", "0"]);
+    assert_eq!(fixed.frames.len() - no_tail.frames.len(), RATE as usize);
+    assert_eq!(*fixed.frames, wet.frames[..fixed.frames.len()]);
+}
+
+#[test]
+fn endless_effect_stops_after_the_host_and_render_quiet_windows() {
+    if !plugin::in_fixture("endless_effect_stops_after_the_host_and_render_quiet_windows") {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let dir = dir.path();
+    let mut song = song();
+    add_insert(&mut song, "ff.effect.endless");
+    let wet = wav(dir, &load(dir, &song), &[]);
+    let last = last_audible(&wet);
+    assert!(last > RATE as usize);
+    let quiet = wet.frames.len() - last - 1;
+    let expected = 2 * RATE as usize + RATE as usize / 10;
+    // The host checks its quiet count in whole blocks and sees output a block before the mixer does.
+    assert!(
+        (expected - BLOCK..=expected).contains(&quiet),
+        "quiet frames: {quiet}"
+    );
 }
 
 #[test]
