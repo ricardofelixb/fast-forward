@@ -185,9 +185,13 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     );
 }
 
-// No insert parameter CLI yet: stage the fixture bytes at the document's edit hook.
+// Stage fixture bytes at the document's edit hook.
 fn revise_feedback(doc: &mut Document, tempo: f64, feedback: f64) {
-    doc.execute_with(Command::TempoSet { bpm: tempo }, |phase| {
+    revise_feedback_with(doc, Command::TempoSet { bpm: tempo }, feedback);
+}
+
+fn revise_feedback_with(doc: &mut Document, command: Command, feedback: f64) {
+    doc.execute_with(command, |phase| {
         if let EditPhase::Command(project, _) = phase {
             let bytes = [feedback.to_le_bytes(), 0.5_f64.to_le_bytes()].concat();
             assert!(project.revise_clap_target("i1", Arc::from(bytes)));
@@ -215,22 +219,42 @@ fn undo_and_redo_load_insert_revisions_into_the_same_instance() {
     add_effect(&mut doc, "ff.effect");
     revise_feedback(&mut doc, 121.0, 0.5);
     revise_feedback(&mut doc, 122.0, 0.8);
+    assert_revisions_keep_the_instance(&mut doc);
+}
+
+#[test]
+fn undo_and_redo_load_return_revisions_across_a_layout_change() {
+    if !plugin::in_fixture("undo_and_redo_load_return_revisions_across_a_layout_change") {
+        return;
+    }
+    let mut doc = song();
+    add_return_effect(&mut doc, "ff.effect");
+    revise_feedback(&mut doc, 121.0, 0.5);
+    let bypass = Command::parse_text("return effect bypass", &["r1", "i1", "on"]).unwrap();
+    revise_feedback_with(&mut doc, bypass, 0.8);
+    assert_revisions_keep_the_instance(&mut doc);
+}
+
+fn assert_revisions_keep_the_instance(doc: &mut Document) {
     let (mut live, mut input) = engine::new(doc.project(), RATE);
-    let handle = input.effect_state_handle("i1").unwrap().clone();
+    let handle = input
+        .effect_state_handle("i1")
+        .expect("effect is active")
+        .clone();
     assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
 
-    doc.undo().unwrap();
+    doc.undo().expect("undo state revision");
     input.update(doc.project());
     live.process(&mut []);
     input.reclaim();
-    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert!(handle.same_instance(input.effect_state_handle("i1").expect("effect is active")));
     assert_eq!(live_feedback(&handle), 0.5_f64.to_le_bytes());
 
-    doc.redo().unwrap();
+    doc.redo().expect("redo state revision");
     input.update(doc.project());
     live.process(&mut []);
     input.reclaim();
-    assert!(handle.same_instance(input.effect_state_handle("i1").unwrap()));
+    assert!(handle.same_instance(input.effect_state_handle("i1").expect("effect is active")));
     assert_eq!(live_feedback(&handle), 0.8_f64.to_le_bytes());
 }
 
@@ -371,6 +395,96 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
             .all(|sample| sample.to_bits() == 0)
     );
     assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
+}
+
+#[test]
+fn live_return_state_survives_removal_undo_save_and_reopen() {
+    if !plugin::in_fixture("live_return_state_survives_removal_undo_save_and_reopen") {
+        return;
+    }
+    let mut doc = song();
+    add_return_effect(&mut doc, "ff.effect");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let mut session = open(&file);
+    assert!(!session.status().dirty);
+
+    let effect = Command::parse_text("return effect remove", &["r1", "i1"]).unwrap();
+    let ret = Command::parse_text("return remove", &["r1"]).unwrap();
+    for (value, request) in [
+        (0.8_f64, effect.into()),
+        (0.7_f64, Request::Batch(vec![(1, ret)])),
+    ] {
+        ff_clap::fixture_edit_feedback(value);
+        assert!(
+            wait_for_dirty(&session),
+            "editor change did not mark the session dirty"
+        );
+        session.execute(request).result.unwrap();
+        assert!(session.snapshot().clap_target("i1").is_none());
+        session.execute(Command::Undo.into()).result.unwrap();
+        assert_eq!(
+            feedback(&session.snapshot(), "i1"),
+            Some(value.to_le_bytes())
+        );
+        session
+            .execute(Command::Save { file: None }.into())
+            .result
+            .unwrap();
+        assert!(!session.status().dirty);
+        drop(session);
+        session = open(&file);
+        assert_eq!(
+            feedback(&session.snapshot(), "i1"),
+            Some(value.to_le_bytes())
+        );
+    }
+    ff_clap::fixture_edit_feedback(0.6);
+    assert!(wait_for_dirty(&session));
+    session
+        .execute(Command::Save { file: None }.into())
+        .result
+        .unwrap();
+    assert!(!session.status().dirty);
+    drop(session);
+    let reopened = open(&file);
+    assert_eq!(
+        feedback(&reopened.snapshot(), "i1"),
+        Some(0.6_f64.to_le_bytes())
+    );
+}
+
+#[test]
+fn missing_return_effect_is_dry_and_reported_under_its_id() {
+    if !plugin::in_fixture("missing_return_effect_is_dry_and_reported_under_its_id") {
+        return;
+    }
+    let mut doc = song();
+    add_return_effect(&mut doc, "ff.effect.missing");
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    doc.project().save(&file).unwrap();
+    let session = open(&file);
+    let status = serde_json::to_value(session.status()).unwrap();
+    assert!(
+        status["plugin_errors"]["i1"]
+            .as_str()
+            .unwrap()
+            .contains("ff.effect.missing")
+    );
+
+    edit(&mut doc, "return effect remove", &["r1", "i1"]);
+    let (mut dry, mut dry_input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    dry_input.transport(TransportCommand::Play);
+    let mut actual = [0.0; 1024];
+    let mut expected = [0.0; 1024];
+    live.process(&mut actual);
+    dry.process(&mut expected);
+    assert!(expected.iter().any(|sample| *sample > 0.1));
+    assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
 }
 
 #[test]
