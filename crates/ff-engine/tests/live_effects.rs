@@ -1,4 +1,4 @@
-//! Device-free playback of hosted track inserts.
+//! Device-free playback of hosted inserts and return effects.
 #![forbid(unsafe_code)]
 
 #[path = "support/engine.rs"]
@@ -44,6 +44,12 @@ fn song() -> Document {
 
 fn add_effect(doc: &mut Document, id: &str) {
     edit(doc, "track insert add", &["t1", "clap", "--plugin", id]);
+}
+
+fn add_return_effect(doc: &mut Document, id: &str) {
+    edit(doc, "return add", &[]);
+    edit(doc, "send set", &["t1", "r1", "0"]);
+    edit(doc, "return effect add", &["r1", "clap", "--plugin", id]);
 }
 
 fn open(file: &Path) -> SessionHandle {
@@ -365,6 +371,78 @@ fn uninterrupted_live_playback_matches_the_offline_render() {
             .all(|sample| sample.to_bits() == 0)
     );
     assert!(expected[ECHO * 2..].iter().any(|sample| *sample > 0.1));
+}
+
+#[test]
+fn uninterrupted_live_return_matches_the_offline_render() {
+    if !plugin::in_fixture("uninterrupted_live_return_matches_the_offline_render") {
+        return;
+    }
+    let mut doc = song();
+    add_return_effect(&mut doc, "ff.effect");
+    compare_live_with_render(doc.project());
+}
+
+#[test]
+fn return_echo_survives_stop_seek_and_chain_edits() {
+    if !plugin::in_fixture("return_echo_survives_stop_seek_and_chain_edits") {
+        return;
+    }
+    let mut doc = song();
+    add_return_effect(&mut doc, "ff.effect");
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    let handle = input.effect_state_handle("i1").unwrap().clone();
+    input.transport(TransportCommand::Play);
+    let mut first = [0.0; 512 * 2];
+    live.process(&mut first);
+    input.transport(TransportCommand::Stop);
+    input.transport(TransportCommand::Seek("2".parse().unwrap()));
+    let mut callback = [0.0; 62];
+    let mut elapsed = first.len() / 2;
+    for (name, args) in [
+        ("return effect add", &["r1", "delay"][..]),
+        ("return effect move", &["r1", "delay1", "1"]),
+        ("return effect bypass", &["r1", "delay1", "on"]),
+        ("return effect bypass", &["r1", "i1", "on"]),
+        ("return effect move", &["r1", "i1", "1"]),
+        ("return effect remove", &["r1", "delay1"]),
+        ("return volume", &["r1", "-1"]),
+        ("return pan", &["r1", "0.2"]),
+        ("return mute", &["r1", "on"]),
+        ("send set", &["t1", "r1", "-1"]),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        live.process(&mut callback);
+        elapsed += callback.len() / 2;
+        input.reclaim();
+        assert!(
+            handle.same_instance(input.effect_state_handle("i1").unwrap()),
+            "{name}"
+        );
+    }
+    // Let the first echo pass while bypassed. The second should still be on time.
+    let mut bypassed = vec![0.0; ECHO * 2];
+    live.process(&mut bypassed);
+    elapsed += bypassed.len() / 2;
+    assert!(bypassed.iter().all(|sample| sample.abs() < f32::EPSILON));
+    edit(&mut doc, "return mute", &["r1", "off"]);
+    edit(&mut doc, "return effect bypass", &["r1", "i1", "off"]);
+    input.update(doc.project());
+    let mut tail = vec![0.0; ECHO * 2];
+    live.process(&mut tail);
+    let at = 2 * (2 * ECHO + ff_clap::BLOCK_FRAMES + LOOKAHEAD - elapsed);
+    assert!(tail[..at].iter().all(|sample| sample.abs() < f32::EPSILON));
+    assert!(tail[at..at + 256].iter().any(|sample| *sample > 0.03));
+    assert!(!input.status().playing);
+
+    edit(&mut doc, "return remove", &["r1"]);
+    input.update(doc.project());
+    live.process(&mut callback);
+    assert!(handle.snapshot().is_ok());
+    input.reclaim();
+    assert!(input.effect_state_handle("i1").is_none());
+    assert!(handle.snapshot().is_err());
 }
 
 fn compare_live_with_render(project: &Project) -> Vec<f32> {
