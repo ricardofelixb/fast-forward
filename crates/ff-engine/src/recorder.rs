@@ -196,6 +196,17 @@ impl Capture {
             .partition_point(|preview| clock.frame_at(preview.note.start.beats()) < frame as f64);
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clock positions are rounded whole frames"
+    )]
+    pub(crate) fn preview_span(&self, clock: Clock, frame: usize, len: usize) -> usize {
+        self.previews.get(self.next).map_or(len, |preview| {
+            len.min((clock.frame_at(preview.note.start.beats()) - frame as f64).max(1.0) as usize)
+        })
+    }
+
     pub(crate) fn due(&mut self, clock: Clock, frame: usize) -> Option<Preview> {
         let preview = *self.previews.get(self.next)?;
         if clock.frame_at(preview.note.start.beats()) > frame as f64 {

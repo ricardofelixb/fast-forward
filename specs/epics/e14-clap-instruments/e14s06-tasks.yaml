@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-engine --test plugin_keys --test live_
 tasks:
   - id: 1
     description: Route held keys, capture and preview edges to the armed live instrument without duplicate attacks. Verify stopped input, release, commit/replay and disconnect.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [note-input, recording]}
     verify: "cargo nextest run --locked -p ff-engine --test plugin_keys --test live_notes --test midi_record"

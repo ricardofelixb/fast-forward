@@ -24,7 +24,7 @@ use crate::{
     ramp::Ramp,
     returns::{ReturnMixer, return_gains},
     strip::{Sends, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
-    voice::{NoteOn, end_beat},
+    voice::{NoteOn, Origin, end_beat},
 };
 
 #[derive(Debug)]
@@ -464,9 +464,13 @@ impl Mixer {
         if velocity > 0
             && let Some(track) = self.live_track(|id| id == track)
         {
-            track
-                .instrument
-                .trigger(NoteOn::keyboard(pitch, velocity, frame), frame);
+            if let Instrument::Hosted(hosted) = &mut track.instrument {
+                hosted.trigger(pitch, velocity, Origin::Keyboard, None);
+            } else {
+                track
+                    .instrument
+                    .trigger(NoteOn::keyboard(pitch, velocity, frame), frame);
+            }
         }
     }
 
@@ -494,10 +498,19 @@ impl Mixer {
         let frame = self.frame;
         if let Some(track) = self.live_track(track_matches) {
             let end = frame_index(frame_at(end_beat)).max(frame.saturating_add(1));
-            track.instrument.trigger(
-                NoteOn::preview(pitch, velocity, serial, frame, end, end_beat),
-                frame,
-            );
+            if let Instrument::Hosted(hosted) = &mut track.instrument {
+                hosted.trigger(
+                    pitch,
+                    velocity,
+                    Origin::Preview(serial),
+                    Some((end, end_beat)),
+                );
+            } else {
+                track.instrument.trigger(
+                    NoteOn::preview(pitch, velocity, serial, frame, end, end_beat),
+                    frame,
+                );
+            }
         }
     }
 
@@ -522,6 +535,9 @@ impl Mixer {
             track
                 .instrument
                 .each_graph(|graph| graph.adopt(frame, sounding, end));
+            if let Instrument::Hosted(hosted) = &mut track.instrument {
+                hosted.adopt(sounding);
+            }
         }
     }
 

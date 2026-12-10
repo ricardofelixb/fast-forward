@@ -90,12 +90,15 @@ impl Instrument {
     }
 
     pub(crate) fn release_keyboard(&mut self, pitch: Option<u8>, frame: usize) {
+        if let Self::Hosted(hosted) = self {
+            hosted.release_keyboard(pitch);
+        }
         self.each_graph(|graph| graph.release_keyboard(pitch, frame));
     }
 
     pub(crate) fn release_live(&mut self, frame: usize, include_keyboard: bool) {
         if let Self::Hosted(hosted) = self {
-            hosted.release();
+            hosted.release_live(include_keyboard);
         }
         self.each_graph(|graph| {
             graph.release(frame);

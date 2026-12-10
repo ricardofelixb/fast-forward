@@ -259,20 +259,27 @@ impl LiveEngine {
         self.read_hum(frames);
         self.read_midi(frames);
         while !stereo.is_empty() {
+            let playing = self.state.transport.playing;
+            if playing {
+                self.schedule();
+            }
             let transport = &self.state.transport;
-            let len = transport.span(stereo.len());
+            let clock = transport.clock;
+            let mut len = transport.span(stereo.len());
+            if playing {
+                // Put each preview into the hosted batch before processing its onset.
+                len = self.capture.preview_span(clock, transport.frame, len);
+            }
             let (span, rest) = stereo.split_at_mut(len);
             stereo = rest;
-            let playing = transport.playing;
-            let clock = transport.clock;
             self.plugin_overloads += self.state.mixer.refill_hosted(
                 len,
                 |frame| transport.block_time(frame),
                 |beat| clock.frame_at(beat),
             );
-            for frame in span {
-                if playing {
-                    self.schedule();
+            for (offset, frame) in span.iter_mut().enumerate() {
+                if playing && offset != 0 {
+                    self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
                 }
                 *frame = self
                     .state

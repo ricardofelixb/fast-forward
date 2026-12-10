@@ -30,7 +30,7 @@ pub(crate) struct NoteOn {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Origin {
+pub(crate) enum Origin {
     Scheduled { id: u64, pass: u32 },
     Keyboard,
     Preview(u64),

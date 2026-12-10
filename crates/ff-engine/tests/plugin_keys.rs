@@ -81,8 +81,9 @@ fn loop_preview_adopts_its_gate_without_releasing_a_held_key() {
     midi.handle(&[0x90, 60, 60]);
     live.process(out[..32].as_flattened_mut());
     midi.handle(&[0x80, 60, 0]);
-    live.process(out[..128].as_flattened_mut());
-    // Preview on beat 4 ticks (frame 64), off at 6 ticks (frame 96).
+    live.process(out[..32].as_flattened_mut());
+    live.process(out[..96].as_flattened_mut());
+    // Preview at tick 4 (frame 64), off at tick 6 (frame 96).
     midi.handle(&[0x90, 60, 30]);
     live.process(out[..80].as_flattened_mut());
     assert!(input.commit_recording(&mut doc).unwrap());
