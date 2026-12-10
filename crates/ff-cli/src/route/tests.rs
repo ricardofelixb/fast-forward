@@ -6,12 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anyhow::{Context, Result, ensure};
 use ff_kontrol::{host_mode, midi_mode, models::Model};
 
 use super::{AudioOptions, Controller, serve};
 
 #[test]
-fn serve_restores_keyboard_on_shutdown_signals() {
+fn serve_restores_keyboard_on_shutdown_signals() -> Result<()> {
     assert_restores_keyboard(
         "route::tests::serve_restores_keyboard_on_shutdown_signals",
         |device| {
@@ -22,15 +23,16 @@ fn serve_restores_keyboard_on_shutdown_signals() {
                 |session| Some(Controller::start_with_device(session, Model::M32, device)),
             )
         },
-    );
+    )
 }
 
 #[cfg(feature = "ui")]
 #[test]
-fn window_restores_keyboard_on_shutdown_signals() {
+fn window_restores_keyboard_on_shutdown_signals() -> Result<()> {
     assert_restores_keyboard(
         "route::tests::window_restores_keyboard_on_shutdown_signals",
         |device| {
+            let (repaint, wake) = std::sync::mpsc::channel();
             super::run_window(
                 None,
                 AudioOptions::from_preference(None, true),
@@ -45,41 +47,45 @@ fn window_restores_keyboard_on_shutdown_signals() {
                         .execute(edit.into())
                         .result
                         .expect("make the project dirty");
+                    session.subscribe(move |_| {
+                        let _sent = repaint.send(());
+                    });
                     Some(Controller::start_with_device(session, Model::M32, device))
                 },
                 |session| {
-                    // The native window needs a display. Its close path checks the same flag.
+                    // Like the native window, wake on session updates and close on quit.
                     while !session.is_quitting() {
-                        thread::sleep(Duration::from_millis(10));
+                        wake.recv()?;
                     }
                     Ok(())
                 },
             )
         },
-    );
+    )
 }
 
-fn assert_restores_keyboard(test: &str, run: impl FnOnce(UnixDatagram) -> anyhow::Result<()>) {
+fn assert_restores_keyboard(
+    test: &str,
+    run: impl FnOnce(UnixDatagram) -> Result<()>,
+) -> Result<()> {
     const PEER: &str = "FF_SHUTDOWN_TEST_PEER";
     const TIMEOUT: Duration = Duration::from_secs(5);
     if let Some(peer) = env::var_os(PEER) {
-        let device = UnixDatagram::unbound().expect("create a test device");
-        device.connect(peer).expect("connect the test device");
-        run(device).expect("the child shuts down cleanly");
-        return;
+        let device = UnixDatagram::unbound()?;
+        device.connect(peer)?;
+        return run(device);
     }
 
     for signal in ["INT", "TERM"] {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir()?;
         let address = root.path().join("hid");
-        let peer = UnixDatagram::bind(&address).unwrap();
-        peer.set_read_timeout(Some(TIMEOUT)).unwrap();
-        let mut child = Command::new(env::current_exe().unwrap())
+        let peer = UnixDatagram::bind(&address)?;
+        peer.set_read_timeout(Some(TIMEOUT))?;
+        let mut child = Command::new(env::current_exe()?)
             .args(["--exact", test])
             .env(PEER, &address)
             .env("XDG_RUNTIME_DIR", root.path())
-            .spawn()
-            .unwrap();
+            .spawn()?;
 
         // Once the keyboard is in host mode, even a signal during startup must restore it.
         let mut report = [0; 1024];
@@ -92,25 +98,22 @@ fn assert_restores_keyboard(test: &str, run: impl FnOnce(UnixDatagram) -> anyhow
             .status();
         let deadline = Instant::now() + TIMEOUT;
         let exited = loop {
-            let status = child.try_wait().unwrap();
+            let status = child.try_wait()?;
             if status.is_some() || Instant::now() >= deadline {
                 break status;
             }
             thread::sleep(Duration::from_millis(10));
         };
         if exited.is_none() {
-            child.kill().unwrap();
-            child.wait().unwrap();
+            child.kill()?;
+            child.wait()?;
         }
 
-        assert!(
-            entered_host.unwrap(),
-            "{test} must put the device in host mode"
-        );
-        assert!(sent.unwrap().success(), "send SIG{signal}");
-        let status = exited.expect("the child must stop after the signal");
-        peer.set_nonblocking(true).unwrap();
-        assert!(
+        ensure!(entered_host?, "{test} must put the device in host mode");
+        ensure!(sent?.success(), "send SIG{signal}");
+        let status = exited.context("the child must stop after the signal")?;
+        peer.set_nonblocking(true)?;
+        ensure!(
             std::iter::from_fn(|| peer
                 .recv(&mut report)
                 .ok()
@@ -118,7 +121,11 @@ fn assert_restores_keyboard(test: &str, run: impl FnOnce(UnixDatagram) -> anyhow
             .any(|restored| restored),
             "{test} did not restore MIDI mode on SIG{signal}: {status}"
         );
-        assert!(status.success(), "{test} did not exit cleanly: {status}");
-        assert!(!root.path().join("fast-forward/ff.sock").exists());
+        ensure!(status.success(), "{test} did not exit cleanly: {status}");
+        ensure!(
+            !root.path().join("fast-forward/ff.sock").exists(),
+            "{test} left the IPC socket behind"
+        );
     }
+    Ok(())
 }

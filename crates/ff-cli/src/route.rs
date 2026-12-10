@@ -17,6 +17,7 @@ use crate::output;
 
 mod generate;
 mod serve;
+mod shutdown_signals;
 #[cfg(test)]
 mod tests;
 
@@ -231,19 +232,26 @@ fn run_window(
     show_window: impl FnOnce(SessionHandle) -> Result<()>,
 ) -> Result<()> {
     let server = ipc::Server::bind(&ipc::socket_path()?)?;
+    let mut signals = shutdown_signals::ShutdownSignals::register()?;
     let session = Session::open_with_options(file.map(PathBuf::from), audio, no_midi)?;
     let _controller = start_controller(session.clone());
     let handle = session.clone();
-    let shutdown = server.shutdown_handle();
-    let ipc = std::thread::Builder::new()
-        .name("ff-ipc".into())
-        .spawn(move || server.run(&handle))?;
-    let window = show_window(session);
-    shutdown.stop();
-    let result = ipc
-        .join()
-        .map_err(|_panic| anyhow::anyhow!("the IPC server stopped unexpectedly"))?;
-    window.and(result)
+    let quit = session.clone();
+    signals.watch(
+        move || quit.request_shutdown(),
+        || {
+            let shutdown = server.shutdown_handle();
+            let ipc = std::thread::Builder::new()
+                .name("ff-ipc".into())
+                .spawn(move || server.run(&handle))?;
+            let window = show_window(session);
+            shutdown.stop();
+            let result = ipc
+                .join()
+                .map_err(|_panic| anyhow::anyhow!("the IPC server stopped unexpectedly"))?;
+            window.and(result)
+        },
+    )
 }
 
 #[cfg(not(feature = "ui"))]
