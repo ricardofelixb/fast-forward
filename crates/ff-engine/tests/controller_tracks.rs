@@ -162,6 +162,35 @@ fn encoder_and_headless_pushes_select_note_tracks_in_track_order() {
 }
 
 #[test]
+fn track_view_shows_four_rows_and_expires_after_five_idle_seconds() {
+    let mut keyboard = Keyboard::new();
+    for name in ["Pad", "Brass"] {
+        keyboard.execute(Command::parse_text("track add", &[name]).unwrap());
+    }
+    keyboard.press(&[Button::Track]);
+    let track = (Button::Track, Level::Bright);
+    keyboard.expect_leds(&[track]);
+    keyboard.expect_frame(&screen::message(&[
+        ">   Bass", "    Keys", "    Lead", "    Pad",
+    ]));
+    let start = Instant::now();
+    keyboard.turn_encoder(4);
+    keyboard.expect_frame(&screen::message(&[
+        "    Keys",
+        "    Lead",
+        "    Pad",
+        ">   Brass",
+    ]));
+    keyboard
+        .peer
+        .set_read_timeout(Some(Duration::from_secs(7)))
+        .unwrap();
+    keyboard.expect_leds(&[]);
+    keyboard.expect_page("Brass");
+    assert!(start.elapsed() >= Duration::from_secs(5));
+}
+
+#[test]
 fn shifted_page_buttons_edit_the_selected_track_and_follow_other_callers() {
     let mut keyboard = Keyboard::new();
     let mute = (Button::PageLeft, Level::Bright);
