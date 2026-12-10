@@ -896,6 +896,7 @@ impl Project {
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
+            | Command::PluginPresetList { .. }
             | Command::PluginParamList { .. }
             | Command::PluginParamGet { .. }
             | Command::PluginShow { .. }

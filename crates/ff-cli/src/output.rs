@@ -213,6 +213,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "midi list" => midi_ports(&serde_json::from_value::<Vec<MidiPortStatus>>(data)?),
         "patch list" => patches::list(data["patches"].take()),
         "plugin param list" | "plugin param get" | "plugin param set" => plugin_params(&data),
+        "plugin preset list" => plugin_presets(&data),
         "plugin show" => plugin_opened(&data),
         "kit list" => patches::kits(data["kits"].take(), true),
         "kit show" => patches::kits(data, false),
@@ -458,6 +459,24 @@ fn plugin_params(data: &Value) -> Result<()> {
         writeln!(out)?;
     }
     Ok(())
+}
+
+fn plugin_presets(data: &Value) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if data["supported"] == false {
+        return Ok(writeln!(out, "Plugin does not support preset discovery.")?);
+    }
+    if data["complete"] == false {
+        return Ok(writeln!(out, "Preset index is not ready.")?);
+    }
+    let presets = data["presets"].as_array().context("missing presets")?;
+    rows(
+        out,
+        presets.iter().map(|preset| {
+            ["category", "name", "collection", "ref"]
+                .map(|key| preset[key].as_str().unwrap_or_default().to_owned())
+        }),
+    )
 }
 
 fn automation_targets(data: &Value) -> Result<()> {

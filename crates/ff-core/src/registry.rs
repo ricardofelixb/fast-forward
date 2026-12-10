@@ -618,6 +618,12 @@ commands! {
         text: bool => param("text", OnOff, false, Some("off"), Argument::Switch, "Let the plugin convert the value from text");
         state: PreparedClapEdit
     } => "plugin param set", Edit, "Set a CLAP parameter and save it in the instrument state", "fast-forward plugin param set t1 Amp/Level 0.25 --json";
+    PluginPresetList {
+        track: String => TRACK,
+        find: Option<String> => param("find", Text, false, None, Flag("TEXT"), "Match all words across preset name, category, collection and features, ignoring case"),
+        #[serde(rename = "no-wait")]
+        no_wait: bool => param("no-wait", OnOff, false, Some("off"), Argument::Switch, "Return immediately if the preset index is not ready"),
+    } => "plugin preset list", Query, "List presets for a track's CLAP instrument", "fast-forward plugin preset list t1 --find bass --json";
     PluginShow { track: String => TRACK }
         => "plugin show", Session, "Open or raise the embedded X11 editor of a live CLAP instrument", "fast-forward plugin show t1";
     ClipAdd {
@@ -1258,6 +1264,7 @@ impl Command {
             | Self::PluginParamList { .. }
             | Self::PluginParamGet { .. }
             | Self::PluginParamSet { .. }
+            | Self::PluginPresetList { .. }
             | Self::PluginShow { .. }
             | Self::KitNew { .. }
             | Self::KitList

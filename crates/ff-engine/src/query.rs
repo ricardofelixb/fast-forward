@@ -244,6 +244,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
+            | Command::PluginPresetList { .. }
             | Command::KitList
             | Command::KitShow { .. }
             | Command::KitExport { .. }
@@ -315,6 +316,11 @@ pub fn execute(
             },
         )?,
         Command::PatchShow { patch } => patch_show(project, patch)?,
+        Command::PluginPresetList {
+            track,
+            find,
+            no_wait,
+        } => plugin_presets(project.track(track)?, find.as_deref(), *no_wait)?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
         Command::Measure {
@@ -387,6 +393,44 @@ fn plugin_list(kind: Option<&str>) -> Result<Value> {
         })
         .collect();
     Ok(json!({"plugins": plugins}))
+}
+
+fn plugin_presets(track: &Track, find: Option<&str>, no_wait: bool) -> Result<Value> {
+    use ff_clap::PresetStatus;
+
+    let plugin = plugin_params::instrument(track)?;
+    let status = ff_clap::preset_index(plugin, no_wait)
+        .map_err(|error| ff_dsp::clap_unavailable(track.id(), plugin, error))?;
+    let mut presets = Vec::new();
+    let supported = !matches!(status, PresetStatus::Unsupported);
+    let complete = !matches!(status, PresetStatus::Pending);
+    let mut skipped = 0;
+    if let PresetStatus::Complete(index) = status {
+        skipped = index.skipped;
+        let find = find.map(str::to_lowercase);
+        for preset in &index.presets {
+            if let Some(find) = &find {
+                let fields: Vec<_> = [&preset.name, &preset.category, &preset.collection]
+                    .into_iter()
+                    .chain(&preset.features)
+                    .map(|field| field.to_lowercase())
+                    .collect();
+                if !find
+                    .split_whitespace()
+                    .all(|term| fields.iter().any(|field| field.contains(term)))
+                {
+                    continue;
+                }
+            }
+            presets.push(json!({"name": preset.name, "ref": preset.reference, "category": preset.category,
+                "collection": preset.collection, "location": preset.location, "features": preset.features,
+                "factory": preset.factory, "user": preset.user}));
+        }
+    }
+    Ok(
+        json!({"track": track.id(), "plugin": plugin, "supported": supported,
+        "complete": complete, "skipped": skipped, "presets": presets}),
+    )
 }
 
 /// Reports native audio metadata without requiring a project.

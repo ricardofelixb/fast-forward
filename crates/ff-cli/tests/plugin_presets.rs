@@ -26,7 +26,7 @@ fn cli(dir: &Path) -> Command {
     command
 }
 
-fn read(output: Output) -> Value {
+fn read(output: &Output) -> Value {
     assert!(
         output.status.success(),
         "{}",
@@ -40,7 +40,7 @@ fn listed(name: &str, reference: &str, collection: &str) -> Value {
         "location": "plugin", "features": ["Dynamics"], "factory": true, "user": false})
 }
 
-fn reply(presets: Vec<Value>, supported: bool, complete: bool) -> Value {
+fn reply(presets: &[Value], supported: bool, complete: bool) -> Value {
     json!({"track": "t1", "plugin": "ff.fixture", "supported": supported,
         "complete": complete, "skipped": 0, "presets": presets})
 }
@@ -69,24 +69,24 @@ fn disk_lists_presets_and_matches_every_search_term() {
     let list = ["plugin", "preset", "list", "t1"];
     let quiet = listed("Quiet", "plugin#quiet", "Fixture Pack");
     assert_eq!(
-        read(run(&list)),
+        read(&run(&list)),
         reply(
-            vec![listed("Loud", "plugin#loud", "Built-in"), quiet.clone()],
+            &[listed("Loud", "plugin#loud", "Built-in"), quiet.clone()],
             true,
             true
         )
     );
     for find in ["quiet", "QUIET dynamics PACK"] {
         assert_eq!(
-            read(run(&[&list[..], &["--find", find]].concat())),
-            reply(vec![quiet.clone()], true, true)
+            read(&run(&[&list[..], &["--find", find]].concat())),
+            reply(std::slice::from_ref(&quiet), true, true)
         );
     }
     assert_eq!(
-        read(run(&[&list[..], &["--find", "quiet missing"]].concat())),
-        reply(vec![], true, true)
+        read(&run(&[&list[..], &["--find", "quiet missing"]].concat())),
+        reply(&[], true, true)
     );
-    read(run(&["track", "add", "Native"]));
+    read(&run(&["track", "add", "Native"]));
     let error = run(&["plugin", "preset", "list", "t3"]);
     assert!(!error.status.success());
     let error: Value = serde_json::from_slice(&error.stderr).unwrap();
@@ -97,7 +97,7 @@ fn disk_lists_presets_and_matches_every_search_term() {
         system.join("fixture-params.clap"),
     )
     .unwrap();
-    assert_eq!(read(run(&list)), reply(vec![], false, true));
+    assert_eq!(read(&run(&list)), reply(&[], false, true));
 }
 
 #[test]
@@ -110,11 +110,11 @@ fn live_no_wait_queues_then_reports_the_complete_index() {
     let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
     let session = Session::start_with_input(None, false, NoInput).unwrap();
     let live = thread::spawn(move || server.run(&session).expect("serve fixture session"));
-    let run = |args: &[&str]| read(cli(dir).args(args).arg("--json").output().unwrap());
+    let run = |args: &[&str]| read(&cli(dir).args(args).arg("--json").output().unwrap());
     run(&["track", "add", "Keys"]);
     run(&["track", "plugin", "t1", "ff.fixture"]);
     let poll = ["plugin", "preset", "list", "t1", "--no-wait"];
-    assert_eq!(run(&poll), reply(vec![], true, false));
+    assert_eq!(run(&poll), reply(&[], true, false));
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let result = run(&poll);
@@ -122,7 +122,7 @@ fn live_no_wait_queues_then_reports_the_complete_index() {
             assert_eq!(
                 result,
                 reply(
-                    vec![
+                    &[
                         listed("Loud", "plugin#loud", "Built-in"),
                         listed("Quiet", "plugin#quiet", "Fixture Pack")
                     ],
