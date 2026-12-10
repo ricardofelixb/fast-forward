@@ -6,8 +6,9 @@ mod roll;
 
 use std::{cell::Cell, sync::mpsc, thread};
 
-use egui::{Key, RawInput};
+use egui::{Event, Key, Modifiers, PointerButton, RawInput};
 use egui_kittest::{Harness, kittest::Queryable};
+use ff_core::Ticks;
 use ff_engine::{SessionHandle, UiKey, UiRequest};
 use ff_ui::App;
 
@@ -81,4 +82,67 @@ fn plugin_button_opens_the_built_in_patch_panel() {
         UiRequest::PatchPanel { track: "t1".into() },
     );
     ui.get_by_label("Oscillator waveform");
+}
+
+#[test]
+fn quantize_snaps_only_selected_notes_to_the_current_grid_in_one_undo_step() {
+    let handle = roll::session();
+    for (pitch, start) in [("C4", "0.19"), ("D4", "0.58"), ("E4", "0.79")] {
+        roll::execute(&handle, "note add", &["t1", pitch, start, "0.25"]);
+    }
+    let (mut ui, sender) = window(&handle);
+    roll::focus_roll(&mut ui);
+    ui.key_press(Key::CloseBracket);
+    ui.step();
+    let notes: Vec<_> = roll::notes_painted(&ui).collect();
+    assert_eq!(notes.len(), 3);
+    for (note, modifiers) in [(notes[0], Modifiers::NONE), (notes[1], Modifiers::SHIFT)] {
+        let pos = note.center();
+        ui.event(Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            ui.event(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+            ui.step();
+        }
+    }
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    request(
+        &mut ui,
+        &sender,
+        UiRequest::Quantize {
+            track: Some("t1".into()),
+        },
+    );
+    ui.get_by_label("Quantized 2 notes to 1/3 beat.");
+    let snapshot = handle.snapshot();
+    let notes = snapshot.tracks()[0].notes();
+    assert_eq!(notes[0].start(), Ticks::try_from(1.0 / 3.0).unwrap());
+    assert_eq!(notes[1].start(), Ticks::try_from(2.0 / 3.0).unwrap());
+    assert_eq!(notes[2], before.tracks()[0].notes()[2]);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    roll::execute(&handle, "undo", &[]);
+    assert_eq!(handle.snapshot(), before);
+}
+
+#[test]
+fn quantize_without_a_selection_leaves_the_project_unchanged_and_prompts() {
+    let handle = roll::session();
+    roll::execute(&handle, "note add", &["t1", "C4", "0.19", "0.25"]);
+    let (mut ui, sender) = window(&handle);
+    roll::focus_roll(&mut ui);
+    let before = handle.status();
+    request(
+        &mut ui,
+        &sender,
+        UiRequest::Quantize {
+            track: Some("t1".into()),
+        },
+    );
+    ui.get_by_label("Select notes to quantize");
+    assert_eq!(handle.status(), before);
 }
