@@ -29,6 +29,7 @@ fn live_fixture_advertises_effect_variants() {
         [
             "ff.effect",
             "ff.effect.endless",
+            "ff.effect.gui",
             "ff.effect.latency",
             "ff.effect.mono"
         ]
