@@ -1,7 +1,9 @@
 //! In-process factory used by tests without loading native libraries.
 
+mod echo;
 mod events;
 mod gate;
+pub use echo::fixture_edit_feedback;
 pub use events::{HostEvent, fixture_socket};
 pub use gate::{
     FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
@@ -53,6 +55,12 @@ impl Entry for Fixture {
                     .with_features([INSTRUMENT]),
                 PluginDescriptor::new("ff.fixture.broken", "Fixture Broken Synth")
                     .with_features([INSTRUMENT]),
+                PluginDescriptor::new("ff.effect.latency", "Fixture Delayed Effect")
+                    .with_features([AUDIO_EFFECT]),
+                PluginDescriptor::new("ff.effect.endless", "Fixture Endless Effect")
+                    .with_features([AUDIO_EFFECT]),
+                PluginDescriptor::new("ff.effect.mono", "Fixture Mono Effect")
+                    .with_features([AUDIO_EFFECT]),
             ]);
         }
         if path.is_some_and(|path| path.to_bytes().ends_with(b"/fixture-events.clap")) {
@@ -98,7 +106,14 @@ impl PluginFactoryImpl for Factory {
     }
 
     fn create_plugin<'a>(&'a self, host: HostInfo<'a>, id: &CStr) -> Option<PluginInstance<'a>> {
+        let descriptor = self
+            .0
+            .iter()
+            .find(|descriptor| descriptor.id() == Some(id))?;
         let midi = match id.to_bytes() {
+            b"ff.effect" | b"ff.effect.latency" | b"ff.effect.endless" | b"ff.effect.mono" => {
+                return Some(echo::instance(host, descriptor, id));
+            }
             b"ff.fixture"
             | b"ff.fixture.events"
             | b"ff.fixture.gui"
@@ -107,10 +122,6 @@ impl PluginFactoryImpl for Factory {
             b"ff.fixture.midi" => true,
             _ => return None,
         };
-        let descriptor = self
-            .0
-            .iter()
-            .find(|descriptor| descriptor.id() == Some(id))?;
         Some(gate::instance(host, descriptor, midi))
     }
 }

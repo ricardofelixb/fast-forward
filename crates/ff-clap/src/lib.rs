@@ -24,7 +24,7 @@ use clack_host::prelude::{HostInfo, PluginInstance, PluginInstanceError};
 pub use discovery::fixture::{
     FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY,
     FIXTURE_LIVE_FRAMES, FIXTURE_OFFSETS, FIXTURE_RESETS, FIXTURE_STOPS, HostEvent,
-    fixture_edit_gain, fixture_instances, fixture_socket,
+    fixture_edit_feedback, fixture_edit_gain, fixture_instances, fixture_socket,
 };
 pub use discovery::{Catalog, Descriptor};
 use host::Host;
