@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use ff_kontrol::screen::Frame;
+use ff_kontrol::screen::{Frame, KnobLabel, detail, message, page};
 
 #[test]
 fn frame_starts_dark_and_clips_at_the_edges() {
@@ -67,4 +67,93 @@ fn text_uses_one_cell_per_character_and_doubles_each_pixel_at_scale_two() {
     let mut blank = Frame::default();
     blank.text(0, 0, "A", 0);
     assert_eq!(blank.to_ascii(), Frame::default().to_ascii());
+}
+
+fn labels(entries: &[(usize, &str, &str, Option<f32>)]) -> [Option<KnobLabel>; 8] {
+    let mut labels = [const { None }; 8];
+    for &(slot, name, value, fraction) in entries {
+        labels[slot] = Some(KnobLabel {
+            name: name.into(),
+            value: value.into(),
+            fraction,
+        });
+    }
+    labels
+}
+
+fn assert_frame(frame: &Frame, expected: &str) {
+    let actual = frame.to_ascii();
+    assert!(actual == expected, "actual frame:\n{actual}");
+}
+
+#[test]
+fn full_page_shows_all_eight_knobs() {
+    let knobs = labels(&[
+        (0, "Cutoff", "1.2 kHz", Some(0.25)),
+        (1, "Reso", "40%", Some(0.4)),
+        (2, "Drive", "+3 dB", Some(0.5)),
+        (3, "Mix", "75%", Some(0.75)),
+        (4, "Attack", "8 ms", Some(0.125)),
+        (5, "Decay", "24 ms", Some(0.375)),
+        (6, "Sustain", "60%", Some(0.6)),
+        (7, "Release", "200 ms", Some(1.0)),
+    ]);
+    assert_frame(
+        &page("Filter", 2, 3, &knobs),
+        include_str!("fixtures/screen/full-page.txt"),
+    );
+}
+
+#[test]
+fn sparse_page_leaves_slots_empty_and_keeps_the_page_number_visible() {
+    let knobs = labels(&[(0, "Vol", "-6 dB", None), (6, "Pan", "L50", Some(0.25))]);
+    assert_frame(
+        &page(
+            "An unusually long track name that won't fit",
+            12,
+            16,
+            &knobs,
+        ),
+        include_str!("fixtures/screen/sparse-page.txt"),
+    );
+}
+
+#[test]
+fn page_clips_knob_text_without_spilling_into_the_next_slot() {
+    let knobs = labels(&[
+        (0, "SuperLongName", "123456789abcdef", None),
+        (1, "Pitch", "C4", None),
+    ]);
+    assert_frame(
+        &page("Synth", 1, 1, &knobs),
+        include_str!("fixtures/screen/clipped-name.txt"),
+    );
+}
+
+#[test]
+fn detail_shows_a_double_size_value_and_full_width_bar() {
+    assert_frame(
+        &detail("Filter cutoff", "1200 Hz", Some(0.625)),
+        include_str!("fixtures/screen/detail.txt"),
+    );
+    let blank = Frame::default();
+    for fraction in [None, Some(-1.0), Some(0.0), Some(f32::NAN)] {
+        assert_eq!(detail("", "", fraction), blank);
+    }
+    let full = detail("", "", Some(2.0));
+    assert_eq!(full, detail("", "", Some(1.0)));
+    assert!((0..128).all(|x| full.get(x, 31)));
+}
+
+#[test]
+fn message_centers_three_lines_and_stops_at_five() {
+    assert_frame(
+        &message(&["Fast Forward", "Kontrol ready", "Turn a knob"]),
+        include_str!("fixtures/screen/message.txt"),
+    );
+    assert_eq!(message(&[]), Frame::default());
+    assert_eq!(
+        message(&["One", "Two", "Three", "Four", "Five", "Six"]),
+        message(&["One", "Two", "Three", "Four", "Five"]),
+    );
 }
