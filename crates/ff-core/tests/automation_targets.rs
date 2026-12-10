@@ -4,7 +4,12 @@ use ff_core::{AutomationScale, Command, CommandError, Document, Project};
 
 fn command(line: &str) -> Result<Command, CommandError> {
     let words: Vec<_> = line.split_whitespace().collect();
-    Command::parse_text(&words[..2].join(" "), &words[2..])
+    let count = if words.starts_with(&["track", "insert"]) {
+        3
+    } else {
+        2
+    };
+    Command::parse_text(&words[..count].join(" "), &words[count..])
 }
 
 fn edit(doc: &mut Document, line: &str) {
@@ -70,6 +75,51 @@ fn stored_param_resolves_only_for_its_plugin_and_rounds_stepped_edits() {
         );
         assert_eq!(track.automation(), lanes);
     }
+}
+
+#[test]
+fn insert_lane_survives_bypass_removal_and_plugin_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song("pad");
+    edit(&mut doc, "track insert add t1 clap --plugin ff.effect");
+    doc.project().save(&path).unwrap();
+    let mut input: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    input["tracks"][0]["automation"] = serde_json::json!([{
+        "target": "i1.param:1", "enabled": true, "points": [{"beat": 0, "value": 0.5}],
+        "param": {"plugin": "ff.effect", "name": "Feedback", "module": "",
+                  "min": 0.0, "max": 0.9, "default": 0.0, "stepped": false}
+    }]);
+    std::fs::write(&path, input.to_string()).unwrap();
+    let project = Project::load(&path).unwrap();
+    let resolved = |project: &Project| {
+        let track = &project.tracks()[0];
+        let control = project.resolve_automation_target(track, "i1.param:1");
+        assert_eq!(
+            project
+                .automation_targets(track)
+                .any(|(name, _)| name == "i1.param:1"),
+            control.is_some()
+        );
+        control.is_some()
+    };
+    assert!(resolved(&project));
+    project.save(&path).unwrap();
+    let canonical = std::fs::read(&path).unwrap();
+    Project::load(&path).unwrap().save(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), canonical);
+
+    let mut doc = Document::new(project);
+    edit(&mut doc, "track insert bypass t1 i1 on");
+    assert!(resolved(doc.project()));
+    edit(&mut doc, "track insert remove t1 i1");
+    assert!(!resolved(doc.project()));
+    assert_eq!(doc.project().tracks()[0].automation().len(), 1);
+
+    input["tracks"][0]["inserts"][0]["clap_id"] = serde_json::json!("other.effect");
+    std::fs::write(&path, input.to_string()).unwrap();
+    assert!(!resolved(&Project::load(&path).unwrap()));
 }
 
 #[test]

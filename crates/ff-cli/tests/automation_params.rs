@@ -120,6 +120,92 @@ fn level_lane_changes_wav_and_measurement_on_disk_and_in_a_session() {
 }
 
 #[test]
+fn insert_lane_selectors_and_targets_are_scoped_to_the_track() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    for args in [
+        &[
+            "track",
+            "insert",
+            "add",
+            "t1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ][..],
+        &["automation", "set", "t1", "i1.param:feedback", "0", "0"],
+        &["automation", "set", "t1", "i1.param:1", "16", "0.9"],
+        &[
+            "automation",
+            "move",
+            "t1",
+            "i1.param:Feedback",
+            "16",
+            "--to",
+            "12",
+        ],
+        &["automation", "enable", "t1", "i1.param:Feedback", "off"],
+    ] {
+        ok(dir, args);
+    }
+    let reply: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
+    let inserts: Vec<_> = reply["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["insert"] == "i1")
+        .map(|row| (&row["target"], &row["name"]))
+        .collect();
+    assert_eq!(
+        inserts,
+        [
+            (&json!("i1.param:1"), &json!("Feedback")),
+            (&json!("i1.param:2"), &json!("Mix"))
+        ]
+    );
+    let reply: Value = serde_json::from_slice(&ok(
+        dir,
+        &[
+            "automation",
+            "list",
+            "t1",
+            "--target",
+            "i1.param:Feedback",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    let lane = &reply["tracks"][0]["lanes"][0];
+    assert_eq!(lane["target"], "i1.param:1");
+    assert_eq!(lane["status"], "off");
+    assert_eq!(
+        lane["points"],
+        json!([{"beat": 0.0, "value": 0.0}, {"beat": 12.0, "value": 0.9}])
+    );
+    ok(
+        dir,
+        &["automation", "remove", "t1", "i1.param:feedback", "0"],
+    );
+    ok(dir, &["track", "insert", "remove", "t1", "i1"]);
+    let reply: Value = serde_json::from_slice(&ok(
+        dir,
+        &[
+            "automation",
+            "list",
+            "t1",
+            "--target",
+            "i1.param:1",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(reply["tracks"][0]["lanes"][0]["status"], "unresolved");
+    ok(dir, &["automation", "clear", "t1", "i1.param:1"]);
+}
+
+#[test]
 fn saved_parameter_lane_does_not_hide_ambiguous_names() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
