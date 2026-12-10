@@ -161,6 +161,20 @@ impl Roll {
         editor.keyboard(key, target, &mut self.copied, project)
     }
 
+    pub(crate) fn quantize(&mut self, target: Option<Target<'_>>) -> EditResult {
+        const EMPTY: &str = "Select notes to quantize";
+        let Some((target, editor)) =
+            target.and_then(|target| Some((target, self.editors.get_mut(target.track.id())?)))
+        else {
+            return Ok(Some(Edit::Message(EMPTY.into())));
+        };
+        editor.sync(target);
+        if editor.drag.is_some() {
+            return Ok(None);
+        }
+        editor.timing(target.notes(), None, EMPTY)
+    }
+
     pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {
         if let Some(editor) = self.editors.get_mut(track) {
             if let Some(ids) = reply.get("notes").and_then(Value::as_array) {

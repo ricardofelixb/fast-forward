@@ -1206,9 +1206,23 @@ impl App {
                     }
                 }
                 UiRequest::Key(key) => inject_key(input, key),
-                UiRequest::Quantize { .. } => {}
+                UiRequest::Quantize { track } => self.quantize_selected(track.as_deref()),
             }
         }
+    }
+
+    fn quantize_selected(&mut self, track: Option<&str>) {
+        let (project, generation) = self.handle.snapshot_with_generation();
+        let target = track
+            .and_then(|id| {
+                project
+                    .tracks()
+                    .iter()
+                    .find(|track| track.id() == id && track.kind() == TrackKind::Notes)
+            })
+            .map(|track| self.roll_target(track, &project));
+        let edit = self.roll.quantize(target);
+        self.apply_roll(track, edit, Some(generation));
     }
 
     fn open_patch_picker(&mut self, project: &Project, armed: Option<&str>) {

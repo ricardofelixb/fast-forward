@@ -102,6 +102,7 @@ fn quantize_snaps_only_selected_notes_to_the_current_grid_in_one_undo_step() {
     assert_eq!(notes.len(), 3);
     for (note, modifiers) in [(notes[0], Modifiers::NONE), (notes[1], Modifiers::SHIFT)] {
         let pos = note.center();
+        ui.event(Event::ModifiersChanged(modifiers));
         ui.event(Event::PointerMoved(pos));
         for pressed in [true, false] {
             ui.event(Event::PointerButton {
@@ -113,6 +114,8 @@ fn quantize_snaps_only_selected_notes_to_the_current_grid_in_one_undo_step() {
             ui.step();
         }
     }
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    ui.step();
     let before = handle.snapshot();
     let depth = handle.status().undo_depth;
     request(
