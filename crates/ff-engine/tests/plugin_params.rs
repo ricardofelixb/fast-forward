@@ -4,11 +4,12 @@
 use std::{
     fs,
     path::Path,
+    sync::atomic::Ordering::{Acquire, Release},
     thread,
     time::{Duration, Instant},
 };
 
-use ff_clap::fixture_edit_gain;
+use ff_clap::{FIXTURE_FAIL_LOAD, FIXTURE_LIVE_LOADS, fixture_edit_gain, fixture_instances};
 use ff_core::Command;
 use ff_engine::{Request, RequestError, Session, SessionHandle};
 use serde_json::Value;
@@ -25,7 +26,7 @@ fn open(dir: &Path) -> SessionHandle {
 }
 
 fn execute(session: &SessionHandle, args: &[&str]) -> Result<Value, RequestError> {
-    let command = Command::parse_text(args[0], &args[1..]).expect("valid test command");
+    let command = Command::parse_text(args[0], &args[1..])?;
     session.execute(Request::Command(command)).result
 }
 
@@ -33,6 +34,26 @@ fn value(session: &SessionHandle, param: &str) -> Value {
     execute(session, &["plugin param get", "t1", param]).expect("read live parameter")["param"]
         ["value"]
         .clone()
+}
+
+fn render_peak(session: &SessionHandle, file: &Path) -> f32 {
+    execute(
+        session,
+        &[
+            "render",
+            file.to_str().expect("UTF-8 fixture path"),
+            "--bits",
+            "32f",
+            "--tail",
+            "0",
+        ],
+    )
+    .expect("render fixture");
+    hound::WavReader::open(file)
+        .expect("rendered WAV")
+        .samples::<f32>()
+        .map(|sample| sample.expect("valid sample").abs())
+        .fold(0.0, f32::max)
 }
 
 fn editor_gain(session: &SessionHandle, gain: u8) {
@@ -55,18 +76,13 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
     let dir = tempfile::tempdir().unwrap();
     let session = open(dir.path());
     editor_gain(&session, 64);
-    let peak = || {
-        execute(&session, &["measure", "--track", "t1", "--tail", "0"]).expect("measure fixture")
-            ["peak_dbfs"]
-            .as_f64()
-            .expect("audible fixture")
-    };
-    let before = peak();
+    let before = render_peak(&session, &dir.path().join("before.wav"));
+    assert!(before > 0.0);
 
     execute(&session, &["plugin param set", "t1", "Level", "0.25"]).unwrap();
     assert_eq!(value(&session, "Gain"), 64.0);
     assert_eq!(value(&session, "Level"), 0.25);
-    assert!((peak() - before - 20.0 * 0.25_f64.log10()).abs() < 0.001);
+    assert!((render_peak(&session, &dir.path().join("after.wav")) - before * 0.25).abs() < 1e-6);
     assert!(session.status().dirty);
     execute(&session, &["save"]).unwrap();
     assert!(!session.status().dirty);
@@ -85,4 +101,78 @@ fn live_set_preserves_the_editor_gain_in_both_revisions() {
     execute(&session, &["redo"]).unwrap();
     assert_eq!(value(&session, "Level"), 0.25);
     assert_eq!(value(&session, "Gain"), 32.0);
+}
+
+#[test]
+fn batch_loads_only_the_final_revision() {
+    if !plugin::in_fixture("batch_loads_only_the_final_revision") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    let batch = [(1, "Gain", "64"), (2, "Level", "0.25")]
+        .into_iter()
+        .map(|(line, param, value)| {
+            (
+                line,
+                Command::parse_text("plugin param set", &["t1", param, value])
+                    .expect("valid parameter edit"),
+            )
+        })
+        .collect();
+    assert_eq!(fixture_instances(), (1, 0));
+    session.execute(Request::Batch(batch)).result.unwrap();
+    assert_eq!(session.status().undo_depth, 1);
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 1);
+    assert_eq!(
+        fixture_instances(),
+        (3, 2),
+        "only the two inactive edit instances retired"
+    );
+    assert_eq!(value(&session, "Gain"), 64.0);
+    assert_eq!(value(&session, "Level"), 0.25);
+
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 2);
+    assert_eq!(value(&session, "Gain"), 128.0);
+    assert_eq!(value(&session, "Level"), 1.0);
+}
+
+#[test]
+fn rejected_live_load_restores_the_sound_and_leaves_history_untouched() {
+    if !plugin::in_fixture("rejected_live_load_restores_the_sound_and_leaves_history_untouched") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path());
+    execute(&session, &["plugin param set", "t1", "Level", "0.5"]).unwrap();
+    execute(&session, &["save"]).unwrap();
+    execute(&session, &["play"]).unwrap();
+    let before = session.status();
+    let peak = render_peak(&session, &dir.path().join("before.wav"));
+    assert!(peak > 0.0);
+
+    FIXTURE_FAIL_LOAD.store(1, Release);
+    let error = execute(&session, &["plugin param set", "t1", "Level", "0.25"]).unwrap_err();
+    assert_eq!(error.code, "clap_state_load");
+    assert_eq!(value(&session, "Level"), 0.5);
+    assert_eq!(
+        render_peak(&session, &dir.path().join("rejected.wav")).to_bits(),
+        peak.to_bits()
+    );
+    assert_eq!(session.status().revision, before.revision);
+    assert!(!session.status().dirty);
+
+    FIXTURE_FAIL_LOAD.store(1, Release);
+    assert_eq!(
+        execute(&session, &["undo"]).unwrap_err().code,
+        "clap_state_load"
+    );
+    let rejected = session.status();
+    assert_eq!(rejected.undo_depth, before.undo_depth);
+    assert_eq!(rejected.redo_depth, before.redo_depth);
+    assert!(!rejected.dirty);
+    assert_eq!(value(&session, "Level"), 0.5);
+    execute(&session, &["undo"]).unwrap();
+    assert_eq!(value(&session, "Level"), 1.0);
 }

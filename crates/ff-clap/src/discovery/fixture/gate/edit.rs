@@ -30,6 +30,8 @@ pub fn fixture_edit_gain(instance: u32, gain: u8, via_params: bool) {
 
 /// Makes this fixture instance refuse to save, or disables failure when zero.
 pub static FIXTURE_FAIL_SAVE: AtomicU32 = AtomicU32::new(0);
+/// Makes this fixture instance reject its next load after touching its state.
+pub static FIXTURE_FAIL_LOAD: AtomicU32 = AtomicU32::new(0);
 /// Makes this fixture instance report a change after writing its next snapshot.
 pub static FIXTURE_LATE_DIRTY: AtomicU32 = AtomicU32::new(0);
 
@@ -134,6 +136,25 @@ impl Main<'_> {
 
     pub(super) fn before_save(&self) -> Result<(), PluginError> {
         if FIXTURE_FAIL_SAVE.load(Ordering::Acquire) == self.shared.edit.index {
+            return Err(FAILURE);
+        }
+        Ok(())
+    }
+
+    pub(super) fn after_load(&self) -> Result<(), PluginError> {
+        if self.active.get() {
+            super::FIXTURE_LIVE_LOADS.fetch_add(1, Ordering::Relaxed);
+            self.mark_dirty();
+        }
+        if FIXTURE_FAIL_LOAD
+            .compare_exchange(
+                self.shared.edit.index,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+        {
             return Err(FAILURE);
         }
         Ok(())
