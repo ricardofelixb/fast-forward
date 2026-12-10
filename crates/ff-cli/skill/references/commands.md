@@ -28,7 +28,7 @@ Check whether a song is open and read its state before choosing what to edit.
 
 ## Tracks
 
-`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --json` to find the ID for `track plugin`, and `track patch` to switch back. Stop live playback before assigning a CLAP instrument. Use `render` or `measure` to hear or inspect it. Live `play` and `record` warn on stderr (text) or in `warnings` (JSON) about CLAP tracks that would sound or drive a compressor detector. Other tracks still play.
+`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --json` to find the ID for `track plugin`, and `track patch` to switch back. Stop live playback before assigning a CLAP instrument. `play` plays scheduled CLAP notes when audio is enabled. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing instrument.
 
 @ track add
 @ track rename
