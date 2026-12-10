@@ -102,4 +102,9 @@ impl CountIn {
     pub(crate) fn finished(&self) -> bool {
         self.elapsed == self.end
     }
+
+    pub(crate) fn pulse(&self) -> bool {
+        // The LED stays bright for the first half of each counted beat.
+        (self.elapsed as f64) < self.clock.frame_at(self.click.beat - 0.5)
+    }
 }

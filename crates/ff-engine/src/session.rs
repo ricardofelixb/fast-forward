@@ -28,6 +28,7 @@ use crate::{
     midi::{MidiRouter, MidiStatus, Ports},
     query,
     sound_library::{self, Library},
+    transport::Playhead,
 };
 
 mod hum;
@@ -110,8 +111,15 @@ pub(crate) struct Snapshot {
     pub(crate) project: Arc<Project>,
     pub(crate) load_generation: u64,
     pub(crate) status: Status,
+    pub(crate) playhead: Arc<Playhead>,
     waveforms: Arc<BTreeMap<String, Arc<media::Peaks>>>,
     quitting: bool,
+}
+
+impl Snapshot {
+    pub(crate) fn counting_in(&self) -> bool {
+        self.status.recording && !self.status.transport.playing
+    }
 }
 
 type Callback = Box<dyn Fn(&Status) + Send>;
@@ -368,7 +376,16 @@ impl Session {
     fn poll_status(&mut self, published: &RwLock<Snapshot>) -> bool {
         // Fence hum before capture closes a failed stream, even with no new samples.
         let hum_changed = self.hum.poll(&mut self.engine);
-        self.input.poll(self.document.project()) || hum_changed || self.dirty_changed(published)
+        let count_in_ended = self.engine.recording()
+            && self.engine.status().playing
+            && published
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .counting_in();
+        self.input.poll(self.document.project())
+            || hum_changed
+            || count_in_ended
+            || self.dirty_changed(published)
     }
 
     fn notify_meter_onset(&self, bank: &MeterBank, active: &mut bool, callbacks: &[Callback]) {
@@ -483,6 +500,7 @@ impl Session {
             project: Arc::new(self.document.project().clone()),
             load_generation: self.load_generation,
             status: self.status(),
+            playhead: self.engine.playhead(),
             waveforms: Arc::new(self.engine.waveforms()),
             quitting: self.quit,
         }

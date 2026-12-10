@@ -18,6 +18,7 @@ enum Action {
     Stop,
     ToggleLoop,
     ToggleClick,
+    ToggleCountIn,
     Undo,
     Redo,
     TapTempo,
@@ -38,6 +39,7 @@ const BUTTONS: &[(Button, bool, Action)] = &[
     (Button::Play, false, Action::TogglePlay),
     (Button::Play, true, Action::Restart),
     (Button::Rec, false, Action::Record),
+    (Button::Rec, true, Action::ToggleCountIn),
     (Button::Stop, false, Action::Stop),
     (Button::Loop, false, Action::ToggleLoop),
     (Button::Metro, false, Action::ToggleClick),
@@ -124,7 +126,10 @@ impl Bindings {
         leds.set(Button::Shift, Level::Dim);
         for (button, on) in [
             (Button::Play, status.transport.playing),
-            (Button::Rec, status.recording),
+            (
+                Button::Rec,
+                status.recording && (!view.counting_in() || view.playhead.count_in_pulse()),
+            ),
             (Button::Loop, status.transport.loop_region.on),
             (Button::Metro, status.click),
             (Button::Shift, self.shift),
@@ -280,6 +285,17 @@ impl Bindings {
             Action::ToggleLoop => Command::LoopOn,
             Action::ToggleClick if session.status().click => Command::ClickOff,
             Action::ToggleClick => Command::ClickOn,
+            Action::ToggleCountIn => {
+                let (command, message) = if session.status().count_in {
+                    (Command::CountInOff, "Count-in off")
+                } else {
+                    (Command::CountInOn, "Count-in on")
+                };
+                if session.execute(command.into()).result.is_ok() {
+                    display.show_message(&[message]);
+                }
+                return;
+            }
             Action::Undo => Command::Undo,
             Action::Redo => Command::Redo,
             Action::TapTempo => {

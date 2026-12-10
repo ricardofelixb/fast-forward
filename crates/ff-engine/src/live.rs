@@ -371,7 +371,11 @@ impl LiveEngine {
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
-        self.playhead.publish(&self.state.transport, self.applied);
+        self.playhead.publish(
+            &self.state.transport,
+            self.applied,
+            self.count_in.as_ref().is_some_and(CountIn::pulse),
+        );
     }
 
     /// Number of hosted samples silenced and reset after exceeding event capacity.
@@ -1081,6 +1085,10 @@ impl EngineInput {
             self.count_in = on;
             self.push(Message::CountIn(on));
         }
+    }
+
+    pub(crate) fn playhead(&self) -> Arc<Playhead> {
+        Arc::clone(&self.playhead)
     }
 
     pub(crate) const fn count_in_enabled(&self) -> bool {

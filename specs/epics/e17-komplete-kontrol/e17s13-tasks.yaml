@@ -1,7 +1,7 @@
 story_id: e17s13
 title: "Count-in before recording"
 spec: e17s13-count-in.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run --locked -p ff-engine --test count_in --test click --test realtime --test midi_record --test controller_buttons && cargo nextest run --locked -p ff-cli --test commands --test midi && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-cli --test commands --test midi"
   - id: 3
     description: Bind SHIFT+REC to the count-in toggle with a screen message and a blinking REC LED while counting.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [controller, recording]}
     verify: "cargo nextest run --locked -p ff-engine --test controller_buttons"
