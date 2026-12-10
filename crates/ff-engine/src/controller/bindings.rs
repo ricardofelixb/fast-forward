@@ -3,10 +3,7 @@ use std::time::Instant;
 use ff_core::{Command, GestureId, Ticks, Track};
 use ff_kontrol::{Button, Event, Leds, Level, screen::Frame};
 
-use super::{
-    Display, TapTempo, clap_worker::ClapWorker, knobs::KnobControls, next_gesture, note_tracks,
-    selected_track,
-};
+use super::{Display, TapTempo, knobs::KnobControls, next_gesture, note_tracks, selected_track};
 use crate::{SessionHandle, Status, session::Snapshot};
 
 #[derive(Clone, Copy)]
@@ -61,17 +58,6 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
-    pub(super) fn new(worker: Option<ClapWorker>) -> Self {
-        Self {
-            knobs: KnobControls::new(worker),
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn clap_busy(&self) -> bool {
-        self.knobs.clap_busy()
-    }
-
     pub(super) fn poll_clap(&mut self) {
         self.knobs.poll_clap();
     }
@@ -133,6 +119,29 @@ impl Bindings {
         leds
     }
 
+    fn action(&self, button: Button) -> Option<Action> {
+        BUTTONS.iter().find_map(|&(key, shifted, action)| {
+            (key == button && shifted == self.shift).then_some(action)
+        })
+    }
+
+    pub(super) fn waits_for_clap(&self, event: Event) -> bool {
+        self.knobs.clap_busy()
+            && match event {
+                Event::Encoder { .. } | Event::Pressed(Button::Up | Button::Down) => true,
+                Event::Pressed(button) => !matches!(
+                    self.action(button),
+                    None | Some(
+                        Action::PreviousPage
+                            | Action::NextPage
+                            | Action::ToggleTrackView
+                            | Action::ToggleKnobMode
+                    )
+                ),
+                _ => false,
+            }
+    }
+
     pub(super) fn handle(
         &mut self,
         event: Event,
@@ -161,9 +170,7 @@ impl Bindings {
                 self.knobs.turn(session, usize::from(knob), steps, now);
             }
             Event::Pressed(button) => {
-                if let Some(action) = BUTTONS.iter().find_map(|&(key, shifted, action)| {
-                    (key == button && shifted == self.shift).then_some(action)
-                }) {
+                if let Some(action) = self.action(button) {
                     self.execute(action, now, session, display);
                 }
             }

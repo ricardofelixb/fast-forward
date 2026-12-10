@@ -1,6 +1,7 @@
 //! Owns the HID connection for a live Komplete Kontrol keyboard.
 
 use std::{
+    collections::VecDeque,
     io::{self, ErrorKind},
     path::PathBuf,
     sync::{
@@ -227,7 +228,7 @@ fn run(
     mut discover: impl FnMut(&Registry, &SessionHandle, &mut Bindings) -> Option<Connected>,
     started: SyncSender<ControllerStatus>,
 ) {
-    let mut bindings = Bindings::new(clap_worker::ClapWorker::start(session.clone()).ok());
+    let mut bindings = Bindings::default();
     let mut active = discover(poll.registry(), session, &mut bindings);
     let mut next_discovery = Instant::now() + DISCOVERY;
     drop(started.send(session.controller_status()));
@@ -239,11 +240,6 @@ fn run(
         let deadline = active
             .as_ref()
             .map_or(next_discovery, |device| device.display.deadline());
-        let deadline = if active.is_none() && bindings.clap_busy() {
-            deadline.min(Instant::now() + Duration::from_millis(100))
-        } else {
-            deadline
-        };
         if let Err(error) = poll.poll(
             &mut events,
             Some(deadline.saturating_duration_since(Instant::now())),
@@ -285,6 +281,7 @@ struct Connected {
     io: Box<dyn Device>,
     model: Model,
     decoder: Decoder,
+    pending: VecDeque<(Event, Instant)>,
     leds: Leds,
     display: Display,
 }
@@ -313,6 +310,7 @@ impl Connected {
             io,
             model,
             decoder: Decoder::new(model),
+            pending: VecDeque::new(),
             leds,
             display,
         })
@@ -325,15 +323,15 @@ impl Connected {
         bindings: &mut Bindings,
         events: &Events,
     ) -> io::Result<()> {
-        let mut buttons_changed = false;
         for event in events.iter().filter(|event| event.token() == DEVICE) {
             if event.is_error() || event.is_read_closed() {
                 return Err(ErrorKind::NotConnected.into());
             }
             if event.is_readable() {
-                buttons_changed |= self.read(registry, session, bindings)?;
+                self.read(registry)?;
             }
         }
+        let buttons_changed = self.dispatch(session, bindings)?;
         let now = Instant::now();
         let refresh = now >= self.display.deadline();
         if buttons_changed || refresh {
@@ -342,7 +340,9 @@ impl Connected {
             if refresh {
                 let knob_page =
                     (!bindings.knobs_midi()).then(|| bindings.knob_frame(session, &view, now));
-                bindings.show_knob_error(&mut self.display);
+                if knob_page.is_some() {
+                    bindings.show_knob_error(&mut self.display);
+                }
                 self.display
                     .update(&view, now, knob_page, self.model, &mut *self.io)?;
             }
@@ -368,30 +368,36 @@ impl Connected {
         Ok(())
     }
 
-    fn read(
-        &mut self,
-        registry: &Registry,
-        session: &SessionHandle,
-        bindings: &mut Bindings,
-    ) -> io::Result<bool> {
-        let mut input = [0; 64];
+    fn dispatch(&mut self, session: &SessionHandle, bindings: &mut Bindings) -> io::Result<bool> {
         let mut buttons_changed = false;
+        // Owner commands such as Undo cannot overtake the final detents of a gesture.
+        while let Some(&(event, now)) = self.pending.front() {
+            if bindings.waits_for_clap(event) {
+                break;
+            }
+            self.pending.pop_front();
+            buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
+            let was_midi = bindings.knobs_midi();
+            bindings.handle(event, now, session, &mut self.display);
+            let midi = bindings.knobs_midi();
+            if midi != was_midi {
+                self.io
+                    .write_report(&if midi { midi_mode() } else { host_mode() })?;
+            }
+        }
+        Ok(buttons_changed)
+    }
+
+    fn read(&mut self, registry: &Registry) -> io::Result<()> {
+        let mut input = [0; 64];
         match self.io.read_report(&mut input) {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(length) => {
                 let now = Instant::now();
                 let mut events = Vec::new();
                 self.decoder.feed(&input[..length], &mut events);
-                let was_midi = bindings.knobs_midi();
-                for event in events {
-                    buttons_changed |= matches!(event, Event::Pressed(_) | Event::Released(_));
-                    bindings.handle(event, now, session, &mut self.display);
-                }
-                let midi = bindings.knobs_midi();
-                if midi != was_midi {
-                    self.io
-                        .write_report(&if midi { midi_mode() } else { host_mode() })?;
-                }
+                self.pending
+                    .extend(events.into_iter().map(|event| (event, now)));
             }
             Err(error)
                 if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
@@ -403,8 +409,7 @@ impl Connected {
             &mut SourceFd(&self.io.as_raw_fd()),
             DEVICE,
             Interest::READABLE,
-        )?;
-        Ok(buttons_changed)
+        )
     }
 }
 

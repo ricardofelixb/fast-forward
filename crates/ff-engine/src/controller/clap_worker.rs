@@ -24,7 +24,7 @@ impl Edit {
     }
 
     fn apply(self, session: &SessionHandle) -> (Reply, Option<ClapSound>) {
-        session.execute_gesture_checked(
+        session.execute_sound_gesture(
             Command::PluginParamSet {
                 track: self.track.clone(),
                 param: self.param.to_string(),
@@ -34,67 +34,78 @@ impl Edit {
             }
             .into(),
             self.gesture,
-            Some((self.track, self.sound)),
+            self.track,
+            self.sound,
         )
     }
 }
 
 pub(super) struct ClapWorker {
-    thread: Option<(Sender<Edit>, JoinHandle<()>)>,
+    send: Sender<Option<Edit>>,
+    thread: Option<JoinHandle<()>>,
     replies: Receiver<(Reply, Option<ClapSound>)>,
-    active: Option<Edit>,
+    // The front edit is the only request dispatched to the worker.
     queued: VecDeque<Edit>,
 }
 
 impl ClapWorker {
     pub(super) fn start(session: SessionHandle) -> io::Result<Self> {
-        let (send, jobs) = mpsc::channel::<Edit>();
+        let (send, jobs) = mpsc::channel::<Option<Edit>>();
         let (done, replies) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("ff-controller-clap".into())
             .spawn(move || {
-                for edit in jobs {
+                while let Ok(Some(edit)) = jobs.recv() {
                     if done.send(edit.apply(&session)).is_err() {
                         break;
                     }
                 }
             })?;
         Ok(Self {
-            thread: Some((send, thread)),
+            send,
+            thread: Some(thread),
             replies,
-            active: None,
             queued: VecDeque::new(),
         })
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.active.is_some()
+        !self.queued.is_empty()
     }
 
     pub(super) fn target(&self, track: &str, sound: &ClapSound, param: u32) -> Option<f64> {
         self.queued
             .iter()
             .rev()
-            .chain(self.active.iter())
             .find(|edit| edit.param == param && edit.targets(track, sound))
             .map(|edit| edit.value)
     }
 
     pub(super) fn queue(&mut self, edit: Edit) -> bool {
         // A new gesture keeps its own final target and its place in undo history.
-        if let Some(last) = self.queued.back_mut()
+        if self.queued.len() > 1
+            && let Some(last) = self.queued.back_mut()
             && last.gesture == edit.gesture
         {
             last.value = edit.value;
         } else {
+            if !self.busy() && self.send.send(Some(edit.clone())).is_err() {
+                return false;
+            }
             self.queued.push_back(edit);
         }
-        self.dispatch()
+        true
     }
 
     pub(super) fn poll(&mut self) -> Option<(Edit, Reply, Option<ClapSound>)> {
-        let (reply, sound) = self.replies.try_recv().ok()?;
-        let edit = self.active.take()?;
+        self.complete(self.replies.try_recv().ok()?)
+    }
+
+    fn complete(
+        &mut self,
+        (reply, sound): (Reply, Option<ClapSound>),
+    ) -> Option<(Edit, Reply, Option<ClapSound>)> {
+        let edit = self.queued.pop_front()?;
         if let Some(sound) = &sound {
             for queued in &mut self.queued {
                 if queued.targets(&edit.track, &edit.sound) {
@@ -102,30 +113,25 @@ impl ClapWorker {
                 }
             }
         }
-        self.dispatch();
-        Some((edit, reply, sound))
-    }
-
-    fn dispatch(&mut self) -> bool {
-        if self.active.is_none()
-            && let Some(edit) = self.queued.pop_front()
+        if let Some(next) = self.queued.front()
+            && self.send.send(Some(next.clone())).is_err()
         {
-            let Some((send, _)) = &self.thread else {
-                return false;
-            };
-            if send.send(edit.clone()).is_err() {
-                return false;
-            }
-            self.active = Some(edit);
+            self.queued.clear();
         }
-        true
+        Some((edit, reply, sound))
     }
 }
 
 impl Drop for ClapWorker {
     fn drop(&mut self) {
-        if let Some((send, thread)) = self.thread.take() {
-            drop(send);
+        // Finish any last target already accepted before stopping the controller.
+        while self.busy()
+            && let Ok(reply) = self.replies.recv()
+        {
+            self.complete(reply);
+        }
+        drop(self.send.send(None));
+        if let Some(thread) = self.thread.take() {
             drop(thread.join());
         }
     }

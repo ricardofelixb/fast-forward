@@ -37,20 +37,20 @@ impl ClapPage {
             }
             .into(),
         );
-        let (params, empty, error) = match reply.result {
-            Ok(mut list) => match serde_json::from_value::<Vec<Param>>(list["params"].take()) {
-                Ok(params) => {
-                    let empty = params.is_empty();
-                    (params, empty, None)
-                }
-                Err(_) => (Vec::new(), false, Some("Invalid parameter list".into())),
-            },
-            Err(error) => (
-                Vec::new(),
-                error.code == "plugin_no_params",
-                Some(error.code),
-            ),
+        let (params, error) = match reply
+            .result
+            .map_err(|error| error.code)
+            .and_then(|mut list| {
+                serde_json::from_value::<Vec<Param>>(list["params"].take())
+                    .map_err(|_invalid_row| "Invalid parameter list".into())
+            }) {
+            Ok(params) => (params, None),
+            Err(code) => (Vec::new(), Some(code)),
         };
+        let empty = params.is_empty()
+            && error
+                .as_deref()
+                .is_none_or(|code| code == "plugin_no_params");
         let title = ff_clap::installed_instruments()
             .ok()
             .and_then(|plugins| {
@@ -106,6 +106,16 @@ impl Param {
 
     pub(super) fn label(&self, target: Option<f64>) -> KnobLabel {
         let value = target.unwrap_or(self.value);
+        let text = if target.is_none() {
+            self.text.clone().unwrap_or_else(|| value.to_string())
+        } else if self.stepped() || value.to_bits() == 0 {
+            value.to_string()
+        } else if (1e-4..1e6).contains(&value.abs()) {
+            let rounded = format!("{value:.5}");
+            rounded.trim_end_matches('0').trim_end_matches('.').into()
+        } else {
+            format!("{value:.2e}")
+        };
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the screen needs only pixel precision"
@@ -117,20 +127,7 @@ impl Param {
         };
         KnobLabel {
             name: self.name.chars().take(8).collect(),
-            value: match target {
-                Some(_) if !self.stepped() => {
-                    if value.abs() >= 1e6 || (0.0 < value.abs() && value.abs() < 1e-4) {
-                        format!("{value:.2e}")
-                    } else {
-                        format!("{value:.6}")
-                            .trim_end_matches('0')
-                            .trim_end_matches('.')
-                            .into()
-                    }
-                }
-                Some(_) => value.to_string(),
-                None => self.text.clone().unwrap_or_else(|| value.to_string()),
-            },
+            value: text,
             fraction: Some(fraction),
         }
     }

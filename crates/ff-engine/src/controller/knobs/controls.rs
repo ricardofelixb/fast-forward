@@ -48,92 +48,61 @@ struct Detail {
 }
 
 impl KnobControls {
-    pub(in crate::controller) fn new(worker: Option<ClapWorker>) -> Self {
-        Self {
-            worker,
-            ..Self::default()
-        }
-    }
-
     pub(in crate::controller) fn clap_busy(&self) -> bool {
         self.worker.as_ref().is_some_and(ClapWorker::busy)
     }
 
     pub(in crate::controller) fn poll_clap(&mut self) {
-        let Some((edit, mut reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll) else {
-            return;
-        };
-        let (Some(track), Some(page)) = (&self.track, &mut self.clap) else {
-            return;
-        };
-        if !edit.targets(track, &page.sound) {
-            return;
-        }
-        match &mut reply.result {
-            Ok(result) => {
-                if let Some(sound) = sound
-                    && let Ok(param) = serde_json::from_value(result["param"].take())
-                {
-                    page.update(sound, param);
+        if let Some((edit, reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll)
+            && let (Some(track), Some(page)) = (&self.track, &mut self.clap)
+            && edit.targets(track, &page.sound)
+        {
+            match reply.result {
+                Ok(mut result) => {
+                    if let Some(sound) = sound
+                        && let Ok(param) = serde_json::from_value(result["param"].take())
+                    {
+                        page.update(sound, param);
+                    }
                 }
-            }
-            Err(error) => {
-                if self
-                    .gesture
-                    .as_ref()
-                    .is_some_and(|gesture| gesture.id == edit.gesture)
-                {
-                    self.gesture = None;
-                }
-                self.error = Some(error.code.clone());
+                Err(error) => self.error = Some(error.code),
             }
         }
     }
 
     pub(in crate::controller) fn sync(&mut self, session: &SessionHandle, view: &Snapshot) {
-        if self.generation != view.load_generation {
+        let reloaded = self.generation != view.load_generation;
+        if reloaded {
             self.generation = view.load_generation;
             self.pages.clear();
-            self.clap = None;
-            self.error = None;
-            self.clear_focus();
         }
         let track = selected_track(view);
         let id = track.map(ff_core::Track::id);
-        if self.track.as_deref() != id {
+        let sound = track.and_then(ff_core::Track::clap_sound);
+        if reloaded
+            || self.track.as_deref() != id
+            || self
+                .clap
+                .as_ref()
+                .is_some_and(|page| sound.is_none_or(|sound| !page.sound.same_assignment(sound)))
+        {
             self.track = id.map(str::to_owned);
             self.clap = None;
             self.error = None;
             self.clear_focus();
         }
-        if let Some(track) = track
-            && let Some(sound) = track.clap_sound()
-        {
-            if self
+        // The session owner may be waiting for a set. Use the cached page until it replies.
+        if let (Some(id), Some(sound)) = (id, sound)
+            && !self.clap_busy()
+            && self
                 .clap
                 .as_ref()
-                .is_some_and(|page| !page.sound.same_assignment(sound))
-            {
-                self.clap = None;
-                self.error = None;
-                self.clear_focus();
-            }
-            // The session owner may be waiting on the active set. Keep serving the
-            // cached page until the worker can hand back its new sound revision.
-            if !self.clap_busy()
-                && self
-                    .clap
-                    .as_ref()
-                    .is_none_or(|page| !page.sound.same_revision(sound))
-            {
-                let (page, error) = ClapPage::load(session, track.id(), sound);
-                self.clap = Some(page);
-                self.error = error.or_else(|| self.error.take());
-                self.gesture = None;
-            }
-        } else if self.clap.take().is_some() {
-            self.error = None;
-            self.clear_focus();
+                .is_none_or(|page| !page.sound.same_revision(sound))
+        {
+            let (page, error) = ClapPage::load(session, id, sound);
+            self.clap = Some(page);
+            self.error = error.or_else(|| self.error.take());
+            self.gesture = None;
         }
     }
 
@@ -234,19 +203,25 @@ impl KnobControls {
             let current = self.target(&track, page, param).unwrap_or(param.value);
             let value = param.turn(current, steps);
             let gesture = self.focus(slot, id.to_string(), now);
-            if value.to_bits() != current.to_bits()
-                && !self.worker.as_mut().is_some_and(|worker| {
-                    worker.queue(Edit {
-                        track,
-                        sound,
-                        param: id,
-                        value,
-                        gesture,
-                    })
-                })
+            if value.to_bits() == current.to_bits() {
+                return;
+            }
+            if self.worker.is_none() {
+                self.worker = ClapWorker::start(session.clone()).ok();
+            }
+            let edit = Edit {
+                track,
+                sound,
+                param: id,
+                value,
+                gesture,
+            };
+            if !self
+                .worker
+                .as_mut()
+                .is_some_and(|worker| worker.queue(edit))
             {
                 self.error = Some("Controller worker unavailable".into());
-                self.gesture = None;
             }
         } else if let Some(patch) = selected_patch(&view) {
             let map = KnobMap::new(patch);
@@ -298,7 +273,10 @@ impl KnobControls {
         now: Instant,
     ) -> Frame {
         self.sync(session, view);
-        if let (Some(track), Some(clap)) = (&self.track, &self.clap) {
+        // A plugin that failed to list keeps the plain track page under its error message.
+        if let (Some(track), Some(clap)) = (&self.track, &self.clap)
+            && (clap.empty || !clap.page(0).is_empty())
+        {
             if clap.empty {
                 return screen::message(&["No parameters"]);
             }
@@ -318,7 +296,7 @@ impl KnobControls {
         }
         let track = selected_track(view);
         let title = track.map_or("", ff_core::Track::name);
-        if track.is_some_and(|track| track.clap_id().is_some()) {
+        if self.clap.is_none() && track.is_some_and(|track| track.clap_id().is_some()) {
             return screen::message(&["Loading parameters"]);
         }
         let message = match track
