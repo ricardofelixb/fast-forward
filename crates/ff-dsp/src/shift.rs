@@ -203,7 +203,7 @@ impl PhaseLock {
         synthesis: usize,
     ) {
         let mut total_rise = 0.0;
-        let mut max_rise = 0.0_f32;
+        let mut squared_rises = 0.0;
         let mut previous_magnitude = 0.0;
         for (bin, (&left, &right)) in left.iter().zip(right.iter()).enumerate() {
             let mid = left + right;
@@ -224,12 +224,15 @@ impl PhaseLock {
             previous_magnitude += previous;
             let change = self.power[bin].sqrt() - previous;
             total_rise += change;
-            max_rise = max_rise.max(change);
+            squared_rises += change.max(0.0).powi(2);
         }
-        // Use magnitude instead of power so a loud note cannot mask a click.
-        // Require a net rise above 12.5% of the previous total and eight times
-        // the largest bin rise, so changes concentrated in a few bins are ignored.
-        if total_rise > (0.125 * previous_magnitude).max(8.0 * max_rise) {
+        // For an equal rise in k bins, the squared net rise divided by the
+        // sum of squared rises is k. Require a rise spread over a fraction
+        // of the spectrum, rather than a gain change on a set of harmonics.
+        let spread_floor = self.power.len() as f32 / 16.0;
+        if total_rise > 0.125 * previous_magnitude
+            && total_rise.powi(2) > spread_floor * squared_rises
+        {
             self.rotations.fill(Complex32::new(1.0, 0.0));
         } else if analysis != 0 {
             self.advance(size, analysis, synthesis);
