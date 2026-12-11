@@ -684,6 +684,7 @@ impl App {
         &mut self,
         ui: &Ui,
         click: Option<track_list::Click<'_>>,
+        project: &Project,
         status: &Status,
         generation: u64,
     ) {
@@ -697,6 +698,11 @@ impl App {
             {
                 self.focus = Focus::Tracks;
                 self.select_track(id);
+            }
+            Some(track_list::Click::SelectBus(bus)) if self.pane_input_enabled() => {
+                self.select_strip(project, bus.id());
+                self.patch_panel.visible = true;
+                self.focus = Focus::Tracks;
             }
             Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
                 self.execute(command.into());
@@ -722,11 +728,15 @@ impl App {
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
-                let height = ui.available_height();
                 let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
                 let pane = ui.max_rect();
                 let (list, lanes) =
                     pane.split_left_right_at_x(pane.left() + width.min(ui.available_width()));
+                let buses = track_list::BusRows::new(list, preferred, project.returns().len());
+                let pane = pane.with_max_y(buses.top());
+                let track_rows = list.with_max_y(buses.top());
+                let lanes = lanes.with_max_y(buses.top());
+                let height = lanes.height();
                 self.timeline.layout(lanes, char_width);
                 let mut rows = self.timeline.rows(height, preferred);
                 let scroll = if self.pane_input_enabled() && ui.rect_contains_pointer(pane) {
@@ -761,24 +771,33 @@ impl App {
                     });
                 let tracks = &tracks[visible];
                 let header = self.timeline.header(clip);
+                let paint = track_list::Paint {
+                    rows,
+                    palette: &self.palette,
+                    char_width,
+                    recording: status.armed.as_deref().filter(|_| status.recording),
+                    hum: &status.hum,
+                    meter_frame: &self.meter_frame,
+                    peak_marks: &self.peak_marks,
+                };
+                let strip = self.selected_strip(project, status.armed.as_deref());
                 let header_click = track_list::draw(
                     ui,
-                    list,
+                    track_rows,
                     tracks,
                     project,
                     selected_id,
                     &header,
-                    &track_list::Paint {
-                        rows,
-                        palette: &self.palette,
-                        char_width,
-                        recording: status.armed.as_deref().filter(|_| status.recording),
-                        hum: &status.hum,
-                        meter_frame: &self.meter_frame,
-                        peak_marks: &self.peak_marks,
-                    },
+                    &paint,
                 );
-                self.apply_header_click(ui, header_click, status, generation);
+                let bus_click = paint.buses(ui, buses, project, strip);
+                self.apply_header_click(
+                    ui,
+                    bus_click.or(header_click),
+                    project,
+                    status,
+                    generation,
+                );
                 let hover = self.timeline_pointer(ui, lanes, rows, tracks, project, generation);
                 self.timeline.draw(
                     ui,
@@ -1234,9 +1253,11 @@ impl App {
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
                         .map(|index| fresh.tracks()[index].id())
-                        .or(armed
-                            .as_deref()
-                            .filter(|_| matches!(shortcut, keys::TimelineShortcut::Enter)));
+                        .or_else(|| {
+                            armed
+                                .as_deref()
+                                .filter(|_| matches!(shortcut, keys::TimelineShortcut::Enter))
+                        });
                     let result = self.timeline.key(shortcut, &fresh, selected);
                     self.apply_timeline(ctx, result, generation);
                     if self.prompt.active

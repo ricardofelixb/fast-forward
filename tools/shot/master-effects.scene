@@ -1,0 +1,21 @@
+# Return and master rows stay at the foot of the arrangement with the mixer closed.
+ff track add Lead
+ff track add Bass
+ff return add Room --effect reverb
+ff return add Echo --effect delay
+ff clip add t1 4 12
+ff clip add t2 8 12
+ff master volume -3
+ff master effect add eq
+ff master effect set eq1.high_gain 4
+ff master effect add compressor
+ff master effect add drive
+key x
+key Right
+key Right
+key Right
+key Right
+key x
+key alt+e
+expect has accent
+expect has selection 300

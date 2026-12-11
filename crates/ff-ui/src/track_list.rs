@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, Sense, TextStyle, Ui,
-    WidgetInfo, pos2, text::LayoutJob, vec2,
+    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, ScrollArea, Sense,
+    Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
@@ -12,13 +12,42 @@ use crate::{
     Palette,
     live_meters::LiveMeters,
     mixer_view::{flag_cell, pan_label},
+    patch_panel::return_effects::Bus,
     timeline::view::Rows,
 };
 
 pub(crate) enum Click<'a> {
     Select(&'a str),
+    SelectBus(Bus<'a>),
     Edit(Command),
     ToggleHum(&'a Track),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct BusRows {
+    returns: Rect,
+    master: Rect,
+    row_height: f32,
+}
+
+impl BusRows {
+    pub(crate) fn new(list: Rect, preferred: f32, returns: usize) -> Self {
+        let row_height = preferred.min(list.height() / 3.0);
+        let master_top = list.bottom() - row_height;
+        // Large return banks scroll separately so they can't crowd out the tracks or master.
+        let returns_height = (returns as f32 * row_height).min(list.height() / 2.0 - row_height);
+        Self {
+            returns: list
+                .with_min_y(master_top - returns_height)
+                .with_max_y(master_top),
+            master: list.with_min_y(master_top),
+            row_height,
+        }
+    }
+
+    pub(crate) fn top(&self) -> f32 {
+        self.returns.top()
+    }
 }
 
 pub(crate) struct Paint<'a> {
@@ -65,6 +94,116 @@ pub(crate) fn draw<'a>(
 }
 
 impl Paint<'_> {
+    pub(crate) fn buses<'a>(
+        &self,
+        ui: &mut Ui,
+        rows: BusRows,
+        project: &'a Project,
+        selected: &str,
+    ) -> Option<Click<'a>> {
+        let mut click = None;
+        if rows.returns.is_positive() {
+            let mut returns = ui.new_child(UiBuilder::new().max_rect(rows.returns));
+            returns.spacing_mut().item_spacing.y = 0.0;
+            ScrollArea::vertical()
+                .id_salt("pinned returns")
+                .max_height(rows.returns.height())
+                .auto_shrink([false, false])
+                .show_rows(
+                    &mut returns,
+                    rows.row_height,
+                    project.returns().len(),
+                    |ui, range| {
+                        for ret in &project.returns()[range] {
+                            let (_, rect) =
+                                ui.allocate_space(vec2(ui.available_width(), rows.row_height));
+                            click = self.bus(ui, rect, Bus::Return(ret), selected).or(click);
+                        }
+                    },
+                );
+        }
+        ui.painter().hline(
+            rows.master.x_range(),
+            rows.top(),
+            Stroke::new(1.0, self.palette.selection),
+        );
+        self.bus(ui, rows.master, Bus::Master(project.master()), selected)
+            .or(click)
+            .map(Click::SelectBus)
+    }
+
+    fn bus<'a>(&self, ui: &Ui, row: Rect, bus: Bus<'a>, selected: &str) -> Option<Bus<'a>> {
+        let id = bus.id();
+        let selected = id == selected;
+        let (title, detail, volume, pan, muted) = match bus {
+            Bus::Return(ret) => (
+                format!("{id} {}", ret.name()),
+                "Return",
+                ret.volume_db(),
+                pan_label(ret.pan()),
+                ret.muted(),
+            ),
+            Bus::Master(master) => (
+                "Master".into(),
+                if master.limiter {
+                    "Limiter on"
+                } else {
+                    "Limiter off"
+                },
+                master.volume_db,
+                String::new(),
+                false,
+            ),
+        };
+        let volume = format!("{volume:+.1} dB");
+        let response = ui.interact(row, ui.scope_id().with(("bus header", id)), Sense::click());
+        response.widget_info(|| {
+            WidgetInfo::selected(
+                Role::Button,
+                response.enabled(),
+                selected,
+                format!(
+                    "{title}  {volume}  {detail} {pan}{}",
+                    if muted { " M" } else { "" }
+                )
+                .trim_end(),
+            )
+        });
+        self.background(ui, &response, id, selected, !muted);
+        let columns = self.columns(ui, row, id);
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let mut text = ui.painter().with_clip_rect(row);
+        if muted {
+            text.multiply_opacity(0.5);
+        }
+        let fg = self.palette.foreground;
+        for (rect, value, color, align) in [
+            (
+                columns.mark,
+                if selected { ">" } else { "" },
+                fg,
+                Align2::CENTER_CENTER,
+            ),
+            (
+                columns.id.union(columns.name),
+                title.as_str(),
+                fg,
+                Align2::LEFT_CENTER,
+            ),
+            (
+                columns.instrument,
+                detail,
+                self.palette.dark_foreground,
+                Align2::LEFT_CENTER,
+            ),
+            (columns.volume, &volume, fg, Align2::RIGHT_CENTER),
+            (columns.pan, &pan, fg, Align2::RIGHT_CENTER),
+        ] {
+            paint_text(&text, rect, &font, value, color, align);
+        }
+        response.clicked().then_some(bus)
+    }
+
     fn row<'a>(
         &self,
         ui: &Ui,
@@ -101,14 +240,7 @@ impl Paint<'_> {
             )
         });
         self.background(ui, &response, id, selected, audible);
-        let (labels, meter) = row.split_left_right_at_x((row.right() - 12.0).max(row.left()));
-        self.peak_marks
-            .draw_header(ui.painter(), meter, self.meter_frame, id, palette);
-        let columns = Columns::new(
-            labels,
-            ui.text_style_height(&TextStyle::Monospace),
-            self.char_width,
-        );
+        let columns = self.columns(ui, row, id);
         let dim = if audible { 1.0 } else { 0.5 };
         let full_text = ui.painter().with_clip_rect(row);
         let mut text = full_text.clone();
@@ -241,6 +373,17 @@ impl Paint<'_> {
                 on: None,
             })
         }
+    }
+
+    fn columns(&self, ui: &Ui, row: Rect, id: &str) -> Columns {
+        let (labels, meter) = row.split_left_right_at_x((row.right() - 12.0).max(row.left()));
+        self.peak_marks
+            .draw_header(ui.painter(), meter, self.meter_frame, id, self.palette);
+        Columns::new(
+            labels,
+            ui.text_style_height(&TextStyle::Monospace),
+            self.char_width,
+        )
     }
 
     fn background(&self, ui: &Ui, response: &Response, id: &str, selected: bool, audible: bool) {

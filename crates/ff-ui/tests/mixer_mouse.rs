@@ -189,6 +189,45 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
 }
 
 #[test]
+fn return_and_master_rows_stay_pinned_and_open_the_inspector_without_the_mixer() {
+    let handle = session();
+    for _ in 0..24 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "return add", &["Room", "--effect", "reverb"]);
+    execute(&handle, "master volume", &["-3"]);
+    execute(&handle, "master limiter", &["off"]);
+    execute(&handle, "master effect add", &["eq"]);
+    let mut ui = frame(&handle);
+    let track = ui.get_by_label_contains("t1 ").rect();
+    let room = ui.get_by_label_contains("r1 Room").rect();
+    let master = ui
+        .get_by_label_contains("Master  -3.0 dB  Limiter off")
+        .rect();
+    assert!(track.bottom() <= room.top() && room.bottom() <= master.top());
+
+    scroll(&mut ui, track.center(), -16.0);
+    assert!(ui.query_by_label_contains("t1 ").is_none());
+    assert_eq!(ui.get_by_label_contains("r1 Room").rect(), room);
+    assert_eq!(
+        ui.get_by_label_contains("Master  -3.0 dB  Limiter off")
+            .rect(),
+        master
+    );
+
+    click(&mut ui, room.center(), 1);
+    ui.get_by_label("Return effects");
+    ui.get_by_label("1. Reverb");
+    let master = ui
+        .get_by_label_contains("Master  -3.0 dB  Limiter off")
+        .rect();
+    click(&mut ui, master.center(), 1);
+    ui.get_by_label("Master effects");
+    ui.get_by_label("1. EQ");
+    assert!(ui.query_by_label("Mixer").is_none());
+}
+
+#[test]
 fn only_consecutive_primary_clicks_on_a_control_can_reset_it() {
     let handle = session();
     execute(&handle, "track volume", &["t1", "-10"]);
