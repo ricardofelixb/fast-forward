@@ -35,6 +35,8 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     ui.run();
     let mut previous_top = f32::NEG_INFINITY;
     for label in [
+        "EQ",
+        "Compressor",
         "Drive",
         "Delay",
         "Reverb",
@@ -100,13 +102,14 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     ui.get_by_label("No effects");
     press(&mut ui, Key::ArrowRight);
     ui.run();
-    ui.get_by_label_contains("Track effects");
+    ui.get_by_label("Master effects");
     press(&mut ui, Key::ArrowLeft);
     ui.run();
     ui.get_by_label("No effects");
+    // The selection is window-wide, so closing the mixer keeps the return inspected.
     press(&mut ui, Key::X);
     ui.run();
-    ui.get_by_label_contains("Track effects");
+    ui.get_by_label("No effects");
 }
 
 #[test]
@@ -149,17 +152,17 @@ fn alt_e_opens_the_return_panel_and_keyboard_adds_a_delay() {
     press(&mut ui, Key::Tab);
     assert!(ui.get_by_label("Add effect…").is_focused());
     press(&mut ui, Key::Enter);
-    assert!(ui.get_by_label("Drive").is_focused());
+    assert!(ui.get_by_label("EQ").is_focused());
     press(&mut ui, Key::Escape);
     assert!(ui.get_by_label("Add effect…").is_focused());
-    assert!(ui.query_by_label("Drive").is_none());
+    assert!(ui.query_by_label("EQ").is_none());
 
     press(&mut ui, Key::Enter);
     press(&mut ui, Key::ArrowDown);
-    assert!(ui.get_by_label("Delay").is_focused());
+    assert!(ui.get_by_label("Compressor").is_focused());
     press(&mut ui, Key::Enter);
     ui.run();
-    ui.get_by_label("2. Delay");
+    ui.get_by_label("2. Compressor");
     assert!(!ui.get_by_label("Move up").accesskit_node().is_disabled());
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();

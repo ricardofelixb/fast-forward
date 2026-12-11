@@ -18,4 +18,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-error: returns take track effects: drive, delay, reverb, chorus
+error: effect chains take track and bus effects: drive, delay, reverb, chorus, eq, compressor

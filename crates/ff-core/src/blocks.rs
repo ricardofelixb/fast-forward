@@ -27,6 +27,10 @@ pub enum BlockKind {
     Sampler,
     /// Stereo modulation of short delay taps.
     Chorus,
+    /// Three-band equalizer for a mixer bus.
+    Eq,
+    /// Stereo-linked compressor for a mixer bus.
+    Compressor,
 }
 
 /// The catalog entry for one block.
@@ -193,7 +197,7 @@ const fn choice(name: &'static str, values: &'static [&'static str]) -> BlockPar
     }
 }
 
-static CATALOG: [BlockSpec; 11] = [
+static CATALOG: [BlockSpec; 13] = [
     spec(
         BlockKind::Osc,
         "osc",
@@ -309,6 +313,32 @@ static CATALOG: [BlockSpec; 11] = [
             number("mix", "", 0.4, 0.0, 1.0, None),
         ],
     ),
+    BlockSpec {
+        scope: "bus",
+        ..effect(
+            BlockKind::Eq,
+            "eq",
+            &[
+                number("low_gain", "dB", 0.0, -24.0, 24.0, None),
+                number("mid_gain", "dB", 0.0, -24.0, 24.0, None),
+                number("high_gain", "dB", 0.0, -24.0, 24.0, None),
+            ],
+        )
+    },
+    BlockSpec {
+        scope: "bus",
+        ..effect(
+            BlockKind::Compressor,
+            "compressor",
+            &[
+                number("threshold", "dBFS", -18.0, -60.0, 0.0, None),
+                number("ratio", ":1", 4.0, 1.0, 20.0, None),
+                number("attack", "ms", 10.0, 0.1, 200.0, None),
+                number("release", "ms", 100.0, 5.0, 2000.0, None),
+                number("makeup", "dB", 0.0, 0.0, 24.0, None),
+            ],
+        )
+    },
 ];
 
 /// Lists the blocks in deterministic catalog order.

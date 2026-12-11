@@ -214,6 +214,12 @@ pub(crate) fn prepare(
             project.return_bus(ret)?;
             return prepare_effect(plugin);
         }
+        Command::MasterEffectAdd {
+            plugin: Some(plugin),
+            ..
+        } => {
+            return prepare_effect(plugin);
+        }
         Command::PluginParamSet {
             target,
             param,

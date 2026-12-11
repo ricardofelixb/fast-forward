@@ -412,6 +412,21 @@ fn seed_pitch_for_example(dir: &Path, command: &str) {
     }
 }
 
+fn seed_bus_for_example(dir: &Path, group: &str, command: &str) {
+    if matches!(group, "return" | "send") && command != "return add" {
+        edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
+    }
+    if command.starts_with("master effect ") && command != "master effect add" {
+        edit(dir, &["master", "effect", "add", "eq"]);
+    }
+    match command {
+        "send remove" => drop(edit(dir, &["send", "set", "t1", "r1", "-12"])),
+        "return effect move" => drop(edit(dir, &["return", "effect", "add", "r1", "delay"])),
+        "master effect move" => drop(edit(dir, &["master", "effect", "add", "compressor"])),
+        _ => {}
+    }
+}
+
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
@@ -430,9 +445,7 @@ fn each_registry_example_runs_against_a_fixture() {
         for (pitch, start) in [("C4", "0"), ("E4", "0"), ("G4", "0.25")] {
             edit(dir, &["note", "add", "t1", pitch, start, "1"]);
         }
-        if matches!(group, "return" | "send") && spec.name != "return add" {
-            edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
-        }
+        seed_bus_for_example(dir, group, spec.name);
         seed_inserts_for_example(dir, spec.name);
         seed_pitch_for_example(dir, spec.name);
         match spec.name {
@@ -461,12 +474,6 @@ fn each_registry_example_runs_against_a_fixture() {
                 for beat in ["16", "32"] {
                     edit(dir, &["automation", "set", "t1", "volume", beat, "-12"]);
                 }
-            }
-            "send remove" => {
-                edit(dir, &["send", "set", "t1", "r1", "-12"]);
-            }
-            "return effect move" => {
-                edit(dir, &["return", "effect", "add", "r1", "delay"]);
             }
             "clip move" => {
                 edit(dir, &["track", "add", "bass"]);

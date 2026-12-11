@@ -105,6 +105,8 @@ fn defaults_and_names_are_valid() {
             BlockKind::Reverb,
             BlockKind::Sampler,
             BlockKind::Chorus,
+            BlockKind::Eq,
+            BlockKind::Compressor,
         ]
     );
     assert_eq!(

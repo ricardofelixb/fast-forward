@@ -1284,6 +1284,7 @@ fn captures_before(command: &Command, owner: &str, id: &str, sound: &ClapSound) 
         Command::TrackPlugin { track, plugin } => track == id && sound.clap_id() != plugin,
         Command::ReturnRemove { ret } => ret == owner,
         Command::ReturnEffectRemove { ret, block } => ret == owner && block == id,
+        Command::MasterEffectRemove { block } => owner == "master" && block == id,
         _ => false,
     }
 }

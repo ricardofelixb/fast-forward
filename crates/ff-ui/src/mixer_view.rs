@@ -18,7 +18,6 @@ const STRIP_CHARS: f32 = 12.0;
 
 #[derive(Debug, Default)]
 pub(crate) struct Mixer {
-    selected: Option<String>,
     row: usize,
     first: usize,
     drag: Option<Drag>,
@@ -82,24 +81,21 @@ fn strips(project: &Project) -> impl Iterator<Item = Strip<'_>> + Clone {
 }
 
 impl Mixer {
-    pub(crate) fn select_armed(&mut self, armed: Option<&str>) {
+    pub(crate) fn reset_controls(&mut self) {
         self.cancel_drag();
         self.last_click = None;
-        self.selected = armed.map(str::to_owned);
         self.row = 0;
     }
 
-    fn selected(&self, project: &Project) -> usize {
+    fn selected(project: &Project, id: &str) -> usize {
         strips(project)
-            .position(|strip| Some(strip.id()) == self.selected.as_deref())
+            .position(|strip| strip.id() == id)
             .unwrap_or(0)
     }
 
-    pub(crate) fn selected_return_id<'a>(&self, project: &'a Project) -> Option<&'a str> {
-        match strips(project).nth(self.selected(project))? {
-            Strip::Return(ret) => Some(ret.id()),
-            _ => None,
-        }
+    pub(crate) fn adjacent<'a>(project: &'a Project, id: &str, delta: i8) -> Option<&'a str> {
+        let next = Self::selected(project, id).checked_add_signed(isize::from(delta))?;
+        Some(strips(project).nth(next)?.id())
     }
 
     pub(crate) fn draw(
@@ -109,15 +105,16 @@ impl Mixer {
         meters: MeterView<'_>,
         palette: &Palette,
         char_width: f32,
-        focused: bool,
+        selection: (&str, bool),
     ) -> MixerInput {
+        let (selected, focused) = selection;
         if !ui.is_enabled() {
             self.cancel_drag();
         }
         let mut input = MixerInput::default();
         ui.label("Mixer");
         let width = STRIP_CHARS * char_width;
-        let selected = self.selected(project);
+        let selected = Self::selected(project, selected);
         if let Some(strip) = strips(project).nth(selected) {
             self.row = self.row.min(strip.last_row(project));
         }
@@ -217,7 +214,7 @@ impl StripPaint<'_> {
                 row
             });
         let rect = pane.response.rect;
-        if !self.input.focused
+        if self.input.selected.is_none()
             && ui.is_enabled()
             && pane.response.contains_pointer()
             && ui.input(|i| i.pointer.primary_clicked())
@@ -378,7 +375,7 @@ mod tests {
                 MeterView::from_frame(&meters),
                 &palette,
                 8.0,
-                true,
+                ("t1", true),
             );
         });
         ui.get_by_label("-6.0 dBFS");

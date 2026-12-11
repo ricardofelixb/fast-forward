@@ -567,6 +567,56 @@ fn return_echo_survives_stop_seek_and_chain_edits() {
     assert!(handle.snapshot().is_err());
 }
 
+#[test]
+fn live_master_chain_matches_the_render_and_edits_without_allocating() {
+    let mut doc = song();
+    for (name, args) in [
+        ("master effect add", &["eq"][..]),
+        ("master effect set", &["eq1.high_gain", "12"]),
+        ("master effect add", &["compressor"]),
+        ("master effect add", &["drive"]),
+    ] {
+        edit(&mut doc, name, args);
+    }
+    compare_live_with_render(doc.project());
+
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let mut callback = [0.0; 64 * 2];
+    live.process(&mut callback);
+    for (name, args) in [
+        ("master effect set", &["eq1.high_gain", "-6"][..]),
+        ("master effect bypass", &["compressor1", "on"]),
+        ("master effect move", &["drive1", "1"]),
+        ("master effect remove", &["eq1"]),
+    ] {
+        edit(&mut doc, name, args);
+        input.update(doc.project());
+        let count = allocation_counter::measure(|| live.process(&mut callback));
+        assert_eq!(count.count_total, 0, "allocation after {name}");
+        input.reclaim();
+    }
+}
+
+#[test]
+fn live_master_clap_matches_the_render_and_processes_the_whole_mix() {
+    if !plugin::in_fixture("live_master_clap_matches_the_render_and_processes_the_whole_mix") {
+        return;
+    }
+    let mut doc = song();
+    let dry = compare_live_with_render(doc.project());
+    edit(
+        &mut doc,
+        "master effect add",
+        &["clap", "--plugin", "ff.effect.latency"],
+    );
+    let wet = compare_live_with_render(doc.project());
+    let delay = (ff_clap::BLOCK_FRAMES + 32) * 2;
+    assert!(dry[0] > 0.0);
+    assert!(wet[..delay].iter().all(|&sample| sample == 0.0));
+    assert_eq!(wet[delay].to_bits(), (dry[0] * 0.5).to_bits());
+}
+
 fn compare_live_with_render(project: &Project) -> Vec<f32> {
     let (mut live, mut input) = engine::new(project, RATE);
     input.transport(TransportCommand::Play);

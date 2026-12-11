@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
+    Argument, CommandSpec, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
 };
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
@@ -1241,6 +1241,23 @@ fn input_channel_label(channel: Option<NonZeroU16>) -> String {
     channel.map_or_else(String::new, |channel| format!("input {channel}"))
 }
 
+#[derive(Deserialize)]
+struct EffectLabel {
+    id: String,
+    #[serde(default)]
+    bypassed: bool,
+}
+
+impl EffectLabel {
+    fn text(self) -> String {
+        if self.bypassed {
+            format!("{} (bypassed)", self.id)
+        } else {
+            self.id
+        }
+    }
+}
+
 fn mixer(data: Value) -> Result<()> {
     #[derive(Deserialize)]
     struct TrackStrip {
@@ -1253,12 +1270,6 @@ fn mixer(data: Value) -> Result<()> {
         sends: Vec<Send>,
     }
     #[derive(Deserialize)]
-    struct EffectLabel {
-        id: String,
-        #[serde(default)]
-        bypassed: bool,
-    }
-    #[derive(Deserialize)]
     struct ReturnStrip {
         id: String,
         name: String,
@@ -1268,8 +1279,15 @@ fn mixer(data: Value) -> Result<()> {
         effects: Vec<EffectLabel>,
     }
     #[derive(Deserialize)]
+    struct MasterStrip {
+        volume_db: f64,
+        limiter: bool,
+        #[serde(default)]
+        effects: Vec<EffectLabel>,
+    }
+    #[derive(Deserialize)]
     struct Mixer {
-        master: Master,
+        master: MasterStrip,
         tracks: Vec<TrackStrip>,
         returns: Vec<ReturnStrip>,
     }
@@ -1278,18 +1296,24 @@ fn mixer(data: Value) -> Result<()> {
         tracks,
         returns,
     } = serde_json::from_value(data)?;
+    let limiter = if master.limiter {
+        "limiter on"
+    } else {
+        "limiter off"
+    };
     let master_row = [
         "master".into(),
         String::new(),
         format!("{:.1} dB", master.volume_db),
         String::new(),
         String::new(),
-        if master.limiter {
-            "limiter on"
-        } else {
-            "limiter off"
-        }
-        .into(),
+        master
+            .effects
+            .into_iter()
+            .map(EffectLabel::text)
+            .chain([limiter.into()])
+            .collect::<Vec<_>>()
+            .join(", "),
     ];
     let tracks = tracks.into_iter().map(|track| {
         let flags = match (track.muted, track.soloed) {
@@ -1317,13 +1341,7 @@ fn mixer(data: Value) -> Result<()> {
         let effects = ret
             .effects
             .into_iter()
-            .map(|effect| {
-                if effect.bypassed {
-                    format!("{} (bypassed)", effect.id)
-                } else {
-                    effect.id
-                }
-            })
+            .map(EffectLabel::text)
             .collect::<Vec<_>>()
             .join(", ");
         [

@@ -12,6 +12,8 @@ The user runs `fast-forward open song.ffp` to open the window. There is one sess
 
 If no session is running, you can start `fast-forward serve song.ffp` in the background to play a draft through the speakers. Use `fast-forward serve --no-audio --no-midi` when you don't want to open any devices. Transport commands such as `fast-forward play` and `fast-forward stop` still work without audio.
 
+`launcher install` needs no session and registers `.ffp` songs. Its JSON includes the `mime` package path. Both launcher commands list missing cache tools in `missing_tools`.
+
 ## Check a Komplete Kontrol keyboard
 
 `fast-forward status --json` reports the live session's `controller.state`:
@@ -34,13 +36,15 @@ Use the same live session so the user's playing lands in the project you're edit
 4. `fast-forward record` to start the take.
 5. `fast-forward stop` to stop and commit the take.
 
+Choose an input with `input select` before recording. Use `count-in on` for four clicks before a take from stop, or `count-in off` to start immediately.
+
 Each nonempty take is one undo step in the shared history.
 
 ## Stay in step
 
 After your edit, note the `revision` from `fast-forward status --json`. Before editing again, check it. If it has gone up, someone else changed the project. Read `fast-forward state --json` again and look up the current clip and note IDs before editing. Read state again if `project_path` changed, too.
 
-A live `fast-forward plugin param set t1 Level 0.25` normally changes the instrument on its next audio block, even with the transport stopped. Held notes keep playing. The same applies to CLAP inserts and return effects: pass the effect ID to change it without resetting its tail.
+A live `fast-forward plugin param set t1 Level 0.25` normally changes the instrument on its next audio block, even with the transport stopped. Held notes keep playing. The same applies to CLAP inserts and effects on returns and master: pass the effect ID to change it without resetting its tail.
 
 `fast-forward undo` and `fast-forward redo` share history with the window and other clients. Only undo straight after your own edit, after checking that the song and revision still match what you noted. Otherwise you might undo the user's take or another edit.
 

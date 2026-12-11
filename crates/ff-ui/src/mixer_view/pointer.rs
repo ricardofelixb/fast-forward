@@ -9,7 +9,7 @@ use super::{Mixer, Strip, controls::Control, pan_label};
 #[derive(Default)]
 pub(crate) struct MixerInput {
     pub(super) control_clicked: bool,
-    pub(crate) focused: bool,
+    pub(crate) selected: Option<String>,
     pub(crate) commands: Vec<Command>,
 }
 
@@ -49,13 +49,10 @@ impl Mixer {
     }
 
     pub(super) fn choose(&mut self, strip: Strip<'_>, row: usize, input: &mut MixerInput) {
-        if input.focused {
-            return;
+        if input.selected.is_none() {
+            self.row = row;
+            input.selected = Some(strip.id().to_owned());
         }
-        self.selected = Some(strip.id().to_owned());
-        self.row = row;
-        input.focused = true;
-        input.commands.extend(strip.arm());
     }
 
     pub(super) fn control_row(

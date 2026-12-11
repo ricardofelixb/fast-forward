@@ -4,7 +4,7 @@ Fast Forward supports the Native Instruments Komplete Kontrol M32, A25, A49 and 
 
 ## Setup and status
 
-Run `fast-forward controller setup` once per machine to install the udev rule for buttons, knobs, LEDs and screen. It may ask for administrator approval. After that, just plug in the keyboard and open the window or run `fast-forward serve`. No per-session command, MIDI learn or replug setup is needed. The controller doesn't run with `--no-midi` or `-p`.
+Run `fast-forward controller setup` once per machine to install the udev rule for buttons, knobs, LEDs and screen. It needs no running session and may ask for administrator approval. Add `--print` to copy the udev rule without installing it. After that, just plug in the keyboard and open the window or run `fast-forward serve`. No per-session command, MIDI learn or replug setup is needed. The controller doesn't run with `--no-midi` or `-p`.
 
 The keys and touch strips arrive as normal MIDI and need no controller setup. Fast Forward uses the notes but currently ignores pitch bend and modulation. Octave buttons are handled by the keyboard itself.
 

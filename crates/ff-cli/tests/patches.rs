@@ -41,7 +41,7 @@ fn catalog_describes_defaults_modulation_and_builtin_endpoints() {
     let dir = tempdir().unwrap();
     let catalog = data(&run(dir.path(), &["blocks", "--json"]));
     let blocks = catalog["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 11);
+    assert_eq!(blocks.len(), 13);
     assert_eq!(
         blocks
             .iter()

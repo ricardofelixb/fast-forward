@@ -7,7 +7,7 @@ use std::{mem, sync::Arc};
 use ff_clap::BlockTime;
 use ff_core::{
     Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
-    Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
+    Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
 };
 
 use crate::{
@@ -25,7 +25,7 @@ use crate::{
     master::master_gains,
     meter::Peak,
     ramp::Ramp,
-    returns::{ReturnMixer, active_blocks, return_gains},
+    returns::{BusSettings, EffectChain, ReturnMixer, active_blocks, return_gains},
     strip::{Sends, automated_gain, base_gain, pan_gains, volume_lane},
     voice::{NoteOn, Origin, end_beat},
 };
@@ -306,7 +306,8 @@ enum Change {
     Layout(Layout),
     Sends(usize, Sends),
     ReturnGain(usize, Stereo),
-    ReturnBlock(usize, usize, [f64; 4]),
+    MasterEffects(EffectChain),
+    BusBlock(Option<usize>, usize, BusSettings),
     Returns(ReturnLayout),
 }
 
@@ -397,9 +398,12 @@ impl LiveChange {
             Change::Returns(layout) => {
                 for (slot, ret) in layout.slots.iter_mut().zip(after.returns()) {
                     if let Some(slot) = slot {
-                        slot.prepare_live(ret, rate, prepare);
+                        slot.effects.prepare_live(ret.effects(), rate, prepare);
                     }
                 }
+            }
+            Change::MasterEffects(chain) => {
+                chain.prepare_live(after.master().effects(), rate, prepare);
             }
             _ => {}
         }
@@ -497,8 +501,10 @@ impl Mixer {
             slot.inserts.prepare_live(track, self.rate, prepare);
         }
         for (slot, ret) in self.returns.iter_mut().flatten().zip(project.returns()) {
-            slot.prepare_live(ret, self.rate, prepare);
+            slot.effects.prepare_live(ret.effects(), self.rate, prepare);
         }
+        self.master_effects
+            .prepare_live(project.master().effects(), self.rate, prepare);
     }
 
     /// Stops processing before returning live tracks to the session thread.
@@ -841,9 +847,24 @@ impl Mixer {
                 }
                 return None;
             }
-            Change::ReturnBlock(index, block, values) => {
-                if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
-                    ret.configure(block, values, self.fade_frames);
+            Change::MasterEffects(mut chain) => {
+                chain.carry_clap(&mut self.master_effects);
+                mem::swap(&mut chain, &mut self.master_effects);
+                return Some(Retired {
+                    _data: Change::MasterEffects(chain),
+                });
+            }
+            Change::BusBlock(index, block, values) => {
+                let chain = match index {
+                    None => Some(&mut self.master_effects),
+                    Some(index) => self
+                        .returns
+                        .get_mut(index)
+                        .and_then(Option::as_mut)
+                        .map(|ret| &mut ret.effects),
+                };
+                if let Some(chain) = chain {
+                    chain.configure(block, values, self.rate, self.fade_frames);
                 }
                 return None;
             }
@@ -869,7 +890,7 @@ impl Mixer {
                 let old = &mut self.returns[previous];
                 match (slot.as_mut(), old.as_mut()) {
                     (Some(next), Some(old)) => {
-                        next.carry_clap(old);
+                        next.effects.carry_clap(&mut old.effects);
                         mem::swap(&mut next.peak, &mut old.peak);
                     }
                     _ => *slot = old.take(),
@@ -1195,6 +1216,28 @@ fn stop_hosted(instrument: &mut Instrument) {
     }
 }
 
+fn master_changes(old_master: &Master, master: &Master, rate: u32, mut send: impl FnMut(Change)) {
+    let gains = master_gains(master);
+    if master_gains(old_master).map(f64::to_bits) != gains.map(f64::to_bits)
+        || old_master.limiter != master.limiter
+    {
+        send(Change::Master {
+            gains,
+            limiter: master.limiter,
+        });
+    }
+    if same_bus_effects(old_master.effects(), master.effects()) {
+        bus_block_changes(None, old_master.effects(), master.effects(), rate, send);
+    } else {
+        send(Change::MasterEffects(EffectChain::compile(
+            "master",
+            master.effects(),
+            Some(old_master.effects()),
+            rate,
+        )));
+    }
+}
+
 /// Compiles only changes between two snapshots, keeping unaffected tracks and voices in place.
 pub fn live_changes(
     before: &Project,
@@ -1207,12 +1250,7 @@ pub fn live_changes(
     let retimed = before.tempo().to_bits() != after.tempo().to_bits();
     let mut changes = Vec::new();
     let mut send = |message| changes.push(LiveChange(message));
-    if before.master() != after.master() {
-        send(Change::Master {
-            gains: master_gains(after.master()),
-            limiter: after.master().limiter,
-        });
-    }
+    master_changes(before.master(), after.master(), rate, &mut send);
     let previous: Vec<_> = previous_tracks(before, after).collect();
     let tracks_changed = layout_changed(&previous, before.tracks().len());
     if tracks_changed {
@@ -1511,7 +1549,7 @@ fn same_blocks(before: &[Block], after: &[Block]) -> bool {
             .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind())
 }
 
-fn same_return_effects(before: &[ReturnEffect], after: &[ReturnEffect]) -> bool {
+fn same_bus_effects(before: &[ReturnEffect], after: &[ReturnEffect]) -> bool {
     before.len() == after.len()
         && before.iter().zip(after).all(|(a, b)| {
             a.id() == b.id()
@@ -1540,7 +1578,7 @@ fn return_changes(
         .iter()
         .zip(&previous)
         .map(|(ret, &old)| {
-            old.filter(|&i| same_return_effects(before.returns()[i].effects(), ret.effects()))
+            old.filter(|&i| same_bus_effects(before.returns()[i].effects(), ret.effects()))
         })
         .collect();
     let changed = layout_changed(&keep, before.returns().len());
@@ -1581,13 +1619,23 @@ fn return_changes(
         if gain.map(f32::to_bits) != return_gains(old).map(f32::to_bits) {
             send(Change::ReturnGain(index, gain));
         }
-        for (block, (a, b)) in active_blocks(old).zip(active_blocks(ret)).enumerate() {
-            if a != b {
-                send(Change::ReturnBlock(index, block, Effect::settings(b, rate)));
-            }
-        }
+        bus_block_changes(Some(index), old.effects(), ret.effects(), rate, &mut send);
     }
     changed
+}
+
+fn bus_block_changes(
+    index: Option<usize>,
+    before: &[ReturnEffect],
+    after: &[ReturnEffect],
+    rate: u32,
+    mut send: impl FnMut(Change),
+) {
+    for (block, (a, b)) in active_blocks(before).zip(active_blocks(after)).enumerate() {
+        if a != b {
+            send(Change::BusBlock(index, block, BusSettings::new(b, rate)));
+        }
+    }
 }
 
 fn strip_change(

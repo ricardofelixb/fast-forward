@@ -57,6 +57,11 @@ pub enum Outcome {
         /// The new effect's ID.
         effect: String,
     },
+    /// A CLAP master effect was created.
+    MasterEffect {
+        /// The new effect's ID.
+        effect: String,
+    },
     /// A clip was created.
     Clip {
         /// The new clip's ID.
@@ -1005,6 +1010,32 @@ impl Project {
                 }
                 changed
             }
+            Command::MasterEffectAdd { kind, id, plugin } => {
+                if let Some(plugin) = plugin {
+                    Outcome::MasterEffect {
+                        effect: self.add_clap_bus_effect(None, plugin)?,
+                    }
+                } else {
+                    self.master.effects.add_effect(&kind, id)?;
+                    changed
+                }
+            }
+            Command::MasterEffectBypass { effect, on } => {
+                self.master.effects.bypass_effect(&effect, on)?;
+                changed
+            }
+            Command::MasterEffectMove { effect, position } => {
+                self.master.effects.move_effect(&effect, position)?;
+                changed
+            }
+            Command::MasterEffectRemove { block } => {
+                self.master.effects.remove_effect(&block)?;
+                changed
+            }
+            Command::MasterEffectSet { parameter, value } => {
+                self.master.effects.set_effect(&parameter, &value)?;
+                changed
+            }
             Command::ReturnAdd { name, effect } => Outcome::Return {
                 ret: self.add_return(name, effect.as_deref())?,
             },
@@ -1032,15 +1063,15 @@ impl Project {
                 plugin,
             } => {
                 if let Some(plugin) = plugin {
-                    let effect = self.add_clap_return_effect(&ret, plugin)?;
+                    let effect = self.add_clap_bus_effect(Some(&ret), plugin)?;
                     Outcome::ReturnEffect { ret, effect }
                 } else {
-                    self.return_mut(&ret)?.add_effect(&kind, id)?;
+                    self.return_mut(&ret)?.effects.add_effect(&kind, id)?;
                     changed
                 }
             }
             Command::ReturnEffectBypass { ret, effect, on } => {
-                self.return_mut(&ret)?.bypass_effect(&effect, on)?;
+                self.return_mut(&ret)?.effects.bypass_effect(&effect, on)?;
                 changed
             }
             Command::ReturnEffectMove {
@@ -1048,11 +1079,13 @@ impl Project {
                 effect,
                 position,
             } => {
-                self.return_mut(&ret)?.move_effect(&effect, position)?;
+                self.return_mut(&ret)?
+                    .effects
+                    .move_effect(&effect, position)?;
                 changed
             }
             Command::ReturnEffectRemove { ret, block } => {
-                self.return_mut(&ret)?.remove_effect(&block)?;
+                self.return_mut(&ret)?.effects.remove_effect(&block)?;
                 changed
             }
             Command::ReturnEffectSet {
@@ -1060,7 +1093,9 @@ impl Project {
                 parameter,
                 value,
             } => {
-                self.return_mut(&ret)?.set_effect(&parameter, &value)?;
+                self.return_mut(&ret)?
+                    .effects
+                    .set_effect(&parameter, &value)?;
                 changed
             }
             Command::SendSet { track, ret, db } => {

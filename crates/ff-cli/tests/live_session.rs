@@ -160,8 +160,10 @@ fn master_confirmation_and_undo_use_the_committed_state() {
     );
     let edits = r#"{"cmd":"master limiter","args":{"on":true,"gain-db":9}}"#;
     assert_eq!(json_ok(apply_batch(root, edits).unwrap())["applied"], 1);
-    let driven = serde_json::json!({"volume_db": -3.0, "limiter": true, "limiter_gain_db": 9.0});
+    let mut driven =
+        serde_json::json!({"volume_db": -3.0, "limiter": true, "limiter_gain_db": 9.0});
     assert_eq!(master(), driven);
+    driven["effects"] = serde_json::json!([]);
     assert_eq!(json_ok(run(root, &["mixer", "--json"]))["master"], driven);
     ok(run(root, &["undo"]));
     assert_eq!(master()["limiter"], false);
@@ -201,7 +203,7 @@ fn live_mixer_shows_returns_and_undoes_sends() {
     let before = mixer();
     assert_eq!(
         before["master"],
-        serde_json::json!({"volume_db": 0.0, "limiter": true, "limiter_gain_db": 0.0})
+        serde_json::json!({"volume_db": 0.0, "limiter": true, "limiter_gain_db": 0.0, "effects": []})
     );
     assert_eq!(
         before["tracks"][0]["sends"],

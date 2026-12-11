@@ -322,54 +322,7 @@ fn every_edit_round_trips_through_history() {
             doc.execute(edit("block add", &["mypad", "osc", "--id", "osc2"]))
                 .unwrap();
         }
-        if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
-            doc.execute(edit("return add", &["verb", "--effect", "reverb"]))
-                .unwrap();
-        }
-        match spec.name {
-            "automation remove" | "automation clear" | "automation move" | "automation enable" => {
-                for beat in ["16", "32"] {
-                    doc.execute(edit("automation set", &["t1", "volume", beat, "-12"]))
-                        .unwrap();
-                }
-            }
-            "send remove" => {
-                doc.execute(edit("send set", &["t1", "r1", "-12"])).unwrap();
-            }
-            "return effect move" => {
-                doc.execute(edit("return effect add", &["r1", "delay"]))
-                    .unwrap();
-            }
-            "loop off" => {
-                doc.execute(edit("loop on", &[])).unwrap();
-            }
-            "scale clear" | "scale fix" => {
-                doc.execute(edit("scale set", &["D", "minor"])).unwrap();
-                if spec.name == "scale fix" {
-                    doc.execute(edit("note set", &["n1", "--pitch", "D#4"]))
-                        .unwrap();
-                }
-            }
-            "note quantize" => {
-                doc.execute(edit("note set", &["n1", "--start", "0.1"]))
-                    .unwrap();
-            }
-            "track patch" => {
-                doc.execute(edit("track patch", &["t1", "mypad"])).unwrap();
-            }
-            "cable remove" => {
-                doc.execute(edit("cable add", &["mypad", "osc2.out", "filter1.in"]))
-                    .unwrap();
-            }
-            "sample set" => {
-                doc.execute(edit("block add", &["mypad", "sampler"]))
-                    .unwrap();
-            }
-            "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
-                prepare_kit_edit(&mut doc, spec.name);
-            }
-            _ => {}
-        }
+        seed_edit(&mut doc, spec.name);
         let command = match spec.name {
             "audio import" => prepared_audio_import(),
             "scale match" => prepared_scale_match(&mut doc),
@@ -402,6 +355,73 @@ fn every_edit_round_trips_through_history() {
             }
         };
         assert_history_round_trip(doc, command);
+    }
+}
+
+fn seed_edit(doc: &mut Document, name: &str) {
+    if matches!(
+        name.split(' ').next().unwrap_or_default(),
+        "return" | "send"
+    ) && name != "return add"
+    {
+        doc.execute(edit("return add", &["verb", "--effect", "reverb"]))
+            .expect("the fixture accepts this setup edit");
+    }
+    if name.starts_with("master effect ") && name != "master effect add" {
+        doc.execute(edit("master effect add", &["eq"]))
+            .expect("the fixture accepts this setup edit");
+    }
+    match name {
+        "automation remove" | "automation clear" | "automation move" | "automation enable" => {
+            for beat in ["16", "32"] {
+                doc.execute(edit("automation set", &["t1", "volume", beat, "-12"]))
+                    .expect("the fixture accepts this setup edit");
+            }
+        }
+        "send remove" => {
+            doc.execute(edit("send set", &["t1", "r1", "-12"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "return effect move" => {
+            doc.execute(edit("return effect add", &["r1", "delay"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "master effect move" => {
+            doc.execute(edit("master effect add", &["compressor"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "loop off" => {
+            doc.execute(edit("loop on", &[]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "scale clear" | "scale fix" => {
+            doc.execute(edit("scale set", &["D", "minor"]))
+                .expect("the fixture accepts this setup edit");
+            if name == "scale fix" {
+                doc.execute(edit("note set", &["n1", "--pitch", "D#4"]))
+                    .expect("the fixture accepts this setup edit");
+            }
+        }
+        "note quantize" => {
+            doc.execute(edit("note set", &["n1", "--start", "0.1"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "track patch" => {
+            doc.execute(edit("track patch", &["t1", "mypad"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "cable remove" => {
+            doc.execute(edit("cable add", &["mypad", "osc2.out", "filter1.in"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "sample set" => {
+            doc.execute(edit("block add", &["mypad", "sampler"]))
+                .expect("the fixture accepts this setup edit");
+        }
+        "kit rename" | "kit remove" | "kit pad set" | "kit pad remove" => {
+            prepare_kit_edit(doc, name);
+        }
+        _ => {}
     }
 }
 

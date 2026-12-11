@@ -13,8 +13,8 @@ use anyhow::{Context, Result, bail};
 use ff_clap::StateHandle;
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, ClapSound, Command, CommandError,
-    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks,
-    Track, TrackKind, block_catalog, registry,
+    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project,
+    ReturnEffect, Ticks, Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, ClashReading, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel,
@@ -159,25 +159,30 @@ fn mixer(project: &Project) -> Value {
             })
         })
         .collect();
+    let effects = |chain: &[ReturnEffect]| -> Vec<Value> {
+        chain
+            .iter()
+            .map(|effect| match effect.clap() {
+                Some(sound) => clap_effect_row(effect.id(), effect.bypassed(), sound),
+                None => json!(effect),
+            })
+            .collect()
+    };
     let returns: Vec<_> = project
         .returns()
         .iter()
         .map(|ret| {
-            let effects: Vec<_> = ret
-                .effects()
-                .iter()
-                .map(|effect| match effect.clap() {
-                    Some(sound) => clap_effect_row(effect.id(), effect.bypassed(), sound),
-                    None => json!(effect),
-                })
-                .collect();
             json!({
                 "id": ret.id(), "name": ret.name(), "volume_db": ret.volume_db(),
-                "pan": ret.pan(), "muted": ret.muted(), "effects": effects,
+                "pan": ret.pan(), "muted": ret.muted(), "effects": effects(ret.effects()),
             })
         })
         .collect();
-    json!({"master": project.master(), "tracks": tracks, "returns": returns})
+    let master = project.master();
+    json!({"master": {
+        "volume_db": master.volume_db, "limiter": master.limiter,
+        "limiter_gain_db": master.limiter_gain_db, "effects": effects(master.effects()),
+    }, "tracks": tracks, "returns": returns})
 }
 
 fn state(project: &Project, revision: u64) -> Result<Value> {

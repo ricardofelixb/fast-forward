@@ -1,5 +1,5 @@
 use egui::{Context, ScrollArea, Ui};
-use ff_core::{BlockKind, Command, Return, ReturnEffect};
+use ff_core::{BlockKind, Command, Master, Project, Return, ReturnEffect};
 
 use super::{
     Edit, Frame,
@@ -14,12 +14,48 @@ use crate::{
 
 const ADD: &str = "Add effect…";
 
-const BUILT_INS: [(BlockKind, &str); 4] = [
+const BUILT_INS: [(BlockKind, &str); 6] = [
+    (BlockKind::Eq, "EQ"),
+    (BlockKind::Compressor, "Compressor"),
     (BlockKind::Drive, "Drive"),
     (BlockKind::Delay, "Delay"),
     (BlockKind::Reverb, "Reverb"),
     (BlockKind::Chorus, "Chorus"),
 ];
+
+#[derive(Clone, Copy)]
+pub(crate) enum Bus<'a> {
+    Return(&'a Return),
+    Master(&'a Master),
+}
+
+impl<'a> Bus<'a> {
+    pub(crate) fn find(project: &'a Project, id: &str) -> Option<Self> {
+        if id == "master" {
+            Some(Self::Master(project.master()))
+        } else {
+            project
+                .returns()
+                .iter()
+                .find(|ret| ret.id() == id)
+                .map(|ret| Self::Return(ret))
+        }
+    }
+
+    pub(crate) fn id(self) -> &'a str {
+        match self {
+            Self::Return(ret) => ret.id(),
+            Self::Master(_) => "master",
+        }
+    }
+
+    pub(crate) fn effects(self) -> &'a [ReturnEffect] {
+        match self {
+            Self::Return(ret) => ret.effects(),
+            Self::Master(master) => master.effects(),
+        }
+    }
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct ReturnEffectsPanel {
@@ -49,11 +85,11 @@ impl ReturnEffectsPanel {
     pub(crate) fn draw(
         &mut self,
         ui: &mut Ui,
-        ret: &Return,
+        bus: Bus<'_>,
         palette: &Palette,
         frame: &Frame<'_>,
     ) -> Option<Edit> {
-        let owner = (frame.generation, ret.id());
+        let owner = (frame.generation, bus.id());
         if self
             .owner
             .as_ref()
@@ -70,21 +106,29 @@ impl ReturnEffectsPanel {
             .inner_margin(6)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                heading(ui, "Return effects");
-                ui.label(ret.name());
+                match bus {
+                    Bus::Return(ret) => {
+                        heading(ui, "Return effects");
+                        ui.label(ret.name());
+                    }
+                    Bus::Master(_) => {
+                        heading(ui, "Master effects");
+                        ui.label("Before limiter");
+                    }
+                }
                 ScrollArea::vertical()
                     .id_salt(("return effects", owner))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        ui.push_id(owner, |ui| self.chain(ui, ret, frame)).inner
+                        ui.push_id(owner, |ui| self.chain(ui, bus, frame)).inner
                     })
                     .inner
             })
             .inner
     }
 
-    fn chain(&mut self, ui: &mut Ui, ret: &Return, frame: &Frame<'_>) -> Option<Edit> {
-        let effects = ret.effects();
+    fn chain(&mut self, ui: &mut Ui, bus: Bus<'_>, frame: &Frame<'_>) -> Option<Edit> {
+        let effects = bus.effects();
         let plugins = frame.plugins.effects(frame.handle);
         let focus = std::mem::take(&mut self.focus_chain);
         self.controls.engaged |= focus;
@@ -135,11 +179,19 @@ impl ReturnEffectsPanel {
                     .or(next)
             })
             .map(|(kind, plugin)| {
-                edit(Command::ReturnEffectAdd {
-                    ret: ret.id().into(),
-                    kind: kind.into(),
-                    id: None,
-                    plugin,
+                let kind = kind.into();
+                edit(match bus {
+                    Bus::Return(ret) => Command::ReturnEffectAdd {
+                        ret: ret.id().into(),
+                        kind,
+                        id: None,
+                        plugin,
+                    },
+                    Bus::Master(_) => Command::MasterEffectAdd {
+                        kind,
+                        id: None,
+                        plugin,
+                    },
                 })
             });
         let Some(effect) = effects.get(index) else {
@@ -148,7 +200,7 @@ impl ReturnEffectsPanel {
         ui.push_id(effect.id(), |ui| {
             ui.separator();
             let actions = ui
-                .horizontal_wrapped(|ui| self.actions(ui, ret, effect, index))
+                .horizontal_wrapped(|ui| self.actions(ui, bus, effect, index))
                 .inner;
             let editor = effect.clap().and_then(|sound| {
                 let id = sound.clap_id();
@@ -175,37 +227,51 @@ impl ReturnEffectsPanel {
     fn actions(
         &mut self,
         ui: &mut Ui,
-        ret: &Return,
+        bus: Bus<'_>,
         effect: &ReturnEffect,
         index: usize,
     ) -> Option<Command> {
         let position =
             self.controls
-                .reorder(ui, index, ret.effects().len(), ["Move up", "Move down"]);
+                .reorder(ui, index, bus.effects().len(), ["Move up", "Move down"]);
         let on = !effect.bypassed();
         let bypass = self
             .controls
             .button(ui, if on { "Bypass" } else { "Enable" });
         let remove = self.controls.button(ui, "Remove");
-        position
-            .map(|position| Command::ReturnEffectMove {
-                ret: ret.id().into(),
-                effect: effect.id().into(),
-                position,
-            })
-            .or_else(|| {
-                bypass.then(|| Command::ReturnEffectBypass {
+        let id = || effect.id().to_owned();
+        if let Some(position) = position {
+            Some(match bus {
+                Bus::Return(ret) => Command::ReturnEffectMove {
                     ret: ret.id().into(),
-                    effect: effect.id().into(),
+                    effect: id(),
+                    position,
+                },
+                Bus::Master(_) => Command::MasterEffectMove {
+                    effect: id(),
+                    position,
+                },
+            })
+        } else if bypass {
+            Some(match bus {
+                Bus::Return(ret) => Command::ReturnEffectBypass {
+                    ret: ret.id().into(),
+                    effect: id(),
                     on,
-                })
+                },
+                Bus::Master(_) => Command::MasterEffectBypass { effect: id(), on },
             })
-            .or_else(|| {
-                remove.then(|| Command::ReturnEffectRemove {
+        } else if remove {
+            Some(match bus {
+                Bus::Return(ret) => Command::ReturnEffectRemove {
                     ret: ret.id().into(),
-                    block: effect.id().into(),
-                })
+                    block: id(),
+                },
+                Bus::Master(_) => Command::MasterEffectRemove { block: id() },
             })
+        } else {
+            None
+        }
     }
 }
 

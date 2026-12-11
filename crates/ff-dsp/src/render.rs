@@ -330,9 +330,10 @@ impl Render {
                     .flatten()
                     .any(|track| track.routed && track.sends.feeds(index))
             {
-                ret.prepare_offline(self.rate)?;
+                ret.effects.prepare_offline(self.rate)?;
             }
         }
+        self.mixer.master_effects.prepare_offline(self.rate)?;
         Ok(self)
     }
 
@@ -580,7 +581,8 @@ impl Render {
                     .returns
                     .iter()
                     .flatten()
-                    .any(crate::ReturnMixer::pending));
+                    .any(crate::ReturnMixer::pending)
+                || self.mixer.master_effects.pending());
         // Check for effect tails at the same point in time as the delayed audio.
         let pending = if let Some(delayed) = self.pending.pop_front() {
             self.pending.push_back(pending);
