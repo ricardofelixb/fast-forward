@@ -124,10 +124,11 @@ impl Mixer {
         pool: &AudioPool,
         live: bool,
     ) -> Self {
-        let (returns, pad) = match scope {
-            Scope::Mix => (project.returns(), None),
-            Scope::Track(_, pad) => (&[][..], pad),
-            Scope::Return(ret) => (std::slice::from_ref(ret), None),
+        // Only the full mix reaches the master chain.
+        let (returns, pad, master_effects) = match scope {
+            Scope::Mix => (project.returns(), None, project.master().effects()),
+            Scope::Track(_, pad) => (&[][..], pad, &[][..]),
+            Scope::Return(ret) => (std::slice::from_ref(ret), None, &[][..]),
         };
         let schedule = if live {
             Schedule::Live
@@ -213,11 +214,7 @@ impl Mixer {
                 .collect(),
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
-            master_effects: if matches!(scope, Scope::Mix) {
-                EffectChain::compile("master", project.master().effects(), None, rate)
-            } else {
-                EffectChain::default()
-            },
+            master_effects: EffectChain::compile("master", master_effects, None, rate),
             master_peak: None,
             rate,
             tempo: project.tempo(),

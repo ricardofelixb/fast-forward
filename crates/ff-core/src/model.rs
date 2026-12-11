@@ -68,7 +68,7 @@ impl Project {
     }
 
     /// Visits CLAP instruments, inserts and bus effects in mixer order.
-    /// Each entry has an owning track or return ID, a target ID and its sound.
+    /// Each entry has a mixer strip ID, a target ID and its sound.
     pub fn clap_targets(&self) -> impl Iterator<Item = (&str, &str, &ClapSound)> {
         let tracks = self.tracks.iter().flat_map(|track| {
             track

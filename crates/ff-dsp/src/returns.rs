@@ -197,13 +197,13 @@ impl EffectChain {
             .nth(block);
         match (stage, settings) {
             (Some(Stage::Native(effect)), BusSettings::Native(settings)) => {
-                effect.configure(settings, frames)
+                effect.configure(settings, frames);
             }
             (Some(Stage::Eq(eq)), BusSettings::Eq(gains)) => {
-                eq.set_settings(&eq_settings(gains, rate))
+                eq.set_settings(&eq_settings(gains, rate));
             }
             (Some(Stage::Compressor(comp)), BusSettings::Compressor(settings)) => {
-                comp.set_settings(settings)
+                comp.set_settings(settings);
             }
             _ => {}
         }

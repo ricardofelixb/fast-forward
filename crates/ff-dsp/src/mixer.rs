@@ -7,7 +7,7 @@ use std::{mem, sync::Arc};
 use ff_clap::BlockTime;
 use ff_core::{
     Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
-    Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
+    Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
 };
 
 use crate::{
@@ -403,7 +403,7 @@ impl LiveChange {
                 }
             }
             Change::MasterEffects(chain) => {
-                chain.prepare_live(after.master().effects(), rate, prepare)
+                chain.prepare_live(after.master().effects(), rate, prepare);
             }
             _ => {}
         }
@@ -1216,6 +1216,28 @@ fn stop_hosted(instrument: &mut Instrument) {
     }
 }
 
+fn master_changes(old_master: &Master, master: &Master, rate: u32, mut send: impl FnMut(Change)) {
+    let gains = master_gains(master);
+    if master_gains(old_master).map(f64::to_bits) != gains.map(f64::to_bits)
+        || old_master.limiter != master.limiter
+    {
+        send(Change::Master {
+            gains,
+            limiter: master.limiter,
+        });
+    }
+    if same_bus_effects(old_master.effects(), master.effects()) {
+        bus_block_changes(None, old_master.effects(), master.effects(), rate, send);
+    } else {
+        send(Change::MasterEffects(EffectChain::compile(
+            "master",
+            master.effects(),
+            Some(old_master.effects()),
+            rate,
+        )));
+    }
+}
+
 /// Compiles only changes between two snapshots, keeping unaffected tracks and voices in place.
 pub fn live_changes(
     before: &Project,
@@ -1228,32 +1250,7 @@ pub fn live_changes(
     let retimed = before.tempo().to_bits() != after.tempo().to_bits();
     let mut changes = Vec::new();
     let mut send = |message| changes.push(LiveChange(message));
-    let (old_master, master) = (before.master(), after.master());
-    let gains = master_gains(master);
-    if master_gains(old_master).map(f64::to_bits) != gains.map(f64::to_bits)
-        || old_master.limiter != master.limiter
-    {
-        send(Change::Master {
-            gains,
-            limiter: master.limiter,
-        });
-    }
-    if same_bus_effects(old_master.effects(), master.effects()) {
-        bus_block_changes(
-            None,
-            old_master.effects(),
-            master.effects(),
-            rate,
-            &mut send,
-        );
-    } else {
-        send(Change::MasterEffects(EffectChain::compile(
-            "master",
-            master.effects(),
-            Some(old_master.effects()),
-            rate,
-        )));
-    }
+    master_changes(before.master(), after.master(), rate, &mut send);
     let previous: Vec<_> = previous_tracks(before, after).collect();
     let tracks_changed = layout_changed(&previous, before.tracks().len());
     if tracks_changed {

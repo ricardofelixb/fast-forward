@@ -598,6 +598,25 @@ fn live_master_chain_matches_the_render_and_edits_without_allocating() {
     }
 }
 
+#[test]
+fn live_master_clap_matches_the_render_and_processes_the_whole_mix() {
+    if !plugin::in_fixture("live_master_clap_matches_the_render_and_processes_the_whole_mix") {
+        return;
+    }
+    let mut doc = song();
+    let dry = compare_live_with_render(doc.project());
+    edit(
+        &mut doc,
+        "master effect add",
+        &["clap", "--plugin", "ff.effect.latency"],
+    );
+    let wet = compare_live_with_render(doc.project());
+    let delay = (ff_clap::BLOCK_FRAMES + 32) * 2;
+    assert!(dry[0] > 0.0);
+    assert!(wet[..delay].iter().all(|&sample| sample == 0.0));
+    assert_eq!(wet[delay].to_bits(), (dry[0] * 0.5).to_bits());
+}
+
 fn compare_live_with_render(project: &Project) -> Vec<f32> {
     let (mut live, mut input) = engine::new(project, RATE);
     input.transport(TransportCommand::Play);

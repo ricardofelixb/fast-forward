@@ -439,7 +439,7 @@ fn v2_song_without_inserts_or_master_effects_saves_byte_identical() {
     let bytes = include_bytes!("fixtures/pre-clap-inserts.ffp");
     fs::write(&path, bytes).unwrap();
     let project = Project::load(&path).unwrap();
-    assert!(project.master().effects().is_empty());
+    assert_eq!(project.master().effects(), []);
     project.save(&path).unwrap();
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
