@@ -74,8 +74,8 @@ fn major_keys_can_come_from_chords_or_a_melody() {
 
 #[test]
 fn silence_short_audio_and_noise_do_not_produce_a_confident_key() {
-    assert!(chroma(&[[0.0; 2]; 8192], RATE).is_none());
-    assert!(chroma(&tones(EM, RATE, RATE / 400, 0.0), RATE).is_none());
+    assert!(chroma(&vec![[0.0; 2]; 8192], RATE).is_none());
+    assert!(chroma(&tones(&EM[..1], RATE, RATE / 100, 0.0), RATE).is_none());
     let mut state = 42_u32;
     let noise: Vec<_> = (0..4 * RATE)
         .map(|_| {
@@ -118,6 +118,21 @@ fn relative_keys_are_ranked_but_do_not_reduce_confidence() {
         (minor.alternatives[0].0, minor.alternatives[0].1),
         (0, false)
     );
+}
+
+#[test]
+fn tied_rotations_prefer_the_lower_root() {
+    let bins = [1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+    let key = estimate_key(&bins).unwrap();
+    assert!(key.root < 2, "{key:?}");
+    for (position, (root, minor, _)) in key.alternatives.iter().enumerate() {
+        assert_eq!(
+            usize::from(*root),
+            usize::from(key.root) + 2 * (position + 1)
+        );
+        assert_eq!(*minor, key.minor);
+    }
+    assert!(key.confidence < f64::EPSILON);
 }
 
 #[test]

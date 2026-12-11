@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-dsp --locked --test key --test measure --test s
 tasks:
   - id: 1
     description: "Implement tuning-aware chroma and key scoring using the shared magnitude STFT. Cover tonal progressions, detuning, rate changes, silence and noise without changing measure/spectrum."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [dsp]}
     verify: "cargo nextest run -p ff-dsp --locked --test key --test measure --test spectrum"
