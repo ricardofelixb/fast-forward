@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo nextest
 tasks:
   - id: 1
     description: "Bundle scale.md, link it from the skill and command guide, and preserve sorted references, installation and line limits."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill]}
     verify: "cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
