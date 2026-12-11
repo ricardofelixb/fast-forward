@@ -629,6 +629,30 @@ fn skill_targeted_prints_the_revision_loop() {
     }
 }
 
+fn run_mix_automation_example(name: &str) -> Result<BTreeMap<String, String>> {
+    let tmp = tempdir()?;
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "mix-automation"]);
+    run_example(root, &text, name)
+}
+
+#[test]
+fn skill_mix_automation_sweeps_the_low_end_out_before_the_drop() {
+    let replies = run_mix_automation_example("sweep-into-drop").unwrap();
+    let low = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        data["low_db"].as_f64().expect("low-band energy")
+    };
+    let first = low("fast-forward -p song.ffp measure --track t1 --from 0 --to 4 --tail 0 --json");
+    let last = low("fast-forward -p song.ffp measure --track t1 --from 28 --to 32 --tail 0 --json");
+    let drop = low("fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json");
+    assert!(first - last >= 12.0, "low band: {first} -> {last} dB");
+    assert!(
+        (first - drop).abs() <= 2.0,
+        "low band: {first} -> {drop} dB"
+    );
+}
+
 fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
     let text = run(root, &["skill", "--reference", "targeted-edits"]);
     let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
