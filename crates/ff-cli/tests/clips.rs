@@ -109,6 +109,24 @@ fn lists_audio_track_kinds_and_clip_files() {
         saved(dir, &["clip", "list", "--json"])
     );
     assert_cmd_snapshot!("audio_state_json", saved(dir, &["state", "--json"]));
+
+    run(&mut saved(dir, &["audio", "fade", "c2", "--in", "0.5"]));
+    let mut expected = json_run(&mut saved(dir, &["clip", "list", "t2"]));
+    run(&mut saved(
+        dir,
+        &["audio", "pitch", "c2", "-2", "--cents", "15"],
+    ));
+    expected["clips"][0]["pitch_cents"] = json!(-185);
+    assert_eq!(json_run(&mut saved(dir, &["clip", "list", "t2"])), expected);
+    assert_eq!(
+        json_run(&mut saved(dir, &["state"]))["tracks"][1]["clips"][0]["audio"]["pitch_cents"],
+        -185
+    );
+    let text = String::from_utf8(run(&mut saved(dir, &["clip", "list", "t2"]))).unwrap();
+    assert!(
+        text.contains("kick.wav -2 st +15 c  fade in 0.5b"),
+        "{text}"
+    );
 }
 
 #[test]
