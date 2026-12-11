@@ -117,30 +117,43 @@ fn transposes_a_sustained_tone_without_losing_level() {
     }
 }
 
-#[test]
 #[expect(clippy::cast_possible_truncation, reason = "synthesize f32 PCM")]
+fn tremolo_tone(hz: f64, depth: f64, harmonics: u32) -> Pcm {
+    Pcm {
+        rate: RATE,
+        frames: (0..4 * RATE)
+            .map(|frame| {
+                let phase = TAU * f64::from(frame) / f64::from(RATE);
+                let carrier: f64 = (1..=harmonics)
+                    .map(|n| (220.0 * phase * f64::from(n)).sin() / f64::from(n))
+                    .sum();
+                let sample = 0.3 * (1.0 + depth * (hz * phase).sin()) * carrier;
+                [sample as f32; 2]
+            })
+            .collect(),
+    }
+}
+
+#[test]
 fn preserves_tremolo_level() {
     let middle = RATE as usize..3 * RATE as usize;
     let block = RATE as usize / 100;
-    for (hz, depth) in [(5.0, 0.3), (5.0, 0.6), (8.0, 0.3)] {
-        let input = Pcm {
-            rate: RATE,
-            frames: (0..4 * RATE)
-                .map(|frame| {
-                    let phase = TAU * f64::from(frame) / f64::from(RATE);
-                    let sample = 0.3 * (1.0 + depth * (hz * phase).sin()) * (220.0 * phase).sin();
-                    [sample as f32; 2]
-                })
-                .collect(),
-        };
-        let shifted = shift_pitch(&input, 500);
-        let worst = input.frames[middle.clone()]
-            .chunks_exact(block)
-            .zip(shifted.frames[middle.clone()].chunks_exact(block))
-            .map(|(before, after)| (20.0 * (rms(after) / rms(before)).log10()).abs())
-            .max_by(f64::total_cmp)
-            .expect("the middle two seconds contain 10 ms blocks");
-        assert!(worst <= 1.0, "{hz} Hz tremolo at depth {depth}: {worst} dB");
+    // A downward shift puts fewer cycles in a block, increasing RMS variation.
+    for (harmonics, cents, limit_db) in [(1, 500, 1.0), (20, 500, 1.0), (20, -500, 2.0)] {
+        for (hz, depth) in [(5.0, 0.3), (5.0, 0.6), (8.0, 0.3)] {
+            let input = tremolo_tone(hz, depth, harmonics);
+            let shifted = shift_pitch(&input, cents);
+            let worst = input.frames[middle.clone()]
+                .chunks_exact(block)
+                .zip(shifted.frames[middle.clone()].chunks_exact(block))
+                .map(|(before, after)| (20.0 * (rms(after) / rms(before)).log10()).abs())
+                .max_by(f64::total_cmp)
+                .expect("the middle two seconds contain 10 ms blocks");
+            assert!(
+                worst <= limit_db,
+                "{harmonics} harmonics, {cents} cents, {hz} Hz tremolo at depth {depth}: {worst} dB"
+            );
+        }
     }
 }
 
