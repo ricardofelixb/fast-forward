@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view && cargo nex
 tasks:
   - id: 1
     description: "Shade out-of-scale rows, mark notes and preserve kit, selection and no-scale appearance."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [window]}
     verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view"
