@@ -1,11 +1,18 @@
 use std::path::Path;
 
 use egui::{
-    Align2, Color32, FontId, Painter, Rect, emath::GuiRounding as _, pos2, text::LayoutJob,
+    Align2, Color32, FontId, Painter, Rect, Shape, emath::GuiRounding as _, lerp, pos2,
+    text::LayoutJob,
 };
-use ff_core::{Clip, Note};
+use ff_core::{Clip, FadeCurve, Note, Track};
+use ff_dsp::fade_gain;
 
-use super::{audio::Waveform, clip_label, paint::PaintState, view::View};
+use super::{
+    audio::{FadeEdit, Waveform},
+    clip_label,
+    paint::PaintState,
+    view::{FadeSide, View},
+};
 
 pub(super) struct ClipPainter<'a> {
     painter: &'a Painter,
@@ -59,7 +66,7 @@ impl<'a> ClipPainter<'a> {
         }
     }
 
-    pub(super) fn draw(&self, clip: &Clip) {
+    pub(super) fn draw(&self, track: &Track, index: usize, clip: &Clip, preview: Option<FadeEdit>) {
         let audio = clip.audio();
         let sound = audio.map(|audio| Waveform::load(audio, self.state.status, self.state.handle));
         if matches!(sound, Some(Waveform::Missing)) {
@@ -68,9 +75,12 @@ impl<'a> ClipPainter<'a> {
         }
         let seconds_per_beat = 60.0 / self.state.project.tempo();
         let notes = clip.notes();
-        let mut preview = None;
-        for (rect, start, first) in self.view.clip_passes(clip, self.block) {
+        let mut note_preview = None;
+        let [fade_in, fade_out] = Fade::for_clip(track, index, clip, preview);
+        for (rect, start, pass) in self.view.clip_passes(clip, self.block) {
             let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom.min(rect.bottom()));
+            let first = pass == 0;
+            let last = pass + 1 == clip.loops();
             let pass = usize::from(!first);
             let ink = if self.dimmed {
                 self.state.palette.muted
@@ -81,18 +91,37 @@ impl<'a> ClipPainter<'a> {
             if body.is_positive() {
                 self.painter.rect_filled(body, 0, self.bodies[pass]);
                 if let Some((audio, sound)) = audio.zip(sound.as_ref()) {
-                    sound.draw(audio, &self.painter.with_clip_rect(body), body, ink, |x| {
-                        (self.view.beat_at(x - self.block.left()) - start) * seconds_per_beat
-                    });
-                } else if body.width() >= 8.0 && !notes.is_empty() {
-                    preview.get_or_insert_with(|| NotePreview::new(notes)).draw(
-                        &self.painter.with_clip_rect(body),
+                    let painter = self.painter.with_clip_rect(body);
+                    let beat_at = |x| self.view.beat_at(x - self.block.left());
+                    let pass_fades = [fade_in.filter(|_| first), fade_out.filter(|_| last)];
+                    sound.draw(
+                        audio,
+                        &painter,
                         body,
-                        self.view,
-                        self.block.left(),
-                        start - clip.start().beats(),
                         ink,
+                        |x| (beat_at(x) - start) * seconds_per_beat,
+                        |x| {
+                            pass_fades
+                                .iter()
+                                .flatten()
+                                .map(|fade| fade.gain(beat_at(x), fade.rising))
+                                .fold(1.0, f32::min)
+                        },
                     );
+                    for fade in pass_fades.into_iter().flatten() {
+                        self.draw_fade(&painter, body, fade);
+                    }
+                } else if body.width() >= 8.0 && !notes.is_empty() {
+                    note_preview
+                        .get_or_insert_with(|| NotePreview::new(notes))
+                        .draw(
+                            &self.painter.with_clip_rect(body),
+                            body,
+                            self.view,
+                            self.block.left(),
+                            start - clip.start().beats(),
+                            ink,
+                        );
                 }
             }
             // Check for a full strip, not a galley height rounded on a different grid.
@@ -108,25 +137,66 @@ impl<'a> ClipPainter<'a> {
                             .to_owned()
                     },
                 );
-                self.draw_title(strip, title);
+                let mut padding = [4.0; 2];
+                if !self.dimmed {
+                    for (side, handle) in self.view.fade_handles(clip, self.block) {
+                        if strip.contains_rect(handle) {
+                            padding[usize::from(side == FadeSide::Out)] = 10.0;
+                        }
+                    }
+                }
+                self.draw_title(strip, title, padding);
             } else if !first {
                 self.divider(self.painter, rect);
             }
         }
     }
 
-    fn draw_title(&self, strip: Rect, title: String) {
+    fn draw_fade(&self, painter: &Painter, body: Rect, fade: Fade) {
+        let left = self.block.left() + self.view.x_of(fade.start);
+        let right = self.block.left() + self.view.x_of(fade.end);
+        let span = body
+            .with_min_x(body.left().max(left))
+            .with_max_x(body.right().min(right));
+        if !span.is_positive() {
+            return;
+        }
+        if fade.joint {
+            painter.rect_filled(span, 0, self.state.palette.foreground.gamma_multiply(0.2));
+        }
+        for rising in [true, false]
+            .into_iter()
+            .filter(|&rising| fade.joint || rising == fade.rising)
+        {
+            let points: Vec<_> = (0..=24)
+                .map(|i| {
+                    let x = lerp(span.x_range(), i as f32 / 24.0);
+                    let gain = fade.gain(self.view.beat_at(x - self.block.left()), rising);
+                    pos2(x, lerp(body.bottom()..=body.top(), gain))
+                })
+                .collect();
+            // The strip's text ink may be close to the waveform fill in either theme.
+            painter.add(Shape::line(
+                points.clone(),
+                (3.0, self.state.palette.on(self.label_colour)),
+            ));
+            painter.add(Shape::line(points, (1.25, self.label_colour)));
+        }
+    }
+
+    fn draw_title(&self, strip: Rect, title: String, [left, right]: [f32; 2]) {
         let mut job = LayoutJob::simple_singleline(title, self.font.clone(), self.label_colour);
-        job.wrap.max_width = strip.width() - 8.0;
+        let width = (strip.width() - left - right).max(0.0);
+        job.wrap.max_width = width;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         let galley = self.painter.fonts_mut(|fonts| fonts.layout_job(job));
         let size = galley.size();
-        if size.x <= strip.width() - 8.0
+        if size.x <= width
             && (!galley.elided || galley.rows.first().is_some_and(|row| row.glyphs.len() >= 4))
         {
             self.painter.with_clip_rect(strip).galley(
-                pos2(strip.left() + 4.0, strip.center().y - size.y / 2.0),
+                pos2(strip.left() + left, strip.center().y - size.y / 2.0),
                 galley,
                 self.label_colour,
             );
@@ -149,7 +219,7 @@ impl<'a> ClipPainter<'a> {
         } else {
             self.state.palette.red
         };
-        for (index, (rect, _, first)) in self.view.clip_passes(clip, self.block).enumerate() {
+        for (index, (rect, _, pass)) in self.view.clip_passes(clip, self.block).enumerate() {
             let painter = self.painter.with_clip_rect(rect);
             hatch(&painter, rect, ink);
             if index == 0 {
@@ -160,10 +230,91 @@ impl<'a> ClipPainter<'a> {
                     self.font.clone(),
                     ink,
                 );
-            } else if !first {
+            } else if pass > 0 {
                 self.divider(&painter, rect);
             }
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Fade {
+    start: f64,
+    end: f64,
+    curve: FadeCurve,
+    rising: bool,
+    joint: bool,
+}
+
+impl Fade {
+    fn for_clip(
+        track: &Track,
+        index: usize,
+        clip: &Clip,
+        preview: Option<FadeEdit>,
+    ) -> [Option<Self>; 2] {
+        let Some(audio) = clip.audio() else {
+            return [None; 2];
+        };
+        let [fade_in, fade_out] = preview.map_or_else(
+            || [audio.fade_in(), audio.fade_out()],
+            |edit| edit.lengths(audio),
+        );
+        let start = clip.start().beats();
+        let end = clip.end().beats();
+        let length = clip.length().beats();
+        let incoming = Self::joint(track, index, true).or_else(|| {
+            (fade_in > 0.0).then(|| Self {
+                start,
+                end: start + fade_in.min(length),
+                curve: audio.curve(),
+                rising: true,
+                joint: false,
+            })
+        });
+        let outgoing = Self::joint(track, index + 1, false).or_else(|| {
+            (fade_out > 0.0).then(|| Self {
+                start: end - fade_out.min(length),
+                end,
+                curve: audio.curve(),
+                rising: false,
+                joint: false,
+            })
+        });
+        [incoming, outgoing]
+    }
+
+    fn joint(track: &Track, index: usize, rising: bool) -> Option<Self> {
+        let half = track.crossfade_beats(index) / 2.0;
+        if half <= 0.0 {
+            return None;
+        }
+        let later = track.clips().get(index)?;
+        let center = later.start().beats();
+        Some(Self {
+            start: center - half,
+            end: center + half,
+            curve: later.audio()?.curve(),
+            rising,
+            joint: true,
+        })
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the DSP evaluates normalized fade progress in f32"
+    )]
+    fn gain(self, beat: f64, rising: bool) -> f32 {
+        let span = self.end - self.start;
+        if span <= 0.0 {
+            return 1.0;
+        }
+        let position = if rising {
+            beat - self.start
+        } else {
+            self.end - beat
+        };
+        fade_gain(self.curve, (position / span) as f32)
     }
 }
 

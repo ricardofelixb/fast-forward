@@ -6,7 +6,7 @@ use ff_engine::Request;
 
 use super::{
     ClipAnchor, Timeline,
-    audio::{self, Trim},
+    audio::{self, FadeEdit, Trim},
     view::{ClipPart, Hit, Rows, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -60,6 +60,7 @@ pub(super) struct Preview {
     pub(super) end: f64,
     pub(super) allowed: bool,
     trim: Option<Trim>,
+    pub(super) fade: Option<FadeEdit>,
 }
 
 impl Drag {
@@ -84,7 +85,13 @@ impl Drag {
         let mut start = clip.start();
         let mut length = clip.length();
         let mut trim = None;
+        let mut fade = None;
         let lane = match self.part {
+            ClipPart::Fade(side) => {
+                let step = if alt { Ticks::ONE.beats() } else { step };
+                fade = Some(side.drag(clip, delta, step)?);
+                source
+            }
             ClipPart::Body => {
                 if delta.abs() >= f64::EPSILON {
                     start = Ticks::try_from(snap(start.beats() + delta)).ok()?;
@@ -131,6 +138,7 @@ impl Drag {
                 && trim.as_ref().is_none_or(Trim::allowed)
                 && tracks[lane].kind() == tracks[source].kind(),
             trim,
+            fade,
         })
     }
 
@@ -144,6 +152,9 @@ impl Drag {
         }
         if !preview.allowed {
             return None;
+        }
+        if let Some(fade) = preview.fade {
+            return fade.command(clip).map(TimelineAction::run);
         }
         if self.part == ClipPart::RightEdge {
             return (preview.length != clip.length()).then(|| {
@@ -336,34 +347,8 @@ impl Timeline {
                     anchor: None,
                 },
             ),
-            Shortcut::AudioGain => {
-                return Ok(clip.audio().map(|audio| {
-                    TimelineAction::Prompt(
-                        format!("audio gain {}", clip.id()),
-                        Some(audio.gain_db().to_string()),
-                    )
-                }));
-            }
-            Shortcut::AudioFade => {
-                return Ok(clip.audio().map(|audio| {
-                    TimelineAction::Prompt(
-                        format!("audio fade {}", clip.id()),
-                        Some(format!(
-                            "--in {} --out {} --curve {}",
-                            audio.fade_in(),
-                            audio.fade_out(),
-                            audio::curve_name(audio.curve())
-                        )),
-                    )
-                }));
-            }
-            Shortcut::AudioCrossfade => {
-                return Ok(clip.audio().map(|audio| {
-                    TimelineAction::Prompt(
-                        format!("audio crossfade {}", clip.id()),
-                        Some(audio.crossfade().to_string()),
-                    )
-                }));
+            Shortcut::AudioGain | Shortcut::AudioFade | Shortcut::AudioCrossfade => {
+                return Ok(audio::edit_prompt(clip, shortcut));
             }
             Shortcut::StepAudioGain(step) => {
                 return Ok(audio::step_gain(clip, step).map(TimelineAction::run));
@@ -471,7 +456,7 @@ impl Timeline {
         }
         if let Some(point) = response.hover_pos()
             && let Some(Hit::Lane {
-                clip: Some((_, ClipPart::LeftEdge | ClipPart::RightEdge)),
+                clip: Some((_, ClipPart::LeftEdge | ClipPart::RightEdge | ClipPart::Fade(_))),
                 ..
             }) = self.view.hit_test(response.rect, rows, tracks, point)
         {

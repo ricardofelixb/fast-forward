@@ -9,7 +9,9 @@ use ff_engine::{Request, SessionHandle, Status, media::Peaks};
 use super::{
     ClipAnchor,
     input::{AfterCommand, TimelineAction},
+    view::FadeSide,
 };
+use crate::keys::TimelineShortcut as Shortcut;
 
 const SOURCE_ROUNDOFF_SECONDS: f64 = 1e-9;
 
@@ -18,6 +20,70 @@ pub(crate) const fn curve_name(curve: FadeCurve) -> &'static str {
         FadeCurve::Linear => "linear",
         FadeCurve::EqualPower => "equal_power",
         FadeCurve::Exponential => "exponential",
+    }
+}
+
+pub(super) fn edit_prompt(clip: &Clip, shortcut: Shortcut) -> Option<TimelineAction> {
+    let audio = clip.audio()?;
+    let (command, value) = match shortcut {
+        Shortcut::AudioGain => ("audio gain", audio.gain_db().to_string()),
+        Shortcut::AudioFade => (
+            "audio fade",
+            format!(
+                "--in {} --out {} --curve {}",
+                audio.fade_in(),
+                audio.fade_out(),
+                curve_name(audio.curve())
+            ),
+        ),
+        Shortcut::AudioCrossfade => ("audio crossfade", audio.crossfade().to_string()),
+        _ => return None,
+    };
+    Some(TimelineAction::Prompt(
+        format!("{command} {}", clip.id()),
+        Some(value),
+    ))
+}
+
+impl FadeSide {
+    fn lengths(self, audio: &AudioClip) -> (f64, f64) {
+        match self {
+            Self::In => (audio.fade_in(), audio.fade_out()),
+            Self::Out => (audio.fade_out(), audio.fade_in()),
+        }
+    }
+
+    pub(super) fn drag(self, clip: &Clip, delta: f64, step: f64) -> Option<FadeEdit> {
+        let (current, other) = self.lengths(clip.audio()?);
+        let limit = clip.length().beats() - if clip.loops() == 1 { other } else { 0.0 };
+        let delta = if self == Self::In { delta } else { -delta };
+        let beats = (((current + delta) / step).round() * step).clamp(0.0, limit.max(0.0));
+        Some(FadeEdit { side: self, beats })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FadeEdit {
+    side: FadeSide,
+    beats: f64,
+}
+
+impl FadeEdit {
+    pub(super) fn lengths(self, audio: &AudioClip) -> [f64; 2] {
+        match self.side {
+            FadeSide::In => [self.beats, audio.fade_out()],
+            FadeSide::Out => [audio.fade_in(), self.beats],
+        }
+    }
+
+    pub(super) fn command(self, clip: &Clip) -> Option<Command> {
+        let (current, _) = self.side.lengths(clip.audio()?);
+        ((self.beats - current).abs() > f64::EPSILON).then(|| Command::AudioFade {
+            clip: clip.id().to_owned(),
+            fade_in: (self.side == FadeSide::In).then_some(self.beats),
+            fade_out: (self.side == FadeSide::Out).then_some(self.beats),
+            curve: None,
+        })
     }
 }
 
@@ -83,14 +149,12 @@ impl Waveform {
         rect: Rect,
         color: Color32,
         elapsed_at: impl Fn(f32) -> f64,
+        gain_at: impl Fn(f32) -> f32,
     ) {
         let Self::Cached(peaks) = self else { return };
         let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
         let bucket = |x| (elapsed_at(x) + audio.offset()) * buckets_per_second;
         let scale = 10.0_f64.powf(audio.gain_db() / 20.0) as f32 / 127.0;
-        let y = |sample| {
-            rect.center().y - (f32::from(sample) * scale).clamp(-1.0, 1.0) * rect.height() / 2.0
-        };
         for column in 0..rect.width().ceil() as u32 {
             let x = rect.left() + column as f32;
             let next = (x + 1.0).min(rect.right());
@@ -104,7 +168,12 @@ impl Waveform {
                 .fold([127, -127], |[lo, hi], &[min, max]| {
                     [lo.min(min), hi.max(max)]
                 });
-            painter.vline(f32::midpoint(x, next), y(max)..=y(min), (1.0, color));
+            let center = f32::midpoint(x, next);
+            let gain = scale * gain_at(center);
+            let y = |sample| {
+                rect.center().y - (f32::from(sample) * gain).clamp(-1.0, 1.0) * rect.height() / 2.0
+            };
+            painter.vline(center, y(max)..=y(min), (1.0, color));
         }
     }
 }

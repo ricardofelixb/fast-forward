@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2,
+    Color32, FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui,
+    WidgetInfo, pos2,
 };
 use ff_core::{Clip, Project, Ticks, Track};
 use ff_engine::{SessionHandle, Status, live::TransportStatus};
@@ -23,6 +24,23 @@ pub(crate) struct PaintState<'a> {
     pub(crate) effects: &'a [Plugin],
     pub(crate) motion: Option<&'a Motion>,
     pub(crate) hover: Option<Pos2>,
+}
+
+fn draw_fade_handles(
+    ui: &Ui,
+    painter: &Painter,
+    view: View,
+    block: Rect,
+    clip: &Clip,
+    ink: Color32,
+) {
+    for (side, rect) in view.fade_handles(clip, block) {
+        let label = side.label();
+        // The timeline's single pointer response owns the drag; this node names the handle.
+        let handle = ui.interact(rect, ui.scope_id().with((clip.id(), label)), Sense::hover());
+        handle.widget_info(|| WidgetInfo::labeled(Role::Slider, handle.enabled(), label));
+        painter.rect_filled(rect, 0, ink);
+    }
 }
 
 impl Timeline {
@@ -56,17 +74,24 @@ impl Timeline {
             if !lane.is_positive() {
                 break;
             }
-            let block = lane.shrink2(vec2(0.0, 1.0));
+            let block = rows.clip_block(pane, index);
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
             let clip_painter =
                 ClipPainter::new(&painter, &font, view, block, colour, state, automation);
-            for clip in &clips[first..] {
+            for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
                     break;
                 }
-                clip_painter.draw(clip);
+                let fade = self
+                    .preview
+                    .filter(|preview| preview.lane == index && preview.start == clip.start())
+                    .and_then(|preview| preview.fade);
+                clip_painter.draw(track, first + offset, clip, fade);
+                if !automation {
+                    draw_fade_handles(ui, &painter, view, block, clip, palette.on(colour));
+                }
                 if !automation && let Some(motion) = state.motion {
                     draw_edit_outline(&painter, view, block, clip, motion, palette.cyan);
                 }
@@ -155,11 +180,8 @@ impl Timeline {
         let palette = state.palette;
         let view = self.view;
         let transport = &state.status.transport;
-        if let Some(preview) = self.preview {
-            let block = rows
-                .lane(pane, preview.lane)
-                .intersect(pane)
-                .shrink2(vec2(0.0, 1.0));
+        if let Some(preview) = self.preview.filter(|preview| preview.fade.is_none()) {
+            let block = rows.clip_block(pane, preview.lane);
             let span = span_rect(view, block, preview.start.beats(), preview.end);
             if span.is_positive() {
                 let color = if preview.allowed {

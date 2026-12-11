@@ -4,7 +4,7 @@ use ff_core::{AudioClip, Clip, Command, Track};
 use super::{Edit, Frame, graphs, heading};
 use crate::{
     Palette,
-    timeline::audio::{Waveform, step_gain, step_offset},
+    timeline::audio::{Waveform, curve_name, step_gain, step_offset},
 };
 
 pub(super) fn draw(
@@ -70,6 +70,7 @@ fn draw_waveform(
                 rect,
                 palette.track_colour(track.id()),
                 |x| f64::from((x - rect.left()) / rect.width()) * pass_seconds,
+                |_| 1.0,
             );
         }
     }
@@ -104,6 +105,17 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 },
                 generation,
             );
+            for (label, value) in [
+                ("Fade in", format!("{} beats", audio.fade_in())),
+                ("Fade out", format!("{} beats", audio.fade_out())),
+                ("Curve", curve_name(audio.curve()).to_owned()),
+                ("Crossfade", format!("{} beats", audio.crossfade())),
+            ] {
+                ui.label(label);
+                ui.allocate_space(egui::Vec2::ZERO);
+                ui.label(value);
+                ui.end_row();
+            }
             gain.or(offset)
         })
         .inner
