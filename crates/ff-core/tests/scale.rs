@@ -108,11 +108,13 @@ fn snapping_uses_distance_first_then_the_requested_tie_direction() {
         root: Root::D,
         mode: Mode::MajorPentatonic,
     };
+    // E sits halfway between E-flat and F in C minor pentatonic.
+    assert_eq!(pentatonic.snap(64, Round::Down), 63);
+    assert_eq!(pentatonic.snap(64, Round::Up), 65);
     for round in [Round::Down, Round::Up] {
         assert_eq!(major.snap(60, round), 60);
         assert_eq!(harmonic.snap(67, round), 68);
         assert_eq!(pentatonic.snap(62, round), 63);
-        assert_eq!(pentatonic.snap(64, round), 63);
         assert_eq!(pentatonic.snap(61, round), 60);
         assert_eq!(edges.snap(0, round), 2);
         assert_eq!(edges.snap(127, round), 126);
