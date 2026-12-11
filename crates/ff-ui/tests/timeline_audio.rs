@@ -424,7 +424,8 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         &[wav_fixture(&dir, 32_000).to_str().unwrap()],
     );
     let mut ui = frame(&handle);
-    click(&mut ui, audio_rect(&ui).center());
+    let center = audio_rect(&ui).center();
+    click(&mut ui, center);
     press(&mut ui, Modifiers::NONE, Key::I);
     let clip = audio_rect(&ui);
     let fade = |side: &str| {
