@@ -21,6 +21,7 @@ mod pitch;
 mod ramp;
 mod render;
 mod returns;
+pub(crate) mod spectrum;
 mod strip;
 mod tempo;
 mod voice;
@@ -52,6 +53,7 @@ pub use mixer::{Audition, LiveChange, PreparedHosted, Retired, live_changes, ope
 pub use pitch::{PitchDetector, PitchEstimate};
 pub use render::{Render, render};
 use returns::ReturnMixer;
+pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;
 use strip::{Sends, apply_volume, automated_gain, volume_lane};
 pub use tempo::{TempoEstimate, estimate_tempo};

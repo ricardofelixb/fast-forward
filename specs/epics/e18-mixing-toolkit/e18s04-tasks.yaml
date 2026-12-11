@@ -1,0 +1,25 @@
+story_id: e18s04
+title: "Window EQ editor with pass shapes and the track spectrum"
+spec: e18s04-eq-editor-spectrum.md
+status: failing
+bcps: 6
+verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)' && bash tools/shot.sh track-effects && test -s target/shots/track-effects-dark.png && test -s target/shots/track-effects-light.png"
+tasks:
+  - id: 1
+    description: Add `response_db` in ff-dsp and draw the summed EQ curve, pass-band markers and the slope picker in the editor.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui, eq]}
+    verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)'"
+  - id: 2
+    description: Request `spectrum --track` on a background thread when the editor opens and after each EQ edit, drop stale replies, and draw the 31 bands behind the grid.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui, measurement]}
+    verify: "cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)'"
+  - id: 3
+    description: Extend tools/shot/track-effects.scene with a high-pass band and check both theme pictures.
+    status: failing
+    risk: P3
+    allure: {severity: minor, categories: [ui, shots]}
+    verify: "bash tools/shot.sh track-effects && test -s target/shots/track-effects-dark.png && test -s target/shots/track-effects-light.png"

@@ -1,0 +1,25 @@
+story_id: e18s08
+title: "Automate sends"
+spec: e18s08-send-automation.md
+status: failing
+bcps: 7
+verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-dsp --test automation_sends --test returns && cargo nextest run --locked -p ff-engine --test live_returns --test live_automation --test realtime && cargo nextest run --locked -p ff-cli --test automation_targets --test automation --test returns && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Resolve and list `send.rN` targets with base levels, and keep lanes for removed returns as unresolved.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [model, automation]}
+    verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-cli --test automation_targets --test automation"
+  - id: 2
+    description: Evaluate send lanes per frame in the send loop, prepare returns fed only by a lane, and carry lane changes live over the send fade without allocating.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [dsp, realtime, returns]}
+    verify: "cargo nextest run --locked -p ff-dsp --test automation_sends --test returns && cargo nextest run --locked -p ff-engine --test live_returns --test live_automation --test realtime"
+  - id: 3
+    description: Name `send.r1` in commands.md's Automation prose without adding lines.
+    status: failing
+    risk: P3
+    allure: {severity: minor, categories: [skill]}
+    verify: "cargo nextest run --locked -p ff-cli --test returns && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

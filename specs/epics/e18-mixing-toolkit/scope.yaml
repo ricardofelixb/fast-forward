@@ -1,0 +1,70 @@
+feature_name: Mixing toolkit for agents and people
+core_value: An agent mixing a song can see where two parts fight in frequency and time, carve that range with an EQ that has high-pass and low-pass shapes, fade and crossfade audio clips, read the arrangement section by section, and automate sends and EQ bands, so it carves instead of turning whole tracks down.
+summary: |
+  An agent re-mixed an Ableton port (`Preacher Man`: a full-mix audio track t1 plus a Diva bass on t2) and turned the master down to -4.4 dB instead of carving the full mix's low end around the bass. Fast Forward gave it four broad bands in `measure` (crates/ff-dsp/src/measure.rs:28–36), a four-band EQ with no high-pass (crates/ff-core/src/model/inserts/eq.rs:9, mixing.md:47 says so), no clip fades, no view of the arrangement, and automation of volume, patch filter cutoffs and CLAP parameters only (crates/ff-core/src/model/automation.rs:117).
+
+  This epic adds, in dependency order: a 1/3-octave `spectrum` reading over a beat range (one shared STFT module that e19 reuses); a `clash` report naming the frequency ranges where two tracks, or a track and the rest of the mix, carry energy at the same time, with a centre and Q ready for an EQ cut; an eight-band EQ with high-pass and low-pass shapes and a 12, 24 or 48 dB/octave slope that still loads every four-band EQ saved today; the window's EQ editor with the new bands and the track's spectrum behind the curve; audio clip fades with a curve and crossfades at butting clips, live and offline, editable in the timeline; an `overview` of sections, playing tracks, levels and automation; automation of sends and EQ bands; a skill reference on mixing with automation whose worked examples run in the skill harness; mixing.md and sound-and-mix.md rewritten around the clash report and EQ, with the two known doc defects fixed; and an end-to-end re-mix of a test song driven by the clash report.
+
+  Every reading is a query that works on disk (`-p`) and in a live session, and every new query is reachable from the window's `:` prompt through the existing JSON overlay (crates/ff-ui/src/app.rs:2048). The spectrum is also drawn in the EQ editor; clip fades are drawn and edited on the timeline.
+
+  Decisions taken without asking (the user asked not to be asked): see the `decisions` list.
+in_scope:
+  - 'e18s01: `spectrum` query: 31 1/3-octave bands over a beat range for the mix, a track, a kit pad or a return, built on a shared STFT module lifted out of measure.rs.'
+  - 'e18s02: `clash` query: ranges where a track and another track, or a track and the rest of the mix, carry energy at the same time, with centre, Q, overlap and both levels.'
+  - 'e18s03: Eight-band EQ with high-pass and low-pass shapes and slope; four-band EQs saved today load unchanged in sound.'
+  - 'e18s04: Window EQ editor for eight bands, the pass shapes and slope, with the track spectrum drawn behind the curve.'
+  - 'e18s05: Audio clip fades (length and curve) and crossfades at butting clips, in live playback and offline render.'
+  - 'e18s06: Timeline editing of fades and crossfades: keys, corner handles and drawn ramps.'
+  - 'e18s07: `overview` query: sections from track activity and level changes, playing tracks, per-section levels and automation.'
+  - 'e18s08: Send automation (`send.r1` targets), live and offline.'
+  - 'e18s09: EQ band automation (`i1.band2.frequency`, `i1.band2.gain`), live and offline.'
+  - 'e18s10: Skill reference on mixing with automation; worked examples run in the skill harness.'
+  - 'e18s11: mixing.md and sound-and-mix.md carve a full-mix track around an added bass with `clash` and EQ; fix sound-and-mix.md:72 and :90.'
+  - 'e18s12: End-to-end re-mix of a test song (full-mix audio plus a bass) driven by the clash report.'
+out_of_scope:
+  - Musical scale, key and pitch tools. They belong to e19-scale-and-pitch, which reserves `scale`, `tune`, `audio scale`, `audio pitch` and `audio fundamental`; e18 claims only `spectrum`, `clash`, `overview`, `audio fade` and `audio crossfade`, and no `analyze`-style name.
+  - A live, running spectrum analyser in the window. It would need a new audio-thread tap beside the meter bank (crates/ff-dsp/src/meter.rs); the window shows the offline `spectrum` reading instead.
+  - Overlapping audio clips on one track. Placement keeps refusing overlaps (crates/ff-core/src/model/clip.rs:268–297); a crossfade is made where one clip ends exactly where the next starts.
+  - Automation of pan, return volume, return effects, master volume and compressor settings. The skill's common moves (sweeps, rides, throws, ducking) are made with volume, sends, EQ bands, patch filter cutoffs, CLAP parameters and the existing sidechain compressor (DetectorSource::Track, crates/ff-core/src/model/inserts/compressor.rs).
+  - Writing automation by recording knob moves, and automatic mixing (the clash report names ranges; it does not apply cuts).
+  - Time signatures other than 4/4. `overview` groups beats into four-beat bars, as the rest of Fast Forward does (crates/ff-core/src/registry.rs:924).
+  - Editing the user's real songs. The `Preacher Man` port is read only for a manual check on a copy.
+decisions:
+  - 'Command names: `spectrum`, `clash` and `overview` are top-level queries beside `measure`; fades are `audio fade` and `audio crossfade` in the existing `audio` group. None collides with e19''s reserved names.'
+  - 'Bands: 31 ISO 1/3-octave bands with nominal centres 20 Hz to 20 kHz, computed from a 16,384-point Hann STFT with a 4,096-frame hop at 48 kHz, so the 20 Hz band still spans whole bins.'
+  - 'Shared code: e18s01 creates `crates/ff-dsp/src/spectrum.rs` exactly as e19s04 plans it (`Spectrum` and `hann` moved from crates/ff-dsp/src/measure.rs:216–264, window length as a parameter, `magnitudes(&mut self, mono: &[f32]) -> &[f64]` beside `centroid`), plus the band grouping. If e19s04 lands first, e18s01 builds on its module instead.'
+  - 'Clash rule: in each STFT frame a band carries energy for a source when it is at or above -60 dBFS and within 30 dB of that source''s loudest band in the frame. A band clashes when both sources carry energy in at least 25% of the frames where either is non-silent. Adjacent clashing bands merge into one range.'
+  - 'The rest of the mix for `clash t1` is the full mix of a copy of the project with t1 muted, solo cleared, master volume at 0 dB and the limiter off, so both sides are compared before the master.'
+  - 'EQ: eight bands. New inserts are flat: low shelf 80 Hz, peaks at 160, 320, 640, 1280, 2560 and 5120 Hz (Q 1), high shelf 10 kHz, all 0 dB. High-pass and low-pass shapes take `--slope 12|24|48` (dB per octave, default 24) and have no gain or Q.'
+  - 'Old EQs: `Future 124.ffp` in the user''s music folder holds four-band EQ inserts, so old data exists. The reader accepts four or eight bands; four bands load as bands 1–4 unchanged plus the new default bands 5–8 (flat, so the sound is unchanged). Files keep format_version 2 and are written with eight bands after the next save.'
+  - 'Fades: per audio clip `fade_in` and `fade_out` in beats with one `curve` (`linear`, `equal_power` or `exponential`, default `equal_power`). With loops, the fade in shapes the first pass and the fade out the last; the 64-frame declick between passes stays.'
+  - 'Crossfades: stored on the later clip as `crossfade` beats and centred on the joint with the same-track clip that ends exactly where it starts. Both clips play through the crossfade, using source audio beyond their edges (silence where the file has none). A crossfade with no butting clip is kept but has no effect, and `clip list` reports it as `crossfade_active: false`.'
+  - 'Sections in `overview`: bars are four beats. A boundary falls where the set of tracks louder than -50 dBFS changes, where the mix RMS moves by 4 dB or more, or where the mix level below 100 Hz moves by 8 dB or more, between bar averages; sections shorter than two bars merge into the previous one. Each boundary names its reasons.'
+  - 'Automation targets: `send.r1` (dB, same range and scale as volume, offered for every return, the lane replaces the send level and feeds the return even with no send set) and `i1.bandN.frequency` (Hz, exponential) and `i1.bandN.gain` (dB, linear, peaks and shelves only) for EQ inserts on any track.'
+  - 'Window: `spectrum` is drawn in the EQ editor plot; `clash` and `overview` open in the prompt''s JSON overlay. Timeline keys: F prompts `audio fade` for the selected audio clip and Shift+F prompts `audio crossfade`; both keys are free in the timeline (crates/ff-ui/src/keys.rs only binds Ctrl+F).'
+  - 'New skill reference `mix-automation.md` holds the automation moves, because mixing.md (178 lines) and sound-and-mix.md (199) are near the 200-line budget.'
+  - 'sound-and-mix.md:90 does not contain the words "Only track inserts can be automated"; its paragraph ends "Return effects cannot be automated." e18s11 replaces that sentence with the exact list of what automates after e18s08 and e18s09, and moves the :72 i1/i2 sentence after the block that creates them.'
+  - 'The end-to-end test (e18s12) renders its own 16-bar full mix from factory sounds, imports it as audio and adds a sub-bass entering at beat 16, mirroring the Preacher Man port; the real song is checked by hand on a copy and recorded in the pull request.'
+  - 'Story order puts the readings first (e18s01, e18s02), then EQ (e18s03, e18s04), fades (e18s05, e18s06), overview (e18s07), automation (e18s08, e18s09), skill (e18s10, e18s11) and the end-to-end check (e18s12). e18s03, e18s05 and e18s08 have no e18 dependency and may run in parallel with the readings.'
+constraints:
+  - AGENTS.md rules apply. No `unwrap()` outside tests, `#[expect]` not `#[allow]`, deterministic output, nothing prints outside ff-cli's output code, `#![forbid(unsafe_code)]` stays.
+  - No new external crates; realfft 3.5 already does the STFT.
+  - The `.ffp` stays format_version 2. New clip and EQ fields are optional with `#[serde(default)]` and skipped when default, so songs without fades save byte-identical. Four-band EQs keep loading.
+  - '`measure` output does not change (crates/ff-cli/tests/snapshots/measure__limited_measure.snap).'
+  - Each command, parameter or reply change updates crates/ff-cli/skill/ in the same story; commands.md stays within 200 lines (crates/ff-cli/src/skill/gate.rs:202) by freeing lines inside e18-owned sections (Mixer, Automation, Audio files, Listening). e19s01 also frees lines in commands.md; whichever epic lands second rebases.
+  - Sound-reading queries run on the caller thread from a sound snapshot (crates/ff-engine/src/session.rs:1448/1485), never on the audio thread; the audio thread stays allocation-free (crates/ff-engine/tests/realtime.rs).
+  - Window changes come with a shot scene and `bash tools/shot.sh <scene>` in both themes.
+  - Stories aim at about 400 changed lines each; one pull request per story.
+success_criteria:
+  - '`fast-forward clash t1 t2 --json` on a full-mix track and an added bass names a range inside 40–200 Hz with a centre and Q; after an EQ cut or high-pass on t1 at that range the overlap there drops, while t1''s volume and the master volume are unchanged.'
+  - '`spectrum` gives 31 bands for the mix, a track, a pad and a return; `measure` output is unchanged.'
+  - Every four-band EQ saved today loads and renders the same; new EQs offer eight bands, high-pass and low-pass with 12, 24 and 48 dB/octave slopes, in the CLI and the window.
+  - Audio clip fades and butt-joint crossfades sound the same live and in renders, and are drawn and editable on the timeline.
+  - '`overview --json` lists sections with their bars, playing tracks, levels and automation lanes.'
+  - Sends and EQ bands can be automated; the skill's automation examples and the carve example run in crates/ff-cli/tests/skill.rs.
+  - The e2e test in crates/ff-cli/tests/remix.rs re-mixes its test song from the clash report without turning any track or the master down.
+references:
+  - 'Impact map: explorer job fast-forward-9654fb at 316dd800 (clean tree). Rechecked at 316dd800 before writing: `git diff --name-status 316dd800` is empty; the only untracked path is specs/epics/e19-scale-and-pitch/, which changes no source.'
+  - 'e19 coordination: specs/epics/e19-scale-and-pitch/scope.yaml:23 (names e19 will not use), :42 (shared STFT helper); e19s04-key-detection.md:6 (spectrum.rs plan); e19s01 frees commands.md lines.'
+  - 'Real song: /home/ricardo/Music/Fast Forward/Preacher Man/Preacher Man.ffp (tempo 125, master -4.4 dB, t1 full-mix audio with butting clips c1/c2/c3, t2 Diva bass). Old four-band EQ data: /home/ricardo/Music/Tech House/Future 124.ffp (t4 i5, t6 i4).'
+  - 'Skill harness crates/ff-cli/tests/skill.rs:89–173 (`<!-- run: NAME -->`, `<!-- file: x.jsonl -->`), line budgets crates/ff-cli/src/skill/gate.rs:194–212, references crates/ff-cli/src/skill.rs:19–40.'
