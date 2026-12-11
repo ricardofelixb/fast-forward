@@ -44,7 +44,7 @@ Listen quietly with all the parts playing. Make sure the kick and bass still lea
 - Give each low range one owner. Let the kick have the lowest thump and give the bass room above or between kicks. For a pitched kick, try the bass root on the kick pitch or an octave away. Keep both centred.
 - Sidechain only if the bass sustains under the kick. Short offbeat notes often leave enough room already. Start with 1–5 ms attack and 80–150 ms release at 124 BPM. Aim for 3–6 dB of ducking on the hit and listen for the bass to recover in time.
 - For a bass compressor on `t3` with a kick-only track `t1`, try `fast-forward track insert compressor t3 i1 --detector t1 --attack-ms 3 --release-ms 100 --ratio 4 --threshold-db -18`. Use the bass compressor's actual insert ID and adjust the threshold for your kick level. A detector keyed from a kit track hears every pad, not just the kick.
-- If other tracks crowd the bottom, cut what they don't need. The track EQ has `low_shelf`, `peak` and `high_shelf`, not a high-pass. On a track with EQ, try `fast-forward track insert eq t4 i1 1 --shape low_shelf --frequency-hz 200 --gain-db -12`, using the actual track and insert IDs. For a separate hat or shaker track, try a shelf around 300–500 Hz. Leave a sound alone if it isn't getting in the way.
+- If other tracks crowd the bottom, the track EQ's `high_pass` can cut lows they don't need. Set `--frequency-hz` and optionally `--slope` (12, 24 or 48 dB/octave; default 24). High-pass and low-pass bands don't use `--gain-db` or `--q`. Leave a sound alone if it isn't getting in the way.
 
 ## Tone, space and pan
 

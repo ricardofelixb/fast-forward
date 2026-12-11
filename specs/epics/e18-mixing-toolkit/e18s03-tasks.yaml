@@ -1,7 +1,7 @@
 story_id: e18s03
 title: "Eight-band EQ with high-pass and low-pass shapes"
 spec: e18s03-eq-pass-bands.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run --locked -p ff-core --test file && cargo nextest run --locked -p ff-dsp --test eq --test track_inserts && cargo nextest run --locked -p ff-cli --test inserts --test commands && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)' && cargo test --doc --locked -p ff-dsp && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp --test eq --test track_inserts && cargo test --doc --locked -p ff-dsp"
   - id: 3
     description: Registry shape and slope parameters, band range from EQ_BAND_COUNT, window shape list for five shapes, and the commands.md and mixing.md lines.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, skill, ui]}
     verify: "cargo nextest run --locked -p ff-cli --test inserts --test commands && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)' && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

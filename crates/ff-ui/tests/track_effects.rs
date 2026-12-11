@@ -253,7 +253,11 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
 fn pass_band_tab_hides_gain_and_only_drags_frequency() {
     let handle = session();
     execute(&handle, "track insert add", &["t1", "eq"]);
-    execute(&handle, "track insert eq", &["t1", "i1", "8", "--shape", "low_pass"]);
+    execute(
+        &handle,
+        "track insert eq",
+        &["t1", "i1", "8", "--shape", "low_pass"],
+    );
     let mut ui = frame(&handle);
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
@@ -262,7 +266,10 @@ fn pass_band_tab_hides_gain_and_only_drags_frequency() {
     }
     ui.get_by_label("Band 8").click();
     ui.run();
-    ui.get_by_label("Low pass");
+    assert_eq!(
+        ui.get_by_label("Band shape").value().as_deref(),
+        Some("Low pass")
+    );
     ui.get_by_label("Frequency");
     assert!(ui.query_by_label("Gain").is_none());
     assert!(ui.query_by_label("Q").is_none());
