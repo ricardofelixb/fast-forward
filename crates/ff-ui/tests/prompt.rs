@@ -525,6 +525,42 @@ fn terminal_only_commands_are_not_available_in_the_prompt() {
 }
 
 #[test]
+fn prompt_shows_scale_check_and_fix_details() {
+    let handle = silent_session();
+    for line in [
+        "scale set C major",
+        "track add Lead",
+        "note add t1 C#4 0 1",
+        "note add t1 E4 1 1",
+    ] {
+        handle.execute(parse(line).unwrap()).result.unwrap();
+    }
+    let mut harness = window(handle);
+    for (command, expected) in [
+        (
+            "scale check t1",
+            &["\"note\": \"n1\"", "\"down\": \"C4\""][..],
+        ),
+        (
+            "scale fix t1 n1 n2 --round up",
+            &["\"note\": \"n1\"", "\"to\": \"D4\"", "\"n2\""][..],
+        ),
+    ] {
+        harness.event(Event::Text(":".into()));
+        harness.step();
+        harness.event(Event::Text(command.into()));
+        harness.key_press(Key::Enter);
+        harness.step();
+        harness.get_by_label("Command output");
+        for text in expected {
+            harness.get_by_label_contains(text);
+        }
+        harness.key_press(Key::Escape);
+        harness.step();
+    }
+}
+
+#[test]
 fn prompt_executes_one_undoable_edit_and_keeps_errors() {
     let handle = Session::start_with_options(
         None,
