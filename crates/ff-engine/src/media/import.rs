@@ -15,7 +15,7 @@ use super::{
     read, render_pool,
 };
 
-/// Prepares imports and sample assignments, or resolves a clip's pitch for scale match.
+/// Prepares imports, sample assignments and measured pitch edits.
 ///
 /// # Errors
 /// Returns an error if the project is unsaved, the clip cannot be placed, or the audio cannot be read or stored.
@@ -26,6 +26,22 @@ pub fn prepare_for_project(
 ) -> Result<(), CommandError> {
     if let Command::ScaleMatch { clip, resolved } = command {
         *resolved = Some(match_clip(project, project_dir, clip)?);
+        return Ok(());
+    }
+    if let Command::TuneSet {
+        target,
+        pad,
+        to,
+        resolved,
+    } = command
+    {
+        *resolved = Some(super::tune::prepare(
+            project,
+            project_dir,
+            target,
+            *pad,
+            to,
+        )?);
         return Ok(());
     }
     if let Command::SampleSet { patch, block, file } = command {

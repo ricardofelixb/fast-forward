@@ -84,18 +84,44 @@ fn shifts_the_current_clip_to_the_exact_octave_at_fixed_duration() {
 fn tunes_mapped_kick_and_synth_pads_without_changing_the_patches() {
     let temp = live::dirs();
     let root = temp.path();
+    let mut kick = hound::WavWriter::create(
+        root.join("client/kick.wav"),
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .unwrap();
+    for frame in 0_u16..31_200 {
+        let t = f32::from(frame) / 48_000.0;
+        let (hz, gain) = if frame < 960 {
+            (390.0, 0.8)
+        } else {
+            (55.0, 0.5 * (-8.0 * t).exp())
+        };
+        kick.write_sample(gain * (std::f32::consts::TAU * hz * t).sin())
+            .unwrap();
+    }
+    kick.finalize().unwrap();
     seed(
         root,
         &[
+            "patch new kick-hit",
+            "block add kick-hit sampler",
+            "sample set kick-hit sampler1 kick.wav",
+            "cable add kick-hit sampler1.out out.in",
             "kit new beats",
-            "kit pad set beats C2 factory:kick --label Kick --pitch G1",
+            "kit pad set beats C2 kick-hit --label Kick",
             "kit pad set beats D2 factory:init --label Bass",
             "track add Drums --patch beats",
             "scale set D minor",
         ],
     );
     let mut kit = disk(root, "kit show beats");
-    for (pad, args, midi, forwarded, idx) in [("C2", "root", 26, 26, 0), ("D2", "D4", 62, 62, 1)] {
+    let kick_patch = disk(root, "patch show kick-hit");
+    for (pad, args, midi, forwarded, idx) in [("C2", "root", 38, 65, 0), ("D2", "D4", 62, 62, 1)] {
         let result = disk(root, &format!("tune set t1 --pad {pad} --to {args}"));
         assert_eq!(result["pad"], pad);
         assert_eq!(result["pad_pitch"], forwarded);
@@ -107,6 +133,17 @@ fn tunes_mapped_kick_and_synth_pads_without_changing_the_patches() {
         kit["pads"][idx]["pitch"] = disk(root, "kit show beats")["pads"][idx]["pitch"].clone();
         assert_eq!(disk(root, "kit show beats"), kit);
     }
+    assert_eq!(disk(root, "patch show kick-hit"), kick_patch);
+    for line in [
+        "patch new fixed",
+        "block add fixed lfo",
+        "block set fixed lfo1.rate 40",
+        "cable add fixed lfo1.out out.in",
+        "kit pad set beats E2 fixed",
+    ] {
+        disk(root, line);
+    }
+    reject(root, "tune set t1 --pad E2 --to F1", "cannot_tune");
     disk(root, "track add Other --patch beats");
     reject(root, "tune set t1 --pad D2 --to F4", "shared_sound");
     disk(root, "track patch t2 factory:drums");
@@ -116,7 +153,7 @@ fn tunes_mapped_kick_and_synth_pads_without_changing_the_patches() {
 }
 
 #[test]
-fn sampler_key_moves_opposite_the_probe_and_rejects_shared_or_fixed_graphs() {
+fn sampler_key_moves_opposite_the_probe_and_rejects_shared_or_mixed_graphs() {
     let temp = live::dirs();
     let root = temp.path();
     seed(
@@ -137,8 +174,8 @@ fn sampler_key_moves_opposite_the_probe_and_rejects_shared_or_fixed_graphs() {
     disk(root, "kit pad set beats C2 hit");
     reject(root, "tune set t1 --to D2", "shared_sound");
     disk(root, "kit pad remove beats C2");
-    disk(root, "block set hit sampler1.mode drum");
-    reject(root, "tune set t1 --to D2", "cannot_tune");
+    disk(root, "block set hit sampler1.key 36");
+    reject(root, "tune set t1 --to G9", "pitch_out_of_range");
     disk(root, "block add hit sampler");
     disk(root, "sample set hit sampler2 hit.wav");
     disk(root, "cable add hit sampler2.out out.in");

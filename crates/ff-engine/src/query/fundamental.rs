@@ -20,7 +20,7 @@ pub(super) fn detect(
     pad: Option<Pitch>,
 ) -> Result<Value, CommandError> {
     let target = Target::resolve(project, id, pad)?;
-    let mut reply = reading(target.measure(project, path)?);
+    let mut reply = reading(target.measure(project, path.and_then(Path::parent))?);
     reply["target"] = json!(id);
     if let Target::Instrument { pad, pitch, .. } = target {
         reply["probe_note"] = json!(pitch_name(pitch.midi()));

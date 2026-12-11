@@ -7,6 +7,7 @@ mod lossless;
 mod ogg;
 pub(crate) mod probe;
 mod rate;
+mod tune;
 
 pub(crate) use bundle::save_with_audio;
 pub use import::prepare_for_project;

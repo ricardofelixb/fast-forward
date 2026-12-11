@@ -89,10 +89,10 @@ impl<'a> Target<'a> {
     pub(crate) fn measure(
         &self,
         project: &Project,
-        path: Option<&Path>,
+        directory: Option<&Path>,
     ) -> Result<Option<Fundamental>, CommandError> {
         let mut cache = AudioCache::default();
-        cache.set_project_path(path);
+        cache.set_project_directory(directory);
         let rate = SAMPLE_RATE;
         match self {
             Self::Clip(clip, audio) => {
