@@ -88,7 +88,6 @@ impl Drag {
         let mut fade = None;
         let lane = match self.part {
             ClipPart::Fade(side) => {
-                let step = if alt { Ticks::ONE.beats() } else { step };
                 fade = Some(side.drag(clip, delta, step)?);
                 source
             }
