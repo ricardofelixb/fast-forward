@@ -374,7 +374,9 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
 }
 
 fn seed_scale_for_example(dir: &Path, command: &str) {
-    if matches!(command, "scale clear" | "scale check" | "scale fix") {
+    if matches!(command, "scale detect" | "scale report") {
+        edit(dir, &["scale", "set", "C", "major"]);
+    } else if matches!(command, "scale clear" | "scale check" | "scale fix") {
         edit(dir, &["scale", "set", "D", "minor"]);
         if command != "scale clear" {
             edit(dir, &["note", "set", "n1", "--pitch", "D#4"]);

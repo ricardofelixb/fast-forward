@@ -4303,6 +4303,38 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward scale detect c1 --json",
+      "group": "scale",
+      "kind": "query",
+      "name": "scale detect",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track or clip ID",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "track_or_clip",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Detect the musical key of a track or clip",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward scale report --json",
+      "group": "scale",
+      "kind": "query",
+      "name": "scale report",
+      "needs_app": false,
+      "params": [],
+      "summary": "Detect keys across the song and compare them with its scale",
+      "undoable": false
+    },
+    {
       "example": "fast-forward scale fix t1 n1 --round up",
       "group": "scale",
       "kind": "edit",
