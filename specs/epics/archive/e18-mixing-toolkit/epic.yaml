@@ -1,7 +1,7 @@
 id: e18
 slug: mixing-toolkit
 title: "Mixing toolkit: spectrum, clash report, fuller EQ, clip fades, song overview and mix automation"
-scope: specs/epics/e18-mixing-toolkit/scope.yaml
+scope: specs/epics/archive/e18-mixing-toolkit/scope.yaml
 status: planned
 bcps: 77
 stories:
