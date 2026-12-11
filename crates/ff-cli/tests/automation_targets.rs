@@ -122,6 +122,33 @@ fn cutoff_list_reports_exponential_values_or_unresolved_status() {
 }
 
 #[test]
+fn send_discovery_and_list_follow_return_removal() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add verb");
+    assert_eq!(
+        query(dir, "automation targets t1")["targets"][2],
+        json!({"target": "send.r1", "unit": "dB", "min": -60.0, "max": 6.0,
+               "scale": "linear", "base": -60.0, "stepped": false, "automated": false})
+    );
+    run(dir, "automation set t1 send.r1 0 -60");
+    run(dir, "automation set t1 send.r1 8 0");
+    run(dir, "send set t1 r1 -12");
+    let lane = || {
+        query(dir, "automation list t1 --target send.r1 --at 4")["tracks"][0]["lanes"][0].clone()
+    };
+    let active = lane();
+    assert_eq!(active["value"], -30.0);
+    assert_eq!(active["base"], -12.0);
+    insta::assert_json_snapshot!("send_list_at", active);
+    run(dir, "return remove r1");
+    let missing = lane();
+    assert_eq!(missing["status"], "unresolved");
+    assert_eq!(missing["points"], active["points"]);
+}
+
+#[test]
 fn discovery_is_registered_as_a_query() {
     let temp = tempdir().unwrap();
     let command = query(temp.path(), "commands")["commands"]
