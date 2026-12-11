@@ -9,7 +9,7 @@ use crate::Render;
 pub(crate) const WINDOW: usize = 16_384;
 pub(crate) const HOP: usize = 4_096;
 const FLOOR_DBFS: f64 = -120.0;
-const CENTRES: [f64; 31] = [
+pub(crate) const CENTRES: [f64; 31] = [
     20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0,
     500.0, 630.0, 800.0, 1_000.0, 1_250.0, 1_600.0, 2_000.0, 2_500.0, 3_150.0, 4_000.0, 5_000.0,
     6_300.0, 8_000.0, 10_000.0, 12_500.0, 16_000.0, 20_000.0,
@@ -160,6 +160,10 @@ impl ThirdOctaves {
         }))
     }
 
+    pub(crate) fn edges(&self, first: usize, last: usize) -> (f64, f64) {
+        (self.0[first].low, self.0[last].high)
+    }
+
     pub(crate) fn band_powers(&self, power: &[f64]) -> [f64; CENTRES.len()] {
         self.0.each_ref().map(|band| {
             band.bins
@@ -170,42 +174,69 @@ impl ThirdOctaves {
     }
 }
 
+/// Sliding mono Hann input, padded on both ends so no render samples are lost.
+pub(crate) struct MonoFrames {
+    stereo: Vec<f32>,
+    mono: Vec<f32>,
+    buffered: usize,
+    eof: bool,
+}
+
+impl MonoFrames {
+    pub(crate) fn new() -> Self {
+        Self {
+            stereo: vec![0.0; HOP * 2],
+            mono: vec![0.0; WINDOW],
+            buffered: 0,
+            eof: false,
+        }
+    }
+
+    /// Advance by one hop, returning the window and the newly read sample count.
+    pub(crate) fn advance(
+        &mut self,
+        render: &mut Render,
+    ) -> Result<Option<(&[f32], usize)>, CommandError> {
+        if self.eof && self.buffered == 0 {
+            return Ok(None);
+        }
+        self.mono.copy_within(HOP.., 0);
+        let incoming = &mut self.mono[WINDOW - HOP..];
+        incoming.fill(0.0);
+        self.buffered = self.buffered.saturating_sub(HOP);
+        let mut frames = 0;
+        if !self.eof {
+            frames = render.try_read(&mut self.stereo)?;
+            self.eof = frames < HOP;
+            if frames != 0 {
+                self.buffered = WINDOW - HOP + frames;
+            }
+            for (out, &[left, right]) in incoming
+                .iter_mut()
+                .zip(self.stereo[..frames * 2].as_chunks::<2>().0)
+            {
+                *out = left.midpoint(right);
+            }
+        }
+        Ok((self.buffered != 0).then_some((&self.mono, frames)))
+    }
+}
+
 pub(super) fn render(render: &mut Render, rate: u32) -> Result<SpectrumReading, CommandError> {
     let mut spectrum = Spectrum::new(WINDOW);
     let bands = ThirdOctaves::new(WINDOW, rate);
-    let mut stereo = vec![0.0; HOP * 2];
-    let mut mono = vec![0.0; WINDOW];
+    let mut frames = MonoFrames::new();
     let mut sums = [0.0; CENTRES.len()];
     let mut total = 0;
     let mut squares = 0.0;
-    let mut buffered = 0_usize;
-    let mut eof = false;
-    loop {
-        mono.copy_within(HOP.., 0);
-        let incoming = &mut mono[WINDOW - HOP..];
-        incoming.fill(0.0);
-        buffered = buffered.saturating_sub(HOP);
-        if !eof {
-            let frames = render.try_read(&mut stereo)?;
-            eof = frames < HOP;
-            if frames != 0 {
-                buffered = WINDOW - HOP + frames;
-            }
-            total += frames;
-            for (out, &[left, right]) in incoming
-                .iter_mut()
-                .zip(stereo[..frames * 2].as_chunks::<2>().0)
-            {
-                *out = left.midpoint(right);
-                squares += f64::from(*out).powi(2);
-            }
-        }
-        if buffered == 0 {
-            break;
+    while let Some((mono, count)) = frames.advance(render)? {
+        total += count;
+        for &sample in &mono[WINDOW - HOP..][..count] {
+            squares += f64::from(sample).powi(2);
         }
         for (sum, power) in sums
             .iter_mut()
-            .zip(bands.band_powers(spectrum.powers(&mono)))
+            .zip(bands.band_powers(spectrum.powers(mono)))
         {
             *sum += power;
         }
@@ -238,7 +269,11 @@ pub(super) fn render(render: &mut Render, rate: u32) -> Result<SpectrumReading, 
 }
 
 fn level(power: f64) -> Option<f64> {
-    // A sine with peak amplitude 1 has mean-square power 0.5.
-    let db = 10.0 * (2.0 * power).log10();
+    let db = power_dbfs(power);
     (db >= FLOOR_DBFS).then_some(db)
+}
+
+pub(crate) fn power_dbfs(power: f64) -> f64 {
+    // A sine with peak amplitude 1 has mean-square power 0.5.
+    10.0 * (2.0 * power).log10()
 }

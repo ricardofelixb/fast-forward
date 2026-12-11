@@ -1447,7 +1447,10 @@ impl SessionHandle {
             }
             if matches!(
                 command,
-                Command::Render { .. } | Command::Measure { .. } | Command::Spectrum { .. }
+                Command::Render { .. }
+                    | Command::Measure { .. }
+                    | Command::Spectrum { .. }
+                    | Command::Clash { .. }
             ) {
                 return self.sound_query(command, generation);
             }

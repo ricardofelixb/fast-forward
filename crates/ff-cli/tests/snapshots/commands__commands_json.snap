@@ -634,6 +634,61 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward clash t1 t2 --json",
+      "group": "",
+      "kind": "query",
+      "name": "clash",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Other track ID; defaults to the rest of the mix",
+          "max": null,
+          "min": null,
+          "name": "other",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "First beat to keep; defaults to zero",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; defaults to the last note end",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Find frequency ranges two tracks share",
+      "undoable": false
+    },
+    {
       "example": "fast-forward render out.wav",
       "group": "",
       "kind": "session",

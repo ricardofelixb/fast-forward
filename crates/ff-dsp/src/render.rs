@@ -5,6 +5,7 @@ use ff_core::{CommandError, Pitch, Project, Ticks, Track};
 use crate::{
     AudioPool, Master, Mixer, SAMPLE_RATE, Scope,
     automation::song_block_end,
+    clash::{self, ClashReading},
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
@@ -316,6 +317,35 @@ impl Render {
     pub fn try_spectrum(mut self) -> Result<SpectrumReading, CommandError> {
         let rate = self.rate;
         spectrum::render(&mut self, rate)
+    }
+
+    /// Compares the remaining audio of two renders, aligning their first samples.
+    /// Use the same start beat for both and a zero tail to cut at an explicit end.
+    /// Without explicit ends, both stop at the later natural end, without a tail.
+    ///
+    /// # Errors
+    /// Returns an error for mismatched sample rates or a failing CLAP plugin.
+    pub fn try_clash(mut self, mut other: Self) -> Result<ClashReading, CommandError> {
+        let rate = self.rate;
+        if rate != other.rate {
+            return Err(CommandError::new(
+                "cli_error",
+                "Cannot compare renders at different sample rates.",
+                "Render both sources at the same rate.",
+            ));
+        }
+        if self.cutoff.is_none() && other.cutoff.is_none() {
+            let end = self
+                .mixer
+                .last_end
+                .unwrap_or(0.0)
+                .max(other.mixer.last_end.unwrap_or(0.0));
+            self.limit = frames(end, rate);
+            other.limit = self.limit;
+            self.required_quiet = 0;
+            other.required_quiet = 0;
+        }
+        clash::render(&mut self, &mut other, rate)
     }
 
     /// Maximum number of frames this render can produce.

@@ -7,19 +7,19 @@ verify: "cargo nextest run --locked -p ff-dsp --test clash && cargo nextest run 
 tasks:
   - id: 1
     description: Add crates/ff-dsp/src/clash.rs reading two renders in lockstep through the shared STFT and applying the -60 dBFS / 30 dB / 25% rule, merging adjacent bands into ranges.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [dsp, measurement]}
     verify: "cargo nextest run --locked -p ff-dsp --test clash"
   - id: 2
     description: Build the rest-of-mix render from a project copy (track muted, solo cleared, master 0 dB, limiter off) and register the `clash` query with its validation, dispatch and `sound_query` route.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [cli, measurement]}
     verify: "cargo nextest run --locked -p ff-cli --test clash --test commands"
   - id: 3
     description: Text output and `@ clash` with one usage sentence in commands.md within the 200-line budget.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [skill, cli]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
