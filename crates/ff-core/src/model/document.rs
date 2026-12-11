@@ -655,6 +655,16 @@ impl Project {
                 self.clip_mut(&clip)?.audio_mut()?.set_gain(db);
                 changed
             }
+            Command::AudioPitch {
+                clip,
+                semitones,
+                cents,
+            } => {
+                self.clip_mut(&clip)?
+                    .audio_mut()?
+                    .set_pitch(semitones * 100 + cents);
+                changed
+            }
             Command::AudioFade {
                 clip,
                 fade_in,

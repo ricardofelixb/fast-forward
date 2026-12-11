@@ -4,6 +4,34 @@ use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
+/// Splits a pitch shift into the nearest semitone and a remainder from -50 to 49 cents.
+#[must_use]
+pub fn split_shift(cents: i32) -> (i32, i32) {
+    let semitones = cents.div_euclid(100);
+    let remainder = cents.rem_euclid(100);
+    if remainder >= 50 {
+        (semitones + 1, remainder - 100)
+    } else {
+        (semitones, remainder)
+    }
+}
+
+/// Formats a pitch shift as signed semitones and any remaining cents.
+#[must_use]
+pub fn shift_label(cents: i32) -> String {
+    let (semitones, remainder) = split_shift(cents);
+    let mut label = if semitones == 0 {
+        "0 st".into()
+    } else {
+        format!("{semitones:+} st")
+    };
+    if remainder != 0 {
+        use fmt::Write as _;
+        write!(label, " {remainder:+} c").expect("writing to a String cannot fail");
+    }
+    label
+}
+
 // Keep the registry choices, text parser and file spellings in the same table.
 macro_rules! spellings {
     ($(#[$meta:meta])* $ty:ident, $field:literal { $($variant:ident => $name:literal),+ $(,)? }) => {

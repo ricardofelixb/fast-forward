@@ -864,6 +864,36 @@ fn render_and_measure_include_imports_and_report_missing_sources() {
     };
     assert_eq!(clips()["clips"][0]["missing"], false);
 
+    let scoped = |name| {
+        serde_json::from_slice::<Value>(&ok(run(&[name, "--track", "t2", "--tail", "0", "--json"])))
+            .unwrap()
+    };
+    let original = scoped("measure");
+    let spectrum = scoped("spectrum");
+    let clip = clips();
+    let id = clip["clips"][0]["id"].as_str().unwrap();
+    ok(run(&["audio", "pitch", id, "-2", "--cents", "15"]));
+    let shifted = scoped("measure");
+    assert!(shifted["centroid_hz"].as_f64().unwrap() < original["centroid_hz"].as_f64().unwrap());
+    assert_ne!(scoped("spectrum"), spectrum);
+    ok(run(&[
+        "render",
+        "shifted.wav",
+        "--rate",
+        "48000",
+        "--bits",
+        "32f",
+        "--tail",
+        "0",
+    ]));
+    let file: Value = serde_json::from_slice(&ok(ff(
+        path,
+        &["audio", "measure", "shifted.wav", "--json"],
+    )))
+    .unwrap();
+    let rms = |value: &Value| value["rms_dbfs"].as_f64().unwrap();
+    assert!((rms(&shifted) - rms(&file)).abs() < 1e-6);
+
     fs::remove_file(path.join("loop.flac")).unwrap();
     for args in [
         &["render", "missing.wav", "--json"][..],

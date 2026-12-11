@@ -165,6 +165,27 @@ fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
 }
 
 #[test]
+fn detection_and_report_use_the_clips_shifted_pitch() {
+    let temp = live::dirs();
+    let root = temp.path();
+    seed_mixed_song(root);
+    assert_eq!(reply(root, "scale detect c2")["name"], "E minor");
+    success(root, "audio pitch c2 -2");
+    let clip = reply(root, "scale detect c2");
+    assert_eq!(clip["name"], "D minor");
+    assert_eq!(clip["match"], "same");
+    assert_eq!(reply(root, "scale detect t2")["name"], "D minor");
+    let report = reply(root, "scale report");
+    let row = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["target"] == "c2")
+        .unwrap();
+    assert_eq!(row["name"], "D minor");
+}
+
+#[test]
 fn overall_weights_each_source_once_at_its_played_duration() {
     let temp = live::dirs();
     let root = temp.path();

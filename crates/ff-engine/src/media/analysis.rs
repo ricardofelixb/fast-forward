@@ -31,7 +31,7 @@ pub(crate) fn audio_frames<'a>(
     clip: &Clip,
 ) -> &'a [[f32; 2]] {
     clip.audio()
-        .and_then(|audio| pool.get(audio.file()))
+        .and_then(|audio| pool.clip(audio))
         .map_or(&[], |pcm| clip_frames(pcm, clip, 60.0 / project.tempo()))
 }
 

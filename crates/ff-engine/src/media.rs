@@ -26,7 +26,7 @@ use std::{
 use ff_core::{
     CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch, Project, TrackKind,
 };
-use ff_dsp::{AudioPool, Pcm};
+use ff_dsp::{AudioPool, Pcm, shift_pitch};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
 
@@ -170,6 +170,7 @@ struct CachedAudio {
     native: Option<Arc<Pcm>>,
     peaks: Option<Arc<Peaks>>,
     rates: BTreeMap<u32, Arc<Pcm>>,
+    shifted: BTreeMap<(u32, i32), Arc<Pcm>>,
 }
 
 impl AudioCache {
@@ -193,12 +194,39 @@ impl AudioCache {
         if self.folder.is_none() {
             return pool;
         }
+        let mut shifts = BTreeMap::<_, BTreeSet<_>>::new();
+        for audio in project
+            .tracks()
+            .iter()
+            .flat_map(|track| track.clips())
+            .filter_map(|clip| clip.audio())
+        {
+            if audio.pitch_cents() != 0 {
+                shifts
+                    .entry(audio.file())
+                    .or_default()
+                    .insert(audio.pitch_cents());
+            }
+        }
         let files: BTreeSet<_> = audio_references(project).map(|(file, _, _)| file).collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
-            if let Some(pcm) = self.load(file, rate) {
-                pool.insert(file.to_owned(), pcm);
+            let Some(pcm) = self.load(file, rate) else {
+                continue;
+            };
+            let entry = self.entries.get_mut(file).expect("load cached this file");
+            let shifts = shifts.get(file);
+            entry
+                .shifted
+                .retain(|&(_, cents), _| shifts.is_some_and(|used| used.contains(&cents)));
+            for &cents in shifts.into_iter().flatten() {
+                let shifted = entry
+                    .shifted
+                    .entry((rate, cents))
+                    .or_insert_with(|| Arc::new(shift_pitch(&pcm, cents)));
+                pool.insert_shifted(file.to_owned(), cents, Arc::clone(shifted));
             }
+            pool.insert(file.to_owned(), pcm);
         }
         pool
     }
@@ -242,6 +270,7 @@ impl AudioCache {
                 peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
                 native: native.map(Arc::new),
                 rates: BTreeMap::new(),
+                shifted: BTreeMap::new(),
             }
         };
         let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
@@ -523,7 +552,66 @@ fn extend_interleaved(output: &mut Frames, samples: &[f32], channels: u16) {
 mod tests {
     use ff_core::{CatalogEntry, CatalogPayload, Command, Document, Project};
 
-    use super::{fs, sampler_references};
+    use super::{Arc, AudioCache, fs, prepare_for_project, sampler_references};
+
+    #[test]
+    fn shifted_buffers_are_shared_retained_by_use_and_invalidated_by_source_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        let source = dir.path().join("tone.wav");
+        fs::write(&source, include_bytes!("../tests/fixtures/tone-mono.wav")).unwrap();
+        let mut doc = Document::new(Project::new("pitch cache"));
+        let mut import = Command::parse_text("audio import", &[source.to_str().unwrap()]).unwrap();
+        prepare_for_project(&mut import, Some(dir.path()), doc.project()).unwrap();
+        doc.execute(import).unwrap();
+        for (name, args) in [
+            ("audio pitch", &["c1", "7"][..]),
+            ("clip copy", &["c1", "4"]),
+        ] {
+            doc.execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        let audio = |project: &Project, index: usize| {
+            project.tracks()[0].clips()[index].audio().unwrap().clone()
+        };
+        let first = audio(doc.project(), 0);
+        let second = audio(doc.project(), 1);
+        let mut cache = AudioCache::default();
+        cache.set_project_path(Some(&path));
+        let pool = cache.sync(doc.project(), 48_000);
+        let shifted = pool.clip(&first).unwrap();
+        assert!(Arc::ptr_eq(shifted, pool.clip(&second).unwrap()));
+        assert!(!Arc::ptr_eq(shifted, pool.get(first.file()).unwrap()));
+        let other_rate = cache.sync(doc.project(), 44_100);
+        assert_eq!(other_rate.clip(&first).unwrap().rate, 44_100);
+        let warm = cache.sync(doc.project(), 48_000);
+        assert!(Arc::ptr_eq(shifted, warm.clip(&first).unwrap()));
+
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(dir.path().join(first.file()), spec).unwrap();
+        for _ in 0..12_000 {
+            wav.write_sample(0_i16).unwrap();
+        }
+        wav.finalize().unwrap();
+        let updated = cache.sync(doc.project(), 48_000);
+        let fresh = updated.clip(&first).unwrap();
+        assert!(!Arc::ptr_eq(shifted, fresh));
+        assert_eq!(fresh.frames.len(), 12_000);
+
+        for clip in ["c1", "c2"] {
+            doc.execute(Command::parse_text("audio pitch", &[clip, "0"]).unwrap())
+                .unwrap();
+        }
+        let cleared = cache.sync(doc.project(), 48_000);
+        assert!(cleared.get(first.file()).is_some());
+        assert!(cleared.clip(&first).is_none());
+        assert!(cache.entries[first.file()].shifted.is_empty());
+    }
 
     #[test]
     fn shadowed_factory_sampler_media_is_used_only_by_the_factory_track() {

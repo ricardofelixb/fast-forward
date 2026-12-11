@@ -3,8 +3,23 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, Mode, Project, Relation, Root, Round, Scale};
+use ff_core::{
+    Command, Document, Mode, Project, Relation, Root, Round, Scale, shift_label, split_shift,
+};
 use serde_json::json;
+
+#[test]
+fn shift_labels_round_to_nearest_semitone_with_signed_remainder() {
+    assert_eq!(shift_label(-185), "-2 st +15 c");
+    assert_eq!(shift_label(700), "+7 st");
+    assert_eq!(shift_label(50), "+1 st -50 c");
+    assert_eq!(shift_label(0), "0 st");
+    for cents in -1200..=1200 {
+        let (semitones, remainder) = split_shift(cents);
+        assert!((-50..=49).contains(&remainder));
+        assert_eq!(semitones * 100 + remainder, cents);
+    }
+}
 
 #[test]
 fn roots_round_trip_as_spelled_and_compare_by_pitch_class() {

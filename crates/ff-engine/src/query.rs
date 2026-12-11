@@ -815,6 +815,9 @@ pub(crate) fn clip_list(
                     row["file"] = json!(audio.file());
                     row["offset"] = json!(audio.offset());
                     row["gain_db"] = json!(audio.gain_db());
+                    if audio.pitch_cents() != 0 {
+                        row["pitch_cents"] = json!(audio.pitch_cents());
+                    }
                     row["missing"] = json!(missing(audio.file()));
                     row["fade_in"] = json!(audio.fade_in());
                     row["fade_out"] = json!(audio.fade_out());

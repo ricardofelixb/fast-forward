@@ -1126,6 +1126,50 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward audio pitch c3 -2 --cents 15",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio pitch",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Pitch shift in semitones; zero without cents clears it",
+          "max": 12,
+          "min": -12,
+          "name": "semitones",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "0",
+          "help": "Additional cents; total shift must stay within one octave",
+          "max": 99,
+          "min": -99,
+          "name": "cents",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Shift an audio clip's pitch without changing its speed",
+      "undoable": true
+    },
+    {
       "example": "fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power",
       "group": "audio",
       "kind": "edit",

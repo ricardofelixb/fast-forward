@@ -1,25 +1,25 @@
 story_id: e19s07
 title: "Shift an audio clip's pitch in live playback, render and measure"
 spec: e19s07-clip-pitch.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run -p ff-core --locked --test audio_clips --test file --test scale && cargo nextest run -p ff-dsp --locked --test audio_lane --test sampler && cargo nextest run -p ff-engine --locked --lib --test audio_playback --test realtime && cargo nextest run -p ff-cli --locked --test clips --test audio --test audio_fades --test scale_detect && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
 tasks:
   - id: 1
     description: "Add validated optional clip cents and audio pitch, reuse undo and batch, expose only nonzero pitch in clip rows, preserve fade fields."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [persistence]}
     verify: "cargo nextest run -p ff-core --locked --test audio_clips --test file --test scale"
   - id: 2
     description: "Cache by reference/rate/cents before playback; play both sides of a crossfade from their own buffer and keep unshifted sampler reads intact. Verify live/render equality and no callback allocations."
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [playback]}
     verify: "cargo nextest run -p ff-dsp --locked --test audio_lane --test sampler && cargo nextest run -p ff-engine --locked --lib --test audio_playback --test realtime"
   - id: 3
     description: "Read the shifted PCM for key and measurement, test saved/list/text output and document the pitch command. Review changed command snapshots, not unrelated fade snapshots."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [cli]}
     verify: "cargo nextest run -p ff-cli --locked --test clips --test audio --test audio_fades --test scale_detect && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

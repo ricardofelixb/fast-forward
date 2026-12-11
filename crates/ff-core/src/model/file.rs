@@ -9,7 +9,9 @@ use super::{
 };
 use crate::{
     CatalogKind, CatalogOrigin, Ticks,
-    registry::{CLIP_GAIN, LIMITER_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number},
+    registry::{
+        CLIP_GAIN, CLIP_PITCH_CENTS, LIMITER_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number,
+    },
     write_atomic,
 };
 
@@ -290,6 +292,9 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
     }
     if !CLIP_GAIN.contains(&audio.gain_db()) {
         return Err(invalid("has audio gain outside -60 to 12 dB"));
+    }
+    if !CLIP_PITCH_CENTS.contains(&audio.pitch_cents()) {
+        return Err(invalid("has audio pitch outside -1200 to 1200 cents"));
     }
     // A resize can leave the saved fades longer than the current pass.
     if [audio.fade_in(), audio.fade_out(), audio.crossfade()]
