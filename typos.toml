@@ -8,3 +8,5 @@ extend-ignore-re = ['\.als\b', '\bfast-forward-ba0bd1\b', '\bMaschine\b']
 [default.extend-words]
 # A crate name, compared in specs/epics/e01-fast-forward-v1/architecture.md.
 ratatui = "ratatui"
+# Audio term for a spectral resonance, as in formant preservation.
+formant = "formant"
