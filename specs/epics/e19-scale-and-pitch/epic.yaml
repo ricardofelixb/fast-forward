@@ -1,0 +1,115 @@
+id: e19
+slug: scale-and-pitch
+title: "Keep a song in scale and tune its audio"
+scope: specs/epics/e19-scale-and-pitch/scope.yaml
+status: planned
+bcps: 78
+stories:
+  - id: e19s01
+    title: "Song scale in the project, the CLI and the transport bar"
+    spec: e19s01-song-scale.md
+    bcps: 6
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked --test scale --test file && cargo nextest run -p ff-cli --locked --test scale --test notes_to_wav --test clips && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo nextest run -p ff-ui --locked --test status_line && bash tools/shot.sh scale && test -s target/shots/scale-dark.png && test -s target/shots/scale-light.png"
+  - id: e19s02
+    title: "Flag off-scale notes and fix them on request"
+    spec: e19s02-scale-check-fix.md
+    bcps: 6
+    risk: P1
+    status: planned
+    depends_on: [e19s01]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked --test scale --test undo && cargo nextest run -p ff-cli --locked --test scale_fix && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-fix && test -s target/shots/scale-fix-dark.png && test -s target/shots/scale-fix-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s03
+    title: "Show the scale in the piano roll and snap notes with Ctrl+K"
+    spec: e19s03-piano-roll-scale.md
+    bcps: 4
+    risk: P1
+    status: planned
+    depends_on: [e19s02]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view && cargo nextest run -p ff-ui --locked --test piano_roll_keys --test shell && bash tools/shot.sh scale-roll && test -s target/shots/scale-roll-dark.png && test -s target/shots/scale-roll-light.png"
+  - id: e19s04
+    title: "Detect the key of an audio file"
+    spec: e19s04-key-detection.md
+    bcps: 7
+    risk: P1
+    status: planned
+    depends_on: [e19s01]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked --test key --test measure --test spectrum && cargo nextest run -p ff-cli --locked --test audio_scale --test spectrum && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-analysis && test -s target/shots/scale-analysis-dark.png && test -s target/shots/scale-analysis-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s05
+    title: "Detect the key of tracks and clips and report what matches the song"
+    spec: e19s05-scale-detect-report.md
+    bcps: 7
+    risk: P1
+    status: planned
+    depends_on: [e19s02, e19s04]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked --test scale --test registry && cargo nextest run -p ff-cli --locked --test scale_detect && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-report && test -s target/shots/scale-report-dark.png && test -s target/shots/scale-report-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s06
+    title: "Shift the pitch of audio without changing its speed"
+    spec: e19s06-pitch-shifter.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked --test pitch_shift && cargo nextest run -p ff-dsp --locked --release --test pitch_shift_speed && bash tools/check.sh deny shear"
+  - id: e19s07
+    title: "Shift an audio clip's pitch in live playback, render and measure"
+    spec: e19s07-clip-pitch.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e19s05, e19s06]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked --test audio_clips --test file --test scale && cargo nextest run -p ff-dsp --locked --test audio_lane --test sampler && cargo nextest run -p ff-engine --locked --lib --test audio_playback --test realtime && cargo nextest run -p ff-cli --locked --test clips --test audio --test audio_fades --test scale_detect && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s08
+    title: "Match a loop to the song root and adjust clip pitch in the window"
+    spec: e19s08-match-loop.md
+    bcps: 7
+    risk: P1
+    status: planned
+    depends_on: [e19s05, e19s07]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-cli --locked --test scale_match && cargo nextest run -p ff-ui --locked --test timeline_audio --test prompt && bash tools/shot.sh clip-pitch && test -s target/shots/clip-pitch-dark.png && test -s target/shots/clip-pitch-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s09
+    title: "Measure the settled pitch of a kick, bass or one-shot"
+    spec: e19s09-fundamental.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: [e19s05, e19s07, e19s08]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitch --test hum_notes --test factory_kit && cargo nextest run -p ff-cli --locked --test fundamental && cargo nextest run -p ff-engine --locked --test audition && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s10
+    title: "Tune a clip, kit pad or sampler track by its measured pitch"
+    spec: e19s10-tune-target.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e19s08, e19s09]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-core --locked --test tune --test undo --test edits && cargo nextest run -p ff-cli --locked --test tune && cargo nextest run -p ff-dsp --locked --test sampler --test factory_kit && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: e19s11
+    title: "Teach the bundled skill to keep a song in scale"
+    spec: e19s11-scale-skill.md
+    bcps: 4
+    risk: P1
+    status: planned
+    depends_on: [e19s03, e19s08, e19s10]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo nextest run -p ff-cli --locked -E 'test(skill_scale_)'"
+  - id: e19s12
+    title: "Correct an off-scale loop and an untuned kick in one song"
+    spec: e19s12-scale-song.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e19s11]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-cli --locked --test scale_song && cargo nextest run -p ff-engine --locked --test audio_playback && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

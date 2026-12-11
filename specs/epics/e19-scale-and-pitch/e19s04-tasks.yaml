@@ -1,0 +1,25 @@
+story_id: e19s04
+title: "Detect the key of an audio file"
+spec: e19s04-key-detection.md
+status: failing
+bcps: 7
+verify: "cargo nextest run -p ff-dsp --locked --test key --test measure --test spectrum && cargo nextest run -p ff-cli --locked --test audio_scale --test spectrum && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-analysis && test -s target/shots/scale-analysis-dark.png && test -s target/shots/scale-analysis-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: "Implement tuning-aware chroma and key scoring using the shared magnitude STFT. Cover tonal progressions, detuning, rate changes, silence and noise without changing measure/spectrum."
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [dsp]}
+    verify: "cargo nextest run -p ff-dsp --locked --test key --test measure --test spectrum"
+  - id: 2
+    description: "Generate a known chord WAV, expose standalone audio scale through CLI and window prompt, and return the confidence, alternatives and tuning actually measured."
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [analysis]}
+    verify: "cargo nextest run -p ff-cli --locked --test audio_scale --test spectrum && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-analysis && test -s target/shots/scale-analysis-dark.png && test -s target/shots/scale-analysis-light.png"
+  - id: 3
+    description: "Seed the audio scale catalog example, document it, and review changed audio help/catalog snapshots."
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [skill]}
+    verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

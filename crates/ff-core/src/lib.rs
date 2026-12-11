@@ -7,6 +7,7 @@ mod catalog;
 mod model;
 mod patch;
 mod registry;
+mod scale;
 mod values;
 
 pub use atomic_file::write_atomic;
@@ -32,4 +33,5 @@ pub use registry::{
     Argument, CLIP_GAIN, CLIP_LOOPS, Command, CommandSpec, Kind, LIMITER_GAIN,
     OUTPUT_BUFFER_FRAMES, PAN, ParamSpec, ParamType, PreparedClapEdit, TEMPO, VOLUME, registry,
 };
+pub use scale::{Mode, PitchSet, Root, Scale};
 pub use values::{Pitch, Ticks, ValueError};

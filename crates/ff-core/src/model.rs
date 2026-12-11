@@ -2,7 +2,7 @@ use std::{num::NonZeroU16, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Patch, Pitch, Ticks};
+use crate::{Patch, Pitch, Scale, Ticks};
 
 mod automation;
 mod clap_state;
@@ -39,6 +39,8 @@ pub struct Project {
     lineage: Arc<()>,
     name: String,
     tempo: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scale: Option<Scale>,
     #[serde(rename = "loop")]
     loop_region: LoopRegion,
     master: Master,
@@ -143,6 +145,7 @@ impl Project {
             lineage: Arc::default(),
             name: name.into(),
             tempo: 120.0,
+            scale: None,
             loop_region: LoopRegion {
                 enabled: false,
                 start: Ticks::ZERO,
@@ -175,6 +178,11 @@ impl Project {
     /// Returns the tempo in beats per minute.
     pub fn tempo(&self) -> f64 {
         self.tempo
+    }
+
+    /// Returns the song scale, if one is set.
+    pub fn scale(&self) -> Option<&Scale> {
+        self.scale.as_ref()
     }
 
     /// Returns the loop settings.
