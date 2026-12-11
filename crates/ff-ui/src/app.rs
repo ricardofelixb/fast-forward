@@ -2024,6 +2024,8 @@ impl App {
                     self.show_key_output(name, &value);
                 } else if name == "scale fix" {
                     self.show_command_output(&value);
+                } else if name == "scale match" {
+                    self.message = ff_engine::query::scale_match_summary(&value);
                 } else if let Some(track) = value.get("track").and_then(Value::as_str) {
                     self.message = format!("Added track {track}.");
                 } else if let Some(ret) = value.get("return").and_then(Value::as_str) {
