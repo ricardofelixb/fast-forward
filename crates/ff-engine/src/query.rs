@@ -12,8 +12,8 @@ use anyhow::{Context, Result, bail};
 use ff_clap::StateHandle;
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, ClapSound, Command, CommandError,
-    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks,
-    Track, TrackKind, block_catalog, registry,
+    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, Mode, ParamSpec, ParamType, Project, Root,
+    Scale, Ticks, Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, ClashReading, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel,
@@ -260,6 +260,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::AudioInfo { .. }
             | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
+            | Command::AudioScale { .. }
             | Command::AudioCompare { .. }
             | Command::AudioList
             | Command::ProjectNew { .. }
@@ -475,6 +476,7 @@ pub fn standalone(command: &Command) -> Option<Result<Value>> {
             .validate()
             .map_err(Into::into)
             .and_then(|()| audio_tempo(Path::new(file), *near).map(|report| json!(report))),
+        Command::AudioScale { file } => audio_scale(Path::new(file)),
         Command::PluginList { kind } => command
             .validate()
             .map_err(Into::into)
@@ -608,6 +610,46 @@ pub fn audio_tempo(file: &Path, near: Option<f64>) -> Result<TempoReport> {
         beats: estimate.bpm.map(|bpm| seconds * bpm / 60.0),
         estimate,
     })
+}
+
+fn audio_scale(file: &Path) -> Result<Value> {
+    let pcm = media::decode(file).map_err(CommandError::from)?;
+    let chroma = ff_dsp::chroma(&pcm.frames, pcm.rate);
+    let estimate = chroma
+        .as_ref()
+        .and_then(|chroma| ff_dsp::estimate_key(&chroma.bins));
+    let scale = |root, minor| Scale {
+        root: Root::from_pitch_class(root),
+        mode: if minor { Mode::Minor } else { Mode::Major },
+    };
+    let key = estimate
+        .as_ref()
+        .filter(|key| key.confidence >= ff_dsp::MIN_KEY_CONFIDENCE)
+        .map(|key| scale(key.root, key.minor));
+    let alternatives: Vec<_> = estimate
+        .iter()
+        .flat_map(|key| &key.alternatives)
+        .map(
+            |&(root, minor, score)| json!({"name": scale(root, minor).to_string(), "score": score}),
+        )
+        .collect();
+    let mut report = json!({
+        "file": media::file_name(file), "seconds": pcm.seconds(),
+        "root": key.map(|key| key.root), "mode": key.map(|key| key.mode),
+        "name": key.map(|key| key.to_string()),
+        "confidence": estimate.map_or(0.0, |key| key.confidence),
+        "tuning_cents": Value::Null, "alternatives": alternatives,
+    });
+    if let Some(chroma) = chroma {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "tuning is rounded in [-50, 50)"
+        )]
+        let cents = chroma.tuning_cents as i8;
+        report["tuning_cents"] = json!(cents);
+        report["chroma"] = json!(chroma.bins);
+    }
+    Ok(report)
 }
 
 fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Result<Value> {

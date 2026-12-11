@@ -608,6 +608,9 @@ commands! {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
         near: Option<f64> => param("near", Float { min: 0.0, max: None, unit: "BPM" }, false, None, Flag("BPM"), "Expected tempo; search within a third of this value"),
     } => "audio tempo", Query, "Estimate an audio file's steady tempo and first onset", "fast-forward audio tempo take.wav --near 110 --json";
+    AudioScale {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+    } => "audio scale", Query, "Estimate an audio file's key and tuning", "fast-forward audio scale take.wav --json";
     AudioCompare {
         a: String => param("a", ParamType::FilePath, true, None, Positional, "Path of the first audio file"),
         b: String => param("b", ParamType::FilePath, true, None, Positional, "Path of the second audio file"),
@@ -1424,6 +1427,7 @@ impl Command {
             | Self::AudioInfo { .. }
             | Self::AudioMeasure { .. }
             | Self::AudioTempo { .. }
+            | Self::AudioScale { .. }
             | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }

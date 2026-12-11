@@ -10,7 +10,7 @@ use std::{
 use egui::{Event, Key, Modifiers, Role, ViewportEvent, ViewportId};
 use egui_kittest::{
     Harness,
-    kittest::{By, Queryable},
+    kittest::{By, NodeT, Queryable},
 };
 use ff_core::{Command, Ticks, registry};
 use ff_engine::{Request, Session, audio::AudioOptions};
@@ -556,7 +556,7 @@ fn prompt_shows_measured_key_in_the_result_overlay() {
     harness.get_by_label("Command output");
     let output = harness.get_by_label_contains("\"name\": \"E minor\"");
     let report: serde_json::Value =
-        serde_json::from_str(output.accesskit_node().label().unwrap()).unwrap();
+        serde_json::from_str(&output.accesskit_node().value().unwrap()).unwrap();
     assert_eq!(report["file"], "take.wav");
     assert!(report["confidence"].as_f64().unwrap() >= 0.3, "{report}");
     assert!(

@@ -35,6 +35,7 @@ fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--b
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio tempo <file> [--near BPM]   Estimate an audio file's steady tempo and first onset
+fast-forward audio scale <file>   Estimate an audio file's key and tuning
 fast-forward audio compare <a> <b> [--window BEATS] [--from BEAT]   Compare two audio files in beat windows at the project tempo
 fast-forward audio buffer <frames>   Reopen the live audio output and remember the buffer size
 fast-forward audio import <file> [--track T] [--start B] [--length B]   Import an audio file as a clip
