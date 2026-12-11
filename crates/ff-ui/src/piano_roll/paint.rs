@@ -35,10 +35,7 @@ pub(super) fn draw(
     );
     let gutter = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.left_bottom());
     let painter = ui.painter().with_clip_rect(grid);
-    let scale = target
-        .scale
-        .filter(|_| target.kit.is_none())
-        .map(|scale| (scale.root.pitch_class(), scale.pitch_classes()));
+    let scale = ScaleGuide::for_target(target);
     draw_grid_rows(&painter, grid, view, scale, palette);
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
@@ -107,9 +104,8 @@ pub(super) fn draw(
             lane.stem(start, value, fill, selected, held);
         }
         if in_grid {
-            let off_scale = scale.is_some_and(|(_, classes)| {
-                !classes.contains(view.pitch_at(local.center().y) % 12)
-            });
+            let off_scale =
+                scale.is_some_and(|scale| scale.excludes(view.pitch_at(local.center().y)));
             draw_note(&painter, rect, fill, selected, off_scale, palette);
         }
     }
@@ -310,22 +306,41 @@ fn pitch_rows(rect: Rect, view: View) -> impl Iterator<Item = (u8, Rect, bool)> 
         })
 }
 
+#[derive(Clone, Copy)]
+struct ScaleGuide {
+    root: u8,
+    classes: PitchSet,
+}
+
+impl ScaleGuide {
+    fn for_target(target: Target<'_>) -> Option<Self> {
+        let scale = target.scale.filter(|_| target.kit.is_none())?;
+        Some(Self {
+            root: scale.root.pitch_class(),
+            classes: scale.pitch_classes(),
+        })
+    }
+
+    fn excludes(self, pitch: u8) -> bool {
+        !self.classes.contains(pitch % 12)
+    }
+}
+
 fn draw_grid_rows(
     painter: &Painter,
     grid: Rect,
     view: View,
-    scale: Option<(u8, PitchSet)>,
+    scale: Option<ScaleGuide>,
     palette: &Palette,
 ) {
     for (pitch, row, black) in pitch_rows(grid, view) {
-        let class = pitch % 12;
-        let shaded = scale.map_or(black, |(_, classes)| !classes.contains(class));
+        let shaded = scale.map_or(black, |scale| scale.excludes(pitch));
         let fill = if shaded {
             palette.dark_background
         } else {
             palette.background
         };
-        let line = if scale.is_some_and(|(root, _)| root == class) {
+        let line = if scale.is_some_and(|scale| scale.root == pitch % 12) {
             palette.accent
         } else {
             palette.lighter_background

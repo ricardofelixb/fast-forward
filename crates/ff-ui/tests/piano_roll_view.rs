@@ -159,7 +159,7 @@ fn song_scale_changes_grid_rows_and_marks_only_off_scale_notes() {
     assert!(!has_warning(&ui, b_flat) && !has_warning(&ui, d));
     assert!(ui.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, Shape::LineSegment { points: [a, b], stroke }
-            if a.y.to_bits() == d.top().to_bits() && b.y.to_bits() == a.y.to_bits()
+            if [a.y, b.y].map(f32::to_bits) == [d.top().to_bits(); 2]
                 && a.x < d.left() && b.x > d.right() && stroke.color == palette.accent())
     }));
 
