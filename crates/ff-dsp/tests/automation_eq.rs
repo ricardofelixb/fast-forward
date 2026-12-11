@@ -24,7 +24,7 @@ fn song(signal: impl FnMut(usize) -> f32) -> (Document, AudioPool) {
         source_stem: Some("mix".into()),
         seconds: Some(8.5),
         start: None,
-        length: None,
+        length: Some("17".parse().expect("clip length in beats")),
     })
     .expect("attach PCM clip");
     let mut pool = AudioPool::default();
