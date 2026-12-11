@@ -219,6 +219,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "automation list" => automation_list(&data),
         "automation targets" => automation_targets(&data),
         "sample set" => sample_set(&data),
+        "scale set" | "scale clear" => scale_edited(data["scale"].take()),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
         "clip list" => list_clips(data["clips"].take()),
@@ -931,6 +932,22 @@ fn status(status: &Status, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn scale_edited(data: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct ScaleReply {
+        name: String,
+        notes: Vec<String>,
+    }
+
+    let mut out = io::stdout().lock();
+    if let Some(scale) = serde_json::from_value::<Option<ScaleReply>>(data)? {
+        writeln!(out, "Scale: {} ({})", scale.name, scale.notes.join(" "))?;
+    } else {
+        writeln!(out, "Scale: none")?;
+    }
+    Ok(())
+}
+
 fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
@@ -938,6 +955,9 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
         return Ok(());
     }
     writeln!(out, "{} at {} BPM", project.name(), project.tempo())?;
+    if let Some(scale) = project.scale() {
+        writeln!(out, "Scale: {scale}")?;
+    }
     rows(
         out,
         project.tracks().iter().map(|track| {

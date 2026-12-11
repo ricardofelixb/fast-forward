@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-core --locked --test scale --test file"
   - id: 2
     description: "Route scale set/clear, state and registry examples on disk and live; prove no-scale state snapshots remain unchanged. Update the command outline and review catalog/help snapshots."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [cli]}
     verify: "cargo nextest run -p ff-cli --locked --test scale --test notes_to_wav --test clips && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

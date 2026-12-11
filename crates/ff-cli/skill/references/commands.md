@@ -1,9 +1,7 @@
 # Fast Forward command reference
 
 ## Session and files
-
 Create a song, open it in a live session, or save your work. Use `fast-forward batch` and `fast-forward undo` when making a series of edits.
-
 @ project new
 @ open
 @ serve
@@ -13,9 +11,7 @@ Create a song, open it in a live session, or save your work. Use `fast-forward b
 @ redo
 @ tempo set
 ## Reading the project
-
 Check whether a song is open and read its state before choosing what to edit. When a CLAP instrument or effect fails to load live, `status --json` includes `plugin_errors` keyed by track ID for instruments or effect ID for inserts and return effects.
-
 @ status
 @ state
 @ track list
@@ -25,16 +21,13 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ skill
 @ skill install
 ## Tracks
-
 `track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. They also warn if an active CLAP insert fails on an audible track. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing CLAP instrument or effect.
-
 @ track add
 @ track rename
 @ track patch
 @ track plugin
 @ track remove
 ## Clips
-
 @ clip add
 @ clip move
 @ clip copy
@@ -50,12 +43,12 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ note remove
 @ note clear
 
+## Scale and tuning
+Set the song's scale without changing notes or audio. `state --json` includes `scale` only when set. Scale edit replies list notes from the root using sharps.
+@ scale set
+@ scale clear
 ## Sounds and kits
-
-Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused.
-
-Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show`, `plugin info`, and the `plugin param` and `plugin preset` commands, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Preset folder settings take a plugin ID, not a target. Use `target` as the JSON argument. `plugin show` and the parameter and preset commands still accept the old `track` key. Parameter and preset replies include `target`, `plugin` and either `track` for instruments and inserts or `return` for return effects. See [Installed CLAP effects](sound-and-mix.md#installed-clap-effects) for a worked insert and return example.
-
+Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused. Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show`, `plugin info`, and the `plugin param` and `plugin preset` commands, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Preset folder settings take a plugin ID, not a target. Use `target` as the JSON argument. `plugin show` and the parameter and preset commands still accept the old `track` key. Parameter and preset replies include `target`, `plugin` and either `track` for instruments and inserts or `return` for return effects. See [Installed CLAP effects](sound-and-mix.md#installed-clap-effects) for a worked insert and return example.
 @ plugin list
 @ plugin info
 @ plugin param list
@@ -75,7 +68,6 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ patch export
 @ patch rename
 @ patch remove
-`blocks --json` lists the catalog with scope, ports, units, ranges and defaults. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
 @ blocks
 @ block add
 @ block set
@@ -95,7 +87,6 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ kit remove
 
 ## Mixer, inserts, returns and sends
-
 @ mixer
 @ track volume
 @ track pan
@@ -121,14 +112,11 @@ Use `--kind instrument` or `--kind effect` with `plugin list` to filter installe
 @ send remove
 @ return remove
 Set whole-mix loudness with limiter input gain, keeping the master fader at 0 dB or below. With `--gain-db` alone the limiter stays on or off as it was; while off, its input gain is ignored.
-
 @ master volume
 @ master limiter
 
 ## Automation
-
 Use automation when a mix or sound setting should change over the course of the song. `automation targets` lists visible, writable, automatable parameters for the track's CLAP instrument and inserts. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. For inserts, prefix the selector with the insert ID and a dot, as in `i1.param:Feedback`. Insert rows in `automation targets --json` include an `insert` field with that ID. A digits-only selector is always an ID, and the song stores the ID. Use that ID to edit an existing lane without loading the plugin; name selectors require the plugin's parameter catalog. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
-
 @ automation targets
 @ automation list
 @ automation set
@@ -167,9 +155,7 @@ Play a passage, compare the sound before and after edits, or write a mix to audi
 @ render
 
 ## Keyboard and capture
-
 Choose an input and a track before recording. Turn on the click if you need a timing guide. Use `count-in on` for four clicks before a take from stop, or `count-in off` to start immediately.
-
 @ midi list
 @ midi connect
 @ midi rescan
@@ -189,9 +175,7 @@ Choose an input and a track before recording. Turn on the click if you need a ti
 @ record
 
 ## App
-
 Launcher and controller commands need no session. `launcher install` registers `.ffp` songs. Its JSON includes the `mime` package path. Both launcher commands list missing cache tools in `missing_tools`. Check keyboard access with `controller status`; run `controller setup` once if denied, or add `--print` to copy the udev rule without installing it.
-
 @ launcher install
 @ launcher remove
 @ controller setup

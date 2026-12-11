@@ -118,6 +118,7 @@ Factory patches are read-only: "is a factory patch. Copy it first". A project pa
 1. Copy: `fast-forward patch new darkbass --from factory:bass`.
 2. Assign only to the track you want to change: `fast-forward track patch t3 darkbass`.
 3. Edit: `fast-forward block set darkbass filter1.cutoff 120`. Use `fast-forward blocks` to look up block kinds and their parameters, and `fast-forward patch show darkbass` to check the setting.
+   `blocks --json` lists the catalog with scope, ports, units, ranges and defaults. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
 
 ## Reuse sounds in other songs
 
