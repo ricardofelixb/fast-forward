@@ -5,6 +5,7 @@ mod bundle;
 mod import;
 mod lossless;
 mod ogg;
+pub(crate) mod probe;
 mod rate;
 
 pub(crate) use bundle::save_with_audio;
@@ -277,7 +278,7 @@ impl AudioCache {
                 let pcm = self.load(file, rate).ok_or_else(|| {
                     CommandError::new(
                         "missing_audio",
-                        format!("Kit audition cannot load sample {file:?}."),
+                        format!("Cannot load sample {file:?}."),
                         "Restore the sample or use fast-forward sample set to replace it.",
                     )
                 })?;

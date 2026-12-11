@@ -1,0 +1,5 @@
+ff track add Lead --patch factory:init
+key colon
+type tune detect t1
+key Return
+expect has foreground

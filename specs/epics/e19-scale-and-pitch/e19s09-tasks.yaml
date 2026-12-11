@@ -1,25 +1,25 @@
 story_id: e19s09
 title: "Measure the settled pitch of a kick, bass or one-shot"
 spec: e19s09-fundamental.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitch --test hum_notes --test factory_kit && cargo nextest run -p ff-cli --locked --test fundamental && cargo nextest run -p ff-engine --locked --test audition && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
 tasks:
   - id: 1
     description: "Extract reusable YIN math and measure stable low tails in bounded offline windows without changing live hum or kit auditions."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [dsp]}
     verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitch --test hum_notes --test factory_kit"
   - id: 2
     description: "Probe files and effective clip, pad and C4 patch output without arranging notes or starting playback. Exercise errors, cents, octaves and live state invariants."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test fundamental && cargo nextest run -p ff-engine --locked --test audition"
   - id: 3
     description: "Expose both queries in prompt, docs and command catalog. Inspect the fundamental result scene and check real registry examples."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill]}
     verify: "cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

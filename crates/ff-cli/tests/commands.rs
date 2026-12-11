@@ -314,6 +314,17 @@ fn seed_audio_for_example(dir: &Path, command: &str) {
         }
         return;
     }
+    if matches!(
+        command,
+        "audio measure" | "audio tempo" | "audio scale" | "audio fundamental" | "tune detect"
+    ) {
+        copy_tone(&dir.join("take.wav"));
+        if command == "tune detect" {
+            edit(dir, &["audio", "import", "take.wav"]);
+            edit(dir, &["audio", "import", "take.wav", "--start", "8"]);
+        }
+        return;
+    }
     let (folder, file) = if command == "audio info" {
         ("drums", "kick.wav")
     } else {
@@ -428,10 +439,10 @@ fn each_registry_example_runs_against_a_fixture() {
                 }
             }
             "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain"
-            | "audio pitch" | "audio fade" | "audio crossfade" => {
+            | "audio pitch" | "audio fade" | "audio crossfade" | "audio measure"
+            | "audio tempo" | "audio scale" | "audio fundamental" | "tune detect" => {
                 seed_audio_for_example(dir, spec.name);
             }
-            "audio measure" | "audio tempo" | "audio scale" => copy_tone(&dir.join("take.wav")),
             "clash" => drop(edit(dir, &["track", "add", "bass"])),
             "plugin preset folder set" | "plugin preset folder remove" => {
                 seed_preset_folder(dir, spec.name);

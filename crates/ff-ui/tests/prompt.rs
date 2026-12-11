@@ -605,6 +605,26 @@ fn prompt_shows_measured_key_in_the_result_overlay() {
 }
 
 #[test]
+fn prompt_shows_measured_fundamental_in_the_result_overlay() {
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead --patch factory:init").unwrap())
+        .result
+        .unwrap();
+    let mut harness = window(handle);
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text("tune detect t1".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label("Command output");
+    for text in ["261.", " Hz", "C4", "cents", "confidence"] {
+        harness.get_by_label_contains(text);
+    }
+    assert!(harness.query_by_label_contains("Added track").is_none());
+}
+
+#[test]
 fn prompt_shows_all_scale_report_rows_and_the_detected_key() {
     let handle = silent_session();
     for line in [

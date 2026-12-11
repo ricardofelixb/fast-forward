@@ -615,6 +615,9 @@ commands! {
     AudioScale {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
     } => "audio scale", Query, "Estimate an audio file's key and tuning", "fast-forward audio scale take.wav --json";
+    AudioFundamental {
+        file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the audio file"),
+    } => "audio fundamental", Query, "Measure an audio file's settled pitch", "fast-forward audio fundamental take.wav --json";
     AudioCompare {
         a: String => param("a", ParamType::FilePath, true, None, Positional, "Path of the first audio file"),
         b: String => param("b", ParamType::FilePath, true, None, Positional, "Path of the second audio file"),
@@ -759,6 +762,10 @@ commands! {
     ScaleDetect {
         target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Track or clip ID"),
     } => "scale detect", Query, "Detect the musical key of a track or clip", "fast-forward scale detect c1 --json";
+    TuneDetect {
+        target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Audio clip or native instrument track ID"),
+        pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Required for kits: pad receive note or MIDI pitch"),
+    } => "tune detect", Query, "Measure the settled pitch of a clip, pad or native instrument", "fast-forward tune detect c3 --json";
     ScaleReport => "scale report", Query, "Detect keys across the song and compare them with its scale", "fast-forward scale report --json";
     ScaleMatch {
         clip: String => CLIP,
@@ -1459,6 +1466,7 @@ impl Command {
             | Self::AudioMeasure { .. }
             | Self::AudioTempo { .. }
             | Self::AudioScale { .. }
+            | Self::AudioFundamental { .. }
             | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }
@@ -1518,6 +1526,7 @@ impl Command {
             | Self::ScaleClear
             | Self::ScaleCheck { .. }
             | Self::ScaleDetect { .. }
+            | Self::TuneDetect { .. }
             | Self::ScaleReport
             | Self::ScaleMatch { .. }
             | Self::ScaleFix { .. }

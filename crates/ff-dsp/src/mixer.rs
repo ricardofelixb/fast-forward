@@ -147,6 +147,14 @@ impl Audition {
         )
     }
 
+    /// Renders up to `limit` frames of a prepared audition offline, including its release.
+    #[must_use]
+    pub fn render(mut self, limit: usize) -> Vec<Stereo> {
+        std::iter::from_fn(|| (!self.finished).then(|| self.sample()))
+            .take(limit)
+            .collect()
+    }
+
     /// Prepares the routed graphs and absolute-time hits for a kit preview.
     ///
     /// # Panics

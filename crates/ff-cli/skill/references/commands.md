@@ -42,21 +42,21 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ note swing
 @ note remove
 @ note clear
-
 ## Scale and tuning
 Set the song's scale without changing notes or audio. `state --json` includes `scale` only when set. `scale set` lists its pitch classes from the root using sharps. Use `scale check --json` to find off-scale notes without editing them; it skips kits and ignores audio tracks. To snap notes, run `scale fix t1` for a whole track or `scale fix t1 n7 n9` for selected IDs. Ties snap down unless you pass `--round up`. Fixes affect every repeat of a clip. To fix several tracks in one undo step, batch one `scale fix` per flagged track.
 @ scale set
 @ scale clear
 @ scale check
 @ scale fix
-
 Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Use `scale report --json` for all track and clip IDs in `rows` and `skipped` (kits). `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
 @ scale detect
 @ scale report
 
 Use `audio scale FILE --json` without a project to estimate a file's major or minor key and tuning offset in cents from A4 = 440 Hz. The reply includes ranked alternatives and a 12-bin chroma histogram starting at C when spectral peaks are found. A `null` root means no reliable key was detected. Confidence measures the lead over keys with different notes, not a probability.
 @ audio scale
-
+Use `audio fundamental take.wav --json` for one settled pitch, without a project. Use `tune detect c3 --json` for one trimmed, pitch-shifted pass of an audio clip. For an empty or arranged native instrument track, `tune detect t1 --json` probes a dry C4 hit; on a kit track, pass `--pad C2` with the pad's receive note. The pad sounds at its mapped `probe_note`, which may differ from `pad`. Hosted instruments and note clips are not supported. Both commands are read-only. The reply identifies `file` or `target` and gives `hz`, the nearest sharp-spelled `note`, signed `cents` from that note, and `confidence` (periodicity and agreement, not a probability). If no pitch settles, `hz`, `note` and `cents` are `null` and `confidence` is 0. This is a pitch with an octave, not a song key.
+@ audio fundamental
+@ tune detect
 Use `audio pitch c3 -2 --cents 15` to shift an audio clip down 185 cents without changing its speed or length. The total shift must stay within one octave in either direction. `audio pitch c3 0` clears it. Playback, render, measurement, spectrum and project key detection use the shifted audio. `clip list --json` includes `pitch_cents` only for shifted clips; `state --json` stores it on the clip's `audio` object. The timeline waveform still shows the source. A live edit on a long clip may take a few seconds while the old audio keeps playing.
 @ audio pitch
 
