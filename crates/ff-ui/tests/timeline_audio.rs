@@ -498,6 +498,63 @@ fn corner_handles_preview_and_commit_one_fade_each() {
 }
 
 #[test]
+fn a_crossfade_shows_only_at_the_joint_and_does_not_hide_a_drag_preview() {
+    let (dir, handle) = saved_session();
+    let wav = wav_fixture(&dir, 32_000);
+    let path = wav.to_str().unwrap();
+    execute(&handle, "audio import", &[path]);
+    execute(
+        &handle,
+        "audio import",
+        &[path, "--track", "t2", "--start", "8"],
+    );
+    execute(&handle, "audio crossfade", &["c2", "2"]);
+    let mut ui = frame(&handle);
+    let body = audio_rect(&ui);
+    let curves = |ui: &Window| {
+        ui.output()
+            .shapes
+            .iter()
+            .filter(|clipped| clipped.clip_rect == body && matches!(clipped.shape, Shape::Path(_)))
+            .count()
+    };
+    let joint = curves(&ui);
+    assert!(joint > 0, "the outgoing half of the crossfade draws curves");
+
+    let from = ui
+        .get_all_by_label("Fade out handle")
+        .next()
+        .unwrap()
+        .rect()
+        .center();
+    let to = from - vec2(body.width() / 2.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for event in [
+        Event::PointerMoved(from),
+        button(from, true),
+        Event::PointerMoved(to),
+    ] {
+        ui.event(event);
+        ui.step();
+    }
+    assert!(
+        curves(&ui) > joint,
+        "the stored fade previews even when the joint overrides it"
+    );
+    press(&mut ui, Modifiers::NONE, Key::Escape);
+    ui.event(button(to, false));
+    ui.step();
+    execute(&handle, "clip move", &["c2", "12"]);
+    ui.step();
+    assert_eq!(curves(&ui), 0, "a gap deactivates the stored crossfade");
+}
+
+#[test]
 fn ctrl_wheel_over_audio_zooms_without_editing_gain() {
     let (dir, handle) = saved_session();
     execute(
