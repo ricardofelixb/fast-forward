@@ -124,6 +124,8 @@ pub enum ParamType {
     InsertId,
     /// A track or effect identifier, such as t1 or i1.
     PluginTarget,
+    /// A track or clip identifier, such as t1 or c1.
+    TrackOrClip,
     /// A compressor's internal signal or the ID of an external detector track.
     TrackOrInternal {
         /// Accepted alternative to a track ID.
@@ -747,6 +749,10 @@ commands! {
     ScaleCheck {
         track: Option<String> => param("track", TrackId, false, None, Positional, "Check only this pitched note track"),
     } => "scale check", Query, "List notes outside the song scale", "fast-forward scale check t1 --json";
+    ScaleDetect {
+        target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Track or clip ID"),
+    } => "scale detect", Query, "Detect the musical key of a track or clip", "fast-forward scale detect c1 --json";
+    ScaleReport => "scale report", Query, "Detect keys across the song and compare them with its scale", "fast-forward scale report --json";
     ScaleFix {
         track: String => TRACK,
         note: Option<Vec<String>> => param("note", NoteId, false, None, Rest, "Fix only these note IDs"),
@@ -1486,6 +1492,8 @@ impl Command {
             | Self::ScaleSet { .. }
             | Self::ScaleClear
             | Self::ScaleCheck { .. }
+            | Self::ScaleDetect { .. }
+            | Self::ScaleReport
             | Self::ScaleFix { .. }
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }
@@ -1791,6 +1799,11 @@ impl ParamSpec {
             TrackId => self.id(input, 't'),
             ParamType::InsertId => self.id(input, 'i'),
             ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
+            ParamType::TrackOrClip => match text.as_bytes().first() {
+                Some(b't') => self.id(input, 't'),
+                Some(b'c') => self.id(input, 'c'),
+                _ => Err(self.invalid("expected a track or clip ID such as t1 or c1")),
+            },
             ParamType::TrackOrInternal { values } if !values.contains(&text) => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),

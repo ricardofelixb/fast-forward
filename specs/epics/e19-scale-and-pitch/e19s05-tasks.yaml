@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-core --locked --test scale --test registry && c
 tasks:
   - id: 1
     description: "Define scale relations using pitch-class sets and validate track-or-clip IDs."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [core]}
     verify: "cargo nextest run -p ff-core --locked --test scale --test registry"
