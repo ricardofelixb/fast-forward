@@ -35,11 +35,19 @@ pub enum FadeCurve {
 }
 
 impl FadeCurve {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "Serde passes the field by reference"
+    )]
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde passes the field by reference"
+)]
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }

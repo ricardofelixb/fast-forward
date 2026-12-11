@@ -233,10 +233,7 @@ impl AudioLane {
     }
 
     pub(crate) fn sample(&mut self, frame: usize) -> Stereo {
-        if self.next_frame != Some(frame) {
-            self.current = self.passes.partition_point(|pass| pass.stop <= frame);
-            self.fade_start = None;
-        } else {
+        if self.next_frame == Some(frame) {
             while let Some(pass) = self
                 .passes
                 .get(self.current)
@@ -251,6 +248,9 @@ impl AudioLane {
                     self.fade_start = None;
                 }
             }
+        } else {
+            self.current = self.passes.partition_point(|pass| pass.stop <= frame);
+            self.fade_start = None;
         }
         self.next_frame = frame.checked_add(1);
         let seek_fade = self
