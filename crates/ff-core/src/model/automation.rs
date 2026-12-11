@@ -60,6 +60,17 @@ impl AutomationTarget {
     }
 }
 
+fn level_target(base: f64) -> AutomationTarget {
+    AutomationTarget {
+        unit: "dB",
+        min: *VOLUME.start(),
+        max: *VOLUME.end(),
+        scale: AutomationScale::Linear,
+        base,
+        stepped: false,
+    }
+}
+
 fn filter_cutoff_target(base: Option<f64>) -> Option<AutomationTarget> {
     let param = BlockKind::Filter
         .spec()
@@ -87,14 +98,16 @@ impl Project {
         target: &str,
     ) -> Option<AutomationTarget> {
         if target == "volume" {
-            return Some(AutomationTarget {
-                unit: "dB",
-                min: *VOLUME.start(),
-                max: *VOLUME.end(),
-                scale: AutomationScale::Linear,
-                base: track.volume_db(),
-                stepped: false,
-            });
+            return Some(level_target(track.volume_db()));
+        }
+        if let Some(id) = target.strip_prefix("send.") {
+            self.return_bus(id).ok()?;
+            let base = track
+                .sends()
+                .iter()
+                .find(|send| send.return_id() == id)
+                .map_or(*VOLUME.start(), super::Send::level_db);
+            return Some(level_target(base));
         }
         if split_param_target(target).is_some() {
             let param = track
@@ -113,7 +126,7 @@ impl Project {
         filter_cutoff_target(Some(block.value("cutoff")?.as_f64()?))
     }
 
-    /// Lists mixer controls, patch controls in block order, and resolved parameter lanes.
+    /// Lists volume, patch controls in block order, sends in return order, and resolved parameter lanes.
     pub fn automation_targets<'a>(
         &'a self,
         track: &'a Track,
@@ -127,6 +140,11 @@ impl Project {
         });
         std::iter::once(String::from("volume"))
             .chain(cutoffs)
+            .chain(
+                self.returns()
+                    .iter()
+                    .map(|ret| format!("send.{}", ret.id())),
+            )
             .filter_map(|target| {
                 self.resolve_automation_target(track, &target)
                     .map(|control| (target, control))

@@ -2,6 +2,7 @@
 
 use std::{path::Path, process::Command};
 
+use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -141,7 +142,22 @@ fn send_discovery_and_list_follow_return_removal() {
     let active = lane();
     assert_eq!(active["value"], -30.0);
     assert_eq!(active["base"], -12.0);
-    insta::assert_json_snapshot!("send_list_at", active);
+    assert_cmd_snapshot!(
+        "send_list_at",
+        Command::new(env!("CARGO_BIN_EXE_ff"))
+            .current_dir(dir)
+            .args([
+                "-p",
+                "song.ffp",
+                "automation",
+                "list",
+                "t1",
+                "--target",
+                "send.r1",
+                "--at",
+                "4"
+            ])
+    );
     run(dir, "return remove r1");
     let missing = lane();
     assert_eq!(missing["status"], "unresolved");
