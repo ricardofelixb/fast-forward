@@ -1,5 +1,5 @@
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
-use ff_core::Clip;
+use ff_core::{Clip, pitch_name};
 use ff_engine::Status;
 
 use super::{
@@ -362,14 +362,6 @@ fn draw_keys(
             );
         }
     }
-}
-
-pub(crate) fn pitch_name(pitch: u8) -> String {
-    let name = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ][usize::from(pitch % 12)];
-    let octave = i16::from(pitch / 12) - 1;
-    format!("{name}{octave}")
 }
 
 fn band(painter: &Painter, ruler: Rect, start: f32, end: f32, palette: &Palette) {

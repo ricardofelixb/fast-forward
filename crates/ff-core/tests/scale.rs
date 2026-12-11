@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, Mode, Project, Root, Scale};
+use ff_core::{Command, Document, Mode, Project, Root, Round, Scale};
 use serde_json::json;
 
 #[test]
@@ -84,6 +84,116 @@ fn membership_wraps_by_octave_and_reference_uses_parent_modes() {
             .pitch_classes()
         );
     }
+}
+
+#[test]
+fn snapping_uses_distance_first_then_the_requested_tie_direction() {
+    let major = Scale {
+        root: Root::C,
+        mode: Mode::Major,
+    };
+    for pitch in [61, 63, 66, 68, 70] {
+        assert_eq!(major.snap(pitch, Round::Down), pitch - 1);
+        assert_eq!(major.snap(pitch, Round::Up), pitch + 1);
+    }
+    let harmonic = Scale {
+        root: Root::A,
+        mode: Mode::HarmonicMinor,
+    };
+    let pentatonic = Scale {
+        root: Root::C,
+        mode: Mode::MinorPentatonic,
+    };
+    let edges = Scale {
+        root: Root::FSharp,
+        mode: Mode::Major,
+    };
+    // E sits halfway between E-flat and F in C minor pentatonic.
+    assert_eq!(pentatonic.snap(64, Round::Down), 63);
+    assert_eq!(pentatonic.snap(64, Round::Up), 65);
+    for round in [Round::Down, Round::Up] {
+        assert_eq!(major.snap(60, round), 60);
+        assert_eq!(harmonic.snap(67, round), 68);
+        assert_eq!(pentatonic.snap(62, round), 63);
+        assert_eq!(pentatonic.snap(61, round), 60);
+        assert_eq!(edges.snap(0, round), 1);
+        assert_eq!(edges.snap(127, round), 126);
+    }
+}
+
+#[test]
+fn fixing_a_track_changes_pitches_across_clips_in_one_undo_step() {
+    let mut doc = Document::new(Project::new("scale"));
+    for (command, args) in [
+        ("scale set", &["C", "major"][..]),
+        ("track add", &["Lead"]),
+        ("note add", &["t1", "C#4", "0", "1"]),
+        ("note add", &["t1", "E4", "1", "1"]),
+        ("clip loop", &["c1", "2"]),
+        ("note add", &["t1", "F#4", "8", "1"]),
+    ] {
+        doc.execute(Command::parse_text(command, args).unwrap())
+            .unwrap();
+    }
+    let before = doc.project().clone();
+    let (depth, _) = doc.history_depths();
+    let fix = Command::parse_text("scale fix", &["t1"]).unwrap();
+    let result = doc.execute(fix).unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({
+            "track": "t1", "round": "down", "fixed": [
+                {"note": "n1", "from": "C#4", "to": "C4"},
+                {"note": "n3", "from": "F#4", "to": "F4"}
+            ], "kept": []
+        })
+    );
+    let mut expected = serde_json::to_value(&before).unwrap();
+    expected["tracks"][0]["clips"][0]["notes"][0]["pitch"] = json!(60);
+    expected["tracks"][0]["clips"][1]["notes"][0]["pitch"] = json!(65);
+    assert_eq!(serde_json::to_value(doc.project()).unwrap(), expected);
+    assert_eq!(doc.history_depths(), (depth + 1, 0));
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+}
+
+#[test]
+fn selected_scale_fix_validates_every_id_and_keeps_in_scale_notes() {
+    let mut doc = Document::new(Project::new("scale"));
+    let fix = |args: &[&str]| Command::parse_text("scale fix", args).unwrap();
+    assert_eq!(doc.execute(fix(&["t1"])).unwrap_err().code(), "no_scale");
+    assert_eq!(doc.history_depths(), (0, 0));
+    for (command, args) in [
+        ("scale set", &["C", "major"][..]),
+        ("track add", &["Lead"]),
+        ("track add", &["Bass"]),
+        ("note add", &["t1", "C#4", "0", "1"]),
+        ("note add", &["t1", "E4", "1", "1"]),
+        ("note add", &["t2", "F#3", "0", "1"]),
+    ] {
+        doc.execute(Command::parse_text(command, args).unwrap())
+            .unwrap();
+    }
+    let before = doc.project().clone();
+    let depth = doc.history_depths();
+    for (id, code) in [("n99", "unknown_note"), ("n3", "invalid_command")] {
+        let error = doc.execute(fix(&["t1", "n1", id])).unwrap_err();
+        assert_eq!(error.code(), code);
+        assert!(error.message().contains(id));
+        if id == "n3" {
+            assert!(error.message().contains("t2"));
+        }
+        assert_eq!(doc.project(), &before);
+        assert_eq!(doc.history_depths(), depth);
+    }
+    let result = doc.execute(fix(&["t1", "n1", "n2"])).unwrap();
+    assert_eq!(serde_json::to_value(result).unwrap()["kept"], json!(["n2"]));
+    let depth = doc.history_depths();
+    let error = doc.execute(fix(&["t1"])).unwrap_err();
+    assert_eq!(error.code(), "nothing_to_fix");
+    assert_eq!(error.message(), "No off-scale notes on t1.");
+    assert_eq!(error.hint(), "fast-forward scale check t1");
+    assert_eq!(doc.history_depths(), depth);
 }
 
 #[test]

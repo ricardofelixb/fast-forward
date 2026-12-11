@@ -373,6 +373,15 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
     }
 }
 
+fn seed_scale_for_example(dir: &Path, command: &str) {
+    if matches!(command, "scale clear" | "scale check" | "scale fix") {
+        edit(dir, &["scale", "set", "D", "minor"]);
+        if command != "scale clear" {
+            edit(dir, &["note", "set", "n1", "--pitch", "D#4"]);
+        }
+    }
+}
+
 #[test]
 fn each_registry_example_runs_against_a_fixture() {
     for spec in registry() {
@@ -395,8 +404,8 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
         seed_inserts_for_example(dir, spec.name);
+        seed_scale_for_example(dir, spec.name);
         match spec.name {
-            "scale clear" => drop(edit(dir, &["scale", "set", "D", "minor"])),
             "track plugin" | "plugin param list" | "plugin param get" | "plugin param set" => {
                 fs::create_dir(dir.join("system")).unwrap();
                 fs::write(dir.join("system/fixture.clap"), []).unwrap();

@@ -146,6 +146,12 @@ impl Mode {
     }
 }
 
+spellings! {
+    /// Which way to snap when both scale degrees are equally close.
+    #[derive(PartialEq, Eq)]
+    Round, "round" { Down => "down", Up => "up" }
+}
+
 /// A 12-bit set of pitch classes, with bit zero representing C.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PitchSet(u16);
@@ -194,6 +200,33 @@ impl Scale {
         self.pitch_classes().contains(midi % 12)
     }
 
+    /// Snaps a MIDI pitch to the nearest scale degree, using `round` only for ties.
+    ///
+    /// # Panics
+    /// May panic if `midi` is outside the MIDI range (0–127).
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub fn snap(&self, midi: u8, round: Round) -> u8 {
+        let classes = self.pitch_classes();
+        if classes.contains(midi % 12) {
+            return midi;
+        }
+        (1..=2)
+            .flat_map(|distance| {
+                let down = midi.checked_sub(distance);
+                let up = midi.checked_add(distance).filter(|&pitch| pitch <= 127);
+                match round {
+                    Round::Down => [down, up],
+                    Round::Up => [up, down],
+                }
+            })
+            .flatten()
+            .find(|pitch| classes.contains(pitch % 12))
+            .expect("a legal MIDI pitch is within two semitones of every supported scale")
+    }
+
     /// Returns the seven-note reference set, using the parent scale for pentatonic and blues.
     #[expect(
         clippy::trivially_copy_pass_by_ref,
@@ -212,6 +245,13 @@ impl Scale {
         self.degrees()
             .map(|class| Root::SHARPS[usize::from(class)].as_str())
     }
+}
+
+/// Formats a MIDI pitch as a sharp-spelled note name with its octave.
+pub fn pitch_name(pitch: u8) -> String {
+    let name = Root::SHARPS[usize::from(pitch % 12)].as_str();
+    let octave = i16::from(pitch / 12) - 1;
+    format!("{name}{octave}")
 }
 
 impl fmt::Display for Scale {

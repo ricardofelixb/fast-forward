@@ -2019,7 +2019,9 @@ impl App {
                 {
                     self.message =
                         format!("Added clip {clip} ({file}, {seconds:.2} s) to {track}.");
-                } else if let Some(track) = value.get("track").and_then(Value::as_str) {
+                } else if name != "scale fix"
+                    && let Some(track) = value.get("track").and_then(Value::as_str)
+                {
                     self.message = format!("Added track {track}.");
                 } else if let Some(ret) = value.get("return").and_then(Value::as_str) {
                     self.message = format!("Added return {ret}.");

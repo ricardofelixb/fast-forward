@@ -1,0 +1,8 @@
+ff track add Lead
+ff scale set D minor
+ff note add t1 D#3 3.5 0.5
+key colon
+type scale fix t1 n1
+key Return
+# The command output shows n1 moving from D#3 to D3.
+expect has foreground

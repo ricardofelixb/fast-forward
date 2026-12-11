@@ -181,18 +181,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
-        "audio buffer" => {
-            let audio: AudioStatus = serde_json::from_value(data)?;
-            let frames = audio
-                .buffer
-                .context("the new stream did not report a buffer size")?;
-            writeln!(
-                io::stdout().lock(),
-                "Output buffer: {frames} frames at {} Hz.",
-                audio.rate
-            )?;
-            Ok(())
-        }
+        "audio buffer" => audio_buffer(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "generate" if data["clip"].is_string() => audio_import(&data),
         "generate" => {
@@ -218,6 +207,8 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         | "automation enable" => automation_edit(&data),
         "automation list" => automation_list(&data),
         "automation targets" => automation_targets(&data),
+        "scale check" => scale_checked(&data),
+        "scale fix" => scale_fixed(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
@@ -258,6 +249,18 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn audio_buffer(audio: &AudioStatus) -> Result<()> {
+    let frames = audio
+        .buffer
+        .context("the new stream did not report a buffer size")?;
+    writeln!(
+        io::stdout().lock(),
+        "Output buffer: {frames} frames at {} Hz.",
+        audio.rate
+    )?;
+    Ok(())
 }
 
 fn write_warnings(data: &mut Value) -> io::Result<()> {
@@ -760,6 +763,61 @@ fn edited(outcome: &Value) -> Result<()> {
     } else {
         let command = outcome["command"].as_str().context("invalid edit result")?;
         writeln!(out, "Applied {command}.")?;
+    }
+    Ok(())
+}
+
+fn scale_checked(data: &Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct OffScale {
+        note: String,
+        clip: String,
+        pitch: String,
+        down: String,
+        up: String,
+    }
+    #[derive(Deserialize)]
+    struct CheckedTrack {
+        track: String,
+        off_scale: Vec<OffScale>,
+    }
+    #[derive(Deserialize)]
+    struct SkippedTrack {
+        track: String,
+        reason: String,
+    }
+    let mut out = io::stdout().lock();
+    for row in Vec::<CheckedTrack>::deserialize(&data["tracks"])? {
+        if row.off_scale.is_empty() {
+            writeln!(out, "{}: no off-scale notes", row.track)?;
+        }
+        for note in row.off_scale {
+            writeln!(
+                out,
+                "{}: {} in {}: {} (down {}, up {})",
+                row.track, note.note, note.clip, note.pitch, note.down, note.up
+            )?;
+        }
+    }
+    for row in Vec::<SkippedTrack>::deserialize(&data["skipped"])? {
+        writeln!(out, "{}: skipped ({})", row.track, row.reason)?;
+    }
+    Ok(())
+}
+
+fn scale_fixed(data: &Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct FixedNote {
+        note: String,
+        from: String,
+        to: String,
+    }
+    let mut out = io::stdout().lock();
+    for change in Vec::<FixedNote>::deserialize(&data["fixed"])? {
+        writeln!(out, "{}: {} -> {}", change.note, change.from, change.to)?;
+    }
+    for note in Vec::<String>::deserialize(&data["kept"])? {
+        writeln!(out, "{note}: already in scale")?;
     }
     Ok(())
 }

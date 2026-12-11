@@ -297,7 +297,8 @@ impl Roll {
     }
 }
 
-pub(crate) use paint::{outline, pitch_name};
+pub(crate) use ff_core::pitch_name;
+pub(crate) use paint::outline;
 
 #[cfg(test)]
 mod tests {

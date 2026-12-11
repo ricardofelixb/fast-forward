@@ -136,6 +136,8 @@ fast-forward return effect set <return> <parameter> <value>   Set a built-in ret
 fast-forward sample set <patch> <block> <file>   Assign an audio file to a sampler block
 fast-forward scale set <root> <mode>   Set the song scale
 fast-forward scale clear   Clear the song scale
+fast-forward scale check [track]   List notes outside the song scale
+fast-forward scale fix <track> [<note>...] [--round DIRECTION]   Snap off-scale notes to the song scale
 fast-forward send set <track> <return> <db>   Add a post-fader send or change its gain
 fast-forward send remove <track> <return>   Remove a track's send to a return
 fast-forward skill install   Install the bundled Fast Forward skill

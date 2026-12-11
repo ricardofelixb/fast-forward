@@ -4226,6 +4226,75 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward scale check t1 --json",
+      "group": "scale",
+      "kind": "query",
+      "name": "scale check",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Check only this pitched note track",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "List notes outside the song scale",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward scale fix t1 n1 --round up",
+      "group": "scale",
+      "kind": "edit",
+      "name": "scale fix",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Fix only these note IDs",
+          "max": null,
+          "min": null,
+          "name": "note",
+          "required": false,
+          "type": "note_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "down",
+          "help": "Direction for pitches halfway between scale degrees",
+          "max": null,
+          "min": null,
+          "name": "round",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "down",
+            "up"
+          ]
+        }
+      ],
+      "summary": "Snap off-scale notes to the song scale",
+      "undoable": true
+    },
+    {
       "example": "fast-forward send set t1 r1 -12",
       "group": "send",
       "kind": "edit",
