@@ -21,8 +21,12 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
+#[path = "support/kick.rs"]
+mod kick;
 #[path = "support/live/server.rs"]
 mod server;
+#[path = "support/tones.rs"]
+mod tones;
 
 use server::Live;
 
@@ -915,6 +919,99 @@ fn skill_generation_guide_uses_the_song_instead_of_a_fixed_prompt() {
     assert!(text.contains("cannot sing words"));
 }
 
+#[test]
+fn skill_scale_fixes_one_bass_note_and_matches_the_loop() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "scale"]);
+    tones::write_chords_wav(&root.join("e-minor.wav"), tones::E_MINOR, 1.0, 48_000, 15.0);
+
+    run_example_checked(root, &text, "match-loop", |replies| {
+        let reply = |line: &str| -> Value { serde_json::from_str(&replies[line]).unwrap() };
+        let initial = reply("fast-forward -p song.ffp scale check --json");
+        let bass = initial["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["track"] == "t3")
+            .unwrap();
+        let flagged: Vec<_> = bass["off_scale"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|note| note["note"].as_str().unwrap())
+            .collect();
+        assert_eq!(flagged, ["n2", "n3"]);
+        let fixed = reply("fast-forward -p song.ffp scale fix t3 n2 --json");
+        assert_eq!(
+            fixed["fixed"],
+            serde_json::json!([{"note": "n2", "from": "D#2", "to": "D2"}])
+        );
+        let check = reply("fast-forward -p song.ffp scale check t3 --json");
+        assert_eq!(
+            check["tracks"][0]["off_scale"],
+            serde_json::json!([bass["off_scale"][1]])
+        );
+
+        let file = reply("fast-forward audio scale e-minor.wav --json");
+        assert_eq!(file["name"], "E minor");
+        let before = reply("fast-forward -p song.ffp scale detect c2 --json");
+        assert_eq!(before["name"], "E minor");
+        assert_eq!(before["match"], "clash");
+        let matched = reply("fast-forward -p song.ffp scale match c2 --json");
+        assert_eq!(
+            matched["detected"],
+            serde_json::json!({"root": "F", "mode": "minor"})
+        );
+        let pitch = matched["pitch_cents"].as_i64().unwrap();
+        assert!((pitch + 215).abs() <= 5, "{matched}");
+        assert_eq!(matched["delta_cents"], pitch - 85);
+        let clips = reply("fast-forward -p song.ffp clip list --json");
+        assert_eq!(clips["clips"][1]["id"], "c2");
+        assert_eq!(clips["clips"][1]["pitch_cents"], pitch);
+        let report = reply("fast-forward -p song.ffp scale report --json");
+        let after = report["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["target"] == "c2")
+            .unwrap();
+        assert_eq!(after["name"], "D minor");
+        assert_eq!(after["match"], "same");
+        assert!(
+            after["tuning_cents"].as_i64().unwrap().abs() <= 5,
+            "{after}"
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn skill_scale_tunes_the_kick_to_the_nearest_root() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "scale"]);
+    kick::write_kick_wav(&root.join("kick.wav"));
+
+    run_example_checked(root, &text, "tune-kick", |replies| {
+        let reply = |line: &str| -> Value { serde_json::from_str(&replies[line]).unwrap() };
+        let before = reply("fast-forward audio fundamental kick.wav --json");
+        assert_eq!(before["note"], "A1");
+        assert!(before["cents"].as_f64().unwrap().abs() <= 10.0, "{before}");
+        let tuned = reply("fast-forward -p kick.ffp tune set c1 --to root --json");
+        assert_eq!(tuned["target"], "c1");
+        assert_eq!(tuned["to_note"], "D2");
+        assert!(
+            (tuned["pitch_cents"].as_i64().unwrap() - 500).abs() <= 5,
+            "{tuned}"
+        );
+        let after = reply("fast-forward -p kick.ffp tune detect c1 --json");
+        assert_eq!(after["note"], "D2");
+        assert!(after["cents"].as_f64().unwrap().abs() <= 5.0, "{after}");
+    })
+    .unwrap();
+}
+
 const SHARED: &str = "home/.agents/skills/fast-forward";
 const CLAUDE: &str = "home/.claude/skills/fast-forward";
 
@@ -1312,27 +1409,29 @@ fn manifest(root: &Path) -> Value {
 }
 
 #[test]
-fn skill_commands_is_listed_and_linked() {
+fn skill_prints_linked_commands_and_scale_references() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     let data = manifest(root);
-    assert!(
-        data["references"]
-            .as_array()
-            .unwrap()
-            .contains(&Value::from("commands"))
-    );
     let skill = run(root, &["skill"]);
     let (_, references) = skill.split_once("## References\n").unwrap();
-    assert!(references.contains("](references/commands.md)"));
-
-    let output = run(root, &["skill", "--reference", "commands", "--json"]);
-    let reference: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(reference["reference"], "commands");
-    assert_eq!(
-        reference["text"],
-        run(root, &["skill", "--reference", "commands"])
-    );
+    for name in ["commands", "scale"] {
+        assert!(
+            data["references"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from(name))
+        );
+        assert!(references.contains(&format!("](references/{name}.md)")));
+        let plain = run(root, &["skill", "--reference", name]);
+        let output = run(root, &["skill", "--reference", name, "--json"]);
+        let reference: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(reference["reference"], name);
+        assert_eq!(reference["text"], plain);
+        if name == "commands" {
+            assert!(plain.contains("](scale.md)"));
+        }
+    }
 }
 
 #[test]
