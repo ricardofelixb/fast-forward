@@ -12,7 +12,7 @@ use super::{
     clip_paint::ClipPainter,
     view::{Hit, Rows, View},
 };
-use crate::{Palette, motion::Motion};
+use crate::{Palette, motion::Motion, plugin_catalog::Plugin};
 
 #[derive(Clone, Copy)]
 pub(crate) struct PaintState<'a> {
@@ -20,6 +20,7 @@ pub(crate) struct PaintState<'a> {
     pub(crate) status: &'a Status,
     pub(crate) project: &'a Project,
     pub(crate) palette: &'a Palette,
+    pub(crate) effects: &'a [Plugin],
     pub(crate) motion: Option<&'a Motion>,
     pub(crate) hover: Option<Pos2>,
 }
@@ -99,8 +100,9 @@ impl Timeline {
             }
             if automation {
                 let envelope = self.envelope(state.project, track);
-                let armed = state.status.armed.as_deref() == Some(track.id());
-                let cursor = self.automation_cursor.filter(|_| armed);
+                let cursor = self
+                    .automation_cursor
+                    .filter(|_| selection.is_some_and(|selection| selection.lane == index));
                 envelope.draw(
                     &painter.with_clip_rect(lane),
                     full_row,
@@ -113,6 +115,7 @@ impl Timeline {
                         preview: self.breakpoint_preview(track),
                         font: &font,
                         palette,
+                        effects: state.effects,
                     },
                 );
             }

@@ -15,7 +15,7 @@ use super::{
     input::{AfterCommand, PointAction, TimelineAction, seek},
     view::{Hit, Rows, View},
 };
-use crate::{Palette, keys::AutomationEdit, param_catalog};
+use crate::{Palette, keys::AutomationEdit, param_catalog, plugin_catalog::Plugin};
 
 struct ValueAxis {
     scale: AutomationScale,
@@ -107,6 +107,7 @@ pub(super) struct EnvelopePaint<'a> {
     pub(super) preview: Option<PointPreview>,
     pub(super) font: &'a FontId,
     pub(super) palette: &'a Palette,
+    pub(super) effects: &'a [Plugin],
 }
 
 impl Envelope {
@@ -224,6 +225,7 @@ fn line_y(left: Pos2, right: Pos2, x: f32) -> f32 {
 pub(super) struct ShownEnvelope<'a> {
     name: &'a str,
     label: Cow<'a, str>,
+    insert_plugin: Option<(&'a str, &'a str)>,
     target: Option<AutomationTarget>,
     lane: Option<&'a AutomationLane>,
 }
@@ -232,8 +234,9 @@ impl Timeline {
     pub(super) fn envelope<'a>(&'a self, project: &Project, track: &'a Track) -> ShownEnvelope<'a> {
         let name = self.shown_target(track);
         let lane = track.automation().iter().find(|lane| lane.target() == name);
+        let param = lane.and_then(AutomationLane::param);
         let resolved = project.resolve_automation_target(track, name);
-        let (target, label) = if let Some(param) = lane.and_then(AutomationLane::param) {
+        let (target, label) = if let Some(param) = param {
             (
                 resolved,
                 param_catalog::label(&param.module, &param.name).into(),
@@ -245,9 +248,18 @@ impl Timeline {
         } else {
             (resolved, Cow::Borrowed(name))
         };
+        let insert_plugin = split_param_target(name)
+            .and_then(|(insert, _)| insert)
+            .and_then(|id| {
+                let plugin = param
+                    .map(|param| param.plugin.as_str())
+                    .or_else(|| track.clap_insert(id).map(ff_core::ClapSound::clap_id))?;
+                Some((id, plugin))
+            });
         ShownEnvelope {
             name,
             label,
+            insert_plugin,
             target,
             lane,
         }
@@ -652,19 +664,27 @@ impl ShownEnvelope<'_> {
             })
         });
         if paint.cursor.is_some() || value.is_some() {
-            self.readout(painter, row, value, paint.font, palette);
+            self.readout(painter, row, value, paint);
         }
     }
 
-    fn readout(
-        &self,
-        painter: &Painter,
-        row: Rect,
-        value: Option<f64>,
-        font: &FontId,
-        palette: &Palette,
-    ) {
-        let name = &self.label;
+    fn readout(&self, painter: &Painter, row: Rect, value: Option<f64>, paint: EnvelopePaint<'_>) {
+        let EnvelopePaint {
+            font,
+            palette,
+            effects,
+            ..
+        } = paint;
+        let name = self.insert_plugin.map_or_else(
+            || Cow::Borrowed(self.label.as_ref()),
+            |(id, plugin)| {
+                param_catalog::insert_label(
+                    Plugin::name_for(effects, plugin).unwrap_or(id),
+                    &self.label,
+                )
+                .into()
+            },
+        );
         let (label, color) = if let (Some(target), Some(value)) = (self.target, value) {
             let suffix = if self.lane.is_some_and(|lane| !lane.enabled()) {
                 " off"

@@ -104,16 +104,22 @@ impl Timeline {
 
     fn next_target(&mut self, project: &Project, track: &Track) {
         let shown = self.shown_target(track);
-        let mut targets = project
+        // Stored lanes follow creation order. Keep instrument controls ahead of inserts.
+        let (inserts, controls): (Vec<_>, Vec<_>) = project
             .automation_targets(track)
             .map(|(name, _)| name)
-            .chain(track.automation().iter().filter_map(|lane| {
-                let name = lane.target();
-                project
-                    .resolve_automation_target(track, name)
-                    .is_none()
-                    .then(|| name.to_owned())
-            }));
+            .partition(|name| split_param_target(name).is_some_and(|(id, _)| id.is_some()));
+        let mut targets =
+            controls
+                .into_iter()
+                .chain(inserts)
+                .chain(track.automation().iter().filter_map(|lane| {
+                    let name = lane.target();
+                    project
+                        .resolve_automation_target(track, name)
+                        .is_none()
+                        .then(|| name.to_owned())
+                }));
         let next = targets
             .find(|name| name == shown)
             .and_then(|_| targets.next());
