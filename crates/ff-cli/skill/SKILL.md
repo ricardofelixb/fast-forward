@@ -40,6 +40,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - The [live session guide](references/session.md) shows how to edit the song the user is playing and save it without discarding their work.
 - The [controller guide](references/controllers.md) covers Komplete Kontrol setup, buttons and knobs.
 - The [mixing guide](references/mixing.md) shows how to pick meters, balance a song by role and set final loudness.
+- The [mix automation guide](references/mix-automation.md) shows when to sweep, ride, throw and duck, section by section.
 - The [sound and mix guide](references/sound-and-mix.md) turns requests like “darker” or “more space” into edits you can check.
 - The [targeted edits guide](references/targeted-edits.md) shows how to change one part and check which bars stayed the same.
 - The [generation guide](references/generation.md) shows how to prompt, place and check one locally generated instrument part.
