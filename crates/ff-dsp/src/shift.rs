@@ -12,8 +12,10 @@ use crate::{Pcm, effects::Stereo, spectrum::hann};
 pub const MAX_SHIFT_CENTS: i32 = 1200;
 
 /// Transposes stereo PCM offline without changing its rate or frame count.
+///
 /// Zero cents copies the input bits. Larger shifts are clamped to an octave;
 /// callers that reject out-of-range shifts must validate before calling.
+/// Shifted samples are clamped to `-1.0..=1.0`.
 #[must_use]
 pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
     if cents == 0 || pcm.frames.is_empty() {
@@ -22,17 +24,22 @@ pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
     let cents = f64::from(cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS));
     let ratio = 2.0_f64.powf(cents / f64::from(MAX_SHIFT_CENTS));
     let pitched = resample(&pcm.frames, ratio.recip());
-    let window = match pcm.rate {
-        44_100 | 48_000 => 4096,
-        96_000 => 8192,
-        rate => usize::try_from((u64::from(rate) * 85).div_ceil(1000))
-            .expect("85 ms at any u32 sample rate fits in usize")
-            .next_power_of_two()
-            .max(8),
-    };
+    let window = window_size(pcm.rate);
     Pcm {
         rate: pcm.rate,
         frames: Vocoder::new(window).stretch(&pitched, pcm.frames.len(), ratio),
+    }
+}
+
+fn window_size(rate: u32) -> usize {
+    match rate {
+        44_100 | 48_000 => 4096,
+        96_000 => 8192,
+        // The octave-up shift needs at least one analysis frame per hop.
+        _ => usize::try_from((u64::from(rate) * 85).div_ceil(1000))
+            .expect("85 ms at any u32 sample rate fits in usize")
+            .next_power_of_two()
+            .max(8),
     }
 }
 
@@ -232,9 +239,10 @@ impl PhaseLock {
         }
         let advance = |bin: usize, rotation: Complex32| {
             let previous = self.previous[bin];
+            let previous_power = previous.norm_sqr();
             // Start a fresh phase track on a sharp power rise. Carrying phase from
             // the leading edge of the window can pull a new sound ahead of its beat.
-            if previous.norm_sqr() == 0.0 || previous.norm_sqr() * 1.25 < self.power[bin] {
+            if previous_power == 0.0 || previous_power * 1.25 < self.power[bin] {
                 return Complex32::new(1.0, 0.0);
             }
             let observed = self.reference[bin] * previous.conj();
