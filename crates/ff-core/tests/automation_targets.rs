@@ -290,6 +290,31 @@ fn eq_band_targets_follow_insert_order_and_keep_unresolved_lanes() {
 }
 
 #[test]
+fn saved_eq_lanes_keep_their_range_when_the_insert_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song("pad");
+    edit(&mut doc, "track insert add t1 eq");
+    edit(&mut doc, "automation set t1 i1.band1.frequency 0 20");
+    edit(&mut doc, "track insert remove t1 i1");
+    doc.project().save(&path).unwrap();
+    let project = Project::load(&path).unwrap();
+    assert_eq!(
+        project.tracks()[0].automation(),
+        doc.project().tracks()[0].automation()
+    );
+
+    let mut input: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    input["tracks"][0]["automation"][0]["points"][0]["value"] = serde_json::json!(-1.0);
+    std::fs::write(&path, input.to_string()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ff_core::FileError::Automation(_))
+    ));
+}
+
+#[test]
 fn a_filter_named_send_keeps_its_cutoff_target() {
     let mut doc = song("pad");
     for line in [
