@@ -4,9 +4,9 @@
 #[path = "fixtures/roll.rs"]
 mod roll;
 
-use egui::{Context, Event, Key, Modifiers, RawInput};
+use egui::{Context, Event, Key, Modifiers, RawInput, Shape, Stroke};
 use egui_kittest::kittest::Queryable;
-use ff_ui::{App, UiOptions};
+use ff_ui::{App, Palette, UiOptions};
 use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
@@ -111,6 +111,97 @@ fn group_moves_are_atomic_and_removed_ids_leave_the_selection() {
             .iter()
             .all(|n| (n.length().beats() - 0.25).abs() < f64::EPSILON)
     );
+}
+
+#[test]
+fn snap_to_scale_fixes_selected_notes_in_one_undo_step_and_selects_the_fixed_ids() {
+    let handle = session();
+    execute(&handle, "scale set", &["D", "minor"]);
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    for (pitch, start) in [("D#4", "0.5"), ("F4", "1.5"), ("C#4", "4.5")] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", pitch, start, "0.5", "--vel", "127"],
+        );
+    }
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    ui.step();
+    ui.key_press_modifiers(Modifiers::CTRL, Key::K);
+    ui.step();
+    let snapshot = handle.snapshot();
+    let notes = snapshot.tracks()[0].notes();
+    assert_eq!(notes[0].id(), "n1");
+    assert_eq!(notes[0].pitch().midi(), 62);
+    assert_eq!(notes[1..], before.tracks()[0].notes()[1..]);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    ui.step();
+    let selected = Stroke::new(1.0, Palette::default().visuals().text_color());
+    let [fixed, kept]: [_; 2] = notes_painted(&ui).collect::<Vec<_>>().try_into().unwrap();
+    let is_selected = |note| {
+        ui.output().shapes.iter().any(|clip| {
+            matches!(&clip.shape, Shape::Rect(rect) if rect.rect == note && rect.stroke == selected)
+        })
+    };
+    assert!(is_selected(fixed));
+    assert!(!is_selected(kept));
+
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot(), before);
+    assert_eq!(handle.status().undo_depth, depth);
+}
+
+#[test]
+fn snap_to_scale_without_selection_fixes_the_track_and_reports_refusals() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    for start in ["0.5", "4.5"] {
+        execute(&handle, "note add", &["t1", "D#4", start, "0.5"]);
+    }
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::K);
+    ui.step();
+    ui.get_by_label_contains("The song has no scale.");
+    assert_eq!(handle.snapshot(), before);
+    assert_eq!(handle.status().undo_depth, depth);
+
+    execute(&handle, "scale set", &["D", "minor"]);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::K);
+    ui.step();
+    let snapped = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    assert!(
+        snapped.tracks()[0]
+            .notes()
+            .iter()
+            .all(|note| note.pitch().midi() == 62)
+    );
+
+    ui.key_press_modifiers(Modifiers::CTRL, Key::K);
+    ui.step();
+    ui.get_by_label_contains("No off-scale notes on t1.");
+    assert_eq!(handle.snapshot(), snapped);
+    assert_eq!(handle.status().undo_depth, depth);
+
+    execute(&handle, "kit new", &["key-rack"]);
+    execute(&handle, "track patch", &["t1", "key-rack"]);
+    let kit = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    ui.key_press_modifiers(Modifiers::CTRL, Key::K);
+    ui.step();
+    ui.get_by_label_contains("t1 is a kit track.");
+    assert_eq!(handle.snapshot(), kit);
+    assert_eq!(handle.status().undo_depth, depth);
 }
 
 #[test]

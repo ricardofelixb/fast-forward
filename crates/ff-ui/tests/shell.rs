@@ -384,7 +384,12 @@ fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
         "Move bar cursor",
         Key::Questionmark,
     );
-    check(&[Key::E, Key::Enter], "Piano roll", "Tracks", Key::Escape);
+    check(
+        &[Key::E, Key::Enter],
+        "Snap notes to the song scale",
+        "Tracks",
+        Key::Escape,
+    );
     check(&[Key::Tab], "Tracks", "Piano roll", Key::Escape);
     check(&[Key::X], "Toggle master limiter", "Tracks", Key::Escape);
     check(
