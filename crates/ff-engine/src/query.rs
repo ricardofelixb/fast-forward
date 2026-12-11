@@ -1,6 +1,7 @@
 //! Commands that can run on an immutable project snapshot.
 
 pub(crate) mod automation;
+pub mod overview;
 pub(crate) mod plugin_params;
 pub(crate) mod plugin_target;
 mod scale;
@@ -284,6 +285,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::Measure { .. }
             | Command::Spectrum { .. }
             | Command::Clash { .. }
+            | Command::Overview { .. }
             | Command::Render { .. }
     )
 }
@@ -414,6 +416,15 @@ fn render_query(project: &Project, path: Option<&Path>, command: &Command) -> Re
                     measurement: render.try_measure()?,
                 })
             }
+        }
+        Command::Overview { from, to } => {
+            command.validate()?;
+            json!(overview::read(
+                project,
+                path,
+                from.unwrap_or(Ticks::ZERO),
+                *to
+            )?)
         }
         Command::Clash {
             track,

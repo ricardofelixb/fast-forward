@@ -1451,6 +1451,7 @@ impl SessionHandle {
                     | Command::Measure { .. }
                     | Command::Spectrum { .. }
                     | Command::Clash { .. }
+                    | Command::Overview { .. }
             ) {
                 return self.sound_query(command, generation);
             }

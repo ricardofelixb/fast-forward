@@ -165,12 +165,25 @@ impl ThirdOctaves {
     }
 
     pub(crate) fn band_powers(&self, power: &[f64]) -> [f64; CENTRES.len()] {
-        self.0.each_ref().map(|band| {
-            band.bins
-                .iter()
-                .map(|&(bin, weight)| power[bin] * weight)
-                .sum()
-        })
+        self.0.each_ref().map(|band| band.power(power))
+    }
+
+    pub(crate) fn low_power(&self, power: &[f64]) -> f64 {
+        self.0
+            .iter()
+            .zip(CENTRES)
+            .take_while(|&(_, hz)| hz < 100.0)
+            .map(|(band, _)| band.power(power))
+            .sum()
+    }
+}
+
+impl Band {
+    fn power(&self, bins: &[f64]) -> f64 {
+        self.bins
+            .iter()
+            .map(|&(bin, weight)| bins[bin] * weight)
+            .sum()
     }
 }
 
@@ -192,10 +205,16 @@ impl MonoFrames {
         }
     }
 
+    pub(crate) fn restart(&mut self) {
+        self.mono.fill(0.0);
+        self.buffered = 0;
+        self.eof = false;
+    }
+
     /// Advance by one hop, returning the window and the newly read sample count.
     pub(crate) fn advance(
         &mut self,
-        render: &mut Render,
+        read: impl FnOnce(&mut [f32]) -> Result<usize, CommandError>,
     ) -> Result<Option<(&[f32], usize)>, CommandError> {
         if self.eof && self.buffered == 0 {
             return Ok(None);
@@ -206,7 +225,7 @@ impl MonoFrames {
         self.buffered = self.buffered.saturating_sub(HOP);
         let mut frames = 0;
         if !self.eof {
-            frames = render.try_read(&mut self.stereo)?;
+            frames = read(&mut self.stereo)?;
             self.eof = frames < HOP;
             if frames != 0 {
                 self.buffered = WINDOW - HOP + frames;
@@ -229,7 +248,7 @@ pub(super) fn render(render: &mut Render, rate: u32) -> Result<SpectrumReading, 
     let mut sums = [0.0; CENTRES.len()];
     let mut total = 0;
     let mut squares = 0.0;
-    while let Some((mono, count)) = frames.advance(render)? {
+    while let Some((mono, count)) = frames.advance(|out| render.try_read(out))? {
         total += count;
         for &sample in &mono[WINDOW - HOP..][..count] {
             squares += f64::from(sample).powi(2);
@@ -268,7 +287,7 @@ pub(super) fn render(render: &mut Render, rate: u32) -> Result<SpectrumReading, 
     })
 }
 
-fn level(power: f64) -> Option<f64> {
+pub(crate) fn level(power: f64) -> Option<f64> {
     let db = power_dbfs(power);
     (db >= FLOOR_DBFS).then_some(db)
 }

@@ -9,7 +9,7 @@ use crate::{
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
-    spectrum::{self, SpectrumReading},
+    spectrum::{self, HOP, MonoFrames, Spectrum, SpectrumReading, ThirdOctaves, WINDOW},
 };
 
 /// A streaming offline render with fixed or signal-dependent length.
@@ -28,6 +28,59 @@ pub struct Render {
     min_limiter_gain: f64,
     block_end: Option<usize>,
     cutoff: Option<usize>,
+}
+
+/// A bar's accumulated signal levels. Bars can be combined without retaining audio.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BarLevels {
+    frames: usize,
+    squares: f64,
+    peak: f64,
+    mono_squares: f64,
+    low_squares: f64,
+}
+
+impl BarLevels {
+    fn push(&mut self, samples: &[f32]) {
+        let stereo = samples.as_chunks::<2>().0;
+        self.frames += stereo.len();
+        for &[left, right] in stereo {
+            let [l, r] = [left, right].map(f64::from);
+            self.squares += (l * l).midpoint(r * r);
+            self.peak = self.peak.max(l.abs()).max(r.abs());
+            self.mono_squares += f64::from(left.midpoint(right)).powi(2);
+        }
+    }
+
+    /// Includes another bar, weighting its power by its frame count.
+    pub fn include(&mut self, bar: Self) {
+        self.frames += bar.frames;
+        self.squares += bar.squares;
+        self.peak = self.peak.max(bar.peak);
+        self.mono_squares += bar.mono_squares;
+        self.low_squares += bar.low_squares;
+    }
+
+    /// Stereo RMS, in dBFS as in `measure`, or none for silence.
+    pub fn rms_dbfs(self) -> Option<f64> {
+        (self.squares > 0.0).then(|| 10.0 * (self.squares / self.frames as f64).log10())
+    }
+
+    /// Highest sample magnitude, in dBFS, or none for silence.
+    pub fn peak_dbfs(self) -> Option<f64> {
+        (self.peak > 0.0).then(|| 20.0 * self.peak.log10())
+    }
+
+    /// Absolute mono level of the 20–80 Hz bands, referenced to a full-scale sine.
+    pub fn low_dbfs(self) -> Option<f64> {
+        spectrum::level(self.low_squares / self.frames.max(1) as f64)
+    }
+
+    /// Level of the 20–80 Hz bands relative to full-band mono power, as in `spectrum`.
+    pub fn low_db(self) -> Option<f64> {
+        let full_dbfs = spectrum::level(self.mono_squares / self.frames.max(1) as f64);
+        self.low_dbfs().zip(full_dbfs).map(|(low, full)| low - full)
+    }
 }
 
 impl Render {
@@ -317,6 +370,66 @@ impl Render {
     pub fn try_spectrum(mut self) -> Result<SpectrumReading, CommandError> {
         let rate = self.rate;
         spectrum::render(&mut self, rate)
+    }
+
+    /// Reads a fresh render in 4/4 bars aligned to beat zero, without a tail.
+    /// The first and last bars may be partial. Pass the mix's end beat for every
+    /// isolated render so a track's release and any silence count over the same range.
+    /// Only ask for low-band readings on the mix.
+    ///
+    /// # Errors
+    /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
+    pub fn try_bar_levels(
+        mut self,
+        end: f64,
+        low_end: bool,
+    ) -> Result<Vec<BarLevels>, CommandError> {
+        let (start, _) = self.beat_range;
+        let rate = self.rate;
+        let seconds_per_beat = 60.0 / self.mixer.tempo;
+        let at = |beat| frames(beat * seconds_per_beat, rate);
+        self.limit = at(end);
+        self.required_quiet = 0;
+        let mut fft = low_end.then(|| {
+            (
+                Spectrum::new(WINDOW),
+                ThirdOctaves::new(WINDOW, rate),
+                MonoFrames::new(),
+            )
+        });
+        let mut buffer = vec![0.0; HOP * 2];
+        let mut bars = Vec::new();
+        let span = Ticks::BAR.beats();
+        let mut boundary = (start / span).floor() * span + span;
+        let mut first = self.start;
+        while first < self.limit {
+            let stop = at(boundary).min(self.limit);
+            let mut remaining = stop - first;
+            let mut bar = BarLevels::default();
+            let mut read = |buffer: &mut [f32]| {
+                let samples = (buffer.len() / 2).min(remaining) * 2;
+                let count = self.try_read(&mut buffer[..samples])?;
+                remaining -= count;
+                bar.push(&buffer[..count * 2]);
+                Ok(count)
+            };
+            if let Some((spectrum, bands, windows)) = &mut fft {
+                // Pad each bar like a standalone spectrum, so its neighbours
+                // cannot leak low-end energy across the boundary.
+                windows.restart();
+                let mut sum = 0.0;
+                while let Some((mono, _)) = windows.advance(&mut read)? {
+                    sum += bands.low_power(spectrum.powers(mono));
+                }
+                bar.low_squares = sum * HOP as f64;
+            } else {
+                while read(&mut buffer)? != 0 {}
+            }
+            bars.push(bar);
+            first = stop;
+            boundary += span;
+        }
+        Ok(bars)
     }
 
     /// Compares the remaining audio of two renders, aligning their first samples.

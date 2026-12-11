@@ -689,6 +689,39 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward overview --json",
+      "group": "",
+      "kind": "query",
+      "name": "overview",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "First beat to keep; defaults to zero",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; defaults to the last note end",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Show sections, playing tracks, levels and automation",
+      "undoable": false
+    },
+    {
       "example": "fast-forward render out.wav",
       "group": "",
       "kind": "session",

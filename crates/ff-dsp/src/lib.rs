@@ -53,7 +53,7 @@ use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, PreparedHosted, Retired, live_changes, open_lane_fades};
 pub use pitch::{PitchDetector, PitchEstimate};
-pub use render::{Render, render};
+pub use render::{BarLevels, Render, render};
 use returns::ReturnMixer;
 pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;

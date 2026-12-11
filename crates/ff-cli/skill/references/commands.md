@@ -139,9 +139,8 @@ Use automation when a mix or sound setting should change over the course of the 
 @ audio crossfade
 @ generate
 @ generate models
-
 ## Listening, measuring and export
-Play a passage, compare the sound before and after edits, or write a mix to audio. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`.
+Mix section by section with `overview --json`; it renders the mix once and each audible track once. Play a passage, compare the sound before and after edits, or write a mix to audio. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`.
 @ play
 @ seek
 @ loop set
@@ -152,6 +151,7 @@ Play a passage, compare the sound before and after edits, or write a mix to audi
 @ measure
 @ spectrum
 @ clash
+@ overview
 @ audio measure
 @ audio compare
 @ render

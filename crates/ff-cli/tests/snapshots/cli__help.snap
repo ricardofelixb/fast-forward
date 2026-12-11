@@ -33,6 +33,7 @@ Commands:
   measure     Measure levels and brightness
   spectrum    Read 1/3-octave band levels
   clash       Find frequency ranges two tracks share
+  overview    Show sections, playing tracks, levels and automation
   render      Render a stereo WAV
   audio       audio commands
   automation  automation commands
