@@ -10,7 +10,6 @@ mod live;
 #[path = "support/tones.rs"]
 mod tones;
 
-const EM: &[&[u8]] = &[&[52, 59, 67], &[57, 60, 64], &[59, 62, 66], &[52, 59, 67]];
 const DM: &[&[u8]] = &[&[50, 57, 65], &[55, 58, 62], &[57, 60, 64], &[50, 57, 65]];
 
 fn run(root: &Path, line: &str) -> Output {
@@ -39,7 +38,13 @@ fn seed_mixed_song(root: &Path) {
     let dir = root.join("client");
     live::project::save_empty(&dir.join("song.ffp"));
     let source = dir.join("medley.wav");
-    tones::write_chords_wav(&source, &[DM, EM, DM, DM].concat(), 1.0, 48_000, -12.0);
+    tones::write_chords_wav(
+        &source,
+        &[DM, tones::E_MINOR, DM, DM].concat(),
+        1.0,
+        48_000,
+        -12.0,
+    );
     for command in [
         "tempo set 120",
         "scale set D minor",
@@ -191,7 +196,7 @@ fn overall_weights_each_source_once_at_its_played_duration() {
     let root = temp.path();
     let dir = root.join("client");
     live::project::save_empty(&dir.join("song.ffp"));
-    for (file, chords) in [("em.wav", EM), ("dm.wav", DM)] {
+    for (file, chords) in [("em.wav", tones::E_MINOR), ("dm.wav", DM)] {
         tones::write_chords_wav(&dir.join(file), chords, 1.0, 48_000, 0.0);
     }
     for line in [

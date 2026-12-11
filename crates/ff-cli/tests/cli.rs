@@ -47,6 +47,15 @@ fn audio_help() {
 }
 
 #[test]
+fn scale_help() {
+    assert_cmd_snapshot!(fast_forward().args(["scale", "--help"]));
+    assert_cmd_snapshot!(
+        "scale_match_help",
+        fast_forward().args(["scale", "match", "--help"])
+    );
+}
+
+#[test]
 fn sample_set_help() {
     assert_cmd_snapshot!(fast_forward().args(["sample", "set", "--help"]));
 }

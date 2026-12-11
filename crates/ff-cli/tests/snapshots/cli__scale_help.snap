@@ -1,0 +1,39 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: fast-forward
+  args:
+    - scale
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+scale commands
+
+Usage: fast-forward scale [OPTIONS] <COMMAND>
+
+Commands:
+  set     Set the song scale
+  clear   Clear the song scale
+  check   List notes outside the song scale
+  detect  Detect the musical key of a track or clip
+  report  Detect keys across the song and compare them with its scale
+  match   Match an audio clip's tonic and tuning to the song root
+  fix     Snap off-scale notes to the song scale
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Examples:
+  fast-forward scale set D minor
+  fast-forward scale clear
+  fast-forward scale check t1 --json
+  fast-forward scale detect c1 --json
+  fast-forward scale report --json
+  fast-forward scale match c3
+  fast-forward scale fix t1 n1 --round up
+
+----- stderr -----

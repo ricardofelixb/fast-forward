@@ -1,0 +1,27 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: fast-forward
+  args:
+    - scale
+    - match
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Match an audio clip's tonic and tuning to the song root
+
+Usage: fast-forward scale match [OPTIONS] <clip>
+
+Arguments:
+  <clip>  Clip ID
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --json            Print JSON instead of text
+  -h, --help            Print help
+
+Example: fast-forward scale match c3
+
+----- stderr -----

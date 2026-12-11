@@ -15,8 +15,6 @@ mod live;
 #[path = "support/tones.rs"]
 mod tones;
 
-const EM: &[&[u8]] = &[&[52, 59, 67], &[57, 60, 64], &[59, 62, 66], &[52, 59, 67]];
-
 fn run(root: &Path, line: &str) -> Output {
     let args: Vec<_> = ["-p", "song.ffp"]
         .into_iter()
@@ -61,7 +59,7 @@ fn batch(root: &Path, disk: bool, lines: &[Value]) -> Output {
 fn seed(root: &Path, cents: f64) {
     let dir = root.join("client");
     live::project::save_empty(&dir.join("song.ffp"));
-    tones::write_chords_wav(&dir.join("loop.wav"), EM, 1.0, 48_000, cents);
+    tones::write_chords_wav(&dir.join("loop.wav"), tones::E_MINOR, 1.0, 48_000, cents);
     reply(&run(root, "audio import loop.wav"));
 }
 

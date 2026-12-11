@@ -2,6 +2,8 @@
 
 use std::{f64::consts::TAU, path::Path};
 
+pub(super) const E_MINOR: &[&[u8]] = &[&[52, 59, 67], &[57, 60, 64], &[59, 62, 66], &[52, 59, 67]];
+
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

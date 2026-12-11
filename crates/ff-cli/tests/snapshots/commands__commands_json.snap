@@ -4379,6 +4379,28 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward scale match c3",
+      "group": "scale",
+      "kind": "edit",
+      "name": "scale match",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Match an audio clip's tonic and tuning to the song root",
+      "undoable": true
+    },
+    {
       "example": "fast-forward scale fix t1 n1 --round up",
       "group": "scale",
       "kind": "edit",
