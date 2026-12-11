@@ -214,6 +214,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "scale check" => scale_checked(&data),
         "scale detect" | "scale report" => scale_summary(&data),
         "scale fix" => scale_fixed(&data),
+        "scale match" => scale_matched(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),
@@ -849,6 +850,12 @@ fn scale_fixed(data: &Value) -> Result<()> {
     for note in Vec::<String>::deserialize(&data["kept"])? {
         writeln!(out, "{note}: already in scale")?;
     }
+    Ok(())
+}
+
+fn scale_matched(data: &Value) -> Result<()> {
+    let summary = ff_engine::query::scale_match_summary(data);
+    writeln!(io::stdout().lock(), "{summary}")?;
     Ok(())
 }
 

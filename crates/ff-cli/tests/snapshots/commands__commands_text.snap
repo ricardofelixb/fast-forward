@@ -142,6 +142,7 @@ fast-forward scale clear   Clear the song scale
 fast-forward scale check [track]   List notes outside the song scale
 fast-forward scale detect <target>   Detect the musical key of a track or clip
 fast-forward scale report   Detect keys across the song and compare them with its scale
+fast-forward scale match <clip>   Match an audio clip's tonic and tuning to the song root
 fast-forward scale fix <track> [<note>...] [--round DIRECTION]   Snap off-scale notes to the song scale
 fast-forward send set <track> <return> <db>   Add a post-fader send or change its gain
 fast-forward send remove <track> <return>   Remove a track's send to a return

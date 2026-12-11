@@ -4,7 +4,7 @@ use egui::{
     Align2, Color32, FontId, Painter, Rect, Shape, emath::GuiRounding as _, lerp, pos2,
     text::LayoutJob,
 };
-use ff_core::{Clip, FadeCurve, Note, Track};
+use ff_core::{Clip, FadeCurve, Note, Track, shift_label};
 use ff_dsp::fade_gain;
 
 use super::{
@@ -141,11 +141,16 @@ impl<'a> ClipPainter<'a> {
                     || clip_label(clip),
                     |audio| {
                         let file = audio.file();
-                        Path::new(file)
+                        let stem = Path::new(file)
                             .file_stem()
                             .and_then(|stem| stem.to_str())
-                            .unwrap_or(file)
-                            .to_owned()
+                            .unwrap_or(file);
+                        let cents = audio.pitch_cents();
+                        if cents == 0 {
+                            stem.to_owned()
+                        } else {
+                            format!("{stem} {}", shift_label(cents))
+                        }
                     },
                 );
                 let mut padding = [4.0; 2];

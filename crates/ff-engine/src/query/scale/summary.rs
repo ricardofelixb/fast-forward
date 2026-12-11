@@ -1,6 +1,26 @@
 use std::fmt::Write as _;
 
+use ff_core::shift_label;
 use serde_json::Value;
+
+/// Formats a scale match without implying that transposition changed the source mode.
+#[must_use]
+pub fn scale_match_summary(reply: &Value) -> String {
+    let clip = reply["clip"].as_str().unwrap_or("?");
+    let root = reply["detected"]["root"].as_str().unwrap_or("?");
+    let mode = reply["detected"]["mode"].as_str().unwrap_or("?");
+    let target = reply["target_scale"].as_str().unwrap_or("?");
+    let cents = reply["pitch_cents"]
+        .as_i64()
+        .and_then(|cents| i32::try_from(cents).ok());
+    let shift = shift_label(cents.unwrap_or_default());
+    let action = if reply["already_matched"].as_bool() == Some(true) {
+        "already matched"
+    } else {
+        "matched tonic"
+    };
+    format!("{clip}: {action} ({root} {mode} → {target}); clip pitch {shift}.")
+}
 
 /// Formats the project key detector or report reply for CLI and window output.
 #[must_use]

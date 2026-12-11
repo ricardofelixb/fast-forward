@@ -7,19 +7,19 @@ verify: "cargo nextest run -p ff-cli --locked --test scale_match && cargo nextes
 tasks:
   - id: 1
     description: "Resolve scale match on the staged project, correct the current shift, reject weak keys and out-of-range results, and test disk/live/batch/undo."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_match"
   - id: 2
     description: "Add generation-checked pitch entry/steps, the timeline label and the correct match reply. Inspect clip-pitch in both themes."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [window]}
     verify: "cargo nextest run -p ff-ui --locked --test timeline_audio --test prompt && bash tools/shot.sh clip-pitch && test -s target/shots/clip-pitch-dark.png && test -s target/shots/clip-pitch-light.png"
   - id: 3
     description: "Seed the match example with pitched audio and a song scale, update its skill entry and catalog snapshots."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill]}
     verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

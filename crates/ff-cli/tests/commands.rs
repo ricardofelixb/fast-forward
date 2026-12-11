@@ -54,6 +54,8 @@ fn edit(dir: &Path, args: &[&str]) -> Vec<u8> {
 
 #[path = "support/project.rs"]
 mod fixture;
+#[path = "support/tones.rs"]
+mod tones;
 
 fn project(dir: &Path) {
     fixture::save_empty(&dir.join("song.ffp"));
@@ -376,6 +378,16 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
 fn seed_scale_for_example(dir: &Path, command: &str) {
     if matches!(command, "scale detect" | "scale report") {
         edit(dir, &["scale", "set", "C", "major"]);
+    } else if command == "scale match" {
+        edit(dir, &["scale", "set", "D", "minor"]);
+        tones::write_chords_wav(&dir.join("loop.wav"), tones::E_MINOR, 1.0, 48_000, 0.0);
+        edit(dir, &["audio", "import", "loop.wav"]);
+        edit(
+            dir,
+            &[
+                "audio", "import", "loop.wav", "--track", "t2", "--start", "8",
+            ],
+        );
     } else if matches!(command, "scale clear" | "scale check" | "scale fix") {
         edit(dir, &["scale", "set", "D", "minor"]);
         if command != "scale clear" {

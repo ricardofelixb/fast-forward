@@ -433,7 +433,7 @@ fn audio_picker_cancel_leaves_the_song_unchanged() {
 }
 
 #[test]
-fn audio_value_prompt_rejects_a_replaced_project() {
+fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("original.ffp");
     let replacement = dir.path().join("replacement.ffp");
@@ -453,8 +453,9 @@ fn audio_value_prompt_rejects_a_replaced_project() {
     for (name, args) in [
         ("save", vec![original]),
         ("audio import", vec![media.to_str().unwrap()]),
+        ("audio pitch", vec!["c1", "-2", "--cents", "15"]),
         ("save", vec![]),
-        ("audio gain", vec!["c1", "3"]),
+        ("audio pitch", vec!["c1", "-1", "--cents", "-30"]),
         ("save", vec![replacement]),
         ("open", vec![original]),
     ] {
@@ -469,9 +470,13 @@ fn audio_value_prompt_rejects_a_replaced_project() {
     ui.step();
     ui.key_press(Key::I);
     ui.step();
-    ui.get_by_label("+0.00 dB").click();
+    ui.get_by_label("-2 st +15 c").click();
     ui.run_steps(2);
-    ui.get(By::new().role(Role::TextInput).value("audio gain c1 0"));
+    ui.get(
+        By::new()
+            .role(Role::TextInput)
+            .value("audio pitch c1 -2 --cents 15"),
+    );
 
     handle
         .execute(Command::parse_text("open", &[replacement]).unwrap().into())
@@ -479,7 +484,7 @@ fn audio_value_prompt_rejects_a_replaced_project() {
         .unwrap();
     let before = handle.snapshot();
     let depth = handle.status().undo_depth;
-    ui.event(Event::Text("6".into()));
+    ui.event(Event::Text("-3 --cents -10".into()));
     ui.step();
     ui.key_press(Key::Enter);
     ui.step();
@@ -493,13 +498,29 @@ fn audio_value_prompt_rejects_a_replaced_project() {
 
     ui.key_press(Key::Escape);
     ui.step();
-    ui.get_by_label("+3.00 dB").click();
+    ui.get_by_label("-1 st -30 c").click();
     ui.run_steps(2);
-    ui.event(Event::Text("6".into()));
+    ui.get(
+        By::new()
+            .role(Role::TextInput)
+            .value("audio pitch c1 -1 --cents -30"),
+    );
+    ui.event(Event::Text("-1 --cents -25".into()));
     ui.step();
     ui.key_press(Key::Enter);
     ui.step();
-    ui.get_by_label("+6.00 dB");
+    ui.get_by_label("-1 st -25 c");
+    assert_eq!(
+        handle
+            .snapshot()
+            .clip("c1")
+            .unwrap()
+            .1
+            .audio()
+            .unwrap()
+            .pitch_cents(),
+        -125
+    );
     assert_eq!(handle.status().undo_depth, depth + 1);
 }
 
@@ -547,7 +568,7 @@ fn prompt_shows_measured_key_in_the_result_overlay() {
     let render = format!("render {} --tail 0", file.display());
     handle.execute(parse(&render).unwrap()).result.unwrap();
 
-    let mut harness = window(handle);
+    let mut harness = window(handle.clone());
     harness.event(Event::Text(":".into()));
     harness.step();
     harness.event(Event::Text(format!("audio scale {}", file.display())));
@@ -564,6 +585,23 @@ fn prompt_shows_measured_key_in_the_result_overlay() {
         "{report}"
     );
     assert_eq!(report["alternatives"].as_array().unwrap().len(), 3);
+
+    for line in [
+        format!("save {}", file.with_file_name("song.ffp").display()),
+        format!("audio import {}", file.display()),
+        "scale set D major".into(),
+    ] {
+        handle.execute(parse(&line).unwrap()).result.unwrap();
+    }
+    harness.key_press(Key::Escape);
+    harness.step();
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text("scale match c2".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label_contains("E minor → D major");
+    assert!(harness.query_by_label_contains("Added clip").is_none());
 }
 
 #[test]

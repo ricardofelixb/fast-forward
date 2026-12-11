@@ -1,5 +1,5 @@
 use egui::{Button, Frame as Surface, Grid, Label, Margin, RichText, Role, Sense, Ui, WidgetInfo};
-use ff_core::{AudioClip, Clip, Command, Track};
+use ff_core::{AudioClip, CLIP_PITCH_CENTS, Clip, Command, Track, shift_label, split_shift};
 
 use super::{Edit, Frame, graphs, heading};
 use crate::{
@@ -105,6 +105,24 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 },
                 generation,
             );
+            let cents = audio.pitch_cents();
+            let (semitones, remainder) = split_shift(cents);
+            let pitch = control(
+                ui,
+                "Pitch",
+                shift_label(cents),
+                [-100, 100].map(|step| step_pitch(clip.id(), cents, step)),
+                Edit::Prompt {
+                    prefix: format!("audio pitch {}", clip.id()),
+                    value: Some(if remainder == 0 {
+                        semitones.to_string()
+                    } else {
+                        format!("{semitones} --cents {remainder}")
+                    }),
+                    generation: Some(generation),
+                },
+                generation,
+            );
             for (label, value) in [
                 ("Fade in", beat_length(audio.fade_in())),
                 ("Fade out", beat_length(audio.fade_out())),
@@ -116,9 +134,21 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 ui.label(value);
                 ui.end_row();
             }
-            gain.or(offset)
+            gain.or(offset).or(pitch)
         })
         .inner
+}
+
+fn step_pitch(clip: &str, cents: i32, step: i32) -> Option<Command> {
+    let next = (cents + step).clamp(*CLIP_PITCH_CENTS.start(), *CLIP_PITCH_CENTS.end());
+    (next != cents).then(|| {
+        let (semitones, cents) = split_shift(next);
+        Command::AudioPitch {
+            clip: clip.to_owned(),
+            semitones,
+            cents,
+        }
+    })
 }
 
 fn beat_length(beats: f64) -> String {

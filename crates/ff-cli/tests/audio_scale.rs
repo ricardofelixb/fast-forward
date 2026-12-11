@@ -37,7 +37,7 @@ fn reports_key_tuning_and_ranked_alternatives_without_a_project() {
     fs::create_dir(path.join("loops")).unwrap();
     tones::write_chords_wav(
         &path.join("loops/em.wav"),
-        &[&[52, 59, 67], &[57, 60, 64], &[59, 62, 66], &[52, 59, 67]],
+        tones::E_MINOR,
         1.0,
         48_000,
         -12.0,
