@@ -38,11 +38,18 @@ use crate::{effects::Stereo, frames};
 pub const BAND_COUNT: usize = 8;
 const MAX_SECTIONS: usize = 4;
 type BandCoefficients = [Option<Coefficients>; MAX_SECTIONS];
-type Sections = [Section; BAND_COUNT * MAX_SECTIONS];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct BandValues {
+    pub(crate) frequency_hz: Option<f64>,
+    pub(crate) gain_db: Option<f64>,
+}
+
+pub(crate) type EqValues = [BandValues; BAND_COUNT];
 pub(crate) const PEAK_Q: std::ops::RangeInclusive<f64> = 0.1..=12.0;
 
 /// The filter shape of a band.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EqBandKind {
     /// Boosts or cuts frequencies below the band's frequency.
     LowShelf,
@@ -66,7 +73,7 @@ pub enum EqBandKind {
 }
 
 /// The requested settings for a single band.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqBand {
     /// Filter shape and its shape-specific control.
     pub kind: EqBandKind,
@@ -145,6 +152,7 @@ impl std::error::Error for EqError {}
 /// Validated filter coefficients for a particular sample rate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqSettings {
+    bands: [EqBand; BAND_COUNT],
     coefficients: [BandCoefficients; BAND_COUNT],
     rate: u32,
     fade_frames: usize,
@@ -221,6 +229,7 @@ impl EqSettings {
             coefficients[i] = band.coefficients(rate_hz, i)?;
         }
         Ok(Self {
+            bands,
             coefficients,
             rate,
             fade_frames: frames(0.01, rate),
@@ -234,11 +243,75 @@ impl EqSettings {
         sum_response(self.rate, hz, self.coefficients.into_iter().map(Ok))
     }
 
-    fn sections(&self) -> Sections {
-        // Pack the active sections in band order so the audio callback stops
-        // at the first empty slot, even when several bands are flat.
-        let mut active = self.coefficients.iter().flatten().flatten().copied();
-        std::array::from_fn(|_| Section::new(active.next()))
+    fn band_coefficients(&self, index: usize, value: BandValues) -> BandCoefficients {
+        let mut band = self.bands[index];
+        let rate = f64::from(self.rate);
+        let gain = match band.kind {
+            EqBandKind::HighPass { .. } | EqBandKind::LowPass { .. } => None,
+            _ => value.gain_db,
+        };
+        if value.frequency_hz.is_none() && gain.is_none() {
+            return self.coefficients[index];
+        }
+        if let Some(hz) = value.frequency_hz {
+            band.frequency_hz = hz.clamp(20.0, frequency_ceiling(rate));
+        }
+        if let Some(db) = gain {
+            band.gain_db = db.clamp(-24.0, 24.0);
+        }
+        let mut coefficients = band
+            .coefficients(rate, index)
+            .expect("automation values and base EQ settings are validated");
+        if gain.is_some() && band.gain_db == 0.0 {
+            // Keep the section (and its tail) running when a gain lane crosses unity.
+            coefficients[0] = Some(Coefficients::for_band(band, rate));
+        }
+        coefficients
+    }
+}
+
+/// Fixed section slots keep each band's state in place even when a neighbour
+/// enters or leaves the cascade. The bit set skips all inactive sections.
+#[derive(Debug)]
+struct Cascade {
+    sections: [Section; BAND_COUNT * MAX_SECTIONS],
+    active: u32,
+}
+
+impl Cascade {
+    fn new(coefficients: &[BandCoefficients; BAND_COUNT]) -> Self {
+        let mut cascade = Self {
+            sections: [Section::new(None); BAND_COUNT * MAX_SECTIONS],
+            active: 0,
+        };
+        for (index, &band) in coefficients.iter().enumerate() {
+            cascade.update_band(index, band);
+        }
+        cascade
+    }
+
+    fn update_band(&mut self, index: usize, coefficients: BandCoefficients) {
+        let first = index * MAX_SECTIONS;
+        for (offset, coefficients) in coefficients.into_iter().enumerate() {
+            let section = first + offset;
+            let bit = 1 << section;
+            if let Some(coefficients) = coefficients {
+                self.sections[section].set_coefficients(coefficients);
+                self.active |= bit;
+            } else if self.active & bit != 0 {
+                self.sections[section] = Section::new(None);
+                self.active &= !bit;
+            }
+        }
+    }
+
+    fn process(&mut self, mut frame: [f64; 2]) -> [f64; 2] {
+        let mut active = self.active;
+        while active != 0 {
+            frame = self.sections[active.trailing_zeros() as usize].process(frame);
+            active &= active - 1;
+        }
+        frame
     }
 }
 
@@ -315,8 +388,9 @@ impl EqBand {
 /// Eight cascaded stereo EQ bands with no added latency.
 #[derive(Debug)]
 pub struct Equalizer {
-    sections: Sections,
-    active_coefficients: [BandCoefficients; BAND_COUNT],
+    cascade: Cascade,
+    settings: EqSettings,
+    values: EqValues,
     history: History,
     input_rate: u32,
     transition: Option<Transition>,
@@ -328,8 +402,9 @@ impl Equalizer {
     /// Construct and drop outside the audio callback.
     pub fn new(settings: &EqSettings) -> Self {
         Self {
-            sections: settings.sections(),
-            active_coefficients: settings.coefficients,
+            cascade: Cascade::new(&settings.coefficients),
+            settings: *settings,
+            values: EqValues::default(),
             history: History::new(),
             input_rate: settings.rate,
             transition: None,
@@ -337,7 +412,8 @@ impl Equalizer {
         }
     }
 
-    /// Submits prepared settings without allocating or computing coefficients.
+    /// Submits prepared settings without allocating. Automated bands warm up
+    /// at their current values; other bands use the prepared coefficients.
     /// A new edit replaces a warming target only if it can be ready sooner,
     /// counting replay and warm-up already done. Otherwise, or once a fade
     /// starts, only the latest edit is queued until the transition completes.
@@ -354,8 +430,19 @@ impl Equalizer {
             self.input_rate = settings.rate;
             self.history.clear();
         }
-        let changed = self.active_coefficients != settings.coefficients;
-        let horizon = if changed { settings.warm_frames } else { 0 };
+        let automated = self.values != EqValues::default();
+        let changed = self.settings.coefficients != settings.coefficients
+            || (automated && self.settings != *settings);
+        let coefficients = if changed && automated {
+            std::array::from_fn(|i| settings.band_coefficients(i, self.values[i]))
+        } else {
+            settings.coefficients
+        };
+        let horizon = match (changed, automated) {
+            (true, true) => warm_frames(&coefficients),
+            (true, false) => settings.warm_frames,
+            _ => 0,
+        };
         let replay = Replay::new(&self.history, horizon);
         if let Some(transition) = &self.transition {
             if transition.target == *settings {
@@ -368,7 +455,25 @@ impl Equalizer {
             }
         }
         self.queued = None;
-        self.transition = changed.then(|| Transition::new(settings, replay));
+        self.transition = changed.then(|| Transition::new(settings, replay, &coefficients));
+        if !changed {
+            self.settings = *settings;
+        }
+    }
+
+    pub(crate) fn automate(&mut self, values: EqValues) {
+        for (index, (old, value)) in self.values.iter_mut().zip(values).enumerate() {
+            if *old != value {
+                self.cascade
+                    .update_band(index, self.settings.band_coefficients(index, value));
+                if let Some(transition) = &mut self.transition {
+                    transition
+                        .next
+                        .update_band(index, transition.target.band_coefficients(index, value));
+                }
+                *old = value;
+            }
+        }
     }
 
     /// Processes one stereo frame without allocating or clipping.
@@ -380,7 +485,7 @@ impl Equalizer {
     )]
     pub fn process(&mut self, input: Stereo) -> Stereo {
         let frame = input.map(f64::from);
-        let old = process_cascade(&mut self.sections, frame);
+        let old = self.cascade.process(frame);
         // Replay before appending so a full ring's oldest frame is still valid.
         let output = self
             .transition
@@ -403,17 +508,10 @@ impl Equalizer {
             .transition
             .take()
             .expect("only a finished fade promotes its target");
-        self.sections = transition.next;
-        self.active_coefficients = transition.target.coefficients;
+        self.cascade = transition.next;
+        self.settings = transition.target;
         if let Some(settings) = self.queued.take() {
             self.set_settings(&settings);
         }
     }
-}
-
-fn process_cascade(sections: &mut [Section], input: [f64; 2]) -> [f64; 2] {
-    sections
-        .iter_mut()
-        .take_while(|section| section.is_active())
-        .fold(input, |frame, section| section.process(frame))
 }

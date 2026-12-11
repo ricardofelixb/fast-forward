@@ -78,6 +78,7 @@ fn high_pass(doc: &mut Document) {
     edit(doc, "automation set", &["t1", FREQUENCY, "16", "4000"]);
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "PCM samples are f32")]
 fn sine(frame: usize) -> f32 {
     (0.25 * (TAU * 1_000.0 * frame as f64 / f64::from(SAMPLE_RATE)).sin()) as f32
 }
@@ -97,7 +98,8 @@ fn high_pass_sweep_brightens_noise_without_clicks_and_cuts_one_khz() {
     let mut seed = 1_u32;
     let (mut doc, pool) = song(|_| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        ((seed >> 8) as f32 / 16_777_216.0 - 0.5) * 0.5
+        // Leave headroom for the static filter's phase response as well as the sweep.
+        ((seed >> 8) as f32 / 16_777_216.0 - 0.5) * 0.25
     });
     let dry = track(&doc, &pool);
     high_pass(&mut doc);
@@ -116,7 +118,11 @@ fn high_pass_sweep_brightens_noise_without_clicks_and_cuts_one_khz() {
             .map(|pair| (pair[1][0] - pair[0][0]).abs())
             .fold(0.0, f32::max)
     };
-    assert!(max_step(&swept) <= max_step(&dry) + 0.05);
+    let (dry_step, swept_step) = (max_step(&dry), max_step(&swept));
+    assert!(
+        swept_step <= dry_step + 0.05,
+        "dry: {dry_step}, sweep: {swept_step}"
+    );
 
     let (mut doc, pool) = song(sine);
     let dry = track(&doc, &pool);

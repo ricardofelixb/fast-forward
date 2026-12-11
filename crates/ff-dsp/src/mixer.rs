@@ -13,7 +13,10 @@ use ff_core::{
 use crate::{
     AudioPool, CompiledPatch, Mixer, PrepareEffect, Schedule, TrackMixer,
     audio::AudioLane,
-    automation::{AutomationFrame, ParamLane, cutoff_lane, prepare_params, resolved_params},
+    automation::{
+        AutomationFrame, EqLane, ParamLane, cutoff_lane, enabled_eq_lanes, prepare_eq_lanes,
+        prepare_params, resolved_params,
+    },
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
@@ -285,6 +288,7 @@ enum Change {
     Lane(usize, Option<Arc<Lane>>),
     // None names the track's instrument; Some names a stable insert ID.
     Params(usize, Option<u64>, Option<Arc<[ParamLane]>>),
+    EqLanes(usize, u64, Box<[EqLane]>),
     Block(usize, usize, [f64; 6]),
     Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
@@ -706,7 +710,7 @@ impl Mixer {
         }
     }
 
-    /// Repositions audio clips and reseeds CLAP parameters at a transport jump.
+    /// Repositions audio clips and reseeds insert automation at a transport jump.
     pub fn restart_live_sources(&mut self, frame: usize) {
         for track in self.tracks.iter_mut().flatten() {
             if let Some(lane) = &mut track.audio {
@@ -715,7 +719,7 @@ impl Mixer {
             if let Instrument::Hosted(hosted) = &mut track.instrument {
                 hosted.params.reset();
             }
-            track.inserts.reset_params();
+            track.inserts.reset_automation();
         }
     }
 
@@ -838,6 +842,7 @@ impl Mixer {
             Change::Strip(index, _)
             | Change::Lane(index, _)
             | Change::Params(index, ..)
+            | Change::EqLanes(index, ..)
             | Change::Block(index, ..)
             | Change::Cutoff(index, ..)
             | Change::Notes(index, _)
@@ -963,12 +968,7 @@ impl Mixer {
                     _data: Change::Audio(index, old),
                 });
             }
-            Change::Inserts(_, mut edit) => {
-                track.inserts.replace(&mut edit);
-                return Some(Retired {
-                    _data: Change::Inserts(index, edit),
-                });
-            }
+            Change::Inserts(..) | Change::EqLanes(..) => return track.change_inserts(change),
             Change::Patch(_, patch) => {
                 if live.fading.is_some() {
                     return Some(Retired {
@@ -1113,6 +1113,20 @@ impl LiveSchedule {
 }
 
 impl TrackMixer {
+    fn change_inserts(&mut self, mut change: Change) -> Option<Retired> {
+        match &mut change {
+            Change::Inserts(_, edit) => self.inserts.replace(edit),
+            Change::EqLanes(_, insert, lanes) => {
+                self.inserts.replace_eq_lanes(*insert, lanes);
+                if lanes.is_empty() {
+                    return None;
+                }
+            }
+            _ => unreachable!("only insert edits reach this method"),
+        }
+        Some(Retired { _data: change })
+    }
+
     fn init_live(&mut self, project: &Project, track: &Arc<Track>) {
         let pan = audible_pan(project, track);
         let base = base_gain(track);
@@ -1251,11 +1265,8 @@ pub fn live_changes(
                 send(Change::Sends(index, sends));
             }
         }
-        if !tracks_changed && inserts_changed(track, old) {
-            send(Change::Inserts(
-                index,
-                InsertChain::prepare(after, track, old, rate),
-            ));
+        if !tracks_changed {
+            insert_changes(after, old, track, index, rate, &mut send);
         }
         param_changes((before, old), (after, track), index, &mut send);
         if track.kind() == TrackKind::Audio {
@@ -1330,6 +1341,35 @@ fn param_changes(
                 index,
                 Some(insert_number(insert)),
                 prepare_params(track, owner),
+            ));
+        }
+    }
+}
+
+fn insert_changes(
+    project: &Project,
+    old: &Arc<Track>,
+    track: &Arc<Track>,
+    index: usize,
+    rate: u32,
+    send: &mut impl FnMut(Change),
+) {
+    if inserts_changed(track, old) {
+        send(Change::Inserts(
+            index,
+            InsertChain::prepare(project, track, old, rate),
+        ));
+        return;
+    }
+    if Arc::ptr_eq(track, old) || track.automation() == old.automation() {
+        return;
+    }
+    for insert in track.inserts() {
+        if enabled_eq_lanes(old, insert).ne(enabled_eq_lanes(track, insert)) {
+            send(Change::EqLanes(
+                index,
+                insert_number(insert),
+                prepare_eq_lanes(track, insert),
             ));
         }
     }

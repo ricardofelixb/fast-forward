@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{EqSettings, Sections, process_cascade};
+use super::{BAND_COUNT, BandCoefficients, Cascade, EqSettings};
 use crate::{effects::Stereo, ramp::Ramp};
 
 // A fixed 1 MiB per EQ, including when the stream's rate changes.
@@ -112,18 +112,22 @@ impl Replay {
 #[derive(Debug)]
 pub(super) struct Transition {
     pub(super) target: EqSettings,
-    pub(super) next: Sections,
+    pub(super) next: Cascade,
     replay: Option<Replay>,
     blend: Ramp<1>,
 }
 
 impl Transition {
-    pub(super) fn new(target: &EqSettings, replay: Replay) -> Self {
+    pub(super) fn new(
+        target: &EqSettings,
+        replay: Replay,
+        coefficients: &[BandCoefficients; BAND_COUNT],
+    ) -> Self {
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Self {
             target: *target,
-            next: target.sections(),
+            next: Cascade::new(coefficients),
             replay: Some(replay),
             blend,
         }
@@ -146,17 +150,17 @@ impl Transition {
     ) -> ([f64; 2], bool) {
         if let Some(replay) = &mut self.replay {
             match replay.advance(history, |frame| {
-                process_cascade(&mut self.next, frame.map(f64::from));
+                self.next.process(frame.map(f64::from));
             }) {
                 ReplayStatus::Behind => return (old, false),
                 ReplayStatus::Warming => {
-                    process_cascade(&mut self.next, input);
+                    self.next.process(input);
                     return (old, false);
                 }
                 ReplayStatus::Ready => self.replay = None,
             }
         }
-        let next = process_cascade(&mut self.next, input);
+        let next = self.next.process(input);
         let [mix] = self
             .blend
             .step()

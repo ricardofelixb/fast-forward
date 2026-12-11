@@ -105,8 +105,8 @@ impl Section {
         }
     }
 
-    pub(super) const fn is_active(&self) -> bool {
-        self.coefficients.is_some()
+    pub(super) fn set_coefficients(&mut self, coefficients: Coefficients) {
+        self.coefficients = Some(coefficients);
     }
 
     pub(crate) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {

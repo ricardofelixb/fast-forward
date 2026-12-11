@@ -968,6 +968,16 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
         }
     }
 
+    check_eq_insert_edits(&mut doc, &mut engine, &mut input, dry);
+}
+
+fn check_eq_insert_edits(
+    doc: &mut Document,
+    engine: &mut LiveEngine,
+    input: &mut EngineInput,
+    dry: f32,
+) {
+    let mut out = [0.0; 1024];
     for (name, args, settled_gain) in [
         (
             "track insert eq",
@@ -1012,9 +1022,19 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
         ),
         ("track insert bypass", &["t2", "i2", "on"], Some(0.0)),
         ("track insert bypass", &["t2", "i2", "off"], Some(-9.0)),
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--shape", "high_pass"],
+            Some(f32::NEG_INFINITY),
+        ),
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--shape", "low_shelf"],
+            Some(-9.0),
+        ),
         ("track insert remove", &["t2", "i2"], Some(0.0)),
     ] {
-        edit(&mut doc, name, args);
+        edit(doc, name, args);
         let prepared = measure(|| input.update(doc.project()));
         assert!(
             prepared.bytes_total < 1 << 20,
@@ -1022,7 +1042,7 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
         );
         let blocks = if settled_gain.is_some() { 16 } else { 1 };
         for _ in 0..blocks {
-            process(&mut engine, &mut out);
+            process(engine, &mut out);
             input.reclaim();
         }
         if let Some(gain) = settled_gain {

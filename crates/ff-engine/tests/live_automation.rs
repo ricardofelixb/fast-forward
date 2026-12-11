@@ -85,6 +85,11 @@ fn seeking_before_a_clip_matches_the_same_render_range() {
 #[test]
 fn live_eq_lane_edit_matches_the_offline_sweep() {
     let mut doc = song();
+    edit(&mut doc, "patch new", &["sine"]);
+    edit(&mut doc, "block add", &["sine", "osc"]);
+    edit(&mut doc, "block set", &["sine", "osc1.wave", "sine"]);
+    edit(&mut doc, "cable add", &["sine", "osc1.out", "out.in"]);
+    edit(&mut doc, "track patch", &["t1", "sine"]);
     edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
     edit(&mut doc, "track insert add", &["t1", "eq"]);
     edit(
