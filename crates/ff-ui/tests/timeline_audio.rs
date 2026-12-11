@@ -462,7 +462,7 @@ fn corner_handles_preview_and_commit_one_fade_each() {
             ui.output().platform_output.cursor_icon,
             egui::CursorIcon::ResizeHorizontal
         );
-        ui.input_mut().modifiers = modifiers;
+        ui.event(Event::ModifiersChanged(modifiers));
         ui.event(button(from, true));
         ui.step();
         ui.event(Event::PointerMoved(to));
@@ -471,7 +471,7 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         assert_eq!(handle.status().undo_depth, depth + index);
         ui.event(button(to, false));
         ui.step();
-        ui.input_mut().modifiers = Modifiers::NONE;
+        ui.event(Event::ModifiersChanged(Modifiers::NONE));
         ui.step();
         assert_eq!(fade(side), expected.to_bits());
         assert_eq!(handle.status().undo_depth, depth + index + 1);
