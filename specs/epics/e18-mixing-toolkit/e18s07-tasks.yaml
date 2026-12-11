@@ -7,19 +7,19 @@ verify: "cargo nextest run --locked -p ff-cli --test overview --test commands --
 tasks:
   - id: 1
     description: Read per-bar RMS, peak and below-100 Hz level for the mix and each audible track from isolated renders.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [measurement, dsp]}
     verify: "cargo nextest run --locked -p ff-cli --test overview --test measure"
   - id: 2
     description: Detect section boundaries (active set, 4 dB mix level, 8 dB low end), merge short sections, attach tracks, levels and automation lanes, and register the `overview` query with its `sound_query` route.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [cli, arrangement]}
     verify: "cargo nextest run --locked -p ff-cli --test overview --test commands"
   - id: 3
     description: Text output and `@ overview` in commands.md within the line budget.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [skill, cli]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

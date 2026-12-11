@@ -30,6 +30,7 @@ fast-forward generate --model ID --prompt TEXT [--seed N] [--negative-prompt TEX
 fast-forward measure [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
 fast-forward spectrum [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Read 1/3-octave band levels
 fast-forward clash <track> [other] [--from B] [--to B]   Find frequency ranges two tracks share
+fast-forward overview [--from B] [--to B]   Show sections, playing tracks, levels and automation
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file

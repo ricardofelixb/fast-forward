@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, TrackKind};
+use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, Ticks, TrackKind};
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
     audio::AudioStatus,
@@ -15,7 +15,7 @@ use ff_engine::{
     midi::MidiPortStatus,
     query::{
         AudioMeasureReport, ClashReport, Comparison, Louder, MeasureReport, Measurement, Source,
-        SpectrumReport, TempoReport, WavReport, command_catalog,
+        SpectrumReport, TempoReport, WavReport, command_catalog, overview::Overview,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -177,22 +177,12 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "clash" => clash(&serde_json::from_value(data)?),
+        "overview" => overview(&serde_json::from_value(data)?),
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
-        "audio buffer" => {
-            let audio: AudioStatus = serde_json::from_value(data)?;
-            let frames = audio
-                .buffer
-                .context("the new stream did not report a buffer size")?;
-            writeln!(
-                io::stdout().lock(),
-                "Output buffer: {frames} frames at {} Hz.",
-                audio.rate
-            )?;
-            Ok(())
-        }
+        "audio buffer" => audio_buffer(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "generate" if data["clip"].is_string() => audio_import(&data),
         "generate" => {
@@ -258,6 +248,18 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn audio_buffer(audio: &AudioStatus) -> Result<()> {
+    let frames = audio
+        .buffer
+        .context("the new stream did not report a buffer size")?;
+    writeln!(
+        io::stdout().lock(),
+        "Output buffer: {frames} frames at {} Hz.",
+        audio.rate
+    )?;
+    Ok(())
 }
 
 fn write_warnings(data: &mut Value) -> io::Result<()> {
@@ -1376,6 +1378,49 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     let scope = (report.scope.starts_with('r') || report.scope.contains(" pad "))
         .then(|| ["scope".into(), report.scope.escape_debug().to_string()]);
     measurement_rows(out, scope, &report.measurement)
+}
+
+fn overview(report: &Overview) -> Result<()> {
+    let mut out = io::stdout().lock();
+    let level = |db: Option<f64>| db.map_or_else(|| "-inf".into(), |v| format!("{v:.1}"));
+    let span = Ticks::BAR.beats();
+    for section in &report.sections {
+        let first = (section.start / span).floor() + 1.0;
+        let last = first + section.bars as f64 - 1.0;
+        writeln!(
+            out,
+            "bars {first}–{last} (beats {}–{})  {}  mix {} dBFS  low {} dB",
+            section.start,
+            section.end,
+            section.reasons.join(", "),
+            level(section.mix.rms_dbfs),
+            level(section.mix.low_db),
+        )?;
+        for track in &section.tracks {
+            write!(
+                out,
+                "  {} {} {:.1}",
+                track.id,
+                track.name.escape_debug(),
+                track.rms_dbfs
+            )?;
+        }
+        if !section.tracks.is_empty() {
+            writeln!(out)?;
+        }
+        for lane in &section.automation {
+            let disabled = if lane.enabled { "" } else { " (disabled)" };
+            writeln!(
+                out,
+                "  automation {} {} {} → {}{disabled}",
+                lane.track,
+                lane.target.escape_debug(),
+                lane.from_value,
+                lane.to_value
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn spectrum(report: &SpectrumReport, json: bool) -> Result<()> {

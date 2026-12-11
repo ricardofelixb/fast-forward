@@ -53,6 +53,8 @@ fn overview_finds_sections_and_lists_playing_tracks_and_automation() {
     let root = temp.path();
     live::project::save_empty(&root.join("server/song.ffp"));
     for line in [
+        // Converting 96 beats to seconds and back at 179 BPM rounds above the bar end.
+        "tempo set 179",
         "track add Drums --patch factory:drums",
         "track add Bass --patch factory:sub-bass",
         "track add Pad",
@@ -62,6 +64,8 @@ fn overview_finds_sections_and_lists_playing_tracks_and_automation() {
         "note add t5 C4 0 96",
         "automation set t5 volume 40 -6",
         "automation set t3 volume 64 -60",
+        // Rise above the activity threshold within the pad's first bar.
+        "automation set t3 volume 65 -24",
         "automation set t3 volume 96 0",
         // The last bar of the intro is a fill, not a section of its own.
         "note add t4 C4 28 3.5",
@@ -123,9 +127,10 @@ fn overview_finds_sections_and_lists_playing_tracks_and_automation() {
             .unwrap()
             .contains(&json!("low_end"))
     );
-    assert!(sections[1]["automation"].as_array().unwrap().is_empty());
+    assert_eq!(sections[1]["automation"], json!([]));
     assert_eq!(sections[2]["automation"][0]["track"], "t3");
     assert_eq!(sections[2]["automation"][0]["target"], "volume");
+    assert_eq!(sections[2]["automation"][0]["points"], 2);
     assert_eq!(sections[2]["automation"][0]["from_value"], -60.0);
     assert_eq!(sections[2]["automation"][0]["to_value"], 0.0);
     assert_eq!(sections[2]["automation"][0]["enabled"], true);
@@ -172,6 +177,7 @@ fn a_level_jump_splits_the_same_active_track_and_uses_the_shared_low_bands() {
     }
     let result = overview(root, &["--from", "2", "--to", "15"]);
     assert_eq!(result["bars"], 4);
+    assert_eq!(result["muted"], json!(["t2"]));
     let [first, second] = result["sections"].as_array().unwrap().as_slice() else {
         panic!("expected two sections: {result:#}");
     };
@@ -212,4 +218,12 @@ fn a_level_jump_splits_the_same_active_track_and_uses_the_shared_low_bands() {
         (low - 10.0 * low_power.log10()).abs() < 0.05,
         "found {low} dB"
     );
+
+    let result = overview(root, &["--from", "4", "--to", "15"]);
+    let [section] = result["sections"].as_array().unwrap().as_slice() else {
+        panic!("the one-bar opening should merge forward: {result:#}");
+    };
+    assert_eq!(section["start"], 4.0);
+    assert_eq!(section["end"], 15.0);
+    assert_eq!(section["reasons"], json!(["start"]));
 }

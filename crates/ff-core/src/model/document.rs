@@ -1046,6 +1046,7 @@ impl Project {
             | Command::Measure { .. }
             | Command::Spectrum { .. }
             | Command::Clash { .. }
+            | Command::Overview { .. }
             | Command::Undo
             | Command::Redo
             | Command::Save { .. }

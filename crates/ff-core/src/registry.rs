@@ -1002,6 +1002,10 @@ commands! {
         from: Option<Ticks> => AUDIO_FROM,
         to: Option<Ticks> => AUDIO_TO,
     } => "clash", Query, "Find frequency ranges two tracks share", "fast-forward clash t1 t2 --json";
+    Overview {
+        from: Option<Ticks> => AUDIO_FROM,
+        to: Option<Ticks> => AUDIO_TO,
+    } => "overview", Query, "Show sections, playing tracks, levels and automation", "fast-forward overview --json";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
         from: Option<Ticks> => AUDIO_FROM,
@@ -1308,7 +1312,8 @@ impl Command {
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. }
             | Self::Spectrum { from, to, .. }
-            | Self::Clash { from, to, .. } => check_range(*from, *to),
+            | Self::Clash { from, to, .. }
+            | Self::Overview { from, to } => check_range(*from, *to),
             Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
             Self::AutomationSet { beat, .. } | Self::AutomationRemove { beat, .. } => {
                 check_song_beats(Some(*beat))

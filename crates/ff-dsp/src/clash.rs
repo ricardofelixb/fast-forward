@@ -93,7 +93,10 @@ pub(super) fn render(
     let mut active = 0;
     let mut totals: [BandTotals; CENTRES.len()] = std::array::from_fn(|_| BandTotals::default());
     loop {
-        let (a_frame, b_frame) = (a_frames.advance(a)?, b_frames.advance(b)?);
+        let (a_frame, b_frame) = (
+            a_frames.advance(|out| a.try_read(out))?,
+            b_frames.advance(|out| b.try_read(out))?,
+        );
         if a_frame.is_none() && b_frame.is_none() {
             break;
         }
