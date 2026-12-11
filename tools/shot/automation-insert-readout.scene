@@ -1,0 +1,27 @@
+# Show the Feedback readout halfway between its two breakpoints.
+ff track add Lead
+ff track plugin t1 ff.fixture
+ff track insert add t1 clap --plugin ff.effect
+ff track add Bass
+ff clip add t1 0 8
+ff note add t1 C4 0 1
+ff note add t1 E4 2 1
+ff note add t1 G4 4 2
+ff note add t1 E4 6 1
+ff clip loop c1 4
+ff clip add t2 0 8
+ff note add t2 C2 0 3
+ff note add t2 G2 4 3
+ff clip loop c2 4
+ff track volume t2 -12
+ff automation set t1 i1.param:Feedback 0 0
+ff automation set t1 i1.param:Feedback 16 0.9
+ff track arm t1
+key Tab
+key ctrl+equal
+key Right
+key Right
+key e
+key v
+expect has red 60
+expect has muted 60

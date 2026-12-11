@@ -7,7 +7,7 @@ use egui::{
 };
 use ff_core::{
     AutomationScale, AutomationTarget, Command, Lane as AutomationLane, Point, Project, Ticks,
-    Track, ValueError,
+    Track, ValueError, split_param_target,
 };
 
 use super::{
@@ -488,7 +488,7 @@ fn round_value(target: AutomationTarget, value: f64, fine: bool) -> f64 {
 
 impl ShownEnvelope<'_> {
     fn empty_param(&self) -> bool {
-        self.lane.is_none() && self.name.starts_with("param:")
+        self.lane.is_none() && split_param_target(self.name).is_some()
     }
 
     fn point(&self, beat: Ticks) -> Option<Point> {
@@ -671,7 +671,7 @@ impl ShownEnvelope<'_> {
             } else {
                 ""
             };
-            let label = if self.name.starts_with("param:") {
+            let label = if split_param_target(self.name).is_some() {
                 let precision = if narrow(target) { 4 } else { 0 };
                 format!(
                     "{name} {value:.precision$} [{}..{}]{suffix}",

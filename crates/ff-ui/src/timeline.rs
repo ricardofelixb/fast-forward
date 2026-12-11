@@ -13,7 +13,7 @@ pub(crate) use paint::PaintState;
 use std::collections::BTreeMap;
 
 use egui::Rect;
-use ff_core::{Clip, Project, Ticks, Track};
+use ff_core::{Clip, Project, Ticks, Track, split_param_target};
 use view::{Rows, View, clip_at};
 
 use crate::param_catalog::ParamCatalog;
@@ -90,7 +90,7 @@ impl Timeline {
         self.shown_targets
             .get(track.id())
             .filter(|name| {
-                !name.starts_with("param:")
+                split_param_target(name).is_none()
                     || track.automation().iter().any(|lane| lane.target() == *name)
                     || self.params.target(track, name).is_some()
             })
