@@ -1,14 +1,14 @@
 use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
-use ff_core::{CommandError, DetectorSource, EqBandKind, Insert, InsertEffect, Project, Track};
+use ff_core::{CommandError, DetectorSource, Insert, InsertEffect, Project, Track};
 
 use crate::{
     Compressor, CompressorSettings,
     automation::{AutomationFrame, ParamLane, prepare_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
-    eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer, frequency_ceiling},
+    eq::{EqBand, EqError, EqSettings, Equalizer, frequency_ceiling},
 };
 
 #[derive(Debug, Default)]
@@ -271,17 +271,11 @@ impl Processor {
                 },
             },
             InsertEffect::Eq { bands } => {
-                let bands = bands.map(|band| EqBand {
-                    kind: match band.kind {
-                        EqBandKind::LowShelf => DspBandKind::LowShelf,
-                        EqBandKind::Peak { q } => DspBandKind::Peak { q },
-                        EqBandKind::HighShelf => DspBandKind::HighShelf,
-                        EqBandKind::HighPass { slope_db } => DspBandKind::HighPass { slope_db },
-                        EqBandKind::LowPass { slope_db } => DspBandKind::LowPass { slope_db },
-                    },
+                let bands = bands.map(|band| {
+                    let mut band = EqBand::from(band);
                     // Preserve the saved frequency when a device has a low Nyquist limit.
-                    frequency_hz: band.frequency_hz.min(frequency_ceiling(f64::from(rate))),
-                    gain_db: band.gain_db,
+                    band.frequency_hz = band.frequency_hz.min(frequency_ceiling(f64::from(rate)));
+                    band
                 });
                 let settings = match EqSettings::new(rate, bands) {
                     Err(EqError::SampleRate) => return Self::Unavailable,

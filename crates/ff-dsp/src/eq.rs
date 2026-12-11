@@ -27,7 +27,7 @@
 pub(crate) mod biquad;
 mod transition;
 
-use std::fmt;
+use std::{f64::consts::TAU, fmt};
 
 use biquad::{Coefficients, Section};
 use transition::{History, Replay, Transition};
@@ -151,6 +151,42 @@ pub struct EqSettings {
     warm_frames: usize,
 }
 
+/// Returns the cascade's steady-state magnitude in dB at `hz`.
+///
+/// Returns NaN for invalid settings or frequencies outside DC to Nyquist.
+/// If sampling many frequencies, prepare [`EqSettings`] once and use its
+/// [`EqSettings::response_db`] method instead.
+#[must_use]
+pub fn response_db(bands: &[EqBand], rate: u32, hz: f64) -> f64 {
+    sum_response(
+        rate,
+        hz,
+        bands
+            .iter()
+            .enumerate()
+            .map(|(i, band)| band.coefficients(f64::from(rate), i)),
+    )
+}
+
+fn sum_response(
+    rate: u32,
+    hz: f64,
+    bands: impl Iterator<Item = Result<BandCoefficients, EqError>>,
+) -> f64 {
+    if !(8_000..=384_000).contains(&rate) || !(0.0..=f64::from(rate) / 2.0).contains(&hz) {
+        return f64::NAN;
+    }
+    let (sin, cos) = (TAU * hz / f64::from(rate)).sin_cos();
+    let mut db = 0.0;
+    for band in bands {
+        let Ok(sections) = band else { return f64::NAN };
+        for section in sections.into_iter().flatten() {
+            db += section.response_db(sin, cos);
+        }
+    }
+    db
+}
+
 impl EqSettings {
     /// Prepares a unity-gain equalizer at `rate` Hz.
     ///
@@ -192,6 +228,12 @@ impl EqSettings {
         })
     }
 
+    /// Returns the same response as [`response_db`] using these prepared coefficients.
+    #[must_use]
+    pub fn response_db(&self, hz: f64) -> f64 {
+        sum_response(self.rate, hz, self.coefficients.into_iter().map(Ok))
+    }
+
     fn sections(&self) -> Sections {
         // Pack the active sections in band order so the audio callback stops
         // at the first empty slot, even when several bands are flat.
@@ -214,6 +256,24 @@ fn warm_frames(coefficients: &[BandCoefficients; BAND_COUNT]) -> usize {
     // cascaded sections, whose combined decay can include polynomial terms.
     let time_constants = 10.0 + 2.0 * active.count() as f64;
     frames(-time_constants / radius.ln(), 1)
+}
+
+impl From<ff_core::EqBand> for EqBand {
+    fn from(band: ff_core::EqBand) -> Self {
+        use ff_core::EqBandKind as Saved;
+
+        Self {
+            kind: match band.kind {
+                Saved::LowShelf => EqBandKind::LowShelf,
+                Saved::Peak { q } => EqBandKind::Peak { q },
+                Saved::HighShelf => EqBandKind::HighShelf,
+                Saved::HighPass { slope_db } => EqBandKind::HighPass { slope_db },
+                Saved::LowPass { slope_db } => EqBandKind::LowPass { slope_db },
+            },
+            frequency_hz: band.frequency_hz,
+            gain_db: band.gain_db,
+        }
+    }
 }
 
 impl EqBand {

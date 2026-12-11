@@ -10,6 +10,16 @@ pub(crate) struct Coefficients {
 }
 
 impl Coefficients {
+    pub(super) fn response_db(self, sin: f64, cos: f64) -> f64 {
+        // Multiplying both polynomials by z leaves their magnitude ratio unchanged.
+        let power = |[first, middle, last]: [f64; 3]| {
+            let re = middle + (first + last) * cos;
+            let im = (first - last) * sin;
+            re * re + im * im
+        };
+        10.0 * (power(self.b) / power([1.0, self.a[0], self.a[1]])).log10()
+    }
+
     // Audio EQ Cookbook biquads. Use f64 coefficients and state to resolve
     // low frequencies at high rates without rounding the poles onto the unit circle.
     pub(super) fn for_band(band: EqBand, rate: f64) -> Self {

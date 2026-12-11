@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --l
 tasks:
   - id: 1
     description: Add `response_db` in ff-dsp and draw the summed EQ curve, pass-band markers and the slope picker in the editor.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, eq]}
     verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)'"
