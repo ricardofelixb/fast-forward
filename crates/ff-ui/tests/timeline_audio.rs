@@ -186,6 +186,65 @@ fn a_click_targets_the_audio_clip_even_when_two_share_a_bar() {
 }
 
 #[test]
+fn pitch_shows_on_the_clip_and_steps_to_both_limits() {
+    let (_dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[fixture().to_str().unwrap(), "--length", "8"],
+    );
+    execute(&handle, "audio pitch", &["c1", "-2", "--cents", "15"]);
+    let mut ui = frame(&handle);
+    let center = audio_rect(&ui).center();
+    click(&mut ui, center);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    ui.get_by_label("-2 st +15 c");
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "tone-stereo -2 st +15 c")
+    }));
+    let pitch = || {
+        handle
+            .snapshot()
+            .clip("c1")
+            .unwrap()
+            .1
+            .audio()
+            .unwrap()
+            .pitch_cents()
+    };
+    ui.get_by_label("Increase pitch").click();
+    ui.run_steps(2);
+    assert_eq!(pitch(), -85);
+    ui.get_by_label("-1 st +15 c");
+    for (initial, step, other, expected) in [
+        (
+            ["11", "--cents", "50"],
+            "Increase pitch",
+            "Decrease pitch",
+            1200,
+        ),
+        (
+            ["-11", "--cents", "-50"],
+            "Decrease pitch",
+            "Increase pitch",
+            -1200,
+        ),
+    ] {
+        execute(
+            &handle,
+            "audio pitch",
+            &[&["c1"], initial.as_slice()].concat(),
+        );
+        ui.step();
+        ui.get_by_label(step).click();
+        ui.run_steps(2);
+        assert_eq!(pitch(), expected);
+        assert!(ui.get_by_label(step).accesskit_node().is_disabled());
+        assert!(!ui.get_by_label(other).accesskit_node().is_disabled());
+    }
+}
+
+#[test]
 fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     let (dir, handle) = saved_session();
     let path = fixture();
