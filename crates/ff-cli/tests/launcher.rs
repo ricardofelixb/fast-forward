@@ -33,6 +33,7 @@ fn launcher_client(binary: &str, root: &Path, args: &[&str]) -> Command {
         .env("HOME", root.join("home"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("PATH", "")
         .args(args);
     command
 }
@@ -90,6 +91,10 @@ fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
     let output = run(&mut ff(dir, &["launcher", "install"]));
     assert!(output.contains(entry.to_str().unwrap()));
     assert!(output.contains(icon.to_str().unwrap()));
+    assert!(output.contains(dir.join("data").join(MIME).to_str().unwrap()));
+    for tool in ["update-mime-database", "update-desktop-database"] {
+        assert!(output.contains(&format!("Skipped cache refresh: {tool} not found.")));
+    }
     assert!(output.ends_with("Fast Forward is in the app launcher.\n"));
     assert_eq!(
         fs::read_to_string(&entry).unwrap(),
@@ -101,6 +106,7 @@ fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
              Exec={exe} open %f\n\
              TryExec={exe}\n\
              Icon=fast-forward\n\
+             MimeType=application/x-fast-forward-project;\n\
              Terminal=false\n\
              Categories=AudioVideo;Audio;Midi;Sequencer;\n\
              StartupWMClass=fast-forward\n",
@@ -116,22 +122,30 @@ fn install_writes_a_valid_desktop_entry_and_the_embedded_icon() {
 
 #[cfg(feature = "ui")]
 #[test]
-fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
+fn reinstall_replaces_the_files_and_quotes_the_moved_executable() {
     for binary in BINARIES {
         let tmp = tempdir().unwrap();
         let dir = tmp.path();
         let entry = dir.join("data").join(DESKTOP);
         let icon = dir.join("data").join(ICON);
+        let mime = dir.join("data").join(MIME);
         run(&mut launcher_client(binary, dir, &["launcher", "install"]));
+        let package = fs::read_to_string(&mime).unwrap();
         fs::write(&icon, "old icon").unwrap();
+        fs::write(&mime, "old MIME package").unwrap();
 
         let exe = binary_in(dir, "moved $release", binary);
         let mut command = Command::new(&exe);
         command
             .env("XDG_DATA_HOME", dir.join("data"))
+            .env("PATH", "")
             .args(["launcher", "install", "--json"]);
         let output: Value = serde_json::from_str(&run(&mut command)).unwrap();
-        assert_eq!(output, json!({"desktop": entry, "icon": icon, "exec": exe}));
+        assert_eq!(
+            output,
+            json!({"desktop": entry, "icon": icon, "mime": mime, "exec": exe,
+                "missing_tools": ["update-mime-database", "update-desktop-database"]})
+        );
         let desktop = fs::read_to_string(&entry).unwrap();
         assert!(desktop.lines().any(|line| line
             == format!(
@@ -149,7 +163,8 @@ fn reinstall_replaces_both_files_and_quotes_the_moved_executable() {
             fs::read(&icon).unwrap(),
             include_bytes!("../assets/fast-forward.svg")
         );
-        for file in [&entry, &icon] {
+        assert_eq!(fs::read_to_string(&mime).unwrap(), package);
+        for file in [&entry, &icon, &mime] {
             let files: Vec<_> = fs::read_dir(file.parent().unwrap())
                 .unwrap()
                 .map(|entry| entry.unwrap().path())
@@ -213,9 +228,11 @@ fn install_and_remove_register_the_song_type_and_refresh_both_caches() {
     }
     assert_eq!(fs::read_to_string(log).unwrap(), refreshed.repeat(2));
     assert_eq!(fs::read_to_string(unrelated).unwrap(), "other app");
+    let output: Value =
+        serde_json::from_str(&run(&mut ff(dir, &["launcher", "remove", "--json"]))).unwrap();
     assert_eq!(
-        run(ff(dir, &["launcher", "remove"]).env("PATH", &tools)),
-        "No launcher entry is installed.\n"
+        output,
+        json!({"removed": false, "missing_tools": ["update-mime-database", "update-desktop-database"]})
     );
 }
 
@@ -235,6 +252,7 @@ fn install_falls_back_to_home_when_xdg_data_home_is_unset_or_relative() {
         run(&mut command);
         assert!(data.join(DESKTOP).is_file());
         assert!(data.join(ICON).is_file());
+        assert!(data.join(MIME).is_file());
         assert!(!dir.join("not-absolute").exists());
         fs::remove_dir_all(&data).unwrap();
     }

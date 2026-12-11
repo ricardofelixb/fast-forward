@@ -101,32 +101,51 @@ pub(crate) fn already_running(pid: u32, json: bool) -> Result<()> {
 }
 
 #[cfg(feature = "ui")]
-pub(crate) fn launcher_installed(desktop: &Path, icon: &Path, exe: &str, json: bool) -> Result<()> {
-    let desktop = desktop.display();
-    let icon = icon.display();
+pub(crate) fn launcher_installed(
+    desktop: &Path,
+    icon: &Path,
+    mime: &Path,
+    exe: &str,
+    missing: &[&str],
+    json: bool,
+) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
         return write_json(
             out,
-            &json!({"desktop": desktop.to_string(), "icon": icon.to_string(), "exec": exe}),
+            &json!({"desktop": desktop.display().to_string(), "icon": icon.display().to_string(),
+                "mime": mime.display().to_string(), "exec": exe, "missing_tools": missing}),
         );
     }
-    writeln!(out, "Installed {desktop}")?;
-    writeln!(out, "Installed {icon}")?;
+    for path in [icon, mime, desktop] {
+        writeln!(out, "Installed {}", path.display())?;
+    }
+    launcher_cache_warnings(&mut out, missing)?;
     writeln!(out, "Fast Forward is in the app launcher.")?;
     Ok(())
 }
 
 #[cfg(feature = "ui")]
-pub(crate) fn launcher_removed(removed: bool, json: bool) -> Result<()> {
+pub(crate) fn launcher_removed(removed: bool, missing: &[&str], json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
-        return write_json(out, &json!({"removed": removed}));
+        return write_json(out, &json!({"removed": removed, "missing_tools": missing}));
     }
     if removed {
-        writeln!(out, "Removed the Fast Forward launcher entry.")?;
+        writeln!(
+            out,
+            "Removed the Fast Forward launcher entry and song file type."
+        )?;
     } else {
         writeln!(out, "No launcher entry is installed.")?;
+    }
+    launcher_cache_warnings(out, missing)
+}
+
+#[cfg(feature = "ui")]
+fn launcher_cache_warnings(mut out: impl Write, missing: &[&str]) -> Result<()> {
+    for tool in missing {
+        writeln!(out, "Skipped cache refresh: {tool} not found.")?;
     }
     Ok(())
 }
