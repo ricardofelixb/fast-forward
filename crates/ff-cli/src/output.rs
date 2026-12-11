@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use ff_core::{
-    Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
+    Argument, CommandSpec, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
 };
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
@@ -1268,8 +1268,15 @@ fn mixer(data: Value) -> Result<()> {
         effects: Vec<EffectLabel>,
     }
     #[derive(Deserialize)]
+    struct MasterStrip {
+        volume_db: f64,
+        limiter: bool,
+        #[serde(default)]
+        effects: Vec<EffectLabel>,
+    }
+    #[derive(Deserialize)]
     struct Mixer {
-        master: Master,
+        master: MasterStrip,
         tracks: Vec<TrackStrip>,
         returns: Vec<ReturnStrip>,
     }
@@ -1278,18 +1285,30 @@ fn mixer(data: Value) -> Result<()> {
         tracks,
         returns,
     } = serde_json::from_value(data)?;
+    let labels = |effects: Vec<EffectLabel>| {
+        effects.into_iter().map(|effect| {
+            if effect.bypassed {
+                format!("{} (bypassed)", effect.id)
+            } else {
+                effect.id
+            }
+        })
+    };
+    let limiter = if master.limiter {
+        "limiter on"
+    } else {
+        "limiter off"
+    };
     let master_row = [
         "master".into(),
         String::new(),
         format!("{:.1} dB", master.volume_db),
         String::new(),
         String::new(),
-        if master.limiter {
-            "limiter on"
-        } else {
-            "limiter off"
-        }
-        .into(),
+        labels(master.effects)
+            .chain([limiter.into()])
+            .collect::<Vec<_>>()
+            .join(", "),
     ];
     let tracks = tracks.into_iter().map(|track| {
         let flags = match (track.muted, track.soloed) {
@@ -1314,18 +1333,7 @@ fn mixer(data: Value) -> Result<()> {
         ]
     });
     let returns = returns.into_iter().map(|ret| {
-        let effects = ret
-            .effects
-            .into_iter()
-            .map(|effect| {
-                if effect.bypassed {
-                    format!("{} (bypassed)", effect.id)
-                } else {
-                    effect.id
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let effects = labels(ret.effects).collect::<Vec<_>>().join(", ");
         [
             ret.id,
             ret.name,

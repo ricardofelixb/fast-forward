@@ -62,7 +62,6 @@ Use `audio pitch c3 -2 --cents 15` to shift an audio clip down 185 cents without
 @ audio pitch
 Use `scale match c3` after setting the song scale to shift one audio clip's detected tonic to the song root and correct its tuning. This edit keeps the clip's speed and source mode: matching E major to D minor produces D major, not D minor. `--json` reports the source `detected` root and mode, `target_root`, `target_scale`, the relative `delta_cents` and the final `pitch_cents`. If the tonic already matches and tuning is within 5 cents, `already_matched` is true and there is no undo step. If the key is unclear or the result would exceed one octave, the clip stays unchanged. Use `audio pitch` to set the shift yourself. See [scale and tuning](scale.md) for worked examples.
 @ scale match
-
 ## Sounds and kits
 Find or audition sounds before assigning them. Use `factory:drums` for the factory kit, or `patch list --category drums --kind patch` to find individual hits. Copy a factory sound before editing it. Copies retain the source category in the song and library; sounds made from scratch have no category. Omit the filename in `patch export` or `kit export` to save to the personal library. Add `--as NAME` to name the library copy without renaming the project sound, or `--replace` to update an existing library copy. Find both with `patch list --origin library`, and inspect them with `patch show library:<name>` or `kit show library:<name>`. Pass a library ID to `track patch` or `track add --patch` to copy and assign the sound in one edit. `kit pad set` accepts personal patches, not kits. Both audition commands accept library IDs and leave the song unchanged. To permanently delete a personal sound, run `patch remove library:<name>` or `kit remove library:<name>` outside a batch. Songs that assigned it keep their copies. Factory sounds cannot be removed; project sounds can only be removed when unused. Use `--kind instrument` or `--kind effect` with `plugin list` to filter installed CLAP plugins. Each JSON row lists its declared `kinds`. A plugin can declare both. For `plugin show`, `plugin info`, and the `plugin param` and `plugin preset` commands, pass a track ID for its CLAP instrument or a CLAP effect ID from `track insert list` or `mixer`. Preset folder settings take a plugin ID, not a target. Use `target` as the JSON argument. `plugin show` and the parameter and preset commands still accept the old `track` key. Parameter and preset replies include `target`, `plugin` and either `track` for instruments and inserts or `return` for return effects. See [Installed CLAP effects](sound-and-mix.md#installed-clap-effects) for a worked insert and return example.
 @ plugin list
@@ -101,7 +100,6 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ kit pad set
 @ kit pad remove
 @ kit remove
-
 ## Mixer, inserts, returns and sends
 @ mixer
 @ track volume
@@ -127,10 +125,14 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ send set
 @ send remove
 @ return remove
-Set whole-mix loudness with limiter input gain, keeping the master fader at 0 dB or below. With `--gain-db` alone the limiter stays on or off as it was; while off, its input gain is ignored.
+Effects on the master run in order before the limiter. `master effect add` takes the built-in `eq`, `compressor` or `drive`, a return effect like `delay`, or `clap --plugin ID`. `mixer --json` lists them under `master.effects`. Set built-in values with `master effect set eq1.low_gain -3` and CLAP values with `plugin param set`. Keep the master fader at 0 dB or below. With `--gain-db` alone the limiter stays on or off as it was; while off, its input gain is ignored.
 @ master volume
 @ master limiter
-
+@ master effect add
+@ master effect bypass
+@ master effect move
+@ master effect set
+@ master effect remove
 ## Automation
 Use automation when a mix or sound setting should change over the course of the song, including send levels and EQ band controls via targets like `send.r1` and `i1.band1.frequency`. See the [mix automation guide](mix-automation.md) for moves to make at section changes. `automation targets` lists visible, writable, automatable parameters for the track's CLAP instrument and inserts. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. For inserts, prefix the selector with the insert ID and a dot, as in `i1.param:Feedback`. CLAP insert rows in `automation targets --json` include an `insert` field with that ID. A digits-only selector is always an ID, and the song stores the ID. Use that ID to edit an existing lane without loading the plugin; name selectors require the plugin's parameter catalog. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
 @ automation targets

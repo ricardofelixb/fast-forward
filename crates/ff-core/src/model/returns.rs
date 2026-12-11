@@ -21,10 +21,14 @@ pub struct Return {
     pub(super) volume_db: f64,
     pub(super) pan: f64,
     pub(super) muted: bool,
-    effects: Vec<ReturnEffect>,
+    pub(super) effects: EffectChain,
 }
 
-/// A built-in or CLAP effect in a return's signal chain.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct EffectChain(Vec<ReturnEffect>);
+
+/// A built-in or CLAP effect in a return or master signal chain.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(from = "EffectFile<Block, String, ClapSound>")]
 pub enum ReturnEffect {
@@ -174,15 +178,36 @@ impl Return {
 
     /// Returns the effects in signal processing order.
     pub fn effects(&self) -> &[ReturnEffect] {
-        &self.effects
+        self.effects.effects()
+    }
+
+    fn normalize(&mut self) -> Result<(), FileError> {
+        let invalid = |detail| FileError::Mixer(format!("return {}: {detail}", self.id));
+        if !VOLUME.contains(&self.volume_db) {
+            return Err(invalid("volume must be from -60 to 6 dB"));
+        }
+        if !PAN.contains(&self.pan) {
+            return Err(invalid("pan must be from -1 to 1"));
+        }
+        self.effects.normalize(&self.id)
+    }
+}
+
+impl EffectChain {
+    pub(super) fn effects(&self) -> &[ReturnEffect] {
+        &self.0
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub(super) fn clap_target(&self, id: &str) -> Option<&ClapSound> {
-        self.effects.iter().find(|effect| effect.id() == id)?.clap()
+        self.0.iter().find(|effect| effect.id() == id)?.clap()
     }
 
     pub(super) fn clap_target_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
-        match self.effects.iter_mut().find(|effect| effect.id() == id)? {
+        match self.0.iter_mut().find(|effect| effect.id() == id)? {
             ReturnEffect::Clap { sound, .. } => Some(sound),
             ReturnEffect::Native { .. } => None,
         }
@@ -193,8 +218,8 @@ impl Return {
         kind: &str,
         id: Option<String>,
     ) -> Result<(), CommandError> {
-        let block = new_effect(kind, id, &self.effects)?;
-        self.effects.push(ReturnEffect::Native {
+        let block = new_effect(kind, id, &self.0)?;
+        self.0.push(ReturnEffect::Native {
             block,
             bypassed: false,
         });
@@ -203,7 +228,7 @@ impl Return {
 
     pub(super) fn bypass_effect(&mut self, id: &str, on: bool) -> Result<(), CommandError> {
         let index = self.effect_index(id)?;
-        match &mut self.effects[index] {
+        match &mut self.0[index] {
             ReturnEffect::Native { bypassed, .. } | ReturnEffect::Clap { bypassed, .. } => {
                 *bypassed = on;
             }
@@ -213,27 +238,27 @@ impl Return {
 
     pub(super) fn move_effect(&mut self, id: &str, position: usize) -> Result<(), CommandError> {
         let from = self.effect_index(id)?;
-        if !(1..=self.effects.len()).contains(&position) {
+        if !(1..=self.0.len()).contains(&position) {
             return Err(CommandError::new(
                 "invalid_position",
-                format!("effect position must be from 1 to {}.", self.effects.len()),
-                "Pass the final position in this return's chain, counting from 1.",
+                format!("effect position must be from 1 to {}.", self.0.len()),
+                "Pass the final position in the chain, counting from 1.",
             ));
         }
-        let effect = self.effects.remove(from);
-        self.effects.insert(position - 1, effect);
+        let effect = self.0.remove(from);
+        self.0.insert(position - 1, effect);
         Ok(())
     }
 
     pub(super) fn remove_effect(&mut self, id: &str) -> Result<(), CommandError> {
-        self.effects.remove(self.effect_index(id)?);
+        self.0.remove(self.effect_index(id)?);
         Ok(())
     }
 
     pub(super) fn set_effect(&mut self, path: &str, input: &Value) -> Result<(), CommandError> {
         let (id, parameter) = split_endpoint(path)?;
         let index = self.effect_index(id)?;
-        let ReturnEffect::Native { block, .. } = &mut self.effects[index] else {
+        let ReturnEffect::Native { block, .. } = &mut self.0[index] else {
             return Err(CommandError::new(
                 "not_native_effect",
                 format!("effect {id} is a CLAP effect."),
@@ -244,33 +269,27 @@ impl Return {
     }
 
     fn effect_index(&self, id: &str) -> Result<usize, CommandError> {
-        self.effects
+        self.0
             .iter()
             .position(|effect| effect.id() == id)
             .ok_or_else(|| {
                 CommandError::new(
                     "unknown_block",
-                    format!("unknown block {id:?} on {}.", self.id),
-                    "Use fast-forward mixer to list return effects.",
+                    format!("unknown block {id:?} in the effect chain."),
+                    "Use fast-forward mixer to list effects.",
                 )
             })
     }
 
-    fn normalize(&mut self) -> Result<(), FileError> {
-        let invalid = |detail| FileError::Mixer(format!("return {}: {detail}", self.id));
-        if !VOLUME.contains(&self.volume_db) {
-            return Err(invalid("volume must be from -60 to 6 dB".into()));
-        }
-        if !PAN.contains(&self.pan) {
-            return Err(invalid("pan must be from -1 to 1".into()));
-        }
+    pub(super) fn normalize(&mut self, owner: &str) -> Result<(), FileError> {
+        let invalid = |detail| FileError::Mixer(format!("{owner}: {detail}"));
         let mut ids = BTreeSet::new();
-        for effect in &mut self.effects {
+        for effect in &mut self.0 {
             match effect {
                 ReturnEffect::Native { block, .. } => {
-                    if block.kind().spec().scope != "track" {
+                    if block.kind().spec().scope == "voice" {
                         return Err(invalid(format!(
-                            "effect {} must be a track effect",
+                            "effect {} must be a track or bus effect",
                             block.id()
                         )));
                     }
@@ -315,10 +334,10 @@ fn new_effect(
     existing: &[ReturnEffect],
 ) -> Result<Block, CommandError> {
     let kind = parse_kind(kind)?;
-    if kind.spec().scope != "track" {
+    if kind.spec().scope == "voice" {
         return Err(CommandError::new(
             "invalid_effect",
-            "returns take track effects: drive, delay, reverb, chorus",
+            "effect chains take track and bus effects: drive, delay, reverb, chorus, eq, compressor",
             "Use fast-forward blocks to check effect kinds.",
         ));
     }
@@ -326,30 +345,30 @@ fn new_effect(
 }
 
 impl Project {
-    pub(super) fn add_clap_return_effect(
+    pub(super) fn add_clap_bus_effect(
         &mut self,
-        ret: &str,
+        ret: Option<&str>,
         plugin: String,
     ) -> Result<String, CommandError> {
-        let index = self.return_index(ret)?;
-        // Built-in effects may already use a custom i-prefixed ID on this return.
+        let chain = match ret {
+            Some(ret) => {
+                let index = self.return_index(ret)?;
+                &mut Arc::make_mut(&mut self.returns[index]).effects
+            }
+            None => &mut self.master.effects,
+        };
+        // Built-in effects on this bus may already use a custom i-prefixed ID.
         let id = loop {
             let id = next_id(&mut self.next_id.insert, 'i')?;
-            if !self.returns[index]
-                .effects
-                .iter()
-                .any(|effect| effect.id() == id)
-            {
+            if chain.effect_index(&id).is_err() {
                 break id;
             }
         };
-        Arc::make_mut(&mut self.returns[index])
-            .effects
-            .push(ReturnEffect::Clap {
-                id: id.clone(),
-                bypassed: false,
-                sound: ClapSound::new(plugin),
-            });
+        chain.0.push(ReturnEffect::Clap {
+            id: id.clone(),
+            bypassed: false,
+            sound: ClapSound::new(plugin),
+        });
         Ok(id)
     }
 
@@ -361,7 +380,9 @@ impl Project {
         let mut effects = Vec::new();
         if let Some(kind) = effect {
             let mut block = new_effect(kind, None, &[])?;
-            block.set_param("mix", &Value::from(1.0))?;
+            if block.value("mix").is_some() {
+                block.set_param("mix", &Value::from(1.0))?;
+            }
             effects.push(ReturnEffect::Native {
                 block,
                 bypassed: false,
@@ -374,7 +395,7 @@ impl Project {
             volume_db: 0.0,
             pan: 0.0,
             muted: false,
-            effects,
+            effects: EffectChain(effects),
         }));
         Ok(id)
     }

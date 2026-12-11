@@ -25,7 +25,9 @@ impl<'a> Target<'a> {
         if let Some((owner, id, sound)) =
             project.clap_targets().find(|(_, target, _)| *target == id)
         {
-            let key = if project.return_bus(owner).is_ok() {
+            let key = if owner == "master" {
+                "master"
+            } else if project.return_bus(owner).is_ok() {
                 "return"
             } else {
                 "track"
@@ -44,6 +46,11 @@ impl<'a> Target<'a> {
                 .returns()
                 .iter()
                 .any(|ret| ret.effects().iter().any(|effect| effect.id() == id))
+            || project
+                .master()
+                .effects()
+                .iter()
+                .any(|effect| effect.id() == id)
         {
             return Err(CommandError::new(
                 "not_clap_effect",

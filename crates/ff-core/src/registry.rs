@@ -869,6 +869,26 @@ commands! {
         #[serde(rename = "gain-db")]
         gain_db: Option<f64> => optional_float("gain-db", LIMITER_GAIN, "dB", "Input boost while limiting is on"),
     } => "master limiter", Edit, "Set limiter state or input gain", "fast-forward master limiter on --gain-db 6";
+    MasterEffectAdd {
+        kind: String => text("kind", "Built-in effect kind from fast-forward blocks, or clap"),
+        id: Option<String> => param("id", Text, false, None, Flag("ID"), "Built-in block ID; defaults to the first free numbered ID"),
+        plugin: Option<String> => param("plugin", Text, false, None, Flag("ID"), "CLAP effect descriptor ID (required for clap only)"),
+    } => "master effect add", Edit, "Append an effect before the master limiter", "fast-forward master effect add eq";
+    MasterEffectBypass {
+        effect: String => text("effect", "Master effect ID"),
+        on: bool => param("on", OnOff, true, None, Positional, "Whether the effect is bypassed"),
+    } => "master effect bypass", Edit, "Set whether a master effect is bypassed", "fast-forward master effect bypass eq1 on";
+    MasterEffectMove {
+        effect: String => text("effect", "Master effect ID"),
+        position: usize => param("position", Integer { min: 1, max: i64::MAX }, true, None, Positional, "Final position in the chain, counting from 1"),
+    } => "master effect move", Edit, "Move an effect in the master chain", "fast-forward master effect move compressor1 1";
+    MasterEffectRemove {
+        block: String => text("block", "Master effect ID"),
+    } => "master effect remove", Edit, "Remove an effect from the master chain", "fast-forward master effect remove eq1";
+    MasterEffectSet {
+        parameter: String => text("parameter", "Parameter as block.param"),
+        value: Value => param("value", ParamType::BlockValue, true, None, Positional, "Value from the block catalog"),
+    } => "master effect set", Edit, "Set a built-in master effect parameter", "fast-forward master effect set eq1.low_gain -3";
     ReturnAdd {
         name: Option<String> => param("name", Text, false, None, Positional, "Return name; defaults to its ID"),
         effect: Option<String> => param("effect", Text, false, None, Flag("KIND"), "Initial track effect, set fully wet"),
@@ -1408,21 +1428,22 @@ impl Command {
             },
             Self::ReturnEffectAdd {
                 kind, id, plugin, ..
-            } => match (kind.as_str(), id, plugin) {
+            }
+            | Self::MasterEffectAdd { kind, id, plugin } => match (kind.as_str(), id, plugin) {
                 ("clap", Some(_), _) => Err(CommandError::new(
                     "clap_effect_id",
-                    "CLAP return effects cannot take --id.",
+                    "CLAP bus effects cannot take --id.",
                     "Omit --id; CLAP effects get a project-wide insert ID.",
                 )),
                 ("clap", None, None) => Err(CommandError::new(
                     "missing_plugin",
-                    "A CLAP return effect requires --plugin.",
+                    "A CLAP bus effect requires --plugin.",
                     "Use fast-forward plugin list --kind effect to find the effect ID.",
                 )),
                 ("clap", None, Some(_)) | (_, _, None) => Ok(()),
                 (_, _, Some(_)) => Err(CommandError::new(
                     "unexpected_plugin",
-                    "Only CLAP return effects accept --plugin.",
+                    "Only CLAP bus effects accept --plugin.",
                     "Omit --plugin when adding a built-in effect.",
                 )),
             },
@@ -1522,6 +1543,10 @@ impl Command {
             | Self::ReturnRemove { .. }
             | Self::ReturnPan { .. }
             | Self::ReturnMute { .. }
+            | Self::MasterEffectBypass { .. }
+            | Self::MasterEffectMove { .. }
+            | Self::MasterEffectRemove { .. }
+            | Self::MasterEffectSet { .. }
             | Self::ReturnEffectBypass { .. }
             | Self::ReturnEffectMove { .. }
             | Self::ReturnEffectRemove { .. }

@@ -59,7 +59,7 @@ use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, PreparedHosted, Retired, live_changes, open_lane_fades};
 pub use pitch::{PitchDetector, PitchEstimate};
 pub use render::{BarLevels, Render, render};
-use returns::ReturnMixer;
+use returns::{EffectChain, ReturnMixer};
 pub use shift::{MAX_SHIFT_CENTS, shift_pitch};
 pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;
@@ -78,6 +78,7 @@ pub struct Mixer {
     returns: Vec<Option<ReturnMixer>>,
     audition: AuditionSlot,
     master: Option<Master>,
+    master_effects: EffectChain,
     master_peak: Option<Peak>,
     rate: u32,
     tempo: f64,
@@ -212,6 +213,11 @@ impl Mixer {
                 .collect(),
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
+            master_effects: if matches!(scope, Scope::Mix) {
+                EffectChain::compile("master", project.master().effects(), None, rate)
+            } else {
+                EffectChain::default()
+            },
             master_peak: None,
             rate,
             tempo: project.tempo(),
@@ -310,6 +316,7 @@ impl Mixer {
         }
         self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
+        let frame = self.master_effects.process(frame, transport)?;
         let out = self
             .master
             .as_mut()

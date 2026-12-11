@@ -433,6 +433,9 @@ fn each_registry_example_runs_against_a_fixture() {
         if matches!(group, "return" | "send") && spec.name != "return add" {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
+        if spec.name.starts_with("master effect ") && spec.name != "master effect add" {
+            edit(dir, &["master", "effect", "add", "eq"]);
+        }
         seed_inserts_for_example(dir, spec.name);
         seed_pitch_for_example(dir, spec.name);
         match spec.name {
@@ -467,6 +470,9 @@ fn each_registry_example_runs_against_a_fixture() {
             }
             "return effect move" => {
                 edit(dir, &["return", "effect", "add", "r1", "delay"]);
+            }
+            "master effect move" => {
+                edit(dir, &["master", "effect", "add", "compressor"]);
             }
             "clip move" => {
                 edit(dir, &["track", "add", "bass"]);

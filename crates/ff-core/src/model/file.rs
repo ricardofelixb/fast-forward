@@ -205,7 +205,13 @@ impl Project {
             }
         }
         self.normalize_returns()?;
-        for effect in self.returns.iter().flat_map(|ret| ret.effects()) {
+        self.master.effects.normalize("master")?;
+        for effect in self
+            .returns
+            .iter()
+            .flat_map(|ret| ret.effects())
+            .chain(self.master.effects())
+        {
             if effect.clap().is_some() {
                 check_id_number(
                     id_number(effect.id(), 'i'),

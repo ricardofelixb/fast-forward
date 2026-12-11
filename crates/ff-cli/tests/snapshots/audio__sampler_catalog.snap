@@ -60,5 +60,15 @@ chorus (track): inputs in; outputs out
   rate: 0.8 Hz [0.05..5]
   depth: 4 ms [0..8]
   mix: 0.4 [0..1]
+eq (bus): inputs in; outputs out
+  low_gain: 0 dB [-24..24]
+  mid_gain: 0 dB [-24..24]
+  high_gain: 0 dB [-24..24]
+compressor (bus): inputs in; outputs out
+  threshold: -18 dBFS [-60..0]
+  ratio: 4 :1 [1..20]
+  attack: 10 ms [0.1..200]
+  release: 100 ms [5..2000]
+  makeup: 0 dB [0..24]
 
 ----- stderr -----

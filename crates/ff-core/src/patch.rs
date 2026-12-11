@@ -205,6 +205,9 @@ impl Patch {
         kind: BlockKind,
         id: Option<String>,
     ) -> Result<(), CommandError> {
+        if kind.spec().scope == "bus" {
+            return Err(invalid("bus effects belong on a return or the master"));
+        }
         if self.blocks.len() >= MAX_BLOCKS {
             return Err(invalid("a patch can have at most 32 blocks"));
         }

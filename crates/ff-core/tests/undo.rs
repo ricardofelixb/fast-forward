@@ -326,6 +326,9 @@ fn every_edit_round_trips_through_history() {
             doc.execute(edit("return add", &["verb", "--effect", "reverb"]))
                 .unwrap();
         }
+        if spec.name.starts_with("master effect ") && spec.name != "master effect add" {
+            doc.execute(edit("master effect add", &["eq"])).unwrap();
+        }
         match spec.name {
             "automation remove" | "automation clear" | "automation move" | "automation enable" => {
                 for beat in ["16", "32"] {
@@ -338,6 +341,10 @@ fn every_edit_round_trips_through_history() {
             }
             "return effect move" => {
                 doc.execute(edit("return effect add", &["r1", "delay"]))
+                    .unwrap();
+            }
+            "master effect move" => {
+                doc.execute(edit("master effect add", &["compressor"]))
                     .unwrap();
             }
             "loop off" => {

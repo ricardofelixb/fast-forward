@@ -2730,6 +2730,174 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward master effect add eq",
+      "group": "master",
+      "kind": "edit",
+      "name": "master effect add",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Built-in effect kind from fast-forward blocks, or clap",
+          "max": null,
+          "min": null,
+          "name": "kind",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Built-in block ID; defaults to the first free numbered ID",
+          "max": null,
+          "min": null,
+          "name": "id",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "CLAP effect descriptor ID (required for clap only)",
+          "max": null,
+          "min": null,
+          "name": "plugin",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Append an effect before the master limiter",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward master effect bypass eq1 on",
+      "group": "master",
+      "kind": "edit",
+      "name": "master effect bypass",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Master effect ID",
+          "max": null,
+          "min": null,
+          "name": "effect",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Whether the effect is bypassed",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": true,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set whether a master effect is bypassed",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward master effect move compressor1 1",
+      "group": "master",
+      "kind": "edit",
+      "name": "master effect move",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Master effect ID",
+          "max": null,
+          "min": null,
+          "name": "effect",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Final position in the chain, counting from 1",
+          "max": 9223372036854775807,
+          "min": 1,
+          "name": "position",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Move an effect in the master chain",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward master effect remove eq1",
+      "group": "master",
+      "kind": "edit",
+      "name": "master effect remove",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Master effect ID",
+          "max": null,
+          "min": null,
+          "name": "block",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Remove an effect from the master chain",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward master effect set eq1.low_gain -3",
+      "group": "master",
+      "kind": "edit",
+      "name": "master effect set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Parameter as block.param",
+          "max": null,
+          "min": null,
+          "name": "parameter",
+          "required": true,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Value from the block catalog",
+          "max": null,
+          "min": null,
+          "name": "value",
+          "required": true,
+          "type": "block_value",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Set a built-in master effect parameter",
+      "undoable": true
+    },
+    {
       "example": "fast-forward midi list",
       "group": "midi",
       "kind": "query",

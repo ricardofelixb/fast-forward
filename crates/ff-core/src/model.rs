@@ -67,7 +67,7 @@ impl Project {
                 && old.patch == next.patch)
     }
 
-    /// Visits CLAP instruments, inserts and return effects in mixer order.
+    /// Visits CLAP instruments, inserts and bus effects in mixer order.
     /// Each entry has an owning track or return ID, a target ID and its sound.
     pub fn clap_targets(&self) -> impl Iterator<Item = (&str, &str, &ClapSound)> {
         let tracks = self.tracks.iter().flat_map(|track| {
@@ -82,19 +82,30 @@ impl Project {
                     Some((track.id(), insert.id(), sound))
                 }))
         });
-        tracks.chain(self.returns.iter().flat_map(|ret| {
-            ret.effects()
+        tracks.chain(
+            self.returns
                 .iter()
-                .filter_map(|effect| effect.clap().map(|sound| (ret.id(), effect.id(), sound)))
-        }))
+                .map(|ret| (ret.id(), ret.effects()))
+                .chain([("master", self.master.effects())])
+                .flat_map(|(owner, effects)| {
+                    effects.iter().filter_map(move |effect| {
+                        effect.clap().map(|sound| (owner, effect.id(), sound))
+                    })
+                }),
+        )
     }
 
-    /// Finds a CLAP sound by track ID (instrument) or effect ID (insert or return).
+    /// Finds a CLAP sound by track ID (instrument) or effect ID (insert or bus).
     pub fn clap_target(&self, id: &str) -> Option<&ClapSound> {
         self.tracks
             .iter()
             .find_map(|track| track.clap_target(id))
-            .or_else(|| self.returns.iter().find_map(|ret| ret.clap_target(id)))
+            .or_else(|| {
+                self.returns
+                    .iter()
+                    .find_map(|ret| ret.effects.clap_target(id))
+            })
+            .or_else(|| self.master.effects.clap_target(id))
     }
 
     /// Records captured instrument bytes without changing the assignment or revision.
@@ -135,11 +146,17 @@ impl Project {
         {
             return Arc::make_mut(track).clap_target_mut(id);
         }
-        let ret = self
+        if let Some(ret) = self
             .returns
             .iter_mut()
-            .find(|ret| ret.clap_target(id).is_some_and(&matches))?;
-        Arc::make_mut(ret).clap_target_mut(id)
+            .find(|ret| ret.effects.clap_target(id).is_some_and(&matches))
+        {
+            return Arc::make_mut(ret).effects.clap_target_mut(id);
+        }
+        if self.master.effects.clap_target(id).is_some_and(matches) {
+            return self.master.effects.clap_target_mut(id);
+        }
+        None
     }
 
     /// Starts a song with no tracks at 120 BPM.
@@ -158,6 +175,7 @@ impl Project {
                 volume_db: 0.0,
                 limiter: true,
                 limiter_gain_db: 0.0,
+                effects: returns::EffectChain::default(),
             },
             tracks: Vec::new(),
             returns: Vec::new(),
@@ -235,6 +253,7 @@ impl Project {
         }
         mix.master.volume_db = 0.0;
         mix.master.limiter = false;
+        mix.master.effects = returns::EffectChain::default();
         Ok(mix)
     }
 
@@ -244,8 +263,8 @@ impl Project {
     }
 }
 
-/// The gain and limiter settings for the full mix.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// The gain, effects and limiter settings for the full mix.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Master {
     /// Master gain in decibels.
     pub volume_db: f64,
@@ -254,6 +273,15 @@ pub struct Master {
     /// Input boost in decibels, applied only while limiting is enabled.
     #[serde(default)]
     pub limiter_gain_db: f64,
+    #[serde(default, skip_serializing_if = "returns::EffectChain::is_empty")]
+    effects: returns::EffectChain,
+}
+
+impl Master {
+    /// Returns the effects in signal processing order, before the limiter.
+    pub fn effects(&self) -> &[ReturnEffect] {
+        self.effects.effects()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

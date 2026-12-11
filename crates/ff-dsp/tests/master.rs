@@ -115,10 +115,16 @@ fn master_eq_changes_the_render_before_limiting_and_can_be_undone() {
     let wet = render(doc.project(), Some(0.0));
     assert_ne!(dry, wet);
     assert_eq!(dry.len(), wet.len());
-    assert!(Render::new(doc.project(), None).measure().peak_dbfs.unwrap() <= -1.0);
+    assert!(
+        Render::new(doc.project(), None)
+            .measure()
+            .peak_dbfs
+            .unwrap()
+            <= -1.0
+    );
     edit(&mut doc, "master effect bypass", &["eq1", "on"]);
     assert_eq!(dry, render(doc.project(), Some(0.0)));
-    doc.execute(Command::parse_text("undo", &[]).unwrap()).unwrap();
+    doc.undo().unwrap();
     assert_eq!(wet, render(doc.project(), Some(0.0)));
 }
 
