@@ -115,6 +115,11 @@ pub enum Outcome {
     },
 }
 
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde serialize_with borrows the field as declared"
+)]
 fn scale_reply<S: Serializer>(scale: &Option<Scale>, serializer: S) -> Result<S::Ok, S::Error> {
     scale
         .map(|scale| {

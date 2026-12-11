@@ -76,6 +76,10 @@ impl Root {
     ];
 
     /// Returns the root's pitch class, with C as zero.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
     pub const fn pitch_class(&self) -> u8 {
         match self {
             Self::C => 0,
@@ -133,6 +137,10 @@ impl Mode {
     }
 
     /// The abbreviation for the transport bar.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
     pub const fn short(&self) -> &'static str {
         self.pattern().0
     }
@@ -169,16 +177,28 @@ impl Scale {
     }
 
     /// Returns the pitch classes in this scale.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
     pub fn pitch_classes(&self) -> PitchSet {
         PitchSet(self.degrees().fold(0, |bits, class| bits | (1 << class)))
     }
 
     /// Returns whether the MIDI note belongs to this scale, in any octave.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
     pub fn contains(&self, midi: u8) -> bool {
         self.pitch_classes().contains(midi % 12)
     }
 
     /// Returns the seven-note reference set, using the parent scale for pentatonic and blues.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
     pub fn reference(&self) -> PitchSet {
         let mode = match self.mode {
             Mode::MajorPentatonic => Mode::Major,

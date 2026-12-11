@@ -56,7 +56,7 @@ fn scale_edits_and_state_agree_on_disk_and_live() {
 
         let invalid = run(&["scale", "set", "H", "major", "--json"]);
         assert_eq!(invalid.status.code(), Some(1));
-        assert!(invalid.stdout.is_empty());
+        assert_eq!(invalid.stdout.as_slice(), b"");
         let error: Value = serde_json::from_slice(&invalid.stderr).unwrap();
         assert_eq!(error["error"]["code"], "invalid_argument");
         assert!(
