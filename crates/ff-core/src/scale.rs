@@ -244,6 +244,13 @@ impl Scale {
     }
 }
 
+/// Formats a MIDI pitch as a sharp-spelled note name with its octave.
+pub fn pitch_name(pitch: u8) -> String {
+    let name = Root::SHARPS[usize::from(pitch % 12)].as_str();
+    let octave = i16::from(pitch / 12) - 1;
+    format!("{name}{octave}")
+}
+
 impl fmt::Display for Scale {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(out, "{} {}", self.root.as_str(), self.mode.as_str())

@@ -3,7 +3,7 @@ use std::path::{Component, Path};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Note, Project, Track};
-use crate::{CommandError, Ticks, registry::CLIP_LOOPS};
+use crate::{CommandError, Pitch, Ticks, registry::CLIP_LOOPS};
 
 pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
 
@@ -281,6 +281,13 @@ impl Clip {
     /// Returns stored notes ordered by start, pitch, then ID.
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    pub(super) fn set_note_pitches(&mut self, pitches: impl IntoIterator<Item = (usize, Pitch)>) {
+        for (index, pitch) in pitches {
+            self.notes[index].pitch = pitch;
+        }
+        self.notes.sort_unstable_by(Note::order);
     }
 
     pub(super) fn move_delta(&self, start: Ticks) -> Result<Ticks, CommandError> {

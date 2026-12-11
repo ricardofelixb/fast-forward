@@ -14,7 +14,9 @@ use super::{
     AudioClip, ClapSound, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end,
     split_param_target,
 };
-use crate::{Command, Pitch, Scale, Ticks, patch::parse_kind, registry::check_range};
+use crate::{
+    Command, Pitch, Round, Scale, Ticks, patch::parse_kind, pitch_name, registry::check_range,
+};
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
 
@@ -103,6 +105,17 @@ pub enum Outcome {
         #[serde(serialize_with = "scale_reply")]
         scale: Option<Scale>,
     },
+    /// Off-scale notes were snapped on one track.
+    ScaleFix {
+        /// The edited track's ID.
+        track: String,
+        /// The direction used for ties.
+        round: Round,
+        /// Pitch changes in song order.
+        fixed: Vec<SnappedNote>,
+        /// Selected note IDs that were already in scale.
+        kept: Vec<String>,
+    },
     /// An edit without a command-specific reply.
     Changed {
         /// The command that applied.
@@ -113,6 +126,14 @@ pub enum Outcome {
         /// Number of edits applied.
         applied: usize,
     },
+}
+
+/// A note's change in pitch after a scale fix.
+#[derive(Debug, Serialize)]
+pub struct SnappedNote {
+    note: String,
+    from: String,
+    to: String,
 }
 
 #[expect(
@@ -682,14 +703,12 @@ impl Project {
                 Outcome::Scale { scale: self.scale }
             }
             Command::ScaleClear => {
-                if self.scale.take().is_none() {
-                    return Err(CommandError::new(
-                        "no_scale",
-                        "The song has no scale.",
-                        "fast-forward scale set D minor",
-                    ));
-                }
+                self.require_scale()?;
+                self.scale = None;
                 Outcome::Scale { scale: None }
+            }
+            Command::ScaleFix { track, note, round } => {
+                self.fix_scale(track, note.as_deref().unwrap_or_default(), round)?
             }
             Command::LoopSet { start, end } => {
                 self.loop_region.start = start;
@@ -1429,11 +1448,10 @@ impl Project {
         let clip = &mut Arc::make_mut(track).clips[clip];
         clip.length = end.minus(clip.start);
         let event = &mut clip.notes[index];
-        event.pitch = pitch.unwrap_or(event.pitch);
         event.start = start;
         event.length = length;
         event.vel = vel.unwrap_or(event.vel);
-        clip.notes.sort_unstable_by(Note::order);
+        clip.set_note_pitches(pitch.map(|pitch| (index, pitch)));
         Ok(())
     }
 
@@ -1478,6 +1496,78 @@ impl Project {
             }
         }
         Ok(notes)
+    }
+
+    fn fix_scale(
+        &mut self,
+        track: String,
+        ids: &[String],
+        round: Round,
+    ) -> Result<Outcome, CommandError> {
+        let scale = self.require_scale()?;
+        let owner = self.pitched_track(&track)?;
+        let mut sources: Vec<_> = if ids.is_empty() {
+            owner
+                .clips
+                .iter()
+                .enumerate()
+                .flat_map(|(clip, c)| (0..c.notes.len()).map(move |index| (clip, index)))
+                .collect()
+        } else {
+            self.unique_note_indices(ids)?
+                .into_iter()
+                .map(|(id, (t, clip, index))| {
+                    let actual = self.tracks[t].id();
+                    if actual != track {
+                        return Err(CommandError::new(
+                            "invalid_command",
+                            format!("Note {id} belongs to {actual}, not {track}."),
+                            "Pass only note IDs on the track you want to fix.",
+                        ));
+                    }
+                    Ok((clip, index))
+                })
+                .collect::<Result<_, _>>()?
+        };
+        sources.sort_unstable();
+        let mut fixed = Vec::new();
+        let mut kept = Vec::new();
+        let mut pitches_by_clip = BTreeMap::<_, Vec<_>>::new();
+        for (clip, index) in sources {
+            let note = &owner.clips[clip].notes[index];
+            let from = note.pitch.midi();
+            let to = scale.snap(from, round);
+            if to != from {
+                fixed.push(SnappedNote {
+                    note: note.id.clone(),
+                    from: pitch_name(from),
+                    to: pitch_name(to),
+                });
+                pitches_by_clip
+                    .entry(clip)
+                    .or_default()
+                    .push((index, Pitch::from_midi(to)));
+            } else if !ids.is_empty() {
+                kept.push(note.id.clone());
+            }
+        }
+        if fixed.is_empty() {
+            return Err(CommandError::new(
+                "nothing_to_fix",
+                format!("No off-scale notes on {track}."),
+                format!("fast-forward scale check {track}"),
+            ));
+        }
+        let owner = self.track_mut(&track)?;
+        for (clip, pitches) in pitches_by_clip {
+            owner.clips[clip].set_note_pitches(pitches);
+        }
+        Ok(Outcome::ScaleFix {
+            track,
+            round,
+            fixed,
+            kept,
+        })
     }
 
     fn copy_notes(
@@ -1633,6 +1723,47 @@ impl Project {
     /// Returns an error if the track does not exist.
     pub fn track(&self, id: &str) -> Result<&Track, CommandError> {
         Ok(&self.tracks[self.track_index(id)?])
+    }
+
+    /// Gets the current song scale or a command error if none is set.
+    ///
+    /// # Errors
+    /// Returns `no_scale` if the project doesn't have a scale.
+    pub fn require_scale(&self) -> Result<Scale, CommandError> {
+        self.scale.ok_or_else(|| {
+            CommandError::new(
+                "no_scale",
+                "The song has no scale.",
+                "fast-forward scale set D minor",
+            )
+        })
+    }
+
+    /// Returns whether the track's sound resolves to a kit.
+    pub fn is_kit_track(&self, track: &Track) -> bool {
+        track
+            .patch()
+            .is_some_and(|patch| self.resolve_kit(patch).is_ok())
+    }
+
+    /// Finds a note track with a pitched instrument by its stable identifier.
+    ///
+    /// # Errors
+    /// Returns an error if the track doesn't exist or is an audio or kit track.
+    pub fn pitched_track(&self, id: &str) -> Result<&Track, CommandError> {
+        let track = self.track(id)?;
+        let (kind, hint) = if track.kind() == TrackKind::Audio {
+            ("an audio", "Use fast-forward scale detect for audio.")
+        } else if self.is_kit_track(track) {
+            ("a kit", "Choose a pitched note track.")
+        } else {
+            return Ok(track);
+        };
+        Err(CommandError::new(
+            "not_pitched",
+            format!("{id} is {kind} track."),
+            hint,
+        ))
     }
 
     /// Finds a note track by its stable identifier.

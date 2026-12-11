@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
-    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Ticks,
+    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -741,6 +741,11 @@ commands! {
         mode: Mode => param("mode", ParamType::OneOf { values: Mode::VALUES }, true, None, Positional, "Scale mode"),
     } => "scale set", Edit, "Set the song scale", "fast-forward scale set D minor";
     ScaleClear => "scale clear", Edit, "Clear the song scale", "fast-forward scale clear";
+    ScaleFix {
+        track: String => TRACK,
+        note: Option<Vec<String>> => param("note", NoteId, false, None, Rest, "Fix only these note IDs"),
+        round: Round => param("round", ParamType::OneOf { values: Round::VALUES }, false, Some("down"), Flag("DIRECTION"), "Direction for pitches halfway between scale degrees"),
+    } => "scale fix", Edit, "Snap off-scale notes to the song scale", "fast-forward scale fix t1 n1 --round up";
     LoopSet {
         start: Ticks => param("start", Beats, true, None, Positional, "First beat of the loop"),
         end: Ticks => param("end", Beats, true, None, Positional, "End beat, after start"),
@@ -1468,6 +1473,7 @@ impl Command {
             | Self::TempoSet { .. }
             | Self::ScaleSet { .. }
             | Self::ScaleClear
+            | Self::ScaleFix { .. }
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }
             | Self::NoteSwing { .. }

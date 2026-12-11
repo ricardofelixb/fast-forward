@@ -302,9 +302,12 @@ fn every_edit_round_trips_through_history() {
             "loop off" => {
                 doc.execute(edit("loop on", &[])).unwrap();
             }
-            "scale clear" => {
-                doc.execute(edit("scale set", &["D", "minor"]))
-                    .expect("the fixture needs a scale to clear");
+            "scale clear" | "scale fix" => {
+                doc.execute(edit("scale set", &["D", "minor"])).unwrap();
+                if spec.name == "scale fix" {
+                    doc.execute(edit("note set", &["n1", "--pitch", "D#4"]))
+                        .unwrap();
+                }
             }
             "note quantize" => {
                 doc.execute(edit("note set", &["n1", "--start", "0.1"]))
