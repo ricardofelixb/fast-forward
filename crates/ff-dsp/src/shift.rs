@@ -43,11 +43,11 @@ fn window_size(rate: u32) -> usize {
     }
 }
 
-fn resample(input: &[Stereo], ratio: f64) -> Vec<Stereo> {
+pub(super) fn resample(input: &[Stereo], ratio: f64) -> Vec<Stereo> {
     let params =
         SincInterpolationParameters::new(128, WindowFunction::BlackmanHarris).f_cutoff(0.95);
     let mut sinc = Async::new_sinc(ratio, 1.0, &params, 1024, 2, FixedAsync::Input)
-        .expect("the clamped pitch ratio is positive and the sinc configuration is valid");
+        .expect("the caller supplies a positive ratio and the sinc configuration is valid");
     let frames = input.len();
     let input = InterleavedSlice::new(input.as_flattened(), 2, frames)
         .expect("every input frame has two samples");

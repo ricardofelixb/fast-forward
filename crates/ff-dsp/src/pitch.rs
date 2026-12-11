@@ -169,7 +169,7 @@ impl PitchDetector {
         if rms_dbfs < MIN_RMS_DBFS {
             return None;
         }
-        let (period, clarity) = self.period(pcm, last_lag)?;
+        let (period, clarity) = period(pcm, self.first_lag, last_lag, last_lag == self.last_lag)?;
         Some(PitchEstimate {
             // Clamp so rounding at the inclusive endpoints stays in range.
             hz: (self.rate / period).clamp(MIN_HZ, MAX_HZ),
@@ -177,71 +177,76 @@ impl PitchDetector {
             rms_dbfs,
         })
     }
+}
 
-    fn period(&self, pcm: &[f32], last_lag: usize) -> Option<(f64, f64)> {
-        // Compare the same number of pairs for every lag. Keep one sample
-        // beyond the search interval on either side for the parabolic fit.
-        let pivot = last_lag + 1;
-        let tail = &pcm[pivot..];
-        let mut cumulative = 0.0;
-        let (mut left, mut center) = (0.0, 0.0);
-        let mut best = None;
-        let mut first_dip = None;
-        let mut search = self.first_lag as f64..=last_lag as f64;
-        let mut min_clarity = MIN_CLARITY;
-        for lag in 1..=pivot {
-            let difference: f64 = tail
-                .iter()
-                .zip(&pcm[pivot - lag..])
-                .map(|(&a, &b)| (f64::from(a) - f64::from(b)).powi(2))
-                .sum();
-            cumulative += difference;
-            let right = if cumulative > 0.0 {
-                1.0 - lag as f64 * difference / cumulative
-            } else {
-                0.0
-            };
-            let candidate = (lag - 1) as f64;
-            if candidate > *search.end() {
-                break;
-            }
-            if search.contains(&candidate)
-                && center >= min_clarity
-                && center >= left
-                && center > right
-                && best.is_none_or(|(_, clarity)| center > clarity)
-            {
-                let rise = center - left;
-                let fall = center - right;
-                let offset = 0.5 * (rise - fall) / (rise + fall);
-                best = Some((candidate + offset, center));
-            }
-            // Finish the first qualifying dip before testing its best peak.
-            if first_dip.is_none()
-                && right < MIN_CLARITY
-                && let Some((period, clarity)) = best
-            {
-                if clarity >= STRONG_CLARITY {
-                    return best;
-                }
-                first_dip = best.take();
-                let octave = 2.0 * period;
-                search = octave * (1.0 - OCTAVE_TOLERANCE)..=octave * (1.0 + OCTAVE_TOLERANCE);
-                min_clarity = (clarity + OCTAVE_CLARITY_GAIN).max(STRONG_CLARITY);
-            }
-            (left, center) = (center, right);
+pub(super) fn period(
+    pcm: &[f32],
+    first_lag: usize,
+    last_lag: usize,
+    full_search: bool,
+) -> Option<(f64, f64)> {
+    // Compare the same number of pairs for every lag. Keep one sample
+    // beyond the search interval on either side for the parabolic fit.
+    let pivot = last_lag + 1;
+    let tail = &pcm[pivot..];
+    let mut cumulative = 0.0;
+    let (mut left, mut center) = (0.0, 0.0);
+    let mut best = None;
+    let mut first_dip = None;
+    let mut search = first_lag as f64..=last_lag as f64;
+    let mut min_clarity = MIN_CLARITY;
+    for lag in 1..=pivot {
+        let difference: f64 = tail
+            .iter()
+            .zip(&pcm[pivot - lag..])
+            .map(|(&a, &b)| (f64::from(a) - f64::from(b)).powi(2))
+            .sum();
+        cumulative += difference;
+        let right = if cumulative > 0.0 {
+            1.0 - lag as f64 * difference / cumulative
+        } else {
+            0.0
+        };
+        let candidate = (lag - 1) as f64;
+        if candidate > *search.end() {
+            break;
         }
-        if first_dip.is_some() && best.is_some() {
-            return best;
+        if search.contains(&candidate)
+            && center >= min_clarity
+            && center >= left
+            && center > right
+            && best.is_none_or(|(_, clarity)| center > clarity)
+        {
+            let rise = center - left;
+            let fall = center - right;
+            let offset = 0.5 * (rise - fall) / (rise + fall);
+            best = Some((candidate + offset, center));
         }
-        // If the short window cannot rule out an octave error, defer to the
-        // long window instead of accepting its weak peak prematurely.
-        best.or(first_dip).filter(|&(period, clarity)| {
-            last_lag == self.last_lag
-                || clarity >= STRONG_CLARITY
-                || 2.0 * period * (1.0 + OCTAVE_TOLERANCE) <= last_lag as f64
-        })
+        // Finish the first qualifying dip before testing its best peak.
+        if first_dip.is_none()
+            && right < MIN_CLARITY
+            && let Some((period, clarity)) = best
+        {
+            if clarity >= STRONG_CLARITY {
+                return best;
+            }
+            first_dip = best.take();
+            let octave = 2.0 * period;
+            search = octave * (1.0 - OCTAVE_TOLERANCE)..=octave * (1.0 + OCTAVE_TOLERANCE);
+            min_clarity = (clarity + OCTAVE_CLARITY_GAIN).max(STRONG_CLARITY);
+        }
+        (left, center) = (center, right);
     }
+    if first_dip.is_some() && best.is_some() {
+        return best;
+    }
+    // If the short window cannot rule out an octave error, defer to the
+    // long window instead of accepting its weak peak prematurely.
+    best.or(first_dip).filter(|&(period, clarity)| {
+        full_search
+            || clarity >= STRONG_CLARITY
+            || 2.0 * period * (1.0 + OCTAVE_TOLERANCE) <= last_lag as f64
+    })
 }
 
 fn similar_waveform(fresh: &[f32], earlier: &[f32]) -> bool {

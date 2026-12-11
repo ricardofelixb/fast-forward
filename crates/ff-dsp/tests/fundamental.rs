@@ -1,5 +1,13 @@
+//! Offline pitch measurement across stable and unvoiced sounds.
+#![forbid(unsafe_code)]
+
 use ff_dsp::estimate_fundamental;
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "fixtures generate short positive durations and f32 PCM"
+)]
 fn tone(rate: u32, hz: f64, seconds: f64, envelope: impl Fn(f64) -> f64) -> Vec<[f32; 2]> {
     (0..(f64::from(rate) * seconds) as usize)
         .map(|i| {
@@ -11,7 +19,7 @@ fn tone(rate: u32, hz: f64, seconds: f64, envelope: impl Fn(f64) -> f64) -> Vec<
 
 fn close(samples: &[[f32; 2]], rate: u32, hz: f64, tolerance: f64) {
     let pitch = estimate_fundamental(samples, rate).expect("a stable pitch");
-    let cents = 1200.0 * (pitch.hz / hz).log2();
+    let cents: f64 = 1200.0 * (pitch.hz / hz).log2();
     assert!(
         cents.abs() <= tolerance,
         "{} Hz, {cents:+.2} cents",
