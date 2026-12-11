@@ -11,6 +11,7 @@ ebur128.workspace = true
 ff-clap.workspace = true
 ff-core.workspace = true
 realfft.workspace = true
+rubato.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
