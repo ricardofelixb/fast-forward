@@ -157,8 +157,8 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
 
     let bass = control(&ui, "Bass", 0);
     click(&mut ui, bass, 1);
-    ui.get_by_label_contains("Track effects");
-    ui.get_by_label("1. EQ");
+    ui.get_by_label_contains("Track effects · 1");
+    assert!(ui.query_by_label("Return effects").is_none());
 
     let master = control(&ui, "Output", 0);
     click(&mut ui, master, 1);

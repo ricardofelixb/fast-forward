@@ -29,7 +29,11 @@ use crate::{
     mixer_view::{Mixer, step_pan},
     motion::Motion,
     param_catalog::{self, ParamSearch},
-    patch_panel::{self, PatchPanel, effects::EffectsPanel, return_effects::ReturnEffectsPanel},
+    patch_panel::{
+        self, PatchPanel,
+        effects::EffectsPanel,
+        return_effects::{Bus, ReturnEffectsPanel},
+    },
     patch_picker::{self, PatchPicker},
     piano_roll::{self, Roll},
     plugin_catalog::PluginCatalog,
@@ -147,7 +151,7 @@ pub struct App {
     track_offset: f64,
     arrangement_size: (Vec2, usize),
     last_selected: Option<String>,
-    audio_track: Option<String>,
+    strip_override: Option<String>,
     focus: Focus,
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
@@ -193,7 +197,7 @@ impl App {
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
             last_selected: None,
-            audio_track: None,
+            strip_override: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
@@ -523,6 +527,7 @@ impl App {
         let (mixer_limits, roll_limits) = self.drawer_limits(ui.ctx(), ui.available_height());
         if self.mixer_panel.open {
             let enabled = self.pane_input_enabled();
+            let selected = self.selected_strip(project, armed);
             let input = self
                 .mixer_panel
                 .show(ui, &self.palette, enabled, mixer_limits, |ui| {
@@ -535,16 +540,15 @@ impl App {
                         self.peak_marks.view(&self.meter_frame),
                         &self.palette,
                         char_width,
-                        self.focus == Focus::Mixer,
+                        (selected, self.focus == Focus::Mixer),
                     )
                 });
-            if input.focused {
+            if let Some(id) = input.selected {
+                self.select_strip(project, &id);
+                self.patch_panel.visible = true;
                 self.focus = Focus::Mixer;
                 for command in input.commands {
-                    if !matches!(&command, Command::TrackArm { track } if Some(track.as_str()) == armed)
-                    {
-                        self.execute(command.into());
-                    }
+                    self.execute(command.into());
                 }
                 ui.ctx().request_repaint();
             }
@@ -602,10 +606,10 @@ impl App {
                     peak,
                     motion: self.motion.is_some(),
                 };
-                if let Some(ret) = self.inspected_return(project) {
+                if let Some(bus) = self.inspected_bus(project) {
                     self.patch_panel.cancel_drag();
                     self.effects_panel.hide(ui.ctx());
-                    let effect = self.return_effects.draw(ui, ret, &self.palette, &frame);
+                    let effect = self.return_effects.draw(ui, bus, &self.palette, &frame);
                     return (effect, (false, None));
                 }
                 self.return_effects.hide(ui.ctx());
@@ -966,7 +970,7 @@ impl App {
             self.next_pane(project, status.armed.as_deref());
         }
         if self.focus == Focus::Patch
-            && self.inspected_return(project).is_none()
+            && self.inspected_bus(project).is_none()
             && self.patch_keys(ctx)
         {
             return;
@@ -1054,7 +1058,7 @@ impl App {
                 }
             }
             Some(Action::TrackEffects) => self.focus_effects(project),
-            Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
+            Some(Action::Mixer) => self.toggle_mixer(),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::ResizeDrawer(direction)) => {
                 let (mixer, roll) = self.drawer_limits(ctx, body_height);
@@ -1069,26 +1073,22 @@ impl App {
                 self.focus = Focus::Timeline;
             }
             Some(Action::Escape) if self.focus == Focus::Mixer => {
-                self.toggle_mixer(status.armed.as_deref());
+                self.toggle_mixer();
             }
             Some(Action::Escape) => self.timeline.leave_automation_mode(),
             None => {}
         }
     }
 
-    fn inspected_return<'a>(&self, project: &'a Project) -> Option<&'a ff_core::Return> {
-        if !self.mixer_panel.open {
-            return None;
-        }
-        let id = self.mixer.selected_return_id(project)?;
-        project.return_bus(id).ok().map(AsRef::as_ref)
+    fn inspected_bus<'a>(&self, project: &'a Project) -> Option<Bus<'a>> {
+        Bus::find(project, self.strip_override.as_deref()?)
     }
 
     fn effects_input(&mut self, ctx: &Context, project: &Project) -> bool {
         if !self.patch_panel.visible {
             return false;
         }
-        let active = if self.inspected_return(project).is_some() {
+        let active = if self.inspected_bus(project).is_some() {
             self.return_effects.keyboard(ctx)
         } else {
             self.effects_panel.keyboard(ctx)
@@ -1104,7 +1104,7 @@ impl App {
 
     fn focus_effects(&mut self, project: &Project) {
         self.patch_panel.visible = true;
-        if self.inspected_return(project).is_some() {
+        if self.inspected_bus(project).is_some() {
             self.return_effects.focus();
         } else {
             self.effects_panel.focus();
@@ -1178,7 +1178,7 @@ impl App {
         false
     }
 
-    fn toggle_mixer(&mut self, armed: Option<&str>) {
+    fn toggle_mixer(&mut self) {
         if self.mixer_panel.open {
             self.mixer_panel.close();
             self.mixer.cancel_drag();
@@ -1187,14 +1187,14 @@ impl App {
             }
         } else {
             self.mixer_panel.open = true;
-            self.mixer.select_armed(armed);
+            self.mixer.reset_controls();
             self.focus = Focus::Mixer;
         }
     }
 
     fn next_pane(&mut self, project: &Project, armed: Option<&str>) {
         if self.focus == Focus::Patch
-            && self.inspected_return(project).is_none()
+            && self.inspected_bus(project).is_none()
             && let Some(index) = self.selected_index(project, armed)
             && self
                 .patch_panel
@@ -1211,7 +1211,7 @@ impl App {
             }
             Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
         };
-        if self.focus == Focus::Patch && self.inspected_return(project).is_none() {
+        if self.focus == Focus::Patch && self.inspected_bus(project).is_none() {
             self.patch_panel.enter();
         }
     }
@@ -1252,7 +1252,13 @@ impl App {
             Focus::Mixer => {
                 while let Some(key) = keys::mixer_pressed(ctx) {
                     let project = self.handle.snapshot();
-                    if let Some(command) = self.mixer.key(&project, key) {
+                    let armed = self.handle.status().armed;
+                    let selected = self.selected_strip(&project, armed.as_deref());
+                    if let keys::MixerKey::Strip(delta) = key {
+                        if let Some(id) = Mixer::adjacent(&project, selected, delta) {
+                            self.select_strip(&project, id);
+                        }
+                    } else if let Some(command) = self.mixer.key(&project, selected, key) {
                         self.execute(command.into());
                     }
                 }
@@ -1442,6 +1448,7 @@ impl App {
                     Command::ReturnEffectAdd {
                         ret, plugin: None, ..
                     } => Some(ret.clone()),
+                    Command::MasterEffectAdd { plugin: None, .. } => Some("master".into()),
                     _ => None,
                 };
                 let reply = self.execute_with_message(command.into(), None, Some(generation));
@@ -1452,8 +1459,8 @@ impl App {
                         // Native adds append to the chain but do not return the block ID.
                         let (project, current) = self.handle.snapshot_with_generation();
                         if current == generation
-                            && let Ok(ret) = project.return_bus(&ret)
-                            && let Some(effect) = ret.effects().last()
+                            && let Some(bus) = Bus::find(&project, &ret)
+                            && let Some(effect) = bus.effects().last()
                         {
                             self.return_effects.select(effect.id());
                         }
@@ -1737,20 +1744,40 @@ impl App {
         self.error = true;
     }
 
-    fn selected_index(&self, project: &Project, armed: Option<&str>) -> Option<usize> {
-        let tracks = project.tracks();
-        self.audio_track
+    fn selected_strip<'a>(&self, project: &'a Project, armed: Option<&'a str>) -> &'a str {
+        self.strip_override
             .as_deref()
             .and_then(|id| {
-                tracks
-                    .iter()
-                    .position(|track| track.id() == id && track.kind() == TrackKind::Audio)
+                Bus::find(project, id).map(Bus::id).or_else(|| {
+                    project
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id() == id)
+                        .map(|track| track.id())
+                })
             })
-            .or_else(|| tracks.iter().position(|track| Some(track.id()) == armed))
+            .or(armed)
+            .unwrap_or("")
+    }
+
+    fn selected_index(&self, project: &Project, armed: Option<&str>) -> Option<usize> {
+        let selected = self.selected_strip(project, armed);
+        project
+            .tracks()
+            .iter()
+            .position(|track| track.id() == selected)
+    }
+
+    fn select_strip(&mut self, project: &Project, id: &str) {
+        if Bus::find(project, id).is_some() {
+            self.strip_override = Some(id.to_owned());
+        } else {
+            self.select_track(id);
+        }
     }
 
     fn select_audio_track(&mut self, track: &str) {
-        self.audio_track = Some(track.to_owned());
+        self.strip_override = Some(track.to_owned());
         self.drawer.close();
         if self.focus == Focus::Roll {
             self.focus = Focus::Timeline;
@@ -1777,7 +1804,7 @@ impl App {
                 )
                 .is_some()
         {
-            self.audio_track = None;
+            self.strip_override = None;
             true
         } else {
             false
@@ -1845,7 +1872,7 @@ impl App {
             )
             .is_some()
         {
-            self.audio_track = None;
+            self.strip_override = None;
         }
     }
 

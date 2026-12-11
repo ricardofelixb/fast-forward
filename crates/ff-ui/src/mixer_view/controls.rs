@@ -1,21 +1,18 @@
-use ff_core::{Command, LIMITER_GAIN, PAN, Project, Return, TrackKind, VOLUME};
+use ff_core::{Command, LIMITER_GAIN, PAN, Project, Return, VOLUME};
 
 use super::{Mixer, Strip, strips};
 use crate::keys::MixerKey;
 
 impl Mixer {
-    pub(crate) fn key(&mut self, project: &Project, key: MixerKey) -> Option<Command> {
-        let selected = self.selected(project);
-        let strip = strips(project).nth(selected)?;
+    pub(crate) fn key(
+        &mut self,
+        project: &Project,
+        selected: &str,
+        key: MixerKey,
+    ) -> Option<Command> {
+        let strip = strips(project).nth(Self::selected(project, selected))?;
         self.row = self.row.min(strip.last_row(project));
         match key {
-            MixerKey::Strip(delta) => {
-                let next = selected.checked_add_signed(isize::from(delta))?;
-                let strip = strips(project).nth(next)?;
-                self.selected = Some(strip.id().to_owned());
-                self.row = self.row.min(strip.last_row(project));
-                strip.arm()
-            }
             MixerKey::Row(delta) => {
                 self.row = self
                     .row
@@ -55,17 +52,6 @@ impl Mixer {
 }
 
 impl Strip<'_> {
-    pub(super) fn arm(self) -> Option<Command> {
-        if let Self::Track(track) = self
-            && track.kind() == TrackKind::Notes
-        {
-            return Some(Command::TrackArm {
-                track: track.id().to_owned(),
-            });
-        }
-        None
-    }
-
     pub(super) fn toggle(self, key: MixerKey) -> Option<Command> {
         match (key, self) {
             (MixerKey::Mute, Self::Track(track)) => Some(Command::TrackMute {
