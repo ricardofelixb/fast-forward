@@ -96,6 +96,41 @@ fn bands_shape_their_own_frequencies_at_each_render_rate() {
 }
 
 #[test]
+fn pass_bands_have_butterworth_corners_and_the_selected_slope() {
+    let rate = 48_000;
+    for high in [true, false] {
+        let (near_stop, far_stop, pass) = if high {
+            (50.0, 25.0, 400.0)
+        } else {
+            (200.0, 400.0, 25.0)
+        };
+        for (slope_db, tolerance) in [(12, 1.5), (24, 2.0), (48, 3.0)] {
+            let mut bands = FLAT_BANDS;
+            bands[BAND_COUNT - 1] = EqBand {
+                kind: if high {
+                    EqBandKind::HighPass { slope_db }
+                } else {
+                    EqBandKind::LowPass { slope_db }
+                },
+                frequency_hz: 100.0,
+                gain_db: 0.0,
+            };
+            let settings = EqSettings::new(rate, bands).unwrap();
+            near(
+                response_db(rate, settings, near_stop),
+                -f64::from(slope_db),
+                tolerance,
+            );
+            near(response_db(rate, settings, 100.0), -3.0, 0.5);
+            near(response_db(rate, settings, pass), 0.0, 0.5);
+            if slope_db == 24 {
+                near(response_db(rate, settings, far_stop), -48.0, 3.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn rejects_invalid_settings_even_for_a_neutral_band() {
     for rate in [0, 7_999, 384_001, u32::MAX] {
         assert_eq!(EqSettings::flat(rate).unwrap_err(), EqError::SampleRate);
