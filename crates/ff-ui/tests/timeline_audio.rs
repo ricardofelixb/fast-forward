@@ -440,7 +440,8 @@ fn corner_handles_preview_and_commit_one_fade_each() {
     };
     let depth = handle.status().undo_depth;
     for (index, (side, movement, modifiers, expected)) in [
-        ("in", 0.25, Modifiers::ALT, 2.0_f64),
+        // 1¾ beats should land on the nearest beat with Alt, not the nearest tick.
+        ("in", 0.21875, Modifiers::ALT, 2.0_f64),
         ("out", -0.9, Modifiers::NONE, 6.0),
     ]
     .into_iter()
@@ -474,7 +475,11 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         ui.step();
         ui.event(Event::ModifiersChanged(Modifiers::NONE));
         ui.step();
-        assert_eq!(fade(side), expected.to_bits());
+        let actual = f64::from_bits(fade(side));
+        assert!(
+            (actual - expected).abs() < f64::EPSILON,
+            "fade {side}: expected {expected} beats, got {actual}"
+        );
         assert_eq!(handle.status().undo_depth, depth + index + 1);
     }
     for label in [
