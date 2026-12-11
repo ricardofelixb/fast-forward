@@ -681,6 +681,9 @@ fn skill_mix_automation_rides_follow_section_density() {
 #[test]
 fn skill_mix_automation_throws_the_delay_before_the_change() {
     let replies = run_mix_automation_example("delay-throw").unwrap();
+    let overview: Value =
+        serde_json::from_str(&replies["fast-forward -p song.ffp overview --json"]).unwrap();
+    assert_eq!(overview["sections"][1]["start"], 16.0, "{overview}");
     let rms = |command| {
         let data: Value = serde_json::from_str(&replies[command]).unwrap();
         data["rms_dbfs"].as_f64().expect("return RMS")
