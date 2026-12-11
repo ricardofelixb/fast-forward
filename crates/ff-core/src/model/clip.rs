@@ -21,6 +21,29 @@ pub struct Clip {
     pub(super) notes: Vec<Note>,
 }
 
+/// The gain curve for an audio clip's fades and incoming crossfade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FadeCurve {
+    /// Gain rises in proportion to time.
+    Linear,
+    /// Gain follows a quarter sine wave.
+    #[default]
+    EqualPower,
+    /// Gain rises exponentially over 60 dB.
+    Exponential,
+}
+
+impl FadeCurve {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
 /// A reference to audio stored outside the project file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioClip {
@@ -28,6 +51,14 @@ pub struct AudioClip {
     seconds: f64,
     offset: f64,
     gain_db: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    fade_in: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    fade_out: f64,
+    #[serde(default, skip_serializing_if = "FadeCurve::is_default")]
+    curve: FadeCurve,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    crossfade: f64,
 }
 
 impl AudioClip {
@@ -45,6 +76,10 @@ impl AudioClip {
             seconds,
             offset: 0.0,
             gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            curve: FadeCurve::default(),
+            crossfade: 0.0,
         })
     }
 
@@ -85,6 +120,26 @@ impl AudioClip {
     /// Returns the clip gain in decibels.
     pub fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+
+    /// Returns the first pass's fade-in length in beats.
+    pub fn fade_in(&self) -> f64 {
+        self.fade_in
+    }
+
+    /// Returns the last pass's fade-out length in beats.
+    pub fn fade_out(&self) -> f64 {
+        self.fade_out
+    }
+
+    /// Returns the gain curve used for all fades on this clip.
+    pub fn curve(&self) -> FadeCurve {
+        self.curve
+    }
+
+    /// Returns the requested incoming crossfade length in beats.
+    pub fn crossfade(&self) -> f64 {
+        self.crossfade
     }
 }
 
@@ -158,6 +213,50 @@ impl Clip {
         self.audio.as_ref()
     }
 
+    pub(super) fn audio_mut(&mut self) -> Result<&mut AudioClip, CommandError> {
+        self.audio.as_mut().ok_or_else(|| {
+            CommandError::new(
+                "note_clip",
+                format!("{} is a note clip; it has no audio.", self.id),
+                "Use the ID of an audio clip.",
+            )
+        })
+    }
+
+    pub(super) fn set_fade(
+        &mut self,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        curve: Option<FadeCurve>,
+    ) -> Result<(), CommandError> {
+        let length = self.length.beats();
+        let single_pass = self.loops == 1;
+        let audio = self.audio_mut()?;
+        let next_in = fade_in.unwrap_or(audio.fade_in);
+        let next_out = fade_out.unwrap_or(audio.fade_out);
+        if (fade_in.is_some() || fade_out.is_some())
+            && (!(0.0..=length).contains(&next_in)
+                || !(0.0..=length).contains(&next_out)
+                || (single_pass && next_in + next_out > length + length * f64::EPSILON))
+        {
+            return Err(invalid_fade(length));
+        }
+        audio.fade_in = next_in;
+        audio.fade_out = next_out;
+        audio.curve = curve.unwrap_or(audio.curve);
+        Ok(())
+    }
+
+    pub(super) fn set_crossfade(&mut self, beats: f64) -> Result<(), CommandError> {
+        let length = self.length.beats();
+        let audio = self.audio_mut()?;
+        if !(0.0..=length).contains(&beats) {
+            return Err(invalid_fade(length));
+        }
+        audio.crossfade = beats;
+        Ok(())
+    }
+
     /// Returns the exclusive end of the last pass on the song timeline.
     pub fn end(&self) -> Ticks {
         self.start.plus(self.span())
@@ -205,6 +304,14 @@ impl Clip {
             end
         }
     }
+}
+
+fn invalid_fade(length: f64) -> CommandError {
+    CommandError::new(
+        "invalid_fade",
+        format!("fade does not fit the clip's pass length of {length} beats."),
+        "Use non-negative lengths that fit one pass; on a single pass, both fades must fit together.",
+    )
 }
 
 impl Project {

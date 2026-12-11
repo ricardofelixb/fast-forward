@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core --test audio_clips --test file &&
 tasks:
   - id: 1
     description: Add fade_in, fade_out, curve and crossfade to AudioClip with serde defaults, validation, and the `audio fade` and `audio crossfade` edits.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [model, file-format]}
     verify: "cargo nextest run --locked -p ff-core --test audio_clips --test file"

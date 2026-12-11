@@ -20,7 +20,7 @@ pub use automation::{
     AutomationParam, AutomationScale, AutomationTarget, Lane, Point, split_param_target,
 };
 pub(crate) use clip::valid_audio_path;
-pub use clip::{AudioClip, Clip};
+pub use clip::{AudioClip, Clip, FadeCurve};
 pub use document::{CommandError, Document, EditPhase, GestureId, Outcome};
 pub use file::FileError;
 pub use inserts::{
