@@ -111,26 +111,27 @@ impl EqControl {
     }
 
     fn resolve(self, band: EqBand) -> Option<AutomationTarget> {
-        let (unit, range, scale, base) = match self {
-            Self::Frequency => (
-                "Hz",
-                EQ_FREQUENCY_HZ,
-                AutomationScale::Exponential,
-                band.frequency_hz,
-            ),
-            Self::Gain if !band.kind.shape().is_pass() => {
-                ("dB", EQ_GAIN_DB, AutomationScale::Linear, band.gain_db)
-            }
+        let base = match self {
+            Self::Frequency => band.frequency_hz,
+            Self::Gain if !band.kind.shape().is_pass() => band.gain_db,
             Self::Gain => return None,
         };
-        Some(AutomationTarget {
+        Some(self.target(Some(base)))
+    }
+
+    fn target(self, base: Option<f64>) -> AutomationTarget {
+        let (unit, range, scale, default) = match self {
+            Self::Frequency => ("Hz", EQ_FREQUENCY_HZ, AutomationScale::Exponential, 20.0),
+            Self::Gain => ("dB", EQ_GAIN_DB, AutomationScale::Linear, 0.0),
+        };
+        AutomationTarget {
             unit,
             min: *range.start(),
             max: *range.end(),
             scale,
-            base,
+            base: base.unwrap_or(default),
             stepped: false,
-        })
+        }
     }
 }
 
@@ -626,6 +627,9 @@ impl Project {
                     return Err(invalid("has an unexpected parameter descriptor"));
                 }
                 self.resolve_automation_target(track, lane.target())
+                    .or_else(|| {
+                        split_eq_target(lane.target()).map(|(_, _, control)| control.target(None))
+                    })
                     .or_else(|| {
                         // A missing filter does not change the units of a saved cutoff lane.
                         Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
