@@ -36,6 +36,30 @@ fn near(actual: f64, expected: f64, tolerance: f64) {
 }
 
 #[test]
+fn plotted_response_matches_the_cascade() {
+    use ff_dsp::eq::response_db;
+
+    let rate = 48_000;
+    for hz in [20.0, 1_000.0, 20_000.0] {
+        near(response_db(&FLAT_BANDS, rate, hz), 0.0, f64::EPSILON);
+    }
+    let pass = EqBand {
+        kind: EqBandKind::HighPass { slope_db: 24 },
+        frequency_hz: 100.0,
+        gain_db: 0.0,
+    };
+    let peak = EqBand {
+        kind: EqBandKind::Peak { q: 1.0 },
+        frequency_hz: 100.0,
+        gain_db: 6.0,
+    };
+    near(response_db(&[pass], rate, 100.0), -3.0, 0.5);
+    near(response_db(&[pass], rate, 50.0), -24.0, 1.0);
+    near(response_db(&[peak], rate, 100.0), 6.0, 0.1);
+    near(response_db(&[pass, peak], rate, 100.0), 3.0, 0.1);
+}
+
+#[test]
 fn bands_shape_their_own_frequencies_at_each_render_rate() {
     let edited = [
         EqBand {
