@@ -525,6 +525,48 @@ fn terminal_only_commands_are_not_available_in_the_prompt() {
 }
 
 #[test]
+fn prompt_shows_measured_key_in_the_result_overlay() {
+    let dir = tempfile::tempdir_in(".").unwrap();
+    let file = Path::new(dir.path().file_name().unwrap()).join("take.wav");
+    let handle = silent_session();
+    handle
+        .execute(parse("track add Lead").unwrap())
+        .result
+        .unwrap();
+    for (beat, chord) in [
+        (0, ["E3", "B3", "G4"]),
+        (2, ["A3", "C4", "E4"]),
+        (4, ["B3", "D4", "F#4"]),
+        (6, ["E3", "B3", "G4"]),
+    ] {
+        for note in chord {
+            let edit = format!("note add t1 {note} {beat} 2");
+            handle.execute(parse(&edit).unwrap()).result.unwrap();
+        }
+    }
+    let render = format!("render {} --tail 0", file.display());
+    handle.execute(parse(&render).unwrap()).result.unwrap();
+
+    let mut harness = window(handle);
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text(format!("audio scale {}", file.display())));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label("Command output");
+    let output = harness.get_by_label_contains("\"name\": \"E minor\"");
+    let report: serde_json::Value =
+        serde_json::from_str(output.accesskit_node().label().unwrap()).unwrap();
+    assert_eq!(report["file"], "take.wav");
+    assert!(report["confidence"].as_f64().unwrap() >= 0.3, "{report}");
+    assert!(
+        report["tuning_cents"].as_i64().unwrap().abs() <= 4,
+        "{report}"
+    );
+    assert_eq!(report["alternatives"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn prompt_shows_scale_check_and_fix_details() {
     let handle = silent_session();
     for line in [

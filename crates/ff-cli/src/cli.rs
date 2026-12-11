@@ -219,6 +219,19 @@ mod tests {
     use ff_engine::Request;
 
     #[test]
+    fn prompt_resolves_audio_scale_input_from_the_callers_directory() {
+        let Request::Command(command) = parse_line("audio scale 'loops/my take.wav'").unwrap()
+        else {
+            panic!("expected one command");
+        };
+        let absolute = std::path::absolute("loops/my take.wav").unwrap();
+        assert_eq!(
+            command,
+            Operation::parse_text("audio scale", &[absolute.to_str().unwrap()]).unwrap()
+        );
+    }
+
+    #[test]
     fn prompt_accepts_shell_quoting_and_registry_flags() {
         for (line, name, args) in [
             (
