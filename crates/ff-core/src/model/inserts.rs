@@ -10,7 +10,7 @@ pub(crate) use compressor::{ATTACK_MS, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_D
 pub use compressor::{CompressorSettings, DetectorSource};
 use eq::FLAT_BANDS;
 pub use eq::{EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
-pub(crate) use eq::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, EQ_SLOPES_DB};
+pub(crate) use eq::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q};
 
 /// The effect types supported by the track insert chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

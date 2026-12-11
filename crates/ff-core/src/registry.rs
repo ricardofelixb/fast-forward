@@ -9,8 +9,7 @@ use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
     EqShape, InsertKind, Pitch, Ticks,
     model::inserts::{
-        ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, EQ_SLOPES_DB, MAKEUP_DB, RATIO, RELEASE_MS,
-        THRESHOLD_DB,
+        ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
 };
 
@@ -756,7 +755,7 @@ commands! {
         gain_db: Option<f64> => optional_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
         q: Option<f64> => optional_float("q", EQ_Q, "", "Quality factor for a peak band"),
         #[serde(rename = "slope")]
-        slope_db: Option<u8> => param("slope", Integer { min: EQ_SLOPES_DB[0] as i64, max: EQ_SLOPES_DB[2] as i64 }, false, None, Flag("DB"), "High-pass or low-pass slope in dB per octave"),
+        slope_db: Option<u8> => param("slope", Integer { min: 12, max: 48 }, false, None, Flag("DB"), "High-pass or low-pass slope in dB per octave"),
     } => "track insert eq", Edit, "Edit one band of an EQ insert", "fast-forward track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24";
     InsertCompressor {
         track: String => TRACK,
