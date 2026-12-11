@@ -54,7 +54,7 @@ fn seed_mixed_song(root: &Path) {
         "note add t1 E3 12 1",
         "note add t1 D3 13 2.75",
         "note add t1 D#3 15.75 0.25",
-        "clip loop c1 4",
+        "clip loop c1 32",
         "audio import medley.wav --length 8",
         "audio offset c2 4",
         "clip loop c2 8",

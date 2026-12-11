@@ -127,9 +127,10 @@ pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
             let clip_rows: Vec<_> = clips
                 .iter()
                 .map(|clip| {
-                    let (reading, seconds) = audio_clip(&pool, project, clip);
+                    let (reading, pass_seconds) = audio_clip(&pool, project, clip);
                     if let Some(chroma) = &reading {
-                        add_weighted(&mut overall, &chroma.bins, seconds);
+                        let played_seconds = pass_seconds * f64::from(clip.loops());
+                        add_weighted(&mut overall, &chroma.bins, played_seconds);
                     }
                     audio_clip_row(project, track, clip.id(), reading.as_ref())
                 })
