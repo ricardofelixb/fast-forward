@@ -202,6 +202,9 @@ impl PhaseLock {
         analysis: usize,
         synthesis: usize,
     ) {
+        let mut total_rise = 0.0;
+        let mut max_rise = 0.0_f32;
+        let mut previous_magnitude = 0.0;
         for (bin, (&left, &right)) in left.iter().zip(right.iter()).enumerate() {
             let mid = left + right;
             let stronger = if left.norm_sqr() >= right.norm_sqr() {
@@ -217,8 +220,18 @@ impl PhaseLock {
             };
             self.reference[bin] = reference;
             self.power[bin] = reference.norm_sqr();
+            let previous = self.previous[bin].norm_sqr().sqrt();
+            previous_magnitude += previous;
+            let change = self.power[bin].sqrt() - previous;
+            total_rise += change;
+            max_rise = max_rise.max(change);
         }
-        if analysis != 0 {
+        // Use magnitude instead of power so a loud note cannot mask a click.
+        // Require a net rise above 12.5% of the previous total and eight times
+        // the largest bin rise, so changes concentrated in a few bins are ignored.
+        if total_rise > (0.125 * previous_magnitude).max(8.0 * max_rise) {
+            self.rotations.fill(Complex32::new(1.0, 0.0));
+        } else if analysis != 0 {
             self.advance(size, analysis, synthesis);
             for ((left, right), &rotation) in
                 left.iter_mut().zip(right.iter_mut()).zip(&self.rotations)
@@ -239,11 +252,8 @@ impl PhaseLock {
         }
         let advance = |bin: usize, rotation: Complex32| {
             let previous = self.previous[bin];
-            let previous_power = previous.norm_sqr();
-            // Start a fresh phase track on a sharp power rise. Carrying phase from
-            // the leading edge of the window can pull a new sound ahead of its beat.
-            if previous_power == 0.0 || previous_power * 1.25 < self.power[bin] {
-                return Complex32::new(1.0, 0.0);
+            if previous.norm_sqr() == 0.0 {
+                return rotation;
             }
             let observed = self.reference[bin] * previous.conj();
             let turns = |hop| TAU * (bin.wrapping_mul(hop) % size) as f32 / size as f32;
