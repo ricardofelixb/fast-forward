@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use ff_core::{Clip, FadeCurve, Track};
+use ff_core::{AudioClip, Clip, FadeCurve, Track};
 
 use crate::{effects::Stereo, frames};
 
@@ -24,17 +24,33 @@ impl Pcm {
 
 /// Shared PCM for the references available at the mixer's sample rate.
 #[derive(Clone, Debug, Default)]
-pub struct AudioPool(BTreeMap<String, Arc<Pcm>>);
+pub struct AudioPool {
+    plain: BTreeMap<String, Arc<Pcm>>,
+    shifted: BTreeMap<(String, i32), Arc<Pcm>>,
+}
 
 impl AudioPool {
     /// Makes a decoded file available under its stored reference.
     pub fn insert(&mut self, reference: String, pcm: Arc<Pcm>) {
-        self.0.insert(reference, pcm);
+        self.plain.insert(reference, pcm);
     }
 
-    /// Looks up a stored reference without touching the file system.
+    /// Makes a pitch-shifted copy of a file available to clips using that shift.
+    pub fn insert_shifted(&mut self, file: String, cents: i32, pcm: Arc<Pcm>) {
+        self.shifted.insert((file, cents), pcm);
+    }
+
+    /// Looks up the original PCM without touching the file system.
     pub fn get(&self, reference: &str) -> Option<&Arc<Pcm>> {
-        self.0.get(reference)
+        self.plain.get(reference)
+    }
+
+    /// Looks up a clip's PCM, including its pitch shift, before playback.
+    pub fn clip(&self, audio: &AudioClip) -> Option<&Arc<Pcm>> {
+        match audio.pitch_cents() {
+            0 => self.get(audio.file()),
+            cents => self.shifted.get(&(audio.file().to_owned(), cents)),
+        }
     }
 
     pub(crate) fn changed(&self, before: &Self, track: &Track) -> bool {
@@ -42,15 +58,19 @@ impl AudioPool {
             .clips()
             .iter()
             .filter_map(|clip| clip.audio())
-            .any(|audio| self.reference_changed(before, audio.file()))
+            .any(|audio| pcm_changed(before.clip(audio), self.clip(audio)))
     }
 
     pub(crate) fn reference_changed(&self, before: &Self, file: &str) -> bool {
-        match (before.get(file), self.get(file)) {
-            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-            (None, None) => false,
-            _ => true,
-        }
+        pcm_changed(before.get(file), self.get(file))
+    }
+}
+
+fn pcm_changed(before: Option<&Arc<Pcm>>, after: Option<&Arc<Pcm>>) -> bool {
+    match (before, after) {
+        (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+        (None, None) => false,
+        _ => true,
     }
 }
 
@@ -173,7 +193,7 @@ impl AudioLane {
             });
             let first_joint = std::mem::replace(&mut incoming, outgoing);
             let Some(audio) = clip.audio() else { continue };
-            let Some(pcm) = pool.get(audio.file()).filter(|pcm| pcm.rate == rate) else {
+            let Some(pcm) = pool.clip(audio).filter(|pcm| pcm.rate == rate) else {
                 continue;
             };
             let offset_frame = frames(audio.offset(), rate);

@@ -26,7 +26,7 @@ use std::{
 use ff_core::{
     CatalogEntry, CatalogId, CatalogOrigin, CatalogPayload, CommandError, Patch, Project, TrackKind,
 };
-use ff_dsp::{AudioPool, Pcm};
+use ff_dsp::{AudioPool, Pcm, shift_pitch};
 use nanomp3::{DecodeError, Decoder, MAX_SAMPLES_PER_FRAME, VbrTag, for_each_frame_reader};
 use serde::{Deserialize, Serialize};
 
@@ -170,6 +170,7 @@ struct CachedAudio {
     native: Option<Arc<Pcm>>,
     peaks: Option<Arc<Peaks>>,
     rates: BTreeMap<u32, Arc<Pcm>>,
+    shifted: BTreeMap<(u32, i32), Arc<Pcm>>,
 }
 
 impl AudioCache {
@@ -193,12 +194,39 @@ impl AudioCache {
         if self.folder.is_none() {
             return pool;
         }
+        let mut shifts = BTreeMap::<_, BTreeSet<_>>::new();
+        for audio in project
+            .tracks()
+            .iter()
+            .flat_map(|track| track.clips())
+            .filter_map(|clip| clip.audio())
+        {
+            if audio.pitch_cents() != 0 {
+                shifts
+                    .entry(audio.file())
+                    .or_default()
+                    .insert(audio.pitch_cents());
+            }
+        }
         let files: BTreeSet<_> = audio_references(project).map(|(file, _, _)| file).collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
-            if let Some(pcm) = self.load(file, rate) {
-                pool.insert(file.to_owned(), pcm);
+            let Some(pcm) = self.load(file, rate) else {
+                continue;
+            };
+            let entry = self.entries.get_mut(file).expect("load cached this file");
+            let shifts = shifts.get(file);
+            entry
+                .shifted
+                .retain(|&(_, cents), _| shifts.is_some_and(|used| used.contains(&cents)));
+            for &cents in shifts.into_iter().flatten() {
+                let shifted = entry
+                    .shifted
+                    .entry((rate, cents))
+                    .or_insert_with(|| Arc::new(shift_pitch(&pcm, cents)));
+                pool.insert_shifted(file.to_owned(), cents, Arc::clone(shifted));
             }
+            pool.insert(file.to_owned(), pcm);
         }
         pool
     }
@@ -242,6 +270,7 @@ impl AudioCache {
                 peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
                 native: native.map(Arc::new),
                 rates: BTreeMap::new(),
+                shifted: BTreeMap::new(),
             }
         };
         let entry = self.entries.entry(file.to_owned()).or_insert_with(load);

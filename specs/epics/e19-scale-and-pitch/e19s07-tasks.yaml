@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-core --locked --test audio_clips --test file --test scale"
   - id: 2
     description: "Cache by reference/rate/cents before playback; play both sides of a crossfade from their own buffer and keep unshifted sampler reads intact. Verify live/render equality and no callback allocations."
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [playback]}
     verify: "cargo nextest run -p ff-dsp --locked --test audio_lane --test sampler && cargo nextest run -p ff-engine --locked --lib --test audio_playback --test realtime"
