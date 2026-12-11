@@ -2,10 +2,6 @@
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
-#[expect(
-    dead_code,
-    reason = "these tests use the window fixture, not the piano roll's notes"
-)]
 mod roll;
 #[path = "fixtures/track_colour.rs"]
 mod track_colours;
@@ -38,6 +34,21 @@ fn outlined_pane(ui: &Harness<'_, Option<App>>) -> Rect {
 fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
     ui.key_press(key);
     ui.step();
+}
+
+fn drag_edge(ui: &mut Harness<'_, Option<App>>, edge: egui::Pos2) {
+    let destination = edge - egui::vec2(0.0, 50.0);
+    for (pos, pressed) in [(edge, true), (destination, false)] {
+        ui.event(Event::PointerMoved(pos));
+        ui.step();
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.run_steps(2);
+    }
 }
 
 #[test]
@@ -132,19 +143,7 @@ fn dragging_the_drawer_edge_resizes_it_without_editing_the_clip() {
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::Enter);
     let start = outlined_pane(&ui);
-    let edge = pos2(start.center().x, start.top() - 5.0);
-    let destination = edge - egui::vec2(0.0, 50.0);
-    for (pos, pressed) in [(edge, true), (destination, false)] {
-        ui.event(Event::PointerMoved(pos));
-        ui.step();
-        ui.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        ui.run_steps(2);
-    }
+    drag_edge(&mut ui, pos2(start.center().x, start.top() - 5.0));
     let end = outlined_pane(&ui);
     assert!((start.top() - end.top() - 50.0).abs() <= 1.0);
     assert_eq!(end.bottom(), start.bottom());
@@ -185,6 +184,39 @@ fn drawer_height_survives_restart_but_visibility_does_not() {
         press(&mut ui, Key::Enter);
         assert_eq!(outlined_pane(&ui), default);
     }
+}
+
+#[test]
+fn mixer_resize_does_not_overwrite_the_saved_roll_height() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fast-forward/drawer-height");
+    let handle = session();
+    let make_window = || {
+        let path = path.clone();
+        let mut ui = roll::frame_with(&handle, move |app| app.with_drawer_state(path.clone()));
+        ui.set_size(egui::vec2(940.0, 720.0));
+        ui.step();
+        ui
+    };
+    let mut ui = make_window();
+    roll::focus_roll(&mut ui);
+    ui.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    ui.step();
+    let roll = outlined_pane(&ui);
+    press(&mut ui, Key::X);
+    let mixer = ui.get_by_label("Mixer").rect();
+    let edge = pos2(470.0, mixer.top() - 4.0);
+    drag_edge(&mut ui, edge);
+    let resized = ui.get_by_label("Mixer").rect();
+    assert!((mixer.top() - resized.top() - 50.0).abs() <= 1.0);
+    drop(ui);
+
+    let mut reopened = make_window();
+    assert!(reopened.query_by_label("Mixer").is_none());
+    roll::focus_roll(&mut reopened);
+    assert_eq!(outlined_pane(&reopened), roll);
+    press(&mut reopened, Key::X);
+    assert_eq!(reopened.get_by_label("Mixer").rect(), resized);
 }
 
 #[test]
