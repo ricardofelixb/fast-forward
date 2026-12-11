@@ -181,6 +181,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
+        "audio scale" => audio_scale(&data),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
         "audio buffer" => audio_buffer(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
@@ -382,6 +383,26 @@ fn audio_tempo(report: &TempoReport) -> Result<()> {
         )?;
     } else {
         writeln!(out, "No steady pulse found.")?;
+    }
+    Ok(())
+}
+
+fn audio_scale(report: &Value) -> Result<()> {
+    let file = report["file"].as_str().context("missing file name")?;
+    let mut out = io::stdout().lock();
+    if let Some(name) = report["name"].as_str() {
+        let confidence = report["confidence"]
+            .as_f64()
+            .context("missing key confidence")?;
+        let cents = report["tuning_cents"]
+            .as_i64()
+            .context("missing tuning offset")?;
+        writeln!(
+            out,
+            "{file}: {name} (confidence {confidence:.2}, tuning {cents} cents)"
+        )?;
+    } else {
+        writeln!(out, "{file}: no key detected")?;
     }
     Ok(())
 }

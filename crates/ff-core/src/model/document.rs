@@ -1068,6 +1068,7 @@ impl Project {
             | Command::AudioInfo { .. }
             | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
+            | Command::AudioScale { .. }
             | Command::AudioCompare { .. }
             | Command::AudioBuffer { .. }
             | Command::AudioList

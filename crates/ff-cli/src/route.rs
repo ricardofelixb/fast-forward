@@ -339,6 +339,7 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     | Command::AudioInfo { file }
     | Command::AudioMeasure { file, .. }
     | Command::AudioTempo { file, .. }
+    | Command::AudioScale { file }
     | Command::AudioImport { file, .. }
     | Command::PatchImport { file, .. }
     | Command::KitImport { file, .. }

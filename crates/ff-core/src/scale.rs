@@ -75,6 +75,12 @@ impl Root {
         Self::B,
     ];
 
+    /// Spells a pitch class with sharps, wrapping at the octave.
+    #[must_use]
+    pub const fn from_pitch_class(class: u8) -> Self {
+        Self::SHARPS[(class % 12) as usize]
+    }
+
     /// Returns the root's pitch class, with C as zero.
     #[expect(
         clippy::trivially_copy_pass_by_ref,
@@ -243,13 +249,13 @@ impl Scale {
 
     pub(crate) fn sharp_notes(self) -> impl Iterator<Item = &'static str> {
         self.degrees()
-            .map(|class| Root::SHARPS[usize::from(class)].as_str())
+            .map(|class| Root::from_pitch_class(class).as_str())
     }
 }
 
 /// Formats a MIDI pitch as a sharp-spelled note name with its octave.
 pub fn pitch_name(pitch: u8) -> String {
-    let name = Root::SHARPS[usize::from(pitch % 12)].as_str();
+    let name = Root::from_pitch_class(pitch).as_str();
     let octave = i16::from(pitch / 12) - 1;
     format!("{name}{octave}")
 }

@@ -2020,9 +2020,16 @@ impl App {
                 {
                     self.message =
                         format!("Added clip {clip} ({file}, {seconds:.2} s) to {track}.");
-                } else if name != "scale fix"
-                    && let Some(track) = value.get("track").and_then(Value::as_str)
-                {
+                } else if name == "audio scale" {
+                    // Keep the key and tuning in view; raw chroma is available in CLI JSON.
+                    self.show_command_output(&serde_json::json!({
+                        "file": value["file"], "name": value["name"],
+                        "confidence": value["confidence"], "tuning_cents": value["tuning_cents"],
+                        "alternatives": value["alternatives"],
+                    }));
+                } else if name == "scale fix" {
+                    self.show_command_output(&value);
+                } else if let Some(track) = value.get("track").and_then(Value::as_str) {
                     self.message = format!("Added track {track}.");
                 } else if let Some(ret) = value.get("return").and_then(Value::as_str) {
                     self.message = format!("Added return {ret}.");
@@ -2050,8 +2057,7 @@ impl App {
                 } else if let Some(applied) = value.get("applied").and_then(Value::as_u64) {
                     self.message = format!("Applied {applied} edits.");
                 } else if value.is_object() || value.is_array() {
-                    self.overlay = serde_json::to_string_pretty(&value).ok();
-                    self.message = "Command complete".into();
+                    self.show_command_output(&value);
                 } else {
                     self.message = value.to_string();
                 }
@@ -2069,6 +2075,11 @@ impl App {
                 None
             }
         }
+    }
+
+    fn show_command_output(&mut self, value: &Value) {
+        self.overlay = serde_json::to_string_pretty(value).ok();
+        self.message = "Command complete".into();
     }
 }
 
