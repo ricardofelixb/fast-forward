@@ -37,7 +37,7 @@ Listen quietly. Check that the kick and bass lead, the clap lands clearly and th
 ## Low end
 - Give each low range one owner. Let the kick have the lowest thump and put the bass above or between kicks. Try the bass root on the kick pitch or an octave away. Keep both centred.
 - If the bass sustains under the kick, aim for 3 to 6 dB of ducking on each hit. At 124 BPM try `fast-forward track insert compressor t3 i1 --detector t1 --attack-ms 3 --release-ms 100 --ratio 4 --threshold-db -18`. Use the actual bass compressor and kick-only track IDs. A kit detector hears every pad. Adjust the threshold for your kick level and listen for the bass to recover.
-- When you add a part to a full mix or two parts crowd the bottom, run `clash` over beats where both play. Cut the part that should give way using its eight-band EQ. If it doesn't need the lows in or below that range, set a `high_pass` at `high_hz` with `--slope 24` for 24 dB/octave. If it needs its lows elsewhere, use a `peak` cut of 3 to 6 dB at `centre_hz` with the reported `q`. Run `clash` again and look for lower `overlap` in that range. Leave the track and master volumes where you balanced them.
+- When you add a part to a full mix or two parts crowd the bottom, run `clash` over beats where both play. Cut the part that should give way using its eight-band EQ, then rerun `clash` over the same beats. If the part doesn't need the lows in or below that range, set a `high_pass` at `high_hz` with `--slope 24` for 24 dB/octave. Look for lower `overlap` in the affected bands. It may drop only modestly. If the part needs its lows elsewhere, use a `peak` cut of 3 to 6 dB at `centre_hz` with the reported `q`. Check that its level in that range, `a_db` for the first part or `b_db` for the second, falls by about the cut depth. Look for `louder` to shift toward the part that should win. `overlap` can stay the same after a peak cut. Leave the track and master volumes where you balanced them.
   The range's `louder` tells you which part is winning: `a` is the first, `b` the second, and `even` means they're within 3 dB.
 
 ## Tone, space and pan
@@ -165,7 +165,7 @@ In a fresh scratch folder, save the notes below as `carve-groove.jsonl`. Loop on
 {"cmd":"note add","args":{"track":"t3","pitch":"A2","start":1.25,"length":1.25}}
 {"cmd":"note add","args":{"track":"t3","pitch":"B3","start":2.5,"length":1.5}}
 ```
-Read `ranges` before choosing EQ settings. Here the low range ends near 140 Hz, so the 120 Hz high-pass is within one third-octave band of `high_hz`. Add the 250 Hz peak cut only if `ranges` also names a low-mid clash, as it does here. This example uses `q` of 1.4 for a broader cut than the report suggests. Compare `clash` overlap in the same bands and use `spectrum --track t3` to check where the cut landed. Check `mixer` for unchanged volume and `measure` for zero clipped samples.
+Read `ranges` before choosing EQ settings. Here the low range ends near 140 Hz, so the 120 Hz high-pass is within one third-octave band of `high_hz`. Add the 250 Hz peak cut only if `ranges` also names a low-mid clash, as it does here. This example uses `q` of 1.4 for a broader cut than the report suggests. Compare `clash` overlap in the high-passed lows. Near 250 Hz, look for `a_db` to fall by about 3 dB and `louder` to shift to `b`. Use `spectrum --track t3` to check where the cuts landed. Check `mixer` for unchanged volume and `measure` for zero clipped samples.
 <!-- run: carve-low-end -->
 ```sh
 fast-forward project new groove.ffp
