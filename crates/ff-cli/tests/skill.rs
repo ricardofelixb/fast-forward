@@ -653,6 +653,31 @@ fn skill_mix_automation_sweeps_the_low_end_out_before_the_drop() {
     );
 }
 
+#[test]
+fn skill_mix_automation_rides_follow_section_density() {
+    let replies = run_mix_automation_example("ride-by-density").unwrap();
+    let spread = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        let sections = data["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 3, "{data}");
+        let mut levels = Vec::new();
+        for (section, (start, end)) in
+            sections
+                .iter()
+                .zip([(0.0, 16.0), (16.0, 32.0), (32.0, 48.0)])
+        {
+            assert_eq!(section["start"], start);
+            assert_eq!(section["end"], end);
+            levels.push(section["mix"]["rms_dbfs"].as_f64().expect("section RMS"));
+        }
+        levels.sort_by(f64::total_cmp);
+        levels[2] - levels[0]
+    };
+    let before = spread("fast-forward -p song.ffp overview --to 48 --json");
+    let after = spread("fast-forward -p song.ffp overview --from 0 --to 48 --json");
+    assert!(after < before, "section RMS spread: {before} -> {after} dB");
+}
+
 fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
     let text = run(root, &["skill", "--reference", "targeted-edits"]);
     let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
