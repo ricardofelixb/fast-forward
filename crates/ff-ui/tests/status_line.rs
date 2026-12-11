@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use egui::{Color32, FontId, Rect, Shape, TextStyle, epaint::TextShape, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
+use ff_core::{Command, Mode, Root};
 use ff_dsp::MeterFrame;
 use ff_engine::{
     Session, Status,
@@ -14,7 +15,7 @@ use ff_engine::{
 use ff_ui::{App, Palette, UiOptions, transport_bar};
 
 #[test]
-fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
+fn the_window_shows_the_song_scale_without_displacing_the_master_meter() {
     let handle = Session::start_with_options(
         None,
         AudioOptions {
@@ -40,6 +41,21 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
             })
             .show(ui);
         });
+    assert!(harness.query_by_label("D min").is_none());
+    handle
+        .execute(
+            Command::ScaleSet {
+                root: Root::D,
+                mode: Mode::Minor,
+            }
+            .into(),
+        )
+        .result
+        .unwrap();
+    harness.step();
+    let scale = harness.get_by_label("D min").rect();
+    assert!(scale.left() >= harness.get_by_label_contains(" BPM").rect().right());
+
     for width in [940.0, 480.0, 240.0] {
         harness.set_size(vec2(width, 600.0)).step();
         let meter = harness.get_by_label("Master meter").rect();
@@ -51,6 +67,19 @@ fn the_window_keeps_the_horizontal_master_meter_at_the_right() {
             "{width}: {meter:?}"
         );
     }
+    assert!(harness.query_by_label("D min").is_none());
+    assert!(
+        (240_u16..940).rev().step_by(4).any(|width| {
+            harness.set_size(vec2(f32::from(width), 600.0)).step();
+            harness.query_by_label("D min").is_none()
+                && harness.query_by_label_contains(" beats").is_some()
+        }),
+        "the scale should drop before the beat total"
+    );
+
+    handle.execute(Command::ScaleClear.into()).result.unwrap();
+    harness.set_size(vec2(940.0, 600.0)).step();
+    assert!(harness.query_by_label("D min").is_none());
 }
 
 fn row() -> Harness<'static, Status> {

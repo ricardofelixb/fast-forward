@@ -4152,6 +4152,80 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward scale set D minor",
+      "group": "scale",
+      "kind": "edit",
+      "name": "scale set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Root note spelling",
+          "max": null,
+          "min": null,
+          "name": "root",
+          "required": true,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "C",
+            "C#",
+            "Db",
+            "D",
+            "D#",
+            "Eb",
+            "E",
+            "F",
+            "F#",
+            "Gb",
+            "G",
+            "G#",
+            "Ab",
+            "A",
+            "A#",
+            "Bb",
+            "B"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Scale mode",
+          "max": null,
+          "min": null,
+          "name": "mode",
+          "required": true,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "major",
+            "minor",
+            "harmonic-minor",
+            "melodic-minor",
+            "dorian",
+            "phrygian",
+            "lydian",
+            "mixolydian",
+            "locrian",
+            "major-pentatonic",
+            "minor-pentatonic",
+            "blues"
+          ]
+        }
+      ],
+      "summary": "Set the song scale",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward scale clear",
+      "group": "scale",
+      "kind": "edit",
+      "name": "scale clear",
+      "needs_app": false,
+      "params": [],
+      "summary": "Clear the song scale",
+      "undoable": true
+    },
+    {
       "example": "fast-forward send set t1 r1 -12",
       "group": "send",
       "kind": "edit",

@@ -409,6 +409,7 @@ impl App {
                     &self.palette,
                     recording_colour,
                     self.keyboard_midi.octave(),
+                    project.scale(),
                 );
             });
         Panel::bottom("status")

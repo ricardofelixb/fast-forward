@@ -4,6 +4,7 @@ use egui::{
     Color32, FontId, Layout, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2,
     text::LayoutJob, vec2,
 };
+use ff_core::Scale;
 use ff_dsp::MeterFrame;
 use ff_engine::Status;
 
@@ -30,6 +31,7 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette
         palette,
         palette.red,
         None,
+        None,
     );
 }
 
@@ -40,6 +42,7 @@ pub(crate) fn draw_with_recording_colour(
     palette: &Palette,
     recording_colour: Color32,
     keyboard_octave: Option<u8>,
+    scale: Option<&Scale>,
 ) {
     let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
     let cell = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M'));
@@ -77,6 +80,19 @@ pub(crate) fn draw_with_recording_colour(
     };
     row.transport(status, with_lamps, with_total, palette, recording_colour);
     if with_total {
+        if let Some(scale) = scale {
+            let root = scale.root.as_str();
+            let mode = scale.mode.short();
+            let count = 2 + root.len() + mode.len();
+            if row.rest.width() >= cells(count, cell) {
+                row.text(
+                    count,
+                    "scale",
+                    format!(" {root} {mode}"),
+                    palette.foreground,
+                );
+            }
+        }
         row.session(status, palette);
     }
     row.rest = warning;

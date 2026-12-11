@@ -1,0 +1,58 @@
+feature_name: Keep a song in one scale
+core_value: An agent or musician can tell which audio clips, loops and note tracks agree with the song's key, fix stray notes on request, pitch-shift audio clips without changing their speed, and tune kicks and bass to the song's root, from the CLI and the window.
+summary: |
+  Fast Forward has no idea of musical key today. A project stores tempo but not a key, nothing analyses the pitch content of audio or notes, and audio clips cannot be transposed, so loops, samples and note tracks clash and an agent cannot hear or measure why.
+
+  This epic stores a song scale (root and mode) in the project, detects the key of audio files, clips and note tracks with a confidence value, reports for every clip and track whether it matches the song's scale, flags off-scale notes and snaps them to the nearest scale degree only when asked (all at once or note by note, one undo step), adds a per-clip pitch shift in semitones and cents that keeps the clip's speed in live playback, render and measure, shifts a loop into the song's key, and detects the fundamental of a kick, bass or one-shot so it can be tuned to the root through the clip shift, the kit pad pitch or the sampler key. The agent skill gains a reference on keeping everything in scale, with worked examples the skill tests run.
+
+  Pitch shifting needs a new DSP piece. Rubber Band is GPL and deny.toml allows no GPL licence; the available Rust Signalsmith bindings are a C++ build with a duplicate bindgen and a questionable `Sync` impl, or a pure-Rust port published eight days ago. The epic therefore writes a peak-locked phase vocoder in ff-dsp on top of realfft and rubato, which the workspace already uses, and pre-renders each shifted clip off the audio thread into the audio pool, so the audio thread is unchanged and live playback, render and measure play the same samples.
+in_scope:
+  - 'e19s01: A song scale (root and mode) stored in the project, set with `scale set` and `scale clear`, shown by `state` and in the window transport bar.'
+  - 'e19s02: `scale check` lists off-scale notes per note track; `scale fix` snaps all of a track''s off-scale notes, or named notes, to the nearest scale degree in one undo step.'
+  - 'e19s03: The piano roll marks off-scale notes and dims rows outside the scale; Ctrl+K snaps the selected (or all off-scale) notes.'
+  - 'e19s04: Key detection DSP (tuning-aware chroma and key profiles with a confidence) and `audio scale FILE`.'
+  - 'e19s05: `scale detect` for one note track, audio track or clip, and `scale report` listing every track and clip with its detected key and whether it matches the song scale.'
+  - 'e19s06: An offline pitch shifter in ff-dsp that keeps length and speed (phase vocoder with peak locking plus resampling).'
+  - 'e19s07: Per-clip pitch shift in semitones and cents (`audio pitch`), stored in the project and heard identically in live playback, render and measure.'
+  - 'e19s08: `scale match` shifts a loop into the song''s key; the audio inspector and the timeline show and step the clip shift.'
+  - 'e19s09: Fundamental detection for kicks, bass and one-shots: `audio fundamental FILE` and `tune detect` for clips, kit pads and sampler tracks.'
+  - 'e19s10: `tune set` tunes a clip, a kit pad or a sampler track to the song root or a chosen note.'
+  - 'e19s11: Agent skill reference `scale.md` on keeping everything in scale, with worked examples run by the skill tests.'
+  - 'e19s12: End-to-end check on a test song with an off-scale loop, an untuned kick and a stray bass note.'
+out_of_scope:
+  - Spectrum, EQ, fades, mix overview and automation-mixing tools. They belong to the parallel epic e18-mixing-toolkit; this epic uses none of their command names (`spectrum`, `eq`, `fade`, `overview`, `automation`) and reuses e18’s landed STFT helper without changing its spectrum or EQ behavior.
+  - Time-stretching to change a clip's speed or fit a loop to the tempo. The shifter keeps duration fixed; a tempo-matching stretch is a later epic.
+  - Formant preservation and a dedicated transient-preserving mode. Shifted vocals sound chipmunk-like at large shifts; drums smear slightly. Listed as accepted limits of e19s06.
+  - Key changes within a song, a scale per track or per section, and time signatures. The song has one scale.
+  - Chord detection, harmony suggestions, melody generation in a scale, and scale-locked MIDI input or recording.
+  - Automatic fixing. Nothing changes notes or pitch unless a fix, match or tune command (or the Ctrl+K key) is run.
+  - Pitch-correcting monophonic audio note by note (Auto-Tune style) and shifting audio by more than one octave.
+  - Retuning an arbitrary synth graph or CLAP instrument. Native synth patches can be probed on a track and tuned through a mapped kit pad; `scale check` and `scale fix` handle melodic synth notes. A sampler track can tune its sample key directly.
+  - Microtonal scales, custom scale definitions and tunings other than 12-tone equal temperament at A4 = 440 Hz.
+  - Window panels for detection, the scale report or tuning. The window's command prompt runs those commands; the visible window work is the transport readout, piano-roll marking and snapping, and the clip pitch row and label.
+constraints:
+  - 'AGENTS.md applies: `#![forbid(unsafe_code)]` in every touched crate, no `unwrap()` outside tests, `#[expect]` not `#[allow]`, deterministic output, a module with children in `name.rs` beside `name/`, one pull request per story, and every command change updates crates/ff-cli/skill/references/commands.md in the same story (checked by `cargo nextest run -p ff-cli --locked -E ''test(skill_)''`).'
+  - 'No new external crates. Pitch shifting uses realfft and rubato from `[workspace.dependencies]`; ff-dsp inherits rubato from the workspace. Rubber Band (GPL-2.0-or-later) is denied by deny.toml''s licence list; signalsmith-stretch 0.1.3 builds C++ with bindgen 0.70 next to the workspace''s bindgen 0.72.1 and declares `unsafe impl Sync` on a type with `&self` mutation [SUS]; audio-stretch 0.1.0 is a single release published 2026-12-02 [SUS].'
+  - 'The .ffp file keeps `format_version` 2. No existing file stores a scale or a clip pitch (searched model.rs:37–49, clip.rs:26 and every .ffp/json/yaml fixture), so no legacy reader is written. The new fields are optional and omitted when unset, so files without a scale or shift stay byte-identical and older builds still open new files (they ignore the fields and drop them on save).'
+  - 'The audio thread does not change and does not allocate. Shifted audio is rendered on the owner thread when the pool is synced (crates/ff-engine/src/media.rs:190) and cached by file, output rate and cents.'
+  - 'Live playback, `render` and `measure` read the same shifted samples; crates/ff-engine/tests/audio_playback.rs proves it frame for frame.'
+  - 'Commands that analyse audio and then edit (`scale match`, `tune set`) resolve their result in `prepare_for_project` (crates/ff-engine/src/media/import.rs:17) into hidden fields, like `audio import`, so undo, redo and batches replay the stored value and never re-analyse.'
+  - 'Command names: groups `scale`, `tune`, and `audio scale`, `audio pitch`, `audio fundamental`. None collides with an existing command or with e18''s planned spectrum, EQ, fade, overview or automation commands.'
+  - 'crates/ff-cli/skill/references/commands.md is at 200 of its 200-line budget (crates/ff-cli/src/skill/gate.rs:202). e19s01 frees lines for the new "Scale and tuning" section by tightening prose; never raise the limit.'
+  - 'e18s01 landed the shared STFT helper crates/ff-dsp/src/spectrum.rs at 3d674582 (`Spectrum::new(window)`, `magnitudes`, `hann`); e19s04 reuses it unchanged, so `measure` and `spectrum` output stays the same.'
+  - 'Stories aim for about 400 authored lines including tests, not counting generated command-catalog snapshots. The last story is the end-to-end check. At each command PR, run registry examples, review help/catalog snapshots, and follow AGENTS.md for intentional snapshot updates. UI stories inspect both shot themes; sharing the existing result overlay avoids separate analysis panels.'
+success_criteria:
+  - '`scale set D minor` is saved in the project, shown by `state` and in the window, and undone by one `undo`.'
+  - '`scale report --json` on a song accounts for every track and clip by ID, listing pitched items with a detected key, a confidence in [0, 1] and a match of `same`, `relative`, `near`, `clash` or `unknown`.'
+  - '`scale check` lists every off-scale note and changes nothing; `scale fix t1` or `scale fix t1 n4` snaps only what was asked, and one `undo` restores it.'
+  - '`audio pitch c3 -2 --cents 15` changes the clip''s pitch by −185 cents without changing its length or onset times, live and in `render`, with identical samples in both.'
+  - '`scale match c3` moves an E minor loop into a D minor song with a shift of −2 semitones (plus its tuning correction).'
+  - '`tune set t1 --pad C2 --to root` tunes a kick pad so `tune detect` reports it within 50 cents of the song root.'
+  - 'The skill''s scale reference runs end to end in the skill tests, and the e19s12 song finishes with every row matching and no off-scale notes left except those the test keeps on purpose.'
+references:
+  - 'Impact map: explorer job fast-forward-d8094d at 316dd800. Rechecked at 3d674582 (e18s01 `spectrum`): `git diff --name-status 316dd800` touches crates/ff-dsp/src/{lib,measure,render,spectrum}.rs, crates/ff-engine/src/{query,session}.rs, crates/ff-core/src/registry.rs, crates/ff-core/src/model/document.rs, crates/ff-cli/src/output.rs, commands.md and command snapshots; then fc142df4 (e18s02 `clash`: registry, query, output, document, commands.md, crates/ff-dsp/src/spectrum.rs `MonoFrames`) and d1ad9108 (e18s03/e18s04 eight-band EQ and its window view: registry, document, crates/ff-dsp/src/eq.rs, crates/ff-ui/src/patch_panel/effects); none of them touches the audio pool, clips, kits, pitch detection or the timeline, as of d1ad9108. Focused refresh fast-forward-0b1158 at 5524bef3 (e18s05) checked the newly shared AudioClip fields, clip_mut/audio_mut, joint PCM lookup, cache, list replies, docs, audio_fades, audio_lane and audio_playback tests. Preserve the landed fade behavior and exercise differently shifted clips across a joint in e19s07. No other untracked targets/callers/tests at this check.'
+  - 'Key profiles: C. L. Krumhansl, Cognitive Foundations of Musical Pitch (1990), Krumhansl–Kessler major and minor probe-tone profiles; D. Temperley, What''s Key for Key? (1999) for the alternative weights.'
+  - 'Phase vocoder with peak locking: J. Laroche and M. Dolson, Improved Phase Vocoder Time-Scale Modification of Audio, IEEE Trans. Speech and Audio Processing 7(3), 1999.'
+  - 'YIN: A. de Cheveigné and H. Kawahara, YIN, a fundamental frequency estimator for speech and music, JASA 111(4), 2002 (already used by crates/ff-dsp/src/pitch.rs).'
+  - 'Rejected libraries: Rubber Band (https://breakfastquay.com/rubberband/, GPL-2.0-or-later or commercial); signalsmith-stretch 0.1.3 on crates.io (MIT bindings to the MIT C++ library); audio-stretch 0.1.0 on crates.io (MIT, pure-Rust port of Signalsmith Stretch 1.3.2).'
+  - 'Related capsules: e04 (audio clips), e06 (excluded piano-roll scale highlighting, specs/epics/e06-ui-detail-pass/scope.yaml:78), e12 (hum pitch detection), e13s01 (audio compare), e18-mixing-toolkit (parallel; capsule and e18s01–e18s05 landed by 5524bef3; e18 claims `spectrum`, `clash`, `overview`, `audio fade`, `audio crossfade`).'

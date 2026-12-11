@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
-    EqShape, FadeCurve, InsertKind, Pitch, Ticks,
+    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -736,6 +736,11 @@ commands! {
     } => "note add", Edit, "Add a note", "fast-forward note add t1 C4 0 1 --vel 90";
     TempoSet { bpm: f64 => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, true, None, Positional, "Beats per minute") }
         => "tempo set", Edit, "Set the tempo", "fast-forward tempo set 100";
+    ScaleSet {
+        root: Root => param("root", ParamType::OneOf { values: Root::VALUES }, true, None, Positional, "Root note spelling"),
+        mode: Mode => param("mode", ParamType::OneOf { values: Mode::VALUES }, true, None, Positional, "Scale mode"),
+    } => "scale set", Edit, "Set the song scale", "fast-forward scale set D minor";
+    ScaleClear => "scale clear", Edit, "Clear the song scale", "fast-forward scale clear";
     LoopSet {
         start: Ticks => param("start", Beats, true, None, Positional, "First beat of the loop"),
         end: Ticks => param("end", Beats, true, None, Positional, "End beat, after start"),
@@ -1461,6 +1466,8 @@ impl Command {
             | Self::ReturnEffectSet { .. }
             | Self::SendRemove { .. }
             | Self::TempoSet { .. }
+            | Self::ScaleSet { .. }
+            | Self::ScaleClear
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }
             | Self::NoteSwing { .. }

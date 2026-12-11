@@ -8,13 +8,13 @@ use std::{
     sync::Arc,
 };
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use super::{
     AudioClip, ClapSound, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end,
     split_param_target,
 };
-use crate::{Command, Pitch, Ticks, patch::parse_kind, registry::check_range};
+use crate::{Command, Pitch, Scale, Ticks, patch::parse_kind, registry::check_range};
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
 
@@ -97,7 +97,13 @@ pub enum Outcome {
         /// The new tempo in beats per minute.
         tempo: f64,
     },
-    /// An edit that does not return a new ID or tempo.
+    /// The song scale changed.
+    Scale {
+        /// The new scale, or none if it was cleared.
+        #[serde(serialize_with = "scale_reply")]
+        scale: Option<Scale>,
+    },
+    /// An edit without a command-specific reply.
     Changed {
         /// The command that applied.
         command: &'static str,
@@ -107,6 +113,24 @@ pub enum Outcome {
         /// Number of edits applied.
         applied: usize,
     },
+}
+
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde serialize_with borrows the field as declared"
+)]
+fn scale_reply<S: Serializer>(scale: &Option<Scale>, serializer: S) -> Result<S::Ok, S::Error> {
+    scale
+        .map(|scale| {
+            serde_json::json!({
+                "root": scale.root,
+                "mode": scale.mode,
+                "name": scale.to_string(),
+                "notes": scale.sharp_notes().collect::<Vec<_>>(),
+            })
+        })
+        .serialize(serializer)
 }
 
 #[derive(Clone, Copy)]
@@ -652,6 +676,20 @@ impl Project {
             Command::TempoSet { bpm } => {
                 self.tempo = bpm;
                 Outcome::Tempo { tempo: bpm }
+            }
+            Command::ScaleSet { root, mode } => {
+                self.scale = Some(Scale { root, mode });
+                Outcome::Scale { scale: self.scale }
+            }
+            Command::ScaleClear => {
+                if self.scale.take().is_none() {
+                    return Err(CommandError::new(
+                        "no_scale",
+                        "The song has no scale.",
+                        "fast-forward scale set D minor",
+                    ));
+                }
+                Outcome::Scale { scale: None }
             }
             Command::LoopSet { start, end } => {
                 self.loop_region.start = start;

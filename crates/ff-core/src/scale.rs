@@ -1,0 +1,221 @@
+//! A spelled root and its scale intervals, independent of playback.
+
+use std::{fmt, str::FromStr};
+
+use serde::{Deserialize, Serialize};
+
+// Keep the registry choices, text parser and file spellings in the same table.
+macro_rules! spellings {
+    ($(#[$meta:meta])* $ty:ident, $field:literal { $($variant:ident => $name:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "&'static str")]
+        pub enum $ty {
+            $(#[doc = $name] $variant),+
+        }
+
+        impl $ty {
+            pub(crate) const VALUES: &[&str] = &[$($name),+];
+
+            /// Returns the spelling used in project files and commands.
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $name),+ }
+            }
+        }
+
+        impl From<$ty> for &'static str {
+            fn from(value: $ty) -> Self {
+                value.as_str()
+            }
+        }
+
+        impl FromStr for $ty {
+            type Err = String;
+
+            fn from_str(text: &str) -> Result<Self, Self::Err> {
+                match text {
+                    $($name => Ok(Self::$variant),)+
+                    _ => Err(format!("unknown scale {} {text:?}", $field)),
+                }
+            }
+        }
+
+        impl TryFrom<String> for $ty {
+            type Error = String;
+
+            fn try_from(text: String) -> Result<Self, Self::Error> {
+                text.parse()
+            }
+        }
+    };
+}
+
+spellings! {
+    /// A root spelled as entered. Enharmonic spellings compare equal.
+    Root, "root" {
+        C => "C", CSharp => "C#", DFlat => "Db", D => "D", DSharp => "D#", EFlat => "Eb",
+        E => "E", F => "F", FSharp => "F#", GFlat => "Gb", G => "G", GSharp => "G#",
+        AFlat => "Ab", A => "A", ASharp => "A#", BFlat => "Bb", B => "B",
+    }
+}
+
+impl Root {
+    const SHARPS: [Self; 12] = [
+        Self::C,
+        Self::CSharp,
+        Self::D,
+        Self::DSharp,
+        Self::E,
+        Self::F,
+        Self::FSharp,
+        Self::G,
+        Self::GSharp,
+        Self::A,
+        Self::ASharp,
+        Self::B,
+    ];
+
+    /// Returns the root's pitch class, with C as zero.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub const fn pitch_class(&self) -> u8 {
+        match self {
+            Self::C => 0,
+            Self::CSharp | Self::DFlat => 1,
+            Self::D => 2,
+            Self::DSharp | Self::EFlat => 3,
+            Self::E => 4,
+            Self::F => 5,
+            Self::FSharp | Self::GFlat => 6,
+            Self::G => 7,
+            Self::GSharp | Self::AFlat => 8,
+            Self::A => 9,
+            Self::ASharp | Self::BFlat => 10,
+            Self::B => 11,
+        }
+    }
+}
+
+impl PartialEq for Root {
+    fn eq(&self, other: &Self) -> bool {
+        self.pitch_class() == other.pitch_class()
+    }
+}
+
+impl Eq for Root {}
+
+spellings! {
+    /// A fixed pattern of ascending semitone intervals from the root.
+    #[derive(PartialEq, Eq)]
+    Mode, "mode" {
+        Major => "major", Minor => "minor", HarmonicMinor => "harmonic-minor",
+        MelodicMinor => "melodic-minor", Dorian => "dorian", Phrygian => "phrygian",
+        Lydian => "lydian", Mixolydian => "mixolydian", Locrian => "locrian",
+        MajorPentatonic => "major-pentatonic", MinorPentatonic => "minor-pentatonic",
+        Blues => "blues",
+    }
+}
+
+impl Mode {
+    const fn pattern(self) -> (&'static str, &'static [u8]) {
+        match self {
+            Self::Major => ("maj", &[0, 2, 4, 5, 7, 9, 11]),
+            Self::Minor => ("min", &[0, 2, 3, 5, 7, 8, 10]),
+            Self::HarmonicMinor => ("hmin", &[0, 2, 3, 5, 7, 8, 11]),
+            Self::MelodicMinor => ("mmin", &[0, 2, 3, 5, 7, 9, 11]),
+            Self::Dorian => ("dor", &[0, 2, 3, 5, 7, 9, 10]),
+            Self::Phrygian => ("phr", &[0, 1, 3, 5, 7, 8, 10]),
+            Self::Lydian => ("lyd", &[0, 2, 4, 6, 7, 9, 11]),
+            Self::Mixolydian => ("mix", &[0, 2, 4, 5, 7, 9, 10]),
+            Self::Locrian => ("loc", &[0, 1, 3, 5, 6, 8, 10]),
+            Self::MajorPentatonic => ("pmaj", &[0, 2, 4, 7, 9]),
+            Self::MinorPentatonic => ("pmin", &[0, 3, 5, 7, 10]),
+            Self::Blues => ("blues", &[0, 3, 5, 6, 7, 10]),
+        }
+    }
+
+    /// The abbreviation for the transport bar.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub const fn short(&self) -> &'static str {
+        self.pattern().0
+    }
+}
+
+/// A 12-bit set of pitch classes, with bit zero representing C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PitchSet(u16);
+
+impl PitchSet {
+    /// Returns whether the set contains a pitch class from 0 through 11.
+    pub fn contains(self, pitch_class: u8) -> bool {
+        pitch_class < 12 && self.0 & (1 << pitch_class) != 0
+    }
+}
+
+/// A song's spelled root and mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scale {
+    /// The tonic, kept as originally spelled.
+    pub root: Root,
+    /// The interval pattern above the tonic.
+    pub mode: Mode,
+}
+
+impl Scale {
+    fn degrees(self) -> impl Iterator<Item = u8> {
+        let root = self.root.pitch_class();
+        self.mode
+            .pattern()
+            .1
+            .iter()
+            .map(move |step| (root + step) % 12)
+    }
+
+    /// Returns the pitch classes in this scale.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub fn pitch_classes(&self) -> PitchSet {
+        PitchSet(self.degrees().fold(0, |bits, class| bits | (1 << class)))
+    }
+
+    /// Returns whether the MIDI note belongs to this scale, in any octave.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub fn contains(&self, midi: u8) -> bool {
+        self.pitch_classes().contains(midi % 12)
+    }
+
+    /// Returns the seven-note reference set, using the parent scale for pentatonic and blues.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies a borrowed receiver"
+    )]
+    pub fn reference(&self) -> PitchSet {
+        let mode = match self.mode {
+            Mode::MajorPentatonic => Mode::Major,
+            Mode::MinorPentatonic | Mode::Blues => Mode::Minor,
+            other => other,
+        };
+        Self { mode, ..*self }.pitch_classes()
+    }
+
+    pub(crate) fn sharp_notes(self) -> impl Iterator<Item = &'static str> {
+        self.degrees()
+            .map(|class| Root::SHARPS[usize::from(class)].as_str())
+    }
+}
+
+impl fmt::Display for Scale {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{} {}", self.root.as_str(), self.mode.as_str())
+    }
+}

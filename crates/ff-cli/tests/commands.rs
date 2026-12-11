@@ -380,11 +380,10 @@ fn each_registry_example_runs_against_a_fixture() {
             .example
             .strip_prefix("fast-forward ")
             .unwrap_or_else(|| panic!("{} must use fast-forward: {}", spec.name, spec.example));
-        if spec.name == "generate" {
-            continue; // The example needs a prompt, model assets and inference.
-        }
-        if spec.needs_app() || spec.name == "serve" || spec.parts().0 == "launcher" {
-            continue; // Covered by the live session and launcher tests.
+        let (group, _) = spec.parts();
+        // Inference and commands that need the app or launcher have separate tests.
+        if matches!(spec.name, "generate" | "serve") || spec.needs_app() || group == "launcher" {
+            continue;
         }
         let temp = tempdir().unwrap();
         let dir = temp.path();
@@ -392,11 +391,12 @@ fn each_registry_example_runs_against_a_fixture() {
         for (pitch, start) in [("C4", "0"), ("E4", "0"), ("G4", "0.25")] {
             edit(dir, &["note", "add", "t1", pitch, start, "1"]);
         }
-        if matches!(spec.parts().0, "return" | "send") && spec.name != "return add" {
+        if matches!(group, "return" | "send") && spec.name != "return add" {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
         seed_inserts_for_example(dir, spec.name);
         match spec.name {
+            "scale clear" => drop(edit(dir, &["scale", "set", "D", "minor"])),
             "track plugin" | "plugin param list" | "plugin param get" | "plugin param set" => {
                 fs::create_dir(dir.join("system")).unwrap();
                 fs::write(dir.join("system/fixture.clap"), []).unwrap();
@@ -449,7 +449,7 @@ fn each_registry_example_runs_against_a_fixture() {
             "patch remove" | "patch rename" | "block add" | "block remove" | "block set"
             | "cable add" | "cable remove" => {
                 edit(dir, &["patch", "new", "mypad", "--from", "init"]);
-                if spec.name != "block add" && matches!(spec.parts().0, "block" | "cable") {
+                if spec.name != "block add" && matches!(group, "block" | "cable") {
                     edit(dir, &["block", "add", "mypad", "osc", "--id", "osc2"]);
                 }
                 if spec.name == "cable remove" {

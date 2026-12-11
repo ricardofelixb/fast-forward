@@ -56,6 +56,7 @@ Commands:
   project     project commands
   return      return commands
   sample      sample commands
+  scale       scale commands
   send        send commands
   skill       Print the bundled Fast Forward skill
   tempo       tempo commands

@@ -1,0 +1,25 @@
+story_id: e19s10
+title: "Tune a clip, kit pad or sampler track by its measured pitch"
+spec: e19s10-tune-target.md
+status: failing
+bcps: 8
+verify: "cargo nextest run -p ff-core --locked --test tune --test undo --test edits && cargo nextest run -p ff-cli --locked --test tune && cargo nextest run -p ff-dsp --locked --test sampler --test factory_kit && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: "Apply a validated prepared clip, pad or sampler setting as one edit. Preserve unrelated routes and reject unprepared or forged input."
+    status: failing
+    risk: P1
+    allure: {severity: high, categories: [core]}
+    verify: "cargo nextest run -p ff-core --locked --test tune --test undo --test edits"
+  - id: 2
+    description: "Resolve exact note or nearest root, protect factory/shared sounds, test the sampler sign and candidate graph, and verify measured output, rollback and live history."
+    status: failing
+    risk: P0
+    allure: {severity: critical, categories: [tuning]}
+    verify: "cargo nextest run -p ff-cli --locked --test tune && cargo nextest run -p ff-dsp --locked --test sampler --test factory_kit"
+  - id: 3
+    description: "Document tuning limits and result, seed an editable kit for the registry example and display the result in the prompt. Extend the fundamental scene and inspect both themes."
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [skill]}
+    verify: "cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh fundamental && test -s target/shots/fundamental-dark.png && test -s target/shots/fundamental-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
