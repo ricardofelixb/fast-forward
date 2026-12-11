@@ -1825,6 +1825,78 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_session_must_not_take_the_next_echo_edit() {
+        if !super::plugin_fixture::in_fixture(
+            "session::tests::a_dropped_session_must_not_take_the_next_echo_edit",
+        ) {
+            return;
+        }
+        let mut doc = ff_core::Document::new(ff_core::Project::new("Echo"));
+        for (name, args) in [
+            ("return add", &[][..]),
+            (
+                "return effect add",
+                &["r1", "clap", "--plugin", "ff.effect"],
+            ),
+        ] {
+            doc.execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        let mut effect = None;
+        let old = Session::start_with_audio(
+            None,
+            AudioOptions::default(),
+            true,
+            || doc.project().clone(),
+            cpal_input(),
+            true,
+            |project, options, meters, path| {
+                let (live, input) =
+                    LiveEngine::new_with_audio(project, ff_dsp::SAMPLE_RATE, meters, path);
+                effect = input.effect_state_handle("i1").cloned();
+                Ok((
+                    AudioOutput::silent(live, options.buffer, "test clock")?,
+                    input,
+                ))
+            },
+        )
+        .unwrap();
+        let effect = effect.unwrap();
+        let (entered, blocked) = mpsc::sync_channel(1);
+        let (resume, release) = mpsc::channel::<()>();
+        old.subscribe(move |_| {
+            let _sent = entered.try_send(());
+            let _resumed = release.recv();
+        });
+        let (reply, _ignored) = mpsc::sync_channel(1);
+        assert!(
+            old.send
+                .send(super::Message::Execute(
+                    Command::ClickOn.into(),
+                    super::RequestMode::Current,
+                    reply
+                ))
+                .is_ok()
+        );
+        blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+        drop(old);
+
+        // The old echo is the only possible consumer until we open the replacement.
+        let generation = effect.generation();
+        ff_clap::fixture_edit_feedback(0.8);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while effect.generation() == generation && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            effect.generation(),
+            generation,
+            "the dropped session consumed the next editor edit"
+        );
+        drop(resume);
+    }
+
+    #[test]
     fn failed_live_clap_preparation_keeps_assignment_and_batch_atomic() {
         if !super::plugin_fixture::in_fixture(
             "session::tests::failed_live_clap_preparation_keeps_assignment_and_batch_atomic",
