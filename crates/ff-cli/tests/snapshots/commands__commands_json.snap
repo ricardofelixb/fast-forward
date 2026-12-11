@@ -1148,6 +1148,39 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward audio source-tempo c4 125",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio source-tempo",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Source BPM; omit to restore native-speed playback",
+          "max": 400.0,
+          "min": 20.0,
+          "name": "bpm",
+          "required": false,
+          "type": "float",
+          "unit": "BPM",
+          "values": null
+        }
+      ],
+      "summary": "Set or clear the source tempo of an audio clip",
+      "undoable": true
+    },
+    {
       "example": "fast-forward audio pitch c3 -2 --cents 15",
       "group": "audio",
       "kind": "edit",

@@ -33,7 +33,7 @@ pub(super) fn draw(
                 draw_waveform(
                     ui,
                     audio,
-                    clip.length().beats() * (60.0 / tempo),
+                    clip.length().beats() * audio.source_seconds_per_beat(tempo),
                     track,
                     palette,
                     frame,
@@ -49,7 +49,7 @@ pub(super) fn draw(
 fn draw_waveform(
     ui: &mut Ui,
     audio: &AudioClip,
-    pass_seconds: f64,
+    source_seconds: f64,
     track: &Track,
     palette: &Palette,
     frame: &Frame<'_>,
@@ -69,7 +69,7 @@ fn draw_waveform(
                 &ui.painter().with_clip_rect(rect),
                 rect,
                 palette.track_colour(track.id()),
-                |x| f64::from((x - rect.left()) / rect.width()) * pass_seconds,
+                |x| f64::from((x - rect.left()) / rect.width()) * source_seconds,
                 |_| 1.0,
             );
         }
@@ -123,7 +123,11 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 },
                 generation,
             );
+            let source_tempo = audio
+                .source_tempo()
+                .map_or_else(|| "Native speed".to_owned(), |bpm| format!("{bpm} BPM"));
             for (label, value) in [
+                ("Source tempo", source_tempo),
                 ("Fade in", beat_length(audio.fade_in())),
                 ("Fade out", beat_length(audio.fade_out())),
                 ("Curve", curve_name(audio.curve()).to_owned()),

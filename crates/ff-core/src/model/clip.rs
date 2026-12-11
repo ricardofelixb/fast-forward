@@ -173,6 +173,11 @@ impl AudioClip {
         self.source_tempo
     }
 
+    /// Returns the source seconds covered by one beat of clip length.
+    pub fn source_seconds_per_beat(&self, project_tempo: f64) -> f64 {
+        60.0 / self.source_tempo.unwrap_or(project_tempo)
+    }
+
     /// Returns the ratio of playback duration to source duration.
     pub fn duration_scale(&self, project_tempo: f64) -> f64 {
         self.source_tempo

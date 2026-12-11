@@ -79,7 +79,7 @@ fn audio_import_requires_preparation_and_undoes_track_and_clip_together() {
     assert_eq!(clip.length(), Ticks::BAR);
     assert_eq!(
         json!(clip.audio()),
-        json!({"file":"audio/kick.wav","seconds":0.5,"offset":0.0,"gain_db":0.0})
+        json!({"file":"audio/kick.wav","seconds":0.5,"offset":0.0,"gain_db":0.0,"source_tempo":120.0})
     );
     doc.undo().unwrap();
     assert_eq!(doc.project().tracks(), []);

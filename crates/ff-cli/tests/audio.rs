@@ -920,6 +920,7 @@ fn render_and_measure_include_imports_and_report_missing_sources() {
     };
     assert_eq!(clips()["clips"][0]["missing"], false);
 
+    ok(run(&["tempo", "set", "124"]));
     let scoped = |name| {
         serde_json::from_slice::<Value>(&ok(run(&[name, "--track", "t2", "--tail", "0", "--json"])))
             .unwrap()

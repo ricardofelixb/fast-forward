@@ -176,7 +176,7 @@ fn pitch_shifts_a_tone_in_live_and_offline_without_retiming_it() {
 }
 
 #[test]
-fn imported_loop_follows_the_grid_without_transposing_in_live_and_render() {
+fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_render() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let source = dir.path().join("loop.wav");
@@ -215,16 +215,26 @@ fn imported_loop_follows_the_grid_without_transposing_in_live_and_render() {
     let (mut engine, mut input) =
         LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
     input.transport(TransportCommand::Play);
-    for (tempo, bpm) in [("124", 124.0), ("126", 126.0)] {
+    for (tempo, bpm, transposed) in [
+        ("124", 124.0, false),
+        ("126", 126.0, false),
+        ("124", 124.0, true),
+    ] {
         doc.execute(command("tempo set", &[tempo])).unwrap();
+        if transposed {
+            doc.execute(command("audio pitch", &["c1", "2"])).unwrap();
+            doc.execute(command("audio offset", &["c1", "4.8"]))
+                .unwrap();
+        }
         let rendered = offline(&doc, &path, "48000");
-        for beat in 1..32 {
+        let (end, tolerance) = if transposed { (22, 192) } else { (32, 96) };
+        for beat in 1..end {
             let grid = ff_dsp::frames(f64::from(beat) * 60.0 / bpm, SAMPLE_RATE);
             assert!(
-                rendered.frames[grid - 96..=grid + 96]
+                rendered.frames[grid - tolerance..=grid + tolerance]
                     .iter()
                     .any(|frame| frame[0].abs() > 0.2),
-                "click at beat {beat} is more than 2 ms from the grid at {tempo} BPM"
+                "click at beat {beat} is off-grid at {tempo} BPM (transposed: {transposed})"
             );
         }
         let detector = PitchDetector::new(SAMPLE_RATE).unwrap();
@@ -233,7 +243,11 @@ fn imported_loop_follows_the_grid_without_transposing_in_live_and_render() {
             .map(|frame| frame[1])
             .collect();
         let hz = detector.estimate(&mono).unwrap().hz;
-        assert!((hz - 440.0).abs() < 0.5, "measured {hz} Hz at {tempo} BPM");
+        let expected_hz = if transposed { 493.88 } else { 440.0 };
+        assert!(
+            (hz - expected_hz).abs() < 0.5,
+            "measured {hz} Hz at {tempo} BPM"
+        );
 
         input.update(doc.project());
         input.transport(TransportCommand::Seek("0".parse().unwrap()));

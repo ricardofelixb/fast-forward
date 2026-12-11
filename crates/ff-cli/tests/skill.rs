@@ -472,7 +472,7 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
             "From words to edits",
             "Check a mix against a reference",
             "What the reading proves",
-            "Limits",
+            "Audio clips and tempo",
             "Worked example: Darker bass",
         ]
     );

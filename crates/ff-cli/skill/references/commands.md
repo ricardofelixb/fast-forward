@@ -142,12 +142,12 @@ Use automation when a mix or sound setting should change over the course of the 
 @ automation enable
 @ automation remove
 @ automation clear
-
 ## Audio files
-`audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`.
+`audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`.
 @ audio info
 @ audio tempo
 @ audio import
+@ audio source-tempo
 @ audio list
 @ audio offset
 @ audio gain
