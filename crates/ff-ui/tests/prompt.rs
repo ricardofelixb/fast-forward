@@ -625,6 +625,29 @@ fn prompt_shows_measured_fundamental_in_the_result_overlay() {
 }
 
 #[test]
+fn prompt_shows_the_resolved_tune_in_the_result_overlay() {
+    let handle = silent_session();
+    for line in [
+        "kit new beats",
+        "kit pad set beats C2 factory:init",
+        "track add Drums --patch beats",
+        "scale set D minor",
+    ] {
+        handle.execute(parse(line).unwrap()).result.unwrap();
+    }
+    let mut harness = window(handle);
+    harness.event(Event::Text(":".into()));
+    harness.step();
+    harness.event(Event::Text("tune set t1 --pad C2".into()));
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.get_by_label("Command output");
+    harness.get_by_label_contains("t1 (pad C2): 261.");
+    harness.get_by_label_contains("→ D4 (+200 cents; pad pitch D4)");
+    assert!(harness.query_by_label_contains("Added track").is_none());
+}
+
+#[test]
 fn prompt_shows_all_scale_report_rows_and_the_detected_key() {
     let handle = silent_session();
     for line in [
