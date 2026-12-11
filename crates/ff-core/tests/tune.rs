@@ -12,6 +12,7 @@ fn rejects_unprepared_tuning_and_does_not_accept_prepared_data_on_the_wire() {
     assert_eq!(doc.execute(command).unwrap_err().code(), "invalid_command");
     assert_eq!(doc.project(), &before);
     assert_eq!(doc.history_depths(), (0, 0));
-    let forged = json!({"cmd": "tune set", "args": {"target": "c1", "resolved": {"pitch_cents": 1200}}});
+    let forged =
+        json!({"cmd": "tune set", "args": {"target": "c1", "resolved": {"pitch_cents": 1200}}});
     assert!(serde_json::from_value::<Command>(forged).is_err());
 }

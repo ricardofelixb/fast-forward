@@ -3,8 +3,8 @@
 use std::{path::Path, sync::Arc};
 
 use ff_core::{
-    Command, Document, GestureId, Kind, Mode, Outcome, PreparedClapEdit, Project, Root, Scale,
-    Ticks, init_patch, registry,
+    Command, Document, GestureId, Kind, Mode, Outcome, PreparedClapEdit, PreparedTune, Project,
+    Root, Scale, Ticks, TuneSetting, init_patch, registry,
 };
 
 fn edit(name: &str, args: &[&str]) -> Command {
@@ -356,6 +356,23 @@ fn every_edit_round_trips_through_history() {
                 &mut doc,
                 audio_clip.expect("scale match has an audio fixture"),
             )
+        } else if spec.name == "tune set" {
+            prepare_kit_edit(&mut doc, "kit pad remove");
+            doc.execute(edit("track patch", &["t1", "beats"])).unwrap();
+            Command::TuneSet {
+                target: "t1".into(),
+                pad: Some("C2".parse().unwrap()),
+                to: "root".into(),
+                resolved: Some(PreparedTune {
+                    from_hz: 65.4,
+                    to_note: "D2".into(),
+                    delta_cents: 200,
+                    setting: TuneSetting::Pad {
+                        kit: "beats".into(),
+                        pad_pitch: "D2".parse().unwrap(),
+                    },
+                }),
+            }
         } else if matches!(spec.name, "plugin param set" | "plugin preset load") {
             doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
                 .unwrap();

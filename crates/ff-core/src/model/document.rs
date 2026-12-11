@@ -122,6 +122,19 @@ pub enum Outcome {
         /// True if the clip needed no correction.
         already_matched: bool,
     },
+    /// A measured pitch was compared with a target note and adjusted if needed.
+    Tune {
+        /// The track or audio clip ID.
+        target: String,
+        /// The pad's receive note, if tuning a kit pad.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pad: Option<String>,
+        /// The measured pitch and the applied setting.
+        #[serde(flatten)]
+        tune: PreparedTune,
+        /// True if the measured pitch already met the tolerance.
+        already_tuned: bool,
+    },
     /// Off-scale notes were snapped on one track.
     ScaleFix {
         /// The edited track's ID.
@@ -152,9 +165,56 @@ impl Outcome {
             Self::ScaleMatch {
                 already_matched: true,
                 ..
+            } | Self::Tune {
+                already_tuned: true,
+                ..
             }
         )
     }
+}
+
+/// A tune edit computed from a probe of the staged project, never from wire input.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PreparedTune {
+    /// The measured frequency before tuning.
+    pub from_hz: f64,
+    /// The resolved destination note name, including its octave.
+    pub to_note: String,
+    /// The applied correction in cents, or zero for a no-op.
+    pub delta_cents: i32,
+    /// The final absolute setting.
+    #[serde(flatten)]
+    pub setting: TuneSetting,
+}
+
+/// The setting and owning project object selected during tune preparation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum TuneSetting {
+    /// Absolute clip shift, in cents.
+    Clip {
+        /// The new shift.
+        pitch_cents: i32,
+    },
+    /// Forwarded MIDI pitch of an existing pad.
+    Pad {
+        /// The kit to edit.
+        #[serde(skip)]
+        kit: String,
+        /// The new forwarded pitch.
+        pad_pitch: Pitch,
+    },
+    /// The sampler's root key, as a MIDI note number.
+    Sampler {
+        /// The patch to edit.
+        #[serde(skip)]
+        patch: String,
+        /// The sampler block to edit.
+        #[serde(skip)]
+        block: String,
+        /// The new key.
+        sampler_key: Pitch,
+    },
 }
 
 /// A note's change in pitch after a scale fix.
@@ -569,6 +629,38 @@ impl Project {
         clippy::too_many_lines,
         reason = "one exhaustive dispatch keeps all edits accounted for"
     )]
+    fn apply_tune(
+        &mut self,
+        target: &str,
+        pad: Option<Pitch>,
+        setting: &TuneSetting,
+    ) -> Result<(), CommandError> {
+        match setting {
+            TuneSetting::Clip { pitch_cents } => {
+                self.clip_mut(target)?.audio_mut()?.set_pitch(*pitch_cents)
+            }
+            TuneSetting::Pad { kit, pad_pitch } => {
+                let note = pad.expect("pad tuning is prepared with an explicit receive note");
+                let patch = self
+                    .resolve_kit(kit)?
+                    .0
+                    .pad(&note.midi().to_string())?
+                    .patch
+                    .clone();
+                self.set_pad(kit, note, patch, Some(*pad_pitch), None)
+            }
+            TuneSetting::Sampler {
+                patch,
+                block,
+                sampler_key,
+            } => {
+                self.check_sampler(patch, block)?;
+                self.patch_mut(patch)?
+                    .set_param(&format!("{block}.key"), &serde_json::json!(sampler_key))
+            }
+        }
+    }
+
     fn apply(
         &mut self,
         cmd: Command,
@@ -771,6 +863,30 @@ impl Project {
                     "scale match requires an analysis of the clip's audio.",
                     "Run fast-forward scale match with an audio clip ID.",
                 ));
+            }
+            Command::TuneSet {
+                target,
+                pad,
+                resolved,
+                ..
+            } => {
+                let tune = resolved.ok_or_else(|| {
+                    CommandError::new(
+                        "invalid_command",
+                        "tune set requires a measured pitch.",
+                        "Run fast-forward tune detect to measure the sound.",
+                    )
+                })?;
+                let already_tuned = tune.delta_cents == 0;
+                if !already_tuned {
+                    self.apply_tune(&target, pad, &tune.setting)?;
+                }
+                Outcome::Tune {
+                    target,
+                    pad: pad.map(|note| pitch_name(note.midi())),
+                    tune,
+                    already_tuned,
+                }
             }
             Command::ScaleFix { track, note, round } => {
                 self.fix_scale(track, note.as_deref().unwrap_or_default(), round)?
