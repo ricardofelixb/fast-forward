@@ -3,6 +3,7 @@
 use crate::{effects::Stereo, frames, pitch, shift::resample};
 
 const RATE: u32 = 8_000;
+const HOP_SECONDS: f64 = 0.010;
 const MAX_SPREAD: f64 = 50.0; // cents
 
 /// A stable periodic component measured across successive windows.
@@ -17,12 +18,14 @@ pub struct Fundamental {
 /// Measures up to two seconds from the first audible onset, excluding its attack.
 #[must_use]
 pub fn estimate_fundamental(pcm: &[Stereo], rate: u32) -> Option<Fundamental> {
-    if rate == 0 {
+    let onset_hop = frames(HOP_SECONDS, rate);
+    if onset_hop == 0 {
         return None;
     }
-    let onset = pcm
-        .iter()
-        .position(|frame| frame.iter().any(|s| s.abs() >= 0.001))?;
+    // Use stereo RMS so stray hiss peaks do not start the two-second search.
+    let onset = pcm.chunks(onset_hop).position(|hop| {
+        pitch::level(hop.as_flattened()).is_some_and(|dbfs| dbfs >= pitch::MIN_RMS_DBFS)
+    })? * onset_hop;
     let bounded = &pcm[onset..][..frames(2.0, rate).min(pcm.len() - onset)];
     let audio = (rate > RATE).then(|| resample(bounded, f64::from(RATE) / f64::from(rate)));
     let (audio, rate) = audio
@@ -37,8 +40,8 @@ pub fn estimate_fundamental(pcm: &[Stereo], rate: u32) -> Option<Fundamental> {
     let first = frames(1.0 / 1080.0, rate).max(1);
     let last = frames(1.0 / 27.3, rate);
     let window = frames(0.120, rate); // Over three cycles of A0.
-    let hop = frames(0.010, rate);
-    if hop == 0 || last <= first || window <= last + 1 {
+    let hop = frames(HOP_SECONDS, rate);
+    if last <= first || window <= last + 1 {
         return None;
     }
     let estimates: Vec<_> = mono
