@@ -233,7 +233,7 @@ fn write_import_fixtures(patch_file: &Path, kit_file: &Path) {
 fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
     if !matches!(
         name,
-        "audio offset" | "audio gain" | "audio fade" | "audio crossfade"
+        "audio offset" | "audio gain" | "audio pitch" | "audio fade" | "audio crossfade"
     ) {
         return None;
     }

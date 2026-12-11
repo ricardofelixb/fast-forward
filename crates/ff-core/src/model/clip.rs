@@ -52,6 +52,14 @@ fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde passes the field by reference"
+)]
+fn is_zero_cents(value: &i32) -> bool {
+    *value == 0
+}
+
 /// A reference to audio stored outside the project file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioClip {
@@ -59,6 +67,8 @@ pub struct AudioClip {
     seconds: f64,
     offset: f64,
     gain_db: f64,
+    #[serde(default, skip_serializing_if = "is_zero_cents")]
+    pitch_cents: i32,
     #[serde(default, skip_serializing_if = "is_zero")]
     fade_in: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -84,6 +94,7 @@ impl AudioClip {
             seconds,
             offset: 0.0,
             gain_db: 0.0,
+            pitch_cents: 0,
             fade_in: 0.0,
             fade_out: 0.0,
             curve: FadeCurve::default(),
@@ -110,6 +121,10 @@ impl AudioClip {
         self.gain_db = db;
     }
 
+    pub(super) fn set_pitch(&mut self, cents: i32) {
+        self.pitch_cents = cents;
+    }
+
     /// Returns the path relative to the project folder.
     pub fn file(&self) -> &str {
         &self.file
@@ -128,6 +143,11 @@ impl AudioClip {
     /// Returns the clip gain in decibels.
     pub fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+
+    /// Returns the pitch shift in cents.
+    pub fn pitch_cents(&self) -> i32 {
+        self.pitch_cents
     }
 
     /// Returns the first pass's fade-in length in beats.

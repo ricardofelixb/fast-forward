@@ -270,6 +270,8 @@ const MAX_GENERATION_BARS: i64 = u32::MAX as i64;
 const MAX_GENERATION_CFG: f64 = f32::MAX as f64;
 /// Accepted audio clip gain in decibels.
 pub const CLIP_GAIN: std::ops::RangeInclusive<f64> = -60.0..=12.0;
+/// Allowed audio clip pitch shift in cents.
+pub const CLIP_PITCH_CENTS: std::ops::RangeInclusive<i32> = -1200..=1200;
 /// Accepted repeat counts for `clip loop`, including the first pass.
 pub const CLIP_LOOPS: std::ops::RangeInclusive<u32> = 1..=1000;
 const TRACK: ParamSpec = param("track", TrackId, true, None, Positional, "Track ID");
@@ -637,6 +639,11 @@ commands! {
         clip: String => CLIP,
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "fast-forward audio gain c4 -4.5";
+    AudioPitch {
+        clip: String => CLIP,
+        semitones: i32 => param("semitones", Integer { min: -12, max: 12 }, true, None, Positional, "Pitch shift in semitones; zero without cents clears it"),
+        cents: i32 => param("cents", Integer { min: -99, max: 99 }, false, Some("0"), Flag("N"), "Additional cents; total shift must stay within one octave"),
+    } => "audio pitch", Edit, "Shift an audio clip's pitch without changing its speed", "fast-forward audio pitch c3 -2 --cents 15";
     AudioFade {
         clip: String => CLIP,
         #[serde(rename = "in")]
@@ -1221,6 +1228,20 @@ impl Command {
             | Self::ReturnVolume { db, .. }
             | Self::SendSet { db, .. } => check_volume(*db, VOLUME),
             Self::AudioGain { db, .. } => check_volume(*db, CLIP_GAIN),
+            Self::AudioPitch {
+                semitones, cents, ..
+            } => {
+                let spec = self.spec();
+                if !(-12..=12).contains(semitones) || !(-99..=99).contains(cents) {
+                    return Err(spec.arg_error("expected -12 to 12 semitones and -99 to 99 cents"));
+                }
+                if !CLIP_PITCH_CENTS.contains(&(semitones * 100 + cents)) {
+                    return Err(
+                        spec.arg_error("pitch must stay within one octave (-1200 to 1200 cents)")
+                    );
+                }
+                Ok(())
+            }
             Self::MasterLimiter {
                 gain_db: Some(db), ..
             } if !LIMITER_GAIN.contains(db) => {
