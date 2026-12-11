@@ -165,6 +165,26 @@ fn send_discovery_and_list_follow_return_removal() {
 }
 
 #[test]
+fn measure_return_hears_the_automated_send_rise() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    for args in [
+        "project new song.ffp",
+        "note add t1 C4 0 8",
+        "return add verb --effect drive",
+        "return effect set r1 drive1.amount 0",
+        "automation set t1 send.r1 0 -60",
+        "automation set t1 send.r1 8 0",
+    ] {
+        run(dir, args);
+    }
+    let early = query(dir, "measure --return r1 --from 0 --to 1");
+    let late = query(dir, "measure --return r1 --from 7 --to 8");
+    let rise = late["peak_dbfs"].as_f64().unwrap() - early["peak_dbfs"].as_f64().unwrap();
+    assert!(rise > 40.0, "return peak rose by only {rise} dB");
+}
+
+#[test]
 fn discovery_is_registered_as_a_query() {
     let temp = tempdir().unwrap();
     let command = query(temp.path(), "commands")["commands"]
