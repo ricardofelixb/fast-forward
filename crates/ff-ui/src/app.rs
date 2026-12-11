@@ -419,7 +419,7 @@ impl App {
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
         self.body(ui, &project, &status, generation, track_width, char_width);
-        self.draw_param_search(&ctx);
+        self.draw_param_search(&ctx, &project, project_generation);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) = picker.draw(
                 &ctx,
@@ -457,13 +457,12 @@ impl App {
         }
     }
 
-    fn draw_param_search(&mut self, ctx: &Context) {
+    fn draw_param_search(&mut self, ctx: &Context, project: &Project, generation: u64) {
         if let Some(search) = &mut self.param_search
-            && let Some(choice) = search.draw(ctx, &self.timeline.params, &self.prompt)
+            && let Some(choice) = search.draw(ctx, project, generation, &self.prompt)
         {
-            if let param_catalog::Choice::Select(id) = choice {
-                self.timeline
-                    .show_target(&search.track, format!("param:{id}"));
+            if let param_catalog::Choice::Select(target) = choice {
+                self.timeline.show_target(&search.track, target);
             }
             self.param_search = None;
             ctx.memory_mut(egui::Memory::stop_text_input);
@@ -771,6 +770,11 @@ impl App {
                         status,
                         project,
                         palette: &self.palette,
+                        effects: if self.timeline.in_automation_mode() {
+                            self.plugins.effects(&self.handle)
+                        } else {
+                            &[]
+                        },
                         motion: self.motion.as_ref(),
                         hover,
                     },
@@ -1866,7 +1870,8 @@ impl App {
                 let (project, generation) = self.handle.snapshot_with_generation();
                 self.timeline.params.sync(&project, generation);
                 if let Ok(track) = project.track(&track) {
-                    match self.timeline.params.open(&self.handle, track) {
+                    let effects = self.plugins.effects(&self.handle);
+                    match self.timeline.params.open(&self.handle, track, effects) {
                         Ok(search) => self.param_search = Some(search),
                         Err(error) => self.fail(error.to_string()),
                     }

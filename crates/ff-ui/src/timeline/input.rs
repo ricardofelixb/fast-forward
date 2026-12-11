@@ -234,13 +234,13 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::SearchAutomationParams if self.in_automation_mode() => Ok(Some(
-                armed
+                selected
                     .and_then(|id| project.track(id).ok())
-                    .filter(|track| track.clap_id().is_some())
+                    .filter(|track| crate::param_catalog::sources(track).next().is_some())
                     .map_or_else(
                         || {
                             TimelineAction::Refused(
-                                "Arm a note track with a CLAP instrument first.".into(),
+                                "Select a track with a CLAP instrument or insert first.".into(),
                             )
                         },
                         |track| TimelineAction::SearchParams(track.id().to_owned()),

@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-ui --test automation_params --test aut
 tasks:
   - id: 1
     description: Key param_catalog by plugin target, list CLAP insert parameters in the Shift+V prompt on note and audio tracks, and dispatch insert lane sets.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, automation]}
     verify: "cargo nextest run --locked -p ff-ui --test automation_params --test automation_keys"
