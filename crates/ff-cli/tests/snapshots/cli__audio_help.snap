@@ -23,6 +23,7 @@ Commands:
   import     Import an audio file as a clip
   offset     Set where an audio clip starts in its source file
   gain       Set the gain of an audio clip
+  pitch      Shift an audio clip's pitch without changing its speed
   fade       Set an audio clip's fade in, fade out and curve
   crossfade  Crossfade an audio clip with the clip ending where it starts
   list       List audio files used by the project
@@ -42,6 +43,7 @@ Examples:
   fast-forward audio import ~/samples/loop.wav --track t2 --start 8
   fast-forward audio offset c4 0.35
   fast-forward audio gain c4 -4.5
+  fast-forward audio pitch c3 -2 --cents 15
   fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power
   fast-forward audio crossfade c5 1
   fast-forward audio list --json

@@ -6,7 +6,9 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use ff_core::{Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, Ticks, TrackKind};
+use ff_core::{
+    Argument, CommandSpec, Master, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
+};
 use ff_engine::{
     HumMode, HumStatus, RequestError, Status,
     audio::AudioStatus,
@@ -1347,6 +1349,8 @@ fn list_clips(data: Value) -> Result<()> {
         loops: u32,
         notes: usize,
         file: Option<String>,
+        #[serde(default)]
+        pitch_cents: i32,
         fade_in: Option<f64>,
         fade_out: Option<f64>,
         curve: Option<String>,
@@ -1390,11 +1394,15 @@ fn list_clips(data: Value) -> Result<()> {
                 clip.file.map_or_else(
                     || format!("{} notes", clip.notes),
                     |file| {
-                        Path::new(&file)
+                        let name = Path::new(&file)
                             .file_name()
                             .and_then(|name| name.to_str())
-                            .map(str::to_owned)
-                            .unwrap_or(file)
+                            .unwrap_or(&file);
+                        if clip.pitch_cents == 0 {
+                            name.to_owned()
+                        } else {
+                            format!("{name} {}", shift_label(clip.pitch_cents))
+                        }
                     },
                 ),
                 fades,
