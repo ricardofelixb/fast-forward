@@ -7,7 +7,6 @@ use super::{CommandError, invalid_setting};
 // Match ff-dsp's EQ controls. The processor checks the ceiling at the actual sample rate.
 /// Number of independently adjustable bands in a track EQ.
 pub const EQ_BAND_COUNT: u8 = 8;
-pub(crate) const EQ_SLOPES_DB: [u8; 3] = [12, 24, 48];
 pub(crate) const EQ_FREQUENCY_HZ: RangeInclusive<f64> = 20.0..=20_000.0;
 pub(crate) const EQ_GAIN_DB: RangeInclusive<f64> = -24.0..=24.0;
 pub(crate) const EQ_Q: RangeInclusive<f64> = 0.1..=12.0;
@@ -137,7 +136,11 @@ impl EqBandKind {
         }
     }
 
-    const fn slope(self) -> Option<u8> {
+    /// Supported high-pass and low-pass slopes, in dB per octave.
+    pub const SLOPES_DB: [u8; 3] = [12, 24, 48];
+
+    /// The slope in dB per octave, if this is a pass filter.
+    pub const fn slope(self) -> Option<u8> {
         match self {
             Self::HighPass { slope_db } | Self::LowPass { slope_db } => Some(slope_db),
             _ => None,
@@ -205,7 +208,7 @@ impl EqBand {
         } else if self
             .kind
             .slope()
-            .is_some_and(|slope| !EQ_SLOPES_DB.contains(&slope))
+            .is_some_and(|slope| !EqBandKind::SLOPES_DB.contains(&slope))
         {
             Some("EQ slope must be 12, 24 or 48 dB per octave")
         } else if !EQ_GAIN_DB.contains(&self.gain_db) {

@@ -1,5 +1,6 @@
 //! Track inserts share the session registry with the CLI, independent of the inspector below.
 mod eq;
+mod spectrum;
 
 use std::ops::RangeInclusive;
 
@@ -27,6 +28,7 @@ pub(crate) struct EffectsPanel {
     band: usize,
     graph_drag: Option<Drag>,
     number_drag: Option<(Id, f64)>,
+    spectrum: spectrum::Spectrum,
 }
 
 impl EffectsPanel {
@@ -43,6 +45,7 @@ impl EffectsPanel {
     }
 
     pub(crate) fn hide(&mut self, ctx: &Context) {
+        self.spectrum.hide();
         self.controls.hide(ctx);
         self.cancel_gesture();
     }
@@ -119,6 +122,7 @@ impl EffectsPanel {
                     self.controls.dropdown.dismiss(ui.ctx());
                 }
                 if !self.open || ui.available_width() < 90.0 {
+                    self.spectrum.hide();
                     return None;
                 }
                 ScrollArea::vertical()
@@ -210,7 +214,10 @@ impl EffectsPanel {
             })
             .inner
             .map(command);
-        let Some(insert) = inserts.get(index) else {
+        let insert = inserts.get(index);
+        self.spectrum
+            .update(ui.ctx(), project, track.id(), insert, frame);
+        let Some(insert) = insert else {
             return add;
         };
         ui.push_id(insert.id(), |ui| {

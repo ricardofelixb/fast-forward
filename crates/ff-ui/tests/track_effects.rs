@@ -6,14 +6,17 @@ mod patch;
 #[path = "../../ff-engine/tests/support/plugin.rs"]
 mod plugin;
 
-use std::fs;
+use std::{
+    fs, thread,
+    time::{Duration, Instant},
+};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use ff_core::InsertEffect;
+use ff_core::{EqBandKind, InsertEffect};
 use patch::{execute, frame, press, session};
 use serde_json::json;
 
@@ -250,42 +253,102 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
 }
 
 #[test]
+fn eq_spectrum_reads_the_track_on_open_and_after_an_edit() {
+    let handle = session();
+    execute(&handle, "note add", &["t1", "A3", "0", "2"]);
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    let before = wait_for_spectrum(&mut ui, |value| value.starts_with("31 bands; strongest"));
+
+    ui.get_by_label("Band 8").click();
+    ui.run();
+    ui.get_by_label("Band shape").click();
+    ui.run();
+    ui.get_by_label("High-pass").click();
+    ui.run();
+    wait_for_spectrum(&mut ui, |value| {
+        value.starts_with("31 bands") && value != before
+    });
+
+    ui.get_by_label_contains("Track effects").click();
+    ui.run();
+    assert!(ui.query_by_label("Track spectrum").is_none());
+    execute(&handle, "loop set", &["12", "16"]);
+    execute(&handle, "loop on", &[]);
+    ui.get_by_label_contains("Track effects").click();
+    wait_for_spectrum(&mut ui, |value| value == "31 bands; silent");
+}
+
+fn wait_for_spectrum(ui: &mut Harness<'_>, ready: impl Fn(&str) -> bool) -> String {
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        ui.step();
+        let value = ui
+            .query_by_label("Track spectrum")
+            .and_then(|node| node.value());
+        if let Some(value) = value.filter(|value| ready(value)) {
+            return value;
+        }
+        assert!(Instant::now() < until, "expected a fresh track spectrum");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn pass_band_tab_hides_gain_and_only_drags_frequency() {
     let handle = session();
     execute(&handle, "track insert add", &["t1", "eq"]);
-    execute(
-        &handle,
-        "track insert eq",
-        &["t1", "i1", "8", "--shape", "low_pass"],
-    );
     let mut ui = frame(&handle);
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
     for band in 1..=8 {
         ui.get_by_label(format!("Band {band}").as_str());
     }
-    ui.get_by_label("Band 8").click();
+    ui.get_by_label("Band 1").click();
     ui.run();
-    assert_eq!(
-        ui.get_by_label("Band shape").value().as_deref(),
-        Some("Low pass")
-    );
+    ui.get_by_label("Band shape").click();
+    ui.run();
+    ui.get_by_label("High-pass").click();
+    ui.run();
     ui.get_by_label("Frequency");
     assert!(ui.query_by_label("Gain").is_none());
     assert!(ui.query_by_label("Q").is_none());
+    ui.get_by_label("Band slope").click();
+    ui.run();
+    ui.get_by_label("48 dB/oct").click();
+    ui.run();
 
-    let from = ui.get_by_label("Band 8 point").rect().center();
-    let end = from - vec2(25.0, 21.0);
-    pointer(&mut ui, from, true);
-    ui.event(Event::PointerMoved(end));
-    ui.step();
-    pointer(&mut ui, end, false);
-    let project = handle.snapshot();
-    let InsertEffect::Eq { bands } = project.tracks()[0].inserts()[0].effect() else {
+    let before = handle.snapshot();
+    let InsertEffect::Eq { bands } = before.tracks()[0].inserts()[0].effect() else {
         panic!("expected the EQ insert");
     };
-    assert!(bands[7].frequency_hz < 10_000.0);
-    assert_eq!(bands[7].gain_db.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(bands[0].kind, EqBandKind::HighPass { slope_db: 48 });
+    assert_eq!(bands[0].gain_db.to_bits(), 0.0_f64.to_bits());
+
+    let from = ui.get_by_label("Band 1 point").rect().center();
+    for (offset, moves_frequency) in [(vec2(0.0, -21.0), false), (vec2(25.0, -21.0), true)] {
+        let end = from + offset;
+        pointer(&mut ui, from, true);
+        ui.event(Event::PointerMoved(end));
+        ui.step();
+        pointer(&mut ui, end, false);
+        let project = handle.snapshot();
+        let InsertEffect::Eq { bands: after } = project.tracks()[0].inserts()[0].effect() else {
+            panic!("expected the EQ insert");
+        };
+        assert_eq!(
+            after[0].frequency_hz > bands[0].frequency_hz,
+            moves_frequency
+        );
+        assert_eq!(after[0].gain_db.to_bits(), 0.0_f64.to_bits());
+    }
+
+    ui.get_by_label("Band 2").click();
+    ui.run();
+    ui.get_by_label("Gain");
+    ui.get_by_label("Q");
+    assert!(ui.query_by_label("Band slope").is_none());
 }
 
 #[test]
