@@ -100,8 +100,9 @@ impl Project {
         if target == "volume" {
             return Some(level_target(track.volume_db()));
         }
-        if let Some(id) = target.strip_prefix("send.") {
-            self.return_bus(id).ok()?;
+        if let Some(id) = target.strip_prefix("send.")
+            && self.return_bus(id).is_ok()
+        {
             let base = track
                 .sends()
                 .iter()
